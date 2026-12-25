@@ -74,7 +74,7 @@ impl App {
         match self.screen {
             _ if pane == Some(Pane::Completions) => self.pick_completion(by),
             Screen::Chat => return self.scroll_chat(by * NOTCH),
-            Screen::Board if self.board.open.is_some() => self.scroll_card(by * NOTCH),
+            Screen::Board if self.board.open.is_some() => return self.scroll_chat(by * NOTCH),
             Screen::Board => match pane {
                 Some(Pane::Column(column)) => self.board.step_in(column, by),
                 _ => self.board.step_card(by),
@@ -258,23 +258,26 @@ mod tests {
         assert_eq!((app.run_cursor, app.focus), (0, Focus::Within));
     }
 
-    /// In an open card its text moves, and a click on the row that counts
-    /// the lines below does too, to its end.
+    /// On a card's page its text moves, and what's said over it and under
+    /// it goes to its ends with a click.
     #[test]
-    fn in_an_open_card_it_reads_on_and_so_does_a_click_on_whats_below() {
+    fn in_an_open_card_it_reads_on_and_so_do_clicks_on_what_is_above_and_below() {
+        use crate::tui::mouse::tests::click_on;
         let mut app = on_board();
-        press(&mut app, KeyCode::Enter);
-        let open = app.board.open.expect("the card");
         let board = app.board.info.as_mut().expect("the board");
-        let card = board.cards.iter_mut().find(|c| c.number == open);
+        let card = board.cards.iter_mut().find(|c| c.number == 64);
         card.expect("it").description = "a line\n\n".repeat(60);
         let mut app = sized(app, 80, 24);
+        press(&mut app, KeyCode::Enter);
+        crate::tui::board::tests::written_on(&mut app, 64, &[]);
+        let top = app.board.place.clone();
         turn(&mut app, (20, 12), 1);
-        assert_eq!(app.board.scroll, 3);
-        crate::tui::mouse::tests::click_on(&mut app, "more lines · ↓");
-        let down = app.board.scroll;
-        assert!(down > 9, "about a page: {down}");
-        assert_eq!(app.board.open, Some(open), "the card stays open");
+        assert_ne!(app.board.place, top);
+        click_on(&mut app, "↓ newer messages end");
+        assert_eq!(app.board.place, Some(Place::Newest));
+        click_on(&mut app, "… what it asks for is above · home");
+        assert_eq!(app.board.place, top);
+        assert_eq!(app.board.open, Some(64), "the card stays open");
     }
 
     /// Older messages load as the wheel comes to the oldest one here, and
@@ -303,18 +306,6 @@ mod tests {
             turn(&mut app, over(at), 1);
             assert_eq!(app.board.column, usize::from(at));
         }
-    }
-
-    /// What you're writing keeps the wheel: the page behind stays still.
-    #[test]
-    fn it_leaves_the_page_alone_while_you_write_on_it() {
-        let mut app = on_board();
-        press(&mut app, KeyCode::Char('c'));
-        let mut app = sized(app, 164, 40);
-        let before = (app.board.column, app.board.selected);
-        turn(&mut app, (5, 10), 3);
-        turn(&mut app, (100, 10), 3);
-        assert_eq!(before, (app.board.column, app.board.selected));
     }
 
     /// Beside the list of commands it scrolls the chat; a trackpad still

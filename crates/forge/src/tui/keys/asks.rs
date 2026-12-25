@@ -25,6 +25,7 @@ impl App {
         // gives no answer on the way in.
         if key.code == KeyCode::Enter && self.focus == Focus::Navigating {
             self.focus = Focus::Typing;
+            self.leave_the_prompt_of_a_page();
             return Vec::new();
         }
         let gives = |answer: &Answer| match key.code {
@@ -116,8 +117,12 @@ impl App {
             KeyCode::Enter if key.modifiers.is_empty() => {
                 let command = self.composer.take().trim().to_string();
                 self.asks.edited(id, command);
+                self.leave_the_prompt_of_a_page();
             }
-            KeyCode::Esc => self.composer = Composer::default(),
+            KeyCode::Esc => {
+                self.composer = Composer::default();
+                self.leave_the_prompt_of_a_page();
+            }
             KeyCode::Up | KeyCode::Down => {
                 let by = if key.code == KeyCode::Up { -1 } else { 1 };
                 self.step_row(by);
@@ -125,6 +130,14 @@ impl App {
             _ => self.write(key),
         }
         Vec::new()
+    }
+
+    /// The chat's composer has the keys under an ask, and once it's gone;
+    /// on a card's page the page has them.
+    fn leave_the_prompt_of_a_page(&mut self) {
+        if self.card_page().is_some() {
+            self.focus = Focus::Within;
+        }
     }
 }
 

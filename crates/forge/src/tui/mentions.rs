@@ -26,26 +26,6 @@ pub enum Stands<'a> {
     InChannel,
 }
 
-impl<'a> Stands<'a> {
-    /// Where the words of `mention` stand.
-    pub fn of(mention: &'a MentionAsk) -> Self {
-        match (card_of(&mention.channel), &mention.message) {
-            (Some(card), _) => Self::OnCard(card),
-            (None, Some(id)) => Self::Message(id),
-            (None, None) => Self::InChannel,
-        }
-    }
-}
-
-/// The mention `ask` is, and where its words stand; `None` for any other
-/// ask.
-pub fn mention(ask: &ApprovalInfo) -> Option<(&MentionAsk, Stands<'_>)> {
-    match &ask.ask {
-        Ask::Mention(mention) => Some((mention, Stands::of(mention))),
-        _ => None,
-    }
-}
-
 /// A mention's message that `o` looks for in the open channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sought {
@@ -80,14 +60,32 @@ impl App {
             .collect()
     }
 
+    /// Where the words of `mention` stand, seen from where you are: on its
+    /// own page, a card's are among the messages.
+    pub fn where_stands<'a>(&self, mention: &'a MentionAsk) -> Stands<'a> {
+        let elsewhere = card_of(&mention.channel).filter(|card| self.card_page() != Some(*card));
+        match (elsewhere, &mention.message) {
+            (Some(card), _) => Stands::OnCard(card),
+            (None, Some(id)) => Stands::Message(id),
+            (None, None) => Stands::InChannel,
+        }
+    }
+
+    /// The mention `ask` is, and where its words stand; `None` for any
+    /// other ask.
+    pub fn mention_in<'a>(&self, ask: &'a ApprovalInfo) -> Option<(&'a MentionAsk, Stands<'a>)> {
+        match &ask.ask {
+            Ask::Mention(mention) => Some((mention, self.where_stands(mention))),
+            _ => None,
+        }
+    }
+
     /// Whether `o` does something for a mention whose words stand there. In
-    /// the chat it brings a message's first row into view, so there's no
-    /// such key while that row is.
+    /// the chat and on a card's page it brings a message's first row into
+    /// view, so there's no such key while that row is.
     pub(super) fn shows_more_of(&self, stands: Stands<'_>) -> bool {
         match stands {
-            Stands::Message(id) => {
-                self.screen != Screen::Chat || !view::message_starts_in_view(self, id)
-            }
+            Stands::Message(id) => !self.shows_a_place() || !view::message_starts_in_view(self, id),
             Stands::OnCard(_) => true,
             Stands::InChannel => false,
         }
@@ -99,7 +97,8 @@ impl App {
         let Some(ask) = self.asks.get(id) else {
             return Vec::new();
         };
-        let mention = mention(ask).filter(|(_, stands)| self.shows_more_of(*stands));
+        let mention = self.mention_in(ask);
+        let mention = mention.filter(|(_, stands)| self.shows_more_of(*stands));
         let Some((mention, stands)) = mention else {
             return Vec::new();
         };
@@ -115,7 +114,7 @@ impl App {
             Stands::InChannel => return Vec::new(),
         };
         let mut effects = Vec::new();
-        if self.screen != Screen::Chat {
+        if !self.shows_a_place() {
             effects = self.show(Screen::Chat, Focus::Navigating);
             effects.extend(self.open(&sought.channel));
         } else if self.sought.take().is_some_and(|before| before == sought) {
@@ -129,15 +128,16 @@ impl App {
     /// Go on looking for a mention's message, if you are: in what's loaded,
     /// then in the page before it.
     pub(super) fn look_on(&mut self) -> Vec<Effect> {
+        let here = self.here().into_owned();
         let Some(sought) = self.sought.as_mut().filter(|sought| !sought.missing) else {
             return Vec::new();
         };
-        let Some(log) = self.logs.get(&self.current) else {
+        let Some(log) = self.logs.get(&here) else {
             return Vec::new();
         };
         if let Some(spot) = log.spot_of(&sought.message) {
             self.sought = None;
-            self.place = view::place_of(self, &spot);
+            self.go_to(view::place_of(self, &spot));
             return Vec::new();
         }
         // Its newest page is on its way, so what's older isn't known yet.
@@ -157,7 +157,7 @@ impl App {
     /// where the chat says why.
     pub(super) fn looking_failed(&mut self) {
         if self.sought.take().is_some() {
-            self.place = view::first_place(self);
+            self.go_to(view::place_of_older(self));
         }
     }
 
@@ -175,10 +175,10 @@ impl App {
         self.sought = self.sought.take().filter(|sought| !sought.missing);
     }
 
-    /// The chat at its newest message, whatever it looked for.
+    /// The place you're in at its newest message, whatever it looked for.
     pub(super) fn show_newest(&mut self) {
         self.sought = None;
-        self.place = Place::Newest;
+        self.go_to(Place::Newest);
     }
 }
 

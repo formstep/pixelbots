@@ -15,7 +15,6 @@ use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::App;
-use crate::tui::mentions::mention;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
@@ -222,7 +221,7 @@ fn detail(
             let Some(a) = app.card() else {
                 return Vec::new();
             };
-            match mention(a) {
+            match app.mention_in(a) {
                 Some((m, stands)) => mentioned(app, t, (a, m, stands), width, room, most),
                 None => card(app, a, t, width, room, most),
             }

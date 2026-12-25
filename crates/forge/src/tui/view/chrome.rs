@@ -208,8 +208,9 @@ fn places(app: &App) -> Vec<String> {
         return Vec::new();
     };
     let shown = app.board.info.as_ref().map(|board| board.project.clone());
+    let columns = app.screen == Screen::Board && app.card_page().is_none();
     let project = match shown {
-        _ if app.screen == Screen::Board && app.board.has_others() => None,
+        _ if columns && app.board.has_others() => None,
         Some(project) if app.screen == Screen::Board => project,
         _ => app.project.clone(),
     };
@@ -241,10 +242,11 @@ pub(super) fn place(app: &App, width: u16) -> Option<String> {
 }
 
 /// Whether the page says itself what the header has no room for: the board
-/// over its columns and the factory over its list.
+/// over its columns, which an open card's page hasn't, and the factory over
+/// its list.
 fn names_its_place(app: &App) -> bool {
     match app.screen {
-        Screen::Board => true,
+        Screen::Board => app.card_page().is_none(),
         Screen::Factory => app.factory.part == Part::Overview && !app.factory.open,
         _ => false,
     }
@@ -341,8 +343,8 @@ enum Words {
 fn page_says_who_works(app: &App) -> bool {
     let said = app.spots.bots();
     let counts = app.spots.counts_readers();
-    let counted =
-        |run: &RunSummary| counts && roll_call::is_of_one(run) && run.channel == app.current;
+    let here = app.here();
+    let counted = |run: &RunSummary| counts && roll_call::is_of_one(run) && run.channel == *here;
     let mut at_work = app.runs.iter().filter(|r| r.status == RunStatus::Running);
     (counts || !said.is_empty()) && at_work.all(|run| said.contains(&run.bot) || counted(run))
 }

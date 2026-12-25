@@ -1,9 +1,10 @@
 //! The messages of each channel that the TUI has loaded: the newest page
 //! when a channel opens, what's posted from then on, and the older pages
 //! scrolling up asks for, each message once and in forged's order. It also
-//! owns the chat's place: which message you're reading, so nothing that
-//! comes in moves it. How rows are laid out, and so where a scroll ends
-//! up, is the chat view's.
+//! owns a chat's place: which message you're reading, so nothing that
+//! comes in moves it. A card is a channel of its own here (`card_page`).
+//! How rows are laid out, and so where a scroll ends up, is the chat
+//! view's.
 
 use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
@@ -88,6 +89,8 @@ impl From<MessageInfo> for Entry {
 /// A message that can be found again however many come before or after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Spot {
+    /// What the card asks for, first on its page.
+    Text,
     /// A stored message, by forged's number for it.
     Message(i64),
     /// A bot's reply: the same one while it's written and once it's stored.
@@ -255,7 +258,7 @@ impl App {
         channel: String,
         answer: Result<Page, String>,
     ) -> Vec<Effect> {
-        let failed = answer.is_err() && channel == self.current;
+        let failed = answer.is_err() && channel == *self.here();
         self.logs.entry(channel).or_default().older_came(answer);
         if failed {
             self.looking_failed();
@@ -263,14 +266,14 @@ impl App {
         self.look_on()
     }
 
-    /// Ask for the open channel's messages before the loaded ones, unless
-    /// they're on their way or there are none.
+    /// Ask for the messages here before the loaded ones, unless they're on
+    /// their way or there are none.
     pub(super) fn load_older(&mut self) -> Vec<Effect> {
-        let log = self.logs.get_mut(&self.current);
+        let channel = self.here().into_owned();
+        let log = self.logs.get_mut(&channel);
         let Some(before) = log.and_then(ChannelLog::load_older) else {
             return Vec::new();
         };
-        let channel = self.current.clone();
         vec![Effect::Request(Request::LoadOlder { channel, before })]
     }
 
@@ -282,7 +285,7 @@ impl App {
     pub(super) fn scroll_chat(&mut self, by: isize) -> Vec<Effect> {
         self.sought = None;
         let scrolled = view::scroll_chat(self, by);
-        self.place = scrolled.place;
+        self.go_to(scrolled.place);
         let wanted = match self.older() {
             Older::Failed(_) => scrolled.read_older,
             _ => scrolled.at_oldest,
@@ -296,15 +299,35 @@ impl App {
     /// Whether `end` goes to the newest message: it's the end of the text
     /// when you've written some.
     pub fn end_is_newest(&self) -> bool {
-        self.screen == Screen::Chat
-            && self.place != Place::Newest
-            && self.composer.is_empty()
-            && matches!(self.key_mode(), KeyMode::Typing(_) | KeyMode::Navigating(_))
+        *self.place_here() != Place::Newest && self.ends_are_the_places()
     }
 
-    /// A line from the TUI itself in the open channel.
+    /// Whether `home` goes to what the card asks for, on its page.
+    pub fn home_is_the_text(&self) -> bool {
+        self.card_page().is_some() && self.ends_are_the_places()
+    }
+
+    /// Whether `home` and `end` are the ends of what was said here, and not
+    /// of what you write.
+    fn ends_are_the_places(&self) -> bool {
+        let page = self.card_page().is_some();
+        match self.key_mode() {
+            KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
+            KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
+            KeyMode::Navigating(_) | KeyMode::Within(_) | KeyMode::Card { .. } => page,
+            _ => false,
+        }
+    }
+
+    /// `home`: what the card asks for, from its first row.
+    pub(super) fn show_the_text(&mut self) {
+        self.sought = None;
+        self.go_to(view::first_place(self));
+    }
+
+    /// A line from the TUI itself in the place you're in.
     pub fn note(&mut self, text: &str) {
-        let log = self.logs.entry(self.current.clone()).or_default();
+        let log = self.logs.entry(self.here().into_owned()).or_default();
         log.entries.push(Entry {
             id: None,
             seq: None,
@@ -325,7 +348,7 @@ impl App {
         self.folds.left();
         self.current = channel.to_string();
         self.sidebar_from = None;
-        self.show_newest();
+        (self.sought, self.place) = (None, Place::Newest);
         self.composer.unconfirm();
         if self.logs.get(channel).is_some_and(|l| l.loaded) {
             Vec::new()
@@ -346,15 +369,15 @@ impl App {
         log.filter(|log| log.is_loaded())
     }
 
+    /// What was said in the place you're in, as far as it's loaded.
     pub fn entries(&self) -> &[Entry] {
-        self.logs.get(&self.current).map_or(&[], |l| &l.entries)
+        self.logs.get(&*self.here()).map_or(&[], |l| &l.entries)
     }
 
-    /// What's known of the open channel's messages before the loaded ones.
+    /// What's known of the messages here before the loaded ones.
     pub fn older(&self) -> &Older {
-        self.logs
-            .get(&self.current)
-            .map_or(&Older::None, |l| &l.older)
+        let log = self.logs.get(&*self.here());
+        log.map_or(&Older::None, |l| &l.older)
     }
 }
 

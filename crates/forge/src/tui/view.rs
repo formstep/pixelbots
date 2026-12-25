@@ -5,7 +5,6 @@
 mod ask;
 mod avatar;
 mod board;
-mod card;
 mod chat;
 mod chrome;
 mod compose;
@@ -148,6 +147,11 @@ pub fn first_place(app: &App) -> Place {
     chat::first_place(app, page(app))
 }
 
+/// The place with what's said of older messages at the top of the chat.
+pub fn place_of_older(app: &App) -> Place {
+    chat::place_of_older(app, page(app))
+}
+
 /// Whether the chat has more rows than it shows, so pgup/pgdn scroll them.
 pub fn chat_scrolls(app: &App) -> bool {
     chat::scrolls(app, page(app))
@@ -188,9 +192,10 @@ pub fn file_read_most(app: &App) -> usize {
     files::read_most(app, page(app))
 }
 
-/// The most rows an open card can be scrolled, as it's laid out now.
-pub fn card_scroll_most(app: &App) -> usize {
-    board::card_scroll_most(app, page(app))
+/// Whether the open card's page cuts its labels short, which `v` shows
+/// whole.
+pub fn cuts_labels(app: &App) -> bool {
+    chat::cuts_labels(app, page(app))
 }
 
 /// The columns your text has in the composer, as the screen is laid out

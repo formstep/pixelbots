@@ -5,7 +5,7 @@
 //! nothing here calls forged for a card it wasn't asked to open.
 
 use super::app::{App, Effect, Focus, Screen};
-use super::board::{Notice, Prompt};
+use super::board::Notice;
 use super::completion::{Item, Kind, What};
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
@@ -41,22 +41,10 @@ impl App {
         self.known(number).then_some(number)
     }
 
-    /// Open card `number` on its board, the keys on it; or go back to what
-    /// you've written there, if it's on another card.
+    /// Open the page of card `number` on its board, the keys on it.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
-        let written = self
-            .board
-            .prompt
-            .as_ref()
-            .is_some_and(Prompt::is_written_in);
-        if written && self.board.open != Some(number) {
-            self.board.notice = Some(Notice::news(format!(
-                "send or cancel this before you open #{number}"
-            )));
-            return self.show(Screen::Board, Focus::Within);
-        }
         if let Some(project) = self.board.elsewhere(number).map(String::from) {
-            if self.board.awaiting.is_some() {
+            if self.board.awaiting {
                 self.board.notice = Some(Notice::news(format!(
                     "#{number} is on another board: open it once your change is made"
                 )));
@@ -68,11 +56,6 @@ impl App {
         self.board.pick(number);
         self.board.selected = Some(number);
         self.board.open = Some(number);
-        self.board.detail = None;
-        self.board.scroll = 0;
-        if !written {
-            self.board.prompt = None;
-        }
         // A card a card names, opened here, still leads back there.
         let back_to = match self.screen {
             Screen::Chat | Screen::Waiting => Some((self.screen, self.focus)),
@@ -82,6 +65,7 @@ impl App {
         let mut effects = self.show(Screen::Board, Focus::Within);
         effects.push(Self::read_card(number));
         self.board.back_to = back_to;
+        self.enter_card(number);
         effects
     }
 
@@ -141,7 +125,7 @@ mod tests {
     use super::*;
     use crate::tui::app::{Msg, Request};
     use crate::tui::board::tests::board;
-    use crate::tui::board::{Awaiting, BoardCall, BoardMsg, shown_tests};
+    use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use forge_proto::ChannelInfo;
     use ratatui::crossterm::event::KeyCode;
@@ -242,30 +226,14 @@ mod tests {
 
     /// Going to a card never drops what you've written on another.
     #[test]
-    fn a_comment_you_are_writing_stays_when_you_go_to_a_card() {
+    fn a_draft_on_a_card_stays_when_you_go_to_another() {
         let mut app = with_cards();
         app.open_card(61);
-        press(&mut app, KeyCode::Char('c'));
-        type_text(&mut app, "half a comment");
-        let written = app.board.prompt.clone();
-        assert!(written.is_some());
-
-        app.show(Screen::Chat, Focus::Typing);
-        app.open_card(61);
-        assert_eq!((app.screen, &app.board.prompt), (Screen::Board, &written));
-
-        app.show(Screen::Chat, Focus::Typing);
-        app.open_card(6);
-        assert_eq!((app.screen, &app.board.prompt), (Screen::Board, &written));
-        assert_eq!(app.board.open, Some(61), "the card it's on");
-        let said = app.board.notice.as_ref().map(|n| n.text.as_str());
-        assert_eq!(said, Some("send or cancel this before you open #6"));
-
-        // Nothing written, it's only a question that goes.
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Char('c'));
-        app.open_card(6);
-        assert_eq!((app.board.open, &app.board.prompt), (Some(6), &None));
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, "half a thought");
+        app.open_card(63);
+        assert_eq!((app.board.open, app.focus), (Some(63), Focus::Within));
+        assert_eq!(app.composer.text(), "half a thought");
     }
 
     /// A card opened from what you read leads back there with `esc`; one
@@ -335,7 +303,7 @@ mod tests {
         let mut boards = shown_tests::boards();
         boards[4].numbers = vec![7];
         app.update(Msg::Board(BoardMsg::Boards(boards)));
-        app.board.awaiting = Some(Awaiting::Change);
+        app.board.awaiting = true;
         app.open_card(7);
         assert_eq!((app.board.project(), app.board.open), (Some("shop"), None));
         let said = app.board.notice.as_ref().map(|n| n.text.as_str());

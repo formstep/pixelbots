@@ -23,7 +23,7 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChannelLog, Place};
 use super::new_factory::NewFactory;
-use super::page_prompt::PagePrompt;
+use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
 use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
@@ -240,6 +240,12 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
+        let effects = self.take(msg);
+        self.settle_page();
+        effects
+    }
+
+    fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
@@ -257,7 +263,10 @@ impl App {
                 self.unserved(Connection::Refused(why), &text)
             }
             Msg::Event(e) => self.heard(e),
-            Msg::Board(m) => board(self.board.take(m)),
+            Msg::Board(m) => {
+                self.board.take(m);
+                Vec::new()
+            }
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);
@@ -358,10 +367,10 @@ impl App {
             self.settings.resizing = None;
         }
         if was != (width, height)
-            && self.place != Place::Newest
+            && *self.place_here() != Place::Newest
             && let Some(place) = super::view::without_blanks(self)
         {
-            self.place = place;
+            self.go_to(place);
         }
         Vec::new()
     }
@@ -489,7 +498,10 @@ impl App {
             return Ok(Outgoing::in_chat(&self.current, text));
         };
         Ok(Outgoing {
-            channel: self.page_channel(text)?,
+            channel: match about {
+                About::Card(card) => format!("#{card}"),
+                _ => self.page_channel(text)?,
+            },
             text: text.into(),
             about: Some(about),
         })
@@ -526,7 +538,7 @@ impl App {
         if message.about.is_some() {
             self.focus = Focus::Within;
         }
-        if message.channel == self.current {
+        if message.channel == *self.here() {
             self.show_newest();
         }
         vec![Effect::Request(Request::Post(message))]
@@ -644,9 +656,10 @@ impl App {
             .collect()
     }
 
-    /// The replies being written in the open channel.
+    /// The replies being written in the place you're in.
     pub fn streams_here(&self) -> impl Iterator<Item = &Stream> {
-        self.replies.writing().filter(|s| s.channel == self.current)
+        let here = self.here();
+        self.replies.writing().filter(move |s| s.channel == *here)
     }
 
     /// The run the runs' page is on, or the one picked in the factory page's
@@ -756,30 +769,36 @@ impl App {
         self.waiting_items().len()
     }
 
-    /// The ask that takes the keys: the oldest one in the open channel you
-    /// haven't put off (spec §17.3, focused card). Not while you're writing
-    /// a message, so a `y` you type never answers an ask that just came in.
+    /// The ask that takes the keys: the oldest one in the place you're in
+    /// that you haven't put off (spec §17.3, focused card). Not while you're
+    /// writing a message, so a `y` you type never answers an ask that just
+    /// came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
         if self.screen == Screen::Waiting {
             return self.waiting_ask();
         }
-        // A form is where the card goes, and yours to finish.
+        // A form is where the chat's card goes, and yours to finish.
         let form =
             self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
-        if !self.card_room() || form {
-            return None;
-        }
-        self.asks.card_in(&self.current)
+        let room = match self.card_page() {
+            Some(_) => !self.is_drafting(),
+            None => self.card_room() && !form,
+        };
+        room.then(|| self.asks.card_in(&self.here())).flatten()
     }
 
     /// Whether the chat has room for a card or a form: it's on screen and
     /// you aren't writing a draft.
     pub fn card_room(&self) -> bool {
-        let writing = matches!(
+        self.screen == Screen::Chat && !self.is_drafting()
+    }
+
+    /// Whether you're writing something to send.
+    fn is_drafting(&self) -> bool {
+        matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm | ComposerMode::Shell
-        );
-        self.screen == Screen::Chat && !writing
+        )
     }
 
     /// What the composer holds.

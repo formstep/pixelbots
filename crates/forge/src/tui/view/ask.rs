@@ -12,7 +12,6 @@ use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
-use crate::tui::mentions::Stands;
 use crate::tui::spots::Broken;
 use forge::asks::{Act, Answer, Proposed, ProposedKind, trust_words, whole_text};
 use forge::columns::{cut, wide};
@@ -575,7 +574,7 @@ fn built<'t>(
                 (_, Start::OutOfView) => Some("shows it"),
                 (_, Start::InView) => None,
             };
-            mention::mention(&mut card, m, Stands::of(m), a.created_at_ms, does);
+            mention::mention(&mut card, m, app.where_stands(m), a.created_at_ms, does);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));

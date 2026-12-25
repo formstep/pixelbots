@@ -8,6 +8,7 @@ mod app;
 mod asks;
 mod board;
 mod calls;
+mod card_page;
 mod cards;
 mod channels;
 mod clipboard;

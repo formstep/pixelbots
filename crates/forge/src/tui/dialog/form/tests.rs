@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::tui::app::{Effect, Focus, Screen};
+use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board, card, workflows};
-use crate::tui::board::{Awaiting, BoardMsg};
 use crate::tui::commands::{self, Args, COMMANDS};
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::keys::KeyMode;
@@ -367,7 +367,7 @@ fn a_form_closed_before_the_answer_leaves_it_to_the_chat() {
 fn what_the_command_says_instead_of_running_is_said_in_the_form() {
     let mut app = asked("/workflow #64");
     press(&mut app, KeyCode::Enter);
-    app.board.awaiting = Some(Awaiting::Change);
+    app.board.awaiting = true;
     let notes = app.entries().len();
     assert!(send(&mut app).is_empty());
     let (part, said) = why(&app).expect("why");

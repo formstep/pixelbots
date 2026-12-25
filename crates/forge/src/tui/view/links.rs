@@ -18,6 +18,16 @@ pub(super) fn link(t: &Theme) -> Style {
 
 /// Forge's own `text` cut to `room` columns, the cards it names as links.
 pub(super) fn linked(app: &App, text: &str, t: &Theme, room: usize) -> Vec<Span<'static>> {
+    linked_in(app, (text, t.text), t, room)
+}
+
+/// [`linked`], what isn't a link in `style`.
+pub(super) fn linked_in(
+    app: &App,
+    (text, style): (&str, Style),
+    t: &Theme,
+    room: usize,
+) -> Vec<Span<'static>> {
     let shown = tail_cut(text, room);
     // A number the cut went through names another card.
     let whole = |end: usize| text.len() == shown.len() || end < shown.len() - "…".len();
@@ -27,11 +37,11 @@ pub(super) fn linked(app: &App, text: &str, t: &Theme, room: usize) -> Vec<Span<
         if !whole(at.end) {
             break;
         }
-        spans.push(Span::styled(shown[from..at.start].to_string(), t.text));
+        spans.push(Span::styled(shown[from..at.start].to_string(), style));
         spans.push(Span::styled(shown[at.clone()].to_string(), link(t)));
         from = at.end;
     }
-    spans.push(Span::styled(shown[from..].to_string(), t.text));
+    spans.push(Span::styled(shown[from..].to_string(), style));
     spans
 }
 

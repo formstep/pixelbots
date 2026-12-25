@@ -25,15 +25,19 @@ impl App {
     }
 
     /// What ^c stops: the selected run on the factory page, the selected
-    /// card's on the board, else the newest live run in the open channel, or
-    /// the roll call there when nothing else goes on.
+    /// card's on the board, else the newest live run in the open channel or
+    /// on the open card, or the roll call there when nothing else goes on.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
         let run = match self.screen {
             Screen::Factory => {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())?.number
             }
-            Screen::Board => self.board.live_run()?,
+            Screen::Board => match self.board.live_run() {
+                Some(number) => number,
+                None if self.card_page().is_some() => return self.to_stop_here(),
+                None => return None,
+            },
             Screen::Chat => return self.to_stop_here(),
             Screen::Waiting => match self.waiting_selected()? {
                 Item::Starting(number) => number,
@@ -45,7 +49,8 @@ impl App {
     }
 
     fn to_stop_here(&self) -> Option<Stops> {
-        let mut here = self.runs.iter().filter(|r| r.channel == self.current);
+        let place = self.here();
+        let mut here = self.runs.iter().filter(|r| r.channel == *place);
         let ordinary = here.find(|r| r.status.is_active() && !roll_call::is_of_one(r));
         if let Some(run) = ordinary {
             return Some(Stops::Run(run.number));

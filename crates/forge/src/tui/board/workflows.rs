@@ -6,7 +6,7 @@
 //! when it comes into Ready, and a workflow run a step paused, which asks
 //! you, goes on only when you say so in words.
 
-use super::{Awaiting, Board, BoardCall, Notice};
+use super::{Board, BoardCall, Notice};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
@@ -83,7 +83,7 @@ impl Board {
     /// forged's answer to `space`: what became of the workflow run, or why
     /// not. The events that follow load the card as it is now.
     pub fn held(&mut self, reply: Result<(u64, WorkflowStatus), String>) {
-        self.awaiting = None;
+        self.awaiting = false;
         self.notice = Some(match reply {
             Ok((run, WorkflowStatus::Paused)) => Notice::news(format!(
                 "workflow run #{run} paused: it starts no step more"
@@ -103,7 +103,7 @@ impl App {
     pub(crate) fn hold_card(&mut self) -> Vec<Effect> {
         match self.board.hold() {
             Ok(call) => {
-                self.board.awaiting = Some(Awaiting::Change);
+                self.board.awaiting = true;
                 vec![Effect::Request(Request::Board(call))]
             }
             Err(why) => {
@@ -140,11 +140,11 @@ impl App {
                 workflow: Some(to),
             })
         })?;
-        if self.board.awaiting.is_some() {
+        if self.board.awaiting {
             let waits = "the board waits for forged's answer to a change; try again once it's in";
             return Err(Refusal::Why(waits.into()));
         }
-        self.board.awaiting = Some(Awaiting::Change);
+        self.board.awaiting = true;
         let mut effects = self.open_card(number);
         effects.push(Effect::Request(Request::Board(call)));
         Ok(effects)

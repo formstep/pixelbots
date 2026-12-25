@@ -3,7 +3,7 @@
 //! terminal, which would do this itself; it does it better here, as a
 //! selection keeps to the part of the screen it starts in.
 
-use super::app::{App, Msg, Screen};
+use super::app::{App, Msg};
 use super::messages::Place;
 use super::spots::{Broken, Spots, Target};
 use super::view;
@@ -199,7 +199,7 @@ impl App {
     /// The pointer went to `at` with the button down. The chat stays still
     /// until you let go, however much is said meanwhile.
     pub(super) fn select_to(&mut self, at: Position) {
-        let follows = self.screen == Screen::Chat && *self.chat_place() == Place::Newest;
+        let follows = self.shows_a_place() && *self.chat_place() == Place::Newest;
         let Some(selection) = &mut self.selection else {
             return;
         };
@@ -269,9 +269,10 @@ impl App {
             .map(|s| s.rows().count())
     }
 
-    /// Where the open chat is: still while you select in it.
+    /// Where the place you're in is scrolled to: still while you select in
+    /// it.
     pub fn chat_place(&self) -> &Place {
-        self.still().unwrap_or(&self.place)
+        self.still().unwrap_or(self.place_here())
     }
 
     /// Whether the chat would go on with what comes, but for a selection.

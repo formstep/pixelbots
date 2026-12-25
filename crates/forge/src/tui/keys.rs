@@ -62,11 +62,6 @@ impl App {
                     effects.extend(self.typing(key));
                 }
             }
-            KeyMode::Entering(Screen::Board) if self.board.prompt.is_some() => {
-                if let Some(prompt) = &mut self.board.prompt {
-                    prompt.paste(&line);
-                }
-            }
             KeyMode::Entering(Screen::Factory) if self.log.typing.is_some() => {
                 if let Some(typed) = &mut self.log.typing {
                     typed.push_str(&line);
@@ -83,6 +78,10 @@ impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.selection = None;
         self.heard_missing();
+        // On a card's page what a key did is said until the next one.
+        if self.card_page().is_some() {
+            self.board.notice = None;
+        }
         let effects = self.handle(key);
         self.after_keys(effects)
     }
@@ -125,6 +124,10 @@ impl App {
             KeyCode::PageDown => return self.page(10),
             KeyCode::End if self.end_is_newest() => {
                 self.show_newest();
+                return Vec::new();
+            }
+            KeyCode::Home if self.home_is_the_text() => {
+                self.show_the_text();
                 return Vec::new();
             }
             _ => {}

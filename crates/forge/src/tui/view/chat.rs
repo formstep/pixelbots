@@ -2,8 +2,10 @@
 //! then the open channel: what it is, its messages with what bots did and
 //! are writing, an ask in place, and the composer. With the chat's details
 //! off (spec §17.1) a message's run number and its calls fold away, and a
-//! `!` command's long output folds to its end.
+//! `!` command's long output folds to its end. A card's page is drawn here
+//! too, over the whole screen: what's written on it is a chat's.
 
+mod card;
 mod flow;
 mod laid;
 mod message;
@@ -22,9 +24,9 @@ use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::folds::Line as Steps;
-use crate::tui::mentions::{Stands, mention};
+use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
@@ -54,6 +56,16 @@ pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
+/// The part of `area` that a place's messages have: beside the sidebar, or
+/// all of it on a card's page.
+fn main_of(app: &App, area: Rect) -> Rect {
+    if app.card_page().is_some() {
+        return area;
+    }
+    let [_, _, main] = panes(app, area);
+    main
+}
+
 /// The theme the chat is drawn in. Where a key or the wheel takes the chat
 /// is read from its layout in the same one, though no color decides it:
 /// the rows kept of each message for the frames serve that too, and no
@@ -66,8 +78,7 @@ fn theme(app: &App) -> Theme {
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
     let t = theme(app);
-    let [_, _, main] = panes(app, area);
-    let parts = Parts::of(app, &t, main);
+    let parts = Parts::of(app, &t, main_of(app, area));
     let flow = message_rows(app, &t, parts.body.width);
     (flow, usize::from(parts.messages.height))
 }
@@ -90,7 +101,7 @@ pub(in crate::tui) fn held(app: &App, area: Rect) -> Place {
 pub(in crate::tui) fn place_of(app: &App, area: Rect, spot: &Spot) -> Place {
     let (flow, height) = flow_in(app, area);
     let place = flow.place_at(spot, height);
-    place.unwrap_or_else(|| app.place.clone())
+    place.unwrap_or_else(|| app.place_here().clone())
 }
 
 /// The row of the pane the `line` about a run's steps is on, if it's here.
@@ -117,6 +128,12 @@ pub(in crate::tui) fn first_place(app: &App, area: Rect) -> Place {
     flow.first(height)
 }
 
+/// The place with what's said of older messages at the top of the chat.
+pub(in crate::tui) fn place_of_older(app: &App, area: Rect) -> Place {
+    let (flow, height) = flow_in(app, area);
+    flow.at_older(height)
+}
+
 /// Whether the chat has more rows than it shows.
 pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
     let (flow, height) = flow_in(app, area);
@@ -126,15 +143,14 @@ pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
 /// Whether the first row of message `id` is in view in a chat screen whose
 /// body is `area`.
 pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
-    let [_, _, main] = panes(app, area);
-    start_of(app, &theme(app), main, id) == Start::InView
+    start_of(app, &theme(app), main_of(app, area), id) == Start::InView
 }
 
 /// Where the first row of message `id` is in the open channel in `main`.
 /// It's decided with the longer of its card's two notes. The shorter one
 /// only makes the messages' pane taller, so what's in view stays in view.
 fn start_of(app: &App, t: &Theme, main: Rect, id: &str) -> Start {
-    let log = app.logs.get(&app.current);
+    let log = app.logs.get(&*app.here());
     let Some(spot) = log.and_then(|log| log.spot_of(id)) else {
         return Start::OutOfView;
     };
@@ -160,8 +176,7 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     let Some(form) = app.install_form() else {
         return (0, 0);
     };
-    let [_, _, main] = panes(app, area);
-    let parts = Parts::of(app, &theme(app), main);
+    let parts = Parts::of(app, &theme(app), main_of(app, area));
     (install::count(form, parts.body.width), parts.room)
 }
 
@@ -170,7 +185,25 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
-    channel(frame, app, t, main);
+    said_in(frame, app, t, [area, main]);
+}
+
+/// The page of the card that's open, all of `area`.
+pub(super) fn card_page(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    said_in(frame, app, t, [area, area]);
+}
+
+/// Whether the open card's page cuts its labels in a screen whose body is
+/// `area`.
+pub(super) fn cuts_labels(app: &App, area: Rect) -> bool {
+    let width = usize::from(inside(area).width);
+    let card = app.card_page();
+    card.is_some_and(|card| card::cuts_labels(app, &theme(app), card, width))
+}
+
+/// The place you're in, in the `main` part of a screen's `area`.
+fn said_in(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, main]: [Rect; 2]) {
+    messages(frame, app, t, main);
     if let Some(words) = newer(app, t, area) {
         // On the rule under the chat: the prompt's, or the footer's.
         let under = Rect {
@@ -195,7 +228,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// newest message.
 pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
     // Held still to select text in, the chat goes on after by itself.
-    if app.screen != Screen::Chat || app.chat_is_held() {
+    if !app.shows_a_place() || app.chat_is_held() {
         return None;
     }
     let (flow, height) = flow_in(app, area);
@@ -228,7 +261,7 @@ struct Parts {
 
 impl Parts {
     fn of(app: &App, t: &Theme, main: Rect) -> Self {
-        let start = match app.card().and_then(mention) {
+        let start = match app.card().and_then(|ask| app.mention_in(ask)) {
             Some((_, Stands::Message(id))) => start_of(app, t, main, id),
             _ => Start::OutOfView,
         };
@@ -254,8 +287,12 @@ impl Parts {
         };
         let mut head = vec![Row::blank(); usize::from(pad)];
         let width = usize::from(inner.width);
-        head.push(title_of(app, t, width));
-        head.extend(purpose_of(app, t, width));
+        if let Some(card) = app.card_page() {
+            head.extend(card::head(app, t, card, width));
+        } else {
+            head.push(title_of(app, t, width));
+            head.extend(purpose_of(app, t, width));
+        }
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
@@ -321,8 +358,25 @@ impl Parts {
     }
 }
 
-/// The open channel in `main`.
-fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
+/// The rows a card's page has under its facts, over the row that's blank
+/// there and as many of the text's first ones as they need: what came of a
+/// key, or that what the card asks for is above.
+fn under_facts(app: &App, t: &Theme, flow: &Flow, [body, blank, messages]: [Rect; 3]) -> Vec<Row> {
+    if app.card_page().is_none() {
+        return Vec::new();
+    }
+    let notice = card::notice(app, t, usize::from(body.width + HANG));
+    if !notice.is_empty() || blank.height == 0 {
+        return notice;
+    }
+    let height = usize::from(messages.height);
+    let above = flow.starts_above(&Spot::Text, app.chat_place(), height);
+    above.then(|| card::above(app, t)).into_iter().collect()
+}
+
+/// The place you're in, in `main`: what it is, its messages, and what's
+/// asked there.
+fn messages(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     let Parts {
         body,
         head_area,
@@ -335,8 +389,28 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     } = Parts::of(app, t, main);
     app.spots.pane(main, Pane::Text);
     paint_targets(frame, &app.spots, head_area, &head);
+    note_links(app, t, head_area, &head);
     let flow = message_rows(app, t, body.width);
-    let (part, shown) = flow.shown(app.chat_place(), messages);
+    let blank = Rect {
+        y: head_area.bottom(),
+        height: messages.y - head_area.bottom(),
+        ..messages
+    };
+    let under = under_facts(app, t, &flow, [body, blank, messages]);
+    let (mut part, mut shown) = flow.shown(app.chat_place(), messages);
+    if !under.is_empty() {
+        let tall = u16::try_from(under.len()).unwrap_or(u16::MAX);
+        let area = Rect {
+            height: tall.min(messages.bottom() - blank.y),
+            ..blank
+        };
+        paint_targets(frame, &app.spots, area, &under);
+        // The text gives up the rows it takes, and nothing else moves.
+        let taken = area.bottom().saturating_sub(part.y).min(part.height);
+        part.y += taken;
+        part.height -= taken;
+        shown.drain(..usize::from(taken).min(shown.len()));
+    }
     paint_targets(frame, &app.spots, part, &shown);
     note_links(app, t, part, &shown);
     paint_targets(frame, &app.spots, card_area, &asked);

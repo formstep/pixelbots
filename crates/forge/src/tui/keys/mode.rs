@@ -32,9 +32,8 @@ pub enum KeyMode {
     Navigating(Screen),
     /// In a screen's own list: letters act on what's selected.
     Within(Screen),
-    /// In a screen's own list, writing or changing: a board prompt, the
-    /// log's search, a secret's value, the sidebar's width. Letters are
-    /// text, or nothing.
+    /// In a screen's own list, writing or changing: the log's search, a
+    /// secret's value, the sidebar's width. Letters are text, or nothing.
     Entering(Screen),
 }
 
@@ -114,10 +113,11 @@ impl App {
     /// Whether the screen's list is writing or changing something.
     fn entering(&self) -> bool {
         match self.screen {
-            Screen::Board => self.board.prompt.is_some(),
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
             Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
-            Screen::Chat | Screen::Waiting | Screen::Files | Screen::Memory => false,
+            Screen::Chat | Screen::Board | Screen::Waiting | Screen::Files | Screen::Memory => {
+                false
+            }
         }
     }
 }
@@ -328,8 +328,8 @@ pub(crate) mod tests {
         app
     }
 
-    /// A card open on the board with its activity loaded: what the board's
-    /// details fold down to the newest line.
+    /// A card open on the board with its activity loaded, which the board's
+    /// details fold away.
     fn opened() -> App {
         use crate::tui::board::BoardMsg;
         let mut app = on_board();
@@ -351,6 +351,7 @@ pub(crate) mod tests {
                 activity: vec![event(1, "card.created"), event(2, "card.started")],
             },
         ))));
+        crate::tui::board::tests::written_on(&mut app, 64, &[("you", "you", "And?")]);
         app
     }
 
@@ -522,22 +523,14 @@ pub(crate) mod tests {
             app
         }),
         ("in an open card with its activity", opened),
-        ("confirming the runs a comment starts", || {
-            use crate::tui::board::BoardMsg;
-            let mut app = on_board();
-            press(&mut app, KeyCode::Enter);
-            press(&mut app, KeyCode::Char('c'));
-            type_text(&mut app, "@qa check");
-            press(&mut app, KeyCode::Enter);
-            app.update(Msg::Board(BoardMsg::Previewed {
-                number: 64,
-                text: "@qa check".into(),
-                preview: forge_proto::PostPreview {
-                    mentioned: true,
-                    runs: vec![crate::tui::keys::tests::planned("qa")],
-                    unknown_mentions: Vec::new(),
-                },
-            }));
+        ("confirming the runs a message on a card starts", || {
+            let mut app = prompts::written(prompts::on_an_open_card(), "@qa check");
+            crate::tui::keys::tests::confirm(&mut app, &["qa"]);
+            app
+        }),
+        ("an ask on an open card", || {
+            let mut app = prompts::on_an_open_card();
+            show(&mut app, vec![ask(7, "#64", "ls", &["ls"])]);
             app
         }),
         ("in files", || files(Focus::Within)),
@@ -986,7 +979,7 @@ pub(crate) mod tests {
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [Screen::Board, Screen::Factory, Screen::Settings] {
+        for screen in [Screen::Factory, Screen::Settings] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

@@ -45,9 +45,8 @@ fn kept(app: &App) -> String {
     let asks: Vec<_> = app.asks.iter().map(|a| (a.id, a.status)).collect();
     let answering: Vec<_> = asks.iter().map(|(id, _)| app.asks.answering(*id)).collect();
     format!(
-        "{asks:?} {answering:?} {:?} {:?} {:?} {:?}",
+        "{asks:?} {answering:?} {:?} {:?} {:?}",
         (app.composer.text(), app.composer.mode()),
-        app.board.prompt,
         app.display(),
         app.mouse_captured,
     )

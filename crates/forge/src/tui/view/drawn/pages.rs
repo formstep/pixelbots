@@ -130,9 +130,8 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     };
     let mut review = on_board();
     review.board.step_column(1);
-    let mut card = on(Screen::Board);
-    card.board.column = 2;
-    crate::tui::view::board::tests::open_with(&mut card, REPORT);
+    let mut card = crate::tui::card_page::tests::at_work();
+    crate::tui::card_page::tests::asks_for(&mut card, REPORT);
     let mut picked = launch::asking();
     crate::tui::keys::tests::press(&mut picked, KeyCode::Down);
     let mut answer = launch::answering();

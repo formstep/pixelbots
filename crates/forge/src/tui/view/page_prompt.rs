@@ -11,6 +11,7 @@ use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, palette};
 use crate::tui::app::{App, Focus};
+use crate::tui::card_page::Stage;
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use forge::text::clean;
@@ -113,7 +114,7 @@ pub(super) fn over(
     let right = match &about {
         Some(about) => about.chars().count(),
         // Its words have a blank each side already.
-        None if app.composer.runs().is_some() => {
+        None if app.composer.runs().is_some() || app.card_page().is_some() => {
             chat::newer(app, t, parts.page).map_or(0, |words| words.width().saturating_sub(1))
         }
         None => 0,
@@ -159,7 +160,12 @@ fn columns_of(rule: Rect) -> u16 {
 /// one you sent.
 fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'static>> {
     let starts = confirm::line(app, t, width).filter(|_| writing);
-    starts.or_else(|| app.page_said().map(|said| came_of_it(app, t, said, width)))
+    let came = || app.page_said().map(|said| came_of_it(app, t, said, width));
+    let does = || {
+        let does = app.does_on_card().filter(|_| writing)?;
+        Some(Line::styled(tail_cut(&clean(&does), width), t.muted))
+    };
+    starts.or_else(came).or_else(does)
 }
 
 /// `words` set into the `rule`, `from` columns after the edge of the
@@ -184,6 +190,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let (why, style) = failure(why, t);
             return Line::styled(tail_cut(&why, width), style);
         }
+        Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
         Said::Sent { channel, posted } => (channel, posted),
     };
     let place = match channel.strip_prefix('@') {
@@ -229,6 +236,9 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
 /// What you could write under a page, while nothing is: on a board with no
 /// card, what brings it one.
 pub(super) fn placeholder(app: &App, about: About) -> String {
+    if let About::Card(card) = about {
+        return on_card(app.stage(card));
+    }
     let card = if app.on_bare_board() {
         " for a card"
     } else {
@@ -240,6 +250,25 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
     format!("Ask {lead}{of} · @ another bot")
+}
+
+/// What a message on a card does that's at `stage`.
+fn on_card(stage: Option<Stage>) -> String {
+    match stage {
+        Some(Stage::Before(bot)) => {
+            let bot = bot.map_or_else(|| "its bot".into(), |bot| clean(&bot));
+            format!("Leave a note: {bot} reads it once the card starts · @ a bot to ask it")
+        }
+        Some(Stage::Done) => "Leave a note: it starts nobody · @ a bot to ask it".into(),
+        Some(Stage::Begun(bot)) => {
+            format!("Write to {}, and it works on · @ another bot", clean(&bot))
+        }
+        Some(Stage::AtWork(bot)) => {
+            let bot = clean(&bot);
+            format!("Write to {bot}: it reads it when its run ends · @ another bot")
+        }
+        Some(Stage::Nobody) | None => "@ a bot to ask it".into(),
+    }
 }
 
 #[cfg(test)]

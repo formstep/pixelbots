@@ -8,14 +8,14 @@
 use super::flow::Flow;
 use super::message::{Block, Page};
 use super::runs::{Runs, Stands};
-use super::{HANG, Theme, steps};
-use crate::tui::app::{App, Screen};
+use super::{HANG, Theme, card, steps};
+use crate::tui::app::App;
 use crate::tui::folds::Line;
 use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
-use forge_proto::{RunStatus, RunSummary};
+use forge_proto::{EventRecord, RunStatus, RunSummary};
 use std::collections::HashMap;
 
 /// How long after a bot last said who it is its next message says it again,
@@ -27,21 +27,59 @@ const HEAD_AGAIN_MS: i64 = 5 * 60 * 1000;
 pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     app.laid.next_layout();
     let width = usize::from(width).max(10);
-    if app.entries().is_empty() && app.streams_here().next().is_none() {
-        return nothing_said(app, t, width);
-    }
-    let level = app.details.level(Screen::Chat);
     let page = Page {
         app,
         t,
         width,
-        level,
+        level: app.level_here(),
     };
-    let runs = Runs::of(app, &app.current, app.entries());
-    let mut talk = Talk::on(page, runs);
+    if let Some(number) = app.card_page() {
+        return on_card(page, number);
+    }
+    let entries = app.entries();
+    if entries.is_empty() && app.streams_here().next().is_none() {
+        return nothing_said(app, t, width);
+    }
+    let mut talk = Talk::on(page, Runs::here(app, entries));
     talk.flow.older(app.older(), t, width);
-    talk.messages(app.entries());
+    talk.messages(entries, 0..entries.len(), &[]);
     talk.at_work();
+    talk.flow
+}
+
+/// All of card `number` as rows: what it asks for, what was said and done
+/// on it, and last what you wrote that its bot has yet to read.
+fn on_card(page: Page<'_>, number: u64) -> Flow {
+    let Page { app, t, width, .. } = page;
+    let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
+    let Some(card) = app.board.card(number) else {
+        return alone("this card is gone");
+    };
+    if !app.has_all_of(number) {
+        return alone("loading what was said…");
+    }
+    let entries = app.entries();
+    let order = app.order_on(number);
+    let text = card::text(&page, card);
+    let changes = if page.details() {
+        card::changes(app, card)
+    } else {
+        Vec::new()
+    };
+    let mut talk = Talk::on(page, Runs::here(app, entries));
+    if let Some(text) = text {
+        talk.flow.push(Some(Spot::Text), text);
+    }
+    talk.flow.older(app.older(), t, width);
+    talk.messages(entries, order.read, &changes);
+    talk.at_work();
+    for (index, when) in &order.unread {
+        let e = &entries[*index];
+        talk.put(e, talk.page.yours(e, Some(when)));
+    }
+    if talk.flow.is_empty() {
+        return alone("It has only its title.");
+    }
     talk.flow
 }
 
@@ -75,7 +113,8 @@ fn still_reading(bots: usize) -> Option<String> {
 /// read for your `@all` are only counted ([`still_reading`]).
 fn working(app: &App) -> impl Iterator<Item = &RunSummary> {
     let writes = |run: &RunSummary| app.streams_here().any(|s| s.reply.run_id == run.id);
-    let here = app.runs.iter().filter(|r| r.channel == app.current);
+    let place = app.here();
+    let here = app.runs.iter().filter(move |r| r.channel == *place);
     let here = here.filter(|r| !roll_call::is_of_one(r));
     here.filter(move |run| run.status == RunStatus::Running && !writes(run))
 }
@@ -138,6 +177,23 @@ struct Did<'a> {
     under: Option<Spot>,
 }
 
+/// What stands among the messages without being one.
+enum Among<'a> {
+    /// A run that ended without a word.
+    Silent(&'a RunSummary),
+    /// A change to the card.
+    Changed(&'a EventRecord),
+}
+
+impl Among<'_> {
+    fn at_ms(&self) -> i64 {
+        match self {
+            Self::Silent(run) => run.created_at_ms,
+            Self::Changed(change) => change.ts_ms,
+        }
+    }
+}
+
 /// The rows so far, and what the next ones go by.
 struct Talk<'a> {
     page: Page<'a>,
@@ -166,27 +222,57 @@ impl<'a> Talk<'a> {
         }
     }
 
-    /// The messages `entries`, and among them the runs that ended without
-    /// one, each from when it began.
-    fn messages(&mut self, entries: &'a [Entry]) {
-        let older = self.page.app.older();
-        let parts = parts(entries, older);
-        let silent = self.runs.silent(older, entries.first().map(|e| e.ts_ms));
-        let mut next = silent.iter().peekable();
-        for (i, (e, part)) in entries.iter().zip(&parts).enumerate() {
-            while let Some(run) = next.next_if(|run| run.created_at_ms < e.ts_ms) {
-                self.silent(run);
+    /// Those of the messages `entries` that `order` names, in its order, and
+    /// among them the runs that ended without one, each from when it began,
+    /// and the `changes` to the card they're on.
+    fn messages(
+        &mut self,
+        entries: &'a [Entry],
+        order: impl IntoIterator<Item = usize>,
+        changes: &'a [&'a EventRecord],
+    ) {
+        let before = self.page.app.older();
+        let parts = parts(entries, before);
+        let first = entries.first().map(|e| e.ts_ms);
+        let silent = self.runs.silent(before, first);
+        // What came before the oldest loaded message has its place among
+        // those still to load.
+        let from = first.filter(|_| *before != Older::None);
+        let changes = changes.iter().map(|change| Among::Changed(change));
+        let changes = changes.filter(|c| from.is_none_or(|from| c.at_ms() >= from));
+        let mut among: Vec<Among<'a>> = silent.iter().map(|run| Among::Silent(run)).collect();
+        among.extend(changes);
+        among.sort_by_key(Among::at_ms);
+        let mut next = among.into_iter().peekable();
+        for i in order {
+            let (e, part) = (&entries[i], &parts[i]);
+            while let Some(it) = next.next_if(|it| it.at_ms() < e.ts_ms) {
+                self.among(&it);
             }
             match e.kind {
                 Author::Bot => self.reply(e, part),
-                Author::You => self.put(e, self.page.yours(e)),
+                Author::You => self.put(e, self.page.yours(e, None)),
                 Author::Shell => self.put(e, self.page.shell(e)),
                 Author::Forge if self.runs.says_it(e, &silent) => {}
                 Author::Forge | Author::Local => self.put(e, self.page.notice(i, e)),
             }
         }
-        for run in next {
-            self.silent(run);
+        for it in next {
+            self.among(&it);
+        }
+    }
+
+    fn among(&mut self, it: &Among<'a>) {
+        match it {
+            Among::Silent(run) => self.silent(run),
+            Among::Changed(change) => {
+                self.tell();
+                if self.last != Last::Notice {
+                    self.gap();
+                }
+                self.last = Last::Notice;
+                self.flow.push(None, card::changed(&self.page, change));
+            }
         }
     }
 

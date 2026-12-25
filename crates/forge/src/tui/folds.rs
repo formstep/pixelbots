@@ -62,18 +62,19 @@ impl App {
         self.folds.switch(&line.run);
         let place = row.and_then(|row| view::place_with_steps(self, line, row));
         if let Some(place) = place {
-            self.place = place;
+            self.go_to(place);
         }
     }
 
     /// The runs are listed anew as `now`: those that ended meanwhile in the
-    /// open channel stand as they stood.
+    /// place you're in stand as they stood.
     pub(super) fn follow_ends(&mut self, now: &[RunSummary]) {
+        let place = self.here();
         let went = |run: &RunSummary| {
             let was = self.runs.iter().find(|was| was.id == run.id);
             was.is_some_and(|was| !ended(was.status))
         };
-        let here = now.iter().filter(|run| run.channel == self.current);
+        let here = now.iter().filter(|run| run.channel == *place);
         let ended = here.filter(|run| ended(run.status) && went(run));
         let ended: Vec<String> = ended.map(|run| run.id.clone()).collect();
         self.folds.followed.extend(ended);

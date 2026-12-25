@@ -9,7 +9,7 @@ use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
-use crate::tui::mentions::{Stands, mention};
+use crate::tui::mentions::Stands;
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
@@ -63,6 +63,7 @@ pub enum Goes {
 /// When a narrow footer leaves the hint out.
 pub fn goes(app: &App, hint: &Hint) -> Goes {
     let (key, does) = hint;
+    let page = app.card_page().is_some();
     match (key.as_ref(), does.as_ref()) {
         (HIDES, _) => Goes::AtOnce,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
@@ -76,6 +77,8 @@ pub fn goes(app: &App, hint: &Hint) -> Goes {
             Goes::First
         }
         ("pgup/pgdn", SCROLL) => Goes::Next,
+        // Before the way out of a card's page.
+        ("v" | "o", _) if page => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
         _ if answers_on_card(app).contains(hint) => Goes::OnTheCard,
         _ => Goes::Last,
@@ -95,6 +98,8 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 /// What hands the keys to the prompt under a page. It stands before what
 /// acts on the page's selected line, so a narrow footer keeps it.
 pub(in crate::tui) const ASK: (&str, &str) = ("tab", "ask");
+/// The same on a card's page, where what you write stays on the card.
+pub(in crate::tui) const WRITE: (&str, &str) = ("tab", "write");
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -108,7 +113,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 _ => fixed(&[("↑/↓", "pick")]),
             };
             if let Some(card) = app.card() {
-                let mention = mention(card);
+                let mention = app.mention_in(card);
                 // What it's about is in the messages above it.
                 if mention.is_some() && crate::tui::view::chat_scrolls(app) {
                     keys.extend(fixed(&[("pgup/pgdn", SCROLL)]));
@@ -149,7 +154,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
             "show prompt"
         };
         // Beside the key that writes in it, where there's one.
-        let ask = keys.iter().position(|(key, does)| (&**key, &**does) == ASK);
+        let ask = keys
+            .iter()
+            .position(|(key, does)| [ASK, WRITE].contains(&(&**key, &**does)));
         let at = ask.map_or(keys.len(), |at| at + 1);
         keys.insert(at, (HIDES.into(), does.into()));
     }
@@ -268,6 +275,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
             ("↑/↓", "channels, bots, waiting"),
             ("⏎", "or type to write"),
         ]),
+        Screen::Board if app.card_page().is_some() => keys.push(("↓", "card")),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Factory => keys.push(("↓", app.factory.part.name())),
         Screen::Files => keys.push(("↓", "files")),
@@ -279,7 +287,11 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         keys.push(("tab", "memory"));
     }
     if app.has_page_prompt() {
-        keys.push(ASK);
+        keys.push(if app.card_page().is_some() {
+            WRITE
+        } else {
+            ASK
+        });
     }
     fixed(&keys)
 }
@@ -627,7 +639,7 @@ fn waiting_item(app: &App) -> Vec<Hint> {
     }
     let selected = app.waiting_selected();
     let mention = match selected {
-        Some(Item::Ask(id)) => app.asks.get(id).and_then(mention),
+        Some(Item::Ask(id)) => app.asks.get(id).and_then(|ask| app.mention_in(ask)),
         _ => None,
     };
     match mention {

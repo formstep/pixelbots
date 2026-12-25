@@ -34,7 +34,8 @@ impl Outgoing {
     }
 
     /// The card the page it's from names in it, and not you: the one
-    /// picked or open on the board.
+    /// picked on the board. One written on a card's own page is on the
+    /// card, and names none.
     pub fn page_card(&self) -> Option<u64> {
         match self.about {
             Some(About::Board(card)) => card,
@@ -60,11 +61,11 @@ impl Outgoing {
     }
 
     /// What's posted: what you wrote and, as its last line, the page it's
-    /// from.
+    /// from, unless it stays on that page.
     pub fn whole(&self) -> String {
         match self.about {
+            None | Some(About::Card(_)) => self.text.clone(),
             Some(about) => format!("{}\n{about}", self.text),
-            None => self.text.clone(),
         }
     }
 }

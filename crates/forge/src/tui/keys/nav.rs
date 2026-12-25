@@ -91,8 +91,8 @@ impl App {
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): the file on the Files screen; on the factory
-    /// page a page of what's picked, or of the selected run's steps; the card
-    /// open on the board, else the chat.
+    /// page a page of what's picked, or of the selected run's steps; else
+    /// what was said on the open card or in the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
@@ -100,7 +100,6 @@ impl App {
         }
         match self.screen {
             Screen::Files => self.read_on(by),
-            Screen::Board if self.board.open.is_some() => self.scroll_card(by),
             Screen::Factory if self.factory.part.is_list() => {
                 let page = if by > 0 {
                     Reading::next_page

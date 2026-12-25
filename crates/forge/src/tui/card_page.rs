@@ -1,0 +1,330 @@
+//! A card's page (spec §17.2): the card open on the board is a place like a
+//! channel, and its page draws that place with the chat's own rows. Here is
+//! which place the screen shows and where that's scrolled to, what a message
+//! of yours on the card does, and which of them its bot has yet to read.
+//! How it looks is `view::chat::card`'s.
+
+use super::app::{App, ComposerMode, Screen};
+use super::details::Level;
+use super::messages::{Author, Entry, Place};
+use super::page_prompt::{ALL, About};
+use super::{roll_call, view};
+use forge::cards::ended;
+use forge::mentions::mentions;
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+/// Where a card opens: at its newest message, or at what it asks for while
+/// no run of it has started.
+static NEWEST: Place = Place::Newest;
+static TOP: Place = Place::At {
+    spot: None,
+    lines: 0,
+};
+
+/// What a message of yours on a card does when it names nobody, by where
+/// the card is (spec §6.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stage {
+    /// Its work hasn't begun: this bot reads it then, if it has one.
+    Before(Option<String>),
+    Done,
+    /// It has begun, and nobody is at work: this bot goes on.
+    Begun(String),
+    /// This bot is at work, and reads it when its run ends.
+    AtWork(String),
+    /// It has begun, and there's neither a bot on it nor a lead.
+    Nobody,
+}
+
+/// The order a card's messages stand in, by their index in its log.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Order {
+    pub read: Vec<usize>,
+    /// Yours that its bot has yet to read, which stand last, and what the
+    /// head of each says of that.
+    pub unread: Vec<(usize, String)>,
+}
+
+impl App {
+    /// The card whose page is on screen.
+    pub fn card_page(&self) -> Option<u64> {
+        let open = self.board.open;
+        open.filter(|_| self.screen == Screen::Board)
+    }
+
+    /// Whether the screen shows a place's messages: the open channel's or a
+    /// card's.
+    pub fn shows_a_place(&self) -> bool {
+        self.screen == Screen::Chat || self.card_page().is_some()
+    }
+
+    /// The place you're in: the card whose page is on screen, or else the
+    /// open channel.
+    pub fn here(&self) -> Cow<'_, str> {
+        match self.card_page() {
+            Some(card) => Cow::Owned(format!("#{card}")),
+            None => Cow::Borrowed(&self.current),
+        }
+    }
+
+    /// Where the place you're in is scrolled to.
+    pub fn place_here(&self) -> &Place {
+        let Some(card) = self.card_page() else {
+            return &self.place;
+        };
+        let opens = if self.has_started(card) {
+            &NEWEST
+        } else {
+            &TOP
+        };
+        self.board.place.as_ref().unwrap_or(opens)
+    }
+
+    /// Scroll the place you're in to `place`.
+    pub(super) fn go_to(&mut self, place: Place) {
+        if self.card_page().is_some() {
+            self.board.place = Some(place);
+        } else {
+            self.place = place;
+        }
+    }
+
+    /// How much the screen you're on shows of a run's machinery.
+    pub fn level_here(&self) -> Level {
+        self.details.level(match self.card_page() {
+            Some(_) => Screen::Board,
+            None => Screen::Chat,
+        })
+    }
+
+    /// Open card `number`'s page where it opens, with nothing left of the
+    /// one before.
+    pub(super) fn enter_card(&mut self, number: u64) {
+        self.board.open = Some(number);
+        self.board.detail = None;
+        self.board.place = None;
+        self.folds.left();
+        self.left_page();
+        self.settle_page();
+    }
+
+    /// Once all of an opened card is here, hold the place it opened at, so
+    /// that a run that starts as you read moves nothing. A text that fits
+    /// is at its newest message too, and follows what comes.
+    pub(super) fn settle_page(&mut self) {
+        let Some(card) = self.card_page() else {
+            return;
+        };
+        if self.board.place.is_some() || !self.has_all_of(card) {
+            return;
+        }
+        self.board.place = Some(if self.has_started(card) {
+            Place::Newest
+        } else {
+            view::first_place(self)
+        });
+    }
+
+    /// Whether what card `number`'s page shows is here: the card, what was
+    /// said on it, and who wrote what it asks for, which only its details
+    /// tell of one that changed since it was made.
+    pub fn has_all_of(&self, number: u64) -> bool {
+        let detail = self.board.detail.as_ref();
+        let known = detail.is_some_and(|detail| detail.card.number == number);
+        let card = self.board.card(number);
+        card.is_some_and(|card| card.version == 1 || known) && self.on_card(number).is_some()
+    }
+
+    /// Whether a run of card `number` has started, one of its own or a step
+    /// of its workflow.
+    pub(super) fn has_started(&self, number: u64) -> bool {
+        let Some(card) = self.board.card(number) else {
+            return false;
+        };
+        card.run.is_some()
+            || card.workflow_run.is_some()
+            || self.runs.iter().any(|run| run.card == Some(number))
+            || !self.own_runs(card).is_empty()
+    }
+
+    /// The bot a message on `card` that names nobody is for: the card's, or
+    /// the lead once its work has begun without one.
+    fn bot_of(&self, card: &CardInfo) -> Option<String> {
+        match (&card.assignee, card.column) {
+            (Some(Actor::Bot(bot)), _) => Some(bot.clone()),
+            (_, CardColumn::InProgress | CardColumn::Review) => self.lead().map(String::from),
+            _ => None,
+        }
+    }
+
+    /// The runs of that bot on `card`, the oldest first.
+    fn own_runs(&self, card: &CardInfo) -> Vec<&RunSummary> {
+        let (bot, place) = (self.bot_of(card), format!("#{}", card.number));
+        let its = |run: &&RunSummary| run.channel == place && Some(&run.bot) == bot.as_ref();
+        let runs = self.runs.iter().filter(its);
+        let mut runs: Vec<_> = runs.filter(|run| !roll_call::is_of_one(run)).collect();
+        runs.sort_by_key(|run| (run.created_at_ms, run.number));
+        runs
+    }
+
+    /// What a message of yours on card `number` does, if the board has it.
+    pub fn stage(&self, number: u64) -> Option<Stage> {
+        let card = self.board.card(number)?;
+        let bot = self.bot_of(card);
+        Some(match (card.column, bot) {
+            (CardColumn::Backlog | CardColumn::Ready, bot) => Stage::Before(bot),
+            (CardColumn::Done, _) => Stage::Done,
+            (_, None) => Stage::Nobody,
+            (_, Some(bot)) => {
+                let own = card.run.as_ref().is_some_and(|run| !ended(run.status));
+                let here = self.own_runs(card).iter().any(|run| !ended(run.status));
+                if own || here {
+                    Stage::AtWork(bot)
+                } else {
+                    Stage::Begun(bot)
+                }
+            }
+        })
+    }
+
+    /// What `⏎` does with what you're writing on the card, said as you
+    /// write; none for a command, nor where it names a bot, whose run you
+    /// confirm.
+    pub fn does_on_card(&self) -> Option<String> {
+        let About::Card(card) = self.page_about()? else {
+            return None;
+        };
+        let text = self.composer.text().trim();
+        let message = self.composer_mode() == ComposerMode::Message && !text.starts_with('/');
+        if !message || is_a_stop(text) {
+            return None;
+        }
+        let named = mentions(text);
+        if named.iter().any(|(_, name)| *name == ALL) {
+            return Self::nobody_on_card(&[ALL.to_string()]);
+        }
+        if named.iter().any(|(_, name)| self.called(name).is_some()) {
+            return None;
+        }
+        Some(match self.stage(card)? {
+            Stage::Before(_) | Stage::Done => "a note: it starts nobody".into(),
+            Stage::Begun(bot) => format!("{bot} works on"),
+            Stage::AtWork(bot) => format!("{bot} reads it when its run ends"),
+            Stage::Nobody => return None,
+        })
+    }
+
+    /// Whether `text` says something to `bot`: it names it, or no bot.
+    fn is_for(&self, bot: &str, text: &str) -> bool {
+        let named = mentions(text);
+        let mut bots = named
+            .iter()
+            .filter_map(|(_, name)| self.called(name))
+            .peekable();
+        bots.peek().is_none() || bots.any(|named| named == bot)
+    }
+
+    /// The order the messages on card `number` stand in. One of yours that
+    /// came while its bot was at work stands last until the bot reads it,
+    /// and from then on after what that run wrote.
+    pub fn order_on(&self, number: u64) -> Order {
+        let entries = self.entries();
+        let Some((card, bot)) = self
+            .board
+            .card(number)
+            .and_then(|card| Some((card, self.bot_of(card)?)))
+        else {
+            return Order {
+                read: (0..entries.len()).collect(),
+                unread: Vec::new(),
+            };
+        };
+        let runs = self.own_runs(card);
+        let mut order = Order::default();
+        let mut last_of: HashMap<&str, usize> = HashMap::new();
+        for (index, e) in entries.iter().enumerate() {
+            if let (Author::Bot, Some(run)) = (e.kind, e.run_id.as_deref()) {
+                last_of.insert(run, index);
+            }
+        }
+        // Those that stand after a later message, by that one's index.
+        let mut moved: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (index, e) in entries.iter().enumerate() {
+            let to_it = e.kind == Author::You && !is_a_stop(&e.text) && self.is_for(&bot, &e.text);
+            match came_during(&runs, e).filter(|_| to_it) {
+                Some((run, _)) if !ended(run.status) => {
+                    let says = format!("{bot} reads it when its run ends");
+                    order.unread.push((index, says));
+                }
+                Some((run, true)) if broke_off(run) => {
+                    let says = format!("{bot} reads it when it works on");
+                    order.unread.push((index, says));
+                }
+                Some((run, _)) => match last_of.get(run.id.as_str()) {
+                    Some(&last) if last > index => moved.entry(last).or_default().push(index),
+                    _ => order.read.push(index),
+                },
+                None => order.read.push(index),
+            }
+            order.read.extend(moved.remove(&index).unwrap_or_default());
+        }
+        order
+    }
+
+    /// What's wrong with a message that was posted on a card, if anything:
+    /// whom it named that isn't there, or can't be asked there.
+    pub(super) fn nobody_on_card(unknown: &[String]) -> Option<String> {
+        let (all, names): (Vec<_>, Vec<_>) = unknown.iter().partition(|name| *name == ALL);
+        let mut said = Vec::new();
+        if !names.is_empty() {
+            let names: Vec<String> = names.iter().map(|name| format!("@{name}")).collect();
+            said.push(format!("no bot called {}", names.join(", ")));
+        }
+        if !all.is_empty() {
+            said.push("@all asks nobody on a card".to_string());
+        }
+        (!said.is_empty()).then(|| said.join(" · "))
+    }
+}
+
+/// The run of `runs`, the oldest first, that went as `e` came, and whether
+/// it's the newest.
+fn came_during<'a>(runs: &[&'a RunSummary], e: &Entry) -> Option<(&'a RunSummary, bool)> {
+    let at = runs.iter().rposition(|run| run.created_at_ms < e.ts_ms)?;
+    let run = runs[at];
+    let went = !ended(run.status) || e.ts_ms <= run.updated_at_ms;
+    went.then_some((run, at + 1 == runs.len()))
+}
+
+/// Whether `run` was stopped or failed, and so starts no other by itself.
+fn broke_off(run: &RunSummary) -> bool {
+    matches!(run.status, RunStatus::Failed | RunStatus::Cancelled)
+}
+
+/// Whether `text` only tells bots to stop, as forged reads it (spec §6.2):
+/// that's nothing for one to read.
+fn is_a_stop(text: &str) -> bool {
+    const BESIDE: [&str; 7] = [
+        "guys",
+        "all",
+        "everyone",
+        "everybody",
+        "please",
+        "now",
+        "it",
+    ];
+    let words = text
+        .split_whitespace()
+        .filter(|word| !word.starts_with('@'))
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase);
+    let words: Vec<String> = words.collect();
+    words.iter().any(|word| word == "stop")
+        && (words.iter()).all(|word| word == "stop" || BESIDE.contains(&word.as_str()))
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

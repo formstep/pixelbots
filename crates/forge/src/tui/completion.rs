@@ -233,11 +233,12 @@ impl App {
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         out.extend(outside.map(|b| bot(b, "not in this channel; reads only this message".into())));
-        let all = if self.has_page_prompt() {
-            Some("every bot, in #all")
-        } else {
-            let shared = !self.current.starts_with('@');
-            shared.then_some("every bot in this channel")
+        let shared = !self.current.starts_with('@');
+        let all = match self.card_page() {
+            // `@all` asks nobody on a card.
+            Some(_) => None,
+            None if self.has_page_prompt() => Some("every bot, in #all"),
+            None => shared.then_some("every bot in this channel"),
         };
         out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
         out.push(("you".into(), "yourself; starts nothing".into(), Kind::Word));

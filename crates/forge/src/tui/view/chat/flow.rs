@@ -129,7 +129,9 @@ pub(super) struct Flow {
     blocks: Vec<Placed>,
     /// The lines that count what a run did, each with its row.
     steps: Vec<(Line, usize)>,
-    /// The first row with words about older messages.
+    /// The first of the rows held for older messages, and the first with
+    /// words about them.
+    older_at: usize,
     older_from: usize,
 }
 
@@ -162,7 +164,8 @@ impl Flow {
         };
         let said = wrap(&said, width);
         let blank = OLDER_ROOM.saturating_sub(said.len());
-        self.older_from = self.rows.len() + blank;
+        self.older_at = self.rows.len();
+        self.older_from = self.older_at + blank;
         self.rows.extend(vec![Row::blank(); blank]);
         // A click on them goes back a little, as the wheel does.
         let back = |line| Row::text(HANG, line, t.muted).on(Target::More(-1));
@@ -263,8 +266,10 @@ impl Flow {
         start.map_or(last, |start| start.saturating_add(*lines).min(last))
     }
 
+    /// The messages that have rows, without what a card asks for.
     fn drawn(&self) -> impl DoubleEndedIterator<Item = &Placed> {
-        self.blocks.iter().filter(|b| b.rows > 0)
+        let blocks = self.blocks.iter().filter(|b| b.rows > 0);
+        blocks.filter(|b| b.spot != Spot::Text)
     }
 
     /// The place whose top row is `top`: by the message there, or by the
@@ -273,12 +278,13 @@ impl Flow {
         if top >= self.last(height) {
             return Place::Newest;
         }
-        self.at(top)
+        self.at(top, height)
     }
 
     /// Whether there are rows below what a pane shows at `place`.
     pub fn more_below(&self, place: &Place, height: usize) -> bool {
-        self.top(place, height) < self.last(height)
+        let end = self.top(place, height).saturating_add(signed(height));
+        end < signed(self.rows.len())
     }
 
     /// `place` by the message on top, even at the newest.
@@ -287,16 +293,36 @@ impl Flow {
         if top > self.last(height) {
             return place.clone();
         }
-        self.at(top)
+        self.at(top, height)
     }
 
-    fn at(&self, top: isize) -> Place {
+    fn at(&self, top: isize, height: usize) -> Place {
         let here = self.drawn().rfind(|b| signed(b.words) <= top);
-        let block = here.or_else(|| self.drawn().next());
+        let block = here
+            .or_else(|| self.text_read_at(top, height))
+            .or_else(|| self.drawn().next());
         Place::At {
             spot: block.map(|b| b.spot.clone()),
             lines: top - block.map_or(0, |b| signed(b.words)),
         }
+    }
+
+    /// What the card asks for, if a pane whose top row is `top` is read by
+    /// it: it's there from its first row, or no message is. Otherwise the
+    /// messages hold the pane, so that older ones that come in between move
+    /// none of them.
+    fn text_read_at(&self, top: isize, height: usize) -> Option<&Placed> {
+        let text = self.blocks.iter().find(|b| b.spot == Spot::Text)?;
+        let end = top.saturating_add(signed(height));
+        let message = self.drawn().next().is_some_and(|b| signed(b.start) < end);
+        (top <= signed(text.start) || !message).then_some(text)
+    }
+
+    /// Whether the first row of `spot`'s message is above those a pane shows
+    /// at `place`.
+    pub fn starts_above(&self, spot: &Spot, place: &Place, height: usize) -> bool {
+        let block = self.blocks.iter().find(|b| b.spot == *spot);
+        block.is_some_and(|b| signed(b.start) < self.top(place, height))
     }
 
     /// `place` scrolled `by` rows down, or up when negative. Blank rows
@@ -343,6 +369,11 @@ impl Flow {
     /// The place with the very first row on top.
     pub fn first(&self, height: usize) -> Place {
         self.place(0, height)
+    }
+
+    /// The place with the rows held for older messages on top.
+    pub fn at_older(&self, height: usize) -> Place {
+        self.place(signed(self.older_at), height)
     }
 
     /// Whether there are more rows than a pane shows.

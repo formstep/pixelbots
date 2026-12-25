@@ -12,10 +12,11 @@ pub(super) fn is_of_one(run: &RunSummary) -> bool {
 }
 
 impl App {
-    /// The runs of the open channel's roll calls that haven't ended, the
-    /// newest first.
+    /// The runs of the roll calls here that haven't ended, the newest
+    /// first.
     pub(super) fn roll_call_here(&self) -> impl Iterator<Item = &RunSummary> {
-        let here = |run: &&RunSummary| run.channel == self.current && run.status.is_active();
+        let place = self.here();
+        let here = move |run: &&RunSummary| run.channel == *place && run.status.is_active();
         self.runs.iter().filter(here).filter(|run| is_of_one(run))
     }
 

@@ -8,6 +8,7 @@ use crate::tui::messages::{Author, Entry, Older};
 use crate::tui::roll_call;
 use forge::cards::ended;
 use forge_proto::{RunStatus, RunSummary};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// How a run stands in a place.
@@ -25,19 +26,19 @@ pub(super) enum Stands {
 /// The runs of a place.
 pub(super) struct Runs<'a> {
     app: &'a App,
-    place: &'a str,
+    place: Cow<'a, str>,
     by_id: HashMap<&'a str, &'a RunSummary>,
     /// Those with a message among the loaded ones.
     wrote: HashSet<&'a str>,
 }
 
 impl<'a> Runs<'a> {
-    /// Those of `place`, whose loaded messages are `entries`.
-    pub fn of(app: &'a App, place: &'a str, entries: &'a [Entry]) -> Self {
+    /// Those of the place you're in, whose loaded messages are `entries`.
+    pub fn here(app: &'a App, entries: &'a [Entry]) -> Self {
         let bots = entries.iter().filter(|e| e.kind == Author::Bot);
         Self {
             app,
-            place,
+            place: app.here(),
             by_id: app.runs.iter().map(|run| (run.id.as_str(), run)).collect(),
             wrote: bots.filter_map(|e| e.run_id.as_deref()).collect(),
         }

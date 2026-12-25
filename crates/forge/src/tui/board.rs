@@ -1,7 +1,7 @@
 //! The Board screen's state (spec §10.1, §17.2, mockup `Board`): the cards
-//! by column, the card the keys are on, the card open with its comments and
-//! activity, and what you are writing. No terminal, no socket: the keys
-//! change it and ask for calls, forged's answers come back as [`BoardMsg`].
+//! by column, the card the keys are on and the one that's open, whose page
+//! is `card_page`'s. No terminal, no socket: the keys change it and ask for
+//! calls, forged's answers come back as [`BoardMsg`].
 //!
 //! The selection is a card, not a place: when a card moves (a bot moved it,
 //! or Ready started it and forged moved it on) the keys go with it.
@@ -14,28 +14,12 @@ pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
 use crate::tui::app::{Focus, Screen};
+use crate::tui::messages::Place;
 use forge::text::{clean, one_line};
 use forge_proto::{
     BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
-    EventRecord, PlannedRun, PostPreview, WorkflowInfo, WorkflowStatus,
+    EventRecord, WorkflowInfo, WorkflowStatus,
 };
-
-/// A comment made, which is a message on its card: which card, the runs it
-/// started, by bot, and the mentions that asked nobody.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Commented {
-    pub number: u64,
-    pub started: Vec<(String, u64)>,
-    pub unknown: Vec<String>,
-}
-
-/// What a comment would start (spec §6.2), to confirm.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Confirm {
-    pub runs: Vec<PlannedRun>,
-    /// Mentions that would ask nobody.
-    pub unknown: Vec<String>,
-}
 
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,20 +33,8 @@ pub enum BoardCall {
     Open(u64),
     /// A change to a card's fields; the runtime names the factory.
     Edit(CardEditParams),
-    /// Which runs a comment would start, to confirm them.
-    CommentPreview {
-        number: u64,
-        text: String,
-    },
-    Comment {
-        number: u64,
-        text: String,
-    },
     /// Pause a card's workflow run, or let one you paused go on.
-    Hold {
-        run: u64,
-        hold: Hold,
-    },
+    Hold { run: u64, hold: Hold },
     /// The factory's workflows, for `/workflow` to offer.
     Workflows,
 }
@@ -76,13 +48,6 @@ pub enum BoardMsg {
     Opened(Box<CardDetail>),
     /// A change was made, and the card is now as given; or why not.
     Changed(Result<Box<CardInfo>, String>),
-    Commented(Result<Commented, String>),
-    /// What a comment would start, for the comment `text` on `number`.
-    Previewed {
-        number: u64,
-        text: String,
-        preview: PostPreview,
-    },
     /// What became of a workflow run `space` paused or let go on, or why
     /// not.
     Held(Result<(u64, WorkflowStatus), String>),
@@ -92,28 +57,8 @@ pub enum BoardMsg {
     Failed(String),
 }
 
-/// The comment you're writing on a card, under the board.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prompt {
-    pub number: u64,
-    pub text: String,
-    /// What it would start, once forged said: `⏎` then comments and starts
-    /// them, `esc` goes back to writing.
-    pub confirm: Option<Confirm>,
-}
-
-/// What was sent to forged and waits for its answer: one thing at a time,
-/// so no answer is taken for another's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Awaiting {
-    /// The comment you're writing, which stays open until then, so a
-    /// refusal loses nothing you wrote.
-    Prompt,
-    /// `space` or `/workflow`.
-    Change,
-}
-
-/// The last thing a change said, shown on the board's title line.
+/// The last thing a change said, shown on the board's title line, and on a
+/// card's page under its facts until the next key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub text: String,
@@ -151,47 +96,25 @@ pub struct Board {
     pub column: usize,
     /// The card the keys are on.
     pub selected: Option<u64>,
-    /// The card open with its comments and activity (⏎), and what's
-    /// loaded of it.
+    /// The card whose page is open (⏎), and its activity once it's loaded.
     pub open: Option<u64>,
     pub detail: Option<CardDetail>,
     /// The chat or Waiting, where the open card was opened from there, and
     /// the focus you had: `esc` goes back to it.
     pub back_to: Option<(Screen, Focus)>,
-    /// Lines scrolled down in the open card.
-    pub scroll: usize,
-    pub prompt: Option<Prompt>,
-    /// A change sent to forged whose answer hasn't come.
-    pub awaiting: Option<Awaiting>,
+    /// Where the open card's page is scrolled to; none until all of the
+    /// card is here, and then where it opened.
+    pub place: Option<Place>,
+    /// Whether a change (`space`, `/workflow`) was sent to forged whose
+    /// answer hasn't come: one at a time, so no answer is taken for
+    /// another's.
+    pub awaiting: bool,
     pub notice: Option<Notice>,
     /// The board was asked for (on connecting, since the chat names
     /// cards, and on every visit): from then on it's kept current.
     pub visited: bool,
     /// The factory's workflows, as loaded with the board.
     pub workflows: Vec<WorkflowInfo>,
-}
-
-impl Prompt {
-    /// An empty one, on card `number`.
-    pub fn on(number: u64) -> Self {
-        Self {
-            number,
-            text: String::new(),
-            confirm: None,
-        }
-    }
-
-    /// Whether you've written something in it.
-    pub fn is_written_in(&self) -> bool {
-        !self.text.trim().is_empty()
-    }
-
-    /// Text pasted into it, on one line. An edit asks again what the
-    /// comment would start.
-    pub fn paste(&mut self, line: &str) {
-        self.text.push_str(line);
-        self.confirm = None;
-    }
 }
 
 impl Board {
@@ -241,27 +164,20 @@ impl Board {
         self.reload()
     }
 
-    /// An answer from forged; what to load because of it.
-    pub fn take(&mut self, msg: BoardMsg) -> Vec<BoardCall> {
+    /// An answer from forged.
+    pub fn take(&mut self, msg: BoardMsg) {
         match msg {
             BoardMsg::Loaded(info) if self.wants(&info) => self.loaded(info),
             BoardMsg::Loaded(_) => {}
             BoardMsg::Boards(boards) => self.boards = boards,
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
-            BoardMsg::Commented(reply) => self.commented(reply),
-            BoardMsg::Previewed {
-                number,
-                text,
-                preview,
-            } => return self.previewed(number, text, preview),
             BoardMsg::Held(reply) => self.held(reply),
             BoardMsg::Workflows(list) => self.workflows = list,
             BoardMsg::Failed(why) => {
                 self.notice = Some(Notice::refusal(clean(&why)));
             }
         }
-        Vec::new()
     }
 
     /// Its columns, left to right; none until it's loaded.
@@ -396,67 +312,20 @@ impl Board {
     }
 
     /// forged's answer to a change: the keys follow the card, and what came
-    /// of it is said.
+    /// of it is said, unless the card's page is open, whose facts say it.
     pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
-        self.awaiting = None;
+        self.awaiting = false;
         match reply {
             Ok(card) => {
                 self.selected = Some(card.number);
                 self.column = self.column_of(&card).unwrap_or(self.column);
-                self.notice = Some(Notice::news(said(&card)));
+                let shown = self.open == Some(card.number);
+                self.notice = (!shown).then(|| Notice::news(said(&card)));
                 // Shown at once; the events that follow load the rest.
                 let mut cards = self.info.iter_mut().flat_map(|b| &mut b.cards);
                 if let Some(shown) = cards.find(|c| c.number == card.number) {
                     *shown = *card;
                 }
-            }
-            Err(why) => {
-                self.notice = Some(Notice::refusal(clean(&why)));
-            }
-        }
-    }
-
-    /// forged said what the comment you're writing would start: one that
-    /// starts a bot, or has an `@` in it, waits for you to confirm, since
-    /// nothing else here says that a comment may; else it's sent.
-    pub fn previewed(&mut self, number: u64, text: String, preview: PostPreview) -> Vec<BoardCall> {
-        // One you changed meanwhile is yours to send again.
-        let asked = |prompt: &&mut Prompt| prompt.number == number && prompt.text.trim() == text;
-        let Some(prompt) = self.prompt.as_mut().filter(asked) else {
-            self.awaiting = None;
-            return Vec::new();
-        };
-        if !preview.mentioned && preview.runs.is_empty() {
-            return vec![BoardCall::Comment { number, text }];
-        }
-        self.awaiting = None;
-        prompt.confirm = Some(Confirm {
-            runs: preview.runs,
-            unknown: preview.unknown_mentions,
-        });
-        Vec::new()
-    }
-
-    pub fn commented(&mut self, reply: Result<Commented, String>) {
-        let awaited = self.awaiting.take();
-        match reply {
-            Ok(done) => {
-                if awaited == Some(Awaiting::Prompt) {
-                    self.prompt = None;
-                }
-                let mut said = vec![format!("commented on #{}", done.number)];
-                for (bot, run) in &done.started {
-                    said.push(format!("started {} as run #{run}", clean(bot)));
-                }
-                if !done.unknown.is_empty() {
-                    let names: Vec<String> = done
-                        .unknown
-                        .iter()
-                        .map(|m| format!("@{}", clean(m)))
-                        .collect();
-                    said.push(format!("asked nobody for {}", names.join(", ")));
-                }
-                self.notice = Some(Notice::news(said.join(" · ")));
             }
             Err(why) => {
                 self.notice = Some(Notice::refusal(clean(&why)));
@@ -660,42 +529,31 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_refused_change_keeps_what_you_wrote_and_says_why() {
+    fn what_came_of_a_change_is_said_and_why_it_was_refused() {
         let mut b = Board::default();
         b.loaded(board());
-        b.prompt = Some(Prompt {
-            text: "Needs a header row.".into(),
-            ..Prompt::on(61)
-        });
-        b.awaiting = Some(Awaiting::Prompt);
-        b.commented(Err("there's no card #61\u{1b}[2J".into()));
-        assert!(b.prompt.is_some(), "kept");
+        b.awaiting = true;
+        b.changed(Err("there's no card #61\u{1b}[2J".into()));
         assert_eq!(
             b.notice,
-            Some(Notice {
-                text: "there's no card #61".into(),
-                refused: true
-            })
+            Some(Notice::refusal("there's no card #61".into()))
         );
-        b.awaiting = Some(Awaiting::Prompt);
-        b.commented(Ok(Commented {
-            number: 61,
-            started: Vec::new(),
-            unknown: Vec::new(),
-        }));
-        assert_eq!(b.prompt, None);
+        assert!(!b.awaiting);
 
         let started = running(
             card(63, CardColumn::InProgress, "Docs"),
             153,
             RunStatus::Queued,
         );
-        b.changed(Ok(Box::new(started)));
+        b.changed(Ok(Box::new(started.clone())));
         assert_eq!((b.column, b.selected), (IN_PROGRESS, Some(63)));
         assert_eq!(
             b.notice.as_ref().map(|n| n.text.as_str()),
             Some("#63 · in progress · ● run #153 queued")
         );
+        b.open = Some(63);
+        b.changed(Ok(Box::new(started)));
+        assert_eq!(b.notice, None, "its page says it");
     }
 
     #[test]

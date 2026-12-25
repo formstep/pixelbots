@@ -99,20 +99,6 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// The end of `text` that fits in `width` columns.
-pub(super) fn tail(text: &str, width: usize) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    let mut used = 0;
-    for (piece, w) in drawn(text).rev() {
-        if used + w > width {
-            break;
-        }
-        used += w;
-        out.push(piece);
-    }
-    out.into_iter().rev().collect()
-}
-
 /// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
 pub(super) fn lasted(ms: i64) -> String {
     match ms / 1_000 {
@@ -279,7 +265,6 @@ mod tests {
         assert_eq!(wrap("one two three", 7), ["one two", "three"]);
         assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(wrap("a\n\nb", 10), ["a", "", "b"]);
-        assert_eq!(tail("hello world", 5), "world");
     }
 
     #[test]
@@ -380,7 +365,6 @@ mod tests {
             "⚠️…",
             "two columns each, and the mark"
         );
-        assert_eq!(tail("a⚠️b", 3), "⚠️b");
     }
 
     #[test]

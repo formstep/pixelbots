@@ -1,27 +1,26 @@
 //! The Board screen (spec §10.1, mockup `Board`): the boards' names where
 //! there's more than one and the last thing a change said, the columns of
-//! cards, and under them what the selected card's own lines don't say of it,
-//! or the prompt you are writing.
+//! cards, and under them what the selected card's own lines don't say of it.
+//! A card that's open has all of it, as a place of the chat's.
 //!
 //! With the board's details off (spec §17.1) a card's state is said in
-//! words without run numbers and a comment's confirm line leaves out the
-//! models. The columns are drawn by `columns`, an open card by `card`.
+//! words without run numbers. The columns are drawn by `columns`.
 
 mod columns;
 
 use super::chrome::{hrule, part, place};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{tail, tail_cut, wrap};
+use super::text::{tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::board::{Board, Confirm, Prompt};
+use crate::tui::board::Board;
 use crate::tui::spots::Target;
 use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
-use forge_proto::{Actor, CardInfo, PlannedRun};
+use forge_proto::{Actor, CardInfo};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -41,17 +40,13 @@ fn blank(app: &App, area: Rect) -> u16 {
 }
 
 /// The board's parts from the top, blank rows between: the boards' names,
-/// then the columns or the open card, then the selected card or what you're
-/// writing. With one board there's no name to say: its row is the blank one
-/// over the columns, with what a change said in it.
+/// then the columns, then the selected card. With one board there's no name
+/// to say: its row is the blank one over the columns, with what a change
+/// said in it.
 fn parts(app: &App, area: Rect) -> [Rect; 5] {
     let (b, pad) = (&app.board, blank(app, area));
     let around = if b.has_others() { pad } else { 0 };
-    let bottom = match &b.prompt {
-        Some(prompt) => prompt_height(prompt) + pad * 2,
-        None if area.height >= STRIP && b.open.is_none() => 5 + pad * 2,
-        None => 0,
-    };
+    let bottom = if area.height >= STRIP { 5 + pad * 2 } else { 0 };
     Layout::vertical([
         Constraint::Length(around),
         Constraint::Length(1),
@@ -62,14 +57,11 @@ fn parts(app: &App, area: Rect) -> [Rect; 5] {
     .areas(area)
 }
 
-/// The most rows the open card can be scrolled in a board `area` large.
-pub(super) fn card_scroll_most(app: &App, area: Rect) -> usize {
-    let [_, _, _, body, _] = parts(app, area);
-    super::card::scroll_most(app, inside(body))
-}
-
 pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
+    if b.open.is_some() && b.info.is_some() {
+        return super::chat::card_page(frame, app, t, area);
+    }
     let pad = blank(app, area);
     let [_, title, _, body, under] = parts(app, area);
     title_line(frame, app, t, title);
@@ -91,7 +83,6 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             inside(body),
             &[Row::text(0, "loading the board…", t.muted)],
         ),
-        (Some(_), _) if b.open.is_some() => super::card::card(frame, app, t, inside(body)),
         (Some(_), _) => whole = columns::columns(frame, app, t, body, pad),
     }
     if under.height == 0 {
@@ -103,9 +94,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..inside(under)
     };
     hrule(frame, t, under);
-    if let Some(prompt) = &b.prompt {
-        draw_prompt(frame, app, t, prompt, text);
-    } else if let (Some(card), Some(whole)) = (b.current(), whole) {
+    if let (Some(card), Some(whole)) = (b.current(), whole) {
         let rows = summary(app, card, whole, t, text);
         // Of a card that has no more to say they stay empty: closing them
         // would move the columns as you go from card to card.
@@ -259,14 +248,6 @@ fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: R
     rows
 }
 
-/// What the open card says about its run, under a line that names its
-/// assignee, and what comes after it.
-pub(super) fn facts(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Row> {
-    let mut rows = Vec::from_iter(run_row(app, card, t, room));
-    rows.extend(comes_of_it(app, card, t, room));
-    rows
-}
-
 /// `state` in its tone, and `whose` it is as plain words.
 fn state_of(app: &App, state: &State, whose: Option<&str>, t: &Theme, room: usize) -> Spans {
     let words = tail_cut(&said(app, state), room);
@@ -331,94 +312,10 @@ fn then(b: &Board, card: &CardInfo) -> String {
     )
 }
 
-pub(super) fn labeled(label: &str, spans: Vec<Span<'static>>, t: &Theme) -> Row {
+fn labeled(label: &str, spans: Vec<Span<'static>>, t: &Theme) -> Row {
     let mut all = vec![Span::styled(format!("{label:<LABEL$}"), t.muted)];
     all.extend(spans);
     Row::new(0, all)
-}
-
-fn prompt_height(prompt: &Prompt) -> u16 {
-    if prompt.confirm.is_some() { 3 } else { 2 }
-}
-
-/// The comment you're writing, with the cursor where you type.
-fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, area: Rect) {
-    let width = usize::from(area.width);
-    let label = format!("comment on #{}", prompt.number);
-    let typed = tail(&prompt.text, width.saturating_sub(wide(&label) + 3));
-    let x = area.x + u16::try_from(wide(&label) + 3 + wide(&typed)).unwrap_or(u16::MAX);
-    let row = |by: u16| Rect {
-        y: area.y + by,
-        height: 1,
-        ..area
-    };
-    if let Some(confirm) = &prompt.confirm {
-        let starts = confirm_line(app, t, prompt.number, confirm, width);
-        frame.render_widget(starts, row(1));
-    }
-    let line = vec![
-        Span::styled(label, t.muted),
-        Span::styled(" › ", t.accent),
-        Span::styled(typed, t.text),
-    ];
-    frame.render_widget(Line::from(line), row(0));
-    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
-}
-
-/// What a comment would start (spec §6.2): each bot, its model with the
-/// board's details on (§17.1), and the card if its run would be the card's;
-/// who it asks nobody for. Too wide, the keys go first, then where the
-/// bots answer.
-fn confirm_line(
-    app: &App,
-    t: &Theme,
-    number: u64,
-    confirm: &Confirm,
-    width: usize,
-) -> Line<'static> {
-    let models = app.details.shows(Screen::Board);
-    // The card's own run first: what's said of the rest stands after them.
-    let (own, asked): (Vec<_>, Vec<_>) = confirm.runs.iter().partition(|r| r.card == Some(number));
-    let who = |r: &PlannedRun| {
-        let model = r.model.as_deref().filter(|_| models);
-        let model = model.map(|m| format!(" ({})", clean(m)));
-        format!("{}{}", clean(&r.bot), model.unwrap_or_default())
-    };
-    let own = own
-        .into_iter()
-        .map(|r| format!("{} on #{number} as its run", who(r)));
-    let names: Vec<String> = own.chain(asked.iter().map(|r| who(r))).collect();
-    let starts = if names.is_empty() {
-        vec![Span::styled("starts nobody", t.muted)]
-    } else {
-        vec![
-            Span::styled("starts ", t.muted),
-            Span::styled(names.join(", "), t.accent),
-        ]
-    };
-    let place = (!asked.is_empty()).then(|| Span::styled(" to answer on the card", t.muted));
-    let (all, unknown): (Vec<&String>, Vec<&String>) =
-        confirm.unknown.iter().partition(|m| *m == "all");
-    let mut nobody = Vec::new();
-    if !unknown.is_empty() {
-        let names: Vec<String> = unknown.iter().map(|m| format!("@{}", clean(m))).collect();
-        let none = format!(" · no bot {}", names.join(", "));
-        nobody.push(Span::styled(none, t.bad));
-    }
-    if !all.is_empty() {
-        nobody.push(Span::styled(" · @all asks nobody on a card", t.bad));
-    }
-    let keys = Span::styled(" · ⏎ comment · esc edit", t.muted);
-    let line = |place: Option<&Span<'static>>, keys: Option<&Span<'static>>| {
-        let spans = starts.iter().chain(place).chain(&nobody).chain(keys);
-        Line::from(spans.cloned().collect::<Vec<_>>())
-    };
-    let ladder = [(place.as_ref(), Some(&keys)), (place.as_ref(), None)];
-    let fits = ladder
-        .into_iter()
-        .map(|(place, keys)| line(place, keys))
-        .find(|line| line.width() <= width);
-    fits.unwrap_or_else(|| line(None, None))
 }
 
 #[cfg(test)]

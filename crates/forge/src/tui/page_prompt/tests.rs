@@ -101,16 +101,32 @@ pub(crate) fn refused() -> App {
 /// A page by its name, and what a message from it says it's about.
 type Page = (&'static str, fn() -> App, &'static str);
 
-/// Every page that has a prompt.
-pub(crate) const PAGES: [Page; 7] = [
+/// Every page whose prompt asks a bot about it.
+pub(crate) const PAGES: [Page; 6] = [
     ("the board", on_board, "from board · #64"),
-    ("an open card", on_an_open_card, "from board · #64"),
     ("files", on_files, "from files"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
     ("routines", || runs(Part::Overview), "from factory"),
     ("the log", || runs(Part::Log), "from factory · log"),
     ("settings", on_settings, "from settings"),
 ];
+
+/// Every page that has a prompt: those, and a card's own, which writes on
+/// the card.
+pub(crate) fn pages() -> impl Iterator<Item = (&'static str, fn() -> App)> {
+    let pages = PAGES.into_iter().map(|(name, page, _)| (name, page));
+    pages.chain([("an open card", on_an_open_card as fn() -> App)])
+}
+
+/// Whether the footer says which key goes to the prompt.
+fn says_tab(app: &App) -> bool {
+    let write = if app.card_page().is_some() {
+        "tab write"
+    } else {
+        "tab ask"
+    };
+    hint_line(app).contains(write)
+}
 
 /// forged tells this line from what you wrote (`forge_core::chat::stop`), so
 /// `@all stop` is a stop from a page too.
@@ -152,11 +168,11 @@ fn refusal(app: &App) -> &str {
 
 #[test]
 fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
-    for (name, page, _) in PAGES {
+    for (name, page) in pages() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
             app.focus = focus;
-            assert!(hint_line(&app).contains("tab ask"), "{name}, {focus:?}");
+            assert!(says_tab(&app), "{name}, {focus:?}: {}", hint_line(&app));
             press(&mut app, KeyCode::Tab);
             assert_eq!(app.focus, Focus::Typing, "{name}, {focus:?}");
             assert!(
@@ -325,9 +341,6 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
         cards: vec![odd],
         ..cards()
     })));
-    let mut open = board;
-    press(&mut open, KeyCode::Enter);
-    assert_eq!(open.board.open, Some(61));
     let mut files = on_files();
     files.update(Msg::Files(FilesMsg::Listed(vec![file(
         9,
@@ -341,7 +354,7 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
     ran.update(Msg::Runs(vec![odd]));
     ran.open_part(Part::Runs);
     for (page, says) in [
-        (open, "look\nfrom board · #61"),
+        (board, "look\nfrom board · #61"),
         (files, "look\nfrom files"),
         (ran, "look\nfrom factory · run #152"),
     ] {
@@ -655,9 +668,8 @@ fn chat() -> App {
 }
 
 /// Every screen that has the prompt, the keys on it and not in the prompt.
-fn screens() -> impl Iterator<Item = (&'static str, fn() -> App)> {
-    let pages = PAGES.into_iter().map(|(name, page, _)| (name, page));
-    pages.chain([("the chat", chat as fn() -> App)])
+pub(crate) fn screens() -> impl Iterator<Item = (&'static str, fn() -> App)> {
+    pages().chain([("the chat", chat as fn() -> App)])
 }
 
 #[test]
@@ -691,9 +703,9 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
 
 #[test]
 fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
-    for (name, page, _) in PAGES {
+    for (name, page) in pages() {
         let mut app = hidden(page());
-        assert!(hint_line(&app).contains("tab ask"), "{name}");
+        assert!(says_tab(&app), "{name}: {}", hint_line(&app));
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Typing, "{name}");
         type_text(&mut app, "look");

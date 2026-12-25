@@ -1,6 +1,7 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
 //! the board, the files, the factory and the settings, so that you can ask a
-//! bot from wherever you are. Here is where such a message goes, what it
+//! bot from wherever you are; on a card's own page it writes on the card
+//! (`card_page`). Here is where such a message goes, what it
 //! says it's about, and what came of it. Its keys are the composer's
 //! (`keys`), and it's drawn by `view::page_prompt`.
 
@@ -18,8 +19,10 @@ pub(super) const ALL: &str = "all";
 /// in your message it would read as yours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum About {
-    /// The card that's open or picked.
+    /// The board's columns, and the card that's picked there.
     Board(Option<u64>),
+    /// A card's own page: what you write there is said on the card.
+    Card(u64),
     Files,
     /// The factory page's lists, on anything but a run: a bot or a routine
     /// has a name and no number.
@@ -37,13 +40,14 @@ impl About {
             Self::Board(card) => card.map(|n| format!("#{n}")),
             // `run` before it: `#152` alone would be a card's number.
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
-            Self::Files | Self::Factory | Self::Log | Self::Settings => None,
+            // The page's title says it.
+            Self::Card(_) | Self::Files | Self::Factory | Self::Log | Self::Settings => None,
         }
     }
 
     fn screen(self) -> Screen {
         match self {
-            Self::Board(_) => Screen::Board,
+            Self::Board(_) | Self::Card(_) => Screen::Board,
             Self::Files => Screen::Files,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
@@ -70,6 +74,9 @@ impl fmt::Display for About {
 pub enum Said {
     /// It was posted in `channel`.
     Sent { channel: String, posted: Posted },
+    /// It stands on the card whose page this is, and named somebody who
+    /// can't be asked there.
+    Wrong(String),
     /// Why it wasn't; what you wrote is still in the prompt.
     Refused(String),
 }
@@ -158,10 +165,10 @@ impl App {
         }
         match self.screen {
             Screen::Chat | Screen::Waiting | Screen::Memory => None,
-            Screen::Board => {
-                let card = self.board.current().map(|card| card.number);
-                Some(About::Board(self.board.open.or(card)))
-            }
+            Screen::Board => Some(match self.board.open {
+                Some(card) => About::Card(card),
+                None => About::Board(self.board.current().map(|card| card.number)),
+            }),
             Screen::Files => Some(About::Files),
             Screen::Factory => Some(match self.factory.part {
                 Part::Overview => match self.selected_run() {
@@ -279,6 +286,15 @@ impl App {
         // Else you've gone on to something else, or write already.
         let waits = self.screen == about.screen() && self.focus != Focus::Typing;
         match answer {
+            // The message stands on the page itself: only what's wrong with
+            // it is left to say.
+            Ok(posted) if self.card_page().is_some_and(|n| about == About::Card(n)) => {
+                match Self::nobody_on_card(&posted.unknown) {
+                    Some(wrong) if waits => self.say_on_page(Said::Wrong(wrong)),
+                    Some(wrong) => self.note(&wrong),
+                    None => {}
+                }
+            }
             Ok(posted) if waits => {
                 let channel = sent.channel;
                 self.say_on_page(Said::Sent { channel, posted });

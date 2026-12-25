@@ -679,7 +679,7 @@ mod tests {
             let shown = app.entries().last().map(|e| e.text.as_str());
             assert_eq!(shown, Some(text), "shown as it was said");
         }
-        assert_eq!((&app.dialog, app.board.awaiting), (&None, None));
+        assert_eq!((&app.dialog, app.board.awaiting), (&None, false));
     }
 
     #[test]

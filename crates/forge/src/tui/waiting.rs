@@ -193,15 +193,7 @@ impl App {
             (KeyCode::Char('e'), Some(Item::Ask(_)))
                 if matches!(self.card().map(|a| &a.ask), Some(Ask::Permission(_))) =>
             {
-                // A card's page has no asks to answer.
-                let on_a_card = self.waiting_selected().and_then(|item| self.arose_in(item));
-                let note = match on_a_card.and_then(card_of) {
-                    Some(_) => {
-                        "a command asked on a card can't be edited: deny it and say what to run"
-                    }
-                    None => "open it where it was asked (o) to edit its command",
-                };
-                self.note(note);
+                self.note("open it where it was asked (o) to edit its command");
                 Vec::new()
             }
             (_, Some(Item::Ask(_))) => match self.live_card() {

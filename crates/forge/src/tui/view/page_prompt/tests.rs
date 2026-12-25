@@ -59,7 +59,7 @@ fn it_says_whom_you_would_ask_and_about_what() {
     let ask = "Ask lead · @ another bot";
     for (name, page, _) in PAGES {
         let says = match name {
-            "the board" | "an open card" => "Ask lead about #64 · @ another bot",
+            "the board" => "Ask lead about #64 · @ another bot",
             "runs" => "Ask lead about run #1 · @ another bot",
             _ => ask,
         };
@@ -82,12 +82,7 @@ fn it_says_whom_you_would_ask_and_about_what() {
 /// text and under it only where the page keeps its own beside them.
 #[test]
 fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it() {
-    let chat = (
-        "the chat",
-        crate::tui::keys::tests::with_bots as fn() -> App,
-        "",
-    );
-    for (name, screen, _) in PAGES.into_iter().chain([chat]) {
+    for (name, screen) in pages::screens() {
         for (size, takes) in [
             ((60, 20), 2),
             ((80, 24), 2),
@@ -166,12 +161,7 @@ fn while_you_write_its_rule_names_what_it_is_about_and_not_where_you_are() {
 #[test]
 fn a_page_stays_where_it_is_as_you_write_on() {
     let size = (108, 40);
-    let chat = (
-        "the chat",
-        crate::tui::keys::tests::with_bots as fn() -> App,
-        "",
-    );
-    for (name, page, _) in PAGES.into_iter().chain([chat]) {
+    for (name, page) in pages::screens() {
         let mut app = sized(page(), size);
         app.focus = Focus::Typing;
         let head = |app: &App| {
@@ -432,13 +422,18 @@ fn a_list_over_a_page_stands_alone_on_its_rows() {
 
 #[test]
 fn every_pages_footer_says_how_to_write_at_80_columns() {
-    for (name, page, _) in PAGES {
+    for (name, page) in pages::pages() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = sized(page(), SMALL);
             app.focus = focus;
             let text = screen(&app, 80, 24);
             let footer = text.lines().last().expect("a footer");
-            assert!(footer.contains("   tab ask"), "{name}: {footer}");
+            let write = if app.card_page().is_some() {
+                "   tab write"
+            } else {
+                "   tab ask"
+            };
+            assert!(footer.contains(write), "{name}: {footer}");
         }
         let app = sized(written(page(), "look"), SMALL);
         let text = screen(&app, 80, 24);
@@ -452,7 +447,20 @@ fn every_pages_footer_says_how_to_write_at_80_columns() {
 }
 
 #[test]
-fn every_page_holds_from_60_by_20_and_survives_a_few_cells() {
+fn every_page_survives_a_few_cells() {
+    for (_, page) in pages::pages() {
+        for (width, height) in [(1, 1), (3, 2), (8, 4), (12, 5), (20, 7), (200, 6), (6, 60)] {
+            let app = sized(page(), (width, height));
+            for t in [Theme::color(), Theme::plain()] {
+                buffer(&app, &t, width, height);
+                buffer(&written(page(), "look at it"), &t, width, height);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_page_holds_from_60_by_20() {
     for (name, page, about) in PAGES {
         for writing in [false, true] {
             let app = if writing {
@@ -465,13 +473,6 @@ fn every_page_holds_from_60_by_20_and_survives_a_few_cells() {
             let named = number(about).filter(|_| writing);
             assert_eq!(words(&rule), Vec::from_iter(named), "{name}");
             assert_eq!(text.contains("look at it"), writing, "{name}: {text}");
-            for (width, height) in [(1, 1), (3, 2), (8, 4), (12, 5), (20, 7), (200, 6), (6, 60)] {
-                let app = sized(page(), (width, height));
-                for t in [Theme::color(), Theme::plain()] {
-                    buffer(&app, &t, width, height);
-                    buffer(&written(page(), "look at it"), &t, width, height);
-                }
-            }
         }
     }
 }
@@ -501,12 +502,7 @@ fn the_chat_has_the_prompt_the_pages_have() {
 /// of it: the page goes on to the footer's rule.
 #[test]
 fn hidden_it_leaves_the_screen_all_of_the_body() {
-    let chat = (
-        "the chat",
-        crate::tui::keys::tests::with_bots as fn() -> App,
-        "",
-    );
-    for (name, screen, _) in PAGES.into_iter().chain([chat]) {
+    for (name, screen) in pages::screens() {
         for size in [(60, 20), SMALL, (108, 40), BIG] {
             let mut app = sized(screen(), size);
             let whole = crate::tui::view::body(&app);

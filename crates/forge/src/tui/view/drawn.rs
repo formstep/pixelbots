@@ -6,6 +6,7 @@
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
@@ -31,6 +32,7 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
 mod asks;
+mod card;
 mod forms;
 mod mentions;
 mod pages;

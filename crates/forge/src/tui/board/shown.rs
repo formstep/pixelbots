@@ -45,7 +45,7 @@ impl Board {
     /// A change on its way keeps the board it was made on.
     pub fn step_board(&mut self, by: isize) -> Vec<BoardCall> {
         let boards: Vec<String> = self.linked().map(|(p, _)| p.to_string()).collect();
-        if self.awaiting.is_some() || !self.has_others() {
+        if self.awaiting || !self.has_others() {
             return Vec::new();
         }
         let at = self.place().map_or(0, |(at, _)| at - 1);
@@ -56,7 +56,7 @@ impl Board {
     /// Show the board of `project`, if it's linked. A change on its way
     /// keeps the board it was made on.
     pub fn show_project(&mut self, project: &str) -> Vec<BoardCall> {
-        if self.awaiting.is_some() || !self.linked().any(|(p, _)| p == project) {
+        if self.awaiting || !self.linked().any(|(p, _)| p == project) {
             return Vec::new();
         }
         self.picked = Some(project.into());
@@ -98,6 +98,7 @@ impl Board {
         self.column = 0;
         self.open = None;
         self.detail = None;
+        self.place = None;
         self.notice = None;
     }
 }
@@ -105,8 +106,8 @@ impl Board {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::tui::board::BoardMsg;
     use crate::tui::board::tests::board;
-    use crate::tui::board::{Awaiting, BoardMsg};
     use forge_proto::{CardColumn, ColumnCount, EventRecord};
 
     fn summary(project: Option<&str>, linked: bool, backlog: u64, done: u64) -> BoardSummary {
@@ -194,7 +195,7 @@ pub(crate) mod tests {
         b.take(BoardMsg::Boards(vec![summary(Some("shop"), true, 5, 0)]));
         assert_eq!(b.step_board(1), [], "the only one");
         let mut b = on_shop();
-        b.awaiting = Some(Awaiting::Change);
+        b.awaiting = true;
         assert_eq!(b.step_board(1), []);
         assert_eq!(b.project(), Some("shop"));
     }

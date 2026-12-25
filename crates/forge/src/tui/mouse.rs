@@ -62,6 +62,7 @@ impl App {
             Target::Board(project) => return self.go_to_board(&project),
             Target::Steps(line) => self.open_steps(&line),
             Target::Newest => self.show_newest(),
+            Target::Text => self.show_the_text(),
             Target::More(notches) => return self.wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Edge | Target::Covered => {}
@@ -374,8 +375,15 @@ pub(crate) mod tests {
         click_target(&mut app, Listed::Card(61));
         assert_eq!(app.board.open, Some(61), "the one it has picked");
 
+        app.close_card();
+        // Another bot's run is said under the columns.
+        let mut board = app.board.info.clone().expect("a board");
+        for run in board.cards.iter_mut().filter_map(|card| card.run.as_mut()) {
+            run.bot = "qa".into();
+        }
+        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
         app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
-        let effects = click_on(&mut app, "● working");
+        let effects = click_target(&mut app, Target::Run(152));
         assert_eq!(
             (app.screen, app.factory.part),
             (Screen::Factory, Part::Runs)
@@ -391,9 +399,6 @@ pub(crate) mod tests {
         app.update(Msg::Board(BoardMsg::Boards(boards())));
         app.focus = Focus::Navigating;
         let mut app = drawn(app, 164, 40);
-        app.board.open = Some(63);
-        assert!(click_on(&mut app, "shop   web").is_empty());
-        assert_eq!(app.board.open, None, "from a card back to the columns");
         assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
         assert_eq!(app.board.project(), Some("web"));
         assert_eq!(app.focus, Focus::Within);
@@ -438,21 +443,6 @@ pub(crate) mod tests {
         app.focus = Focus::Navigating;
         click_on(&mut app, "Answer developer's request");
         assert_eq!(app.focus, Focus::Navigating);
-    }
-
-    /// A comment half written isn't lost to a stray click.
-    #[test]
-    fn no_click_leaves_what_you_write_on_the_board() {
-        let mut app = crate::tui::keys::board::tests::on_board();
-        press(&mut app, KeyCode::Char('c'));
-        type_text(&mut app, "Export");
-        let mut app = drawn(app, 164, 40);
-        let before = app.board.prompt.clone();
-        assert!(before.as_ref().is_some_and(|p| p.text == "Export"));
-        click_target(&mut app, Target::Screen(Screen::Chat));
-        click_on(&mut app, "done");
-        assert_eq!(app.screen, Screen::Board);
-        assert_eq!(app.board.prompt, before);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's

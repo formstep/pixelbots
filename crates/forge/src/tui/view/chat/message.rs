@@ -17,7 +17,7 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
 use crate::tui::view::words::{Words, mine};
-use forge::text::one_line;
+use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
@@ -71,7 +71,7 @@ pub(super) struct Page<'a> {
 impl Page<'_> {
     /// What a message says, each card it names that the board has drawn
     /// as a link (spec §6.2), and your name marked in a bot's.
-    fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
+    pub fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
         let links = self.app.links(text);
@@ -94,25 +94,37 @@ impl Page<'_> {
         let Some(text) = self.app.notice(index) else {
             return Vec::new().into();
         };
-        let line = format!("forge {} · {text}", clock(e.ts_ms));
+        self.forge_says(e.ts_ms, &text).into()
+    }
+
+    /// Forge's own `text`, as one of its notices.
+    pub fn forge_says(&self, ts_ms: i64, text: &str) -> Vec<Row> {
+        let line = format!("forge {} · {text}", clock(ts_ms));
         // The rows after its first are set in, so two notices in a row are
         // told apart.
         let lines = wrap(&line, self.width.saturating_sub(usize::from(HANG)));
         let indents = std::iter::once(HANG).chain(std::iter::repeat(HANG * 2));
         let rows = indents.zip(lines);
-        let rows: Vec<Row> = rows
-            .map(|(indent, line)| Row::text(indent, line, self.t.muted))
-            .collect();
-        rows.into()
+        rows.map(|(indent, line)| Row::text(indent, line, self.t.muted))
+            .collect()
     }
 
-    /// Your message: `you` in the accent, on the edge bots' names are on,
-    /// and what you wrote.
-    pub fn yours(&self, e: &Entry) -> Block {
-        let mut head = vec![
+    /// The head over what you wrote: `you` in the accent, on the edge bots'
+    /// names are on.
+    pub fn your_head(&self, ts_ms: i64) -> Vec<Span<'static>> {
+        vec![
             Span::styled("you", self.t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {}", clock(e.ts_ms)), self.t.muted),
-        ];
+            Span::styled(format!(" {}", clock(ts_ms)), self.t.muted),
+        ]
+    }
+
+    /// Your message, and in its head when a bot will read it, if it's
+    /// `waiting` for one to.
+    pub fn yours(&self, e: &Entry, waiting: Option<&str>) -> Block {
+        let mut head = self.your_head(e.ts_ms);
+        if let Some(when) = waiting {
+            head.push(Span::styled(format!(" · {}", clean(when)), self.t.muted));
+        }
         if e.hidden {
             head.push(Span::styled(
                 " · hidden from bots · /share shows it",
@@ -130,7 +142,7 @@ impl Page<'_> {
     }
 
     /// Who a bot's message is by, and when it wrote it.
-    fn head(&self, bot: &str, ts_ms: i64) -> [Span<'static>; 4] {
+    pub fn head(&self, bot: &str, ts_ms: i64) -> [Span<'static>; 4] {
         [
             avatar::mark(self.app, self.t, bot),
             Span::raw(" "),

@@ -104,7 +104,8 @@ fn placeholder(app: &App) -> String {
     if let Some(form) = app.launch_form() {
         return first_launch::placeholder(form).to_string();
     }
-    if let Some(ask) = app.card() {
+    // A card's page says what a message there does, whoever has the keys.
+    if let Some(ask) = app.card().filter(|_| app.card_page().is_none()) {
         let whose = clean(&ask.requested_by);
         let what = match &ask.ask {
             Ask::Mention(_) => "mention",
