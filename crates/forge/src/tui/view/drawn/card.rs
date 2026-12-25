@@ -97,7 +97,7 @@ fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
 #[test]
 fn a_cards_page_as_drawn() {
     for (name, _) in STATES {
-        for size in [SMALL, BIG] {
+        for size in [(60, 20), SMALL, BIG] {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let shown = drawn(name, size, &t);
                 let (width, height) = size;
