@@ -121,6 +121,16 @@ impl Change {
     }
 }
 
+/// How much a branch changed since it began.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesChanged {
+    pub files: u32,
+    /// Lines put in, and lines taken out.
+    pub added: u64,
+    pub removed: u64,
+}
+
 /// How many lines a change of a file puts in, and how many it takes out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

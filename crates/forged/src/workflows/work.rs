@@ -7,18 +7,15 @@
 //! the same.
 
 use crate::daemon::Daemon;
-use crate::git::{self, step};
+use crate::git::{step, worktree::Checkout};
 use crate::host::FactoryHost;
-use crate::platform::login_env;
-use crate::platform::sandbox::walled;
-use crate::worktrees;
-use forge_core::permissions::Hooks;
+use crate::{copies, worktrees};
 use forge_core::workflow::AttemptStatus;
 use forge_store::StoreError;
 use forge_store::Tx;
 use forge_store::run_moves::{self, Move};
 use forge_store::runs::Run;
-use forge_store::workflow_runs::{self, Attempt, WorkflowRun};
+use forge_store::workflow_runs::{self, Attempt, WorkflowRun, Worktree};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -53,10 +50,14 @@ pub async fn prepare(
             continue;
         };
         if run.base_sha.is_none() {
-            match make(daemon, host, run, Path::new(top), branch).await {
-                Ok(sha) => {
+            match make(daemon, host, run, top, branch).await {
+                Ok(begun) => {
                     let id = run.id.clone();
-                    let made = move |tx: &mut Tx<'_>| workflow_runs::set_base(tx, &id, &sha);
+                    let made = move |tx: &mut Tx<'_>| {
+                        let Begun { path, branch, base } = &begun;
+                        let worktree = Worktree { path, branch };
+                        workflow_runs::set_base(tx, &id, worktree, base)
+                    };
                     host.write(daemon.now_ms(), made).await?;
                 }
                 Err(e) => {
@@ -76,14 +77,16 @@ pub async fn prepare(
                 Ok((attempts, last.flatten()))
             })
             .await?;
-        let (top, env) = (Path::new(top), wall(daemon, Path::new(top)).await);
-        if let Some((attempt, work)) = attempts.last().and_then(|a| Some((a, landed(a)?)))
-            && let Err(e) = step::land(top, &env, &work).await
-        {
-            let why = format!("step `{}`'s commit isn't on `{branch}`: {e}", attempt.step);
-            prepared.unlanded.insert(run.id.clone(), why);
-            continue;
+        let env = worktrees::wall(daemon, Path::new(top)).await;
+        if let Some((attempt, work)) = attempts.last().and_then(|a| Some((a, landed(a)?))) {
+            if let Err(e) = step::land(Path::new(top), &env, &work).await {
+                let why = format!("step `{}`'s commit isn't on `{branch}`: {e}", attempt.step);
+                prepared.unlanded.insert(run.id.clone(), why);
+                continue;
+            }
+            copies::left::step_landed(daemon, host, top, &work.sha).await?;
         }
+        let top = Path::new(top);
         let completed = attempts.last().zip(last_run).filter(|(a, r)| {
             a.status == AttemptStatus::Running && r.status == forge_core::run::RunStatus::Completed
         });
@@ -100,30 +103,59 @@ pub async fn prepare(
     Ok(prepared)
 }
 
-/// Make the worktree `top` of `run`, on `branch` from the commit it was
-/// started from, or the newest in its project's folder: the commit the
-/// branch starts from. One a stopped forged made before it was kept is
-/// taken as it is:
-/// no step has run in it.
+/// Where a workflow run works, and the commit it starts from there.
+#[derive(Debug)]
+struct Begun {
+    path: String,
+    branch: String,
+    base: String,
+}
+
+/// Find or make the copy `run` works in: its card's, at the commit the
+/// card's branch is at; or for a run on no card, or one whose card can have
+/// none, one of its own, at `top` on `branch`, from the commit it was
+/// started from, or the newest in its project's folder. One of its own that
+/// a stopped forged made before it was kept is taken as it is: no step has
+/// run in it.
 async fn make(
     daemon: &Daemon,
     host: &FactoryHost,
     run: &WorkflowRun,
-    top: &Path,
+    top: &str,
     branch: &str,
-) -> Result<String, String> {
-    if top.is_dir() {
-        let env = wall(daemon, top).await;
-        step::on(top, &env, branch).await?;
-        let sha = step::tip(top, &env).await?;
-        worktrees::made(daemon, top).await;
-        return Ok(sha);
+) -> Result<Begun, String> {
+    let its_own = |base| Begun {
+        path: top.into(),
+        branch: branch.into(),
+        base,
+    };
+    let at = Path::new(top);
+    if at.is_dir() {
+        let env = worktrees::wall(daemon, at).await;
+        step::on(at, &env, branch).await?;
+        let sha = step::tip(at, &env).await?;
+        worktrees::made(daemon, at).await;
+        return Ok(its_own(sha));
     }
     let place = host.workplaces().find(&run.project)?;
     let why = || format!("the project `{}` has no folder any more", run.project);
     let folder = place.folder.ok_or_else(why)?;
-    let commit = run.inputs.get("commit").and_then(Value::as_str);
-    worktrees::branch(daemon, &folder.path, top, branch, commit).await
+    if let Some(card) = run.card
+        && let Some(copy) = copies::for_workflow(daemon, host, card, &folder).await?
+    {
+        return Ok(Begun {
+            path: copy.path,
+            branch: copy.branch,
+            base: copy.tip,
+        });
+    }
+    let from = run.inputs.get("commit").and_then(Value::as_str);
+    let checkout = Checkout::NewBranch {
+        name: branch,
+        from: from.unwrap_or("HEAD"),
+    };
+    let made = worktrees::copy(daemon, &folder.path, at, checkout).await;
+    made.map(its_own)
 }
 
 /// Record `work` as the move of `step_run`, the step whose work it is: the
@@ -178,12 +210,4 @@ fn message(run: &WorkflowRun, attempt: &Attempt, step_run: &Run) -> String {
         step_run.number,
         step_run.bot
     )
-}
-
-/// The environment of Forge's git in the worktree `top`, walled (ADR 11):
-/// a bot's commands wrote there.
-pub(super) async fn wall(daemon: &Daemon, top: &Path) -> Vec<(String, String)> {
-    let mut base = login_env::for_command(&*daemon.login_env().await, &[]);
-    base.push(walled::mark(top, &daemon.cfg.data_dir));
-    git::safe_env(top, &base, Hooks::Off).await
 }

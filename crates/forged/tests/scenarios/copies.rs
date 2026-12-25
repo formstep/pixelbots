@@ -1,0 +1,617 @@
+//! A card works in its own copy of the repository (spec §8.6, ADR 46): made
+//! as its first run starts, committed on the card's branch as each run
+//! ends, removed once the card is done. Your checkout and other cards see
+//! none of it. A forged killed in between is in `survives_kill/copies.rs`;
+//! which commands git runs in a copy is decided in forge-core's
+//! `git/own_branch.rs`.
+
+use crate::card_work::{export, ready, texts};
+use crate::harness::{
+    Daemon, all_results, bot_toml, call, command, event, eventually, git, may_write, next_ask,
+    next_ask_of, post, qa_bot, refusal, resolve, run_detail, writes,
+};
+use crate::move_cards::yours;
+use crate::routines::{commit, project};
+use forge::Client;
+use forge_llm::FakeTurn;
+use forge_proto::{
+    ApprovalKind, Ask, CardCopy, CardDetail, CardInfo, CardWorks, DoneBranch, FilesChanged,
+    FolderInfo, GrantScope, Notification, code, method,
+};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+type Notes = UnboundedReceiver<Notification>;
+
+async fn works(client: &Client, number: u64) -> Option<CardWorks> {
+    let shown: CardDetail = call(client, method::CARD_SHOW, json!({ "number": number })).await;
+    shown.works
+}
+
+async fn copy_of(client: &Client, number: u64) -> CardCopy {
+    match works(client, number).await {
+        Some(CardWorks::Copy(copy)) => copy,
+        other => panic!("#{number} has no copy: {other:?}"),
+    }
+}
+
+/// The folder of card `number`'s copy, which is there.
+async fn folder_of(client: &Client, number: u64) -> PathBuf {
+    let copy = copy_of(client, number).await;
+    copy.folder.expect("its copy is there").into()
+}
+
+/// Your yes that the next card that asks is done.
+async fn say_done(client: &Client, notes: &mut Notes) {
+    let asked = next_ask_of(client, notes, ApprovalKind::Done).await;
+    let yes = resolve(client, asked.id, GrantScope::Once, None).await;
+    yes.expect("it's done");
+}
+
+/// Wait until card `number`'s copy is removed.
+async fn gone(client: &Client, number: u64) {
+    eventually("its copy goes", async || {
+        copy_of(client, number).await.folder.is_none().then_some(())
+    })
+    .await;
+}
+
+fn log(at: &Path, branch: &str) -> String {
+    git(at, &["log", "--format=%s", branch])
+}
+
+/// Wait until card `number`'s branch in `dir` has `file`, and return all it
+/// has: a run's end is told as its commit is kept, before the branch has it.
+async fn on_the_branch(dir: &Path, number: u64, file: &str) -> String {
+    let branch = format!("forge/card-{number}");
+    eventually(&format!("{file} is on {branch}"), async || {
+        let files = git(dir, &["ls-tree", "-r", "--name-only", &branch]);
+        files.lines().any(|had| had == file).then_some(files)
+    })
+    .await
+}
+
+/// A day later, wait until forged has swept: it removes what's left of a
+/// copy no card has after it looked at those that are there.
+async fn swept(d: &Daemon, days: u64) {
+    let left = d.factory_data().join("worktrees/card-99");
+    std::fs::create_dir(&left).expect("a folder");
+    d.clock.sleep(Duration::from_secs(days * 24 * 3600));
+    eventually("it sweeps", async || (!left.exists()).then_some(())).await;
+}
+
+/// developer may run these commands and write files without asking.
+fn developer_runs(rules: &'static [&'static str]) -> impl FnOnce(&Path) {
+    move |f| {
+        let rules = rules.iter();
+        let rules = rules.map(|rule| format!("{{ rule = \"{rule}\", mode = \"always\" }}"));
+        let rules = rules.collect::<Vec<_>>().join(", ");
+        bot_toml(
+            f,
+            "developer",
+            &format!(
+                "[permissions]\ncommands = [{rules}]\n[permissions.files]\n\
+                 read = \"always\"\nwrite = \"always\""
+            ),
+        );
+    }
+}
+
+/// Commit the program `name`, which runs `lines`, in the project `dir`.
+fn program(dir: &Path, name: &str, lines: &str) {
+    forge_testkit::write(dir, name, &format!("#!/bin/sh\n{lines}\n"));
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(dir.join(name), runs).expect("it may run");
+    git(dir, &["add", name]);
+    git(dir, &["commit", "-qm", name]);
+}
+
+/// Two cards at once in one repository: neither sees what the other does,
+/// nor does your checkout, what you haven't committed is in neither, and
+/// each card's work is on its own branch as its run ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_cards_work_beside_each_other_and_beside_you() {
+    let turns = [
+        writes("src/csv.rs", "csv\n"),
+        command("true one"),
+        writes("src/pdf.rs", "pdf\n"),
+        command("true two"),
+        FakeTurn::text("Exports CSV."),
+        FakeTurn::text("Exports PDF."),
+    ];
+    let d = Daemon::start_with(turns, |f| {
+        may_write(f);
+        qa_bot(f);
+        crate::harness::file_permissions(f, "qa", "read = \"always\"\nwrite = \"always\"");
+    })
+    .await;
+    let dir = project();
+    forge_testkit::write(dir.path(), "src/lib.rs", "fn yours() {}\n");
+    forge_testkit::write(dir.path(), "new.txt", "yours\n");
+    let was = git(dir.path(), &["status", "--porcelain"]);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    export(&client).await;
+    yours(
+        &client,
+        "Export PDF",
+        json!({ "assignee": { "bot": "qa" } }),
+    )
+    .await;
+    let mut asks = Vec::new();
+    for number in [1, 2] {
+        let card = crate::move_cards::card(&client, number).await;
+        ready(&client, &card).await;
+        asks.push(next_ask(&mut notes).await);
+    }
+
+    let (one, two) = (folder_of(&client, 1).await, folder_of(&client, 2).await);
+    let has = |at: &Path, file: &str| at.join(file).exists();
+    assert!(has(&one, "src/csv.rs") && has(&two, "src/pdf.rs"));
+    for (at, file) in [
+        (one.as_path(), "src/pdf.rs"),
+        (two.as_path(), "src/csv.rs"),
+        (dir.path(), "src/csv.rs"),
+        (dir.path(), "src/pdf.rs"),
+        (one.as_path(), "new.txt"),
+    ] {
+        assert!(!has(at, file), "{file} in {}", at.display());
+    }
+    let committed = std::fs::read_to_string(one.join("src/lib.rs")).expect("the file");
+    assert_eq!(committed, "fn one() {}\n", "not what you changed in it");
+
+    let mut branches = Vec::new();
+    for ask in asks {
+        let no = resolve(&client, ask, GrantScope::Deny, None).await;
+        no.expect("taken");
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+        let Ask::Done(done) = asked.ask else {
+            panic!("whether it's done: {asked:?}");
+        };
+        branches.push(done.branch.expect("the branch to merge"));
+    }
+    let branch = |n: u32| DoneBranch {
+        name: format!("forge/card-{n}"),
+        onto: "main".into(),
+        changed: Some(FilesChanged {
+            files: 1,
+            added: 1,
+            removed: 0,
+        }),
+    };
+    assert_eq!(branches, [branch(1), branch(2)]);
+    let changed = |n: u32| {
+        let range = format!("main..forge/card-{n}");
+        git(
+            dir.path(),
+            &["log", "--format=%an %s", "--name-only", &range],
+        )
+    };
+    on_the_branch(dir.path(), 2, "src/pdf.rs").await;
+    assert_eq!(changed(1), "developer Export CSV\n\nsrc/csv.rs");
+    assert_eq!(changed(2), "qa Export PDF\n\nsrc/pdf.rs");
+    assert_eq!(git(dir.path(), &["status", "--porcelain"]), was);
+    assert_eq!(log(dir.path(), "main"), "change src/lib.rs");
+    let told = texts(&client, "#1").await;
+    let says = "this card's work is done in a copy of the repository of its own: 2 files you \
+                changed and didn't commit aren't in it.";
+    assert_eq!(
+        told.iter().filter(|text| *text == says).count(),
+        1,
+        "{told:?}"
+    );
+    let copy = copy_of(&client, 1).await;
+    assert_eq!(copy.left_out_names, ["src/lib.rs", "new.txt"]);
+}
+
+/// The copy stays from run to run, goes once you say the card is done, and
+/// is made again from its branch, with the work, if the card goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_goes_when_its_card_is_done_and_comes_back_from_the_branch() {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        FakeTurn::text("Exported."),
+        writes("src/header.rs", "two\n"),
+        FakeTurn::text("With a header."),
+        writes("src/dates.rs", "three\n"),
+        FakeTurn::text("With dates."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let at = folder_of(&client, 1).await;
+    post(&client, "#1", "@developer it needs a header").await;
+    event(&mut notes, "run.completed", "run:2").await;
+    assert_eq!(folder_of(&client, 1).await, at);
+    let first = run_detail(&client, 1).await.workspace;
+    assert_eq!(first, Some(at.display().to_string()));
+    assert_eq!(run_detail(&client, 2).await.workspace, first);
+
+    say_done(&client, &mut notes).await;
+    gone(&client, 1).await;
+    eventually("its folder goes", async || (!at.exists()).then_some(())).await;
+    assert_eq!(
+        log(dir.path(), "forge/card-1"),
+        "Export CSV\nExport CSV\nchange src/lib.rs"
+    );
+    let listed = git(dir.path(), &["worktree", "list"]);
+    assert_eq!(listed.lines().count(), 1, "{listed}");
+
+    // Out of Done again, its bot goes on where it was.
+    let card = crate::move_cards::card(&client, 1).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:3").await;
+    assert_eq!(folder_of(&client, 1).await, at);
+    assert!(at.join("src/header.rs").exists(), "from the branch");
+    on_the_branch(dir.path(), 1, "src/dates.rs").await;
+    assert_eq!(log(dir.path(), "forge/card-1").lines().count(), 4);
+}
+
+/// A copy that nothing ran in for 7 days goes, and the branch stays. What a
+/// person left in it is committed first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_nothing_ran_in_for_a_week_goes_and_its_work_stays() {
+    let turns = [writes("src/csv.rs", "one\n"), FakeTurn::text("Exported.")];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let at = folder_of(&client, 1).await;
+    forge_testkit::write(&at, "yours.txt", "tried it\n");
+    swept(&d, 6).await;
+    assert!(copy_of(&client, 1).await.folder.is_some(), "6 days");
+    swept(&d, 2).await;
+    assert_eq!(copy_of(&client, 1).await.folder, None, "8 days");
+    let files = on_the_branch(dir.path(), 1, "yours.txt").await;
+    assert_eq!(files, "src/csv.rs\nsrc/lib.rs\nyours.txt");
+}
+
+/// Whatever a rule allows, a git command in a copy writes the card's branch
+/// and no other ref: not your branches, tags or the stash, which every
+/// worktree shares.
+#[tokio::test(flavor = "multi_thread")]
+async fn git_in_a_copy_writes_no_other_branch_tag_or_stash() {
+    let refused = [
+        "git stash",
+        "git stash pop",
+        "git branch other",
+        "git branch -f main HEAD",
+        "git branch -D yours",
+        "git tag v1",
+        "git switch yours",
+        "git switch -c other",
+        "git checkout -b other",
+        "git worktree add ../other",
+        "git update-ref refs/heads/main HEAD",
+        "git push . HEAD:main",
+        "git symbolic-ref HEAD refs/heads/yours",
+    ];
+    let mut turns = vec![writes("src/mine.rs", "fn two() {}\n")];
+    turns.extend(refused.iter().map(|line| command(line)));
+    turns.push(command("git add src/mine.rs"));
+    turns.push(command("git commit -qm mine"));
+    turns.push(FakeTurn::text("Done."));
+    let d = Daemon::start_with(turns, developer_runs(&["git …"])).await;
+    let dir = project();
+    git(dir.path(), &["config", "user.name", "Bot"]);
+    git(dir.path(), &["config", "user.email", "bot@example.com"]);
+    git(dir.path(), &["branch", "yours"]);
+    forge_testkit::write(dir.path(), "src/lib.rs", "stashed\n");
+    git(dir.path(), &["stash", "-q"]);
+    let refs = || {
+        let all = git(dir.path(), &["for-each-ref"]);
+        let all = all.lines().filter(|l| !l.contains("forge/"));
+        all.map(String::from).collect::<Vec<_>>()
+    };
+    let was = refs();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = all_results(&d);
+    for line in refused {
+        let refused = results.iter().any(|r| {
+            r.contains("nothing was run") && line.split(' ').take(2).all(|word| r.contains(word))
+        });
+        assert!(refused, "{line}: {results:#?}");
+    }
+    assert_eq!(refs(), was);
+    assert_eq!(git(dir.path(), &["branch", "--show-current"]), "main");
+    let commits = log(dir.path(), "forge/card-1");
+    assert_eq!(commits, "mine\nchange src/lib.rs", "{results:#?}");
+}
+
+/// The file tools of a card's run reach its copy, and your checkout as
+/// little as any other folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_file_tools_in_a_copy_dont_reach_your_checkout() {
+    let dir = project();
+    let real = dir.path().canonicalize().expect("its real path");
+    let lib = real.join("src/lib.rs").display().to_string();
+    let turns = [
+        writes(&lib, "taken\n"),
+        FakeTurn::call("", "read_file", &json!({ "path": lib })),
+        writes("../../../../../escaped.txt", "out\n"),
+        FakeTurn::text("Done."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = all_results(&d);
+    assert!(
+        results.iter().all(|r| !r.contains("fn one")),
+        "it read your file: {results:#?}"
+    );
+    assert_eq!(git(&real, &["status", "--porcelain"]), "");
+    assert_eq!(log(&real, "forge/card-1"), "change src/lib.rs");
+}
+
+/// A program can move a copy off its branch where git's words don't show
+/// it. Then nothing is committed, the card says so and doesn't ask whether
+/// it's done, until the copy is back on its branch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_left_its_branch_is_committed_nowhere() {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        command("./leave.sh"),
+        FakeTurn::text("Exported."),
+        command("./back.sh"),
+        FakeTurn::text("It's back."),
+    ];
+    let d = Daemon::start_with(turns, developer_runs(&["./leave.sh", "./back.sh"])).await;
+    let dir = project();
+    program(dir.path(), "leave.sh", "git checkout -q -b other");
+    program(dir.path(), "back.sh", "git checkout -q forge/card-1");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let why = "its copy isn't on `forge/card-1` any more";
+    let copy = copy_of(&client, 1).await;
+    assert_eq!(copy.not_committed.as_deref(), Some(why));
+    let told = texts(&client, "#1").await;
+    assert_eq!(told.last(), Some(&format!("not committed: {why}")));
+    for branch in ["forge/card-1", "other"] {
+        assert_eq!(log(dir.path(), branch).lines().count(), 3, "{branch}");
+    }
+    let asks = crate::harness::approvals(&client).await;
+    assert_eq!(asks, [], "no \"done?\"");
+
+    post(&client, "#1", "@developer go back to your branch").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    assert_eq!(asked.run, Some(2));
+    assert_eq!(copy_of(&client, 1).await.not_committed, None);
+    on_the_branch(dir.path(), 1, "src/csv.rs").await;
+}
+
+/// What the run of card #1 came to in the project `dir`, as `setup` left
+/// it: where it works, and what the card says last.
+async fn began(dir: &Path, change: Option<Value>) -> (Option<CardWorks>, Vec<String>) {
+    let d = Daemon::start([FakeTurn::text("Exported.")]).await;
+    d.link(dir).await;
+    let (client, mut notes) = d.watcher().await;
+    if let Some(change) = change {
+        let _: FolderInfo = call(&client, method::FOLDER_CHANGE, change).await;
+    }
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    crate::harness::next_event(&mut notes, "the run's end", |e| {
+        ["run.completed", "run.failed"].contains(&e.kind.as_str())
+    })
+    .await;
+    (works(&client, 1).await, texts(&client, "#1").await)
+}
+
+/// Where a copy would lack files, or you want none, the card works in your
+/// checkout and says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_works_in_your_checkout_where_there_can_be_no_copy() {
+    let empty = tempfile::tempdir().expect("a folder");
+    git(empty.path(), &["init", "-q", "-b", "main"]);
+    let larger = project();
+    commit(larger.path(), "shop/src/lib.rs", "fn shop() {}\n");
+    let lfs = project();
+    let attributes = "*.psd filter=lfs diff=lfs merge=lfs -text\n";
+    commit(lfs.path(), "assets/.gitattributes", attributes);
+    let nested = project();
+    let head = git(nested.path(), &["rev-parse", "HEAD"]);
+    let entry = format!("160000,{head},vendor");
+    git(
+        nested.path(),
+        &["update-index", "--add", "--cacheinfo", &entry],
+    );
+    git(nested.path(), &["commit", "-qm", "vendor"]);
+    let no_git = tempfile::tempdir().expect("a folder");
+    let off = project();
+    for (dir, change, says) in [
+        (empty.path().to_path_buf(), None, "it has no commit yet"),
+        (
+            larger.path().join("shop"),
+            None,
+            "it isn't the top of a Git repository",
+        ),
+        (
+            no_git.path().to_path_buf(),
+            None,
+            "it isn't the top of a Git repository",
+        ),
+        (lfs.path().to_path_buf(), None, "it uses Git LFS"),
+        (nested.path().to_path_buf(), None, "it uses submodules"),
+        (
+            off.path().to_path_buf(),
+            Some(json!({ "name": "app", "copies": false })),
+            "copies are off for app",
+        ),
+    ] {
+        let (works, told) = began(&dir, change).await;
+        let folder = dir.canonicalize().expect("a path").display().to_string();
+        let expected = CardWorks::Checkout {
+            folder,
+            why: says.into(),
+        };
+        assert_eq!(works, Some(expected));
+        assert_eq!(told.last().map(String::as_str), Some("Exported."), "{says}");
+    }
+}
+
+/// Where a copy could be made but not of what you'd want, the card doesn't
+/// start, and says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_doesnt_start_from_no_branch_or_on_a_branch_of_yours() {
+    let detached = project();
+    git(detached.path(), &["checkout", "-q", "--detach"]);
+    let taken = project();
+    git(taken.path(), &["branch", "forge/card-1"]);
+    for (dir, says) in [
+        (detached.path(), "is on no branch"),
+        (
+            taken.path(),
+            "has a branch `forge/card-1` that Forge didn't make",
+        ),
+    ] {
+        let (works, told) = began(dir, None).await;
+        assert_eq!(works, None, "{says}");
+        let last = told.last().expect("why");
+        assert!(last.starts_with("run #1 failed: "), "{last}");
+        assert!(last.contains(says), "{last}");
+        let listed = git(dir, &["worktree", "list"]);
+        assert_eq!(listed.lines().count(), 1, "{listed}");
+    }
+}
+
+/// Only what Git ignores comes along, from inside the folder, and never on
+/// the card's branch. What can't be is refused as you name it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_has_what_you_have_it_bring() {
+    let d = Daemon::start([FakeTurn::text("Exported.")]).await;
+    let dir = project();
+    commit(dir.path(), ".gitignore", ".env\ndeps/\nout\n");
+    forge_testkit::write(dir.path(), ".env", "KEY=1\n");
+    forge_testkit::write(dir.path(), "deps/a/index.js", "a\n");
+    let outside = tempfile::tempdir().expect("a folder");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).expect("a link");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    for name in ["../x", "out", "src/lib.rs", "nowhere"] {
+        let params = json!({ "name": "app", "bring": [".env", name] });
+        let (refused, why) = refusal(&client, method::FOLDER_CHANGE, params).await;
+        assert_eq!(refused, code::INVALID_PARAMS, "{why}");
+        assert!(why.contains(name), "{why}");
+    }
+    let bring = json!({ "name": "app", "bring": [".env", "deps"] });
+    let changed: FolderInfo = call(&client, method::FOLDER_CHANGE, bring).await;
+    assert_eq!((changed.copies, changed.bring.len()), (true, 2));
+    std::fs::remove_file(dir.path().join(".env")).expect("gone since");
+
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let at = folder_of(&client, 1).await;
+    assert!(at.join("deps/a/index.js").exists());
+    let told = texts(&client, "#1").await;
+    let says = "`.env` isn't in it: it isn't there";
+    assert!(told.iter().any(|text| text.contains(says)), "{told:?}");
+    let files = git(
+        dir.path(),
+        &["ls-tree", "-r", "--name-only", "forge/card-1"],
+    );
+    assert_eq!(files, ".gitignore\nsrc/lib.rs");
+}
+
+/// A bot that a card's run asks reads the card's copy, where the work it's
+/// asked about is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_from_a_cards_run_is_answered_in_the_cards_copy() {
+    let question = json!({ "bot": "qa", "question": "Is csv.rs right?" });
+    let turns = [
+        writes("src/csv.rs", "right\n"),
+        FakeTurn::call("", "ask_bot", &question),
+        FakeTurn::call("", "read_file", &json!({ "path": "src/csv.rs" })),
+        FakeTurn::text("It is."),
+        FakeTurn::text("Exported."),
+    ];
+    let d = Daemon::start_with(turns, |f| {
+        may_write(f);
+        qa_bot(f);
+        crate::harness::file_permissions(f, "qa", "read = \"always\"");
+    })
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = all_results(&d);
+    assert!(results.iter().any(|r| r.contains("right")), "{results:#?}");
+    let asked = run_detail(&client, 2).await;
+    let at = folder_of(&client, 1).await;
+    assert_eq!(asked.workspace, Some(at.display().to_string()));
+}
+
+/// Work that can't be committed is lost nowhere: here Git can't write it,
+/// as on a full disk. The copy stays, though its card is done, until it
+/// can be.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_that_cant_be_committed_stays_in_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        command("true"),
+        FakeTurn::text("Exported."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    let ask = next_ask(&mut notes).await;
+    let objects = dir.path().join(".git/objects");
+    let folders = std::fs::read_dir(&objects).expect("the objects");
+    let mut folders: Vec<PathBuf> = folders.flatten().map(|entry| entry.path()).collect();
+    folders.push(objects);
+    let mode = |mode| {
+        for folder in &folders {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(folder, mode).expect("its mode");
+        }
+    };
+    mode(0o500);
+    let no = resolve(&client, ask, GrantScope::Deny, None).await;
+    no.expect("taken");
+    event(&mut notes, "run.completed", "run:1").await;
+    let copy = copy_of(&client, 1).await;
+    assert!(copy.not_committed.is_some(), "{copy:?}");
+    let told = texts(&client, "#1").await;
+    let last = told.last().expect("why");
+    assert!(last.starts_with("not committed: "), "{last}");
+
+    // Done all the same: the look and the sweep leave the copy.
+    let card: CardInfo = crate::move_cards::card(&client, 1).await;
+    let to = json!({ "number": 1, "version": card.version, "column": "done" });
+    let _: CardInfo = call(&client, method::CARD_MOVE, to).await;
+    swept(&d, 1).await;
+    let at = folder_of(&client, 1).await;
+    assert!(at.join("src/csv.rs").exists());
+
+    mode(0o700);
+    swept(&d, 1).await;
+    assert_eq!(copy_of(&client, 1).await.folder, None);
+    let files = on_the_branch(dir.path(), 1, "src/csv.rs").await;
+    assert_eq!(files, "src/csv.rs\nsrc/lib.rs");
+}

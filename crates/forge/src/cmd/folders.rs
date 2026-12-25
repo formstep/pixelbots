@@ -1,11 +1,14 @@
-//! `forge folder link`, `list` and `unlink`: where the folders that
-//! projects work in are on this Mac.
+//! `forge folder link`, `list`, `unlink` and `change`: where the folders
+//! that projects work in are on this Mac, and how a card's own copy is made
+//! of one.
 
-use clap::Subcommand;
+use clap::{ArgGroup, Subcommand, ValueEnum};
 use forge::Client;
+use forge::cards::list;
 use forge::text::clean;
 use forge_proto::{
-    FactoryParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder, method,
+    FactoryParams, FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder,
+    method,
 };
 
 #[derive(Subcommand)]
@@ -25,6 +28,28 @@ pub enum FolderCommand {
     /// Forget where a folder is on this Mac, and its connection to GitHub.
     /// What's in it stays. One that a project works in can't be unlinked.
     Unlink { name: String },
+    /// Change how a card's own copy is made of a folder, from the next one
+    /// on. What you leave out stays.
+    #[command(group = ArgGroup::new("what").required(true).multiple(true))]
+    Change {
+        name: String,
+        /// `off`: its cards work in the folder itself, one at a time.
+        #[arg(long, group = "what")]
+        copies: Option<Switch>,
+        /// Files and folders that Git ignores and each copy is to have too,
+        /// comma-separated, e.g. `node_modules,.env`; `none` for none.
+        ///
+        /// They're cloned as a copy is made, and a card's commands can read
+        /// them, keys too.
+        #[arg(long, group = "what")]
+        bring: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
 }
 
 pub async fn folder(
@@ -56,6 +81,20 @@ pub async fn folder(
             let f: FolderInfo = client.call(method::FOLDER_UNLINK, params).await?;
             println!("✓ {}", unlinked(&f));
         }
+        FolderCommand::Change {
+            name,
+            copies,
+            bring,
+        } => {
+            let params = FolderChangeParams {
+                factory,
+                name,
+                copies: copies.map(|copies| copies == Switch::On),
+                bring: bring.as_deref().map(list),
+            };
+            let f: FolderInfo = client.call(method::FOLDER_CHANGE, params).await?;
+            println!("✓ {}", line(&f));
+        }
     }
     Ok(())
 }
@@ -69,6 +108,11 @@ fn line(f: &FolderInfo) -> String {
         [one] => format!("{} works there", clean(one)),
         more => format!("{} work there", clean(&more.join(", "))),
     });
+    if !f.copies {
+        facts.push("copies are off".into());
+    } else if !f.bring.is_empty() {
+        facts.push(format!("copies bring {}", clean(&f.bring.join(", "))));
+    }
     facts.join(" · ")
 }
 
@@ -97,11 +141,13 @@ mod tests {
             path: "/code/shop".into(),
             github: None,
             projects: Vec::new(),
+            copies: true,
+            bring: Vec::new(),
         }
     }
 
     #[tokio::test]
-    async fn a_folder_is_linked_by_its_whole_path_and_unlinked_by_name() {
+    async fn a_folder_is_linked_by_its_whole_path_and_changed_and_unlinked_by_name() {
         let here = std::env::current_dir().expect("a folder");
         let link = FolderCommand::Link {
             name: "shop".into(),
@@ -110,8 +156,29 @@ mod tests {
         let unlink = FolderCommand::Unlink {
             name: "shop".into(),
         };
+        let change = |copies, bring: Option<&str>| FolderCommand::Change {
+            name: "shop".into(),
+            copies,
+            bring: bring.map(String::from),
+        };
         let whole = here.join("code/shop").display().to_string();
         for (command, asked, params) in [
+            (
+                change(Some(Switch::Off), None),
+                method::FOLDER_CHANGE,
+                json!({ "factory": "acme", "name": "shop", "copies": false, "bring": null }),
+            ),
+            (
+                change(None, Some(".env, node_modules")),
+                method::FOLDER_CHANGE,
+                json!({ "factory": "acme", "name": "shop", "copies": null,
+                    "bring": [".env", "node_modules"] }),
+            ),
+            (
+                change(Some(Switch::On), Some("none")),
+                method::FOLDER_CHANGE,
+                json!({ "factory": "acme", "name": "shop", "copies": true, "bring": [] }),
+            ),
             (
                 link,
                 method::FOLDER_LINK,
@@ -144,11 +211,19 @@ mod tests {
             path: odd("/code/shop"),
             github: Some(odd("acme/shop")),
             projects: vec![odd("shop"), odd("csv-export")],
+            copies: true,
+            bring: vec![odd(".env"), odd("node_modules")],
         };
         assert_eq!(
             line(&shop),
-            "shop · /code/shop · acme/shop on GitHub · shop, csv-export work there"
+            "shop · /code/shop · acme/shop on GitHub · shop, csv-export work there · copies bring \
+             .env, node_modules"
         );
+        let off = FolderInfo {
+            copies: false,
+            ..self::shop()
+        };
+        assert!(line(&off).ends_with(" · copies are off"), "{}", line(&off));
         assert_eq!(
             unlinked(&shop),
             "shop is unlinked; /code/shop stays, but not its connection to acme/shop on GitHub"

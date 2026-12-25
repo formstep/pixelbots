@@ -5,12 +5,11 @@
 
 use super::{Card, Rule};
 use crate::tui::app::App;
-use crate::tui::view::text::tilde_home;
 use forge::asks::{
     Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
     starts_nothing, starts_tainted, starts_who, whole_text, write_words,
 };
-use forge::text::one_line;
+use forge::text::{one_line, tilde_home};
 use forge_proto::{
     Actor, ApprovalInfo, AskTarget, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
 };

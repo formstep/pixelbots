@@ -49,6 +49,9 @@ pub enum Place<'a> {
     /// Without files: the project has no folder, or the run doesn't need it.
     Nowhere(&'a str),
     Checkout(&'a str),
+    /// A copy of the project on a branch of its own: a card's, or a workflow
+    /// run's.
+    Copy(&'a str),
     /// A copy of the project at one commit, only to read.
     Snapshot(&'a str),
 }
@@ -58,9 +61,26 @@ impl<'a> Place<'a> {
         match workspace {
             WorkspaceKind::None => Self::Nowhere(project),
             WorkspaceKind::Snapshot => Self::Snapshot(project),
-            WorkspaceKind::Checkout | WorkspaceKind::Branch => Self::Checkout(project),
+            WorkspaceKind::Checkout => Self::Checkout(project),
+            WorkspaceKind::Branch => Self::Copy(project),
         }
     }
+}
+
+/// What's different in a copy of the repository on a branch of its own, for
+/// the bot that works there.
+const IN_A_COPY: &str = "What Git ignores (built files, installed packages, `.env`) may be \
+     missing there, and what the person hasn't committed is. Forge commits what you leave when \
+     your run ends, so you don't have to. The person's checkout, other branches, tags and the \
+     stash aren't yours to change from there: a Git command that would write one is refused.";
+
+/// Told to a card's run whose card has a copy of its own, on `branch`, when
+/// it was queued as if it worked in your checkout.
+pub fn in_a_copy(branch: &str) -> String {
+    format!(
+        "From Forge: the folder you work in is a copy of the project's repository made for this \
+         card, on the card's branch `{branch}`. {IN_A_COPY}"
+    )
 }
 
 /// Where `channel` is, as a person reads it: `in #all`, `in developer chat`
@@ -210,6 +230,11 @@ fn system_prompt(factory: &Factory, bot: &Bot, place: Place<'_>, you: Option<&st
         Place::Checkout(project) => format!(
             "You work in the folder of the project `{project}`. Use the tools to look at and \
              change its files; paths are relative to that folder."
+        ),
+        Place::Copy(project) => format!(
+            "You work in a copy of the repository of the project `{project}`, on a branch of its \
+             own. Use the tools to look at and change its files; paths are relative to its \
+             folder. {IN_A_COPY}"
         ),
         // forged offers no file or command tools then; without this a bot
         // can only guess why.

@@ -77,6 +77,10 @@ pub struct FolderInfo {
     pub github: Option<String>,
     /// The projects that work in it, the oldest first.
     pub projects: Vec<String>,
+    /// Whether each card works in a copy of its own; else in the folder.
+    pub copies: bool,
+    /// What Git ignores there and a copy has all the same.
+    pub bring: Vec<String>,
 }
 
 /// A folder and what to call it: `folder.link`'s, and the one a new
@@ -110,6 +114,24 @@ pub struct FolderUnlinkParams {
     pub name: String,
 }
 
+/// `folder.change`: how the copies that cards work in are made of a folder,
+/// from the next one on; what's left out stays. Answers with its
+/// [`FolderInfo`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderChangeParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub name: String,
+    /// Whether a card gets a copy.
+    #[serde(default)]
+    pub copies: Option<bool>,
+    /// All that Git ignores there and a copy is to have, by its path in the
+    /// folder.
+    #[serde(default)]
+    pub bring: Option<Vec<String>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,10 +163,12 @@ mod tests {
                 path: "/code/shop".into(),
                 github: None,
                 projects: vec!["shop".into(), "csv-export".into()],
+                copies: true,
+                bring: vec![".env".into()],
             },
             &json!({
                 "name": "shop", "path": "/code/shop", "github": null,
-                "projects": ["shop", "csv-export"],
+                "projects": ["shop", "csv-export"], "copies": true, "bring": [".env"],
             }),
         );
     }
@@ -178,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_linked_by_name_and_path() {
+    fn a_folder_is_linked_changed_and_unlinked_by_name() {
         on_the_wire(
             &FolderLinkParams {
                 factory: None,
@@ -197,5 +221,14 @@ mod tests {
             &json!({ "factory": null, "name": "shop" }),
         );
         refused::<FolderLinkParams>(json!({ "folder": { "name": "shop" } }));
+        on_the_wire(
+            &FolderChangeParams {
+                name: "shop".into(),
+                bring: Some(Vec::new()),
+                ..FolderChangeParams::default()
+            },
+            &json!({ "factory": null, "name": "shop", "copies": null, "bring": [] }),
+        );
+        refused::<FolderChangeParams>(json!({ "name": "shop", "path": "/code/shop" }));
     }
 }

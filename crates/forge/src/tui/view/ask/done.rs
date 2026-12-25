@@ -1,10 +1,10 @@
 //! `#80 is finished: done?` (spec §8.4, §10.1): the files the card's work
-//! edited, in the box, then what each answer does, by every bot and card.
+//! edited and the branch it's on, in the box, then what each answer does, by every bot and card.
 //! It never holds what the bot said: that stands once, as a message, on the
 //! card's page and in Waiting above the ask.
 
 use super::Card;
-use forge::asks::{Act, changed_words, edited_words, stays_words, what};
+use forge::asks::{Act, branch_words, changed_words, edited_words, stays_words, what};
 use forge::text::clean;
 use forge_proto::{ApprovalInfo, DoneAsk, GrantScope};
 
@@ -36,6 +36,9 @@ pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk) {
         let id = a.id;
         let shows = format!("⋯ {more} more file{s}: `forge approval show {id}` shows them");
         card.text(&[(&shows, t.accent)]);
+    }
+    if let Some(branch) = &d.branch {
+        card.said("branch", &branch_words(branch));
     }
     card.stay();
     card.gap();

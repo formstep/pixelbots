@@ -44,6 +44,8 @@ pub mod method {
     pub const FOLDER_LINK: &str = "folder.link";
     /// Forget where a folder is on this Mac; what's in it stays.
     pub const FOLDER_UNLINK: &str = "folder.unlink";
+    /// Say how the copies its cards work in are made.
+    pub const FOLDER_CHANGE: &str = "folder.change";
 
     /// The Chrome extension's one request (ADR 37): what the last page
     /// said, and which is next.

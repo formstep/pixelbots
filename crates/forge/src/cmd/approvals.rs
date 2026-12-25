@@ -6,7 +6,7 @@ use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
-    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changed_words, changes,
+    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, branch_words, changed_words, changes,
     description_words, edited_words, given_words, if_kept, start_warning, start_words,
     starts_tainted, starts_who, stays_words, what, whole_text, works_in, write_words,
 };
@@ -455,6 +455,8 @@ fn finished(d: &DoneAsk) -> Vec<String> {
     }
     let next = format!("\n{}", " ".repeat(SET_IN));
     out.push(format!("  edited:  {}", edited.join(&next)));
+    let branch = d.branch.as_ref().map(branch_words);
+    out.extend(branch.map(|words| format!("  branch:  {}", words.replace('\n', &next))));
     let stays = d.stays.iter().map(stays_words);
     out.extend(stays.map(|stays| format!("  frees:   {stays}")));
     out.extend(d.works_on.as_deref().map(|bot| {

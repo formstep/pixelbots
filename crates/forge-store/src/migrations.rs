@@ -587,6 +587,45 @@ mod tests {
         assert_eq!(session("queued"), None);
     }
 
+    /// A card whose bot has worked in your checkout left its work there, so
+    /// it goes on there; one that hasn't begun, or is done, is as any other.
+    #[test]
+    fn a_card_that_began_before_there_were_copies_stays_in_your_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..42] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 42).unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for (number, column, status) in [
+            (1, "in_progress", "completed"),
+            (2, "done", "completed"),
+            (3, "in_progress", "queued"),
+        ] {
+            conn.execute(
+                "INSERT INTO cards (number, project, column_key, rank, title, description, \
+                 priority, labels, blocked_by, version, created_by, created_at, updated_at) \
+                 VALUES (?1, 'app', ?2, 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+                rusqlite::params![number, column],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                     workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                     card)
+                 VALUES (?1, ?1, 'qa', 'all', ?2, 'you_confirmed', 'interactive',
+                     'checkout', ?1, 's', 1, 1, 1, ?1)",
+                rusqlite::params![number, status],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let why = |card| crate::card_copies::checkout(&conn, card).unwrap();
+        assert!(why(1).is_some_and(|why| why.contains("before cards had copies")));
+        assert_eq!((why(2), why(3)), (None, None));
+    }
+
     #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();

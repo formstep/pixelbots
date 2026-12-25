@@ -146,6 +146,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::FOLDER_LIST => ok(folders::list(daemon, &params(p)?)?),
         method::FOLDER_LINK => ok(folders::link(daemon, params(p)?).await?),
         method::FOLDER_UNLINK => ok(folders::unlink(daemon, params(p)?).await?),
+        method::FOLDER_CHANGE => ok(folders::change(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),

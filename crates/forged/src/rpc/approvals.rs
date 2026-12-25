@@ -26,6 +26,8 @@ mod skill;
 mod term;
 mod trust;
 
+pub(super) use done::files_changed;
+
 use super::{Failure, admitting, board, host};
 use crate::asks::{Told, shown};
 use crate::daemon::Daemon;
@@ -728,6 +730,11 @@ mod tests {
                 lines: None,
                 deleted: false,
             }],
+            branch: Some(forge_core::approval::DoneBranch {
+                name: text(),
+                onto: text(),
+                changed: None,
+            }),
             after: AfterDone {
                 starts: vec![forge_core::approval::StartAsk {
                     card: 5,

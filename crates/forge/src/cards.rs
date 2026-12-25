@@ -322,12 +322,19 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
                 format!("{bot} started on it as run #{run}")
             }
         }
+        "card.copied" => format!("{by} made its copy, on the branch {}", branch(e)),
+        "card.copy_removed" => format!("{by} removed its copy; the branch {} stays", branch(e)),
         kind => match kind.strip_prefix("run.") {
             Some(status) => format!("run #{run} {status}"),
             None => kind.to_string(),
         },
     };
     clean(&text)
+}
+
+/// The branch an entry about a card's copy names.
+fn branch(e: &EventRecord) -> &str {
+    e.data["branch"].as_str().unwrap_or("?")
 }
 
 /// What an entry of a card's activity says it wrote over, as it was: the
@@ -437,6 +444,30 @@ mod tests {
             activity(&e, &[draft_it()]),
             "you moved it from backlog to in progress"
         );
+    }
+
+    #[test]
+    fn activity_says_when_a_cards_copy_came_and_went() {
+        for (kind, says) in [
+            (
+                "card.copied",
+                "forge made its copy, on the branch forge/card-61",
+            ),
+            (
+                "card.copy_removed",
+                "forge removed its copy; the branch forge/card-61 stays",
+            ),
+        ] {
+            let e = EventRecord {
+                seq: 1,
+                factory: "acme".into(),
+                ts_ms: 0,
+                kind: kind.into(),
+                subject: "card:61".into(),
+                data: json!({ "number": 61, "by": "forge", "branch": "forge/card-61" }),
+            };
+            assert_eq!(activity(&e, &[]), says);
+        }
     }
 
     fn with_run(mut card: CardInfo, status: RunStatus) -> CardInfo {

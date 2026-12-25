@@ -403,6 +403,16 @@ pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
     Ok(())
 }
 
+/// The run works in its card's copy of the repository, at `path`: found as
+/// it starts, once git can be asked whether there is one (spec §8.6).
+pub fn works_in_copy(tx: &mut Tx<'_>, id: &str, path: &str) -> Result<Run> {
+    tx.conn().execute(
+        "UPDATE runs SET workspace = ?2, workspace_path = ?3 WHERE id = ?1",
+        params![id, WorkspaceKind::Branch.as_str(), path],
+    )?;
+    must_get(tx.conn(), id)
+}
+
 /// The budgets in force from now on; the run's token budget is theirs.
 pub fn set_budget(tx: &mut Tx<'_>, id: &str, budget: &RunBudget) -> Result<()> {
     let tokens = i64::try_from(budget.limits.tokens).unwrap_or(i64::MAX);

@@ -9,7 +9,7 @@ mod done;
 mod permission;
 
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
-pub use done::{AfterDone, DoneAsk, DoneChanged, EditedFile, LastSaid, StaysAsk};
+pub use done::{AfterDone, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;

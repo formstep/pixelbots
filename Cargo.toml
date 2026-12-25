@@ -46,6 +46,8 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false }
 http = "1"
 sse-stream = "0.2"
+# `clonefile`, which nix hasn't: a card's copy brings files along (spec §8.6).
+rustix = { version = "1", default-features = false }
 rpassword = "7"
 rusqlite = { version = "0.41", features = ["bundled"] }
 security-framework = "3"

@@ -42,6 +42,8 @@ mod channel_removal;
 mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
+#[path = "scenarios/copies.rs"]
+mod copies;
 #[path = "scenarios/cut_short.rs"]
 mod cut_short;
 #[path = "scenarios/done_asks.rs"]

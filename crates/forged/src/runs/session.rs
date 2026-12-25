@@ -17,6 +17,7 @@ use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use super::{StopKind, roll_calls};
 use crate::board::{Ended as CardWork, Starter};
+use crate::copies;
 use crate::redaction;
 use crate::requests;
 use crate::sessions::{Link, SessionCall};
@@ -863,7 +864,8 @@ impl Agent {
         };
         let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
         let starter = self.goes_on_with_its_card().await;
-        let follows = self
+        let left = copies::left::completing(&self.daemon, &self.host, &run).await?;
+        let (follows, left) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 if let Some(text) = &answer {
@@ -871,14 +873,23 @@ impl Agent {
                     messages::insert(tx, reply_of(&run, &id, text, 0))?;
                 }
                 let run = roll_calls::end(tx, ids.as_ref(), &run.id, RunStatus::Completed, None)?;
-                match (starter, run.card) {
-                    (Some(starter), Some(card)) => {
-                        starter.after_work(tx, card, CardWork::Run(&run))
-                    }
-                    _ => Ok(None),
+                // Before you're asked whether it's done, as that says how
+                // its copy is.
+                if let Some(left) = &left {
+                    left.record(tx)?;
                 }
+                let follows = match (starter, run.card) {
+                    (Some(starter), Some(card)) => {
+                        starter.after_work(tx, card, CardWork::Run(&run))?
+                    }
+                    _ => None,
+                };
+                Ok((follows, left))
             })
             .await?;
+        if let Some(left) = left {
+            left.land(&self.daemon, &self.host).await;
+        }
         if let Some(work) = follows {
             let run = work.run().into_iter().collect();
             crate::board::drive(&self.daemon, &self.host, run);

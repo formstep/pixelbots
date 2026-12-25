@@ -125,23 +125,6 @@ pub(super) fn day_label(day: jiff::civil::Date, today: jiff::civil::Date) -> Str
     }
 }
 
-/// `path` with your home folder as `~`.
-pub(super) fn tilde(path: &str, home: Option<&str>) -> String {
-    let home = home.map(|h| h.trim_end_matches('/')).unwrap_or_default();
-    match path.strip_prefix(home) {
-        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
-            format!("~{rest}")
-        }
-        _ => path.to_string(),
-    }
-}
-
-/// `path` with the home folder of whoever runs the TUI as `~`.
-pub(super) fn tilde_home(path: &str) -> String {
-    let home = std::env::var("HOME").ok();
-    tilde(path, home.as_deref())
-}
-
 /// A count in few digits: `96`, `2.4k`, `31k`, `1.2M`.
 pub(super) fn short_count(n: u64) -> String {
     let (unit, size) = match n {
@@ -376,21 +359,6 @@ mod tests {
             "yesterday"
         );
         assert_eq!(day_label(jiff::civil::date(2026, 12, 3), today), "dec 3");
-    }
-
-    #[test]
-    fn home_is_shown_as_a_tilde_only_for_paths_inside_it() {
-        assert_eq!(
-            tilde("/Users/kim/code/shop", Some("/Users/kim")),
-            "~/code/shop"
-        );
-        assert_eq!(tilde("/Users/kim", Some("/Users/kim/")), "~");
-        assert_eq!(
-            tilde("/Users/kimberly/x", Some("/Users/kim")),
-            "/Users/kimberly/x"
-        );
-        assert_eq!(tilde("/tmp/x", None), "/tmp/x");
-        assert_eq!(tilde("/tmp/x", Some("")), "/tmp/x");
     }
 
     #[test]

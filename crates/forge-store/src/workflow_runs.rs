@@ -67,7 +67,8 @@ pub struct NewWorkflowRun<'a> {
 }
 
 /// Where a workflow run works: its worktree, made before its first step,
-/// when the commit its branch starts from is known ([`set_base`]).
+/// when the commit its branch starts from is known ([`set_base`]). A run on
+/// a card gets the card's copy in its place then.
 #[derive(Debug, Clone, Copy)]
 pub struct Worktree<'a> {
     pub path: &'a str,
@@ -187,12 +188,19 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
     get(tx.conn(), new.id)?.ok_or_else(|| StoreError::NotFound(new.id.into()))
 }
 
-/// The worktree of `id` was made, its branch from the commit `sha`.
-pub fn set_base(tx: &mut Tx<'_>, id: &str, sha: &str) -> Result<WorkflowRun> {
+/// `id` works in `worktree`, whose branch is at the commit `sha` as it
+/// begins: the one it was started with, or its card's copy.
+pub fn set_base(
+    tx: &mut Tx<'_>,
+    id: &str,
+    worktree: Worktree<'_>,
+    sha: &str,
+) -> Result<WorkflowRun> {
     let now = tx.now_ms();
     tx.conn().execute(
-        "UPDATE workflow_runs SET base_sha = ?2, updated_at = ?3 WHERE id = ?1 AND base_sha IS NULL",
-        params![id, sha, now],
+        "UPDATE workflow_runs SET base_sha = ?2, worktree_path = ?3, branch = ?4, updated_at = ?5
+         WHERE id = ?1 AND base_sha IS NULL",
+        params![id, sha, worktree.path, worktree.branch, now],
     )?;
     get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))
 }

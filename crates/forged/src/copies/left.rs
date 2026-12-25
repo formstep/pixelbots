@@ -1,0 +1,378 @@
+//! What work leaves in a card's copy, committed on the card's branch (spec
+//! §8.6), as a workflow step's work is (ADR 14): the commit is written
+//! before the transaction that ends the run, which keeps it as the run's
+//! move, and the branch takes it after. So nothing that's done is lost, and
+//! a forged stopped in between has the branch take it when it's back.
+
+use super::said;
+use crate::daemon::Daemon;
+use crate::git::{copying, step};
+use crate::host::{FactoryHost, post_notice};
+use crate::worktrees;
+use forge_core::chat::Place;
+use forge_core::diff::FilesChanged;
+use forge_core::run::RunStatus;
+use forge_core::text::in_a_line;
+use forge_store::card_copies::{self, Copy, Left, Unlanded};
+use forge_store::run_moves::{self, Move};
+use forge_store::runs::{self, Run};
+use forge_store::{Connection, StoreError, Tx, cards};
+use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::OwnedMutexGuard;
+
+/// What work in a copy came to, to be written in the transaction that ends
+/// it. Nothing else is done with the factory's copies meanwhile.
+#[derive(Debug)]
+pub struct Ended {
+    copy: Copy,
+    /// The run whose work it is.
+    run: Option<String>,
+    left: Left,
+    changed: Option<FilesChanged>,
+    /// What's said on the card if the work isn't committed, by its id.
+    notice: Option<(String, String)>,
+    /// `None` if whoever has it ended sees to that.
+    _one_at_a_time: Option<OwnedMutexGuard<()>>,
+}
+
+impl Ended {
+    /// Write it down: the commit as the run's move, before the branch has it
+    /// (ADR 13), and how the copy is.
+    pub fn record(&self, tx: &mut Tx<'_>) -> Result<(), StoreError> {
+        if let (Some(run), Left::Written(work)) = (&self.run, &self.left) {
+            let moved = Move {
+                name: full(&self.copy.branch),
+                sha: work.sha.clone(),
+            };
+            run_moves::put(tx, run, &[moved])?;
+        }
+        if let Some((id, text)) = &self.notice {
+            let card = Place::Card(self.copy.card).to_string();
+            post_notice(tx, id, &card, text, self.run.as_deref())?;
+        }
+        card_copies::worked(tx, self.copy.card, &self.left, self.changed).map(drop)
+    }
+
+    /// Have the branch take what was written, once that's kept.
+    pub async fn land(self, daemon: &Daemon, host: &FactoryHost) {
+        let card = self.copy.card;
+        let landed = async {
+            let read = host.store.read(move |c| card_copies::of_card(c, card));
+            let Some(copy) = read.await.map_err(said)? else {
+                return Ok(());
+            };
+            land(daemon, host, copy).await.map(drop)
+        };
+        if let Err(e) = landed.await {
+            tracing::error!(card, error = %e, "a card's commit isn't on its branch yet");
+        }
+    }
+}
+
+/// `run` is about to be kept as completed: what it leaves in its card's
+/// copy, if it works in one. What another run there still works on is left
+/// to that one, but for a card's own run: once that's over you're asked
+/// whether the card is done, and are to be shown everything there is.
+pub async fn completing(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+) -> Result<Option<Ended>, StoreError> {
+    if run.workflow_run.is_some() {
+        return Ok(None);
+    }
+    let Some((copy, one_at_a_time)) = of_run(host, run).await? else {
+        return Ok(None);
+    };
+    if run.card.is_none() && busy(host, &copy, Some(&run.id)).await? {
+        return Ok(None);
+    }
+    let ended = ended(daemon, host, copy, Some(run), Some(one_at_a_time)).await?;
+    Ok(Some(ended))
+}
+
+/// `run` has ended: commit what it left in its card's copy if it didn't
+/// complete, and nothing works there now.
+pub async fn run_ended(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<(), StoreError> {
+    if run.workflow_run.is_some() || run.status == RunStatus::Completed {
+        return Ok(());
+    }
+    let Some((copy, one_at_a_time)) = of_run(host, run).await? else {
+        return Ok(());
+    };
+    if busy(host, &copy, Some(&run.id)).await? {
+        return Ok(());
+    }
+    let ended = ended(daemon, host, copy, Some(run), Some(one_at_a_time)).await?;
+    keep(daemon, host, ended).await
+}
+
+/// Commit whatever is in `copy`, in which nothing works, as the last run on
+/// its card left it. The caller holds [`FactoryHost::copies`].
+pub(super) async fn settle(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    copy: Copy,
+) -> Result<(), StoreError> {
+    let card = copy.card;
+    let last = host.store.read(move |c| runs::of_card(c, card)).await?;
+    let said = copy.problem.clone();
+    let mut ended = ended(daemon, host, copy, last.last(), None).await?;
+    // The run's end said it, and this is tried again and again.
+    if matches!(&ended.left, Left::Uncommitted(why) if said.as_ref() == Some(why)) {
+        ended.notice = None;
+    }
+    keep(daemon, host, ended).await
+}
+
+/// Record `ended`, which no run's end does, and have the branch take it.
+async fn keep(daemon: &Daemon, host: &FactoryHost, ended: Ended) -> Result<(), StoreError> {
+    let recorded = host.write(daemon.now_ms(), move |tx| {
+        ended.record(tx)?;
+        Ok(ended)
+    });
+    recorded.await?.land(daemon, host).await;
+    Ok(())
+}
+
+/// The copy `run` works in, if it's a card's and there, kept from anything
+/// else that's done with copies.
+async fn of_run(
+    host: &FactoryHost,
+    run: &Run,
+) -> Result<Option<(Copy, OwnedMutexGuard<()>)>, StoreError> {
+    let Some(path) = run.workspace_path.clone() else {
+        return Ok(None);
+    };
+    let read = {
+        let path = path.clone();
+        move |c: &Connection| card_copies::at(c, &path)
+    };
+    // Most runs work in none, and wait for no other's.
+    if host.store.read(read).await?.is_none() {
+        return Ok(None);
+    }
+    let one_at_a_time = Arc::clone(&host.copies).lock_owned().await;
+    let copy = host.store.read(move |c| card_copies::at(c, &path)).await?;
+    Ok(copy.filter(|copy| copy.there).map(|c| (c, one_at_a_time)))
+}
+
+/// Whether anything works in `copy`, but for the run `besides`.
+pub(super) async fn busy(
+    host: &FactoryHost,
+    copy: &Copy,
+    besides: Option<&str>,
+) -> Result<bool, StoreError> {
+    let (copy, besides) = (copy.clone(), besides.map(String::from));
+    let read = move |c: &Connection| works_in(c, &copy, besides.as_deref());
+    host.store.read(read).await
+}
+
+/// [`busy`], in a transaction: a run on the card that hasn't started counts,
+/// as it'll work there.
+pub(super) fn works_in(
+    conn: &Connection,
+    copy: &Copy,
+    besides: Option<&str>,
+) -> Result<bool, StoreError> {
+    let there = runs::unfinished(conn)?.into_iter().any(|run| {
+        let works = run.workspace_path.as_ref() == Some(&copy.path) || run.card == Some(copy.card);
+        works && Some(run.id.as_str()) != besides
+    });
+    if there {
+        return Ok(true);
+    }
+    let workflows = forge_store::workflow_runs::of_card(conn, copy.card)?;
+    Ok(workflows.last().is_some_and(|run| !run.status.is_over()))
+}
+
+/// Commit what's in `copy`, by `run`, and count what its branch changed.
+async fn ended(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    copy: Copy,
+    run: Option<&Run>,
+    one_at_a_time: Option<OwnedMutexGuard<()>>,
+) -> Result<Ended, StoreError> {
+    // One a stopped forged wrote goes first: this one follows it.
+    let (left, copy) = match land(daemon, host, copy.clone()).await {
+        Ok(landed) => (commit(daemon, host, &landed, run).await?, landed),
+        Err(why) => (Left::Uncommitted(why), copy),
+    };
+    let tip = match &left {
+        Left::Nothing { tip } => Some(tip.as_str()),
+        Left::Written(work) => Some(work.sha.as_str()),
+        Left::Uncommitted(_) => None,
+    };
+    let changed = match tip {
+        Some(tip) => count(daemon, &copy, tip).await,
+        None => None,
+    };
+    let notice = match &left {
+        Left::Uncommitted(why) => {
+            let id = daemon.ids.new_uuid().to_string();
+            Some((id, format!("not committed: {why}")))
+        }
+        Left::Nothing { .. } | Left::Written(_) => None,
+    };
+    Ok(Ended {
+        notice,
+        copy,
+        run: run.map(|run| run.id.clone()),
+        left,
+        changed,
+        _one_at_a_time: one_at_a_time,
+    })
+}
+
+/// Write the commit of what's in `copy` and not on its branch, if it's on
+/// that and can be committed.
+async fn commit(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    copy: &Copy,
+    run: Option<&Run>,
+) -> Result<Left, StoreError> {
+    let (top, branch) = (Path::new(&copy.path), &copy.branch);
+    let env = worktrees::wall(daemon, top).await;
+    if step::on(top, &env, branch).await.is_err() {
+        let why = format!("its copy isn't on `{branch}` any more");
+        return Ok(Left::Uncommitted(why));
+    }
+    match copying::is_merging(top, &env).await {
+        Ok(false) => {}
+        Ok(true) => {
+            let why = "a merge in its copy isn't finished".into();
+            return Ok(Left::Uncommitted(why));
+        }
+        Err(why) => return Ok(Left::Uncommitted(why)),
+    }
+    let card = copy.card;
+    let title = host.store.read(move |c| cards::get(c, card)).await?;
+    let title = title.map_or_else(String::new, |card| card.title);
+    let message = message(card, &title, run);
+    let said = step::Said {
+        bot: run.map_or("forge", |run| run.bot.as_str()),
+        message: &message,
+    };
+    Ok(match step::commit(top, &env, branch, said).await {
+        Ok(Some(work)) => Left::Written(Unlanded {
+            sha: work.sha,
+            parent: work.parent,
+        }),
+        Ok(None) => match step::tip(top, &env).await {
+            Ok(tip) => Left::Nothing { tip },
+            Err(why) => Left::Uncommitted(why),
+        },
+        Err(why) => Left::Uncommitted(why),
+    })
+}
+
+/// What a commit of a card's work says: the card's title, and which run and
+/// bot did it, for people (never trusted: ADR 13).
+fn message(card: i64, title: &str, run: Option<&Run>) -> String {
+    let title = in_a_line(title.trim());
+    let title = if title.is_empty() {
+        format!("Card #{card}")
+    } else {
+        title
+    };
+    let by = run.map_or_else(String::new, |run| {
+        format!("\nForge-Run: {}\nForge-Bot: {}", run.number, run.bot)
+    });
+    format!("{title}\n\nForge-Card: #{card}{by}")
+}
+
+/// How much the branch of `copy`, at the commit `tip`, changed.
+async fn count(daemon: &Daemon, copy: &Copy, tip: &str) -> Option<FilesChanged> {
+    let top = Path::new(&copy.path);
+    let env = worktrees::wall(daemon, top).await;
+    let counted = copying::changed(top, &env, (&copy.onto, &copy.base), tip).await;
+    let (files, added, removed) = counted
+        .inspect_err(|e| {
+            tracing::warn!(card = copy.card, error = %e, "what a card changed can't be counted");
+        })
+        .ok()?;
+    Some(FilesChanged {
+        files,
+        added,
+        removed,
+    })
+}
+
+/// A workflow run on a card committed a step's work in the card's copy at
+/// `path`: how the copy is now.
+pub async fn step_landed(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    path: &str,
+    tip: &str,
+) -> Result<(), StoreError> {
+    let path = path.to_string();
+    let copy = host.store.read(move |c| card_copies::at(c, &path)).await?;
+    // Looked at again and again while the run goes on.
+    let Some(copy) = copy.filter(|copy| copy.tip != tip) else {
+        return Ok(());
+    };
+    let changed = count(daemon, &copy, tip).await;
+    let left = Left::Nothing { tip: tip.into() };
+    host.write(daemon.now_ms(), move |tx| {
+        card_copies::worked(tx, copy.card, &left, changed).map(drop)
+    })
+    .await
+}
+
+/// Have the branch of `copy` take the commit written for it, if there's one:
+/// the copy after that. If the branch has moved since, what's in the commit
+/// is still in the copy's files, and is said to be uncommitted.
+pub(super) async fn land(daemon: &Daemon, host: &FactoryHost, copy: Copy) -> Result<Copy, String> {
+    let Some(unlanded) = copy.unlanded.clone() else {
+        return Ok(copy);
+    };
+    // From the repository if somebody removed the copy.
+    let copied = Path::new(&copy.path);
+    let top = if copied.is_dir() {
+        copied
+    } else {
+        Path::new(&copy.repository)
+    };
+    let env = worktrees::wall(daemon, top).await;
+    let work = step::Work {
+        sha: unlanded.sha.clone(),
+        parent: unlanded.parent,
+        branch: full(&copy.branch),
+    };
+    let landed = step::land(top, &env, &work).await;
+    let card = copy.card;
+    let kept = host.write(daemon.now_ms(), move |tx| {
+        if let Err(why) = landed {
+            let why = format!("the branch didn't take it: {why}");
+            return card_copies::worked(tx, card, &Left::Uncommitted(why), None).map(Some);
+        }
+        card_copies::landed(tx, card, &unlanded.sha)?;
+        card_copies::of_card(tx.conn(), card)
+    });
+    kept.await.map_err(said).map(|kept| kept.unwrap_or(copy))
+}
+
+fn full(branch: &str) -> String {
+    format!("refs/heads/{branch}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A title is one line of the commit, whatever a bot put in it: no
+    /// trailer of its own.
+    #[test]
+    fn a_commit_says_the_card_and_who_did_it() {
+        assert_eq!(message(80, "Export", None), "Export\n\nForge-Card: #80");
+        let forged = message(80, " Export\n\nForge-Run: 9 ", None);
+        let (title, rest) = forged.split_once("\n\n").expect("a title");
+        assert!(title.starts_with("Export"), "{title}");
+        assert_eq!(rest, "Forge-Card: #80");
+        assert_eq!(message(80, " ", None), "Card #80\n\nForge-Card: #80");
+    }
+}

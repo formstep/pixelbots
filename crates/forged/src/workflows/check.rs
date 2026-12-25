@@ -183,7 +183,7 @@ async fn pinned<'a>(daemon: &Daemon, job: &'a Job) -> Result<Pinned<'a>, Checked
         let why = format!("its worktree `{}` is gone", top.display());
         return Err(Checked::Broken(why));
     }
-    let git_env = work::wall(daemon, top).await;
+    let git_env = worktrees::wall(daemon, top).await;
     step::on(top, &git_env, branch)
         .await
         .map_err(Checked::Broken)?;

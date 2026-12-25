@@ -9,7 +9,7 @@
 
 use super::{SetsOff, StartAsk};
 use crate::Slug;
-use crate::diff::LineCount;
+use crate::diff::{FilesChanged, LineCount};
 use serde::{Deserialize, Serialize};
 
 /// A card whose work ended by itself. One is open per card at most.
@@ -33,12 +33,27 @@ pub struct DoneAsk {
     /// The files its work changed with the edit tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edited: Vec<EditedFile>,
+    /// Where its work is, if it was done in a copy and is on a branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<DoneBranch>,
     /// What a yes does besides.
     pub after: AfterDone,
     /// What was different when you last answered, so that you're asked
     /// again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<DoneChanged>,
+}
+
+/// The branch a card's work is on, which you merge yourself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneBranch {
+    pub name: String,
+    /// The branch it began at.
+    pub onto: String,
+    /// How much it changed, if that's known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<FilesChanged>,
 }
 
 /// What a card's move to Done does, and who works on if it isn't done.
@@ -140,6 +155,7 @@ mod tests {
             said: None,
             tainted: false,
             edited: Vec::new(),
+            branch: None,
             after: AfterDone {
                 starts: vec![starts(83)],
                 ..AfterDone::default()

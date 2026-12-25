@@ -17,9 +17,8 @@ use crate::tui::routines::Said;
 use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
 use crate::tui::view::routines::{came_of_it, switch_style};
-use crate::tui::view::text::tilde_home;
 use forge::routines::{RESUME, none_start, none_start_briefly, starts, switch};
-use forge::text::clean;
+use forge::text::{clean, tilde_home};
 
 /// The projects: what one is, which is the main one, and with details on,
 /// each one's folder on this Mac. A folder that isn't here shows either way:

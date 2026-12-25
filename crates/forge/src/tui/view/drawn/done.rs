@@ -9,7 +9,9 @@ use crate::tui::keys::asks::tests::{mention_ask, settle, show};
 use crate::tui::not_done::tests::{asked, but, done_ask, saying, waiting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
-use forge_proto::{DoneAsk, DoneChanged, EditedFile, LineCount, StaysAsk};
+use forge_proto::{
+    DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LineCount, StaysAsk,
+};
 
 type State = (&'static str, fn() -> App);
 
@@ -35,6 +37,8 @@ const STATES: &[State] = &[
     }),
     ("Much to say, on its card", || on_its_card(much)),
     ("Much to say, in Waiting", || in_waiting(much)),
+    ("From a copy, on its card", || on_its_card(in_a_copy)),
+    ("From a copy, in Waiting", || in_waiting(in_a_copy)),
     ("Nothing edited, nothing starts", || {
         on_its_card(|d| (d.edited, d.starts) = (Vec::new(), Vec::new()))
     }),
@@ -51,6 +55,19 @@ fn in_waiting(how: fn(&mut DoneAsk)) -> App {
     app.open_waiting();
     settle(&mut app);
     app
+}
+
+/// Worked on in a copy of its own, whose branch you merge.
+fn in_a_copy(d: &mut DoneAsk) {
+    d.branch = Some(DoneBranch {
+        name: "forge/card-80".into(),
+        onto: "main".into(),
+        changed: Some(FilesChanged {
+            files: 3,
+            added: 156,
+            removed: 5,
+        }),
+    });
 }
 
 /// Asked again, of a run that read from outside, with nine files and a card
@@ -235,6 +252,16 @@ const SKETCHES: &[(&str, &str)] = &[
        n  not done · say what's missing, and developer works on
 ────────────────────────────────────────────────────────────────────────────────
    Write to developer, and it works on · @ another bot",
+    ),
+    (
+        "From a copy, on its card",
+        "     ◆ #80 is finished: done?
+     edited   crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2
+     branch   forge/card-80 · 3 files +156 -5
+              merge it into main yourself before you say yes
+       y  done · starts developer on #83",
     ),
     (
         "After n",

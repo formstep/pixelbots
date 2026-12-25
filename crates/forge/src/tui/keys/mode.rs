@@ -350,6 +350,7 @@ pub(crate) mod tests {
                 card: card.clone(),
                 description_by: card.created_by.clone(),
                 activity: vec![event(1, "card.created"), event(2, "card.started")],
+                works: None,
             },
         ))));
         crate::tui::board::tests::written_on(&mut app, 64, &[("you", "you", "And?")]);

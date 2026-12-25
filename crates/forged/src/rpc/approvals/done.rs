@@ -149,6 +149,16 @@ fn changed(anew: &Approval, card: i64) -> Failure {
     ))
 }
 
+pub(in crate::rpc) fn files_changed(
+    changed: forge_core::diff::FilesChanged,
+) -> forge_proto::FilesChanged {
+    forge_proto::FilesChanged {
+        files: changed.files,
+        added: changed.added,
+        removed: changed.removed,
+    }
+}
+
 /// The ask, as clients see it. The card's version isn't told: it's for the
 /// check that what you answer is still so.
 pub(super) fn shown(asked: &DoneAsk, secrets: &Redactor) -> forge_proto::DoneAsk {
@@ -180,6 +190,11 @@ pub(super) fn shown(asked: &DoneAsk, secrets: &Redactor) -> forge_proto::DoneAsk
         said: asked.said.as_ref().map(said),
         tainted: asked.tainted,
         edited: edited.collect(),
+        branch: asked.branch.as_ref().map(|branch| forge_proto::DoneBranch {
+            name: named(&branch.name),
+            onto: named(&branch.onto),
+            changed: branch.changed.map(files_changed),
+        }),
         starts: after.starts.iter().map(|s| start(s, secrets)).collect(),
         stays: stays.collect(),
         sets_off: after

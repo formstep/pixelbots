@@ -1,18 +1,20 @@
 //! The worktrees runs work in (spec §7.1): an automated run gets a snapshot
 //! of a commit, in a folder of its own in Forge's data folder, so nothing
 //! you do in your checkout changes what it reads, and nothing it does
-//! reaches your checkout. A workflow run gets a branch of its own, in a
-//! folder named by the workflow run, which its steps share.
+//! reaches your checkout. A card gets a copy on a branch of its own, in a
+//! folder named by the card ([`copies`]), and so does a workflow run that's
+//! on none, in one named by the workflow run, which its steps share.
 //!
 //! Forge's git makes and removes them with the settings it forces on bots'
 //! commands: no hook and no filter the project's config names runs.
 
+use crate::copies;
 use crate::daemon::Daemon;
-use crate::git;
+use crate::git::{self, worktree::Checkout};
 use crate::host::FactoryHost;
 use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
-use crate::platform::sandbox::{Plants, planted};
+use crate::platform::sandbox::{Plants, planted, walled};
 use forge_core::permissions::Hooks;
 use forge_store::{StoreError, runs, workflow_runs};
 use std::path::{Path, PathBuf};
@@ -38,6 +40,14 @@ pub async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
     git::safe_env(dir, &base, Hooks::Off).await
 }
 
+/// The environment of Forge's git in the worktree `top`, walled (ADR 11): a
+/// bot's commands wrote there.
+pub async fn wall(daemon: &Daemon, top: &Path) -> Vec<(String, String)> {
+    let mut base = login_env::for_command(&*daemon.login_env().await, &[]);
+    base.push(walled::mark(top, &daemon.cfg.data_dir));
+    git::safe_env(top, &base, Hooks::Off).await
+}
+
 /// Make the snapshot a run works in at `at`: the files of `project` at
 /// `commit`, or at its newest commit, on no branch. One that's there
 /// already is the run's from before it stopped; one left half made, by a
@@ -58,26 +68,25 @@ pub async fn snapshot(
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
-    git::worktree::add(project, &env, at, commit.unwrap_or("HEAD"), None).await?;
+    let commit = Checkout::Commit(commit.unwrap_or("HEAD"));
+    git::worktree::add(project, &env, at, commit).await?;
     made(daemon, at).await;
     Ok(())
 }
 
-/// Make the worktree a workflow run works in at `at`: a new branch
-/// `branch` of `project` at `commit`, or at its newest commit; that
-/// commit's sha. Its steps share it (spec §7.1).
-pub async fn branch(
+/// Make a copy of `project` at `at` on a branch of its own, for a card or a
+/// workflow run without one, whose runs share it (spec §7.1); the sha of
+/// the commit it's at.
+pub async fn copy(
     daemon: &Daemon,
     project: &Path,
     at: &Path,
-    branch: &str,
-    commit: Option<&str>,
+    checkout: Checkout<'_>,
 ) -> Result<String, String> {
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
-    let commit = commit.unwrap_or("HEAD");
-    let sha = git::worktree::add(project, &env, at, commit, Some(branch)).await?;
+    let sha = git::worktree::add(project, &env, at, checkout).await?;
     made(daemon, at).await;
     Ok(sha)
 }
@@ -124,13 +133,19 @@ pub async fn remove(daemon: &Daemon, host: &FactoryHost, at: &Path) {
 }
 
 /// Remove the worktrees of `host`'s runs that have been nobody's for
-/// [`ORPHAN_STAYS_MS`].
+/// [`ORPHAN_STAYS_MS`], and the copies of its cards that nothing ran in for
+/// as long.
 pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    copies::gone::sweep(daemon, host, ORPHAN_STAYS_MS).await?;
     let Ok(entries) = std::fs::read_dir(folder(daemon, host)) else {
         return Ok(()); // none was ever made
     };
     for entry in entries.flatten() {
         let id = entry.file_name().to_string_lossy().into_owned();
+        // A card's copy is no run's.
+        if id.starts_with(copies::gone::NAMED) {
+            continue;
+        }
         let (run, workflow) = host
             .store
             .read(move |c| Ok((runs::get(c, &id)?, workflow_runs::get(c, &id)?)))

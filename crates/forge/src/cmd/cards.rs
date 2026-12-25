@@ -11,10 +11,11 @@ mod done;
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
 use forge::cards::{activity, assignee, column, list, numbers, off, replaced, starts, state};
-use forge::text::clean;
+use forge::text::{clean, one_line};
+use forge::works;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
-    CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams, ColumnCount,
+    CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams, CardWorks, ColumnCount,
     FactoryParams, HistoryParams, MessageInfo, Set, method,
 };
 
@@ -28,6 +29,9 @@ pub enum CardCommand {
     },
     /// Show a card with what's written on it and its activity.
     Show { number: u64 },
+    /// Print the folder of a card's own copy of the repository, and nothing
+    /// else: `cd "$(forge card folder 80)"` goes there.
+    Folder { number: u64 },
     /// Make a card; in Ready with a bot, it starts that bot.
     Create(CreateArgs),
     /// Change a card's fields; what you leave out stays as it is.
@@ -161,6 +165,12 @@ pub async fn card(
             let detail = show(client, factory.clone(), number).await?;
             let written = written(client, factory, number).await?;
             print!("{}", detail_text(&detail, &written));
+            return Ok(());
+        }
+        CardCommand::Folder { number } => {
+            let detail = show(client, factory, number).await?;
+            let folder = works::folder(number, detail.works.as_ref());
+            println!("{}", folder.map_err(anyhow::Error::msg)?);
             return Ok(());
         }
         CardCommand::Search { text, project } => {
@@ -407,6 +417,36 @@ fn boards_text(boards: &[BoardSummary]) -> String {
     lines.collect::<Vec<_>>().join("\n") + "\n"
 }
 
+/// Where the card's work is, its copy's folder and your files that aren't
+/// in it.
+fn works_lines(d: &CardDetail) -> Vec<String> {
+    let Some(works) = &d.works else {
+        return Vec::new();
+    };
+    let facts = works::facts(&d.card, works);
+    if facts.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!("  work:    {}", facts.join(" · "))];
+    if let CardWorks::Copy(copy) = works
+        && let Some(folder) = &copy.folder
+    {
+        lines.push(format!("  folder:  {}", one_line(folder)));
+        let mut names: Vec<String> = copy.left_out_names.iter().map(|n| one_line(n)).collect();
+        let more = usize::try_from(copy.left_out).unwrap_or(usize::MAX);
+        let more = more.saturating_sub(names.len());
+        if more > 0 {
+            names.push(format!("and {more} more"));
+        }
+        let mut label = "without:";
+        for name in names {
+            lines.push(format!("  {label:<8} {name}"));
+            label = "";
+        }
+    }
+    lines
+}
+
 fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
     let c = &d.card;
     let mut facts = vec![
@@ -430,6 +470,7 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
         format!("  {}", facts.join(" · ")),
     ];
     lines.extend(state(c).map(|s| format!("  {}", s.words())));
+    lines.extend(works_lines(d));
     if !c.description.trim().is_empty() {
         lines.push(String::new());
         lines.extend(clean(&c.description).lines().map(|l| format!("  {l}")));
@@ -595,6 +636,7 @@ mod tests {
             card: card(61, CardColumn::Review, "Export endpoint"),
             description_by: Actor::You,
             activity: Vec::new(),
+            works: None,
         };
         let said = |author: &str, text: &str| MessageInfo {
             author: author.into(),
@@ -608,6 +650,38 @@ mod tests {
         let block = "\ncomments\n  you · Add a header row.\n  forge · qa asks lead for work\n\n";
         assert!(text.contains(block), "{text}");
         assert!(!detail_text(&detail, &[]).contains("comments"));
+    }
+
+    /// `card show` names the copy's folder and your files that aren't in
+    /// it, as they're called and no more.
+    #[test]
+    fn a_card_is_shown_with_where_its_work_is() {
+        let works = CardWorks::Copy(forge_proto::CardCopy {
+            branch: "forge/card-80".into(),
+            onto: "main".into(),
+            folder: Some("/data/card-80".into()),
+            changed: None,
+            left_out: 5,
+            left_out_names: vec!["src/a.rs".into(), "b\n  folder:  /etc".into()],
+            not_committed: None,
+        });
+        let detail = CardDetail {
+            columns: Vec::new(),
+            card: card(80, CardColumn::InProgress, "Export"),
+            description_by: Actor::You,
+            activity: Vec::new(),
+            works: Some(works),
+        };
+        assert_eq!(
+            works_lines(&detail),
+            [
+                "  work:    forge/card-80 · without 5 files you changed",
+                "  folder:  /data/card-80",
+                "  without: src/a.rs",
+                "           b␊  folder:  /etc",
+                "           and 3 more",
+            ]
+        );
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use super::factory;
 use super::panes::{Listing, Panes, Shown};
 use super::rows::Row;
-use super::text::{clock, day, day_label, lasted, short_count, tail_cut, tilde_home, wrap};
+use super::text::{clock, day, day_label, lasted, short_count, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::App;
@@ -16,7 +16,7 @@ use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::routines::near;
-use forge::text::clean;
+use forge::text::{clean, tilde_home};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;

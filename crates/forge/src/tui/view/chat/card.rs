@@ -1,5 +1,6 @@
 //! What a card's page has beside what a chat has (spec §17.2): its title
-//! and one line of facts, which stay at the top, what the card asks for as
+//! and one line of facts, which stay at the top with another on where its
+//! work is, what the card asks for as
 //! its first message, and with details on who changed it. The messages
 //! themselves are [`talk`](super::talk)'s. Everything a card holds is
 //! cleaned before it's drawn (§16.8).
@@ -51,8 +52,22 @@ pub(super) fn head(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> 
             Level::Overview => labels_shown(app, card, t, width),
         };
         rows.extend(facts(app, card, t, width, labels));
+        rows.extend(works(app, card, t, width));
     }
     rows
+}
+
+/// Where the card's work is, in rows of its own; none until that's known.
+fn works(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Row> {
+    let works = detail(app, card).and_then(|d| d.works.as_ref());
+    let facts = works.map_or_else(Vec::new, |works| forge::works::facts(card, works));
+    if facts.is_empty() {
+        return Vec::new();
+    }
+    let facts = facts
+        .into_iter()
+        .map(|fact| vec![Span::styled(fact, t.muted)]);
+    laid_out(facts.collect(), t, width)
 }
 
 /// Whether the labels of card `number` are cut in a top `width` wide.

@@ -393,6 +393,7 @@ pub(crate) mod tests {
             "project.changed",
             "folder.linked",
             "folder.unlinked",
+            "folder.changed",
         ] {
             let effects = heard(&mut app, kind);
             // The list here, the header, and the folder `!` runs in.

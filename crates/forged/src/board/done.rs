@@ -13,12 +13,13 @@
 
 use super::{Ended, Starter};
 use forge_core::approval::{
-    AfterDone, DoneAsk, LastSaid, Resolution, SetsOff, StartAsk, StaysAsk, YesNo,
+    AfterDone, DoneAsk, DoneBranch, LastSaid, Resolution, SetsOff, StartAsk, StaysAsk, YesNo,
 };
 use forge_core::board::columns::{BoardColumn, Spot};
 use forge_core::board::{Column, Who};
 use forge_core::chat::answers_on_card;
 use forge_store::approvals::{self, Approval};
+use forge_store::card_copies::{self, Copy};
 use forge_store::cards::{self, By, Card};
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx, file_changes, messages, runs};
@@ -36,6 +37,17 @@ impl Starter {
         if card.column == Column::Done {
             return Ok(());
         }
+        let copy = card_copies::of_card(tx.conn(), card.number)?;
+        if copy.as_ref().is_some_and(|copy| copy.problem.is_some()) {
+            // What it left isn't on its branch, which the card says: you
+            // write to its bot, and it works on.
+            return Ok(());
+        }
+        let branch = copy.filter(Copy::has_work).map(|copy| DoneBranch {
+            name: copy.branch,
+            onto: copy.onto,
+            changed: copy.changed,
+        });
         let (workflow, runs) = match ended {
             // Read again: it may have been marked since it was handed over.
             Ended::Run(run) => (None, Vec::from_iter(runs::get(tx.conn(), &run.id)?)),
@@ -55,6 +67,7 @@ impl Starter {
             said: last.map(|run| said(tx.conn(), run)).transpose()?.flatten(),
             tainted: runs.iter().any(|run| run.tainted),
             edited: file_changes::edited(tx.conn(), &ids)?,
+            branch,
             after: self.after_done(tx.conn(), card)?,
             changed: None,
         };

@@ -3,14 +3,18 @@
 //! in the store, which only knows their names.
 
 use super::{Failure, host};
+use crate::copies::bring;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use crate::local::{Folder, LinkError};
+use crate::local::{Copying, Folder, LinkError};
 use crate::workspace::Workspace;
+use crate::worktrees;
 use forge_core::Slug;
 use forge_core::github::Repo;
 use forge_core::workflow::WorkflowStatus;
-use forge_proto::{FactoryParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder};
+use forge_proto::{
+    FactoryParams, FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder,
+};
 use forge_store::{Connection, StoreError, Tx, pulls, routines, runs, workflow_runs};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -74,6 +78,36 @@ pub async fn unlink(daemon: &Daemon, p: FolderUnlinkParams) -> Result<FolderInfo
     })
     .await?;
     as_it_was.ok_or_else(|| LinkError::NotLinked(name).into())
+}
+
+/// Change how copies are made of a folder: from the next one on. All a copy
+/// is to bring along fits, or nothing changes.
+pub async fn change(daemon: &Daemon, p: FolderChangeParams) -> Result<FolderInfo, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let name = slug(&p.name)?;
+    let _one_at_a_time = host.places.lock().await;
+    let folder = host.local.folder(&name);
+    let folder = folder.ok_or_else(|| LinkError::NotLinked(name.clone()))?;
+    if let Some(bring) = &p.bring {
+        let env = worktrees::git_env(daemon, &folder.path).await;
+        let fits = bring::check(&folder.path, &env, bring).await;
+        fits.map_err(Failure::invalid)?;
+    }
+    let was = host.local.copying(&name);
+    let now = host.local.change_copying(&name, |copying| {
+        copying.copies = p.copies.unwrap_or(copying.copies);
+        if let Some(bring) = p.bring {
+            copying.bring = bring;
+        }
+    })?;
+    if now != was {
+        let data = json!({ "folder": name, "copies": now.copies, "bring": now.bring });
+        host.write(daemon.now_ms(), move |tx| {
+            tx.event("folder.changed", "factory", data).map(drop)
+        })
+        .await?;
+    }
+    Ok(info(&host, &folder))
 }
 
 /// `new` as a folder bots may work in: one that's there, and neither in the
@@ -208,7 +242,10 @@ impl From<LinkError> for Failure {
 
 fn info(host: &FactoryHost, folder: &Folder) -> FolderInfo {
     let projects = projects_in(host, &folder.name);
+    let Copying { copies, bring } = host.local.copying(&folder.name);
     FolderInfo {
+        copies,
+        bring,
         name: folder.name.to_string(),
         path: folder.path.display().to_string(),
         github: host.local.github(&folder.name).map(|r| r.to_string()),

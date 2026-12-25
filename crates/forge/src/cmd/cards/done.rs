@@ -74,6 +74,7 @@ mod tests {
                 said: None,
                 tainted: false,
                 edited: Vec::new(),
+                branch: None,
                 starts: Vec::new(),
                 stays: Vec::new(),
                 sets_off: Vec::new(),

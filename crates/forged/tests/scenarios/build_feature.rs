@@ -1,6 +1,6 @@
 //! build-feature from end to end (spec §9.3, M5's "usable when"), with the
-//! fake model: a card you move into Ready starts its workflow in a
-//! worktree; developer builds, qa adds tests, forged checks them, reviewer
+//! fake model: a card you move into Ready starts its workflow in the card's
+//! copy; developer builds, qa adds tests, forged checks them, reviewer
 //! reads it, you pass a gate, forged checks the wording, and the run stops
 //! at the pull request, which waits on pushing (ADR 14). A forged stopped
 //! in the middle of a step goes on at that step's same attempt, and your
@@ -92,7 +92,7 @@ async fn asked(client: &Client, is: fn(&Ask) -> bool) -> u64 {
     .await
 }
 
-/// Into Ready, the card's workflow runs each step in turn on its own
+/// Into Ready, the card's workflow runs each step in turn on the card's
 /// branch; stopped while qa's write waits on you, forged starts again with
 /// that same attempt waiting, and the run stops only at `pr`.
 #[tokio::test(flavor = "multi_thread")]
@@ -153,11 +153,10 @@ async fn build_feature_goes_from_a_card_in_ready_to_its_pull_request() {
         .collect();
     assert_eq!(tried(&paused), all);
 
-    // The work is on the run's branch; your checkout is as it was.
-    let files = git(
-        dir.path(),
-        &["ls-tree", "-r", "--name-only", "forge/build-feature-1"],
-    );
+    // The work is on the card's branch; your checkout is as it was.
+    let branch = format!("forge/card-{}", card.number);
+    assert_eq!(paused.branch.as_ref(), Some(&branch));
+    let files = git(dir.path(), &["ls-tree", "-r", "--name-only", &branch]);
     for file in ["src/csv.rs", "tests/csv.rs"] {
         assert!(files.contains(file), "{files}");
     }

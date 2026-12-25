@@ -59,6 +59,23 @@ pub fn short(hash: &str) -> &str {
     hash.get(..12).unwrap_or(hash)
 }
 
+/// `path` with your home folder as `~`.
+fn tilde(path: &str, home: Option<&str>) -> String {
+    let home = home.map(|h| h.trim_end_matches('/')).unwrap_or_default();
+    match path.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// `path` with the home folder of whoever runs `forge` as `~`.
+pub fn tilde_home(path: &str) -> String {
+    let home = std::env::var("HOME").ok();
+    tilde(path, home.as_deref())
+}
+
 /// `words` as a sentence names them all: `a`, `a and b`, `a, b and c`.
 pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
     let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
@@ -292,6 +309,16 @@ mod tests {
         for not_one in ["", "#", "seven", "-7", "7a", "6 1"] {
             assert_eq!(super::number(not_one), None, "{not_one:?}");
         }
+    }
+
+    #[test]
+    fn home_is_shown_as_a_tilde_only_for_paths_inside_it() {
+        let kim = Some("/Users/kim");
+        assert_eq!(tilde("/Users/kim/code/shop", kim), "~/code/shop");
+        assert_eq!(tilde("/Users/kim", Some("/Users/kim/")), "~");
+        assert_eq!(tilde("/Users/kimberly/x", kim), "/Users/kimberly/x");
+        assert_eq!(tilde("/tmp/x", None), "/tmp/x");
+        assert_eq!(tilde("/tmp/x", Some("")), "/tmp/x");
     }
 
     #[test]

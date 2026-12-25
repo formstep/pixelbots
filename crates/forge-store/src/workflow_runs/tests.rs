@@ -158,14 +158,20 @@ async fn a_worktree_s_base_is_kept_once() {
     let (before, made, again) = store
         .write(5, move |tx| {
             let wf = insert(tx, new_workflow("wf", &inputs, None))?;
-            let made = set_base(tx, "wf", "abc")?;
-            let again = set_base(tx, "wf", "def")?;
-            Ok((wf.base_sha, made.base_sha, again.base_sha))
+            // Its card's copy, in place of the one it was started with.
+            let copy = Worktree {
+                path: "/w/card-7",
+                branch: "forge/card-7",
+            };
+            let made = set_base(tx, "wf", copy, "abc")?;
+            let again = set_base(tx, "wf", copy, "def")?;
+            Ok((wf.base_sha, made, again.base_sha))
         })
         .await
         .unwrap()
         .0;
     assert_eq!(before, None);
-    assert_eq!(made.as_deref(), Some("abc"));
+    assert_eq!(made.base_sha.as_deref(), Some("abc"));
+    assert_eq!(made.branch.as_deref(), Some("forge/card-7"));
     assert_eq!(again.as_deref(), Some("abc"));
 }

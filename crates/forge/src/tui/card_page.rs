@@ -11,6 +11,7 @@ use super::page_prompt::{ALL, About};
 use super::{roll_call, view};
 use forge::cards::ended;
 use forge::mentions::mentions;
+use forge::works::is_over;
 use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary, WorkflowStatus};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -410,15 +411,6 @@ fn unread(card: &CardInfo, runs: &[&RunSummary], began: Option<i64>, e: &Entry) 
 fn came_during<'a>(runs: &[&'a RunSummary], e: &Entry) -> Option<&'a RunSummary> {
     let run = runs.iter().rfind(|run| run.created_at_ms < e.ts_ms)?;
     (!ended(run.status) || e.ts_ms <= run.updated_at_ms).then_some(run)
-}
-
-/// Whether a workflow run is over: it goes on neither by itself nor by your
-/// answer.
-fn is_over(status: WorkflowStatus) -> bool {
-    matches!(
-        status,
-        WorkflowStatus::Completed | WorkflowStatus::Failed | WorkflowStatus::Cancelled
-    )
 }
 
 /// Whether `run` was stopped or failed, and so starts no other by itself.

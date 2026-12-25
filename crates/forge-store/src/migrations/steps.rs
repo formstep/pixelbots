@@ -704,8 +704,37 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE file_changes ADD COLUMN added INTEGER;
     ALTER TABLE file_changes ADD COLUMN removed INTEGER;
     ",
+    // 43: a card works in its own copy of the repository (spec §8.6), or in
+    // your checkout and why. One whose work began in the checkout before
+    // there were copies left it there, so it goes on there; so does a
+    // workflow run, in the worktree it has.
+    r"
+    CREATE TABLE card_copies (
+        card       INTEGER PRIMARY KEY REFERENCES cards(number),
+        repository TEXT NOT NULL,    -- the folder it's a copy of
+        path       TEXT NOT NULL UNIQUE,
+        branch     TEXT NOT NULL,
+        base_sha   TEXT NOT NULL,
+        onto       TEXT NOT NULL,    -- the branch its work goes back to
+        there      INTEGER NOT NULL, -- 0 before it's made and once it's removed
+        tip        TEXT NOT NULL,
+        unlanded   TEXT,             -- JSON: a commit the branch is to take
+        changed    TEXT,             -- JSON
+        left_out   TEXT NOT NULL,    -- JSON
+        problem    TEXT,
+        used_at    INTEGER NOT NULL
+    );
+    CREATE TABLE card_checkouts (
+        card INTEGER PRIMARY KEY REFERENCES cards(number),
+        why  TEXT NOT NULL
+    );
+    INSERT INTO card_checkouts (card, why)
+        SELECT number, 'its work began there before cards had copies' FROM cards
+        WHERE column_key != 'done' AND number IN
+            (SELECT card FROM runs WHERE workspace = 'checkout' AND status != 'queued');
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 42;
+pub const SCHEMA_VERSION: u32 = 43;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

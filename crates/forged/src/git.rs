@@ -21,6 +21,7 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 pub mod branches;
+pub mod copying;
 mod refs;
 mod restore;
 mod settings;

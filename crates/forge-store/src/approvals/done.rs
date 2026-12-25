@@ -94,6 +94,7 @@ mod tests {
             said: None,
             tainted: false,
             edited: Vec::new(),
+            branch: None,
             after: AfterDone::default(),
             changed: None,
         }

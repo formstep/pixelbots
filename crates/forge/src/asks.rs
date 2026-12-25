@@ -8,7 +8,7 @@ pub use cards::{
     CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
     starts_tainted, starts_who,
 };
-pub use done::{changed_words, edited_words, stays_words};
+pub use done::{branch_words, changed_words, edited_words, stays_words};
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{

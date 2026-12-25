@@ -4,6 +4,7 @@
 //! Who made a change is never a param: forged knows it from the caller, so
 //! a client can't write as a bot or as you.
 
+use crate::approvals::FilesChanged;
 use crate::columns::{BoardColumn, ColumnInfo};
 use crate::events::EventRecord;
 use crate::status::{CardColumn, CardPriority, RunStatus, WaitReason};
@@ -159,6 +160,50 @@ pub struct CardDetail {
     #[serde(default)]
     pub columns: Vec<ColumnInfo>,
     pub activity: Vec<EventRecord>,
+    /// Where its work is; `None` before it begins.
+    #[serde(default)]
+    pub works: Option<CardWorks>,
+}
+
+/// Where a card's work is. On the wire: `{"copy": …}` or `{"checkout": …}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardWorks {
+    /// In a copy of the repository that's the card's own.
+    Copy(CardCopy),
+    /// In your checkout.
+    Checkout {
+        folder: String,
+        /// Why it has no copy, in Forge's words: `it uses Git LFS`.
+        why: String,
+    },
+}
+
+/// A card's copy of the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardCopy {
+    /// Its branch, which stays when the copy goes: `forge/card-80`.
+    pub branch: String,
+    /// The branch it began at: `main`.
+    pub onto: String,
+    /// Its folder; `None` while it's removed. It's made again from its
+    /// branch when work goes on.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// How much its branch had changed when a run last ended there; `None`
+    /// if it isn't known.
+    #[serde(default)]
+    pub changed: Option<FilesChanged>,
+    /// How many files you had changed and not committed when it was made:
+    /// they aren't in it.
+    #[serde(default)]
+    pub left_out: u32,
+    /// The first few of them, by their paths in the repository.
+    #[serde(default)]
+    pub left_out_names: Vec<String>,
+    /// Why what the last run left there isn't committed, if it isn't.
+    #[serde(default)]
+    pub not_committed: Option<String>,
 }
 
 /// A card to make; on the main project's board without `project`.
@@ -331,6 +376,38 @@ mod tests {
             wrong["run"] = bad.clone();
             serde_json::from_value::<CardInfo>(wrong).expect_err(&bad.to_string());
         }
+    }
+
+    #[test]
+    fn where_a_card_works_reads_one_way() {
+        let copy = CardWorks::Copy(CardCopy {
+            branch: "forge/card-80".into(),
+            onto: "main".into(),
+            folder: Some("/data/card-80".into()),
+            changed: Some(FilesChanged {
+                files: 3,
+                added: 156,
+                removed: 5,
+            }),
+            left_out: 1,
+            left_out_names: vec!["a.rs".into()],
+            not_committed: None,
+        });
+        on_the_wire(
+            &copy,
+            &json!({ "copy": { "branch": "forge/card-80", "onto": "main",
+                "folder": "/data/card-80",
+                "changed": { "files": 3, "added": 156, "removed": 5 },
+                "left_out": 1, "left_out_names": ["a.rs"], "not_committed": null } }),
+        );
+        let checkout = CardWorks::Checkout {
+            folder: "/shop".into(),
+            why: "it uses Git LFS".into(),
+        };
+        on_the_wire(
+            &checkout,
+            &json!({ "checkout": { "folder": "/shop", "why": "it uses Git LFS" } }),
+        );
     }
 
     /// Which columns there are is the board's to say, so forged refuses an

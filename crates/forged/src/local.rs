@@ -58,6 +58,35 @@ pub struct FolderEntry {
     /// Its repository on GitHub, once you connected it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<Repo>,
+    /// How its cards' copies are made; not written while it's as it comes.
+    #[serde(default, skip_serializing_if = "Copying::is_default")]
+    pub copying: Copying,
+}
+
+/// How the copies its cards work in are made of a folder (spec §8.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Copying {
+    /// Whether a card gets one, and doesn't work in the folder itself.
+    pub copies: bool,
+    /// What Git ignores in the folder and a copy is to have all the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bring: Vec<String>,
+}
+
+impl Copying {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for Copying {
+    fn default() -> Self {
+        Self {
+            copies: true,
+            bring: Vec::new(),
+        }
+    }
 }
 
 /// A folder projects may work in, and where it is on this Mac.
@@ -149,6 +178,7 @@ impl Local {
             let entry = entry.or_insert_with(|| FolderEntry {
                 path: path.clone(),
                 github: None,
+                copying: Copying::default(),
             });
             entry.path.clone_from(&path);
             Ok(Folder { name, path })
@@ -175,6 +205,28 @@ impl Local {
         let state = self.lock();
         let linked = state.folders.values().map(|f| &f.path);
         linked.chain(&state.once_linked).cloned().collect()
+    }
+
+    /// How copies are made of the folder `name`.
+    pub fn copying(&self, name: &Slug) -> Copying {
+        let state = self.lock();
+        let entry = state.folders.get(name);
+        entry.map(|f| f.copying.clone()).unwrap_or_default()
+    }
+
+    /// Have copies made of the folder `name` as `change` says.
+    pub fn change_copying(
+        &self,
+        name: &Slug,
+        change: impl FnOnce(&mut Copying),
+    ) -> Result<Copying, LinkError> {
+        self.update(|state| {
+            let Some(entry) = state.folders.get_mut(name) else {
+                return Err(LinkError::NotLinked(name.clone()));
+            };
+            change(&mut entry.copying);
+            Ok(entry.copying.clone())
+        })
     }
 
     /// The GitHub repository of the folder `name`, if you connected one.
@@ -397,8 +449,42 @@ mod tests {
     #[test]
     fn refuses_unknown_keys() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(FILE), "surprise = 1\n").unwrap();
-        Local::open(dir.path()).unwrap_err();
+        for text in [
+            "surprise = 1\n",
+            "[folders.app]\npath = \"/code/app\"\nsurprise = 1\n",
+            "[folders.app]\npath = \"/code/app\"\ncopying = { surprise = 1 }\n",
+        ] {
+            std::fs::write(dir.path().join(FILE), text).unwrap();
+            Local::open(dir.path()).unwrap_err();
+        }
+    }
+
+    /// Copies are made of a folder until you turn them off, and what they
+    /// bring along stays when the folder moves.
+    #[test]
+    fn how_copies_are_made_of_a_folder_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        std::fs::write(&file, "[folders.app]\npath = \"/code/app\"\n").unwrap();
+        let local = open(dir.path());
+        let app = slug("app");
+        assert_eq!(local.copying(&app), Copying::default());
+        assert!(local.copying(&app).copies);
+        local.rewrite().unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("copying"), "only what you changed: {text}");
+
+        let brought = vec![".env".to_string()];
+        let changed = local.change_copying(&app, |c| c.bring.clone_from(&brought));
+        assert_eq!(changed.unwrap().bring, brought);
+        local.change_copying(&app, |c| c.copies = false).unwrap();
+        local.link(app.clone(), "/code/app2".into()).unwrap();
+        let kept = Copying {
+            copies: false,
+            bring: brought,
+        };
+        assert_eq!(open(dir.path()).copying(&app), kept);
+        local.change_copying(&slug("web"), |_| ()).unwrap_err();
     }
 
     #[test]

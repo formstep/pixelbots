@@ -117,6 +117,47 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
     }
 }
 
+/// Where its work is stands under the facts, in rows of its own.
+#[test]
+fn a_card_says_where_its_work_is() {
+    use forge_proto::{CardCopy, CardWorks};
+    let mut app = in_backlog();
+    change(&mut app, |card| card.waits_for.clear());
+    let card = app.board.current().expect("the card").clone();
+    let mut opened = |works| {
+        let detail = CardDetail {
+            card: card.clone(),
+            description_by: card.created_by.clone(),
+            columns: Vec::new(),
+            activity: Vec::new(),
+            works,
+        };
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(detail))));
+        top(&app, (60, 24)).split_off(2)
+    };
+    assert_eq!(opened(None), [""; 0]);
+    let copy = CardWorks::Copy(CardCopy {
+        branch: "forge/card-84".into(),
+        onto: "main".into(),
+        folder: None,
+        changed: None,
+        left_out: 0,
+        left_out_names: Vec::new(),
+        not_committed: None,
+    });
+    let gone = [
+        "forge/card-84 ·",
+        "its copy is made again when work goes on",
+    ];
+    assert_eq!(opened(Some(copy)), gone);
+    let checkout = CardWorks::Checkout {
+        folder: "/code/shop".into(),
+        why: "it uses Git LFS".into(),
+    };
+    let there = "works in /code/shop, your checkout: it uses Git LFS";
+    assert_eq!(opened(Some(checkout)), [there]);
+}
+
 /// The bot's in its hue, the cards are links, and the rest is muted.
 #[test]
 fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
@@ -186,6 +227,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
             card: card.clone(),
             description_by: by,
             activity: vec![changed(9, 30, &["description"], &json!({}))],
+            works: None,
         })))
     };
     app.update(known(Actor::Bot("lead".into())));

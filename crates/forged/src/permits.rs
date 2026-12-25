@@ -13,7 +13,7 @@ use forge_core::permissions::{Grant, Mode, RuleSet, RuleSource};
 use forge_core::run::WorkspaceKind;
 use forge_core::secret::SecretGrants;
 use forge_store::runs::Run;
-use forge_store::{StoreError, run_grants};
+use forge_store::{StoreError, card_copies, run_grants};
 
 /// The rules in force for `run` now.
 pub async fn for_run(
@@ -22,14 +22,19 @@ pub async fn for_run(
     run: &Run,
 ) -> Result<RuleSet, StoreError> {
     let bot = bot_of(&run.bot)?;
-    let run_id = run.id.clone();
-    let stored = host
+    let (run_id, path) = (run.id.clone(), run.workspace_path.clone());
+    let (stored, copy) = host
         .store
-        .read(move |c| run_grants::list(c, &run_id))
+        .read(move |c| {
+            let copy = path.map(|path| card_copies::at(c, &path)).transpose()?;
+            Ok((run_grants::list(c, &run_id)?, copy.flatten()))
+        })
         .await?;
-    let rules = factory
+    let mut rules = factory
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
+    // In a card's copy its Git commands write that card's branch alone.
+    rules.own_branch = copy.map(|copy| copy.branch);
     let personal = host.local.grants(&bot);
     if run.unattended() {
         automated(rules, &personal, &stored, run.workspace)

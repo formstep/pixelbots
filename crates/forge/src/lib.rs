@@ -17,5 +17,6 @@ pub mod setups;
 pub mod templates;
 pub mod text;
 pub mod web;
+pub mod works;
 
 pub use client::{Client, ClientError};

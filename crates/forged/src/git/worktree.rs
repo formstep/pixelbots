@@ -8,26 +8,50 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-/// Check `commit` of the repository `dir` out at `at`, on no branch, or on
-/// a new `branch` made there; the commit's sha. `env` must come from
-/// [`super::safe_env`].
+/// What a worktree has checked out as it's made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checkout<'a> {
+    /// A commit, on no branch.
+    Commit(&'a str),
+    /// A branch that's made there, from a commit. One that's there already
+    /// isn't taken over.
+    NewBranch { name: &'a str, from: &'a str },
+    /// A branch that's there, by its short name. Whether it's checked out
+    /// elsewhere is for the caller to see to: this doesn't.
+    Branch(&'a str),
+}
+
+/// Make a worktree of the repository `dir` at `at`, with `checkout`; its
+/// commit's sha. `env` must come from [`super::safe_env`].
 pub async fn add(
     dir: &Path,
     env: &[(String, String)],
     at: &Path,
-    commit: &str,
-    branch: Option<&str>,
+    checkout: Checkout<'_>,
 ) -> Result<String, String> {
     let path = at.to_string_lossy();
-    let sha = commit_of(dir, env, commit).await?;
-    // One left half made, by a forged that was killed, is made again; a
-    // branch that's there already isn't taken over.
-    let mut add = vec!["worktree", "add", "--quiet", "--force"];
-    match branch {
-        Some(branch) => add.extend(["-b", branch]),
-        None => add.push("--detach"),
-    }
-    add.extend(["--", &path, &sha]);
+    let sha = match checkout {
+        Checkout::Commit(commit) | Checkout::NewBranch { from: commit, .. } => {
+            commit_of(dir, env, commit).await?
+        }
+        Checkout::Branch(name) => commit_of(dir, env, &format!("refs/heads/{name}")).await?,
+    };
+    // One left half made, by a git or a forged that was killed, is made
+    // again: its record is there without the worktree, and may be locked,
+    // which takes the second `--force`.
+    let mut add = vec!["worktree", "add", "--quiet", "--force", "--force"];
+    let from = match checkout {
+        Checkout::Commit(_) => {
+            add.push("--detach");
+            &sha
+        }
+        Checkout::NewBranch { name, .. } => {
+            add.extend(["-b", name]);
+            &sha
+        }
+        Checkout::Branch(name) => name,
+    };
+    add.extend(["--", &path, from]);
     git(dir, env, &add).await?;
     Ok(sha)
 }
@@ -157,7 +181,9 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(!at.exists());
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
@@ -165,7 +191,9 @@ mod tests {
         assert!(yours.exists(), "yours is still known");
         // Whichever of the folders keeps it, one that isn't there among them,
         // and one that two projects share.
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         let other = base.join("other");
         std::fs::create_dir_all(other.join(".git/worktrees")).unwrap();
         let folders = vec![base.join("gone"), other, dir.clone(), dir.clone()];
@@ -173,7 +201,9 @@ mod tests {
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         assert!(yours.exists(), "yours is still known");
         // Nor one that its `.git`, which a bot may write, names.
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         std::fs::write(at.join(".git"), format!("gitdir: {}\n", yours.display())).unwrap();
         remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(yours.exists(), "yours is still known");
@@ -185,7 +215,9 @@ mod tests {
             .current_dir(&dir)
             .status();
         assert!(set.unwrap().success());
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
         assert!(!record.starts_with('/'), "{record}");
         remove(vec![dir.clone()], &at).await.expect("removed");
@@ -193,6 +225,42 @@ mod tests {
             !dir.join(".git/worktrees/wt").exists(),
             "forgotten: {record}"
         );
+    }
+
+    /// A git killed as it made a worktree leaves its record locked, with the
+    /// folder half there or not at all, and the branch made: the branch is
+    /// checked out all the same, and one there already isn't made anew.
+    #[tokio::test]
+    async fn a_worktree_left_half_made_is_made_on_the_branch_its_git_made() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "git init -q app && git -C app -c user.name=t -c user.email=t@t \
+                          commit -q --allow-empty -m x",
+            ])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("wt");
+        let new = Checkout::NewBranch {
+            name: "forge/card-1",
+            from: "HEAD",
+        };
+        let sha = add(&dir, &env, &at, new).await.expect("made");
+        std::fs::remove_dir_all(&at).unwrap();
+        std::fs::write(dir.join(".git/worktrees/wt/locked"), "initializing").unwrap();
+        let taken = add(&dir, &env, &at, new).await.expect_err("it's there");
+        assert!(taken.contains("already exists"), "{taken}");
+        let again = add(&dir, &env, &at, Checkout::Branch("forge/card-1")).await;
+        assert_eq!(again.expect("made"), sha);
+        let head = std::fs::read_to_string(dir.join(".git/worktrees/wt/HEAD")).unwrap();
+        assert_eq!(head, "ref: refs/heads/forge/card-1\n");
+        assert!(!dir.join(".git/worktrees/wt/locked").exists());
     }
 
     /// A `HEAD` a bot broke sends git to a repository above, which a bot
@@ -215,7 +283,9 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         let planted = base.join("outer/.git/worktrees/important");
         std::fs::create_dir_all(&planted).unwrap();
         std::fs::write(planted.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
@@ -248,7 +318,9 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("a/forge/wt");
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         std::fs::rename(base.join("a"), base.join("a_old")).unwrap();
         std::fs::create_dir_all(base.join("fake/forge")).unwrap();
         std::os::unix::fs::symlink(base.join("victim/Documents"), base.join("fake/forge/wt"))
@@ -281,7 +353,9 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         let other = dir.join(".git/worktrees/other");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
@@ -309,7 +383,9 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         std::os::unix::fs::symlink(&at, base.join("a")).unwrap();
         remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(dir.join(".git/worktrees/a").exists(), "yours was forgotten");
@@ -346,7 +422,9 @@ mod tests {
             && git add -A && git -c user.name=t -c user.email=t@t commit -qm x",
         );
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
-        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
+            .await
+            .expect("made");
         let racer = r"
 import ctypes, os, sys, time
 libc = ctypes.CDLL(None)
@@ -418,14 +496,16 @@ while time.time() < end:
         let real = home.path().canonicalize().expect("its real path");
         let at = real.join("worktrees/r1");
         std::fs::create_dir(real.join("worktrees")).expect("their folder");
-        add(&dir, &env, &at, "main", None).await.expect("made");
+        add(&dir, &env, &at, Checkout::Commit("main"))
+            .await
+            .expect("made");
         let text = std::fs::read_to_string(at.join("a.txt")).expect("its files");
         assert_eq!(text, "one\n");
         assert!(!ran.exists(), "something of the repository's ran");
 
         // Left as a forged that was killed leaves one, it's made again.
         std::fs::remove_dir_all(&at).expect("gone");
-        add(&dir, &env, &at, "HEAD", None)
+        add(&dir, &env, &at, Checkout::Commit("HEAD"))
             .await
             .expect("made again");
         std::fs::write(at.join("a.txt"), "changed\n").expect("a change");
@@ -437,7 +517,7 @@ while time.time() < end:
         assert_eq!(left.lines().count(), 1, "{left}");
 
         for nothing in ["nowhere", "--help", "HEAD:a.txt", ""] {
-            let refused = add(&dir, &env, &at, nothing, None)
+            let refused = add(&dir, &env, &at, Checkout::Commit(nothing))
                 .await
                 .expect_err(nothing);
             assert!(refused.contains("isn't a commit here"), "{refused}");

@@ -4,7 +4,8 @@
 
 use super::cards::set_off_words;
 use crate::text::{clean, one_line};
-use forge_proto::{DoneAsk, DoneChanged, EditedFile, StartAsk, StaysAsk};
+use crate::works::changed;
+use forge_proto::{DoneAsk, DoneBranch, DoneChanged, EditedFile, StartAsk, StaysAsk};
 
 /// `#80 is finished: done?`, or `#80 has gone through feature: done?`.
 pub(super) fn finished(d: &DoneAsk) -> String {
@@ -70,6 +71,20 @@ pub fn edited_words(file: &EditedFile) -> String {
     format!("{path}  {}", facts.join(" · "))
 }
 
+/// The branch the work is on and how much it changed, then in a line of its
+/// own that you merge it, and when: what a yes starts begins without it.
+pub fn branch_words(branch: &DoneBranch) -> String {
+    let changed = branch.changed.map(changed);
+    let facts: Vec<String> = std::iter::once(one_line(&branch.name))
+        .chain(changed)
+        .collect();
+    format!(
+        "{}\nmerge it into {} yourself before you say yes",
+        facts.join(" · "),
+        one_line(&branch.onto)
+    )
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -93,6 +108,7 @@ pub(crate) mod tests {
             said: None,
             tainted: false,
             edited: Vec::new(),
+            branch: None,
             starts: Vec::new(),
             stays: Vec::new(),
             sets_off: Vec::new(),

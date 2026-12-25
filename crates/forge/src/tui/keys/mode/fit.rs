@@ -533,6 +533,7 @@ fn long_card() -> App {
         card: card.clone(),
         description_by: card.created_by.clone(),
         activity: (1..=30).map(event).collect(),
+        works: None,
     }))));
     app
 }

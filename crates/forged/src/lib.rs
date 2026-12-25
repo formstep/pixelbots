@@ -9,6 +9,7 @@ mod board;
 pub mod bridge;
 pub mod browser;
 mod context;
+mod copies;
 mod daemon;
 mod files;
 mod git;
@@ -93,6 +94,7 @@ pub async fn serve_until(
     daemon.in_background(routines::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
+    daemon.in_background(copies::gone::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));
 
     tokio::select! {

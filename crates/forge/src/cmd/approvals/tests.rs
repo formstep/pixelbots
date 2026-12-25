@@ -790,7 +790,10 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
 /// command for each answer.
 #[test]
 fn a_finished_card_is_shown_with_what_a_yes_starts() {
-    use forge_proto::{DoneAsk, DoneChanged, EditedFile, LastSaid, LineCount, StartAsk, StaysAsk};
+    use forge_proto::{
+        DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid, LineCount, StartAsk,
+        StaysAsk,
+    };
     let done = DoneAsk {
         card: 80,
         title: "Export \u{1b}[2JCSV".into(),
@@ -810,6 +813,15 @@ fn a_finished_card_is_shown_with_what_a_yes_starts() {
             }),
             deleted: false,
         }],
+        branch: Some(DoneBranch {
+            name: "forge/card-80".into(),
+            onto: "ma\u{1b}[2Jin".into(),
+            changed: Some(FilesChanged {
+                files: 3,
+                added: 156,
+                removed: 5,
+            }),
+        }),
         starts: vec![StartAsk {
             card: 83,
             title: "Semicolons".into(),
@@ -844,6 +856,8 @@ fn a_finished_card_is_shown_with_what_a_yes_starts() {
             "  says:    It works.\n             frees:   nothing",
             "  trust:   the run that wrote it had read content from outside",
             "  edited:  src/csv.rs  +84 -3",
+            "  branch:  forge/card-80 · 3 files +156 -5\n           merge it into main yourself \
+             before you say yes",
             "  frees:   #84 stays in Ready: it has no bot",
             "  not done: forge card not-done 80 \"what's missing\", and developer works on",
             "  answers: once (done · starts developer on #83)",

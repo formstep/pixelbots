@@ -220,6 +220,11 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
             json!({ "folder": { "name": "theirs", "path": "/" } }),
         ),
         (method::FOLDER_UNLINK, json!({ "name": "app" })),
+        // Your keys would come to a bot's folder with it.
+        (
+            method::FOLDER_CHANGE,
+            json!({ "name": "app", "copies": false, "bring": [".env"] }),
+        ),
     ]
 }
 

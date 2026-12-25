@@ -5,7 +5,9 @@ mod cards;
 mod done;
 
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
-pub use done::{DoneAsk, DoneChanged, EditedFile, LastSaid, LineCount, StaysAsk};
+pub use done::{
+    DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid, LineCount, StaysAsk,
+};
 
 use crate::methods::default_limit;
 use crate::status::{

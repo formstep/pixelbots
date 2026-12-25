@@ -24,7 +24,7 @@ use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::tools::FileMemory;
 use crate::workplaces::Workplaces;
 use crate::workspace::Workspace;
-use crate::worktrees;
+use crate::{copies, worktrees};
 use agent::{Agent, End};
 pub use control::{RunControl, StopKind};
 use forge_core::approval::{Resolution, YesNo};
@@ -77,6 +77,11 @@ pub fn queue(tx: &mut Tx<'_>, new: NewRun<'_>, seed: &[ChatMessage]) -> Result<R
         journal::append(tx, &run.id, m)?;
     }
     Ok(run)
+}
+
+/// Add `message` to the conversation of the run `id`, which isn't driven now.
+pub fn tell(tx: &mut Tx<'_>, id: &str, message: &ChatMessage) -> Result<(), StoreError> {
+    journal::append(tx, id, message).map(drop)
 }
 
 /// Create a run from the factory's current config and start driving it.
@@ -316,6 +321,12 @@ pub async fn run_ended(
         failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
+    if let Some(run) = &run
+        && let Err(e) = copies::left::run_ended(daemon, host, run).await
+    {
+        tracing::error!(run = run.number, error = %e, "what it left in its card's copy isn't kept");
+        failed.get_or_insert(e);
+    }
     worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
     failed.map_or(Ok(()), Err)
 }
@@ -408,6 +419,10 @@ async fn prepare(
                 ));
             }
         },
+    };
+    let run = &match copies::placed(daemon, host, run).await {
+        Ok(run) => run,
+        Err(why) => return Ok(Err(why)),
     };
     let workspace = match workspace(daemon, host, run).await {
         Ok(workspace) => workspace,

@@ -141,6 +141,7 @@ pub(crate) fn detailed(app: &mut App, card: &CardInfo, activity: Vec<forge_proto
         description_by: card.created_by.clone(),
         columns: Vec::new(),
         activity,
+        works: None,
     }))));
 }
 

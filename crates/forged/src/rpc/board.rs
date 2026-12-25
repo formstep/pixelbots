@@ -10,6 +10,7 @@
 
 pub(super) mod columns;
 
+use super::approvals::files_changed;
 use super::projects::missing as no_project;
 use super::{Failure, admitting, host, run_status};
 use crate::board::{self as starting, Starter};
@@ -22,10 +23,11 @@ use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
-    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
-    CardSearchParams, CardWorkflowRun, FactoryParams, Set,
+    Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCopy,
+    CardCreateParams, CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams,
+    CardPriority, CardRun, CardSearchParams, CardWorkflowRun, CardWorks, FactoryParams, Set,
 };
+use forge_store::card_copies::{self, Copy};
 use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
 use forge_store::projects::Project;
 use forge_store::runs::Run;
@@ -126,12 +128,14 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
                 return Ok(None);
             };
             let authors = cards::authors(c, n)?;
-            Ok(Some((card, authors, activity(c, n)?)))
+            let where_it_is = (card_copies::of_card(c, n)?, card_copies::checkout(c, n)?);
+            Ok(Some((card, authors, activity(c, n)?, where_it_is)))
         })
         .await?;
-    let (card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
+    let (card, authors, activity, where_it_is) = found.ok_or_else(|| missing(p.number))?;
     let columns = boards.columns(&card.project);
     Ok(CardDetail {
+        works: works(&host, &card.project, where_it_is),
         columns: columns.iter().map(columns::info).collect(),
         card,
         description_by: actor(&authors.description),
@@ -139,6 +143,31 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
             .into_iter()
             .map(|e| crate::rpc::event_record(&host, e))
             .collect(),
+    })
+}
+
+/// Where the work of a card on `project`'s board is: in its copy, or in
+/// your checkout and why.
+fn works(
+    host: &FactoryHost,
+    project: &str,
+    (copy, checkout): (Option<Copy>, Option<String>),
+) -> Option<CardWorks> {
+    if let Some(copy) = copy {
+        return Some(CardWorks::Copy(CardCopy {
+            branch: copy.branch,
+            onto: copy.onto,
+            folder: copy.there.then_some(copy.path),
+            changed: copy.changed.map(files_changed),
+            left_out: copy.left_out.files,
+            left_out_names: copy.left_out.names,
+            not_committed: copy.problem,
+        }));
+    }
+    let folder = host.workplaces().find(project).ok()?.folder?;
+    Some(CardWorks::Checkout {
+        folder: folder.path.display().to_string(),
+        why: checkout?,
     })
 }
 

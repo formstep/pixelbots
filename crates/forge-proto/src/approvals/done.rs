@@ -28,6 +28,9 @@ pub struct DoneAsk {
     /// changed more.
     #[serde(default)]
     pub edited: Vec<EditedFile>,
+    /// Where its work is, if it was done in a copy and is on a branch.
+    #[serde(default)]
+    pub branch: Option<DoneBranch>,
     /// The work that a yes starts at once. Never left out, so a yes that
     /// starts some never passes for one that starts none.
     pub starts: Vec<StartAsk>,
@@ -44,6 +47,29 @@ pub struct DoneAsk {
     /// What had changed when you answered, so that you're asked again.
     #[serde(default)]
     pub changed: Option<DoneChanged>,
+}
+
+/// The branch a card's work is on. A yes doesn't merge it: you do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneBranch {
+    /// `forge/card-80`.
+    pub name: String,
+    /// The branch it began at: `main`.
+    pub onto: String,
+    /// How much it changed, if that's known.
+    #[serde(default)]
+    pub changed: Option<FilesChanged>,
+}
+
+/// How much a branch changed since it began, a command's changes too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesChanged {
+    pub files: u32,
+    /// Lines put in, and lines taken out.
+    pub added: u64,
+    pub removed: u64,
 }
 
 /// A bot's last message on a card.
@@ -128,6 +154,15 @@ mod tests {
                 }),
                 deleted: false,
             }],
+            branch: Some(DoneBranch {
+                name: "forge/card-80".into(),
+                onto: "main".into(),
+                changed: Some(FilesChanged {
+                    files: 3,
+                    added: 156,
+                    removed: 5,
+                }),
+            }),
             starts: vec![StartAsk {
                 card: 83,
                 title: "Dates".into(),
@@ -152,6 +187,8 @@ mod tests {
             "tainted": true,
             "edited": [{ "path": "src/csv.rs", "lines": { "added": 84, "removed": 3 },
                 "deleted": false }],
+            "branch": { "name": "forge/card-80", "onto": "main",
+                "changed": { "files": 3, "added": 156, "removed": 5 } },
             "starts": [{ "card": 83, "title": "Dates", "bot": "developer",
                 "starts": "a run of developer", "after": [] }],
             "stays": [{ "card": 84, "why": "it has no bot" }],
