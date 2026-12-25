@@ -7,6 +7,7 @@
 
 mod asked;
 mod at_work;
+mod came_back;
 mod cards;
 mod first_sentence;
 mod leading;
@@ -20,6 +21,7 @@ pub use asked::{
     setup_again,
 };
 pub use at_work::at_work;
+pub use came_back::came_back;
 pub use cards::{card_given, card_task, cards_about, cards_given};
 pub use recalled::{Recalled, notes_given, recalled};
 
@@ -287,6 +289,7 @@ mod tests {
             ts_ms: 0,
             visibility: forge_core::chat::Visibility::All,
             approval: None,
+            news: None,
             tainted: false,
         }
     }

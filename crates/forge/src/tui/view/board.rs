@@ -15,6 +15,7 @@ use super::text::{tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::Board;
+use crate::tui::not_done::whether_done;
 use crate::tui::spots::Target;
 use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
@@ -194,8 +195,21 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
             }
         }
         State::WaitsFor(_) => t.muted,
-        State::NoBot => t.accent,
+        State::NoBot | State::DidntComeIn => t.accent,
+        State::NoBranch(_) => t.bad,
+        State::ComesIn { .. } => t.good,
     }
+}
+
+/// What shows under a card: that its work didn't come in, once that asks
+/// you what to do, else its [`state`].
+fn state_now(app: &App, card: &CardInfo) -> Option<State> {
+    let ask = app.asks.whether_done(card.number).and_then(whether_done);
+    let missed = ask.and_then(|done| done.missed.as_ref());
+    if missed.is_some_and(|missed| missed.again) {
+        return Some(State::DidntComeIn);
+    }
+    state(card)
 }
 
 /// What the selected card's own lines in its column don't say of it, under
@@ -255,6 +269,11 @@ fn state_of(app: &App, state: &State, whose: Option<&str>, t: &Theme, room: usiz
 /// A card's run, which a click goes to, or why it has none yet, and the bot
 /// it's by where that's another than the card's, which stands beside it.
 fn run_row(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Option<Row> {
+    if let Some(why @ State::NoBranch(_)) = state(card) {
+        // Its own line has room only for that it can't start.
+        let why = Span::styled(tail_cut(&why.words(), room), state_style(&why, t));
+        return Some(labeled("run", vec![why], t));
+    }
     let Some(run) = &card.run else {
         let state = state(card).filter(|s| !matches!(s, State::Workflow { .. }))?;
         return Some(labeled("run", state_of(app, &state, None, t, room), t));

@@ -8,7 +8,9 @@ pub use cards::{
     CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
     starts_tainted, starts_who,
 };
-pub use done::{branch_words, changed_words, edited_words, stays_words};
+pub use done::{
+    ahead_words, both_words, changed_words, edited_words, lines_words, since_words, stays_words,
+};
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
@@ -138,7 +140,7 @@ fn gate_words(g: &forge_proto::GateAsk) -> String {
 
 /// A command as code on one line; a backquote in it, which would end the
 /// code, is marked.
-fn code(command: &str) -> String {
+pub(crate) fn code(command: &str) -> String {
     format!("`{}`", one_line(command).replace('`', "⟨U+0060⟩"))
 }
 
@@ -344,6 +346,8 @@ pub struct Answer {
     pub act: Act,
     /// What it does, in a few words.
     pub label: Cow<'static, str>,
+    /// What else it does, each in a row of its own under that.
+    pub also: Vec<String>,
     /// Why it can't be given to this ask, if it can't: it isn't offered,
     /// and its key says why.
     pub refused: Option<String>,
@@ -355,6 +359,7 @@ impl Answer {
             keys,
             act,
             label: label.into(),
+            also: Vec::new(),
             refused: None,
         }
     }
@@ -378,8 +383,8 @@ impl Answer {
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
 ///   skill change's, a brief's, a term's meaning or a decision's text can
 ///   be edited first.
-/// - Whether a card is done: yes, or your words on what's missing, if
-///   there's a bot to work on with them.
+/// - Whether a card is done: yes, unless there's nowhere to bring its work,
+///   or your words on what's missing, if there's a bot to work on with them.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
@@ -409,11 +414,15 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Done(d) => {
-            let once = Act::Answer(GrantScope::Once);
-            let mut answers = vec![Answer::new(&['y', '1'], once, done::yes(d))];
-            let no = d.works_on.as_deref().map(done::no);
-            answers.extend(no.map(|no| Answer::new(&['n'], Act::SayWhatsMissing, no)));
-            answers
+            let yes = done::yes(d).map(|(does, also)| {
+                let once = Act::Answer(GrantScope::Once);
+                Answer {
+                    also,
+                    ..Answer::new(&['y', '1'], once, does)
+                }
+            });
+            let no = done::no(d).map(|no| Answer::new(&['n'], Act::SayWhatsMissing, no));
+            yes.into_iter().chain(no).collect()
         }
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);

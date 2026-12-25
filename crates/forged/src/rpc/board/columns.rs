@@ -8,6 +8,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::routines::watching::{self, Watching};
 use crate::rpc::approvals::as_shown;
 use crate::rpc::{Failure, wire};
+use crate::workplaces::Workplaces;
 use forge_core::board::Column;
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::redact::Redactor;
@@ -25,7 +26,7 @@ use std::sync::Arc;
 /// nothing while its files can't be read, which hides no card.
 #[derive(Clone)]
 pub(super) struct Boards {
-    projects: Arc<Projects>,
+    places: Workplaces,
     loaded: Option<Arc<Loaded>>,
     /// Whether this Mac runs the factory's routines: on another they
     /// start nothing for a card of this one's.
@@ -37,14 +38,20 @@ impl Boards {
         let loaded = host.loaded().ok();
         let runs_here = |l: &Arc<Loaded>| watching::run_here(daemon, &l.factory);
         Self {
-            projects: host.projects(),
+            places: host.workplaces(),
             runs_routines: loaded.as_ref().is_some_and(runs_here),
             loaded,
         }
     }
 
     pub fn columns(&self, project: &str) -> &Columns {
-        self.projects.columns(project)
+        self.places.columns(project)
+    }
+
+    /// The folder `project`'s cards are worked on in, by its path.
+    pub fn folder(&self, project: &str) -> Option<String> {
+        let place = self.places.find(project).ok()?;
+        Some(place.folder?.path.display().to_string())
     }
 
     /// The columns of `project`'s board, each with what a card that comes

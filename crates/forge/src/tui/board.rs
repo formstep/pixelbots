@@ -33,6 +33,8 @@ pub enum BoardCall {
     Open(u64),
     /// A change to a card's fields; the runtime names the factory.
     Edit(CardEditParams),
+    /// Take back your yes to a card whose work comes in.
+    TakeBack(u64),
     /// Pause a card's workflow run, or let one you paused go on.
     Hold { run: u64, hold: Hold },
     /// The factory's workflows, for `/workflow` to offer.
@@ -358,6 +360,12 @@ impl Board {
             .map(|r| r.number)
     }
 
+    /// The selected card, if its work comes in: ^c takes your yes back.
+    pub fn coming(&self) -> Option<u64> {
+        let card = self.current()?;
+        card.coming.as_ref().map(|_| card.number)
+    }
+
     /// The selected card's run, if it isn't over: what ^c stops.
     pub fn live_run(&self) -> Option<u64> {
         let run = self.current()?.run.as_ref()?;
@@ -422,6 +430,8 @@ pub(crate) mod tests {
             waits_for: Vec::new(),
             workflow: None,
             workflow_run: None,
+            coming: None,
+            on_no_branch: None,
         }
     }
 

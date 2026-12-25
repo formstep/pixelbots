@@ -257,6 +257,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 let does = match stops {
                     Stops::Run(_) => "stop run",
                     Stops::RollCall(_) => "stop reading",
+                    Stops::ComingIn(_) => "stop",
                 };
                 keys.extend(fixed(&[("^c", does)]));
             }
@@ -693,10 +694,16 @@ fn answers_on_card(app: &App) -> Vec<Hint> {
 /// Whether a card is done is said in short too: its card names every bot and
 /// card a yes starts.
 fn answers(ask: &Ask) -> Vec<Hint> {
-    if matches!(ask, Ask::Done(_)) {
+    if let Ask::Done(done) = ask {
+        let again = done.missed.as_ref().is_some_and(|missed| missed.again);
+        let [yes, no] = if again {
+            ["try again", "not yet"]
+        } else {
+            ["done", "not done"]
+        };
         let short = |a: Answer| match a.act {
-            Act::SayWhatsMissing => ("n".into(), "not done".into()),
-            _ => ("y".into(), "done".into()),
+            Act::SayWhatsMissing => ("n".into(), no.into()),
+            _ => ("y".into(), yes.into()),
         };
         return forge::asks::answers(ask).into_iter().map(short).collect();
     }

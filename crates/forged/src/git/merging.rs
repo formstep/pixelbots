@@ -166,7 +166,8 @@ pub struct Move<'a> {
     pub to: &'a str,
 }
 
-/// Why a branch didn't move. Nothing has changed then.
+/// Why a branch didn't move. Nothing has changed then, but for
+/// [`NotIn::Stays`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotIn {
     /// It isn't where it was merged at any more.
@@ -177,6 +178,9 @@ pub enum NotIn {
     InTheWay(Vec<String>),
     /// Git wouldn't, and why.
     Refused(String),
+    /// Git wouldn't change your files, and why, nor move the branch back:
+    /// it's at the merge.
+    Stays(String),
 }
 
 /// Move the branch as `step` says, if it's still at `step.from`, and with it
@@ -236,7 +240,7 @@ pub async fn bring_in(
         let back = ["update-ref", "-m", message, &full, step.from, step.to];
         return Err(match git(dir, env, &back).await {
             Ok(_) => NotIn::Refused(why),
-            Err(e) => NotIn::Refused(format!("{why}; and `{}` stays moved: {e}", step.branch)),
+            Err(e) => NotIn::Stays(format!("{why}\n{e}")),
         });
     }
     Ok(())
@@ -262,10 +266,17 @@ pub async fn in_the_way(
     from: &str,
     to: &str,
 ) -> Result<Vec<String>, String> {
-    let changes: HashSet<String> = step::changed(files, env, from, to)
-        .await?
-        .into_iter()
-        .collect();
+    let changes = step::changed(files, env, from, to).await?;
+    yours_among(files, env, &changes.into_iter().collect()).await
+}
+
+/// The files of yours in the checkout `files` that a change of the paths
+/// `changes` would write over.
+pub async fn yours_among(
+    files: &Path,
+    env: &[(String, String)],
+    changes: &HashSet<String>,
+) -> Result<Vec<String>, String> {
     let folders: HashSet<&str> = changes.iter().flat_map(|path| above(path)).collect();
     let mut yours: Vec<String> = copying::uncommitted(files, env).await?;
     // One below a file that comes is in the way too, and so is one in place
@@ -275,7 +286,7 @@ pub async fn in_the_way(
             || folders.contains(path.as_str())
             || above(path).any(|folder| changes.contains(folder))
     });
-    for path in &changes {
+    for path in changes {
         // What Git ignores is in no list of what you changed.
         let there = files.join(path).symlink_metadata().is_ok();
         if there && !yours.contains(path) && !copying::tracks(files, env, path).await? {

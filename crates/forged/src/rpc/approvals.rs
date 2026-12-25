@@ -83,7 +83,7 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
             redactors.insert(root.clone(), secrets);
         }
         let mut one = info(a, run.as_ref(), &redactors[&root]);
-        describe(&host, &mut one, &a.ask, &redactors[&root]).await;
+        describe((daemon, &host), &mut one, &a.ask, &redactors[&root]).await;
         shown.push(one);
     }
     Ok(shown)
@@ -94,14 +94,23 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
     let (a, run) = find(&host, p.id).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let mut shown = info(&a, run.as_ref(), &secrets);
-    describe(&host, &mut shown, &a.ask, &secrets).await;
+    describe((daemon, &host), &mut shown, &a.ask, &secrets).await;
     Ok(shown)
 }
 
 /// Say of an ask what the ask itself doesn't hold: what would start, and
 /// what would change in a file as it is now.
-async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secrets: &Redactor) {
+async fn describe(
+    (daemon, host): (&Daemon, &FactoryHost),
+    shown: &mut ApprovalInfo,
+    ask: &Ask,
+    secrets: &Redactor,
+) {
     match ask {
+        // What you answered is as it was then.
+        Ask::Done(d) if shown.status == forge_proto::ApprovalStatus::Pending => {
+            done::describe(daemon, host, shown, d, secrets).await;
+        }
         Ask::RunStart(r) => request::describe(host, shown, r).await,
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
@@ -382,7 +391,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             card: g.card.map(wire),
             commit: g.commit.clone(),
         }),
-        Ask::Done(d) => W::Done(done::shown(d, secrets)),
+        Ask::Done(d) => W::Done(Box::new(done::shown(d, secrets))),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -705,7 +714,7 @@ mod tests {
                 reason: text(),
                 tainted: false,
             }),
-            Ask::Done(hiding_done()),
+            Ask::Done(Box::new(hiding_done())),
         ]);
         asks
     }
@@ -733,8 +742,21 @@ mod tests {
             branch: Some(forge_core::approval::DoneBranch {
                 name: text(),
                 onto: text(),
+                // Git's, as forged reads it.
+                tip: "aaa".into(),
+                by_pull_request: false,
                 changed: None,
             }),
+            agreed: None,
+            missed: Some(forge_core::arrival::Missed::after(
+                None,
+                forge_core::arrival::Cause::Check {
+                    command: text(),
+                    ran_out_ms: None,
+                    printed: text(),
+                },
+                0,
+            )),
             after: AfterDone {
                 starts: vec![forge_core::approval::StartAsk {
                     card: 5,
@@ -796,7 +818,14 @@ mod tests {
     /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
-        const PROSE: [&str; 5] = ["line", "text", "content", "description", "schema"];
+        const PROSE: [&str; 6] = [
+            "line",
+            "text",
+            "content",
+            "description",
+            "schema",
+            "printed",
+        ];
         let asks = hiding_asks();
         let missing = ApprovalKind::ALL
             .iter()

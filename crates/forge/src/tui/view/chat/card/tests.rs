@@ -144,9 +144,13 @@ fn a_card_says_where_its_work_is() {
         left_out: 0,
         left_out_names: Vec::new(),
         not_committed: None,
+        brings: Vec::new(),
+        is_in: false,
+        merged: None,
+        by_pull_request: false,
     });
     let gone = [
-        "forge/card-84 ·",
+        "forge/card-84 · what changed can't be read ·",
         "its copy is made again when work goes on",
     ];
     assert_eq!(opened(Some(copy)), gone);

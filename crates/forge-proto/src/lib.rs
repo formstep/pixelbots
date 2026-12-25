@@ -4,6 +4,7 @@
 //! on this crate only, never on the daemon's internals.
 
 mod approvals;
+mod arrivals;
 mod board;
 mod columns;
 mod events;
@@ -30,15 +31,19 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedFolder, AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, DoneAsk,
-    DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged, GateAsk, GivenTo, Keep, LastSaid,
-    LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk, DiffKind,
+    DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged, GateAsk,
+    GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk,
+    ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk,
+    StaysAsk, TermAsk, TrustAsk, Was,
+};
+pub use arrivals::{
+    CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
-    CardWorkflowRun, CardWorks, ColumnCount, Set,
+    CardWorkflowRun, CardWorks, ColumnCount, CopyToCome, Set,
 };
 pub use columns::{BoardColumn, ColumnInfo, Starts};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
@@ -118,7 +123,9 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// A card works in a copy of its own too. `folder.change` is new, which an
 /// older forged doesn't serve, and a folder says how copies of it are made
 /// (`copies`, `bring`) and checked (`checks`), and a `done` ask the `branch` the work is on, which
-/// an older client can't read.
+/// an older client can't read. Your yes brings that in: a card says how far
+/// that got (`coming`), a message what came of it (`news`), the ask what a
+/// yes would do now, and `card.take_back` is new.
 /// 23: a project is one thing (ADR 46), made and changed with
 /// `project.new` and `project.change`; the folders it may work in are
 /// `folder.*`'s, and `project.link`, `.default` and `.unlink` are gone.

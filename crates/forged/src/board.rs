@@ -8,7 +8,8 @@
 //! that is still going. The runs are driven after the commit.
 //!
 //! When a card's work ends by itself, the card stays where it is and you're
-//! asked whether it's done ([`done`]).
+//! asked whether it's done ([`done`]). Your yes brings its work in first,
+//! if it's on a branch, and [`arriving`] says what comes of that.
 //!
 //! Which workflow: the one you named on the card (`/workflow`), else the
 //! factory's one workflow whose `input` is `card` and that can work where
@@ -16,9 +17,12 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
+mod arriving;
 pub mod done;
+pub mod held;
 mod work;
 
+pub use arriving::Again;
 pub use work::{Ended, Held, Why, Work, own_bot};
 
 use crate::daemon::Daemon;
@@ -36,6 +40,7 @@ use forge_core::{IdGen, Slug};
 use forge_store::cards::{self, Card};
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// `#all`, which always exists: where a ready card that can't start says
@@ -61,6 +66,8 @@ pub struct Starter {
     /// The run whose bot starts the cards, for your request (ADR 15):
     /// what they start is in its chain, one deeper.
     by: Option<Run>,
+    /// The folders where no card's copy can begin now.
+    on_no_branch: HashSet<Slug>,
 }
 
 impl Starter {
@@ -77,6 +84,7 @@ impl Starter {
             secrets,
             flows: Starting::of(daemon, host)?,
             by: None,
+            on_no_branch: held::on_no_branch(host),
         })
     }
 
@@ -178,7 +186,8 @@ impl Starter {
     /// A card that would start but can't (its bot left the factory, or its
     /// project's folder isn't linked here) says why: the change is refused
     /// if it's the card changed, else (released by a card it waited for)
-    /// it stays in Ready and `#all` is told.
+    /// it stays in Ready and `#all` is told. One that only waits for your
+    /// checkout to be on a branch stays there and starts then ([`held`]).
     pub fn after(
         &self,
         tx: &mut Tx<'_>,
@@ -187,6 +196,18 @@ impl Starter {
     ) -> Result<Vec<Run>, StoreError> {
         let mut started = Vec::new();
         for (card, bot) in cards::starting(tx.conn(), before, after)? {
+            if let Some(at) = self.held_by(tx.conn(), &card)? {
+                // What a bot starts is in its run's chain (ADR 15), which a
+                // later start wouldn't be.
+                if self.by.is_some() {
+                    return Err(StoreError::Conflict(format!(
+                        "card #{} can't start: {at} is on no branch",
+                        card.number
+                    )));
+                }
+                self.hold(tx, &card, &at)?;
+                continue;
+            }
             match self.start(tx, &card, &bot, Why::Ready)? {
                 Ok(Work::Run(run)) => started.push(run),
                 Ok(Work::Workflow(_)) => {}
@@ -196,18 +217,21 @@ impl Starter {
                         card.number
                     )));
                 }
-                Err(why) => {
-                    let text = format!(
-                        "card #{} is ready but can't start: {why}; then move it into Ready again.",
-                        card.number
-                    );
-                    let id = self.ids.new_uuid().to_string();
-                    post_notice(tx, &id, ALL, &text, None)?;
-                    tracing::warn!(card = card.number, %why, "a ready card can't start");
-                }
+                Err(why) => self.cant_start(tx, card.number, &why)?,
             }
         }
         Ok(started)
+    }
+
+    /// Tell `#all` that card `number` stays in Ready, and `why`.
+    fn cant_start(&self, tx: &mut Tx<'_>, number: i64, why: &str) -> Result<(), StoreError> {
+        let text = format!(
+            "card #{number} is ready but can't start: {why}; then move it into Ready again."
+        );
+        let id = self.ids.new_uuid().to_string();
+        post_notice(tx, &id, ALL, &text, None)?;
+        tracing::warn!(card = number, %why, "a ready card can't start");
+        Ok(())
     }
 }
 

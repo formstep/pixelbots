@@ -8,6 +8,7 @@ mod asks;
 mod board;
 pub mod bridge;
 pub mod browser;
+mod checks;
 mod context;
 mod copies;
 mod daemon;
@@ -94,6 +95,8 @@ pub async fn serve_until(
     daemon.in_background(routines::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
+    daemon.in_background(board::held::keep_looking(Arc::clone(&daemon)));
+    daemon.in_background(copies::arriving::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(copies::gone::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));
 

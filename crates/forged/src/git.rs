@@ -22,10 +22,6 @@ use tokio::time::timeout;
 
 pub mod branches;
 pub mod copying;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a card's work comes in with it next (card #124)")
-)]
 pub mod merging;
 mod refs;
 mod restore;

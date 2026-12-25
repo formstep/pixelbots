@@ -18,9 +18,11 @@ use crate::tui::view::links::linked_in;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, tail_cut, wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, Words, bar, mine};
-use forge::cards::{State, activity, column, replaced, workflow_state};
+use forge::arrivals::CANT_START;
+use forge::cards::{State, activity, column, replaced, says_something, workflow_state};
 use forge::columns::wide;
-use forge::text::{clean, one_line};
+use forge::text::{clean, one_line, tilde_home};
+use forge::works;
 use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, EventRecord, RunStatus};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -36,7 +38,7 @@ const DOT: &str = " · ";
 const REPLACED: usize = 8;
 
 /// Words that stay together, each in its style.
-type Fact = Vec<Span<'static>>;
+pub(super) type Fact = Vec<Span<'static>>;
 
 /// What stands at the top of card `number`'s page, `width` wide: its title,
 /// whole, and its facts.
@@ -59,15 +61,36 @@ pub(super) fn head(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> 
 
 /// Where the card's work is, in rows of its own; none until that's known.
 fn works(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Row> {
-    let works = detail(app, card).and_then(|d| d.works.as_ref());
-    let facts = works.map_or_else(Vec::new, |works| forge::works::facts(card, works));
+    if let Some(folder) = &card.on_no_branch {
+        return cant_start(folder, t, width);
+    }
+    let Some(works) = detail(app, card).and_then(|d| d.works.as_ref()) else {
+        return Vec::new();
+    };
+    let facts = if app.asks.whether_done(card.number).is_some() {
+        works::to_try(card, works)
+    } else {
+        works::facts(card, works)
+    };
     if facts.is_empty() {
         return Vec::new();
     }
     let facts = facts
         .into_iter()
         .map(|fact| vec![Span::styled(fact, t.muted)]);
-    laid_out(facts.collect(), t, width)
+    let mut rows = laid_out(facts.collect(), t, width);
+    let folder = works::copy_folder(works).filter(|_| app.level_here() == Level::Details);
+    let folder = folder.map_or_else(Vec::new, |folder| wrap(&folder, width));
+    rows.extend(folder.into_iter().map(|line| Row::text(0, line, t.muted)));
+    rows
+}
+
+/// Why a card in Ready hasn't started, where its copy would be named.
+fn cant_start(folder: &str, t: &Theme, width: usize) -> Vec<Row> {
+    let why = format!(": {} is on no branch", one_line(&tilde_home(folder)));
+    let why = vec![Span::styled(CANT_START, t.bad), Span::styled(why, t.muted)];
+    let then = vec![Span::styled("starts once it's on one", t.muted)];
+    laid_out(vec![why, then], t, width)
 }
 
 /// Whether the labels of card `number` are cut in a top `width` wide.
@@ -162,7 +185,7 @@ fn workflow(card: &CardInfo) -> Option<String> {
 
 /// `facts` one after another in rows `width` wide. A fact stands in one
 /// row, unless it's longer than one.
-fn laid_out(facts: Vec<Fact>, t: &Theme, width: usize) -> Vec<Row> {
+pub(super) fn laid_out(facts: Vec<Fact>, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows: Vec<Fact> = vec![Vec::new()];
     let mut used = 0;
     let last = facts.len().saturating_sub(1);
@@ -325,7 +348,8 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
 /// did, its messages say.
 pub(super) fn changes<'a>(app: &'a App, card: &CardInfo) -> Vec<&'a EventRecord> {
     let all = detail(app, card).into_iter().flat_map(|d| &d.activity);
-    all.filter(|e| e.kind.starts_with("card.")).collect()
+    all.filter(|e| e.kind.starts_with("card.") && says_something(e))
+        .collect()
 }
 
 /// One of them as Forge's notice, and what it wrote over as it was: under

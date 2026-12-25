@@ -1,5 +1,6 @@
 //! Method names, their params and results, and notifications.
 
+use crate::arrivals::CardNews;
 use crate::notices::ApprovalNotice;
 use crate::status::{
     BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, Visibility, WaitReason,
@@ -86,6 +87,9 @@ pub mod method {
     pub const CARD_EDIT: &str = "card.edit";
     pub const CARD_MOVE: &str = "card.move";
     pub const CARD_SEARCH: &str = "card.search";
+    /// Take back your yes to a card whose work comes in, until it's in: you're
+    /// asked again. It takes the card's number.
+    pub const CARD_TAKE_BACK: &str = "card.take_back";
 
     pub const MEMORY_LIST: &str = "memory.list";
     pub const MEMORY_SEARCH: &str = "memory.search";
@@ -418,6 +422,10 @@ pub struct MessageInfo {
     /// answers. Messages from before forged said so have none.
     #[serde(default)]
     pub approval: Option<ApprovalNotice>,
+    /// For a notice from Forge about a card's work coming in: what came of
+    /// it, which `text` says in short.
+    #[serde(default)]
+    pub news: Option<CardNews>,
 }
 
 fn everyone() -> Visibility {

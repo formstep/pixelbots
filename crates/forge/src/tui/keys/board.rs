@@ -152,7 +152,7 @@ fn page_hints(app: &App) -> Vec<Hint> {
     }
     keys.push(WRITE);
     keys.extend(app.to_stop().map(|stops| match stops {
-        Stops::Run(_) => ("^c", "stop"),
+        Stops::Run(_) | Stops::ComingIn(_) => ("^c", "stop"),
         Stops::RollCall(_) => ("^c", "stop reading"),
     }));
     keys.extend(app.board.hold_hint().map(|hold| ("space", hold.hint())));

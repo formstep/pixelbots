@@ -420,7 +420,7 @@ async fn prepare(
             }
         },
     };
-    let run = &match copies::placed(daemon, host, run).await {
+    let run = &match copies::placed(daemon, host, run, control.stopping()).await {
         Ok(run) => run,
         Err(why) => return Ok(Err(why)),
     };

@@ -20,6 +20,14 @@ pub struct Workflow {
     pub steps: Vec<Step>,
 }
 
+impl Workflow {
+    /// Whether what it changes ends as a pull request.
+    pub fn opens_pull_request(&self) -> bool {
+        let opens = |step: &Step| step.does == Does::System(System::OpenPr);
+        self.steps.iter().any(opens)
+    }
+}
+
 str_enum!(
     /// What a workflow run starts from.
     Input {

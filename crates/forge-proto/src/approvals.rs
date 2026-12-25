@@ -6,7 +6,8 @@ mod done;
 
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
-    DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid, LineCount, StaysAsk,
+    BranchFile, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid,
+    LineCount, StaysAsk,
 };
 
 use crate::methods::default_limit;
@@ -74,7 +75,7 @@ pub enum Ask {
     Decision(DecisionAsk),
     /// Whether a card whose work ended is done: `once` puts it in Done,
     /// `deny` with your words has its bot work on.
-    Done(DoneAsk),
+    Done(Box<DoneAsk>),
 }
 
 impl Ask {

@@ -14,6 +14,7 @@
 pub mod approvals;
 pub mod artifacts;
 mod backups;
+pub mod card_arrivals;
 pub mod card_copies;
 pub mod cards;
 pub mod channels;

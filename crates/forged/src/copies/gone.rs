@@ -1,15 +1,18 @@
 //! A card's copy goes once the card is done, or after 7 days in which
-//! nothing ran in it (spec §7.1); the card's branch stays, and the copy is
-//! made again from it when work goes on. What's in it and not committed is
-//! committed first, and a copy where that can't be done stays.
+//! nothing ran in it (spec §7.1). The card's branch goes with it once your
+//! yes brought the work in; else it stays, and the copy is made again from
+//! it when work goes on. What's in it and not committed is committed first,
+//! and a copy where that can't be done stays.
 
 use super::left;
 use crate::daemon::Daemon;
+use crate::git::copying;
 use crate::host::FactoryHost;
 use crate::worktrees;
 use forge_core::board::Column;
+use forge_store::card_arrivals::Step;
 use forge_store::card_copies::{self, Copy};
-use forge_store::{Connection, StoreError, cards};
+use forge_store::{Connection, StoreError, card_arrivals, cards};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -99,7 +102,12 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
     let Some(copy) = copy.await?.filter(|copy| copy.there) else {
         return Ok(());
     };
-    if left::busy(host, &copy, None).await? {
+    // What's in it isn't all the card's work while that comes in.
+    let comes_in = move |c: &Connection| {
+        let yes = card_arrivals::of_card(c, card)?;
+        Ok(yes.is_some_and(|yes| yes.turn.is_some() || yes.has_the_copy()))
+    };
+    if host.store.read(comes_in).await? || left::busy(host, &copy, None).await? {
         return Ok(());
     }
     let path = copy.path.clone();
@@ -126,6 +134,31 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
     if removing.await? {
         worktrees::remove(daemon, host, Path::new(&path)).await;
         tracing::info!(card, "a card's copy is removed");
+        if let Err(e) = drop_branch(daemon, host, card).await? {
+            tracing::warn!(card, error = %e, "the branch of a card whose work is in stays");
+        }
     }
     Ok(())
+}
+
+/// Delete the branch of `card`, whose copy is gone, if your yes brought its
+/// work in: the merge has all of it. Only from the commit that's in.
+async fn drop_branch(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    card: i64,
+) -> Result<Result<(), String>, StoreError> {
+    let read = move |c: &Connection| {
+        let yes = card_arrivals::of_card(c, card)?;
+        Ok((yes, card_copies::of_card(c, card)?))
+    };
+    let (Some(yes), Some(copy)) = host.store.read(read).await? else {
+        return Ok(Ok(()));
+    };
+    let Step::In(came) = yes.step else {
+        return Ok(Ok(()));
+    };
+    let dir = Path::new(&copy.repository);
+    let env = worktrees::git_env(daemon, dir).await;
+    Ok(copying::drop_merged(dir, &env, &copy.branch, &came.onto).await)
 }

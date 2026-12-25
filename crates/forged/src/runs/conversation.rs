@@ -303,6 +303,7 @@ mod tests {
             ts_ms: 0,
             visibility,
             approval: None,
+            news: None,
             tainted: false,
         }
     }

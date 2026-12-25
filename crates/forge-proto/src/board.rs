@@ -5,6 +5,7 @@
 //! a client can't write as a bot or as you.
 
 use crate::approvals::FilesChanged;
+use crate::arrivals::CardComing;
 use crate::columns::{BoardColumn, ColumnInfo};
 use crate::events::EventRecord;
 use crate::status::{CardColumn, CardPriority, RunStatus, WaitReason};
@@ -103,6 +104,14 @@ pub struct CardInfo {
     /// doesn't start another.
     #[serde(default)]
     pub workflow_run: Option<CardWorkflowRun>,
+    /// Its work comes in now, on your yes: the card stays where it is until
+    /// that's in, and starts nothing.
+    #[serde(default)]
+    pub coming: Option<CardComing>,
+    /// It's in Ready and can't start: your checkout, this folder, is on no
+    /// branch. It starts once it's on one.
+    #[serde(default)]
+    pub on_no_branch: Option<String>,
 }
 
 impl CardInfo {
@@ -169,6 +178,8 @@ pub struct CardDetail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardWorks {
+    /// It hasn't begun, and gets a copy as it does.
+    GetsCopy(CopyToCome),
     /// In a copy of the repository that's the card's own.
     Copy(CardCopy),
     /// In your checkout.
@@ -177,6 +188,20 @@ pub enum CardWorks {
         /// Why it has no copy, in Forge's words: `it uses Git LFS`.
         why: String,
     },
+}
+
+/// The copy a card gets as it starts, as it would be now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyToCome {
+    /// The branch it begins at and goes back to: `main`.
+    pub onto: String,
+    /// How many files you have changed and not committed: they won't be in
+    /// it.
+    #[serde(default)]
+    pub left_out: u32,
+    /// The names of what Git ignores that it's given all the same.
+    #[serde(default)]
+    pub brings: Vec<String>,
 }
 
 /// A card's copy of the repository.
@@ -204,6 +229,18 @@ pub struct CardCopy {
     /// Why what the last run left there isn't committed, if it isn't.
     #[serde(default)]
     pub not_committed: Option<String>,
+    /// The names of what Git ignores that it was given all the same.
+    #[serde(default)]
+    pub brings: Vec<String>,
+    /// Its work is in the branch it began at.
+    #[serde(default)]
+    pub is_in: bool,
+    /// The commit it came in as; `None` too if the branch had it already.
+    #[serde(default)]
+    pub merged: Option<String>,
+    /// A pull request brings it in, and Forge merges nothing.
+    #[serde(default)]
+    pub by_pull_request: bool,
 }
 
 /// A card to make; on the main project's board without `project`.
@@ -392,13 +429,28 @@ mod tests {
             left_out: 1,
             left_out_names: vec!["a.rs".into()],
             not_committed: None,
+            brings: vec![".env".into()],
+            is_in: true,
+            merged: Some("3f6f845".into()),
+            by_pull_request: false,
         });
+        let to_come = CardWorks::GetsCopy(CopyToCome {
+            onto: "main".into(),
+            left_out: 2,
+            brings: Vec::new(),
+        });
+        on_the_wire(
+            &to_come,
+            &json!({ "gets_copy": { "onto": "main", "left_out": 2, "brings": [] } }),
+        );
         on_the_wire(
             &copy,
             &json!({ "copy": { "branch": "forge/card-80", "onto": "main",
                 "folder": "/data/card-80",
                 "changed": { "files": 3, "added": 156, "removed": 5 },
-                "left_out": 1, "left_out_names": ["a.rs"], "not_committed": null } }),
+                "left_out": 1, "left_out_names": ["a.rs"], "not_committed": null,
+                "brings": [".env"], "is_in": true, "merged": "3f6f845",
+                "by_pull_request": false } }),
         );
         let checkout = CardWorks::Checkout {
             folder: "/shop".into(),

@@ -72,6 +72,18 @@ fn of_projects(answer: &mut Value, main: &str) {
     }
 }
 
+/// Protocol 24 says of a card how far its work came in and that it can't
+/// start. Until the app speaks it, no card of its does either.
+fn of_cards(boards: &mut Value) {
+    for board in boards.as_array_mut().expect("boards") {
+        for card in board["cards"].as_array_mut().expect("cards") {
+            for new in ["coming", "on_no_branch"] {
+                card[new] = Value::Null;
+            }
+        }
+    }
+}
+
 /// Protocol 24 has no channels: a factory doesn't count them, and a routine
 /// names none. Until the app speaks it, `field` of each of `all` is left out,
 /// and its `channel.list` isn't checked.
@@ -92,6 +104,7 @@ fn the_made_up_factory_is_in_the_wires_shape() {
         for method in ["run.list", "approval.list", "board.list", "board.show"] {
             of_projects(&mut factory[method], "notes-app");
         }
+        of_cards(&mut factory["board.show"]);
         without("channel", &mut factory["routine.list"]["routines"]);
         let answer = |method: &str| (format!("{file} {method}"), factory[method].clone());
         let check = |method, is_wire: fn(&str, &Value)| {

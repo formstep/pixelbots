@@ -1,17 +1,20 @@
 //! A card's own copy of the repository (spec §7.1): a worktree in Forge's
 //! data folder, on a branch of the card's, that all work on the card happens
 //! in, so your checkout stays as you left it. This finds the one a card has
-//! and makes the one it hasn't; [`left`] commits what work leaves in it, and
-//! [`gone`] removes it.
+//! and makes the one it hasn't; [`left`] commits what work leaves in it,
+//! [`outlook`] says how a yes would bring that into your branch,
+//! [`arriving`] does on your yes, and [`gone`] removes the copy.
 //!
 //! Each step is written in the store before or after it's done on disk
 //! ([`forge_store::card_copies`]), so a forged stopped in between goes on
 //! from there. One thing at a time is done with a factory's copies
 //! ([`FactoryHost::copies`]).
 
+pub mod arriving;
 pub mod bring;
 pub mod gone;
 pub mod left;
+pub mod outlook;
 
 use crate::daemon::Daemon;
 use crate::git::{self, copying, worktree::Checkout};
@@ -24,8 +27,9 @@ use forge_core::run::WorkspaceKind;
 use forge_llm::ChatMessage;
 use forge_store::card_copies::{self, Copy, LeftOut, Making};
 use forge_store::runs::Run;
-use forge_store::{StoreError, cards, run_messages};
+use forge_store::{Connection, StoreError, card_arrivals, cards, run_messages};
 use std::path::Path;
+use tokio_util::sync::CancellationToken;
 
 /// The most names of your changed files that are kept: enough to say which.
 const NAMES_KEPT: usize = 20;
@@ -39,9 +43,15 @@ pub enum Works {
 }
 
 /// `run` with the folder it works in: its card's copy, made now if it isn't
-/// there, for a run on a card that has one or gets one; else as it is. The
-/// error says why it can't start.
-pub async fn placed(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Run, String> {
+/// there, for a run on a card that has one or gets one; else as it is. While
+/// a merge is checked in the copy it waits, until `stop`, which leaves the
+/// run as it is. The error says why it can't start.
+pub async fn placed(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    stop: &CancellationToken,
+) -> Result<Run, String> {
     // Its workflow run found where its steps work.
     if run.workflow_run.is_some() {
         return Ok(run.clone());
@@ -53,26 +63,70 @@ pub async fn placed(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
     let Some(folder) = place.folder else {
         return Ok(run.clone());
     };
-    let works = of_card(daemon, host, card, &folder).await?;
-    let (id, own) = (run.id.clone(), run.card == Some(card));
-    let queued = run.workspace == WorkspaceKind::Checkout;
-    let written = host.write(daemon.now_ms(), move |tx| match works {
-        Works::InCopy(copy) => {
-            // One that has its conversation already was told of your checkout.
-            if queued && !run_messages::list(tx.conn(), &id)?.is_empty() {
-                let told = ChatMessage::user(context::in_a_copy(&copy.branch));
-                runs::tell(tx, &id, &told)?;
+    loop {
+        if !is_free(host, card, stop).await? {
+            return Ok(run.clone());
+        }
+        let works = of_card(daemon, host, card, &folder).await?;
+        let (id, own) = (run.id.clone(), run.card == Some(card));
+        let queued = run.workspace == WorkspaceKind::Checkout;
+        let written = host.write(daemon.now_ms(), move |tx| match works {
+            Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
+            Works::InCopy(copy) => {
+                // One that has its conversation already was told of your
+                // checkout.
+                if queued && !run_messages::list(tx.conn(), &id)?.is_empty() {
+                    let told = ChatMessage::user(context::in_a_copy(&copy.branch));
+                    runs::tell(tx, &id, &told)?;
+                }
+                let placed = forge_store::runs::works_in_copy(tx, &id, &copy.path)?;
+                Ok(Placed::InCopy(Box::new(placed)))
             }
-            forge_store::runs::works_in_copy(tx, &id, &copy.path).map(Some)
+            Works::InCheckout(why) => {
+                if own {
+                    card_copies::in_checkout(tx, card, &why)?;
+                }
+                Ok(Placed::AsItIs)
+            }
+        });
+        match written.await.map_err(said)? {
+            Placed::InCopy(placed) => return Ok(*placed),
+            Placed::AsItIs => return Ok(run.clone()),
+            Placed::Taken => {}
         }
-        Works::InCheckout(why) if own => {
-            card_copies::in_checkout(tx, card, &why)?;
-            Ok(None)
+    }
+}
+
+/// What came of placing a run.
+enum Placed {
+    InCopy(Box<Run>),
+    AsItIs,
+    /// A merge came into the copy's files meanwhile.
+    Taken,
+}
+
+/// Wait until nothing of Forge's is in the copy of `card`; false if `stop`
+/// came first.
+async fn is_free(host: &FactoryHost, card: i64, stop: &CancellationToken) -> Result<bool, String> {
+    let mut written = host.seq.subscribe();
+    loop {
+        written.borrow_and_update();
+        let taken = host.store.read(move |c| is_taken(c, card)).await;
+        if !taken.map_err(said)? {
+            return Ok(true);
         }
-        Works::InCheckout(_) => Ok(None),
-    });
-    let changed = written.await.map_err(said)?;
-    Ok(changed.unwrap_or_else(|| run.clone()))
+        tokio::select! {
+            () = stop.cancelled() => return Ok(false),
+            more = written.changed() => more.map_err(|e| e.to_string())?,
+        }
+    }
+}
+
+/// Whether the files of the copy of `card` aren't its work now, as that
+/// comes in.
+fn is_taken(conn: &Connection, card: i64) -> Result<bool, StoreError> {
+    let yes = card_arrivals::of_card(conn, card)?;
+    Ok(yes.is_some_and(|yes| yes.has_the_copy()))
 }
 
 /// The card whose copy `run` works in, if it may: the card it is a run of,
@@ -147,6 +201,8 @@ pub async fn for_workflow(
     if let Works::InCheckout(_) = of_card(daemon, host, card, folder).await? {
         return Ok(None);
     }
+    // One you took a yes back from may still be put back.
+    is_free(host, card, &CancellationToken::new()).await?;
     let _one_at_a_time = host.copies.lock().await;
     let read = move |c: &forge_store::Connection| card_copies::of_card(c, card);
     let copy = host.store.read(read).await.map_err(said)?;

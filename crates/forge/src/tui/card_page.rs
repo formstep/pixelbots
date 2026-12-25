@@ -32,6 +32,9 @@ pub enum Stage {
     /// Its work hasn't begun: this bot reads it then, if it has one.
     Before(Option<String>),
     Done,
+    /// Its work comes in, and this bot, the card's, reads it if it comes
+    /// back.
+    ComesIn(Option<String>),
     /// It has begun, and nobody is at work: this bot goes on.
     Begun(String),
     /// Something works on it, and this bot, the card's, reads it then.
@@ -211,6 +214,9 @@ impl App {
     pub fn stage(&self, number: u64) -> Option<Stage> {
         let card = self.board.card(number)?;
         let bot = self.bot_of(card);
+        if card.coming.is_some() {
+            return Some(Stage::ComesIn(bot));
+        }
         Some(match (card.column, bot) {
             (CardColumn::Backlog | CardColumn::Ready, bot) => Stage::Before(bot),
             (CardColumn::Done, _) => Stage::Done,
@@ -251,7 +257,7 @@ impl App {
         }
         Some(match self.stage(card)? {
             _ if named.you => "a note: it starts nobody".into(),
-            Stage::Before(_) | Stage::Done => "a note: it starts nobody".into(),
+            Stage::Before(_) | Stage::Done | Stage::ComesIn(_) => "a note: it starts nobody".into(),
             Stage::Begun(bot) => format!("{bot} works on"),
             Stage::AtWork(bot, when) => format!("{bot} reads it {when}"),
             Stage::Answers(bot, waits_for) => {

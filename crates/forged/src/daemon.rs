@@ -131,6 +131,8 @@ pub struct Daemon {
     /// its commands: a check is no run, so this is how a look knows one
     /// from a check a stopped forged cut off.
     pub checks: std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>,
+    /// The cards' work that comes in now ([`crate::copies::arriving`]).
+    pub arriving: crate::copies::arriving::UnderWay,
     /// Work forged does on its own, that no request waits for (listing an
     /// OK'd server's tools): given up as forged stops, before the servers
     /// it may start are stopped.
@@ -178,6 +180,7 @@ impl Daemon {
             me: crate::me::Me::open(&cfg.data_dir),
             workflows: tokio::sync::Notify::new(),
             checks: std::sync::Mutex::default(),
+            arriving: crate::copies::arriving::UnderWay::default(),
             background: Mutex::default(),
             cfg,
         });
@@ -381,7 +384,9 @@ impl Daemon {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         };
         checks().values().for_each(CancellationToken::cancel);
-        while !checks().is_empty() && tokio::time::Instant::now() < deadline {
+        self.arriving.stop_all();
+        let checked = || checks().is_empty() && self.arriving.is_empty();
+        while !checked() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         // What forged was doing on its own may start a server: it's given

@@ -4,6 +4,9 @@
 //! come from [`super::safe_env`], as for all of Forge's git.
 
 use super::{git, git_most, git_raw};
+use forge_core::approval::EditedFile;
+use forge_core::diff::{FilesChanged, LineCount};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The most bytes of names, or of counts of lines, that are read.
@@ -13,6 +16,26 @@ const MOST: usize = 16 << 20;
 pub async fn on_branch(dir: &Path, env: &[(String, String)]) -> Option<String> {
     let head = git(dir, env, &["symbolic-ref", "-q", "HEAD"]).await.ok()?;
     head.strip_prefix("refs/heads/").map(String::from)
+}
+
+/// Whether the checkout `top` is on no branch, read without git from the
+/// file it keeps that in; false wherever that doesn't say so, and then
+/// [`on_branch`] has the word.
+pub fn is_on_none(top: &Path) -> bool {
+    let dot_git = top.join(".git");
+    let folder = if dot_git.is_dir() {
+        dot_git
+    } else {
+        // A worktree's says where its own is.
+        let link = std::fs::read_to_string(&dot_git).unwrap_or_default();
+        match link.trim_end().strip_prefix("gitdir: ") {
+            Some(at) => top.join(at),
+            None => return false,
+        }
+    };
+    let head = std::fs::read_to_string(folder.join("HEAD")).unwrap_or_default();
+    let head = head.trim_end();
+    !head.is_empty() && head.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// A branch of a repository.
@@ -56,6 +79,32 @@ pub async fn has(dir: &Path, env: &[(String, String)], name: &str, sha: &str) ->
     ];
     let listed = git(dir, env, &args).await.unwrap_or_default();
     listed.lines().any(|line| line == full)
+}
+
+/// Delete the branch `name` if `onto` has all of it and it's checked out
+/// nowhere; nothing else happens to it then.
+pub async fn drop_merged(
+    dir: &Path,
+    env: &[(String, String)],
+    name: &str,
+    onto: &str,
+) -> Result<(), String> {
+    let Some(branch) = branch(dir, env, name).await? else {
+        return Ok(());
+    };
+    if branch.checked_out.is_some() || !has(dir, env, onto, &branch.tip).await {
+        return Ok(());
+    }
+    let full = format!("refs/heads/{name}");
+    // Only from the commit just looked at.
+    let args = ["update-ref", "-d", &full, &branch.tip];
+    git(dir, env, &args).await.map(drop)
+}
+
+/// Whether the commit `sha` is `tip` or one before it.
+pub async fn is_in(dir: &Path, env: &[(String, String)], sha: &str, tip: &str) -> bool {
+    let args = ["merge-base", "--is-ancestor", sha, tip];
+    git(dir, env, &args).await.is_ok()
 }
 
 /// Why a worktree of the newest commit of `dir` wouldn't have every file as
@@ -132,43 +181,165 @@ pub async fn uncommitted(dir: &Path, env: &[(String, String)]) -> Result<Vec<Str
         .collect())
 }
 
-/// How many files the commit `tip` changed since it left the branch `onto`,
-/// or since `base` if that's gone, with the lines it added and removed.
-pub async fn changed(
+/// The commit where `tip` left the branch `onto`, or `base` if that's gone.
+pub async fn left_at(
     dir: &Path,
     env: &[(String, String)],
     (onto, base): (&str, &str),
     tip: &str,
-) -> Result<(u32, u64, u64), String> {
+) -> String {
     let onto = format!("refs/heads/{onto}");
     let left = git(dir, env, &["merge-base", &onto, tip]).await;
-    let from = left.unwrap_or_else(|_gone| base.to_string());
-    let args = [
+    left.unwrap_or_else(|_gone| base.to_string())
+}
+
+/// How much the commit `tip` changed since it left the branch `onto`, or
+/// since `base` if that's gone.
+pub async fn changed(
+    dir: &Path,
+    env: &[(String, String)],
+    onto: (&str, &str),
+    tip: &str,
+) -> Result<FilesChanged, String> {
+    let from = left_at(dir, env, onto, tip).await;
+    Ok(summed(&between(dir, env, &from, tip).await?))
+}
+
+/// How much the worktree `top` changed since its branch left `onto`, or
+/// since `base` if that's gone, with what isn't committed. Something may
+/// work in it meanwhile, so nothing is written there.
+pub async fn so_far(
+    top: &Path,
+    env: &[(String, String)],
+    onto: (&str, &str),
+) -> Result<FilesChanged, String> {
+    let from = left_at(top, env, onto, "HEAD").await;
+    let mut total = summed(&differing(top, env, &[&from]).await?);
+    let args = ["ls-files", "--others", "--exclude-standard", "-z"];
+    let Some(new) = git_most(top, env, &args, MOST).await? else {
+        return Err("too many files to count are new".into());
+    };
+    let top = top.to_path_buf();
+    let counting = tokio::task::spawn_blocking(move || {
+        for path in new.split(|b| *b == 0).filter(|path| !path.is_empty()) {
+            total.files += 1;
+            total.added += lines_of(&top.join(&*String::from_utf8_lossy(path)));
+        }
+        total
+    });
+    counting.await.map_err(|e| e.to_string())
+}
+
+/// The most of a new file that's counted.
+const MOST_COUNTED: u64 = 1 << 20;
+
+/// How many lines the text file at `path` has; none of any other, and of
+/// what a link leads to.
+fn lines_of(path: &Path) -> u64 {
+    use std::io::Read;
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return 0;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return 0;
+    };
+    let mut text = Vec::new();
+    if file.take(MOST_COUNTED).read_to_end(&mut text).is_err() || text.contains(&0) {
+        return 0;
+    }
+    let lines = text.split(|b| *b == b'\n').count();
+    // What's after the last line's end is no line if there's nothing.
+    let ended = usize::from(text.last().is_none_or(|b| *b == b'\n'));
+    u64::try_from(lines - ended).unwrap_or(u64::MAX)
+}
+
+fn summed(files: &[EditedFile]) -> FilesChanged {
+    let mut total = FilesChanged::default();
+    for file in files {
+        let lines = file.lines.unwrap_or_default();
+        total.files += 1;
+        total.added += u64::from(lines.added);
+        total.removed += u64::from(lines.removed);
+    }
+    total
+}
+
+/// The files that differ between the commits `from` and `to`, with the
+/// lines put in and taken out of each that's text.
+pub async fn between(
+    dir: &Path,
+    env: &[(String, String)],
+    from: &str,
+    to: &str,
+) -> Result<Vec<EditedFile>, String> {
+    differing(dir, env, &[from, to]).await
+}
+
+/// The files that differ between two commits, or between one and the files
+/// of the worktree `dir`.
+async fn differing(
+    dir: &Path,
+    env: &[(String, String)],
+    commits: &[&str],
+) -> Result<Vec<EditedFile>, String> {
+    let mut args = vec![
+        "--no-optional-locks",
         "diff",
+        "--raw",
         "--numstat",
         "-z",
         "--no-renames",
         "--no-ext-diff",
         "--no-textconv",
         "--end-of-options",
-        &from,
-        tip,
-        "--",
     ];
+    args.extend(commits);
+    args.push("--");
     let Some(listed) = git_most(dir, env, &args, MOST).await? else {
         return Err("too many files to count have changed".into());
     };
-    let mut total = (0, 0, 0);
-    for entry in listed.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-        // `<added>\t<removed>\t<path>`, or `-` for both of a file that's no
+    let mut entries = listed.split(|b| *b == 0).map(String::from_utf8_lossy);
+    let (mut deleted, mut files) = (HashSet::new(), Vec::new());
+    while let Some(entry) = entries.next() {
+        // First `:<modes> <ids> <status>` and the path of each, then
+        // `<added>\t<removed>\t<path>`, with `-` for both of one that's no
         // text.
-        let entry = String::from_utf8_lossy(entry);
-        let mut counts = entry.split('\t').map(|n| n.parse().unwrap_or(0));
-        total.0 += 1;
-        total.1 += counts.next().unwrap_or(0);
-        total.2 += counts.next().unwrap_or(0);
+        if let Some(raw) = entry.strip_prefix(':') {
+            let path = entries.next().unwrap_or_default();
+            if raw.ends_with('D') {
+                deleted.insert(path);
+            }
+            continue;
+        }
+        let mut fields = entry.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let lines = added.parse().ok().zip(removed.parse().ok());
+        files.push(EditedFile {
+            path: path.to_string(),
+            lines: lines.map(|(added, removed)| LineCount { added, removed }),
+            deleted: deleted.contains(path),
+        });
     }
-    Ok(total)
+    Ok(files)
+}
+
+/// How many commits `tip` has that `than` hasn't.
+pub async fn ahead(
+    dir: &Path,
+    env: &[(String, String)],
+    tip: &str,
+    than: &str,
+) -> Result<u32, String> {
+    let range = format!("{than}..{tip}");
+    let args = ["rev-list", "--count", "--end-of-options", &range];
+    let counted = git(dir, env, &args).await?;
+    counted
+        .parse()
+        .map_err(|_none| "git counted nothing".into())
 }
 
 /// Whether git ignores `path`, a path in the worktree `dir`, there or not;
@@ -270,6 +441,22 @@ mod tests {
         assert_eq!(on_branch(at, env).await, None);
     }
 
+    /// Read from the file, it says what git says, in a worktree too.
+    #[tokio::test]
+    async fn a_checkout_on_no_branch_is_told_without_git() {
+        let repo = Repo::new().await;
+        assert!(!is_on_none(repo.at()));
+        assert!(!is_on_none(&repo.at().join("nowhere")));
+        let other = repo.at().join("other");
+        let path = other.to_str().expect("a path");
+        sh(repo.at(), &["worktree", "add", "-q", "--detach", path]);
+        assert!(is_on_none(&other));
+        sh(&other, &["checkout", "-q", "-b", "fix"]);
+        assert!(!is_on_none(&other));
+        sh(repo.at(), &["checkout", "-q", "--detach"]);
+        assert!(is_on_none(repo.at()));
+    }
+
     #[tokio::test]
     async fn a_repository_with_lfs_a_filter_or_a_submodule_has_files_a_copy_lacks() {
         let repo = Repo::new().await;
@@ -315,10 +502,20 @@ mod tests {
         repo.write(".git/info/exclude", "*.log\n");
         let left = uncommitted(at, env).await.expect("listed");
         assert_eq!(left, ["a.txt", "new/b c.txt"]);
+        let count = |files, added| {
+            let removed = 0;
+            Ok(FilesChanged {
+                files,
+                added,
+                removed,
+            })
+        };
+        // Not committed, and new to Git, they count as well.
+        assert_eq!(so_far(at, env, ("main", &base)).await, count(2, 3));
         repo.commit();
         let tip = branch(at, env, "card").await.unwrap().expect("there").tip;
         let counted = changed(at, env, ("main", &base), &tip).await;
-        assert_eq!(counted, Ok((2, 3, 0)));
+        assert_eq!(counted, count(2, 3));
         // What main got since isn't the card's, merged into it or not.
         sh(at, &["checkout", "-q", "main"]);
         repo.write("c.txt", "main's\n");
@@ -327,9 +524,35 @@ mod tests {
         sh(at, &["merge", "-q", "-m", "main", "main"]);
         let tip = branch(at, env, "card").await.unwrap().expect("there").tip;
         let counted = changed(at, env, ("main", &base), &tip).await;
-        assert_eq!(counted, Ok((2, 3, 0)));
+        assert_eq!(counted, count(2, 3));
+        let main = branch(at, env, "main").await.unwrap().expect("there").tip;
+        assert_eq!(ahead(at, env, &main, &base).await, Ok(1));
+        assert_eq!(ahead(at, env, &main, &tip).await, Ok(0));
         let since_base = changed(at, env, ("gone", &base), &tip).await;
-        assert_eq!(since_base, Ok((3, 4, 0)));
+        assert_eq!(since_base, count(3, 4));
+    }
+
+    /// Each file with its lines; none for one that isn't text, and one
+    /// that's gone is said to be.
+    #[tokio::test]
+    async fn each_file_between_two_commits_is_told() {
+        let repo = Repo::new().await;
+        let (at, env) = (repo.at(), &*repo.env);
+        repo.write("b.bin", "\0\0");
+        repo.write("tab\there", "1\n");
+        std::fs::remove_file(at.join("a.txt")).unwrap();
+        repo.commit();
+        let files = between(at, env, "HEAD~1", "HEAD").await.expect("read");
+        let lines = |added, removed| Some(LineCount { added, removed });
+        let told = files.iter().map(|f| (f.path.as_str(), f.lines, f.deleted));
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            [
+                ("a.txt", lines(0, 1), true),
+                ("b.bin", None, false),
+                ("tab\there", lines(1, 0), false),
+            ]
+        );
     }
 
     #[tokio::test]

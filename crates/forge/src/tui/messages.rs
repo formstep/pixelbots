@@ -12,7 +12,7 @@ use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
-use forge_proto::{ApprovalNotice, MessageInfo};
+use forge_proto::{ApprovalNotice, CardNews, MessageInfo};
 use std::collections::HashSet;
 
 /// The messages a page holds.
@@ -47,6 +47,8 @@ pub struct Entry {
     /// For a notice from Forge about an approval: the one it asks or
     /// answers.
     pub approval: Option<ApprovalNotice>,
+    /// For what Forge says of a card's work: that it came in, or why not.
+    pub news: Option<CardNews>,
 }
 
 impl Entry {
@@ -82,6 +84,8 @@ impl From<MessageInfo> for Entry {
             reply: m.reply,
             hidden,
             approval: m.approval.map(notices::taken),
+            // Only Forge has news of a card's work, whatever a message says.
+            news: m.news.filter(|_| kind == Author::Forge),
         }
     }
 }
@@ -339,6 +343,7 @@ impl App {
             reply: None,
             hidden: false,
             approval: None,
+            news: None,
         });
     }
 

@@ -4,7 +4,7 @@
 //! across its column and stays in view; its mark hangs left of the text, so
 //! choosing a card moves no word.
 
-use super::{Theme, said, state_style};
+use super::{Theme, said, state_now, state_style};
 use crate::tui::app::App;
 use crate::tui::keys::ASK;
 use crate::tui::spots::{List, Listed, Pane};
@@ -12,7 +12,7 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
-use forge::cards::{State, column as column_name, off, starts, state};
+use forge::cards::{State, column as column_name, off, starts};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{Actor, BoardColumn, BotStatus, CardColumn, CardInfo, RunStatus};
@@ -300,7 +300,7 @@ fn card_rows(
         } else {
             under.clone()
         };
-        let before = Span::styled(before, number_style(card, t));
+        let before = Span::styled(before, number_style(app, card, t));
         rows.push(Row::new(MARGIN, vec![before, Span::styled(line, style)]));
     }
     let (doing, who, run) = who_and_state(app, card, t, text);
@@ -318,15 +318,15 @@ fn card_rows(
 
 /// A card's number in the tone of what holds it up, when that's for you to
 /// look at; muted otherwise. Its words under the title say what it is.
-fn number_style(card: &CardInfo, t: &Theme) -> Style {
+fn number_style(app: &App, card: &CardInfo, t: &Theme) -> Style {
     let stuck = |status| {
         matches!(
             status,
             RunStatus::Waiting | RunStatus::Failed | RunStatus::Interrupted
         )
     };
-    match state(card) {
-        Some(ref s @ State::NoBot) => state_style(s, t),
+    match state_now(app, card) {
+        Some(ref s @ (State::NoBot | State::NoBranch(_) | State::DidntComeIn)) => state_style(s, t),
         Some(ref s @ (State::Run { status, .. } | State::Workflow { status, .. }))
             if stuck(status) =>
         {
@@ -357,7 +357,7 @@ fn who_and_state(
         Some(Actor::Forge) => "forge".into(),
         None => "unassigned".into(),
     };
-    let state = state(card);
+    let state = state_now(app, card);
     // The line is about a run only where nothing else comes before it, and
     // names a bot only as the one the card is for.
     let of_its_run = card.run.as_ref().is_none_or(|run| {
@@ -376,7 +376,8 @@ fn who_and_state(
     spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
     // That it needs a bot says that it has none.
     let who = both || matches!(state, State::NoBot);
-    (spans, who, wide(&words) <= room && of_its_run)
+    let run = wide(&words) <= room && of_its_run && !matches!(state, State::NoBranch(_));
+    (spans, who, run)
 }
 
 /// A bot's one-line avatar and a space. It shows what the bot is doing

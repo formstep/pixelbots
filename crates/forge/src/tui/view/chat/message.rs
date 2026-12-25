@@ -6,7 +6,7 @@
 
 use super::flow::Stack;
 use super::laid::Said;
-use super::{HANG, Theme, shell, steps};
+use super::{HANG, Theme, arrival, shell, steps};
 use crate::replies::Stream;
 use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
@@ -95,6 +95,14 @@ impl Page<'_> {
             return Vec::new().into();
         };
         self.forge_says(e.ts_ms, &text).into()
+    }
+
+    /// What Forge says came of a card's work; nothing if `e` isn't that.
+    pub fn news(&self, e: &Entry) -> Block {
+        let Some(news) = &e.news else {
+            return Vec::new().into();
+        };
+        arrival::news(news, e.ts_ms, self.t, self.width, (self.level, " · v")).into()
     }
 
     /// Forge's own `text`, as one of its notices.

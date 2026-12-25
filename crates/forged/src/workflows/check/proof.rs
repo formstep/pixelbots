@@ -16,7 +16,8 @@
 //! head after. A run that timed out, was stopped or couldn't start says
 //! nothing of the test: the check can't be done, and the run asks you.
 
-use super::{Checked, Checking, Job, Pinned, Ran, Unpassed, end_of, work};
+use super::{Checked, Job, Pinned, work};
+use crate::checks::{Checking, Ran, Reach, Unpassed, end_of};
 use crate::daemon::Daemon;
 use crate::git::step;
 use crate::host::FactoryHost;
@@ -64,14 +65,15 @@ pub(super) async fn proved(
     let checking = Checking {
         daemon,
         host,
-        job,
         top: at.top,
-        commands,
+        reach: Reach::Worktree,
+        env: &[],
+        snapshots: &job.snapshots(),
         stop,
     };
-    let proved = match three(&checking, at, base, &test).await {
+    let proved = match three(&checking, commands, at, base, &test).await {
         Ok(proved) => proved,
-        Err(planted) => return planted,
+        Err(planted) => return Checked::Broken(planted),
     };
     if let Err(e) = step::restore(at.top, &at.git_env, head).await {
         return Checked::Broken(format!("its worktree can't be put back to {head}: {e}"));
@@ -123,10 +125,11 @@ async fn new_test(
 /// which forged's git mustn't run there.
 async fn three(
     checking: &Checking<'_>,
+    commands: &[String],
     at: &Pinned<'_>,
     base: &str,
     test: &[String],
-) -> Result<Checked, Checked> {
+) -> Result<Checked, String> {
     let (top, env, head) = (at.top, &at.git_env, at.commit.as_str());
     let shown = named(test);
 
@@ -135,7 +138,7 @@ async fn three(
             "its worktree can't be put to the base {base}: {e}"
         )));
     }
-    match checking.ran("-base").await? {
+    match checking.ran(commands, "-base").await? {
         Ran::Passed => {}
         Ran::Unrun(why) => return Ok(Checked::Broken(why)),
         Ran::Unpassed(u) => {
@@ -157,7 +160,7 @@ async fn three(
             "the new test can't be put on the base {base}: {e}"
         )));
     }
-    match checking.ran("-test").await? {
+    match checking.ran(commands, "-test").await? {
         Ran::Unrun(why) => return Ok(Checked::Broken(why)),
         Ran::Passed => {
             return Ok(Checked::Failed(format!(
@@ -183,7 +186,7 @@ async fn three(
             "its worktree can't be put to the head {head}: {e}"
         )));
     }
-    Ok(match checking.ran("-head").await? {
+    Ok(match checking.ran(commands, "-head").await? {
         Ran::Unrun(why) => Checked::Broken(why),
         Ran::Passed => Checked::Passed(json!({
             "summary": format!(
@@ -196,6 +199,7 @@ async fn three(
         Ran::Unpassed(Unpassed {
             ending: Some(Ending::Exited(_) | Ending::Signalled(_)),
             said,
+            ..
         }) => Checked::Failed(format!(
             "The new test fails on the head {head}, with the fix; it failed on the base {base} \
              as it should.\n{}",

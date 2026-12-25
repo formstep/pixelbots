@@ -4,6 +4,10 @@
 
 #[path = "scenarios/agent.rs"]
 mod agent;
+#[path = "scenarios/arriving.rs"]
+mod arriving;
+#[path = "scenarios/arriving_limits.rs"]
+mod arriving_limits;
 #[path = "scenarios/ask_names.rs"]
 mod ask_names;
 #[path = "scenarios/asks.rs"]
@@ -94,6 +98,8 @@ mod move_cards;
 mod move_sets_off;
 #[path = "scenarios/moved_routines.rs"]
 mod moved_routines;
+#[path = "scenarios/not_arriving.rs"]
+mod not_arriving;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]

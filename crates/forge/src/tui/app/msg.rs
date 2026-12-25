@@ -107,6 +107,9 @@ pub enum Msg {
     Filled(Box<Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
+    /// Time passed while something on screen goes out of date
+    /// ([`App::out_of_date`](super::App::out_of_date)).
+    ReadAgain,
     /// The terminal's size, at the start and whenever it changes.
     Resized {
         width: u16,

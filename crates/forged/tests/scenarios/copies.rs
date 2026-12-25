@@ -15,7 +15,7 @@ use crate::routines::{commit, project};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, Ask, CardCopy, CardDetail, CardInfo, CardWorks, DoneBranch, FilesChanged,
+    ApprovalKind, Ask, CardColumn, CardCopy, CardDetail, CardInfo, CardWorks, FilesChanged,
     FolderInfo, GrantScope, Notification, code, method,
 };
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ async fn works(client: &Client, number: u64) -> Option<CardWorks> {
     shown.works
 }
 
-async fn copy_of(client: &Client, number: u64) -> CardCopy {
+pub async fn copy_of(client: &Client, number: u64) -> CardCopy {
     match works(client, number).await {
         Some(CardWorks::Copy(copy)) => copy,
         other => panic!("#{number} has no copy: {other:?}"),
@@ -38,7 +38,7 @@ async fn copy_of(client: &Client, number: u64) -> CardCopy {
 }
 
 /// The folder of card `number`'s copy, which is there.
-async fn folder_of(client: &Client, number: u64) -> PathBuf {
+pub async fn folder_of(client: &Client, number: u64) -> PathBuf {
     let copy = copy_of(client, number).await;
     copy.folder.expect("its copy is there").into()
 }
@@ -83,7 +83,7 @@ async fn swept(d: &Daemon, days: u64) {
 }
 
 /// developer may run these commands and write files without asking.
-fn developer_runs(rules: &'static [&'static str]) -> impl FnOnce(&Path) {
+pub fn developer_runs(rules: &'static [&'static str]) -> impl FnOnce(&Path) {
     move |f| {
         let rules = rules.iter();
         let rules = rules.map(|rule| format!("{{ rule = \"{rule}\", mode = \"always\" }}"));
@@ -100,7 +100,7 @@ fn developer_runs(rules: &'static [&'static str]) -> impl FnOnce(&Path) {
 }
 
 /// Commit the program `name`, which runs `lines`, in the project `dir`.
-fn program(dir: &Path, name: &str, lines: &str) {
+pub fn program(dir: &Path, name: &str, lines: &str) {
     forge_testkit::write(dir, name, &format!("#!/bin/sh\n{lines}\n"));
     let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(dir.join(name), runs).expect("it may run");
@@ -170,16 +170,16 @@ async fn two_cards_work_beside_each_other_and_beside_you() {
         let Ask::Done(done) = asked.ask else {
             panic!("whether it's done: {asked:?}");
         };
-        branches.push(done.branch.expect("the branch to merge"));
+        let branch = done.branch.expect("the branch to merge");
+        branches.push((branch.name, branch.onto, branch.changed));
     }
-    let branch = |n: u32| DoneBranch {
-        name: format!("forge/card-{n}"),
-        onto: "main".into(),
-        changed: Some(FilesChanged {
+    let branch = |n: u32| {
+        let changed = FilesChanged {
             files: 1,
             added: 1,
             removed: 0,
-        }),
+        };
+        (format!("forge/card-{n}"), "main".into(), Some(changed))
     };
     assert_eq!(branches, [branch(1), branch(2)]);
     let changed = |n: u32| {
@@ -206,10 +206,19 @@ async fn two_cards_work_beside_each_other_and_beside_you() {
     assert_eq!(copy.left_out_names, ["src/lib.rs", "new.txt"]);
 }
 
-/// The copy stays from run to run, goes once you say the card is done, and
-/// is made again from its branch, with the work, if the card goes on.
+/// Put card #1 in Done yourself: that brings nothing in, so its work stays
+/// on its branch alone.
+async fn put_in_done(client: &Client) {
+    let version = crate::move_cards::card(client, 1).await.version;
+    let to = json!({ "number": 1, "version": version, "column": "done" });
+    let _: CardInfo = call(client, method::CARD_MOVE, to).await;
+}
+
+/// The copy stays from run to run, goes with its branch once your yes
+/// brought the work in, and is made again, with the work, if the card goes
+/// on.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_copy_goes_when_its_card_is_done_and_comes_back_from_the_branch() {
+async fn a_copy_goes_when_its_card_is_done_and_comes_back_with_the_work() {
     let turns = [
         writes("src/csv.rs", "one\n"),
         FakeTurn::text("Exported."),
@@ -236,10 +245,15 @@ async fn a_copy_goes_when_its_card_is_done_and_comes_back_from_the_branch() {
     say_done(&client, &mut notes).await;
     gone(&client, 1).await;
     eventually("its folder goes", async || (!at.exists()).then_some(())).await;
-    assert_eq!(
-        log(dir.path(), "forge/card-1"),
-        "Export CSV\nExport CSV\nchange src/lib.rs"
-    );
+    // The merge, and the two commits it merged.
+    let told = log(dir.path(), "main");
+    let of_the_card = told.lines().filter(|subject| *subject == "Export CSV");
+    assert_eq!(of_the_card.count(), 3, "{told}");
+    eventually("its branch goes", async || {
+        let left = git(dir.path(), &["branch", "--list", "forge/*"]);
+        left.is_empty().then_some(())
+    })
+    .await;
     let listed = git(dir.path(), &["worktree", "list"]);
     assert_eq!(listed.lines().count(), 1, "{listed}");
 
@@ -248,9 +262,37 @@ async fn a_copy_goes_when_its_card_is_done_and_comes_back_from_the_branch() {
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:3").await;
     assert_eq!(folder_of(&client, 1).await, at);
-    assert!(at.join("src/header.rs").exists(), "from the branch");
+    assert!(at.join("src/header.rs").exists(), "from main");
     on_the_branch(dir.path(), 1, "src/dates.rs").await;
-    assert_eq!(log(dir.path(), "forge/card-1").lines().count(), 4);
+    assert_eq!(log(dir.path(), "forge/card-1").lines().count(), 5);
+}
+
+/// A card you put in Done yourself brings nothing in: its branch has the
+/// work, and its bot goes on from there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_you_put_in_done_yourself_keeps_its_branch() {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        FakeTurn::text("Exported."),
+        writes("src/dates.rs", "two\n"),
+        FakeTurn::text("With dates."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    put_in_done(&client).await;
+    gone(&client, 1).await;
+    assert_eq!(log(dir.path(), "main"), "change src/lib.rs");
+    let card = crate::move_cards::card(&client, 1).await;
+    assert_eq!(card.column, CardColumn::Done);
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:2").await;
+    let files = on_the_branch(dir.path(), 1, "src/dates.rs").await;
+    assert_eq!(files, "src/csv.rs\nsrc/dates.rs\nsrc/lib.rs");
 }
 
 /// A copy that nothing ran in for 7 days goes, and the branch stays. What a
@@ -341,7 +383,8 @@ async fn doesnt_go_on(dir: &Path, then: impl AsyncFnOnce(&Client)) -> String {
     let (client, mut notes) = d.watcher().await;
     let card = export(&client).await;
     ready(&client, &card).await;
-    say_done(&client, &mut notes).await;
+    next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    put_in_done(&client).await;
     gone(&client, 1).await;
     on_the_branch(dir, 1, "src/csv.rs").await;
     then(&client).await;
@@ -602,29 +645,75 @@ async fn a_card_works_in_your_checkout_where_there_can_be_no_copy() {
     }
 }
 
-/// Where a copy could be made but not of what you'd want, the card doesn't
-/// start, and says why.
+/// The card's branch would have the name of one of yours: it doesn't start,
+/// and says why.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_doesnt_start_from_no_branch_or_on_a_branch_of_yours() {
-    let detached = project();
-    git(detached.path(), &["checkout", "-q", "--detach"]);
+async fn a_card_doesnt_start_on_a_branch_of_yours() {
     let taken = project();
     git(taken.path(), &["branch", "forge/card-1"]);
-    for (dir, says) in [
-        (detached.path(), "is on no branch"),
-        (
-            taken.path(),
-            "has a branch `forge/card-1` that Forge didn't make",
-        ),
-    ] {
-        let (works, told) = began(dir, None).await;
-        assert_eq!(works, None, "{says}");
-        let last = told.last().expect("why");
-        assert!(last.starts_with("run #1 failed: "), "{last}");
-        assert!(last.contains(says), "{last}");
-        let listed = git(dir, &["worktree", "list"]);
-        assert_eq!(listed.lines().count(), 1, "{listed}");
-    }
+    let (_, told) = began(taken.path(), None).await;
+    let last = told.last().expect("why");
+    assert!(last.starts_with("run #1 failed: "), "{last}");
+    let says = "has a branch `forge/card-1` that Forge didn't make";
+    assert!(last.contains(says), "{last}");
+    let listed = git(taken.path(), &["worktree", "list"]);
+    assert_eq!(listed.lines().count(), 1, "{listed}");
+}
+
+/// Your checkout is on no branch: the card stays in Ready, says why, and
+/// starts by itself once there's a branch to begin at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_starts_once_your_checkout_is_on_a_branch() {
+    let turns = [writes("src/csv.rs", "one\n"), FakeTurn::text("Exported.")];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    git(dir.path(), &["checkout", "-q", "--detach"]);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    let held = crate::move_cards::card(&client, 1).await;
+    let folder = dir.path().canonicalize().expect("its real path");
+    let folder = folder.display().to_string();
+    assert_eq!(held.column, CardColumn::Ready);
+    assert_eq!(held.on_no_branch.as_deref(), Some(&*folder));
+    let says =
+        format!("card #1 can't start: {folder} is on no branch. It starts once it's on one.");
+    let told = texts(&client, &held.project).await;
+    assert_eq!(told.iter().filter(|text| **text == says).count(), 1);
+    assert_eq!(crate::harness::runs(&client).await.len(), 0);
+
+    git(dir.path(), &["checkout", "-q", "-b", "fix"]);
+    event(&mut notes, "run.completed", "run:1").await;
+    let begun = crate::move_cards::card(&client, 1).await;
+    assert_eq!(begun.on_no_branch, None);
+    assert_eq!(copy_of(&client, 1).await.onto, "fix");
+}
+
+/// A bot's move doesn't have a card wait for a branch: what it starts later
+/// wouldn't be in its run's chain (ADR 15).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_starts_no_card_from_no_branch() {
+    let turns = [
+        crate::move_cards::moving(1, "ready"),
+        FakeTurn::text("It can't start."),
+    ];
+    let rules = crate::move_cards::lead("ready_card = \"always\"");
+    let d = Daemon::start_with(turns, rules).await;
+    let dir = project();
+    git(dir.path(), &["checkout", "-q", "--detach"]);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    export(&client).await;
+    post(&client, "all", "@lead start #1").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = all_results(&d);
+    assert!(results[0].contains("is on no branch"), "{results:?}");
+    let card = crate::move_cards::card(&client, 1).await;
+    assert_eq!(
+        (card.column, card.on_no_branch),
+        (CardColumn::Backlog, None)
+    );
 }
 
 /// Only what Git ignores comes along, from inside the folder, and never on

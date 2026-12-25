@@ -9,7 +9,9 @@ mod done;
 mod permission;
 
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
-pub use done::{AfterDone, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk};
+pub use done::{
+    AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk,
+};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;
@@ -121,7 +123,7 @@ pub enum Ask {
     /// A decision record a bot proposes: a proposal too.
     Decision(DecisionAsk),
     /// Whether a card whose work ended is done.
-    Done(DoneAsk),
+    Done(Box<DoneAsk>),
 }
 
 impl Ask {
