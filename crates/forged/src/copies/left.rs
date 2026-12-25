@@ -355,6 +355,10 @@ fn not_solved(unsolved: &[Unsolved], onto: &str) -> String {
                 unknown(path, why)
             }
             Unsure::Unreadable(why) => unknown(path, format!("can't be read ({why})")),
+            Unsure::NoMarkSize => {
+                let why = format!("has a {} that isn't a number", merging::MARK_SIZE);
+                unknown(path, why)
+            }
             Unsure::Undecided(clash) => {
                 let what = clashes(&path, *clash, onto);
                 format!("{what}, and nobody has decided what becomes of it")
@@ -498,6 +502,7 @@ mod tests {
             of("f.rs", Unsure::Undecided(Clash::YoursDeleted)),
             of("g.rs", Unsure::Undecided(Clash::CardDeleted)),
             of("h.rs", Unsure::Undecided(Clash::Names)),
+            of("i.rs", Unsure::NoMarkSize),
         ];
         assert_eq!(
             not_solved(&unsolved, "main"),
@@ -511,7 +516,9 @@ mod tests {
              the card deleted g.rs, which main changed, \
              and nobody has decided what becomes of it; \
              the name of h.rs doesn't go with what the other side did, \
-             and nobody has decided what becomes of it"
+             and nobody has decided what becomes of it; \
+             i.rs has a conflict-marker-size that isn't a number, \
+             so Forge can't tell whether it's solved"
         );
     }
 

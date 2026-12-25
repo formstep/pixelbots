@@ -495,7 +495,7 @@ fn unmarked(file: Unsolved) -> Option<Unmarked> {
             path: file.path,
             clash,
         }),
-        Unsure::Marked | Unsure::TooLong | Unsure::Unreadable(_) => None,
+        Unsure::Marked | Unsure::TooLong | Unsure::Unreadable(_) | Unsure::NoMarkSize => None,
     }
 }
 

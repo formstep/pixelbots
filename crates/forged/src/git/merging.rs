@@ -8,7 +8,7 @@
 //! [`super::safe_env`]. When any of this is done, and what comes of it, is
 //! `copies::arriving`'s.
 
-use super::{copying, git, git_most, git_raw, output, step};
+use super::{copying, git, git_input, git_most, git_raw, output, step};
 use forge_core::arrival::Clash;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::ffi::OsStringExt;
@@ -178,6 +178,8 @@ pub enum Unsure {
     TooLong,
     /// It can't be read, for this reason.
     Unreadable(std::io::ErrorKind),
+    /// Its [`MARK_SIZE`] says no length, so marks can't be told from text.
+    NoMarkSize,
     /// Nothing is marked in it, it's as the merge left it, and nobody added
     /// it to the index.
     Undecided(Clash),
@@ -190,10 +192,13 @@ pub async fn unsolved(top: &Path, env: &[(String, String)]) -> Result<Vec<Unsolv
     let unmerged = conflicting(&git_raw(top, env, &["ls-files", "--unmerged", "-z"]).await?);
     let added = conflicting(&git_raw(top, env, &["ls-files", "--resolve-undo", "-z"]).await?);
     let paths = unmerged.keys().chain(added.keys()).cloned();
-    let (at, paths): (_, BTreeSet<String>) = (top.to_path_buf(), paths.collect());
+    let paths: BTreeSet<String> = paths.collect();
+    let sizes = mark_sizes(top, env, &paths).await?;
+    let (at, theirs) = (top.to_path_buf(), under_way(top, env).await);
     let look = move || -> Vec<(String, Option<Unsure>)> {
-        let looked = paths.into_iter().map(|path| {
-            let why = unsure(&at.join(&path));
+        let looked = paths.into_iter().zip(sizes).map(|(path, size)| {
+            let theirs = theirs.as_deref();
+            let why = unsure(&at.join(&path), Marks { size, theirs });
             (path, why)
         });
         looked.collect()
@@ -244,10 +249,80 @@ async fn is_as_left(top: &Path, env: &[(String, String)], path: &str) -> Result<
     Ok(left.is_some_and(|left| left == now))
 }
 
-/// Why the file at `path` may have the marks of a conflict in it, if it may:
-/// a line that begins a side and one that ends it. What's gone or no file
-/// any more has none, and a link isn't followed.
-fn unsure(path: &Path) -> Option<Unsure> {
+/// The attribute a repository sets the length of a file's marks with.
+pub const MARK_SIZE: &str = "conflict-marker-size";
+/// How long Git makes them where it isn't set.
+const USUAL_MARK_SIZE: usize = 7;
+
+/// How long the marks are that Git makes in each of `paths`, in their
+/// order; `None` for one whose attribute says no length.
+async fn mark_sizes(
+    top: &Path,
+    env: &[(String, String)],
+    paths: &BTreeSet<String>,
+) -> Result<Vec<Option<usize>>, String> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked: String = paths.iter().flat_map(|path| [path, "\0"]).collect();
+    let args = ["check-attr", "--stdin", "-z", MARK_SIZE];
+    let said = git_input(top, env, &args, &asked).await?;
+    // `<path>\0<attribute>\0<value>\0`, for each.
+    let fields: Vec<&str> = said.split('\0').collect();
+    let sizes: Vec<_> = fields
+        .chunks_exact(3)
+        .map(|entry| mark_size(entry[2]))
+        .collect();
+    if sizes.len() != paths.len() {
+        return Err("git didn't say how long the marks of each file are".into());
+    }
+    Ok(sizes)
+}
+
+/// The length that the value `said` of [`MARK_SIZE`] stands for. Versions of
+/// Git differ on what isn't a number.
+fn mark_size(said: &str) -> Option<usize> {
+    if matches!(said, "unspecified" | "set" | "unset") {
+        return Some(USUAL_MARK_SIZE);
+    }
+    let size: i32 = said.parse().ok()?;
+    let size = usize::try_from(size).unwrap_or(0);
+    Some(if size == 0 { USUAL_MARK_SIZE } else { size })
+}
+
+/// What the marks of a conflict look like in one file.
+#[derive(Debug, Clone, Copy)]
+struct Marks<'a> {
+    /// How long they are, if that can be told.
+    size: Option<usize>,
+    /// The commit that's merged, which [`begin`] has Git name in them.
+    theirs: Option<&'a str>,
+}
+
+impl Marks<'_> {
+    /// Whether a line of `text` begins a side and one ends it.
+    ///
+    /// Marks that name what this merge names count at any length: Git makes
+    /// them longer in a file that was moved, and the merge itself may have
+    /// brought another length than the one they were made with.
+    fn are_in(self, text: &[u8]) -> bool {
+        let has = |mark: u8, name: Option<&str>| {
+            text.split(|b| *b == b'\n').any(|line| {
+                let size = line.iter().take_while(|b| **b == mark).count();
+                let Some(named) = line[size..].strip_prefix(b" ") else {
+                    return false;
+                };
+                let named = name.is_some_and(|name| named.starts_with(name.as_bytes()));
+                size > 0 && (named || self.size == Some(size))
+            })
+        };
+        has(b'<', Some("HEAD")) && has(b'>', self.theirs)
+    }
+}
+
+/// Why the file at `path` may have the marks of a conflict in it, if it may.
+/// What's gone or no file any more has none, and a link isn't followed.
+fn unsure(path: &Path, marks: Marks<'_>) -> Option<Unsure> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     use std::io::Read;
     let read = || -> std::io::Result<Option<Vec<u8>>> {
@@ -265,14 +340,13 @@ fn unsure(path: &Path) -> Option<Unsure> {
         Err(e) if matches!(e.kind(), NotFound | NotADirectory) => return None,
         Err(e) => return Some(Unsure::Unreadable(e.kind())),
     };
-    let has = |mark: &[u8]| {
-        text.split(|b| *b == b'\n')
-            .any(|line| line.starts_with(mark))
-    };
-    if has(b"<<<<<<< ") && has(b">>>>>>> ") {
+    if marks.are_in(&text) {
         return Some(Unsure::Marked);
     }
-    (text.len() as u64 > MOST_READ).then_some(Unsure::TooLong)
+    if text.len() as u64 > MOST_READ {
+        return Some(Unsure::TooLong);
+    }
+    marks.size.is_none().then_some(Unsure::NoMarkSize)
 }
 
 /// One move of a branch: from the commit it was merged at to the merge.

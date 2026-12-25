@@ -413,6 +413,158 @@ async fn a_marked_file_made_one_sides_is_solved() {
     }
 }
 
+/// Ten lines, the second and the ninth said by `who`: two conflicts, and
+/// enough between them that Git marks each by itself.
+fn two_places(who: &str) -> String {
+    let line = |n| match n {
+        2 | 9 => format!("{who} {n}\n"),
+        _ => format!("line {n}\n"),
+    };
+    (1..=10).map(line).collect()
+}
+
+/// `text` with its first conflict solved: both sides stay, the marks go.
+fn first_solved(text: &str) -> String {
+    let mut open = true;
+    let mut solved = String::new();
+    for line in text.lines() {
+        let mark = ["<", "=", ">"].iter().any(|mark| line.starts_with(mark));
+        if !(open && mark) {
+            solved.push_str(line);
+            solved.push('\n');
+        }
+        open &= !line.starts_with('>');
+    }
+    solved
+}
+
+fn marked(path: &str) -> Unsolved {
+    let (path, why) = (path.into(), Unsure::Marked);
+    Unsolved { path, why }
+}
+
+/// The repository sets how long the marks in a file are: they're seen at
+/// that length, and text that only looks like the usual ones isn't one.
+#[tokio::test]
+async fn marks_are_seen_at_the_length_the_repository_sets() {
+    let writes = |who: &'static str| {
+        move |repo: &Repo| {
+            repo.write("a.txt", &two_places(who));
+            repo.git(&["add", "a.txt"]);
+        }
+    };
+    let both = two_places("both");
+    for (set, size) in [
+        ("conflict-marker-size=12", 12),
+        ("conflict-marker-size=3", 3),
+        ("conflict-marker-size=0", 7),
+        ("conflict-marker-size", 7),
+        ("-conflict-marker-size", 7),
+        ("text", 7),
+    ] {
+        let attributes = format!("*.txt {set}\n");
+        let base = two_places("base");
+        let base = [(".gitattributes", &*attributes), ("a.txt", &*base)];
+        let (repo, env) = merging_main(&base, writes("card"), writes("main")).await;
+        let begins = |size: usize| format!("{} ", "<".repeat(size));
+        let half = first_solved(&repo.read("a.txt"));
+        let left = half.lines().filter(|l| l.starts_with(&begins(size)));
+        assert_eq!(left.count(), 1, "{set}: {half}");
+
+        repo.write("a.txt", &half);
+        let open = Ok(vec![marked("a.txt")]);
+        assert_eq!(unsolved(&repo.at, &env).await, open, "{set}: half solved");
+        // Whoever made them: `git checkout --conflict` names other sides.
+        let theirs = repo.sha("main");
+        let again = half.replace("HEAD", "ours").replace(&theirs, "theirs");
+        repo.write("a.txt", &again);
+        assert_eq!(unsolved(&repo.at, &env).await, open, "{set}: made again");
+        repo.git(&["add", "a.txt"]);
+        assert_eq!(unsolved(&repo.at, &env).await, open, "{set}: added");
+
+        let other = if size == 7 { 12 } else { 7 };
+        let text = format!("{}ours\n{} theirs\n", begins(other), ">".repeat(other));
+        repo.write("a.txt", &format!("{both}{text}"));
+        let now = unsolved(&repo.at, &env).await;
+        assert_eq!(now, Ok(vec![]), "{set}: solved, with text like marks");
+    }
+}
+
+/// Git makes marks of another length than it says afterwards where the
+/// merge brings the attribute, and where both sides moved the file.
+#[tokio::test]
+async fn marks_of_this_merge_are_seen_at_any_length() {
+    let base = two_places("base");
+    let changes = |who: &'static str, to: &'static str| {
+        move |repo: &Repo| {
+            repo.git(&["mv", "old.txt", to]);
+            repo.write(to, &two_places(who));
+            repo.git(&["add", to]);
+        }
+    };
+    let main = |repo: &Repo| {
+        repo.write(".gitattributes", "*.txt conflict-marker-size=12\n");
+        repo.write("old.txt", &two_places("main"));
+        repo.git(&["add", "-A"]);
+    };
+    let card = |repo: &Repo| {
+        repo.write("old.txt", &two_places("card"));
+        repo.git(&["add", "-A"]);
+    };
+    let base = [("old.txt", &*base)];
+    let brought = merging_main(&base, card, main).await;
+    let moved = merging_main(
+        &base,
+        changes("card", "card.txt"),
+        changes("main", "main.txt"),
+    )
+    .await;
+    for ((repo, env), paths, size) in [
+        (brought, vec!["old.txt"], 7),
+        (moved, vec!["card.txt", "main.txt"], 8),
+    ] {
+        for path in &paths {
+            let half = first_solved(&repo.read(path));
+            let begins = format!("\n{} HEAD", "<".repeat(size));
+            assert_eq!(half.matches(&begins).count(), 1, "{path}: {half}");
+            repo.write(path, &half);
+        }
+        let open = paths.iter().map(|path| marked(path)).collect();
+        assert_eq!(unsolved(&repo.at, &env).await, Ok(open));
+        for path in &paths {
+            repo.write(path, &two_places("both"));
+        }
+        assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]), "{paths:?}");
+    }
+}
+
+/// What Git can't say the length of isn't solved, whatever is in it.
+#[tokio::test]
+async fn a_file_whose_marks_have_no_known_length_isnt_solved() {
+    let writes = |text: &'static str| {
+        move |repo: &Repo| {
+            repo.write("a.txt", text);
+            repo.git(&["add", "a.txt"]);
+        }
+    };
+    let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
+    repo.write("a.txt", "both\n");
+    for value in ["12abc", "long", "99999999999"] {
+        let set = format!("*.txt conflict-marker-size={value}\n");
+        repo.write(".gitattributes", &set);
+        let (path, why) = ("a.txt".into(), Unsure::NoMarkSize);
+        let left = Ok(vec![Unsolved { path, why }]);
+        assert_eq!(unsolved(&repo.at, &env).await, left, "{value}");
+    }
+    repo.write(".gitattributes", "");
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]));
+
+    // Nor is anything where Git doesn't answer.
+    let git = forge_testkit::git::Racing::new(" check-attr ", "exit 1");
+    let failed = unsolved(&repo.at, &git.env(env)).await;
+    assert!(git.happened() && failed.is_err(), "{failed:?}");
+}
+
 /// Where Git writes other line ends than it keeps, a file is still as the
 /// merge left it.
 #[tokio::test]
