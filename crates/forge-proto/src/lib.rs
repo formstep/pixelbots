@@ -117,7 +117,7 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// factory's summary counts none (`channels`), and a template brings none.
 /// A card works in a copy of its own too. `folder.change` is new, which an
 /// older forged doesn't serve, and a folder says how copies of it are made
-/// (`copies`, `bring`) and a `done` ask the `branch` the work is on, which
+/// (`copies`, `bring`) and checked (`checks`), and a `done` ask the `branch` the work is on, which
 /// an older client can't read.
 /// 23: a project is one thing (ADR 46), made and changed with
 /// `project.new` and `project.change`; the folders it may work in are

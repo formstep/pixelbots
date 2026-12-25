@@ -94,6 +94,9 @@ pub struct FolderInfo {
     pub copies: bool,
     /// What Git ignores there and a copy has all the same.
     pub bring: Vec<String>,
+    /// The commands that have to pass before a card's work comes in, in
+    /// their order; with none it comes in not tested.
+    pub checks: Vec<String>,
 }
 
 /// A folder and what to call it: `folder.link`'s, and the one a new
@@ -127,9 +130,11 @@ pub struct FolderUnlinkParams {
     pub name: String,
 }
 
-/// `folder.change`: how the copies that cards work in are made of a folder,
-/// from the next one on; what's left out stays. Answers with its
+/// `folder.change`: how cards work in copies of a folder; answers with its
 /// [`FolderInfo`].
+///
+/// How they're made, from the next one on, and what's checked before their
+/// work comes in. What's left out stays.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FolderChangeParams {
@@ -143,6 +148,9 @@ pub struct FolderChangeParams {
     /// folder.
     #[serde(default)]
     pub bring: Option<Vec<String>>,
+    /// All the commands that have to pass before a card's work comes in.
+    #[serde(default)]
+    pub checks: Option<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -183,10 +191,12 @@ mod tests {
                 projects: vec!["shop".into(), "csv-export".into()],
                 copies: true,
                 bring: vec![".env".into()],
+                checks: vec!["cargo test".into()],
             },
             &json!({
                 "name": "shop", "path": "/code/shop", "github": null,
                 "projects": ["shop", "csv-export"], "copies": true, "bring": [".env"],
+                "checks": ["cargo test"],
             }),
         );
     }
@@ -245,7 +255,9 @@ mod tests {
                 bring: Some(Vec::new()),
                 ..FolderChangeParams::default()
             },
-            &json!({ "factory": null, "name": "shop", "copies": null, "bring": [] }),
+            &json!({
+                "factory": null, "name": "shop", "copies": null, "bring": [], "checks": null,
+            }),
         );
         refused::<FolderChangeParams>(json!({ "name": "shop", "path": "/code/shop" }));
     }

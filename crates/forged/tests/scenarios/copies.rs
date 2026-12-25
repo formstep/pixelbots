@@ -666,6 +666,32 @@ async fn a_copy_has_what_you_have_it_bring() {
     assert_eq!(files, ".gitignore\nsrc/lib.rs");
 }
 
+/// A check is a command as a bot writes one: what Forge couldn't run is
+/// refused as you name it, and nothing changes then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_that_couldnt_run_is_refused_as_you_name_it() {
+    let d = Daemon::start([]).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, _notes) = d.watcher().await;
+    let checks = async |checks: &[&str]| {
+        let params = json!({ "name": "app", "checks": checks });
+        let changed: FolderInfo = call(&client, method::FOLDER_CHANGE, params).await;
+        changed.checks
+    };
+    let two = ["cargo test && cargo fmt --check", "npm test"];
+    assert_eq!(checks(&two).await, two);
+    for unrunnable in ["", "echo $HOME", "CI=1 cargo test"] {
+        let params = json!({ "name": "app", "checks": ["true", unrunnable] });
+        let (refused, why) = refusal(&client, method::FOLDER_CHANGE, params).await;
+        assert_eq!(refused, code::INVALID_PARAMS, "{why}");
+    }
+    let bring = json!({ "name": "app", "bring": [] });
+    let kept: FolderInfo = call(&client, method::FOLDER_CHANGE, bring).await;
+    assert_eq!(kept.checks, two);
+    assert_eq!(checks(&[]).await, [""; 0]);
+}
+
 /// A bot that a card's run asks reads the card's copy, where the work it's
 /// asked about is.
 #[tokio::test(flavor = "multi_thread")]

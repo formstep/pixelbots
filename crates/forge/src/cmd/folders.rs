@@ -29,7 +29,8 @@ pub enum FolderCommand {
     /// What's in it stays. One that a project works in can't be unlinked.
     Unlink { name: String },
     /// Change how a card's own copy is made of a folder, from the next one
-    /// on. What you leave out stays.
+    /// on, and what's checked before its work comes in. What you leave out
+    /// stays.
     #[command(group = ArgGroup::new("what").required(true).multiple(true))]
     Change {
         name: String,
@@ -43,6 +44,13 @@ pub enum FolderCommand {
         /// them, keys too.
         #[arg(long, group = "what")]
         bring: Option<String>,
+        /// A command that has to pass before a card's work comes into your
+        /// branch, e.g. `"cargo test"`: once for each, in their order; all
+        /// of them, or `none` for none.
+        ///
+        /// It runs in the card's copy, as the card's own commands do.
+        #[arg(long = "check", group = "what", value_name = "COMMAND")]
+        checks: Option<Vec<String>>,
     },
 }
 
@@ -85,12 +93,17 @@ pub async fn folder(
             name,
             copies,
             bring,
+            checks,
         } => {
             let params = FolderChangeParams {
                 factory,
                 name,
                 copies: copies.map(|copies| copies == Switch::On),
                 bring: bring.as_deref().map(list),
+                checks: checks.map(|named| match named.as_slice() {
+                    [none] if none == "none" => Vec::new(),
+                    _ => named,
+                }),
             };
             let f: FolderInfo = client.call(method::FOLDER_CHANGE, params).await?;
             println!("✓ {}", line(&f));
@@ -110,8 +123,14 @@ fn line(f: &FolderInfo) -> String {
     });
     if !f.copies {
         facts.push("copies are off".into());
-    } else if !f.bring.is_empty() {
+        return facts.join(" · ");
+    }
+    if !f.bring.is_empty() {
         facts.push(format!("copies bring {}", clean(&f.bring.join(", "))));
+    }
+    if !f.checks.is_empty() {
+        let checks = clean(&f.checks.join("`, `"));
+        facts.push(format!("checked with `{checks}`"));
     }
     facts.join(" · ")
 }
@@ -143,6 +162,7 @@ mod tests {
             projects: Vec::new(),
             copies: true,
             bring: Vec::new(),
+            checks: Vec::new(),
         }
     }
 
@@ -160,24 +180,45 @@ mod tests {
             name: "shop".into(),
             copies,
             bring: bring.map(String::from),
+            checks: None,
+        };
+        let check = |checks: &[&str]| FolderCommand::Change {
+            name: "shop".into(),
+            copies: None,
+            bring: None,
+            checks: Some(checks.iter().map(ToString::to_string).collect()),
         };
         let whole = here.join("code/shop").display().to_string();
         for (command, asked, params) in [
             (
                 change(Some(Switch::Off), None),
                 method::FOLDER_CHANGE,
-                json!({ "factory": "acme", "name": "shop", "copies": false, "bring": null }),
+                json!({ "factory": "acme", "name": "shop", "copies": false, "bring": null,
+                    "checks": null }),
+            ),
+            (
+                check(&["cargo test", "cargo clippy, all"]),
+                method::FOLDER_CHANGE,
+                json!({ "factory": "acme", "name": "shop", "copies": null, "bring": null,
+                    "checks": ["cargo test", "cargo clippy, all"] }),
+            ),
+            (
+                check(&["none"]),
+                method::FOLDER_CHANGE,
+                json!({ "factory": "acme", "name": "shop", "copies": null, "bring": null,
+                    "checks": [] }),
             ),
             (
                 change(None, Some(".env, node_modules")),
                 method::FOLDER_CHANGE,
                 json!({ "factory": "acme", "name": "shop", "copies": null,
-                    "bring": [".env", "node_modules"] }),
+                    "bring": [".env", "node_modules"], "checks": null }),
             ),
             (
                 change(Some(Switch::On), Some("none")),
                 method::FOLDER_CHANGE,
-                json!({ "factory": "acme", "name": "shop", "copies": true, "bring": [] }),
+                json!({ "factory": "acme", "name": "shop", "copies": true, "bring": [],
+                    "checks": null }),
             ),
             (
                 link,
@@ -213,14 +254,17 @@ mod tests {
             projects: vec![odd("shop"), odd("csv-export")],
             copies: true,
             bring: vec![odd(".env"), odd("node_modules")],
+            checks: vec![odd("cargo test"), odd("npm test")],
         };
         assert_eq!(
             line(&shop),
             "shop · /code/shop · acme/shop on GitHub · shop, csv-export work there · copies bring \
-             .env, node_modules"
+             .env, node_modules · checked with `cargo test`, `npm test`"
         );
+        // Nothing comes in from a copy then, so nothing is checked.
         let off = FolderInfo {
             copies: false,
+            checks: vec!["cargo test".into()],
             ..self::shop()
         };
         assert!(line(&off).ends_with(" · copies are off"), "{}", line(&off));
