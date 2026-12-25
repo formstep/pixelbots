@@ -329,7 +329,10 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
 
 #[test]
 fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
+    use crate::tui::not_done::tests::done_ask;
     let mut app = App::default();
+    let command = crate::tui::keys::asks::tests::ask(7, "all", "ls", &["ls"]);
+    app.update(Msg::Asks(vec![command, done_ask(8)]));
     app.asks.answer(7);
     app.update(Msg::Answered {
         id: 7,
@@ -345,6 +348,15 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
         "ask 7 is still open: it was answered already"
     );
     assert!(!app.asks.answering(7), "its card comes back");
+    // One that's gone isn't open, nor is one that's asked anew.
+    for id in [6, 8] {
+        app.update(Msg::Answered {
+            id,
+            reply: Err("#80 has changed".into()),
+        });
+        let said = &app.entries().last().expect("a note").text;
+        assert_eq!(said, "forge: #80 has changed");
+    }
 }
 
 #[test]

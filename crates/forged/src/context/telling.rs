@@ -248,5 +248,6 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::Trust(a) => format!("the file {} changed", a.path),
         Ask::McpTools(a) => format!("the tools of the MCP server {}", a.server),
         Ask::Gate(a) => format!("a gate of the workflow {}, run #{}", a.workflow, a.run),
+        Ask::Done(a) => format!("whether card #{} is done, as its work has ended", a.card),
     }
 }

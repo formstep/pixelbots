@@ -288,7 +288,9 @@ fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) 
                 card.extra = Some(card.rows.len());
                 card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
             }
-            Act::Answer(_) => card.answer(&answer, t.muted, &[(label, t.text)]),
+            Act::Answer(_) | Act::SayWhatsMissing => {
+                card.answer(&answer, t.muted, &[(label, t.text)]);
+            }
         }
         if answer.act == Act::Answer(GrantScope::Once)
             && let Keep::OnlyOnce(why) = &p.keep

@@ -6,15 +6,16 @@ use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
-    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changes, description_words,
-    given_words, if_kept, start_words, starts_tainted, starts_who, what, whole_text, write_words,
+    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changed_words, changes,
+    description_words, edited_words, given_words, if_kept, start_words, starts_tainted, starts_who,
+    stays_words, what, whole_text, write_words,
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, not_starting, waiting_line};
-use forge::text::{Out, clean, printed};
+use forge::text::{Out, clean, one_line, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
+    DiffKind, DiffLine, DoneAsk, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
     ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
 };
 use ratatui::crossterm::terminal::size;
@@ -53,7 +54,8 @@ pub enum ApprovalCommand {
 /// The five answers to a permission ask (spec §8.4). A budget ask takes
 /// `once` (go on) or `deny` (stop the run), a trust ask `once` (apply the
 /// change) or `deny` (keep the version in force), a run start `once` (start
-/// the bot a bot asked for) or `deny` (start nothing).
+/// the bot a bot asked for) or `deny` (start nothing). Whether a card is
+/// done takes `once` (it is); if it isn't, `forge card not-done` says why.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Answer {
     /// Allow this one call.
@@ -105,6 +107,7 @@ pub async fn approval(
                 id,
                 answer: answer.into(),
                 command,
+                words: None,
             };
             resolve(&mut client, answer, std::io::stdout()).await?;
         }
@@ -207,7 +210,9 @@ async fn resolve(
     let mut notes = super::chat::subscribed(client, factory.clone()).await?;
     let a: ApprovalInfo = client.call(method::APPROVAL_RESOLVE, answer).await?;
     writeln!(out, "approval {} is {}", a.id, a.status)?;
-    if let Some(run) = a.run {
+    // The run a card's work ended with doesn't go on.
+    let run = a.run.filter(|_| !matches!(a.ask, Ask::Done(_)));
+    if let Some(run) = run {
         let detail: RunDetail = client
             .call(method::RUN_GET, RunParams { factory, run })
             .await?;
@@ -323,6 +328,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
+        Ask::Done(d) => out.extend(finished(d)),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(&a.ask));
@@ -430,6 +436,33 @@ fn run_start(r: &RunStartAsk) -> Vec<String> {
     out
 }
 
+/// Whether a card is done: what its bot said last, every file its work
+/// edited, the cards a yes frees that don't start, and how to say it isn't.
+fn finished(d: &DoneAsk) -> Vec<String> {
+    let mut out = vec![format!("  card:    #{} {}", d.card, one_line(&d.title))];
+    out.extend(changed_words(d).map(|changed| format!("  changed: {changed}")));
+    if let Some(said) = &d.said {
+        out.push(format!("  says:    {}", set_in(&said.text)));
+    }
+    out.extend(d.tainted.then(|| OUTSIDE.into()));
+    let mut edited: Vec<String> = d.edited.iter().map(edited_words).collect();
+    if edited.is_empty() {
+        edited.push("no files".into());
+    }
+    let next = format!("\n{}", " ".repeat(SET_IN));
+    out.push(format!("  edited:  {}", edited.join(&next)));
+    let stays = d.stays.iter().map(stays_words);
+    out.extend(stays.map(|stays| format!("  frees:   {stays}")));
+    out.extend(d.works_on.as_deref().map(|bot| {
+        format!(
+            "  not done: forge card not-done {} \"what's missing\", and {} works on",
+            d.card,
+            one_line(bot)
+        )
+    }));
+    out
+}
+
 /// An ask about an MCP server: its entry, then each tool with all the
 /// model would be shown of it (its description and its input schema),
 /// cleaned and set in: the server wrote them.
@@ -465,7 +498,7 @@ fn answers_line(ask: &Ask) -> String {
         .filter_map(|a| match a.act {
             Act::Answer(scope) if permission => Some(scope.as_str().to_string()),
             Act::Answer(scope) => Some(format!("{} ({})", scope.as_str(), a.label)),
-            Act::Edit => None,
+            Act::Edit | Act::SayWhatsMissing => None,
         })
         .collect();
     let answers = offered.join(" · ");

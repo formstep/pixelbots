@@ -5,9 +5,11 @@
 //! says what is asked; your answer says what is allowed and for how long.
 
 mod cards;
+mod done;
 mod permission;
 
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
+pub use done::{AfterDone, DoneAsk, DoneChanged, EditedFile, LastSaid, StaysAsk};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;
@@ -52,6 +54,8 @@ str_enum!(
         Term => "term",
         /// A decision record a bot proposes for `knowledge/adr/` (ADR 24).
         Decision => "decision",
+        /// A card whose work ended by itself: whether it's done (ADR 46).
+        Done => "done",
     }
 );
 
@@ -60,7 +64,8 @@ str_enum!(
         Pending => "pending",
         Approved => "approved",
         Rejected => "rejected",
-        /// Nobody answered before the run ended.
+        /// Nobody answered before the run ended, or, for one about a card,
+        /// before the card was moved or worked on again.
         Expired => "expired",
         /// A newer approval took its place.
         Superseded => "superseded",
@@ -115,6 +120,8 @@ pub enum Ask {
     Term(TermAsk),
     /// A decision record a bot proposes: a proposal too.
     Decision(DecisionAsk),
+    /// Whether a card whose work ended is done.
+    Done(DoneAsk),
 }
 
 impl Ask {
@@ -132,6 +139,7 @@ impl Ask {
             Self::Brief(_) => ApprovalKind::Brief,
             Self::Term(_) => ApprovalKind::Term,
             Self::Decision(_) => ApprovalKind::Decision,
+            Self::Done(_) => ApprovalKind::Done,
         }
     }
 }
@@ -553,7 +561,7 @@ pub enum YesNo {
 /// How an ask was closed without an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closed {
-    /// Its run ended first.
+    /// Its run ended first, or its card was moved or worked on again.
     Expired,
     /// A newer ask took its place.
     Superseded,
@@ -571,11 +579,17 @@ impl Closed {
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
     /// it ends: a proposal, a skill change, a brief, a term or a decision is
-    /// about a file, not the run.
+    /// about a file, not the run, and whether a card is done is asked
+    /// because its run ended.
     pub fn outlives_its_run(self) -> bool {
         matches!(
             self,
-            Self::Proposal | Self::SkillChange | Self::Brief | Self::Term | Self::Decision
+            Self::Proposal
+                | Self::SkillChange
+                | Self::Brief
+                | Self::Term
+                | Self::Decision
+                | Self::Done
         )
     }
 }

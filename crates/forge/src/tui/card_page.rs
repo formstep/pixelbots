@@ -231,6 +231,9 @@ impl App {
         let About::Card(card) = self.page_about()? else {
             return None;
         };
+        if self.saying_whats_missing().is_some() {
+            return self.works_on_with_it();
+        }
         let text = self.composer.text().trim();
         let message = self.composer_mode() == ComposerMode::Message && !text.starts_with('/');
         if !message || is_a_stop(text) {
@@ -274,6 +277,11 @@ impl App {
             }
         }
         named
+    }
+
+    /// The bots `text` names, each as often as it does.
+    pub(super) fn bots_named_in(&self, text: &str) -> Vec<&str> {
+        self.named_in(text).bots
     }
 
     /// Whether `text` is for `bot`, the card's: it names it, or nobody at

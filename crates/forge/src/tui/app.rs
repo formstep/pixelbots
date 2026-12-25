@@ -35,8 +35,8 @@ use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
-    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PostPreview, RunChanged,
-    RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, Ask, BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PostPreview,
+    RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -346,6 +346,7 @@ impl App {
             }
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
+            Msg::WhatsMissingRefused { answer, why } => self.whats_missing_refused(&answer, why),
         }
     }
 
@@ -390,7 +391,15 @@ impl App {
     fn answer_replied(&mut self, id: u64, reply: Result<(), String>) -> Vec<Effect> {
         if let Err(why) = reply {
             self.asks.refused(id);
-            self.note(&format!("ask {id} is still open: {why}"));
+            // Whether a card is done is asked anew if something changed, and
+            // this ask is gone, also if forged hasn't said so yet.
+            let asked = self.asks.get(id);
+            let open = asked.is_some_and(|a| !matches!(a.ask, Ask::Done(_)));
+            self.note(&if open {
+                format!("ask {id} is still open: {why}")
+            } else {
+                format!("forge: {why}")
+            });
         }
         Vec::new()
     }
@@ -460,7 +469,8 @@ impl App {
         let room = self.panes.height >= CARD_HEIGHT;
         // A dialog over it hides it: it settles once that's gone.
         let room = room && self.dialog.is_none();
-        let card = self.card().filter(|_| room).map(|a| a.id);
+        let card = self.card().or_else(|| self.saying_whats_missing());
+        let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
         // The form settles as a card does, from when it's first drawn
         // with its preview; hidden, it starts again.
@@ -785,11 +795,17 @@ impl App {
         // A form is where the chat's card goes, and yours to finish.
         let form =
             self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
-        let room = match self.card_page() {
-            Some(_) => !self.is_drafting(),
-            None => self.card_room() && !form,
-        };
-        room.then(|| self.asks.card_in(&self.here())).flatten()
+        if self.card_page().is_none() {
+            let room = self.card_room() && !form;
+            return room.then(|| self.asks.card_in(&self.here())).flatten();
+        }
+        if self.saying_whats_missing().is_some() {
+            return None;
+        }
+        // What you began to say is missing is kept, and its ask stays.
+        let within = self.focus != Focus::Typing;
+        let ask = self.asks.card_in(&self.here());
+        ask.filter(|a| !self.is_drafting() || (within && matches!(a.ask, Ask::Done(_))))
     }
 
     /// Whether the chat has room for a card or a form: it's on screen and

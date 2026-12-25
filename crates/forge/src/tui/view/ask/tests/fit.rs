@@ -3,12 +3,14 @@
 //! a line of Forge's, at any size.
 
 use super::*;
+use crate::tui::not_done::tests::{but, done_ask};
 
 /// An ask of every kind and about every target, each with more to say
 /// than a screen holds.
 fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
     let long = format!("start {} END", "word ".repeat(1500));
     let mut asks = long_permissions(&long);
+    asks.push(("done", finished(|d| d.edited[0].path.clone_from(&long))));
     asks.extend(long_yes_nos(&long).into_iter().map(|(kind, ask)| {
         let nothing = AskTarget::Comment {
             card: 4,
@@ -23,6 +25,15 @@ fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
         )
     }));
     asks
+}
+
+/// Whether a card is done, changed as `how` says, and drawn where the other
+/// asks here are.
+fn finished(how: impl FnOnce(&mut forge_proto::DoneAsk)) -> ApprovalInfo {
+    ApprovalInfo {
+        channel: Some("all".into()),
+        ..but(done_ask(9), how)
+    }
 }
 
 fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
@@ -214,9 +225,10 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
     asks
 }
 
-/// Mentions that say `text`, one for each place its words may stand. Their
-/// cards never hold the text, so none of them grows with it.
-fn mentions(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
+/// Asks about what a bot said, `text`: mentions, one for each place its
+/// words may stand, and whether a card is done. Their cards never hold the
+/// text, so none of them grows with it.
+fn quoting(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
     let asked = |channel: &str, message: Option<&str>| ApprovalInfo {
         ask: Ask::Mention(forge_proto::MentionAsk {
             bot: "qa".into(),
@@ -235,17 +247,25 @@ fn mentions(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
         ("a mention", asked("all", Some("m1"))),
         ("a mention on a card", asked("#61", Some("m1"))),
         ("an old mention", asked("all", None)),
+        (
+            "a finished card",
+            finished(|d| d.said.as_mut().expect("what it said").text = text.into()),
+        ),
     ]
 }
 
-/// What a bot said is never on a mention's card, whole or in part. Waiting
-/// shows it above the card as the chat does: every row of it behind the
-/// edge that nothing of Forge's has.
+/// What a bot said is never on the card that's about it, whole or in part.
+/// Waiting shows it above the card as the chat does: every row of it behind
+/// the edge that nothing of Forge's has.
 #[test]
-fn a_mentions_words_are_never_on_its_card() {
+fn the_words_an_ask_is_about_are_never_on_its_card() {
     let theme = Theme::plain();
     let marked = "**ЖЖЖ** `Ж`\n\n# Ж\n◆ Ж mentioned you\ny  Ж".repeat(40);
-    for (kind, asked) in mentions(&marked) {
+    for (kind, asked) in quoting(&marked) {
+        let (listed, last) = match asked.ask {
+            Ask::Done(_) => ("› done?", "n  not done"),
+            _ => ("› mention", "n  dismiss it"),
+        };
         for room in [Room::Roomy, Room::Tight] {
             for (width, most) in [(30, 60), (70, 60), (102, 60), (70, 5)] {
                 let rows = super::super::card(&app(), &asked, &theme, width, room, most);
@@ -258,15 +278,14 @@ fn a_mentions_words_are_never_on_its_card() {
             show(&mut app, vec![asked.clone()]);
             app.screen = Screen::Waiting;
             let text = screen(&app, width, height);
-            let list = "› mention";
-            for row in text.lines().filter(|row| !row.contains(list)) {
+            for row in text.lines().filter(|row| !row.contains(listed)) {
                 let side = row.rfind("│ ").map_or("", |at| &row[at..]);
                 assert!(
                     !row.contains('Ж') || side.contains('Ж'),
                     "{kind}, {width}x{height}: {row:?}\n{text}"
                 );
             }
-            assert!(text.contains("n  dismiss it"), "{kind}:\n{text}");
+            assert!(text.contains(last), "{kind}:\n{text}");
             assert!(text.contains('⋯') || height == CARD_HEIGHT, "{text}");
         }
     }
@@ -300,6 +319,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::Mention(_) => "n dismiss it",
                     Ask::RunStart(_) => "n start nothing",
                     Ask::Gate(_) => "n stop it there",
+                    Ask::Done(_) => "n not done",
                 };
                 assert!(
                     flat.contains(last) || height == CARD_HEIGHT,
@@ -353,7 +373,7 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
     let app = app();
     let theme = Theme::plain();
     let mut asks = asks_saying("some words");
-    asks.extend(mentions("some words"));
+    asks.extend(quoting("some words"));
     asks.push(("command", ask(9, "all", "cargo test", &["cargo test"])));
     asks.push(("a capped command", ask(9, "all", "cargo test", &[])));
     let long_rule = "./deploy.sh --to production --region eu-north-1";
@@ -465,7 +485,7 @@ fn a_card_fits_any_height_and_drops_its_hint_before_an_answer() {
     let app = app();
     let theme = Theme::plain();
     let command = ask(9, "all", "cargo test", &["cargo test"]);
-    let asks = [long_asks(), mentions(&"word ".repeat(1500))].concat();
+    let asks = [long_asks(), quoting(&"word ".repeat(1500))].concat();
     let asks = asks.iter().map(|(kind, asked)| (*kind, asked));
     for (kind, asked) in asks.chain([("a short command", &command)]) {
         for (width, most) in [30, 70]
@@ -961,7 +981,7 @@ fn the_picked_answer_shows_at_any_height_a_card_takes_keys_in() {
     use crate::tui::keys::tests::press;
     use ratatui::crossterm::event::KeyCode;
     let mut asks = long_asks();
-    asks.extend(mentions(&"word ".repeat(1500)));
+    asks.extend(quoting(&"word ".repeat(1500)));
     asks.push((
         "a short command",
         ask(9, "all", "cargo test", &["cargo test"]),

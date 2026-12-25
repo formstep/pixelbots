@@ -75,7 +75,7 @@ pub fn starts_who(m: &MoveAsk) -> Option<String> {
 }
 
 /// ``writer by the routine `draft` ``.
-fn set_off_words(s: &SetsOff) -> String {
+pub(super) fn set_off_words(s: &SetsOff) -> String {
     let (starts, routine) = (one_line(&s.starts), one_line(&s.routine));
     format!("{starts} by the routine `{routine}`")
 }

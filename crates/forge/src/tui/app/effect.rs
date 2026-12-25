@@ -8,6 +8,7 @@ use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
+use crate::tui::not_done::WhatsMissing;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
@@ -101,6 +102,8 @@ pub enum Request {
         answer: GrantScope,
         command: Option<String>,
     },
+    /// Answer the ask whether a card is done with what's missing.
+    WhatsMissing(WhatsMissing),
     /// Replace a skill change's text with yours.
     EditProposal {
         id: u64,

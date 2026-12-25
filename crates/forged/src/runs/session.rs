@@ -862,7 +862,7 @@ impl Agent {
             _ => None,
         };
         let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
-        let starter = self.starts_what_follows().await;
+        let starter = self.goes_on_with_its_card().await;
         let follows = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
@@ -872,20 +872,24 @@ impl Agent {
                 }
                 let run = roll_calls::end(tx, ids.as_ref(), &run.id, RunStatus::Completed, None)?;
                 match (starter, run.card) {
-                    (Some(starter), Some(card)) => starter.follow(tx, card, CardWork::Run(&run)),
-                    _ => Ok(Vec::new()),
+                    (Some(starter), Some(card)) => {
+                        starter.after_work(tx, card, CardWork::Run(&run))
+                    }
+                    _ => Ok(None),
                 }
             })
             .await?;
-        if !follows.is_empty() {
-            crate::board::drive(&self.daemon, &self.host, follows);
+        if let Some(work) = follows {
+            let run = work.run().into_iter().collect();
+            crate::board::drive(&self.daemon, &self.host, run);
         }
         Ok(())
     }
 
-    /// What starts the run that follows this one, if it's a card's own: a
-    /// workflow's step isn't, as its workflow run ends when it does.
-    async fn starts_what_follows(&self) -> Option<Starter> {
+    /// What starts the run that follows this one, or asks whether its card
+    /// is done, if it's a card's own: a workflow's step isn't, as its
+    /// workflow run ends when it does.
+    async fn goes_on_with_its_card(&self) -> Option<Starter> {
         if self.run.card.is_none() || self.run.workflow_run.is_some() {
             return None;
         }

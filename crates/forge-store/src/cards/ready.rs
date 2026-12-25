@@ -5,7 +5,7 @@
 //! Changing a card is the parent module's; starting a run is the daemon's.
 
 use super::{By, COLUMNS, Card, found, from_row, get, move_to, subject};
-use crate::{Result, StoreError, Tx, runs, workflow_runs};
+use crate::{Result, StoreError, Tx, approvals, runs, workflow_runs};
 use forge_core::Slug;
 use forge_core::board::columns::{Columns, Spot};
 use forge_core::board::{self, Column, Who};
@@ -127,6 +127,19 @@ pub fn starting(
     Ok(starting)
 }
 
+/// The cards in Ready that wait only for `number` and that no bot is
+/// responsible for: once it's done nothing holds them, and nothing starts.
+pub fn waiting_with_no_bot(conn: &Connection, number: i64) -> Result<Vec<i64>> {
+    let mut found = Vec::new();
+    for card in waiting_on(conn, number)? {
+        let no_bot = card.assignee.as_ref().and_then(Who::bot).is_none();
+        if no_bot && waiting_for(conn, &card)? == [number] {
+            found.push(card.number);
+        }
+    }
+    Ok(found)
+}
+
 /// What forged started for a card in Ready.
 #[derive(Debug, Clone, Copy)]
 pub enum Started<'a> {
@@ -144,6 +157,8 @@ pub fn started(tx: &mut Tx<'_>, card: &Card, columns: &Columns, what: Started<'_
         .first(Column::InProgress)
         .map_or(Column::InProgress.into(), Spot::from);
     let moved = move_to(tx, card.number, card.version, to, By::Forge)?;
+    // One in In progress already isn't moved.
+    approvals::close_done(tx, card.number)?;
     let data = match what {
         Started::Run { number, bot } => json!({
             "number": card.number,

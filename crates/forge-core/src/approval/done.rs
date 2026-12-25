@@ -1,0 +1,204 @@
+//! `#80 is finished: done?` (spec §8.4, §10.1, ADR 46): asked when a card's
+//! work ends by itself, for forged knows that it ended and not whether it's
+//! good.
+//!
+//! Your yes puts the card in Done, which can start the cards that waited
+//! for it; your no has its bot work on, with what you write. The ask holds
+//! all that a yes does, with the card's version, so an answer given to what
+//! has changed since is told by comparing the two.
+
+use super::{SetsOff, StartAsk};
+use crate::Slug;
+use crate::diff::LineCount;
+use serde::{Deserialize, Serialize};
+
+/// A card whose work ended by itself. One is open per card at most.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneAsk {
+    pub card: i64,
+    /// The version it was read at: never shown.
+    pub version: i64,
+    pub title: String,
+    /// The workflow that has gone through, if it was one and not a run of
+    /// its bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    /// What the bot that worked last on it said last, if it said anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<LastSaid>,
+    /// Its work had read untrusted content as it ended (spec §16.1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tainted: bool,
+    /// The files its work changed with the edit tools.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited: Vec<EditedFile>,
+    /// What a yes does besides.
+    pub after: AfterDone,
+    /// What was different when you last answered, so that you're asked
+    /// again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<DoneChanged>,
+}
+
+/// What a card's move to Done does, and who works on if it isn't done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AfterDone {
+    /// The work that starts at once. Always stored, also when it's none: an
+    /// ask that doesn't say isn't taken for one that starts nothing.
+    pub starts: Vec<StartAsk>,
+    /// The cards that waited only for this one and don't start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stays: Vec<StaysAsk>,
+    /// The routines it sets off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets_off: Vec<SetsOff>,
+    /// Who works on with what you write; `None` if nobody would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works_on: Option<Slug>,
+}
+
+/// A card in Ready that waited only for the one that's done, and stays
+/// there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaysAsk {
+    pub card: i64,
+    /// Why it doesn't start, in Forge's words.
+    pub why: String,
+}
+
+/// A bot's last message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastSaid {
+    pub bot: String,
+    /// The message, by id.
+    pub message: String,
+    pub at_ms: i64,
+    /// What it says, whole.
+    pub text: String,
+}
+
+/// A file changed with the edit tools.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditedFile {
+    /// From the folder the work was done in.
+    pub path: String,
+    /// All its lines in and out; `None` if they aren't known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<LineCount>,
+    /// Whether it was deleted in the end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+}
+
+str_enum!(
+    /// What had changed when you answered whether a card is done.
+    DoneChanged {
+        /// The card itself.
+        Card => "card",
+        /// Only what its move to Done does.
+        Starts => "starts",
+    }
+);
+
+impl DoneAsk {
+    /// What isn't as `self` asks, if the card is at `version` now and a move
+    /// to Done does `after`: then your answer isn't to what is so.
+    pub fn changed_since(&self, version: i64, after: &AfterDone) -> Option<DoneChanged> {
+        if self.version != version {
+            return Some(DoneChanged::Card);
+        }
+        (self.after != *after).then_some(DoneChanged::Starts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn starts(card: i64) -> StartAsk {
+        StartAsk {
+            card,
+            title: "Orders table".into(),
+            bot: Slug::new("developer").expect("an id"),
+            starts: "a run of developer".into(),
+            after: Vec::new(),
+        }
+    }
+
+    fn asked() -> DoneAsk {
+        DoneAsk {
+            card: 80,
+            version: 3,
+            title: "Export".into(),
+            workflow: None,
+            said: None,
+            tainted: false,
+            edited: Vec::new(),
+            after: AfterDone {
+                starts: vec![starts(83)],
+                ..AfterDone::default()
+            },
+            changed: None,
+        }
+    }
+
+    /// Whatever a yes would do otherwise is a change.
+    #[test]
+    fn an_answer_counts_only_for_what_was_asked() {
+        let ask = asked();
+        assert_eq!(ask.changed_since(3, &ask.after), None);
+        assert_eq!(ask.changed_since(4, &ask.after), Some(DoneChanged::Card));
+        let was = &ask.after;
+        for now in [
+            AfterDone::default(),
+            AfterDone {
+                starts: vec![starts(84)],
+                ..was.clone()
+            },
+            AfterDone {
+                stays: vec![StaysAsk {
+                    card: 84,
+                    why: "it has no bot".into(),
+                }],
+                ..was.clone()
+            },
+            AfterDone {
+                sets_off: vec![SetsOff {
+                    routine: Slug::new("draft").expect("an id"),
+                    starts: "writer".into(),
+                }],
+                ..was.clone()
+            },
+            AfterDone {
+                works_on: Some(Slug::new("qa").expect("an id")),
+                ..was.clone()
+            },
+        ] {
+            let changed = ask.changed_since(3, &now);
+            assert_eq!(changed, Some(DoneChanged::Starts), "{now:?}");
+        }
+    }
+
+    /// One that doesn't say what a yes starts isn't read as starting
+    /// nothing.
+    #[test]
+    fn an_ask_always_says_what_a_yes_starts() {
+        let stored = serde_json::to_value(asked()).expect("JSON");
+        assert_eq!(
+            serde_json::from_value::<DoneAsk>(stored.clone()).expect("reads"),
+            asked()
+        );
+        let mut unsaid = stored.clone();
+        unsaid["after"] = json!({});
+        serde_json::from_value::<DoneAsk>(unsaid).expect_err("no `starts`");
+        let mut more = stored;
+        more["after"]["merges"] = true.into();
+        serde_json::from_value::<DoneAsk>(more).expect_err("a field it doesn't know");
+    }
+}

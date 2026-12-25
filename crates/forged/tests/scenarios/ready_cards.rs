@@ -5,8 +5,8 @@
 //! can't start; its ask says what it starts, and an OK keeps `ready_card`.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approval, board_rules, call, event, eventually, history,
-    next_ask, next_ask_id, permission, post, reload, resolve,
+    Daemon, all_approvals, all_results, approval, asked_by_runs, board_rules, call, event,
+    eventually, history, next_ask, next_ask_id, permission, post, reload, resolve,
 };
 use crate::routines::project;
 use crate::workflows::{until, workflow};
@@ -374,7 +374,7 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
 
     // Refused before any ask: you aren't asked to OK what it can't do.
     assert_eq!(all_results(&d), [not_yours("this run works on a card")]);
-    assert!(all_approvals(&client).await.is_empty());
+    assert!(asked_by_runs(&client).await.is_empty());
     assert_eq!(board(&client).await, [(1, CardColumn::InProgress)]);
 }
 
@@ -400,7 +400,7 @@ async fn your_message_working_on_a_card_makes_no_card_in_ready() {
 
     assert_eq!(chain(&d, po).await.card, Some(1), "the card's run");
     assert_eq!(all_results(&d), [not_yours("this run works on a card")]);
-    assert!(all_approvals(&client).await.is_empty());
+    assert!(asked_by_runs(&client).await.is_empty());
     // Only yours, worked on as your message said.
     assert_eq!(board(&client).await, [(1, CardColumn::InProgress)]);
 }

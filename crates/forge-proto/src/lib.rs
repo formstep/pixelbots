@@ -29,9 +29,10 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
-    Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was,
+    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, DoneAsk, DoneChanged,
+    EditAsk, EditedFile, GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk,
+    PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SetsOff,
+    SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
@@ -101,9 +102,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 23: an approval may be a `done` (a card whose work ended: is it done?),
+/// which an older client can't read; `approval.resolve` takes `words` with
+/// its no, which an older forged refuses.
 /// 22: a card is a place to write in, named `#62` as a channel is by its
 /// name: `channel.post`, `channel.preview` and `channel.history` take it,
 /// `card.comment` and `card.comment_preview` are gone, `card.show` gives
@@ -165,7 +169,7 @@ pub const PROTOCOL_VERSION: u32 = 22;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 22;
+pub const MIN_PROTOCOL_VERSION: u32 = 23;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

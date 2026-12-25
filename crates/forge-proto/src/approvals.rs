@@ -2,8 +2,10 @@
 //! answers (`approval.*`).
 
 mod cards;
+mod done;
 
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
+pub use done::{DoneAsk, DoneChanged, EditedFile, LastSaid, LineCount, StaysAsk};
 
 use crate::methods::default_limit;
 use crate::status::{
@@ -68,6 +70,9 @@ pub enum Ask {
     /// A decision record a bot proposes for `knowledge/adr/`: `once` makes
     /// it, numbered then, `deny` changes nothing.
     Decision(DecisionAsk),
+    /// Whether a card whose work ended is done: `once` puts it in Done,
+    /// `deny` with your words has its bot work on.
+    Done(DoneAsk),
 }
 
 impl Ask {
@@ -85,6 +90,7 @@ impl Ask {
             Self::Brief(_) => ApprovalKind::Brief,
             Self::Term(_) => ApprovalKind::Term,
             Self::Decision(_) => ApprovalKind::Decision,
+            Self::Done(_) => ApprovalKind::Done,
         }
     }
 }
@@ -516,4 +522,8 @@ pub struct ApprovalResolveParams {
     /// The command as you edited it; it runs instead, checked again.
     #[serde(default)]
     pub command: Option<String>,
+    /// What's missing, with a `deny` of whether a card is done: it's
+    /// written on the card as your message, and its bot works on.
+    #[serde(default)]
+    pub words: Option<String>,
 }

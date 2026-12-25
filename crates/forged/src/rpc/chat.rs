@@ -72,13 +72,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
-    let text = p.text.trim().to_string();
-    if text.is_empty() {
-        return Err(Failure::invalid("the message is empty"));
-    }
-    if text.chars().count() > MAX_MESSAGE {
-        return Err(Failure::invalid("the message is too long"));
-    }
+    let text = words(&p.text)?;
     let card = place(&host, &loaded.factory, &p.channel).await?;
     let mut new = Posted {
         channel: &p.channel,
@@ -112,6 +106,38 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         runs,
         note,
         unknown_mentions: asked.unknown,
+    })
+}
+
+/// What you wrote, if it's something and not too long.
+fn words(text: &str) -> Result<String, Failure> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Failure::invalid("the message is empty"));
+    }
+    if text.chars().count() > MAX_MESSAGE {
+        return Err(Failure::invalid("the message is too long"));
+    }
+    Ok(text.to_string())
+}
+
+/// `text`, which you write on card `number` for `bot` to work on with, ready
+/// to be written: that bot reads it, whomever else it names.
+pub(super) fn to_work_on(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    starter: Arc<Starter>,
+    (number, bot, text): (i64, &str, &str),
+) -> Result<Said, Failure> {
+    let place = Place::Card(number).to_string();
+    let new = Posted {
+        channel: &place,
+        text: &words(text)?,
+        from: Origin::You,
+    };
+    Ok(Said {
+        starter: Some(starter),
+        ..Said::new(daemon, host, new, &[(bot, RunMode::Interactive)])?
     })
 }
 
@@ -226,7 +252,7 @@ async fn stop_runs(
 
 /// A message of yours with the runs it starts, ready to be made in one
 /// transaction: the message and its runs are kept, or none of them.
-struct Said {
+pub(super) struct Said {
     id: String,
     channel: String,
     text: String,
@@ -278,7 +304,7 @@ impl Said {
 
     /// Make the message and what it starts in `tx`; [`board::drive`] the
     /// runs once it commits.
-    fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Came), StoreError> {
+    pub(super) fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Came), StoreError> {
         let message = messages::insert(
             tx,
             NewMessage {

@@ -3,8 +3,8 @@
 //! and, if you keep it, later starts, of this run or of this bot.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approval, call, command, next_ask, permission, post,
-    reload, resolve,
+    Daemon, all_approvals, all_results, approval, asked_by_runs, call, command, next_ask,
+    permission, post, reload, resolve,
 };
 use crate::move_cards::{card, completed, done, for_developer, lead, moving, started_by, yours};
 use crate::workflows::workflow;
@@ -294,7 +294,7 @@ async fn an_ok_for_the_run_covers_each_card_it_starts_and_no_later_run() {
     let working = started_by(&client, 2).await;
     completed(&client, working).await;
     assert_eq!(card(&client, 1).await.column, CardColumn::Ready);
-    assert_eq!(all_approvals(&client).await.len(), 1, "asked once");
+    assert_eq!(asked_by_runs(&client).await.len(), 1, "asked once");
 
     post(&client, "all", "@lead and the last one").await;
     let second = next_ask(&mut notes).await;

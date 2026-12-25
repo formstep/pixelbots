@@ -41,7 +41,7 @@ use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
-use forge_store::file_changes::{self, NewFileChange};
+use forge_store::file_changes;
 use forge_store::run_moves;
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
@@ -549,18 +549,7 @@ impl Agent {
                     tx.event(ToolCalled::KIND, &subject, serde_json::json!(called))?;
                 }
                 if let Some(c) = &change {
-                    file_changes::record(
-                        tx,
-                        NewFileChange {
-                            run_id: &run_id,
-                            run_subject: &subject,
-                            project: project.as_deref(),
-                            path: &c.path,
-                            op: c.op,
-                            before_hash: c.before.as_deref(),
-                            after_hash: c.after.as_deref(),
-                        },
-                    )?;
+                    file_changes::record(tx, c.of_run(&run_id, &subject, project.as_deref()))?;
                 }
                 // Which refs it moved, or that it can't be known (ADR 13).
                 match &moves {

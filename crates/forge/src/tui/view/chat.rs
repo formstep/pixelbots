@@ -312,6 +312,7 @@ impl Parts {
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
             (None, None) => app
                 .card()
+                .or_else(|| app.saying_whats_missing())
                 .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
                 .into(),

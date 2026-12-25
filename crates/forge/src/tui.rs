@@ -31,6 +31,7 @@ mod mentions;
 mod messages;
 mod mouse;
 mod new_factory;
+mod not_done;
 mod notices;
 mod page_prompt;
 mod panes;

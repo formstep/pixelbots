@@ -237,12 +237,19 @@ impl App {
                 self.composer.unconfirm();
             }
             // Out of the chat's composer; back to the list of a page.
-            KeyCode::Esc => self.focus = self.screen.focus(Focus::Within),
+            KeyCode::Esc => {
+                self.page_prompt.says_whats_missing = false;
+                self.focus = self.screen.focus(Focus::Within);
+            }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
             KeyCode::Down => self.down(),
-            KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
+            KeyCode::Char('!')
+                if self.composer.is_empty() && self.saying_whats_missing().is_none() =>
+            {
+                return self.shell_here();
+            }
             _ => self.write(key),
         }
         Vec::new()
@@ -289,6 +296,13 @@ impl App {
     fn submit(&mut self) -> Vec<Effect> {
         let text = self.composer.text().trim().to_string();
         if text.is_empty() {
+            return Vec::new();
+        }
+        // Words, whatever they start with.
+        if let Some(ask) = self.saying_whats_missing().map(|ask| ask.id) {
+            return self.answer_whats_missing(ask);
+        }
+        if self.were_whats_missing(&text) {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {

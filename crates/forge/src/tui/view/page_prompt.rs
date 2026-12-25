@@ -287,6 +287,9 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
 /// What you could write under a page, while nothing is: on a board with no
 /// card, what brings it one.
 pub(super) fn placeholder(app: &App, about: About) -> String {
+    if app.saying_whats_missing().is_some() {
+        return "What's missing?".into();
+    }
     if let About::Card(card) = about {
         return on_card(app.stage(card));
     }

@@ -109,6 +109,7 @@ fn placeholder(app: &App) -> String {
         let whose = clean(&ask.requested_by);
         let what = match &ask.ask {
             Ask::Mention(_) => "mention",
+            Ask::Done(_) => "question",
             _ => "request",
         };
         return format!("Answer {whose}'s {what} above");

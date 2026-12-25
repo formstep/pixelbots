@@ -14,6 +14,7 @@ mod brief;
 mod budget;
 mod cards;
 mod decision;
+mod done;
 mod gate;
 mod mcp_tools;
 mod mention;
@@ -110,7 +111,8 @@ async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secre
         | Ask::Proposal(_)
         | Ask::McpTools(_)
         | Ask::Mention(_)
-        | Ask::Gate(_) => {}
+        | Ask::Gate(_)
+        | Ask::Done(_) => {}
     }
 }
 
@@ -126,6 +128,11 @@ pub async fn resolve(
         return Err(Failure::new(
             code::CONFLICT,
             format!("approval {} is already {}", p.id, approval.status),
+        ));
+    }
+    if p.words.is_some() && !matches!(approval.ask, Ask::Done(_)) {
+        return Err(Failure::invalid(
+            "only an ask whether a card is done takes words",
         ));
     }
     match &approval.ask {
@@ -180,6 +187,7 @@ pub async fn resolve(
             let yes = yes_no(&p, "gate", "pass it", "stop it there")?;
             gate::answer(daemon, &host, &approval, ask, yes).await
         }
+        Ask::Done(ask) => done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p).await,
     }
 }
 
@@ -372,6 +380,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             card: g.card.map(wire),
             commit: g.commit.clone(),
         }),
+        Ask::Done(d) => W::Done(done::shown(d, secrets)),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -499,8 +508,9 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
 mod tests {
     use super::*;
     use forge_core::approval::{
-        ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, GateAsk, McpToolAsked, McpToolsAsk,
-        MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
+        AfterDone, ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile, GateAsk,
+        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk,
+        StaysAsk, TermAsk, TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -692,8 +702,51 @@ mod tests {
                 reason: text(),
                 tainted: false,
             }),
+            Ask::Done(hiding_done()),
         ]);
         asks
+    }
+
+    /// Whether a card is done, hiding something in the same way.
+    fn hiding_done() -> DoneAsk {
+        let text = || HIDING.to_string();
+        DoneAsk {
+            card: 4,
+            version: 1,
+            title: text(),
+            workflow: Some(text()),
+            said: Some(LastSaid {
+                bot: text(),
+                message: "m1".into(),
+                at_ms: 0,
+                text: text(),
+            }),
+            tainted: false,
+            edited: vec![EditedFile {
+                path: text(),
+                lines: None,
+                deleted: false,
+            }],
+            after: AfterDone {
+                starts: vec![forge_core::approval::StartAsk {
+                    card: 5,
+                    title: text(),
+                    bot: forge_core::Slug::new("qa").expect("an id"),
+                    starts: text(),
+                    after: Vec::new(),
+                }],
+                stays: vec![StaysAsk {
+                    card: 6,
+                    why: text(),
+                }],
+                sets_off: vec![forge_core::approval::SetsOff {
+                    routine: forge_core::Slug::new("draft").expect("an id"),
+                    starts: text(),
+                }],
+                works_on: None,
+            },
+            changed: None,
+        }
     }
 
     /// Every text in `value`, with the name of the field it's in.
@@ -783,6 +836,7 @@ mod tests {
                 id: 1,
                 answer: GrantScope::Once,
                 command: None,
+                words: None,
             },
         )
         .await

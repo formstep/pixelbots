@@ -320,6 +320,31 @@ mod tests {
         );
     }
 
+    /// An edit from before its lines were counted has none, not zero.
+    #[test]
+    fn an_edit_from_before_lines_were_counted_says_only_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..40] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 40).unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute(
+            "INSERT INTO file_changes (run_id, path, op, after_hash, at)
+             VALUES ('r', '/p/a.rs', 'write', 'h', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let edited = crate::file_changes::edited(&conn, &["r"]).unwrap();
+        assert_eq!(edited.len(), 1);
+        assert_eq!(
+            (edited[0].path.as_str(), edited[0].lines),
+            ("/p/a.rs", None)
+        );
+    }
+
     /// What was said on a card is all there, as it was written, and more
     /// can be written on every card from before.
     #[test]

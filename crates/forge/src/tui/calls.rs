@@ -16,6 +16,7 @@ use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
+use super::not_done::WhatsMissing;
 use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
@@ -27,13 +28,13 @@ use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, ChannelChange, ChannelCreateParams,
     ChannelUpdateParams, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
-    GitSnapshotsParams, HistoryParams, McpConnectParams, McpConnectReply, McpServerInfo,
-    McpServerParams, MeInfo, MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams,
-    MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams, ProjectInfo,
-    ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo, RoutineParams,
-    RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary, SecretNameParams,
-    SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams, SetupStarted,
-    SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
+    GitSnapshotsParams, GrantScope, HistoryParams, McpConnectParams, McpConnectReply,
+    McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams, MemoryInfo, MemoryList,
+    MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams,
+    ProjectInfo, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
+    RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
+    SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
+    SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
     TemplatePreviewParams, method,
 };
 use std::collections::BTreeMap;
@@ -98,6 +99,10 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Resolve { id, .. } => Msg::Answered {
             id: *id,
             reply: Err(why),
+        },
+        Request::WhatsMissing(answer) => Msg::WhatsMissingRefused {
+            answer: answer.clone(),
+            why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
@@ -172,8 +177,12 @@ async fn call(
                 id,
                 answer,
                 command,
+                words: None,
             };
             return Ok(Some(resolve(client, params).await));
+        }
+        Request::WhatsMissing(answer) => {
+            return Ok(Some(whats_missing(client, factory, answer).await));
         }
         Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
         Request::GitRestore(id) => {
@@ -719,6 +728,29 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
     }
 }
 
+/// Say what's missing on a card that isn't done; a refusal gives your words
+/// back.
+async fn whats_missing(client: &Client, factory: Option<String>, answer: WhatsMissing) -> Msg {
+    let params = ApprovalResolveParams {
+        factory,
+        id: answer.id,
+        answer: GrantScope::Deny,
+        command: None,
+        words: Some(answer.words.clone()),
+    };
+    let taken: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
+    match taken {
+        Ok(_) => Msg::Answered {
+            id: answer.id,
+            reply: Ok(()),
+        },
+        Err(why) => Msg::WhatsMissingRefused {
+            answer,
+            why: why.to_string(),
+        },
+    }
+}
+
 /// Replace a skill change's text; its card shows the new text once
 /// `approval.edited` comes.
 async fn edit_text(
@@ -767,7 +799,6 @@ mod tests {
     use crate::tui::board::BoardCall;
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
-    use forge_proto::GrantScope;
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {
@@ -782,6 +813,15 @@ mod tests {
                 id: 7,
                 reply: Err(_)
             }
+        ));
+        let answer = WhatsMissing {
+            id: 7,
+            card: 80,
+            words: "the header".into(),
+        };
+        assert!(matches!(
+            unsent(&Request::WhatsMissing(answer.clone()), String::new()),
+            Msg::WhatsMissingRefused { answer: kept, .. } if kept == answer
         ));
         let message = Outgoing {
             channel: "@lead".into(),

@@ -1,11 +1,12 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): the sidebar, then
 //! everything waiting on you, grouped by kind and oldest first in each
 //! group, with the selected item in full under the list: an ask's card with
-//! its answers, a mention's under the message it's about, an interrupted run
+//! its answers, a mention's under the message it's about and a finished
+//! card's under what its bot said last, an interrupted run
 //! and what resuming does, or a run whose Claude Code doesn't start and where
 //! to look.
 
-mod mentioned;
+mod quoted;
 
 use super::ask::{Room, WIDEST, card};
 use super::chat::panes;
@@ -15,11 +16,12 @@ use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::App;
+use crate::tui::not_done::whether_done;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
-use forge::text::{at_place, clean, place};
-use mentioned::mentioned;
+use forge::text::{at_place, clean, one_line, place};
+use quoted::{Quoted, under_its_message};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -145,6 +147,9 @@ fn line(app: &App, t: &Theme, kind: &str, item: Item, picked: bool, width: u16) 
             |a| {
                 let what = if app.asks.answering(id) {
                     "answering…".to_string()
+                } else if let Some(done) = whether_done(a) {
+                    // Its kind asks the rest.
+                    format!("#{} {}", done.card, one_line(&done.title))
                 } else {
                     forge::asks::what(a)
                 };
@@ -221,8 +226,8 @@ fn detail(
             let Some(a) = app.card() else {
                 return Vec::new();
             };
-            match app.mention_in(a) {
-                Some((m, stands)) => mentioned(app, t, (a, m, stands), width, room, most),
+            match Quoted::of(app, a) {
+                Some(said) => under_its_message(app, t, (a, &said), width, room, most),
                 None => card(app, a, t, width, room, most),
             }
         }

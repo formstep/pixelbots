@@ -5,6 +5,8 @@
 
 #[path = "survives_kill/chaos.rs"]
 mod chaos;
+#[path = "survives_kill/done.rs"]
+mod done;
 #[path = "survives_kill/folder.rs"]
 mod folder;
 #[path = "survives_kill/workflow_chaos.rs"]
@@ -413,6 +415,7 @@ async fn go_on_until_done(you: &Client, notes: &mut UnboundedReceiver<Notificati
                     id,
                     answer: forge_proto::GrantScope::Once,
                     command: None,
+                    words: None,
                 },
             )
             .await

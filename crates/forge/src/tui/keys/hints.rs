@@ -234,6 +234,9 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     } else {
         "screens, channels"
     };
+    if app.saying_whats_missing().is_some() {
+        return fixed(&[("⏎", "send"), ("esc", out)]);
+    }
     match mode {
         ComposerMode::Shell => fixed(&[("⏎", "run in your shell"), ("esc", out), ("^u", "clear")]),
         ComposerMode::Confirm => {
@@ -690,7 +693,17 @@ fn answers_on_card(app: &App) -> Vec<Hint> {
 /// key. A footer has room for one hint for a permission ask's allows when
 /// some keep a rule: `1–4 allow`, then `y` for the one recommended, for
 /// this run; the card says each.
+///
+/// Whether a card is done is said in short too: its card names every bot and
+/// card a yes starts.
 fn answers(ask: &Ask) -> Vec<Hint> {
+    if matches!(ask, Ask::Done(_)) {
+        let short = |a: Answer| match a.act {
+            Act::SayWhatsMissing => ("n".into(), "not done".into()),
+            _ => ("y".into(), "done".into()),
+        };
+        return forge::asks::answers(ask).into_iter().map(short).collect();
+    }
     let offered: Vec<Answer> = forge::asks::answers(ask)
         .into_iter()
         .filter(Answer::offered)

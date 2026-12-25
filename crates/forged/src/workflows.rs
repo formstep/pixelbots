@@ -336,7 +336,7 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
         match begun {
             Begun::Run(run) => runs::spawn(Arc::clone(daemon), Arc::clone(host), run),
             Begun::Check(job) => check::spawn(daemon, host, job),
-            Begun::Follows(runs) => board::drive(daemon, host, runs),
+            Begun::Follows(work) => board::drive(daemon, host, work.run().into_iter().collect()),
         }
     }
     Ok(())
@@ -347,8 +347,8 @@ enum Begun {
     /// A bot step's run.
     Run(Run),
     Check(check::Job),
-    /// What follows on its card, now that it's done.
-    Follows(Vec<Run>),
+    /// What follows on its card, now that it has gone through.
+    Follows(board::Work),
 }
 
 /// What a look at the workflow runs works from.
@@ -417,8 +417,8 @@ impl Engine {
                 let (Some(starter), Some(card)) = (&self.follows, run.card) else {
                     return Ok(None);
                 };
-                let follows = starter.follow(tx, card, board::Ended::Workflow(run))?;
-                Ok(Some(Begun::Follows(follows)))
+                let follows = starter.after_work(tx, card, board::Ended::Workflow(run))?;
+                Ok(follows.map(Begun::Follows))
             }
             Next::Start { step, attempt } => {
                 self.begin(tx, run, &workflow, step, attempt, &attempts)

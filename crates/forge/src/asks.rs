@@ -2,11 +2,13 @@
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
 mod cards;
+mod done;
 
 pub use cards::{
     CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
     starts_tainted, starts_who,
 };
+pub use done::{changed_words, edited_words, stays_words};
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
@@ -83,6 +85,7 @@ pub fn what(a: &ApprovalInfo) -> String {
             first_line(&r.text)
         ),
         Ask::Gate(g) => gate_words(g),
+        Ask::Done(d) => done::finished(d),
     };
     clean(&text)
 }
@@ -292,12 +295,16 @@ fn mark(tainted: bool) -> &'static str {
     if tainted { "! " } else { "" }
 }
 
-/// What an answer does: answers the ask with a scope (`once` and `deny` are
-/// yes and no), or edits what was asked before you answer.
+/// What an answer does.
+///
+/// It answers the ask with a scope (`once` and `deny` are yes and no), edits
+/// what was asked before you answer, or has you say what's missing on a card
+/// that isn't done, which is the answer then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Answer(GrantScope),
     Edit,
+    SayWhatsMissing,
 }
 
 /// One answer an ask takes, the same wherever it's offered: the TUI's
@@ -343,6 +350,8 @@ impl Answer {
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
 ///   skill change's, a brief's, a term's meaning or a decision's text can
 ///   be edited first.
+/// - Whether a card is done: yes, or your words on what's missing, if
+///   there's a bot to work on with them.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
@@ -371,6 +380,13 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::McpTools(m) if m.server_only() => yes_no("start it".into(), "leave it off"),
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
+        Ask::Done(d) => {
+            let once = Act::Answer(GrantScope::Once);
+            let mut answers = vec![Answer::new(&['y', '1'], once, done::yes(d))];
+            let no = d.works_on.as_deref().map(done::no);
+            answers.extend(no.map(|no| Answer::new(&['n'], Act::SayWhatsMissing, no)));
+            answers
+        }
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)

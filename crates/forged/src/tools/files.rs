@@ -19,11 +19,12 @@ pub use call::{
 use super::Outcome;
 use crate::workspace::{PathError, Workspace};
 use forge_core::approval::AskedWrite;
-use forge_core::diff::Change;
+use forge_core::diff::{Change, LineCount};
 use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_core::text::before_and_after;
+use forge_store::file_changes::NewFileChange;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::File;
@@ -43,6 +44,33 @@ pub struct FileChange {
     pub before: Option<String>,
     /// SHA-256 of the bytes read or written; `None` after a delete.
     pub after: Option<String>,
+    /// The path as it's shown, from the project folder.
+    pub shown: String,
+    /// The lines a write or a delete puts in and takes out, if it's text.
+    pub lines: Option<LineCount>,
+}
+
+impl FileChange {
+    /// The change as it's recorded for the run `run_id`, whose events are
+    /// about `run_subject`.
+    pub fn of_run<'a>(
+        &'a self,
+        run_id: &'a str,
+        run_subject: &'a str,
+        project: Option<&'a str>,
+    ) -> NewFileChange<'a> {
+        NewFileChange {
+            run_id,
+            run_subject,
+            project,
+            path: &self.path,
+            op: self.op,
+            before_hash: self.before.as_deref(),
+            after_hash: self.after.as_deref(),
+            shown: &self.shown,
+            lines: self.lines,
+        }
+    }
 }
 
 /// What a run last saw of each file, by real path: the hash of the bytes it
@@ -244,6 +272,8 @@ impl Held {
                 op: FileOp::Write,
                 before: (!made).then(|| sha256_hex(&old)),
                 after: Some(sha256_hex(bytes)),
+                shown: shown.clone(),
+                lines: LineCount::between(&old, bytes),
             },
             shown,
         })
@@ -266,7 +296,7 @@ pub fn delete_spec() -> (&'static str, Value) {
 }
 
 pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
-    let Deletable { real, shown, hash } = match deletable(ws, memory, path) {
+    let Deletable { real, shown, bytes } = match deletable(ws, memory, path) {
         Ok(there) => there,
         Err(why) => return Outcome::refused(why),
     };
@@ -278,8 +308,10 @@ pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
         Some(FileChange {
             path: key(&real),
             op: FileOp::Delete,
-            before: Some(hash),
+            before: Some(sha256_hex(&bytes)),
             after: None,
+            lines: LineCount::between(&bytes, &[]),
+            shown,
         }),
     )
 }
@@ -412,7 +444,7 @@ pub fn check_delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(
 struct Deletable {
     real: PathBuf,
     shown: String,
-    hash: String,
+    bytes: Vec<u8>,
 }
 
 /// The file at `path`, if it may be deleted. The error is what the bot is
@@ -420,9 +452,9 @@ struct Deletable {
 fn deletable(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<Deletable, String> {
     let (file, real) = ws.open_deletable(path).map_err(|e| format!("{e}."))?;
     let shown = ws.relative(&real);
-    let hash = sha256_hex(&read_all(&file, &shown)?);
-    unchanged(memory.get(&real), &hash, &shown)?;
-    Ok(Deletable { real, shown, hash })
+    let bytes = read_all(&file, &shown)?;
+    unchanged(memory.get(&real), &sha256_hex(&bytes), &shown)?;
+    Ok(Deletable { real, shown, bytes })
 }
 
 /// The stale-write check: an existing file may be changed only if it is as
@@ -559,6 +591,8 @@ pub(crate) mod tests {
         let change = out.change.unwrap();
         assert_eq!(change.before, Some(sha256_hex(b"fn a() {}\n")));
         assert_eq!(change.after, Some(sha256_hex(b"fn b() {}\n")));
+        assert_eq!(change.shown, "src/lib.rs");
+        assert_eq!(change.lines.map(|l| (l.added, l.removed)), Some((1, 1)));
         // Its own write is what it last saw, so it may write again.
         assert!(f.write("src/lib.rs", "x").ok);
         assert_eq!(f.on_disk("src/lib.rs"), "x");
@@ -662,7 +696,10 @@ pub(crate) mod tests {
         f.read("README.md");
         let out = f.delete("README.md");
         assert!(out.ok, "{}", out.text);
-        assert_eq!(out.change.as_ref().unwrap().after, None);
+        let change = out.change.unwrap();
+        assert_eq!(change.after, None);
+        assert_eq!(change.shown, "README.md");
+        assert_eq!(change.lines.map(|l| (l.added, l.removed)), Some((0, 1)));
         assert!(!f.root.join("README.md").exists());
         assert!(f.write("README.md", "# new\n").ok);
 

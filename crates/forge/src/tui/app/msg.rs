@@ -10,6 +10,7 @@ use crate::tui::first_launch::StarterMsg;
 use crate::tui::install::TemplateMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
+use crate::tui::not_done::WhatsMissing;
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
@@ -131,6 +132,11 @@ pub enum Msg {
     Answered {
         id: u64,
         reply: Result<(), String>,
+    },
+    /// forged didn't take what you said is missing on a card, and why.
+    WhatsMissingRefused {
+        answer: WhatsMissing,
+        why: String,
     },
     Board(BoardMsg),
     Files(FilesMsg),

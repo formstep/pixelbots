@@ -14,9 +14,9 @@ pub use awaited::{
     event, eventually, next_ask, next_ask_id, next_ask_of, next_event, run_answering, run_to_end,
 };
 pub use calls::{
-    all_approvals, approval, approval_notices, approvals, assert_refused, budget, call, channels,
-    edit_proposal, events, history, permission, post, refusal, reload, resolve, restore, rpc,
-    run_detail, runs, snapshots, stored_asks, tainted, trust,
+    all_approvals, approval, approval_notices, approvals, asked_by_runs, assert_refused, budget,
+    call, channels, edit_proposal, events, history, not_done, permission, post, refusal, reload,
+    resolve, restore, rpc, run_detail, runs, snapshots, stored_asks, tainted, trust,
 };
 pub use model::{
     all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,

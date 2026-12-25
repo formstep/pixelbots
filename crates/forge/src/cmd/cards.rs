@@ -1,10 +1,12 @@
-//! `forge card <list|show|create|edit|move|search|boards>`: the board (spec
+//! `forge card <list|show|create|edit|move|not-done|search|boards>`: the board (spec
 //! §10.1) from a script. A card moved into Ready starts its bot; `forge say
 //! --card 80` writes on one.
 //!
 //! A change names the version it was made from; without `--version` it's
 //! the card's version as read just before, so only a change made in
 //! between is refused.
+
+mod done;
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
@@ -39,6 +41,16 @@ pub enum CardCommand {
         /// The version you saw; a card changed since is refused.
         #[arg(long)]
         version: Option<u64>,
+    },
+    /// Say what's missing on a card Forge asks about (`#80 is finished:
+    /// done?`): it's written on the card, and its bot works on.
+    ///
+    /// If it is done, `forge approval resolve <id> once` says so.
+    NotDone {
+        number: u64,
+        /// What's missing, in words.
+        #[arg(required = true, num_args = 1..)]
+        words: Vec<String>,
     },
     /// Find cards by what they say: title, description, labels, or what you
     /// and bots wrote on them.
@@ -159,6 +171,13 @@ pub async fn card(
             };
             let found: Vec<CardInfo> = client.call(method::CARD_SEARCH, params).await?;
             print!("{}", found_text(&found));
+            return Ok(());
+        }
+        CardCommand::NotDone { number, words } => {
+            println!(
+                "✓ {}",
+                done::not_done(client, factory, number, &words.join(" ")).await?
+            );
             return Ok(());
         }
         CardCommand::Boards => {

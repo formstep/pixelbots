@@ -129,6 +129,10 @@ pub fn describe(e: &EventRecord) -> String {
                 .unwrap_or_default();
             format!("{} {}{waits}{error}", s("bot"), at_place(s("channel")))
         }
+        // Forge asks it, after the last run of the card's bot.
+        "approval.requested" if s("kind") == "done" => {
+            format!("{} is finished: done?", s("channel"))
+        }
         "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
         "approval.edited" => format!("you edited {}'s {}", s("requested_by"), s("kind")),
         "memory.saved" | "memory.updated" | "memory.deleted" => memory_line(e),
@@ -366,6 +370,11 @@ mod tests {
         assert_eq!(
             describe(&event(3, "approval.requested", asked)),
             "developer asks: permission"
+        );
+        let done = json!({ "kind": "done", "requested_by": "developer", "channel": "#80" });
+        assert_eq!(
+            describe(&event(3, "approval.requested", done)),
+            "#80 is finished: done?"
         );
         let answered =
             json!({ "kind": "permission", "status": "approved", "requested_by": "developer" });

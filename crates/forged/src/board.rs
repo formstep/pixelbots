@@ -7,8 +7,8 @@
 //! starts once however its moves race, and never beside a run it started
 //! that is still going. The runs are driven after the commit.
 //!
-//! When a run ends, its card stays where it is and shows how the run
-//! ended; only a workflow moves cards on.
+//! When a card's work ends by itself, the card stays where it is and you're
+//! asked whether it's done ([`done`]).
 //!
 //! Which workflow: the one you named on the card (`/workflow`), else the
 //! factory's one workflow whose `input` is `card` and that can work where
@@ -16,6 +16,7 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
+pub mod done;
 mod work;
 
 pub use work::{Ended, Held, Why, Work, own_bot};
@@ -115,7 +116,7 @@ impl Starter {
         conn: &Connection,
         card: &Card,
         column: &BoardColumn,
-        by: &Slug,
+        by: Who,
         starts: &[StartAsk],
     ) -> Result<Vec<SetsOff>, StoreError> {
         if !self.runs_routines {
@@ -126,7 +127,7 @@ impl Starter {
             card,
             from: card.spot().acts_as(),
             to: column,
-            by: Who::Bot(by.clone()),
+            by,
             workflow_of: routines::workflow_of(conn, self.by.as_ref())?,
         };
         let mut all = watching::set_off(conn, factory, moved)?;

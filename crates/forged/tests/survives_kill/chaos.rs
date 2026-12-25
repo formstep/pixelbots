@@ -122,6 +122,7 @@ async fn say_yes(you: &Client) -> usize {
             id: ask.id,
             answer: GrantScope::Once,
             command: None,
+            words: None,
         };
         let _: serde_json::Value = you.call(method::APPROVAL_RESOLVE, yes).await.expect("yes");
     }

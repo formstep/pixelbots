@@ -9,9 +9,13 @@
 //! answer as the JSON of the resolution. Both are read back typed: a row
 //! that doesn't read is corrupt, never an ask with nothing in it.
 
+mod done;
+
+pub use done::{ask_done, ask_done_anew, close_done, not_done, open_done};
+
 use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, GateAsk,
+    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk, GateAsk,
     McpToolsAsk, MentionAsk, PermissionAsk, ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk,
     TermAsk, TrustAsk,
 };
@@ -69,6 +73,7 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::Brief(a) => serde_json::to_string(a),
         Ask::Term(a) => serde_json::to_string(a),
         Ask::Decision(a) => serde_json::to_string(a),
+        Ask::Done(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -92,6 +97,7 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::Brief => serde_json::from_str::<BriefAsk>(payload).map(Ask::Brief),
         ApprovalKind::Term => serde_json::from_str::<TermAsk>(payload).map(Ask::Term),
         ApprovalKind::Decision => serde_json::from_str::<DecisionAsk>(payload).map(Ask::Decision),
+        ApprovalKind::Done => serde_json::from_str::<DoneAsk>(payload).map(Ask::Done),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))

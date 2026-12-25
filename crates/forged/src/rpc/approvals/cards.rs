@@ -6,7 +6,7 @@
 use super::super::board::{actor, card_priority, columns};
 use super::{as_shown, asked_write, name_shown};
 use crate::rpc::wire;
-use forge_core::approval::{EditAsk, MoveAsk, Was};
+use forge_core::approval::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 use forge_core::board::Who;
 use forge_core::redact::Redactor;
 use forge_core::text::Lines;
@@ -15,17 +15,6 @@ use forge_core::text::Lines;
 pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk {
     let one = |text: &str| as_shown(text, Lines::One, secrets);
     let card = &asked.card;
-    let start = |s: &forge_core::approval::StartAsk| forge_proto::StartAsk {
-        card: wire(s.card),
-        title: one(&s.title),
-        bot: name_shown(s.bot.as_str(), secrets),
-        starts: one(&s.starts),
-        after: s.after.iter().map(|n| wire(*n)).collect(),
-    };
-    let sets_off = |s: &forge_core::approval::SetsOff| forge_proto::SetsOff {
-        routine: name_shown(s.routine.as_str(), secrets),
-        starts: one(&s.starts),
-    };
     forge_proto::MoveAsk {
         card: wire(card.number),
         project: project(card.project.as_deref(), secrets),
@@ -36,9 +25,33 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
         labels: card.labels.iter().map(|l| one(l)).collect(),
         priority: card_priority(card.priority),
         assignee: card.assignee.as_ref().map(actor),
-        starts: asked.starts.iter().map(start).collect(),
-        sets_off: asked.sets_off.iter().map(sets_off).collect(),
+        starts: asked.starts.iter().map(|s| start(s, secrets)).collect(),
+        sets_off: asked
+            .sets_off
+            .iter()
+            .map(|s| sets_off(s, secrets))
+            .collect(),
         tainted: card.tainted,
+    }
+}
+
+/// Work that a move starts, as clients see it.
+pub(super) fn start(s: &StartAsk, secrets: &Redactor) -> forge_proto::StartAsk {
+    let one = |text: &str| as_shown(text, Lines::One, secrets);
+    forge_proto::StartAsk {
+        card: wire(s.card),
+        title: one(&s.title),
+        bot: name_shown(s.bot.as_str(), secrets),
+        starts: one(&s.starts),
+        after: s.after.iter().map(|n| wire(*n)).collect(),
+    }
+}
+
+/// A routine that a move sets off, as clients see it.
+pub(super) fn sets_off(s: &SetsOff, secrets: &Redactor) -> forge_proto::SetsOff {
+    forge_proto::SetsOff {
+        routine: name_shown(s.routine.as_str(), secrets),
+        starts: as_shown(&s.starts, Lines::One, secrets),
     }
 }
 

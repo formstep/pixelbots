@@ -25,7 +25,7 @@ use forge_store::cards::{self, Card};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::WorkflowRun;
-use forge_store::{Connection, StoreError, Tx};
+use forge_store::{Connection, StoreError, Tx, approvals};
 
 /// Why a card's work starts.
 #[derive(Debug, Clone, Copy)]
@@ -54,6 +54,17 @@ pub enum Work {
     /// To drive once the transaction is in ([`super::drive`]).
     Run(Run),
     Workflow(WorkflowRun),
+}
+
+impl Work {
+    /// The run to drive, if it's one; a workflow run's are its look's to
+    /// start.
+    pub fn run(self) -> Option<Run> {
+        match self {
+            Self::Run(run) => Some(run),
+            Self::Workflow(_) => None,
+        }
+    }
 }
 
 /// Why a message of yours to a card's own bot starts no work on the card.
@@ -113,40 +124,53 @@ impl Starter {
         Ok(Some(started.map_err(Held::Cannot)))
     }
 
-    /// What `ended` on card `number` did its work: start what follows, if
-    /// you wrote its bot something that hadn't been read by then, however
-    /// much. It's in the transaction that ends it, so nothing you write
-    /// falls between the two, and nothing follows twice.
-    pub fn follow(
+    /// What `ended` on card `number` did its work: start what follows, or
+    /// ask you whether the card is done if nothing does. It's in the
+    /// transaction that ends it, so nothing you write falls between the two,
+    /// and nothing follows or is asked twice. Returns what follows, to
+    /// drive.
+    pub fn after_work(
         &self,
         tx: &mut Tx<'_>,
         number: i64,
         ended: Ended<'_>,
-    ) -> Result<Vec<Run>, StoreError> {
+    ) -> Result<Option<Work>, StoreError> {
         let Some(card) = cards::get(tx.conn(), number)? else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
+        let follows = self.follow(tx, &card, ended)?;
+        if follows.is_none() {
+            self.ask_done(tx, &card, ended)?;
+        }
+        Ok(follows)
+    }
+
+    /// Start what follows `ended` on `card`, if you wrote its bot something
+    /// that hadn't been read by then, however much.
+    fn follow(
+        &self,
+        tx: &mut Tx<'_>,
+        card: &Card,
+        ended: Ended<'_>,
+    ) -> Result<Option<Work>, StoreError> {
         let Some(bot) = card.assignee.as_ref().and_then(Who::bot) else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
-        let Some(message) = self.unread(tx.conn(), &card, bot, ended)? else {
-            return Ok(Vec::new());
+        let Some(message) = self.unread(tx.conn(), card, bot, ended)? else {
+            return Ok(None);
         };
-        let started = match self.would(tx.conn(), &card, bot)? {
-            Ok(_) => self.start(tx, &card, bot, Why::Meanwhile(&message))?,
+        let started = match self.would(tx.conn(), card, bot)? {
+            Ok(_) => self.start(tx, card, bot, Why::Meanwhile(&message))?,
             // What goes on began after it was written, and has read it.
-            Err(Held::Going(_)) => return Ok(Vec::new()),
+            Err(Held::Going(_)) => return Ok(None),
             Err(Held::Cannot(why)) => Err(why),
         };
-        match started {
-            Ok(Work::Run(run)) => Ok(vec![run]),
-            Ok(Work::Workflow(_)) => Ok(Vec::new()),
-            Err(why) => {
-                let text = format!("what you wrote on card #{number} waits there: {why}.");
-                self.tell(tx, number, &text, None)?;
-                Ok(Vec::new())
-            }
+        if let Err(why) = &started {
+            let number = card.number;
+            let text = format!("what you wrote on card #{number} waits there: {why}.");
+            self.tell(tx, number, &text, None)?;
         }
+        Ok(started.ok())
     }
 
     /// The newest message of yours to `bot`, `card`'s own, that what
@@ -230,6 +254,9 @@ impl Starter {
                 None,
             ),
         };
+        if why.message().is_some() {
+            approvals::not_done(tx, number)?;
+        }
         cards::started(tx, card, self.columns(on), what)?;
         let because = match why {
             Why::Ready => format!("card #{number} came into {}", self.ready_name(card)),

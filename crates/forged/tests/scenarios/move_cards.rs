@@ -6,8 +6,8 @@
 //! your answer to the ask covers is in [`crate::move_answers`].
 
 use crate::harness::{
-    Daemon, MAC, all_approvals, all_results, approval, board_rules, call, eventually, history,
-    next_ask, next_ask_id, permission, post, resolve, run_detail,
+    Daemon, MAC, all_approvals, all_results, approval, asked_by_runs, board_rules, call,
+    eventually, history, next_ask, next_ask_id, permission, post, resolve, run_detail,
 };
 use crate::routines::{self, project};
 use crate::workflows::{self, workflow};
@@ -223,7 +223,7 @@ async fn a_bot_asked_about_its_own_card_works_on_it_and_doesnt_start_it() {
 
     assert_eq!(chain(&d, po).await.card, Some(1), "the card's run");
     assert_eq!(all_results(&d), [not_yours("this run works on a card")]);
-    assert!(all_approvals(&client).await.is_empty());
+    assert!(asked_by_runs(&client).await.is_empty());
     assert_eq!(card(&client, 1).await.run.map(|r| r.number), Some(po));
 }
 
@@ -459,7 +459,7 @@ async fn with_ready_card_always_your_message_starts_it_at_once() {
     let started = started_by(&client, 1).await;
     completed(&client, started).await;
     completed(&client, po).await;
-    assert!(all_approvals(&client).await.is_empty());
+    assert!(asked_by_runs(&client).await.is_empty());
     chained(&d, po, started, 1).await;
 }
 

@@ -5,6 +5,7 @@
 //! a bot, a server or a file says is in a box of its own, so none of it can
 //! pass for what Forge says; a mention's message isn't on its card at all.
 
+mod done;
 mod mention;
 mod permission;
 
@@ -607,6 +608,7 @@ fn built<'t>(
         Ask::Term(t) => proposed(&mut card, a, &t.into()),
         Ask::Decision(d) => proposed(&mut card, a, &d.into()),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
+        Ask::Done(d) => done::done(&mut card, a, d),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
             card.stay();

@@ -164,6 +164,7 @@ async fn resolve_prints_the_run_it_let_go_on_until_it_ends() {
         id: 7,
         answer: GrantScope::Once,
         command: None,
+        words: None,
     };
     let done = tokio::time::timeout(
         std::time::Duration::from_secs(10),
@@ -732,6 +733,71 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             "  edit:    forge approval text 9 > decision.md; then forge approval edit 9 \
              decision.md",
             "  answers: once (accept it) · deny (reject it)",
+        ]
+    );
+}
+
+/// Whether a card is done: all that you'd read before you say so, and the
+/// command for each answer.
+#[test]
+fn a_finished_card_is_shown_with_what_a_yes_starts() {
+    use forge_proto::{DoneAsk, DoneChanged, EditedFile, LastSaid, LineCount, StartAsk, StaysAsk};
+    let done = DoneAsk {
+        card: 80,
+        title: "Export \u{1b}[2JCSV".into(),
+        workflow: None,
+        said: Some(LastSaid {
+            bot: "developer".into(),
+            message: "m13".into(),
+            at_ms: 0,
+            text: "It works.\n  frees:   \u{1b}[8mnothing".into(),
+        }),
+        tainted: true,
+        edited: vec![EditedFile {
+            path: "src/csv.rs".into(),
+            lines: Some(LineCount {
+                added: 84,
+                removed: 3,
+            }),
+            deleted: false,
+        }],
+        starts: vec![StartAsk {
+            card: 83,
+            title: "Semicolons".into(),
+            bot: "developer".into(),
+            starts: "a run of developer".into(),
+            after: Vec::new(),
+        }],
+        stays: vec![StaysAsk {
+            card: 84,
+            why: "it has no bot".into(),
+        }],
+        sets_off: Vec::new(),
+        works_on: Some("developer".into()),
+        changed: Some(DoneChanged::Card),
+    };
+    let ask = ApprovalInfo {
+        id: 31,
+        status: ApprovalStatus::Pending,
+        run: Some(2),
+        requested_by: "developer".into(),
+        channel: Some("#80".into()),
+        ask: Ask::Done(done),
+        answer: None,
+        created_at_ms: 0,
+    };
+    assert_eq!(
+        show(&ask),
+        [
+            "  31  pending   developer (run #2): #80 is finished: done?",
+            "  card:    #80 Export CSV",
+            "  changed: #80 has changed since. This is how it is now.",
+            "  says:    It works.\n             frees:   nothing",
+            "  trust:   the run that wrote it had read content from outside",
+            "  edited:  src/csv.rs  +84 -3",
+            "  frees:   #84 stays in Ready: it has no bot",
+            "  not done: forge card not-done 80 \"what's missing\", and developer works on",
+            "  answers: once (done · starts developer on #83)",
         ]
     );
 }

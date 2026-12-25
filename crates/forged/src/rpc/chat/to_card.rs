@@ -14,7 +14,7 @@ use forge_core::chat::{Asked, Place, card_refs, mentions};
 use forge_core::config::Factory;
 use forge_store::messages::Message;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, Tx, cards};
+use forge_store::{Connection, StoreError, Tx, approvals, cards};
 use std::sync::Arc;
 
 /// What starts cards for your message, with the factory as it is now.
@@ -111,7 +111,7 @@ fn only_named<'a>(
 
 /// What came of your message besides being written down.
 #[derive(Debug, Default)]
-pub(super) struct Came {
+pub(in crate::rpc) struct Came {
     pub runs: Vec<Run>,
     /// What no run says, in Forge's words.
     pub note: Option<String>,
@@ -133,7 +133,14 @@ impl Came {
             return Ok(());
         };
         match starter.ask(tx, card, planned.bot(), message)? {
-            None => self.runs.push(planned.start_in(tx, None)?),
+            None => {
+                // The lead answers on a card that no bot has: what names
+                // nobody says there too that the card isn't done.
+                if mentions(&message.text).is_empty() {
+                    approvals::not_done(tx, card)?;
+                }
+                self.runs.push(planned.start_in(tx, None)?);
+            }
             Some(Ok(Work::Run(run))) => self.runs.push(run),
             Some(Ok(Work::Workflow(run))) => {
                 self.note = Some(works(&run.workflow, card));

@@ -1,5 +1,6 @@
 //! Telling you, with a notification of macOS, that a run nobody sits in
-//! front of waits for your answer (spec §8.4).
+//! front of waits for your answer, or that a card is finished and Forge asks
+//! whether it's done (spec §8.4).
 //!
 //! The asks are read from the event log, whose place is kept once you were
 //! told: an ask made as forged stopped is told of when it's back, if it's
@@ -8,7 +9,7 @@
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::notify::Notice;
-use forge_core::approval::ApprovalStatus;
+use forge_core::approval::{ApprovalStatus, Ask};
 use forge_store::{StoreError, approvals, events, runs, workflow_runs};
 use std::sync::Arc;
 
@@ -35,12 +36,14 @@ pub async fn keep_telling(daemon: Arc<Daemon>) {
     }
 }
 
-/// An ask of a run nobody sits in front of.
+/// An ask nobody sits in front of.
 #[derive(Debug)]
 struct Waits {
+    /// Who asks: a bot, or `forge`.
     bot: String,
-    /// The routine, or the workflow run, that started its run.
-    started_by: String,
+    /// What the notification says of it when it's the only one: the
+    /// routine or the workflow run that waits, or the card.
+    says: String,
 }
 
 /// Tell of the asks made in `host`'s factory since the last look.
@@ -91,8 +94,9 @@ fn asks(c: &forge_store::Connection, from: i64, last: i64) -> Result<Vec<Waits>,
     }
 }
 
-/// The ask `event` logged, if it waits for you still and the run that asks
-/// was started by a routine or a workflow run.
+/// The ask `event` logged, if it waits for you still and you're told of it:
+/// whether a card is done, or one of a run that a routine or a workflow run
+/// started.
 fn open_ask(
     conn: &forge_store::Connection,
     event: &events::Event,
@@ -103,10 +107,21 @@ fn open_ask(
     let Some(id) = event.data["id"].as_i64() else {
         return Ok(None);
     };
-    let Some(ask) = approvals::get(conn, id)? else {
+    let ask = approvals::get(conn, id)?;
+    let Some(ask) = ask.filter(|ask| ask.status == ApprovalStatus::Pending) else {
         return Ok(None);
     };
-    let Some(run) = ask.run_id.filter(|_| ask.status == ApprovalStatus::Pending) else {
+    if let Ask::Done(card) = &ask.ask {
+        let ended = match &card.workflow {
+            Some(workflow) => format!("has gone through {workflow}"),
+            None => "is finished".into(),
+        };
+        return Ok(Some(Waits {
+            bot: ask.requested_by,
+            says: format!("#{} {ended}: done? Open Forge to answer.", card.card),
+        }));
+    }
+    let Some(run) = ask.run_id else {
         return Ok(None);
     };
     let Some(run) = runs::get(conn, &run)? else {
@@ -122,7 +137,7 @@ fn open_ask(
     };
     Ok(Some(Waits {
         bot: run.bot,
-        started_by,
+        says: format!("{started_by} waits for your answer. Open Forge to see what it is."),
     }))
 }
 
@@ -130,18 +145,15 @@ fn open_ask(
 fn notice(factory: &str, waits: &[Waits]) -> Option<Notice> {
     let (title, body) = match waits {
         [] => return None,
-        [one] => (
-            format!("{} is asking you", one.bot),
-            format!("{} waits for your answer.", one.started_by),
-        ),
+        [one] => (format!("{} is asking you", one.bot), one.says.clone()),
         many => (
             format!("{} asks wait for you", many.len()),
-            "Automated runs wait for your answers.".into(),
+            "Open Forge to see what they are.".into(),
         ),
     };
     Some(Notice {
         title,
         subtitle: factory.into(),
-        body: format!("{body} Open Forge to see what it is."),
+        body,
     })
 }

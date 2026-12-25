@@ -28,9 +28,12 @@ pub use bots::{By, InRun, move_as_you};
 pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
+    waiting_with_no_bot,
 };
 
-use crate::{Result, StoreError, Tx, channels, counters, named, named_if_any, runs, unknown};
+use crate::{
+    Result, StoreError, Tx, approvals, channels, counters, named, named_if_any, runs, unknown,
+};
 use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
@@ -475,6 +478,7 @@ fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
     names(&mut data, "from", &from);
     names(&mut data, "to", to);
     tx.event("card.moved", &subject(number), by.event(data))?;
+    approvals::close_done(tx, number)?;
     found(tx.conn(), number)
 }
 

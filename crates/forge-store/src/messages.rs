@@ -239,16 +239,21 @@ pub fn last_reply(conn: &Connection, run: &str) -> Result<Option<u32>> {
         .query_row([run], |r| r.get(0))?)
 }
 
-/// What `run` wrote last in its channel, whole. Nothing for one that hasn't
-/// written there: what Forge says of a run isn't the run's.
+/// What `run` wrote last in its channel, whole, as [`last_of`] finds it.
 pub fn last_said(conn: &Connection, run: &str) -> Result<Option<String>> {
+    Ok(last_of(conn, run)?.map(|message| message.text))
+}
+
+/// The last message `run` wrote in its channel. Nothing for one that hasn't
+/// written there: what Forge says of a run isn't the run's.
+pub fn last_of(conn: &Connection, run: &str) -> Result<Option<Message>> {
     Ok(conn
-        .prepare_cached(
-            "SELECT text FROM messages
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM messages
              WHERE run_id = ?1 AND author_kind = 'bot' AND reply IS NOT NULL
-             ORDER BY reply DESC LIMIT 1",
-        )?
-        .query_row([run], |r| r.get(0))
+             ORDER BY reply DESC LIMIT 1"
+        ))?
+        .query_row([run], from_row)
         .optional()?)
 }
 

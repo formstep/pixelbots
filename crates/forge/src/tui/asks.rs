@@ -3,6 +3,7 @@
 //! its command, or picked an answer. One place, so whatever goes with an ask
 //! goes when it does.
 
+use super::not_done::whether_done;
 use forge::asks::Act;
 use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
 use std::collections::HashMap;
@@ -57,6 +58,20 @@ impl Asks {
         self.list
             .iter()
             .find(|a| a.channel.as_deref() == Some(channel) && !self.held.contains_key(&a.id))
+    }
+
+    /// The ask whether card `number` is done, put off or not, unless you
+    /// answered it.
+    pub fn whether_done(&self, number: u64) -> Option<&ApprovalInfo> {
+        self.list.iter().find(|a| {
+            whether_done(a).is_some_and(|done| done.card == number) && !self.answering(a.id)
+        })
+    }
+
+    /// Ask `id` takes a card again, with no answer picked.
+    pub fn open_again(&mut self, id: u64) {
+        self.held.remove(&id);
+        self.picked = None;
     }
 
     /// Ask `id`, unless you answered it and forged hasn't replied.

@@ -223,6 +223,7 @@ wire_enum!(
         Brief => "brief",
         Term => "term",
         Decision => "decision",
+        Done => "done",
     }
 );
 
@@ -440,7 +441,8 @@ mod tests {
                 "mcp_tools",
                 "brief",
                 "term",
-                "decision"
+                "decision",
+                "done"
             ]
         );
         assert_eq!(

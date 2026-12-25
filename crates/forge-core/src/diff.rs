@@ -3,7 +3,7 @@
 use crate::redact::{MARK, Redactor};
 use crate::text::{Lines, marked};
 use serde::{Deserialize, Serialize};
-use similar::{ChangeTag, TextDiff};
+use similar::{ChangeTag, DiffTag, TextDiff};
 use std::time::Duration;
 
 /// The most lines of a diff an ask shows; the rest are counted.
@@ -121,6 +121,42 @@ impl Change {
     }
 }
 
+/// How many lines a change of a file puts in, and how many it takes out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineCount {
+    pub added: u32,
+    pub removed: u32,
+}
+
+impl LineCount {
+    /// What changes from `old` to `new`, as [`Change::between`] counts it;
+    /// `None` if either isn't text, as a picture has no lines.
+    pub fn between(old: &[u8], new: &[u8]) -> Option<Self> {
+        let text = |bytes| std::str::from_utf8(bytes).ok();
+        let (old, new) = (lines(text(old)?), lines(text(new)?));
+        let diff = TextDiff::configure()
+            .timeout(DIFF_TIME)
+            .diff_slices(&old, &new);
+        let changes = diff.ops().iter().filter(|op| op.tag() != DiffTag::Equal);
+        Some(changes.fold(Self::default(), |all, op| {
+            all.plus(Self {
+                added: count(op.new_range().len()),
+                removed: count(op.old_range().len()),
+            })
+        }))
+    }
+
+    /// This and what `more` changes after it.
+    #[must_use]
+    pub fn plus(self, more: Self) -> Self {
+        Self {
+            added: self.added.saturating_add(more.added),
+            removed: self.removed.saturating_add(more.removed),
+        }
+    }
+}
+
 /// The lines of `text`, each with its end.
 fn lines(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
@@ -184,6 +220,28 @@ mod tests {
         let emptied = change("a\n", "");
         assert_eq!(kinds(&emptied.lines), [(Removed, 1, "a")]);
         assert_eq!(change("same\n", "same\n"), Change::default());
+    }
+
+    #[test]
+    fn the_lines_in_and_out_are_counted_as_a_diff_counts_them() {
+        let all = "a\nb\nc\nd\n";
+        for (old, new) in [
+            (all, "a\nB\nc\nd\ne\n"),
+            ("", all),
+            (all, ""),
+            ("a", "a\n"),
+            (all, all),
+        ] {
+            let counted = LineCount::between(old.as_bytes(), new.as_bytes()).expect("text");
+            let shown = change(old, new);
+            assert_eq!(
+                (counted.added, counted.removed),
+                (shown.added, shown.removed),
+                "{old:?} to {new:?}"
+            );
+        }
+        assert_eq!(LineCount::between(b"", b"\x89PNG"), None);
+        assert_eq!(LineCount::between(b"\x89PNG", b"a\n"), None);
     }
 
     #[test]

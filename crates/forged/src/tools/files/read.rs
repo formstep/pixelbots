@@ -52,6 +52,8 @@ pub fn run(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
         op: FileOp::Read,
         before: None,
         after: Some(sha256_hex(&bytes)),
+        shown: shown.clone(),
+        lines: None,
     };
     if let Some(kind) = image_kind(&bytes) {
         return image(&shown, &bytes, kind, change);

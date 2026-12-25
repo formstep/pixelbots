@@ -85,6 +85,7 @@ const SAYS_MORE: &[&str] = &[
     "lines above",
     "· pgdn",
     "· pgup",
+    "what it asks for is above",
     "⋯",
 ];
 

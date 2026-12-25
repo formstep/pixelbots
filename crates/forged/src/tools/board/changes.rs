@@ -214,7 +214,8 @@ pub fn would_move(
         Ok(starts) => starts,
         Err((start, why)) => return Ok(Ok(Would::Stuck(start, why))),
     };
-    let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
+    let by = Who::Bot(to.by.clone());
+    let sets_off = starter.sets_off(conn, &card, column, by, &starts)?;
     // What it starts, by itself or by a routine, reads what's said on the
     // card too.
     let is_read = !sets_off.is_empty() || starts.iter().any(|start| start.card == card.number);

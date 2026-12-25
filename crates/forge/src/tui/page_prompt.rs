@@ -91,6 +91,9 @@ pub struct PagePrompt {
     /// What you're writing about, from when the keys came to the prompt: a
     /// card or a run that comes meanwhile doesn't change it.
     about: Option<About>,
+    /// Whether you're saying what's missing on a card that isn't done
+    /// (`not_done`), while you write.
+    pub(super) says_whats_missing: bool,
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
@@ -158,6 +161,7 @@ impl App {
             app.unsay();
             app.composer.unconfirm();
             if app.focus == Focus::Typing {
+                app.page_prompt.says_whats_missing = false;
                 app.focus = app.screen.focus(Focus::Within);
             }
         });

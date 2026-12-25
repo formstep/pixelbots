@@ -149,6 +149,7 @@ pub(crate) mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::new_factory::tests::{asked, naming};
+    use crate::tui::not_done::tests as done;
     use crate::tui::page_prompt::tests as prompts;
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
@@ -647,6 +648,10 @@ pub(crate) mod tests {
             settle(&mut app);
             app
         }),
+        ("whether a card is done", done::asked),
+        ("saying what's missing, empty", || done::saying("")),
+        ("saying what's missing", || done::saying("the header")),
+        ("waiting, a finished card selected", done::waiting),
         ("a budget ask", || card(vec![budget_ask(5, "all")])),
         ("a skill change", || card(vec![skill_change_ask(6)])),
         ("editing an ask's command", || {
@@ -771,6 +776,7 @@ pub(crate) mod tests {
         ("typing, empty", "⏎"),
         ("under the board, empty", "⏎"),
         ("under the board, refused", "⏎"),
+        ("saying what's missing, empty", "⏎"),
         ("a permission ask not yet seen", "↑/↓"),
     ];
 

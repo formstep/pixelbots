@@ -532,7 +532,7 @@ files = { write = "always" }
 }
 
 /// The next notification you get.
-async fn noticed(d: &mut Daemon) -> forged::Notice {
+pub async fn noticed(d: &mut Daemon) -> forged::Notice {
     let notice = tokio::time::timeout(harness::WAIT, d.noticed.recv()).await;
     notice.expect("you're notified").expect("a notice")
 }

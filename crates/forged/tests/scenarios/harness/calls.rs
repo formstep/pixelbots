@@ -4,11 +4,11 @@
 use super::Daemon;
 use forge::client::{Client, ClientError};
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalNotice, ApprovalParams, ApprovalResolveParams,
-    ChannelInfo, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
-    GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, PostParams, PostResult,
-    ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams, RunParams, RunSummary,
-    SnapshotInfo, method,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
+    ApprovalResolveParams, ChannelInfo, EventQueryParams, EventRecord, FactoryParams,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, PostParams,
+    PostResult, ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams, RunParams,
+    RunSummary, SnapshotInfo, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -63,6 +63,14 @@ pub async fn all_approvals(client: &Client) -> Vec<ApprovalInfo> {
     };
     let listed = client.call(method::APPROVAL_LIST, params).await;
     listed.expect("approval.list")
+}
+
+/// Every ask but those whether a card is done, which Forge makes by itself
+/// as a card's work ends.
+pub async fn asked_by_runs(client: &Client) -> Vec<ApprovalInfo> {
+    let mut all = all_approvals(client).await;
+    all.retain(|asked| asked.ask.kind() != ApprovalKind::Done);
+    all
 }
 
 /// The runs, newest first.
@@ -178,10 +186,24 @@ pub async fn resolve(
                 id,
                 answer,
                 command: command.map(String::from),
+                words: None,
             },
         )
         .await
         .map_err(rpc)
+}
+
+/// Say what's missing, in `words`, to ask `id` whether a card is done.
+pub async fn not_done(client: &Client, id: u64, words: &str) -> Result<ApprovalInfo, RpcError> {
+    let params = ApprovalResolveParams {
+        factory: None,
+        id,
+        answer: GrantScope::Deny,
+        command: None,
+        words: Some(words.into()),
+    };
+    let answered = client.call(method::APPROVAL_RESOLVE, params).await;
+    answered.map_err(rpc)
 }
 
 /// Every ask stored, as the store reads it back; stops the daemon.

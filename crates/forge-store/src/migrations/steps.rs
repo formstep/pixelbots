@@ -675,8 +675,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
             '$.written')
         WHERE kind = 'mention' AND json_type(payload, '$.written') IS NOT NULL;
     ",
+    // 41: a file a run edited as it's shown, from the run's folder, with
+    // its lines in and out, for the ask whether a card is done (spec §8.4).
+    // Of an edit from before, and of a file that's no text, no lines are
+    // known.
+    r"
+    ALTER TABLE file_changes ADD COLUMN shown TEXT;
+    ALTER TABLE file_changes ADD COLUMN added INTEGER;
+    ALTER TABLE file_changes ADD COLUMN removed INTEGER;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 40;
+pub const SCHEMA_VERSION: u32 = 41;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

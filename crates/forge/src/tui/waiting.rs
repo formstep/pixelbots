@@ -34,6 +34,8 @@ pub enum Item {
 /// The groups Waiting lists, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
+    /// First: the cards that wait for one hold up the most.
+    Done,
     Permission,
     Budget,
     RunStart,
@@ -49,6 +51,7 @@ impl Group {
     /// Its name in the list, as the mockup's first column.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Done => "done?",
             Self::Permission => "permission",
             Self::Budget => "budget",
             Self::RunStart => "run start",
@@ -63,6 +66,7 @@ impl Group {
 
     fn of(ask: &Ask) -> Self {
         match ask {
+            Ask::Done(_) => Self::Done,
             Ask::Permission(_) => Self::Permission,
             Ask::Budget(_) => Self::Budget,
             Ask::RunStart(_) => Self::RunStart,
@@ -270,6 +274,7 @@ mod tests {
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::stops::Stops;
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
+    use crate::tui::not_done::tests::done_ask;
     use forge_proto::{
         ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
         WaitReason,
@@ -383,6 +388,7 @@ mod tests {
                 ask(3, "all", "cargo test", &["cargo test"]),
                 request(4, 20),
                 budget_ask(5, "all"),
+                done_ask(7),
             ],
             &[9, 8],
         );
@@ -392,6 +398,7 @@ mod tests {
         assert_eq!(
             items(&app),
             [
+                Item::Ask(7),
                 Item::Ask(3),
                 Item::Ask(5),
                 Item::Ask(4),
@@ -401,11 +408,11 @@ mod tests {
                 Item::Run(8),
                 Item::Run(9),
             ],
-            "permission, budget, run start, mention, proposal, then interrupted runs"
+            "done, permission, budget, run start, mention, proposal, then interrupted runs"
         );
         // One count everywhere.
-        assert_eq!(app.waiting(), 8);
-        assert_eq!(app.waiting_selected(), Some(Item::Ask(3)));
+        assert_eq!(app.waiting(), 9);
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(7)));
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.screen, app.focus, app.current.as_str()),

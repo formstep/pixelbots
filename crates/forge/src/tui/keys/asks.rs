@@ -74,6 +74,7 @@ impl App {
         let scope = match answer.act {
             Act::Answer(scope) => scope,
             Act::Edit => return self.edit_ask(id, ask),
+            Act::SayWhatsMissing => return self.say_whats_missing(id),
         };
         let command = self.edit_for(id).map(String::from);
         if scope.keeps() && command.is_some() {
