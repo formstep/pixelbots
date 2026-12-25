@@ -115,13 +115,13 @@ impl App {
             } else {
                 Lit::Project(from.name.clone())
             };
-            self.light(&lit);
+            self.light_project(&lit);
         }
         effects
     }
 
     /// Light `lit`, if the page lists it.
-    fn light(&mut self, lit: &Lit) {
+    fn light_project(&mut self, lit: &Lit) {
         let at = |app: &Self| (app.overview_entries().iter()).position(|e| e.lit() == *lit);
         if let Some(place) = at(self) {
             self.overview.lit = Some(lit.clone());
@@ -138,7 +138,7 @@ impl App {
         let at = self.overview_at().unwrap_or(0);
         let to = at.saturating_add_signed(by).min(last);
         let lit = entries[to].lit();
-        self.light(&lit);
+        self.light_project(&lit);
     }
 
     /// `pgup`/`pgdn` there: as many entries on as the page shows.
@@ -167,13 +167,13 @@ impl App {
     /// only count them again.
     pub(super) fn open_lit(&mut self) -> Vec<Effect> {
         match self.overview_lit() {
-            Some(Lit::Project(name)) => self.go_to_chat(&name, Focus::Typing),
+            Some(Lit::Project(name)) => self.write_in_project(&name),
             Some(Lit::Quiet) => {
                 self.overview.quiet = match self.overview.quiet {
                     Quiet::Counted => Quiet::Listed,
                     Quiet::Listed => Quiet::Counted,
                 };
-                self.light(&Lit::Quiet);
+                self.light_project(&Lit::Quiet);
                 Vec::new()
             }
             None => Vec::new(),
@@ -192,7 +192,7 @@ impl App {
         if was == Focus::Within && self.overview_lit().as_ref() == Some(lit) {
             return self.open_lit();
         }
-        self.light(lit);
+        self.light_project(lit);
         Vec::new()
     }
 
@@ -211,7 +211,7 @@ impl App {
         self.overview.kept = shown.collect();
         listed(self);
         if let Some(lit) = lit {
-            self.light(&lit);
+            self.light_project(&lit);
         }
     }
 

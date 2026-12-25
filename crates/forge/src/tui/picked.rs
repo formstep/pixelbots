@@ -1,6 +1,5 @@
-//! What's picked (spec §17.2): the lead's chat or one project. The sidebar
-//! lists the projects, and the bots it lists are those of what's picked. A bot's own chat is opened over it: what you came from stays
-//! picked.
+//! What's picked (spec §17.2): the lead's chat or one project. A bot's own
+//! chat is opened over it: what you came from stays picked.
 //!
 //! The board shows what's picked in the chat: a project's cards, or every
 //! project's with the lead's chat picked. `p` steps through the boards
@@ -11,7 +10,7 @@
 //! listed only while it's picked, and the overview (`overview`) has the
 //! others.
 
-use super::app::{App, Effect, board};
+use super::app::{App, Effect};
 use forge_proto::{ALL, LEAD_CHAT, ProjectInfo};
 
 impl App {
@@ -20,19 +19,14 @@ impl App {
         &self.picked
     }
 
-    /// Whether the sidebar lists `project`, and not only the overview.
-    pub(super) fn lists(&self, project: &ProjectInfo) -> bool {
-        !project.quiet || project.name == self.picked()
+    /// The projects that aren't quiet, and the one that's picked.
+    fn listed_projects(&self) -> impl Iterator<Item = &ProjectInfo> {
+        let listed = |project: &&ProjectInfo| !project.quiet || project.name == self.picked();
+        self.projects.list.iter().filter(listed)
     }
 
-    /// The projects the sidebar lists, in its order.
-    pub fn listed_projects(&self) -> impl Iterator<Item = &ProjectInfo> {
-        let projects = self.projects.list.iter();
-        projects.filter(|project| self.lists(project))
-    }
-
-    /// The boards there are: every project's cards, then each project's that
-    /// the sidebar lists.
+    /// The boards there are: every project's cards, then each listed
+    /// project's.
     pub fn boards(&self) -> Vec<&str> {
         let projects = self.listed_projects().map(|project| project.name.as_str());
         std::iter::once(ALL).chain(projects).collect()
@@ -64,7 +58,7 @@ impl App {
     /// Show the board of what's picked, if another one is shown.
     pub(super) fn show_board_of_picked(&mut self) -> Vec<Effect> {
         let picked = self.board_of_picked();
-        board(self.board.show(&picked))
+        self.turn_board(&picked)
     }
 
     /// `p` and `P` on the board: the board `by` further, around the ends.
@@ -84,7 +78,7 @@ impl App {
     /// or every project's.
     pub(super) fn show_board(&mut self, name: &str) -> Vec<Effect> {
         if name == ALL {
-            board(self.board.show(ALL))
+            self.turn_board(ALL)
         } else {
             self.open(name)
         }

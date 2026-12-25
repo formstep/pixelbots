@@ -1,12 +1,12 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
 //! all projects, the board, the files, the factory and the settings, so that
-//! you can ask a bot from wherever you are; on a card's own page it writes on
-//! the card (`card_page`). Here is where such a message goes, what it says
+//! you can ask a bot from wherever you are; beside a project's list it writes
+//! to what's lit there: on a card (`card_page`), or in the project's chat. Here is where such a message goes, what it says
 //! it's about, and what came of it. Its keys are the composer's (`keys`), and
 //! it's drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
-use super::composer::{Composer, ComposerMode, Outgoing, Posted};
+use super::composer::{Composer, Outgoing, Posted};
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
@@ -55,7 +55,8 @@ impl About {
     fn screen(self) -> Screen {
         match self {
             Self::Projects => Screen::Projects,
-            Self::Board(_) | Self::Card(_) => Screen::Board,
+            Self::Board(_) => Screen::Board,
+            Self::Card(_) => Screen::Chat,
             Self::Files => Screen::Files,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
@@ -89,6 +90,11 @@ pub enum Said {
     Wrong(String),
     /// Why it wasn't; what you wrote is still in the prompt.
     Refused(String),
+    /// Why an earlier message wasn't: another draft is in the prompt, and
+    /// the message stands in `channel`, which isn't on screen.
+    NotSent { channel: String, why: String },
+    /// `card` was lit in the list of `project` and isn't one of its any more.
+    Gone { card: u64, project: String },
 }
 
 /// What the prompt keeps besides what you write, which is the composer's.
@@ -168,24 +174,26 @@ impl App {
             app.composer.unconfirm();
             if app.focus == Focus::Typing {
                 app.page_prompt.says_whats_missing = false;
-                app.focus = app.screen.focus(Focus::Within);
+                app.focus = app.nearest(Focus::Within);
             }
         });
     }
 
-    /// The page you're on, with what's picked on it now. None in the chat
-    /// and on what opens from it, and while there's no factory to ask.
-    fn about_now(&self) -> Option<About> {
+    /// The page you're on, with what's picked on it now. None in a chat but
+    /// for the card beside a project's list, on what opens from a chat, and
+    /// while there's no factory to ask.
+    pub(super) fn about_now(&self) -> Option<About> {
         if self.connection == Connection::NoFactory {
             return None;
         }
         match self.screen {
-            Screen::Chat | Screen::Waiting | Screen::Memory => None,
+            Screen::Chat => self.card_page().map(About::Card),
+            Screen::Waiting | Screen::Memory => None,
             Screen::Projects => Some(About::Projects),
-            Screen::Board => Some(match self.board.open {
-                Some(card) => About::Card(card),
-                None => About::Board(self.board.current().map(|card| card.number)),
-            }),
+            Screen::Board => {
+                let card = self.board.current().map(|card| card.number);
+                Some(About::Board(card))
+            }
             Screen::Files => Some(About::Files),
             Screen::Factory => Some(match self.factory.part {
                 Part::Overview => match self.selected_run() {
@@ -213,15 +221,20 @@ impl App {
         self.page_prompt.said.as_ref().map(|(said, _)| said)
     }
 
+    /// Whether `tab` writes in the prompt under what the keys are on.
+    pub(super) fn tab_writes(&self) -> bool {
+        self.has_page_prompt() || self.project_page().is_some()
+    }
+
     /// Hand the keys to the prompt under the page, if it has one.
     pub(super) fn write_here(&mut self) {
-        let Some(about) = self.about_now() else {
+        if !self.tab_writes() {
             return;
-        };
+        }
         // Who a message starts depends on where it's written.
         self.composer.unconfirm();
         self.page_prompt = PagePrompt {
-            about: Some(about),
+            about: self.about_now(),
             ..PagePrompt::default()
         };
         self.focus = Focus::Typing;
@@ -243,6 +256,14 @@ impl App {
             .as_ref()
             .is_some_and(|(_, over)| over != text)
         {
+            self.unsay();
+        }
+    }
+
+    /// A message that wasn't sent speaks for itself once the place it stands
+    /// in is on screen.
+    pub(super) fn settle_said(&mut self) {
+        if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
         }
     }
@@ -279,7 +300,7 @@ impl App {
         }
     }
 
-    fn say_on_page(&mut self, said: Said) {
+    pub(super) fn say_on_page(&mut self, said: Said) {
         self.page_prompt.said = Some((said, self.composer.text().to_string()));
     }
 
@@ -329,8 +350,7 @@ impl App {
     }
 
     /// What came of a message sent from a page: said over the prompt, or in
-    /// the chat where there's none. One that wasn't posted is yours to send
-    /// again.
+    /// the chat where there's none.
     pub(super) fn posted_from_page(
         &mut self,
         about: About,
@@ -338,7 +358,11 @@ impl App {
         answer: Result<Posted, String>,
     ) {
         // Else you've gone on to something else, or write already.
-        let waits = self.screen == about.screen() && self.focus != Focus::Typing;
+        let there = match about {
+            About::Card(card) => self.card_page() == Some(card),
+            _ => self.screen == about.screen(),
+        };
+        let waits = there && self.focus != Focus::Typing;
         match answer {
             // The message stands on the page itself: only what's wrong with
             // it is left to say.
@@ -355,16 +379,28 @@ impl App {
                 self.say_on_page(on_card.unwrap_or(Said::Sent { channel, posted }));
             }
             Ok(posted) => self.note_unknown(&posted),
-            Err(why) => {
-                if self.composer_mode() == ComposerMode::Empty {
-                    self.composer = sent.text.as_str().into();
-                }
-                if self.has_page_prompt() {
-                    self.refuse(why);
-                } else {
-                    self.note(&format!("forge: {why}"));
-                }
+            Err(why) => self.not_posted(sent, why),
+        }
+    }
+
+    /// `sent` wasn't posted, and why. It's the draft again of the place it
+    /// was for, whose prompt says why if you're there. Elsewhere that place
+    /// itself does, and also what you wrote if another draft is there.
+    pub(super) fn not_posted(&mut self, sent: Outgoing, why: String) {
+        let Outgoing { channel, text, .. } = sent;
+        let here = self.writes_in(&channel);
+        if !self.give_back(&channel, &text) {
+            let why = why.trim_end_matches('.').to_string();
+            let note = format!("forge: {why}. You wrote: {text}");
+            self.note_in(channel.clone(), &note);
+            // Where no messages show, only the prompt can say it.
+            if here && !self.shows_a_place() {
+                self.say_on_page(Said::NotSent { channel, why });
             }
+        } else if here {
+            self.refuse(why);
+        } else {
+            self.note_in(channel, &format!("forge: {why}"));
         }
     }
 }

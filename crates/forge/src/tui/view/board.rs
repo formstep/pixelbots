@@ -1,19 +1,19 @@
 //! The Board screen (spec §10.1, mockup `Board`): the boards' names where
 //! there's more than one and the last thing a change said, the columns of
 //! cards, and under them what the selected card's own lines don't say of it.
-//! A card that's open has all of it, as a place of the chat's.
+//! A card opens on its project's page.
 //!
 //! With the board's details off (spec §17.1) a card's state is said in
 //! words without run numbers. The columns are drawn by `columns`.
 
-mod columns;
+pub(super) mod columns;
 
 use super::chrome::{hrule, part};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
 use super::{Theme, inside};
-use crate::tui::app::{App, Connection, Screen};
+use crate::tui::app::{App, Connection};
 use crate::tui::board::Board;
 use crate::tui::not_done::whether_done;
 use crate::tui::spots::Target;
@@ -61,9 +61,6 @@ fn parts(app: &App, area: Rect) -> [Rect; 5] {
 
 pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
-    if b.open.is_some() && b.info.is_some() {
-        return super::chat::card_page(frame, app, t, area);
-    }
     let pad = blank(app, area);
     let [_, title, _, body, under] = parts(app, area);
     title_line(frame, app, t, title);
@@ -138,7 +135,7 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
 type Named = (Target, Span<'static>);
 
 /// Every board, in their order: the one shown by its name, and the others
-/// with how many of their cards are left, as the sidebar says it.
+/// with how many of their cards are left, as their own headings count them.
 fn named(app: &App, t: &Theme) -> Vec<Named> {
     let left = |board: &str| match app.projects.named(board) {
         Some(project) => project.open,
@@ -180,8 +177,8 @@ fn in_a_row(app: &App, boards: Vec<Named>, area: Rect) -> Vec<Span<'static>> {
 
 /// A card's state as the board says it: in words alone with the board's
 /// details off, with its run's number with them on (spec §17.1).
-fn said(app: &App, state: &State) -> String {
-    if app.details.shows(Screen::Board) {
+pub(super) fn said(app: &App, state: &State) -> String {
+    if app.details.shows(app.details_here()) {
         state.words()
     } else {
         state.overview()
@@ -207,7 +204,7 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
 
 /// What shows under a card: that its work didn't come in, once that asks
 /// you what to do, else its [`state`].
-fn state_now(app: &App, card: &CardInfo) -> Option<State> {
+pub(super) fn state_now(app: &App, card: &CardInfo) -> Option<State> {
     let ask = app.asks.whether_done(card.number).and_then(whether_done);
     let missed = ask.and_then(|done| done.missed.as_ref());
     if missed.is_some_and(|missed| missed.again) {

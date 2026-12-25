@@ -133,7 +133,7 @@ pub enum StarterCall {
 fn is_talk(e: &Entry) -> bool {
     match e.kind {
         Author::You | Author::Shell | Author::Bot => true,
-        Author::Forge | Author::Local => false,
+        Author::Forge | Author::Local | Author::Unread => false,
     }
 }
 

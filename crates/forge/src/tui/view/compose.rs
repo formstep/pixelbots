@@ -110,8 +110,9 @@ fn placeholder(app: &App) -> String {
     if let Some(form) = app.launch_form() {
         return first_launch::placeholder(form).to_string();
     }
-    // A card's page says what a message there does, whoever has the keys.
-    if let Some(ask) = app.card().filter(|_| app.card_page().is_none()) {
+    // Beside a project's list it says what a message there does, whoever has
+    // the keys.
+    if let Some(ask) = app.card().filter(|_| app.project_page().is_none()) {
         let whose = clean(&ask.requested_by);
         let what = match &ask.ask {
             Ask::Mention(_) => "mention",
@@ -122,6 +123,9 @@ fn placeholder(app: &App) -> String {
     }
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
+    }
+    if app.project_page().is_some() {
+        return page_prompt::in_a_project(app);
     }
     // With one bot there's no other to ask.
     let alone = || app.lead().filter(|_| app.bots.len() == 1);
@@ -201,9 +205,9 @@ mod tests {
                 answers: answers.map(Into::into),
                 ..shop(&["developer"])
             }]));
-            for open in ["all", "shop"] {
+            for (open, shell) in [("all", " · ! shell"), ("shop", "")] {
                 app.open(open);
-                let all = format!("{asks} · / commands · ! shell");
+                let all = format!("{asks} · / commands{shell}");
                 assert_eq!(composer(&app, SIZE), [all], "{open}");
             }
         }
@@ -339,7 +343,7 @@ mod tests {
             assert_eq!(color[0], rule, "{size:?}");
             assert_eq!(color.last(), Some(&rule), "flush on the footer's");
             assert_eq!(color.len(), usize::from(area.height) + 2);
-            // Without color the sidebar's edge joins the rule it meets.
+            // Without color the list's edge joins the rule it meets.
             assert_eq!(plain[0].replace('┴', "─"), rule, "{size:?}");
             assert_eq!(plain[1..], color[1..], "{size:?}");
         }

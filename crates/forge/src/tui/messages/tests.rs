@@ -56,6 +56,22 @@ pub fn older(app: &mut App, answer: Result<Page, String>) {
     });
 }
 
+/// Nothing was said in `channel`, and that's known.
+pub fn none_said(app: &mut App, channel: &str) {
+    app.update(Msg::History {
+        channel: channel.into(),
+        page: Page::new(Vec::new()),
+    });
+}
+
+/// What was said in `channel` can't be read, as `why` says.
+pub fn unread(app: &mut App, channel: &str, why: &str) {
+    app.update(Msg::HistoryUnread {
+        channel: channel.into(),
+        why: why.into(),
+    });
+}
+
 fn asks(before: i64) -> Vec<Effect> {
     vec![Effect::Request(Request::LoadOlder {
         channel: "all".into(),
@@ -370,6 +386,109 @@ fn a_line_written_before_the_messages_load_stands_after_those_from_before_it() {
     read(&mut app, 450);
     let own = app.entries().iter().position(|e| e.seq.is_none());
     assert_eq!(own, Some(200), "the page's messages are all older");
+}
+
+/// What stands at the right on the project's name and on a card of it.
+#[test]
+fn whats_said_is_loading_then_there_or_why_it_isnt() {
+    use crate::tui::project::Lit;
+    use crate::tui::project::tests::{forty, resize};
+    use crate::tui::theme::Theme;
+    use crate::tui::view::tests::{beside_list, buffer};
+    const NOTHING: &str = "Nothing here yet.";
+    let why = "the database is busy with another write that holds the messages.";
+    for (lit, place, other) in [(Lit::Name, "shop", "#83"), (Lit::Card(83), "#83", "shop")] {
+        let mut app = forty();
+        resize(&mut app, (80, 24));
+        app.light(lit);
+        let right = |app: &App| -> Vec<String> {
+            let shown = screen(app, 80, 24);
+            let rows = beside_list(&shown).into_iter();
+            rows.map(|row| row.trim_end().to_string()).collect()
+        };
+        let has = |app: &App, says: &str| right(app).iter().any(|row| row == says);
+        let loading = "     loading what was said…";
+        assert!(has(&app, loading), "{place}: {:#?}", right(&app));
+        assert!(!has(&app, &format!("     {NOTHING}")), "{place}");
+        unread(&mut app, other, "elsewhere");
+        assert!(has(&app, loading), "{place}: only {other} failed");
+
+        unread(&mut app, place, why);
+        let shown = right(&app);
+        let at = shown
+            .iter()
+            .position(|row| row.starts_with("     × what was"));
+        let at = at.unwrap_or_else(|| panic!("{place}: {shown:#?}"));
+        assert_eq!(
+            shown[at..at + 3],
+            [
+                "     × what was said didn't load: the database is",
+                "       busy with another write that holds the",
+                "       messages",
+            ],
+            "{place}: whole, under its first word"
+        );
+        assert!(!has(&app, loading), "{place}");
+        assert!(!shown.concat().contains("forge: "), "{place}: {shown:#?}");
+        let t = Theme::color();
+        let drawn = buffer(&app, &t, 80, 24);
+        let mark = drawn.content().iter().find(|cell| cell.symbol() == "×");
+        // `#84`'s own × comes later on the screen.
+        assert_eq!(mark.map(|cell| Some(cell.fg)), Some(t.bad.fg), "{place}");
+
+        none_said(&mut app, place);
+        assert!(!right(&app).concat().contains("didn't load"), "{place}");
+        assert_eq!(has(&app, &format!("     {NOTHING}")), place == "shop");
+    }
+}
+
+/// What came by itself stands under a first load that failed; read again,
+/// it's said where messages are missing.
+#[test]
+fn why_nothing_loaded_stands_where_it_is_missing() {
+    use crate::tui::board::tests::written_on;
+    use crate::tui::project::Lit;
+    use crate::tui::project::tests::{forty, resize};
+    let order = |app: &App, words: &[&str]| {
+        let shown = rows(app, (80, 24));
+        let at = |words: &&str| {
+            let found = shown.iter().position(|row| row.contains(*words));
+            found.unwrap_or_else(|| panic!("no {words:?} in:\n{}", shown.join("\n")))
+        };
+        assert!(words.iter().map(at).is_sorted(), "{}", shown.join("\n"));
+    };
+    let mut app = forty();
+    resize(&mut app, (80, 24));
+    app.update(posted(5, &said("shop", 5)));
+    unread(&mut app, "shop", "it's busy");
+    order(&app, &["didn't load: it's busy", "message 5"]);
+    // Asked for again, it says the last reason, once.
+    unread(&mut app, "shop", "it's locked");
+    assert!(!screen(&app, 80, 24).contains("busy"));
+
+    for (lit, place) in [(Lit::Name, "shop"), (Lit::Card(83), "#83")] {
+        let mut app = forty();
+        resize(&mut app, (80, 24));
+        app.light(lit);
+        match place {
+            "#83" => written_on(&mut app, 83, &[("qa", "bot", "message 1")]),
+            _ => {
+                app.update(Msg::History {
+                    channel: place.into(),
+                    page: page(place, 1, None),
+                });
+            }
+        }
+        unread(&mut app, place, "it's busy");
+        app.update(posted(8, &said(place, 8)));
+        order(&app, &["message 1", "didn't load: it's busy", "message 8"]);
+        app.update(Msg::History {
+            channel: place.into(),
+            page: page(place, 8, None),
+        });
+        assert!(!screen(&app, 80, 24).contains("didn't load"), "{place}");
+        order(&app, &["message 5", "message 8"]);
+    }
 }
 
 #[test]

@@ -208,7 +208,7 @@ fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static
         }
         Line::from(spans)
     };
-    let model = app.details.shows(app.screen).then_some(Told::Model);
+    let model = app.details.shows(app.details_here()).then_some(Told::Model);
     let less = [Told::Keys, Told::Whole, Told::Short];
     let mut ways = model.into_iter().chain(less).map(line);
     let fits = ways.find(|line| line.width() <= width);
@@ -275,7 +275,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
     };
     let alone = runs.is_empty();
     let starts = (!alone).then(|| Span::styled("starts ", t.muted));
-    let ladder: &[Rung] = if app.details.shows(app.screen) {
+    let ladder: &[Rung] = if app.details.shows(app.details_here()) {
         &SHOWN
     } else if from_page {
         &UNDER_A_PAGE
@@ -345,8 +345,8 @@ mod tests {
     fn the_confirm_line_marks_a_bot_that_isnt_in_the_project() {
         let mut app = app();
         app.update(listed(vec![project("reviews", &["qa"])]));
-        app.switch_details();
         app.open("reviews");
+        app.switch_details();
         app.composer = "@developer look".into();
         confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
@@ -377,6 +377,7 @@ mod tests {
         );
 
         app.open("all");
+        app.switch_details();
         app.composer = "@developer look".into();
         confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
@@ -472,8 +473,8 @@ mod tests {
     fn beside_all_the_named_bots_details_give_way_and_the_count_doesnt() {
         let mut app = app();
         app.update(listed(vec![project("reviews", &["qa", "lead"])]));
-        app.switch_details();
         app.open("reviews");
+        app.switch_details();
         let asked = ["developer", "qa", "lead"];
         let mut line = |width| line_for(&mut app, "@all @developer look", &asked, width);
         let why = "starts developer (sonnet; not in #reviews: reads only your message)";
@@ -567,8 +568,8 @@ mod tests {
     fn at_80_by_24_the_confirm_line_names_every_bot_and_marks_the_outsider() {
         let mut app = app();
         app.update(listed(vec![project("reviews", &["qa"])]));
-        app.switch_details();
         app.open("reviews");
+        app.switch_details();
         app.composer = "@developer @qa look".into();
         confirm(&mut app, &["developer", "qa"]);
         let line = line_of(&app, 80);

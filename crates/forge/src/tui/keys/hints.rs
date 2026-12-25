@@ -1,9 +1,10 @@
 //! The keys valid right now, as the footer shows them (spec §17.3):
 //! exactly the keys `keys` handles for the focus you're in, arrows first.
 
-use super::board;
 use super::mode::KeyMode;
+use super::project::{COLUMNS, ITS_CARDS, NEXT_PROJECT};
 use super::stops::Stops;
+use super::{board, project};
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
@@ -48,9 +49,7 @@ const BACK: (&str, &str) = ("esc", "back to the chat");
 /// What `tab` does in the lead's chat while something waits on you.
 const WHAT_WAITS: (&str, &str) = ("tab", "what waits");
 /// How the arrows change the screen.
-const SCREENS: (&str, &str) = ("←/→", "screens");
-/// Every project's cards, from the page of all projects.
-const COLUMNS: (&str, &str) = ("b", "columns");
+pub(super) const SCREENS: (&str, &str) = ("←/→", "screens");
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,12 +65,17 @@ pub enum Goes {
     OnTheCard,
     /// After those, from the footer's end.
     Last,
+    /// After all of those: a key you need fast.
+    NextToLast,
+    /// Never while another is there: the way out.
+    Stays,
 }
 
 /// When a narrow footer leaves the hint out.
 pub fn goes(app: &App, hint: &Hint) -> Goes {
     let (key, does) = hint;
-    let page = app.card_page().is_some();
+    let project = app.project_page().is_some();
+    let beside = project && matches!(app.focus, Focus::Within | Focus::Reading);
     match (key.as_ref(), does.as_ref()) {
         (HIDES, _) => Goes::AtOnce,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
@@ -87,8 +91,11 @@ pub fn goes(app: &App, hint: &Hint) -> Goes {
         ("pgup/pgdn", SCROLL) => Goes::Next,
         // On the page of all projects, which has other ways to both.
         does if [SCREENS, COLUMNS].contains(&does) && app.screen == Screen::Projects => Goes::Next,
-        // Before the way out of a card's page.
-        ("v" | "o", _) if page => Goes::Next,
+        // Forge is off, and there's nothing to stop.
+        ("^c", _) if project && app.connection == Connection::Lost => Goes::Next,
+        ("^c", _) if project => Goes::NextToLast,
+        ("esc", _) if project => Goes::Stays,
+        ("←/→" | "v" | "o" | "b" | "space" | "tab", _) if beside => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
         _ if answers_on_card(app).contains(hint) => Goes::OnTheCard,
         _ => Goes::Last,
@@ -98,7 +105,7 @@ pub fn goes(app: &App, hint: &Hint) -> Goes {
 /// A key and what it does, as the footer shows them.
 pub type Hint = (Cow<'static, str>, Cow<'static, str>);
 
-fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
+pub(super) fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
     pairs
         .iter()
         .map(|(k, l)| ((*k).into(), (*l).into()))
@@ -137,7 +144,12 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 keys.extend(answers(&card.ask));
                 keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
-            keys.extend(fixed(&[("esc", "later")]));
+            // Beside a project's list it isn't put off: it stays there.
+            let out = match app.project_page() {
+                Some(_) => ITS_CARDS,
+                None => ("esc", "later"),
+            };
+            keys.extend(fixed(&[out]));
             keys
         }
         KeyMode::Warning => warning(app),
@@ -149,6 +161,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         KeyMode::Typing(composer) => typing(app, composer),
         KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
         KeyMode::Navigating(screen) => navigating(app, screen),
+        KeyMode::Reading => project::text_hints(app),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Board => board::hints(app),
             Screen::Factory => factory(app),
@@ -157,7 +170,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
             Screen::Projects => projects(app),
-            Screen::Chat => Vec::new(),
+            Screen::Chat => project::list_hints(app),
         },
     };
     if mode.switches_prompt() && app.has_prompt() {
@@ -245,13 +258,13 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 
 /// Writing in the composer.
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
-    let out = if app.has_page_prompt() {
+    let beside = app.project_page().is_some();
+    let out = if beside {
+        ITS_CARDS.1
+    } else if app.has_page_prompt() {
         "back to the page"
-    } else if app.tab() == Tab::Lead || !app.has_overview() {
-        // With one project there's no list of them to go to.
-        "screens"
     } else {
-        "screens, projects"
+        "screens"
     };
     if app.saying_whats_missing().is_some() {
         return fixed(&[("⏎", "send"), ("esc", out)]);
@@ -270,6 +283,9 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 None => "send",
             };
             let mut keys = fixed(&[("⏎", enter), ("esc", out)]);
+            if beside && app.has_overview() {
+                keys.extend(fixed(&[NEXT_PROJECT]));
+            }
             if app.tab_opens_waiting() {
                 keys.extend(fixed(&[WHAT_WAITS]));
             }
@@ -303,7 +319,6 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
     let mut keys: Vec<(&str, &str)> = vec![SCREENS];
     match screen {
         Screen::Chat => return in_a_chat(app),
-        Screen::Board if app.card_page().is_some() => keys.push(("↓", "card")),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Factory => keys.push(("↓", app.factory.part.name())),
         Screen::Files => keys.push(("↓", "files")),
@@ -312,40 +327,31 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         Screen::Projects | Screen::Waiting | Screen::Memory => {}
     }
     if app.has_page_prompt() {
-        keys.push(if app.card_page().is_some() {
-            WRITE
-        } else {
-            ASK
-        });
+        keys.push(ASK);
     }
     fixed(&keys)
 }
 
-/// Moving around from the open chat: in the lead's the arrows scroll and
-/// `tab` opens what waits; in a project's they go through the sidebar, and
-/// `esc` goes on to all projects. In a bot's, `tab` opens its memory.
+/// Moving around from the lead's chat or a bot's: the arrows scroll. In the
+/// lead's `tab` opens what waits; in a bot's `esc` goes back to where you
+/// opened it, and `tab` opens its memory.
 fn in_a_chat(app: &App) -> Vec<Hint> {
-    let mut keys = vec![SCREENS];
+    let mut keys = fixed(&[SCREENS]);
+    if crate::tui::view::chat_scrolls(app) {
+        keys.extend(fixed(&[("↑/↓", SCROLL)]));
+    }
     if app.tab() == Tab::Lead {
-        if crate::tui::view::chat_scrolls(app) {
-            keys.push(("↑/↓", SCROLL));
-        }
         if app.waiting() > 0 {
-            keys.push(WHAT_WAITS);
+            keys.extend(fixed(&[WHAT_WAITS]));
         }
     } else {
-        if app.sidebar_rows().len() > 1 {
-            keys.push(("↑/↓", "projects, bots"));
-        }
-        if app.has_overview() {
-            keys.push(("esc", "projects"));
-        }
+        keys.push(("esc".into(), app.way_out_of_bot_chat()));
         if app.chat_bot().is_some() {
-            keys.push(("tab", "memory"));
+            keys.extend(fixed(&[("tab", "memory")]));
         }
     }
-    keys.push(("⏎", "or type to write"));
-    fixed(&keys)
+    keys.extend(fixed(&[("⏎", "or type to write")]));
+    keys
 }
 
 /// On the page of all projects.
@@ -381,7 +387,7 @@ fn memory(app: &App) -> Vec<Hint> {
 
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value, disconnects a server or gives
-/// the sidebar the terminal's width again. `space` and `s` do as `⏎` where
+/// a project's list the terminal's width again. `space` and `s` do as `⏎` where
 /// they switch or set, unsaid. A value is typed hidden, and a width being
 /// changed takes only `←`/`→`, `⏎` and `esc`. While
 /// `↑`/`↓` read past the selected line, only they and `esc` are said.
@@ -415,7 +421,7 @@ fn settings(app: &App) -> Vec<Hint> {
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
         (Line::Mac(Setting::Prompt), _) if app.prompt_off => keys.push(("⏎", "show it")),
         (Line::Mac(Setting::Prompt), _) => keys.push(("⏎", "hide it")),
-        (Line::Mac(Setting::Sidebar), _) => {
+        (Line::Mac(Setting::ListWidth), _) => {
             keys.push(("⏎", "change"));
             if app.panes.wanted.is_some() {
                 keys.push(("d", "terminal's width"));
@@ -815,13 +821,18 @@ mod tests {
     }
 
     #[test]
-    fn writing_in_a_projects_chat_esc_leads_to_the_projects_only_where_there_are_more() {
+    fn esc_leads_from_a_projects_chat_to_its_cards_and_on_to_all_projects_where_there_are_more() {
         use crate::tui::overview::tests::in_a_project;
         let mut only = with_bots();
         only.open("shop");
-        assert_eq!(hint_line(&only), "⏎ send · esc screens · ⇧tab hide");
-        let several = hint_line(&in_a_project(Focus::Typing));
-        assert_eq!(several, "⏎ send · esc screens, projects · ⇧tab hide");
+        let writing = "⏎ send · esc its cards · ⇧tab hide";
+        assert_eq!(hint_line(&only), writing);
+        let next = "⏎ send · esc its cards · ^j/^k next project · ⇧tab hide";
+        assert_eq!(hint_line(&in_a_project(Focus::Typing)), next);
+        only.focus = Focus::Within;
+        assert!(!hint_line(&only).contains("esc"), "{}", hint_line(&only));
+        let several = hint_line(&in_a_project(Focus::Within));
+        assert!(several.contains("esc projects"), "{several}");
     }
 
     #[test]

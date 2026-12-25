@@ -10,13 +10,15 @@ use super::{HANG, Theme, arrival, shell, steps};
 use crate::replies::Stream;
 use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
+use crate::tui::card_page::Unread;
 use crate::tui::details::Level;
 use crate::tui::markup::Reply;
 use crate::tui::messages::Entry;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::text::{clock, wrap, wrap_under};
 use crate::tui::view::words::{Words, mine};
+use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
@@ -97,6 +99,14 @@ impl Page<'_> {
         self.forge_says(e.ts_ms, &text).into()
     }
 
+    /// Why what was said here didn't load, whole.
+    pub fn unread(&self, e: &Entry) -> Block {
+        let says = format!("what was said didn't load: {}", one_line(&e.text));
+        let lines = wrap_under("× ", &says, self.width).into_iter();
+        let rows = lines.map(|line| Row::text(HANG, line, self.t.bad));
+        rows.collect::<Vec<_>>().into()
+    }
+
     /// What Forge says of a card's work; nothing if `e` isn't that.
     pub fn news(&self, e: &Entry) -> Block {
         let Some(news) = &e.news else {
@@ -127,11 +137,19 @@ impl Page<'_> {
     }
 
     /// Your message, and in its head when a bot will read it, if it's
-    /// `waiting` for one to.
-    pub fn yours(&self, e: &Entry, waiting: Option<&str>) -> Block {
+    /// `unread`: without the bot's name where that doesn't fit, as the facts
+    /// over the page have it.
+    pub fn yours(&self, e: &Entry, unread: Option<&Unread>) -> Block {
         let mut head = self.your_head(e.ts_ms);
-        if let Some(when) = waiting {
-            head.push(Span::styled(format!(" · {}", clean(when)), self.t.muted));
+        if let Some(unread) = unread {
+            let used: usize = head.iter().map(Span::width).sum();
+            let whole = clean(&format!(" · {} reads it {}", unread.bot, unread.when));
+            let says = if used + wide(&whole) <= self.width {
+                whole
+            } else {
+                format!(" · read {}", unread.when)
+            };
+            head.push(Span::styled(says, self.t.muted));
         }
         if e.hidden {
             head.push(Span::styled(
@@ -211,7 +229,7 @@ impl Page<'_> {
         arrival::stated((how, self.t.bad), &rest, self.t, self.width)
     }
 
-    /// A reply being written: its bot's spark spins, as in the sidebar.
+    /// A reply being written: its bot's spark spins.
     pub fn stream(&self, s: &Stream, goes_on: bool) -> Block {
         let mut rows = Stack::default();
         if !goes_on {

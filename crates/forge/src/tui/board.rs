@@ -13,13 +13,13 @@ mod workflows;
 pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
-use crate::tui::app::{Focus, Screen};
 use crate::tui::messages::Place;
 use forge::text::{clean, one_line};
 use forge_proto::{
     ALL, BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
     EventRecord, WorkflowInfo, WorkflowStatus,
 };
+use std::collections::HashMap;
 
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +48,8 @@ pub enum BoardMsg {
     Loaded(BoardInfo),
     /// The factory's boards.
     Boards(Vec<BoardSummary>),
+    /// They couldn't be listed.
+    Unlisted(String),
     Opened(Box<CardDetail>),
     /// A change was made, and the card is now as given; or why not.
     Changed(Result<Box<CardInfo>, String>),
@@ -63,6 +65,17 @@ pub enum BoardMsg {
         card: u64,
         why: String,
     },
+}
+
+/// Whether it's known which cards the projects have, those of boards that
+/// aren't shown too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Listed {
+    /// Asked for, or not yet.
+    #[default]
+    Loading,
+    Here,
+    Failed(String),
 }
 
 /// The last thing a change said, shown on the board's title line, and on a
@@ -96,23 +109,31 @@ impl Notice {
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
+    /// The other boards as they were when another was shown, by their
+    /// project: what shows until they're loaded again.
+    kept: HashMap<String, BoardInfo>,
+    /// Whether the board shown was loaded since it was turned to, so that a
+    /// card it hasn't isn't there any more.
+    fresh: bool,
+    /// Why it couldn't be loaded the last time.
+    pub failed: Option<String>,
     /// Whose board is shown: a project's, or `all` for every project's cards.
     pub picked: String,
     /// The projects' boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
+    /// Whether those are here as they are now.
+    pub listed: Listed,
     /// The column the keys are on, an index into [`Board::columns`].
     pub column: usize,
     /// The card the keys are on.
     pub selected: Option<u64>,
-    /// The card whose page is open (⏎), and its activity once it's loaded.
+    /// The card that's lit on its project's page, which stands beside the
+    /// list there, and its activity once it's loaded.
     pub open: Option<u64>,
     pub detail: Option<CardDetail>,
     /// Why its details didn't load the last time they were asked for, until
     /// they do.
     pub unopened: Option<String>,
-    /// The chat or Waiting, where the open card was opened from there, and
-    /// the focus you had: `esc` goes back to it.
-    pub back_to: Option<(Screen, Focus)>,
     /// Where the open card's page is scrolled to; none until all of the
     /// card is here, and then where it opened.
     pub place: Option<Place>,
@@ -134,12 +155,15 @@ impl Default for Board {
             info: None,
             picked: ALL.into(),
             boards: Vec::new(),
+            listed: Listed::default(),
             column: 0,
             selected: None,
             open: None,
             detail: None,
             unopened: None,
-            back_to: None,
+            kept: HashMap::new(),
+            fresh: false,
+            failed: None,
             place: None,
             awaiting: false,
             notice: None,
@@ -159,7 +183,8 @@ impl Board {
         calls
     }
 
-    fn reload(&self) -> Vec<BoardCall> {
+    fn reload(&mut self) -> Vec<BoardCall> {
+        self.listed = Listed::Loading;
         let mut calls = vec![BoardCall::Load(self.picked.clone()), BoardCall::Boards];
         calls.extend(self.open.map(BoardCall::Open));
         calls
@@ -194,14 +219,20 @@ impl Board {
     /// An answer from forged.
     pub fn take(&mut self, msg: BoardMsg) {
         match msg {
-            BoardMsg::Loaded(info) if self.wants(&info) => self.loaded(info),
-            BoardMsg::Boards(boards) => self.boards = boards,
+            BoardMsg::Loaded(info) if self.wants(&info) => {
+                self.loaded(info);
+                (self.fresh, self.failed) = (true, None);
+            }
+            BoardMsg::Boards(boards) => (self.boards, self.listed) = (boards, Listed::Here),
+            BoardMsg::Unlisted(why) => self.listed = Listed::Failed(clean(&why)),
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
             BoardMsg::Held(reply) => self.held(reply),
             BoardMsg::Workflows(list) => self.workflows = list,
             BoardMsg::Failed(why) => {
-                self.notice = Some(Notice::refusal(clean(&why)));
+                let why = clean(&why);
+                self.failed = Some(why.clone());
+                self.notice = Some(Notice::refusal(why));
             }
             BoardMsg::Unopened { card, why } if self.open == Some(card) => {
                 self.unopened = Some(clean(&why));
@@ -317,6 +348,15 @@ impl Board {
         if let Some(column) = card.and_then(|c| self.column_of(c)) {
             self.column = column;
             self.selected = Some(number);
+        }
+    }
+
+    /// Take the keys to the first card there is.
+    pub fn pick_first(&mut self) {
+        let mut columns = (0..self.columns().len()).map(|at| self.cards_in(at));
+        let first = columns.find_map(|cards| cards.first().map(|card| card.number));
+        if let Some(first) = first {
+            self.pick(first);
         }
     }
 
@@ -486,6 +526,23 @@ pub(crate) mod tests {
         });
         let page = Page::new(messages.collect());
         app.update(Msg::History { channel, page });
+    }
+
+    /// forged sends the board `info`, and which cards each project has.
+    pub fn arrives(app: &mut App, info: BoardInfo) {
+        let mut boards: Vec<BoardSummary> = Vec::new();
+        for card in &info.cards {
+            match boards.iter_mut().find(|b| b.project == card.project) {
+                Some(its) => its.numbers.push(card.number),
+                None => boards.push(BoardSummary {
+                    project: card.project.clone(),
+                    cards: Vec::new(),
+                    numbers: vec![card.number],
+                }),
+            }
+        }
+        app.update(Msg::Board(BoardMsg::Boards(boards)));
+        app.update(Msg::Board(BoardMsg::Loaded(info)));
     }
 
     /// The columns of a board that doesn't name its own.

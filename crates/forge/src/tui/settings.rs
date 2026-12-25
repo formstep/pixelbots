@@ -1,12 +1,12 @@
 //! This Mac's display (spec §17.2, settings): which screens show their
 //! details, whether colors are on, whether the TUI takes the mouse,
-//! whether the prompt is at the foot of every screen, and the sidebar's
+//! whether the prompt is at the foot of every screen, and the list's
 //! width. The TUI keeps it in `tui.toml` in Forge's data
 //! folder, never in forged's `local.toml`: it's read once when the TUI
 //! starts and handed to the app, and the runtime writes it again whenever
 //! it changes. A missing or broken file is the defaults. `NO_COLOR` still
 //! wins over colors on. The Settings screen's state and its keys are here:
-//! `⏎` acts on the selected line, the sidebar's width changes with `⏎` and
+//! `⏎` acts on the selected line, the list's width changes with `⏎` and
 //! `←`/`→` and is kept only on `⏎`, and nothing acts on a line `↑`/`↓`
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
@@ -18,7 +18,7 @@ pub mod lines;
 
 use super::app::{App, Effect, Focus, Screen};
 use super::details::Details;
-use super::panes::{SIDEBAR_FROM, SIDEBAR_MAX, SIDEBAR_MIN, widest};
+use super::panes::{LIST_FROM, LIST_MAX, LIST_MIN, widest};
 use super::view::{self, SettingsWalk};
 use anyhow::Context;
 use lines::Line;
@@ -41,20 +41,20 @@ pub struct Display {
     pub mouse: bool,
     /// Whether the prompt is drawn while you aren't writing in it.
     pub prompt: bool,
-    /// The sidebar's width as you dragged it; `None` for the terminal's.
-    pub sidebar: Option<u16>,
+    /// The list's width as you dragged it; `None` for the terminal's.
+    pub list: Option<u16>,
 }
 
 impl Default for Display {
     /// Every screen's details off, colors on, the mouse taken, the prompt
-    /// shown, and the sidebar as wide as the terminal makes it.
+    /// shown, and the list as wide as the terminal makes it.
     fn default() -> Self {
         Self {
             details: Details::default(),
             colors: true,
             mouse: true,
             prompt: true,
-            sidebar: None,
+            list: None,
         }
     }
 }
@@ -67,6 +67,7 @@ struct File {
     mouse: bool,
     prompt: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The list's width, by the name it had when a sidebar held the list.
     sidebar: Option<u16>,
     details: BTreeMap<String, bool>,
 }
@@ -87,7 +88,7 @@ impl From<&Display> for File {
             colors: d.colors,
             mouse: d.mouse,
             prompt: d.prompt,
-            sidebar: d.sidebar,
+            sidebar: d.list,
             details,
         }
     }
@@ -95,7 +96,7 @@ impl From<&Display> for File {
 
 impl From<File> for Display {
     /// What the file says, checked: a screen it names that has no details
-    /// is left out, and a width past the sidebar's ends is brought in.
+    /// is left out, and a width past the list's ends is brought in.
     fn from(f: File) -> Self {
         let shown = |s: &&Screen| f.details.get(s.name()).copied().unwrap_or(false);
         Self {
@@ -103,7 +104,7 @@ impl From<File> for Display {
             colors: f.colors,
             mouse: f.mouse,
             prompt: f.prompt,
-            sidebar: f.sidebar.map(|w| w.clamp(SIDEBAR_MIN, SIDEBAR_MAX)),
+            list: f.sidebar.map(|w| w.clamp(LIST_MIN, LIST_MAX)),
         }
     }
 }
@@ -191,7 +192,7 @@ pub enum Setting {
     Prompt,
     /// Changed here with `⏎` and `←`/`→`, or by dragging the divider in
     /// the chat.
-    Sidebar,
+    ListWidth,
 }
 
 impl Setting {
@@ -209,13 +210,13 @@ impl Setting {
         all[N] = Self::Colors;
         all[N + 1] = Self::Mouse;
         all[N + 2] = Self::Prompt;
-        all[N + 3] = Self::Sidebar;
+        all[N + 3] = Self::ListWidth;
         all
     };
 
     /// Whether it's on or off, so `space` switches it as `⏎` does.
     pub fn switches(self) -> bool {
-        self != Self::Sidebar
+        self != Self::ListWidth
     }
 }
 
@@ -233,7 +234,7 @@ pub struct Settings {
     /// Whether `/secrets` opened the screen, to land on the secrets once
     /// they're listed.
     pub to_secrets: bool,
-    /// The sidebar's width while `⏎` changes it: kept as the display's
+    /// The list's width while `⏎` changes it: kept as the display's
     /// only on `⏎` again, dropped on `esc` or when you leave the screen.
     pub resizing: Option<u16>,
     /// The page's top row while `↑`/`↓` read past rows no line stands on;
@@ -275,7 +276,7 @@ impl App {
             // The keys in it would have it drawn.
             app.focus = Focus::Navigating;
         }
-        app.panes.wanted = display.sidebar;
+        app.panes.wanted = display.list;
         app.settings = Settings {
             colors: display.colors,
             no_color,
@@ -292,7 +293,7 @@ impl App {
             colors: self.settings.colors,
             mouse: self.mouse_captured,
             prompt: !self.prompt_off,
-            sidebar: self.panes.wanted,
+            list: self.panes.wanted,
         }
     }
 
@@ -336,7 +337,7 @@ impl App {
             (KeyCode::Char(' '), Line::Mac(setting)) if setting.switches() => {
                 return self.change_setting(*setting);
             }
-            (KeyCode::Char('d'), Line::Mac(Setting::Sidebar)) => self.panes.wanted = None,
+            (KeyCode::Char('d'), Line::Mac(Setting::ListWidth)) => self.panes.wanted = None,
             (KeyCode::Enter | KeyCode::Char(' '), Line::Routine(name)) => {
                 return self.keep_line_shown(|app| app.routines.switch(name));
             }
@@ -384,7 +385,7 @@ impl App {
         }
     }
 
-    /// `⏎` on `setting`: switch it, or start changing the sidebar's width
+    /// `⏎` on `setting`: switch it, or start changing the list's width
     /// from what it is now.
     fn change_setting(&mut self, setting: Setting) -> Vec<Effect> {
         match setting {
@@ -393,12 +394,12 @@ impl App {
             Setting::Mouse => return vec![self.switch_mouse()],
             Setting::Prompt if self.prompt_off => self.show_prompt(),
             Setting::Prompt => self.hide_prompt(),
-            Setting::Sidebar => self.settings.resizing = Some(self.panes.sidebar()),
+            Setting::ListWidth => self.settings.resizing = Some(self.panes.list()),
         }
         Vec::new()
     }
 
-    /// A key while the sidebar's width is changed: `←`/`→` take a column
+    /// A key while the list's width is changed: `←`/`→` take a column
     /// off or add one, within what fits; `⏎` keeps it and `esc` puts the
     /// old one back. No other key does anything.
     fn resizing_key(&mut self, key: KeyEvent) {
@@ -409,7 +410,7 @@ impl App {
         let widest = widest(self.panes.width);
         match key.code {
             KeyCode::Left | KeyCode::Char('h') => {
-                self.settings.resizing = Some(width.saturating_sub(1).max(SIDEBAR_MIN));
+                self.settings.resizing = Some(width.saturating_sub(1).max(LIST_MIN));
             }
             KeyCode::Right | KeyCode::Char('l') => {
                 self.settings.resizing = Some((width + 1).min(widest));
@@ -423,13 +424,12 @@ impl App {
         }
     }
 
-    /// The sidebar's width being changed, within what fits the terminal
+    /// The list's width being changed, within what fits the terminal
     /// now; `None` unless it's being changed and the terminal has a
-    /// sidebar.
+    /// list beside something.
     pub fn resizing(&self) -> Option<u16> {
         let width = self.settings.resizing?;
-        (self.panes.width >= SIDEBAR_FROM)
-            .then(|| width.clamp(SIDEBAR_MIN, widest(self.panes.width)))
+        (self.panes.width >= LIST_FROM).then(|| width.clamp(LIST_MIN, widest(self.panes.width)))
     }
 }
 
@@ -445,7 +445,7 @@ pub(crate) mod tests {
             colors: false,
             mouse: false,
             prompt: false,
-            sidebar: Some(34),
+            list: Some(34),
         }
     }
 
@@ -457,10 +457,10 @@ pub(crate) mod tests {
         assert_eq!(Display::read(&path), changed());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("files = true"), "screens by name: {text}");
-        assert!(text.contains("board = false"), "{text}");
+        assert!(text.contains("projects = false"), "{text}");
 
         Display::default().write(&path).unwrap();
-        assert_eq!(Display::read(&path), Display::default(), "no sidebar");
+        assert_eq!(Display::read(&path), Display::default(), "no list");
     }
 
     #[test]
@@ -484,12 +484,12 @@ pub(crate) mod tests {
         assert!(read.prompt, "from before the prompt could be hidden");
         std::fs::write(
             &path,
-            "sidebar = 3\n[details]\ngit = true\nsecrets = true\nboard = true\nnope = true\n",
+            "sidebar = 3\n[details]\ngit = true\nsecrets = true\nprojects = true\nboard = true\n",
         )
         .unwrap();
         let read = Display::read(&path);
-        assert_eq!(read.sidebar, Some(SIDEBAR_MIN), "brought within its ends");
-        assert_eq!(read.details, [Screen::Board].into_iter().collect());
+        assert_eq!(read.list, Some(LIST_MIN), "brought within its ends");
+        assert_eq!(read.details, [Screen::Projects].into_iter().collect());
     }
 
     #[test]
@@ -531,7 +531,7 @@ pub(crate) mod tests {
                 Setting::Colors,
                 Setting::Mouse,
                 Setting::Prompt,
-                Setting::Sidebar
+                Setting::ListWidth
             ]
         );
     }
@@ -694,7 +694,7 @@ pub(crate) mod tests {
         for line in on_factory().settings_lines() {
             let enter = after(on_factory, &line, KeyCode::Enter);
             let second = match line {
-                Line::Mac(Setting::Sidebar) => {
+                Line::Mac(Setting::ListWidth) => {
                     let space = after(on_factory, &line, KeyCode::Char(' '));
                     assert_eq!(space, (Vec::new(), before(on_factory, &line)));
                     continue;
@@ -707,33 +707,33 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sidebars_width_changes_within_its_ends_and_is_kept_only_on_enter() {
+    fn the_lists_width_changes_within_its_ends_and_is_kept_only_on_enter() {
         for (width, widest) in [(80, 35), (130, 48)] {
             let mut app = on_settings();
             app.update(crate::tui::app::Msg::Resized { width, height: 30 });
-            select(&mut app, Setting::Sidebar);
-            let usual = app.panes.sidebar();
+            select(&mut app, Setting::ListWidth);
+            let usual = app.panes.list();
             press(&mut app, KeyCode::Enter);
             assert_eq!(app.resizing(), Some(usual), "{width}");
             for _ in 0..60 {
                 press(&mut app, KeyCode::Right);
             }
             assert_eq!(app.resizing(), Some(widest), "{width}");
-            assert_eq!(app.display().sidebar, None, "not kept yet");
+            assert_eq!(app.display().list, None, "not kept yet");
             for _ in 0..60 {
                 press(&mut app, KeyCode::Left);
             }
-            assert_eq!(app.resizing(), Some(SIDEBAR_MIN), "{width}");
+            assert_eq!(app.resizing(), Some(LIST_MIN), "{width}");
             for key in [KeyCode::Down, KeyCode::Up, KeyCode::Char('v')] {
                 press(&mut app, key);
             }
-            assert_eq!(app.settings_line(), Line::Mac(Setting::Sidebar));
+            assert_eq!(app.settings_line(), Line::Mac(Setting::ListWidth));
             assert!(!app.details.shows(Screen::Settings), "v is nothing here");
             press(&mut app, KeyCode::Right);
             press(&mut app, KeyCode::Enter);
             assert_eq!(app.settings.resizing, None);
-            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1), "kept");
-            assert_eq!(app.panes.sidebar(), SIDEBAR_MIN + 1);
+            assert_eq!(app.display().list, Some(LIST_MIN + 1), "kept");
+            assert_eq!(app.panes.list(), LIST_MIN + 1);
 
             // Put back on esc, and when you leave the screen.
             press(&mut app, KeyCode::Enter);
@@ -741,30 +741,30 @@ pub(crate) mod tests {
             press(&mut app, KeyCode::Esc);
             assert_eq!(app.settings.resizing, None);
             assert_eq!(app.focus, Focus::Within, "esc left the width only");
-            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1));
+            assert_eq!(app.display().list, Some(LIST_MIN + 1));
             press(&mut app, KeyCode::Enter);
             press(&mut app, KeyCode::Right);
             crate::tui::keys::tests::ctrl(&mut app, 'j');
             app.show(Screen::Settings, Focus::Within);
             assert_eq!(app.settings.resizing, None);
-            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1));
+            assert_eq!(app.display().list, Some(LIST_MIN + 1));
 
             // `d`: the terminal's width again.
             press(&mut app, KeyCode::Char('d'));
-            assert_eq!(app.display().sidebar, None);
-            assert_eq!(app.panes.sidebar(), usual);
+            assert_eq!(app.display().list, None);
+            assert_eq!(app.panes.list(), usual);
         }
     }
 
     #[test]
-    fn a_width_change_ends_when_the_terminal_narrows_past_the_sidebar() {
+    fn a_width_change_ends_when_the_terminal_narrows_past_the_list() {
         use crate::tui::app::Msg;
         let mut app = on_settings();
         app.update(Msg::Resized {
             width: 80,
             height: 30,
         });
-        select(&mut app, Setting::Sidebar);
+        select(&mut app, Setting::ListWidth);
         press(&mut app, KeyCode::Enter);
         assert!(app.resizing().is_some());
         app.update(Msg::Resized {
@@ -812,7 +812,7 @@ pub(crate) mod tests {
                 "↑/↓ setting   tab ask   ⏎ give it back   esc screens",
             ),
             (
-                Line::Mac(Setting::Sidebar),
+                Line::Mac(Setting::ListWidth),
                 "↑/↓ setting   tab ask   ⏎ change   esc screens",
             ),
             (
@@ -843,7 +843,7 @@ pub(crate) mod tests {
             hint_line(&app),
             "↑/↓ setting   tab ask   ⏎ take it   esc screens"
         );
-        select(&mut app, Setting::Sidebar);
+        select(&mut app, Setting::ListWidth);
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
@@ -879,9 +879,9 @@ pub(crate) mod tests {
             height: 40,
         });
         crate::tui::view::tests::screen(&app, 120, 40);
-        app.mouse(at(MouseEventKind::Down(MouseButton::Left), 30, 10));
+        app.mouse(at(MouseEventKind::Down(MouseButton::Left), 46, 10));
         app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 38, 10));
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 38, 10));
-        assert_eq!(app.display().sidebar, Some(38));
+        assert_eq!(app.display().list, Some(38));
     }
 }

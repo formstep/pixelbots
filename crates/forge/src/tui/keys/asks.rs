@@ -25,7 +25,6 @@ impl App {
         // gives no answer on the way in.
         if key.code == KeyCode::Enter && self.focus == Focus::Navigating {
             self.focus = Focus::Typing;
-            self.leave_the_prompt_of_a_page();
             return Vec::new();
         }
         let gives = |answer: &Answer| match key.code {
@@ -37,6 +36,8 @@ impl App {
             return self.give(id, &ask, answer);
         }
         match key.code {
+            // Beside a project's list the way out leaves it where it is.
+            KeyCode::Esc if self.project_page().is_some() => self.back_to_list(),
             KeyCode::Esc => {
                 self.sought = None;
                 self.asks.put_off(id);
@@ -100,6 +101,7 @@ impl App {
                 ..
             }) => {
                 let text = self.edit_for(id).unwrap_or(line).into();
+                self.set_draft_aside();
                 self.composer = Composer::AskEdit { id, text };
                 self.focus = Focus::Typing;
                 Vec::new()
@@ -118,12 +120,9 @@ impl App {
             KeyCode::Enter if key.modifiers.is_empty() => {
                 let command = self.composer.take().trim().to_string();
                 self.asks.edited(id, command);
-                self.leave_the_prompt_of_a_page();
+                self.back_to_the_ask();
             }
-            KeyCode::Esc => {
-                self.composer = Composer::default();
-                self.leave_the_prompt_of_a_page();
-            }
+            KeyCode::Esc => self.back_to_the_ask(),
             KeyCode::Up | KeyCode::Down => {
                 let by = if key.code == KeyCode::Up { -1 } else { 1 };
                 self.step_row(by);
@@ -133,11 +132,12 @@ impl App {
         Vec::new()
     }
 
-    /// The chat's composer has the keys under an ask, and once it's gone;
-    /// on a card's page the page has them.
-    fn leave_the_prompt_of_a_page(&mut self) {
-        if self.card_page().is_some() {
-            self.focus = Focus::Within;
+    /// The command is edited: the prompt has your draft again, and the ask
+    /// the keys. In the lead's chat it has them over the composer's.
+    fn back_to_the_ask(&mut self) {
+        self.take_draft_back();
+        if self.project_page().is_some() {
+            self.focus = Focus::Reading;
         }
     }
 }

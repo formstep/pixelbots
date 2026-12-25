@@ -11,7 +11,15 @@ impl Board {
             return Vec::new();
         }
         self.leave_cards();
+        if let Some(as_it_was) = self.kept.remove(picked) {
+            self.loaded(as_it_was);
+        }
         self.turn_to(picked)
+    }
+
+    /// Whether card `number` was on the shown board and isn't any more.
+    pub fn is_gone(&self, number: u64) -> bool {
+        self.fresh && self.among_shown(number).is_none()
     }
 
     /// Show the board of `picked` once it's loaded, and until then the one
@@ -22,6 +30,7 @@ impl Board {
             return Vec::new();
         }
         self.picked = picked.into();
+        (self.fresh, self.failed) = (false, None);
         if self.visited {
             self.reload()
         } else {
@@ -51,9 +60,12 @@ impl Board {
         cards.into_iter().find(|card| card.number == number)
     }
 
-    /// Nothing of the board before stays on screen or under the keys.
+    /// Nothing of the board before stays on screen or under the keys: it's
+    /// kept for when you're back.
     fn leave_cards(&mut self) {
-        self.info = None;
+        if let Some(info) = self.info.take() {
+            self.kept.insert(info.project.clone(), info);
+        }
         self.selected = None;
         self.column = 0;
         self.open = None;

@@ -168,6 +168,7 @@ fn a_run_that_asks_you_says_what() {
 /// What it read from outside, and which card it's for, a click from it.
 #[test]
 fn a_run_says_what_tainted_it_and_opens_its_card() {
+    use crate::tui::board::tests::{arrives, board};
     let mut app = on(&Item::Run(150), WIDE);
     let mut runs = app.runs.clone();
     runs[3].tainted = true;
@@ -175,8 +176,9 @@ fn a_run_says_what_tainted_it_and_opens_its_card() {
     runs[3].card = Some(61);
     app.update(Msg::Runs(runs));
     says(&drawn(&app), &["a web page", "card #61 Export endpoint"]);
+    arrives(&mut app, board());
     click_on(&mut app, "card     #61");
-    assert_eq!(app.screen, crate::tui::app::Screen::Board);
+    assert_eq!(app.card_page(), Some(61));
 }
 
 /// None of what it says is an escape the terminal acts on.

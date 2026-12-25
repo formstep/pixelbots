@@ -1,5 +1,6 @@
-//! A card's page (spec §17.2): the card open on the board is a place like a
-//! project, and its page draws that place with the chat's own rows. Here is
+//! A card's page (spec §17.2): the card lit in a project's list is a place
+//! like the project's chat, and stands beside the list as that does, drawn
+//! with the chat's own rows. Here is
 //! which place the screen shows and where that's scrolled to, what a message
 //! of yours on the card does, and which of them its bot has yet to read.
 //! How it looks is `view::chat::card`'s.
@@ -67,6 +68,13 @@ impl fmt::Display for When {
     }
 }
 
+/// Which bot reads a message of yours that it hasn't yet, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    pub bot: String,
+    pub when: When,
+}
+
 /// Whom a message on a card names.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Named<'a> {
@@ -80,22 +88,22 @@ struct Named<'a> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Order {
     pub read: Vec<usize>,
-    /// Yours that its bot has yet to read, which stand last, and what the
-    /// head of each says of that.
-    pub unread: Vec<(usize, String)>,
+    /// Yours that its bot has yet to read, which stand last, and which bot
+    /// reads each when.
+    pub unread: Vec<(usize, Unread)>,
 }
 
 impl App {
-    /// The card whose page is on screen.
+    /// The card whose page is on screen: the one lit in its project's list.
     pub fn card_page(&self) -> Option<u64> {
         let open = self.board.open;
-        open.filter(|_| self.screen == Screen::Board)
+        open.filter(|_| self.project_page().is_some())
     }
 
     /// Whether the screen shows a place's messages: the open chat's or a
     /// card's.
     pub fn shows_a_place(&self) -> bool {
-        self.screen == Screen::Chat || self.card_page().is_some()
+        self.screen == Screen::Chat && !self.list_covers()
     }
 
     /// The place you're in: the card whose page is on screen, or else the
@@ -131,22 +139,33 @@ impl App {
 
     /// How much the screen you're on shows of a run's machinery.
     pub fn level_here(&self) -> Level {
-        self.details.level(match self.card_page() {
-            Some(_) => Screen::Board,
-            None => Screen::Chat,
-        })
+        self.details.level(self.details_here())
     }
 
-    /// Open card `number`'s page where it opens, with nothing left of the
-    /// one before.
+    /// Open card `number`'s page where you left it, or where it opens, with
+    /// nothing of the one before on it.
     pub(super) fn enter_card(&mut self, number: u64) {
+        self.leave_card();
         self.board.open = Some(number);
-        self.board.detail = None;
-        self.board.unopened = None;
-        self.board.place = None;
+        self.board.place = self.places.remove(&format!("#{number}"));
         self.folds.left();
         self.left_page();
         self.settle_page();
+    }
+
+    /// Close the open card, if there's one: where you were on its page is
+    /// kept.
+    pub(super) fn leave_card(&mut self) {
+        let Some(card) = self.board.open.take() else {
+            return;
+        };
+        if let Some(place) = self.board.place.take() {
+            self.places.insert(format!("#{card}"), place);
+        }
+        self.board.detail = None;
+        self.board.unopened = None;
+        self.board.notice = None;
+        self.sought = None;
     }
 
     /// Once all of an opened card is here, hold the place it opened at, so
@@ -341,7 +360,13 @@ impl App {
             let during = came_during(&runs, e).filter(|_| to_it);
             let last = during.and_then(|run| last_of.get(run.id.as_str()));
             match (unread, last) {
-                (Some(when), _) => order.unread.push((index, format!("{bot} reads it {when}"))),
+                (Some(when), _) => order.unread.push((
+                    index,
+                    Unread {
+                        bot: bot.clone(),
+                        when,
+                    },
+                )),
                 (None, Some(&last)) if last > index => moved.entry(last).or_default().push(index),
                 _ => order.read.push(index),
             }

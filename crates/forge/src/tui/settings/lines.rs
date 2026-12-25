@@ -3,14 +3,14 @@
 //! factory's settings that can be changed here. A row Settings can't
 //! change is drawn but isn't a line: the projects, the factory's
 //! files, a server that needs nothing, colors while `NO_COLOR` is set and the
-//! sidebar's width in a terminal too narrow for a sidebar. Moving in it,
+//! list's width in a terminal too narrow for a list beside anything. Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
 //! for This Mac, `routines`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
 use crate::tui::app::{App, Effect, Request};
-use crate::tui::panes::SIDEBAR_FROM;
+use crate::tui::panes::LIST_FROM;
 use crate::tui::secrets::{SecretCall, connectable};
 
 /// A part of the Settings screen that has lines, in the order they stand.
@@ -78,12 +78,12 @@ impl App {
     }
 
     /// Whether Settings can change `setting` now: colors not while
-    /// `NO_COLOR` is set, and the sidebar's width not while the terminal
-    /// is too narrow for a sidebar.
+    /// `NO_COLOR` is set, and the list's width not while the terminal
+    /// is too narrow for a list.
     pub fn changeable(&self, setting: Setting) -> bool {
         match setting {
             Setting::Colors => !self.settings.no_color,
-            Setting::Sidebar => self.panes.width >= SIDEBAR_FROM,
+            Setting::ListWidth => self.panes.width >= LIST_FROM,
             Setting::Details(_) | Setting::Mouse | Setting::Prompt => true,
         }
     }
@@ -261,10 +261,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn colors_under_no_color_and_the_sidebar_under_64_columns_are_no_lines() {
+    fn colors_under_no_color_and_the_list_under_64_columns_are_no_lines() {
         let mut app = on_factory();
         assert!(app.settings_lines().contains(&Line::Mac(Setting::Colors)));
-        assert!(app.settings_lines().contains(&Line::Mac(Setting::Sidebar)));
+        assert!(
+            app.settings_lines()
+                .contains(&Line::Mac(Setting::ListWidth))
+        );
         app.settings.no_color = true;
         app.update(Msg::Resized {
             width: 63,
@@ -272,12 +275,15 @@ pub(crate) mod tests {
         });
         let lines = app.settings_lines();
         assert!(!lines.contains(&Line::Mac(Setting::Colors)), "{lines:?}");
-        assert!(!lines.contains(&Line::Mac(Setting::Sidebar)), "{lines:?}");
+        assert!(!lines.contains(&Line::Mac(Setting::ListWidth)), "{lines:?}");
         app.update(Msg::Resized {
             width: 64,
             height: 20,
         });
-        assert!(app.settings_lines().contains(&Line::Mac(Setting::Sidebar)));
+        assert!(
+            app.settings_lines()
+                .contains(&Line::Mac(Setting::ListWidth))
+        );
     }
 
     #[test]
@@ -345,9 +351,9 @@ pub(crate) mod tests {
             "none after it: the last line"
         );
 
-        // The sidebar's line, when the terminal narrows, to the next.
+        // The list's line, when the terminal narrows, to the next.
         let mut app = on_settings();
-        crate::tui::settings::tests::select(&mut app, Setting::Sidebar);
+        crate::tui::settings::tests::select(&mut app, Setting::ListWidth);
         app.update(Msg::Resized {
             width: 60,
             height: 20,
@@ -357,7 +363,7 @@ pub(crate) mod tests {
             width: 80,
             height: 24,
         });
-        assert_eq!(app.settings_line(), Line::Mac(Setting::Sidebar), "back");
+        assert_eq!(app.settings_line(), Line::Mac(Setting::ListWidth), "back");
     }
 
     #[test]

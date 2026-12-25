@@ -24,7 +24,11 @@ impl App {
         let Some(stops) = self.to_stop() else {
             return Vec::new();
         };
-        if let (Screen::Chat, Stops::Run(number)) = (self.screen, &stops) {
+        // On a card what goes on is in view.
+        if self.screen == Screen::Chat
+            && self.card_page().is_none()
+            && let Stops::Run(number) = &stops
+        {
             self.stopping = Some((*number, self.current.clone()));
         }
         let request = match stops {
@@ -78,8 +82,8 @@ impl App {
         said.collect::<Vec<_>>().join(", ")
     }
 
-    /// What ^c stops: the selected run on the factory page, the selected
-    /// card's work on its way in on the board, or else its run there, else
+    /// What ^c stops: the selected run on the factory page, the work of the
+    /// card that's lit or selected on its way in, or else its run, else
     /// the newest live run in the open chat or on the open card, or the roll
     /// call there when nothing else goes on.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
@@ -88,13 +92,13 @@ impl App {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())?.number
             }
-            Screen::Board => match (self.board.coming(), self.board.live_run()) {
+            Screen::Chat if self.card_page().is_none() => return self.to_stop_here(),
+            Screen::Chat | Screen::Board => match (self.board.coming(), self.board.live_run()) {
                 (Some(card), _) => return Some(Stops::ComingIn(card)),
                 (None, Some(number)) => number,
                 (None, None) if self.card_page().is_some() => return self.to_stop_here(),
                 (None, None) => return None,
             },
-            Screen::Chat => return self.to_stop_here(),
             Screen::Waiting => match self.waiting_selected()? {
                 Item::Starting(number) => number,
                 _ => return None,
@@ -123,7 +127,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Focus, Msg};
     use crate::tui::keys::tests::{ctrl, hint_line, run, with_bots};
     use crate::tui::roll_call::tests::reads;
 
@@ -170,19 +174,23 @@ mod tests {
         named(&mut app, "stop", "stop run");
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(7))]);
 
-        // From the board's columns too.
-        let mut app = at_work();
-        change(&mut app, |card| {
-            card.coming = Some(forge_proto::CardComing {
-                onto: "main".into(),
-                folder: "/code/shop".into(),
-                files: forge_proto::YourFiles::Along,
-                now: forge_proto::ComingNow::After(80),
+        // From the project's list and its columns too.
+        for way in [&[KeyCode::Esc][..], &[KeyCode::Esc, KeyCode::Char('b')]] {
+            let mut app = at_work();
+            change(&mut app, |card| {
+                card.coming = Some(forge_proto::CardComing {
+                    onto: "main".into(),
+                    folder: "/code/shop".into(),
+                    files: forge_proto::YourFiles::Along,
+                    now: forge_proto::ComingNow::After(80),
+                });
             });
-        });
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(app.card_page(), None);
-        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back)]);
+            for key in way {
+                press(&mut app, *key);
+            }
+            assert_eq!(app.focus, Focus::Within);
+            assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back.clone())]);
+        }
     }
 
     /// It stops the run in the chat, and says who goes on with a card of the
@@ -210,8 +218,14 @@ mod tests {
                 ..bot.clone()
             });
             app.update(Msg::Bots(bots.collect()));
-            // As with the lead's picked, whose board has them all.
-            app.current = chat.into();
+            let mut its = app.board.info.clone().expect("the lead's board");
+            app.open(chat);
+            // A project's page has the project's own cards.
+            if app.board.info.is_none() {
+                its.project = chat.into();
+                its.cards.retain(|card| card.project == chat);
+                app.update(Msg::Board(BoardMsg::Loaded(its)));
+            }
             app.update(Msg::Runs(vec![run(4, chat, RunStatus::Running)]));
             ctrl(&mut app, 'c');
             app.update(Msg::Runs(vec![run(4, chat, RunStatus::Running)]));

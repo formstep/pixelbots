@@ -49,7 +49,7 @@ Every screen is in impeccable's **Operate** mode: the person completes a task.
 - **Travis** (the lead's tab, by its name) is where you ask and answer. Waiting is a part of it:
   everything that waits on the person, on every screen as **◆ N waiting**.
 - **Projects** has them all at a glance: what each is about, its cards, who works on what and what asks
-  you. Each opens as its chat, and is to become one page: its cards beside what's said (ADR 54).
+  you. Each is one page: its cards beside what's said.
 - **Board, files, factory, settings** are views of the same work.
 
 ## Personality

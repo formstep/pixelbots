@@ -4,26 +4,32 @@ Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis i
 page. Where things stand and which keys go there is in
 [project-page-screens.md](project-page-screens.md), and where they differ, that holds.
 
-Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 2, 3
-and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
+Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 3
+and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. Since card #148
+the sidebar is gone, and parts 1 and 3 stand at the right of a project's list. Where a drawing still has the
+sidebar, read the list of project-page-screens.md, part 1, in its place. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
 and wait for Onur's word.
 
-Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: the sidebar's
-last row says `12 quiet` and not `12 finished`, since a card is finished when its run has ended. Where this
+Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: projects nobody
+touches are `12 quiet` and not `12 finished`, since a card is finished when its run has ended. Where this
 and projects.md differ in how something looks, this holds.
 
 Part 1's drawings are printed by a test, in every state at 80×24 and 120×40, with color and without
 (`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`), and part
-6's by `a_finished_card_as_drawn`, parts 2, 3 and 5's by `the_projects_screens_as_drawn` and the page of all
+6's by `a_finished_card_as_drawn`, a project's page by `a_projects_page_as_drawn`, parts 3 and 5's by `the_projects_screens_as_drawn` and the page of all
 projects by `the_overview_as_drawn` in the same way.
-The others are made by hand, and so are Forge's lines in part 3. In color, the `│` beside the
-sidebar is only space.
+The others are made by hand, and so are Forge's lines in part 3. In color, the `│` at a list's
+edge is only space.
 Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gives a tall terminal.
 
 ## 1. A card's page
 
 It's the chat's page about one card: the card's title and one line of facts stay at the top, and
 everything else is one text in time order. What the card asks for is its first message.
+
+It stands at the right of its project's list, and under 64 columns across the page, as drawn here. Where a
+footer below says `esc board` it's `esc its cards` now. The row that points up names `pgup` while the keys are
+on the list, and `home` in the card's text.
 
 ### a. In Backlog, with a note of yours
 
@@ -313,8 +319,8 @@ What beats what when the card opens:
 
 ### f. Beside the board's columns
 
-It isn't shown there today, at any width: `⏎` gives an open card the whole page, and under the columns
-stand a few rows about the picked one. Both stay so.
+`⏎` in the columns opens the card on its project's page. Under the columns stand a few rows about the picked
+one.
 
 ### The rules
 
@@ -362,7 +368,7 @@ stand a few rows about the picked one. Both stay so.
 - Where it doesn't fit, `· @ …` goes first.
 
 **60×20:** the same. The facts take two rows more often, and `v steps` and `o open run` leave the footer
-before `esc board`.
+before `esc its cards`.
 **Loading:** `loading what was said…`, muted, under the facts, until all of the card is here. **Nothing said
 yet:** what the card asks for alone. **No text at all:** `It has only its title.`, muted.
 
@@ -395,128 +401,7 @@ it asks for; a stop starts nobody, also with a message of yours waiting.
 
 ## 2. The sidebar
 
-Since card #147 it stands beside a project's chat only, and has its two lists alone. The rows `◆ waiting`, `# all`
-and `12 quiet` and the page of the quiet ones are gone: Travis is a tab, what waits is a part of it, and the quiet
-ones are listed under all projects (project-page-screens.md, part 2). The sidebar itself goes with card #148.
-
-Three of them at 80×24, each 26 columns wide. From the left: one project with `# all` picked;
-`csv-export` picked among three; `refunds` picked among fifteen.
-
-```
-   ◆ waiting              │   ◆ waiting              │   ◆ waiting              │
-   # all                  │   # all                  │   # all                  │
-                          │                          │                          │
-   projects               │   projects               │   projects               │
-   shop          3 left   │   shop          8 left   │   shop          8 left   │
-                          │   csv-export    3 left   │   refunds       1 left   │
-   bots                   │   ios-pairing asks you   │   customer-por… 3 left   │
-    ✹  Travis             │   12 quiet               │   accounting… asks you   │
-   ·✢· developer on #61   │                          │   ↓ 11 more   asks you   │
-    ❋  qa                 │   its bots               │   12 quiet               │
-    ✽  reviewer           │    ✹  Travis             │                          │
-    ✺  designer           │    ✢  developer  ◆ #83   │   its bots               │
-                          │    ❋  qa                 │    ✹  Travis             │
-                          │    ✺  designer           │   ·✢· developer on #61   │
-                          │                          │   ·✢· ios-deve… on #83   │
-                          │                          │    ❋  qa                 │
-                          │                          │    ✽  reviewer           │
-                          │                          │   ↓ 4 more               │
-```
-
-Cut on both sides, with one that asks you out of view:
-
-```
-   projects               │
-   tax-reports            │
-   ios-pairing   4 left   │
-   p-8           8 left   │
-   p-7           7 left   │
-   ↑ 5 · ↓ 6   asks you   │
-   12 quiet               │
-```
-
-**The quiet ones.** `12 quiet` is a row you go to, as `◆ waiting` is. The page beside it then lists
-them, the last written in first, with what the picked one was about under them:
-
-```
-   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
-───────────━━━━─────────────────────────────────────────────────────────────────
-   ◆ waiting              │     › csv-import                         dec 18
-   # all                  │       checkout-retry                     dec 17
-                          │       new-shop-page                      dec 16
-   projects               │       order-search                       dec 15
-   shop          8 left   │       invoices                           dec 14
-   csv-export    3 left   │       a-second-warehouse-for-the-nordic… dec 13
-   ios-pairing asks you   │       vat-2026                           dec 12
- › 12 quiet               │       stock-alerts                       dec 11
-                          │       faster-start                       dec 10
-   its bots               │       gift-wrap                           dec 9
-    ✹  Travis             │       dark-emails                         dec 8
-   ·✢· ios-deve… on #91   │       first-shop                          dec 7
-                          │
-                          │     Shops bring their orders from another
-                          │     system as a CSV file. Nothing is written
-                          │     until the shop has seen what would change.
-```
-
-`⏎` steps into the list, `↑/↓` pick, `⏎` opens that project's chat, `esc` steps back out. The project you open
-has its row above `12 quiet` for as long as you're in it, and keeps it if something is written there.
-There's nothing to fold up again.
-
-### The rules
-
-- **Order:** the main project, then the others in the order they were made, newest first. A row never
-  moves because something was written.
-- **A project's row:** its name in `text`, then at the right edge `8 left` in `muted` or `asks you` in the
-  accent. The project you're in keeps its count: its chat says what it asks. With no card open there's no
-  count. One blank cell at least stands between the two, and the name gives way with `…`.
-- **The heading over the bots** is `its bots` for a project and `bots` for `# all`, which lists every bot.
-- **A bot has one line at every size.** The two-line form goes, so the list never jumps. At its right edge
-  stands what it's on: `on #83` in `good` while it works there, `◆ #83` in the accent while it asks you
-  there. A card's number is never cut: the name gives way. The other words (`working`, `queued`,
-  `asking you`, `interrupted`) stay as they are, and give way to the name as today.
-- **Too many rows:** the projects and the bots are cut each by itself, so the bots of what's picked stay in
-  view. The bots get half of the rows under `# all` at most, and what either doesn't use goes to the
-  other. The last row of a cut list counts the rest, `↑ 2 more · ↓ 8 more`. It ends in `asks you` if a
-  project out of view does. `12 quiet` stands under that row and isn't cut.
-- **The picked row** is lit across, and marked `›` while you navigate, as now.
-- **120:** 30 columns, so a name has 4 cells more.
-- **Under 64 columns** there's no sidebar, as now. `esc` then `↑`/`↓` go through the same rows.
-- **No quiet project:** no such row. **Projects not loaded:** `loading…`, muted, under `projects`.
-
-**Agreed with designer as it was built** (card #123):
-- A project where something waits for you is never quiet.
-- **A bot's own chat** opens over what's picked, which stays picked: its name turns bold, and its row says
-  `asks you` if something waits there.
-- **Waiting and the quiet ones** open over what's picked too, and its name is bold there as well.
-- **Cut on both sides with one that asks,** the counts are written in short, `↑ 5 · ↓ 6   asks you`. In less
-  room the counts go, `asks you` never. The bots' count never ends in it.
-- **A bot's notes** (`working · 1 note`) go whole before its word gives way, and aren't said beside a card's
-  number.
-- **No project at all:** no heading either.
-- **The bots' half** counts their heading and the blank row over it, and an odd row is the projects'.
-- **`^j`/`^k`** go through the chats alone, from Waiting and the quiet ones to the nearest one that way.
-- **The quiet ones** have the day each was last used, at the right edge, or was made. If the last one wakes
-  while you're there, the chat you came from is back. If the picked one does, the next takes its place, and
-  `⏎` opens it only once it has been on screen long enough to be seen.
-
-### What the build does, and which sentences change
-
-The list becomes two, each with its own window. The page of quiet projects takes Waiting's list and
-keys. The sidebar needs from forged each project's open cards, whether something waits there, and the
-card of a bot's run.
-
-**DESIGN.md**
-- **Layout, new after "Two panes side by side":** "**The sidebar** has two lists, the projects and the bots of
-  what's picked, and each is cut by itself and counts its rest in its last row. What a row says of its
-  name stands at the right edge. The name gives way to a count or a card's number."
-
-**Spec**
-- **§17.2, chat:** "sidebar with ◆ waiting, channels (…)" becomes "sidebar with ◆ waiting, `# all`, the
-  projects, each with how many of its cards are left or that it asks you, `N quiet`, which opens the
-  others' list, then the bots of what's picked, each with the card it's on".
-
-**Decided, and Onur may want otherwise:** the quiet ones open as a page; `# all` lists every bot.
+The sidebar is gone. Its projects are the overview, its bots are on the factory page.
 
 ## 3. A project's chat
 
@@ -587,10 +472,10 @@ What it's about, whole, at 80×24:
    ios-pairing asks you   │   ▌ you 14:02
 ```
 
-At 60×20, without a sidebar:
+At 60×20, without the list:
 
 ```
-   csv-export   with Travis, developer, qa, designer
+   csv-export
    Customers can export their orders as CSV, so that
    their bookkeeping opens them without work by han… more
 
@@ -619,7 +504,7 @@ The other two of Forge's lines:
 
 **The top**
 - What the project is about, in `text`, on the first two rows at most. There's no name over it: the
-  sidebar's lit row has it. Where there's no sidebar (under 64 columns) the name stands over it, bold.
+  project's list has it. Where there's no list beside it (under 64 columns) the name stands over it, bold.
 - **Longer than two rows,** the second ends in `…` and a muted `more`. A click shows it whole and another
   folds it. `/details` shows it whole too. Whole, it takes what it needs and leaves the messages 5 rows at
   least.
@@ -646,16 +531,14 @@ and a card of its own goes to the card, and the rule says so before you send:
 **`^c`** is there while a run goes in this chat. After it, a notice names who's still at work:
 `forge 14:40 · Stopped here. developer is still on #83.`
 
-**The header** names the factory alone in the chat, since the sidebar names the project.
+**The header** names the factory alone in the chat, since the list names the project.
 
 **Nothing said yet:** `Nothing here yet.`, muted. `# all` adds `@all asks every bot.` While a form is open
 it isn't said.
 
 **Agreed with designer as it was built** (card #123):
-- **A bot's own chat** has what the bot does in the same place, in the same way. A bot with no row in the
-  sidebar has its name over it, bold.
-- **Without a sidebar** the name of a project has `with Travis, developer, qa` after it, muted and cut with
-  `…`; the name gives way last. One blank row stands under it, also for `# all`.
+- **A bot's own chat** has what the bot does in the same place, in the same way. Its name stands over it,
+  bold.
 - **Whole,** the text has no word at its end, and a click anywhere on it folds it; dragging over it doesn't.
   After `/details` it's as details are until the next click. Too long to be whole it's cut with `…`. Where
   opening it would show no more, and while an ask or a form has the room, it doesn't say `more`.
@@ -1168,51 +1051,7 @@ has the rule for reading to the end. Forge works out what starts and what waits,
 
 ## 8. Without color
 
-A project's chat, 80×24. Every word is in the same cell as in part 3. The row `csv-export` is reversed.
-
-```
-   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
-───────────━━━━───────────┬─────────────────────────────────────────────────────
-   ◆ waiting              │   Customers can export their orders as CSV, so
-   # all                  │   that their bookkeeping opens them without… more
-                          │
-   projects               │   ▌ you 14:02
-   shop          8 left   │   ▌ semicolons, not commas: Excel needs them here
-   csv-export    3 left   │
-   ios-pairing asks you   │   ✹ Travis 14:03
-   12 quiet               │   │ I put it on #83 ◆. #80 ✓ isn't touched by it.
-                          │     · 3 steps
-   its bots               │
-    ✹  Travis             │     ✓ #80 done · ✢ developer
-    ✢  developer  ◆ #83   │   │ Exports 200k rows in 3 s.
-    ❋  qa                 │     ◆ #82 finished · ❋ qa
-    ✺  designer           │   │ The header row is missing.
-                          │     ! #84 can't start · it has no bot
-                          │
-                          │     ◆ developer asks you on #83
-                          │
-──────────────────────────┴─────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands · ! shell
-────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens, projects   ↑ your last message         ● Forge is on
-```
-
-- Forge's line has nothing in the marks' column and the bot's sentence has its `│`, so neither passes for the
-  other.
-- A bot that works has dots beside its spark and `on #83`. One that asks has none, and `◆ #83`.
-- In a plan and in "done?" the box has its `│` edge, on every row that isn't Forge's:
-
-```
-│     ◆ Travis proposes the project csv-export
-│   │ about    Customers can export their orders
-│   │          as CSV, so that their bookkeeping
-│   │          opens them without work by hand.
-```
-
-### What the build does, and which sentences change
-
-Nothing of its own: each part's test prints it with color and without. No sentence changes, and there's
-nothing in it for Onur to decide.
+See project-page-screens.md, part 3.
 
 ## Left out
 

@@ -443,12 +443,11 @@ On every page but Travis's chat its key stands beside it, `muted`:
 ### The rules: the same ask in two places
 
 - **On its card and in its project** it stands as now, under the bot's own message. Nothing there changes: no time on
-  its title, no `asked`, and `esc` puts it off there.
-- **Each place is by itself.** Put off on the card, it still waits with Travis. Made a line with Travis, it's still
-  open on the card.
+  its title, no `asked`, and `esc` goes to its cards; it stays as it is.
+- **Each place is by itself.** Made a line with Travis, it's still open on the card.
 - **What you do with it is shared:** an edited command, and your answer.
 - **Answered in Travis's chat:** it's gone from the card. Where Forge writes a notice today, it stands there:
-  `you allowed cargo test once`. `asks you` and `◆ #82` in the sidebar go. Travis's chat keeps no trace, unless the
+  `you allowed cargo test once`. Its `◆` in the project's list goes. Travis's chat keeps no trace, unless the
   ask arose there.
 - **Answered on the card, or on the iPhone:** its line goes from Travis's chat. If it was the open one, the next
   opens, and the prompt's rule says so until your next key:

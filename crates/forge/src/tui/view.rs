@@ -25,13 +25,13 @@ mod overview;
 mod page_prompt;
 mod palette;
 mod panes;
+mod project;
 mod reading;
 mod routines;
 mod rows;
 mod runs;
 mod secrets;
 mod settings;
-mod sidebar;
 mod text;
 mod waiting;
 mod words;
@@ -61,7 +61,13 @@ const ROOMY: u16 = 30;
 /// them. What you write in the prompt takes rows of the screen as it grows;
 /// those count here, so that nothing on it jumps as you write on.
 fn roomy(app: &App, area: Rect) -> bool {
-    area.height + page_prompt::grown(app) >= ROOMY
+    is_roomy(area.height + page_prompt::grown(app))
+}
+
+/// The same of a screen `height` rows tall, those that what you write takes
+/// of it included.
+pub fn is_roomy(height: u16) -> bool {
+    height >= ROOMY
 }
 
 /// Blank columns left and right of a screen's text, the header's and the
@@ -112,6 +118,17 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
         ..detail
     };
     [list, rule, detail]
+}
+
+/// The columns and rows a project's list is laid out in now. The rows that
+/// what you write takes count, so no card gives way to a longer text. Alone
+/// on the screen it ends where every screen's text does.
+pub fn list_room(app: &App) -> (u16, u16) {
+    let width = match app.panes.list() {
+        0 => app.panes.width.saturating_sub(MARGIN - 1),
+        list => list,
+    };
+    (width, page(app).height + page_prompt::grown(app))
 }
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
@@ -424,31 +441,37 @@ pub(crate) mod tests {
         Some(Rect::new(first.x, first.y, wide, tall))
     }
 
-    /// The column of the sidebar's edge in a drawn screen, if it has one:
+    /// The column of a list's edge in a drawn screen, if it has one:
     /// on the first row under the header, before anything a bot said.
-    pub(crate) fn sidebars_edge(text: &str) -> Option<usize> {
+    pub(crate) fn lists_edge(text: &str) -> Option<usize> {
         text.lines().nth(2)?.chars().position(|c| c == '│')
     }
 
-    /// The words right of the sidebar on one line, however they wrapped,
+    /// The rows of a drawn screen from right of a project's list on, and all
+    /// of those it doesn't reach.
+    pub(crate) fn beside_list(text: &str) -> Vec<&str> {
+        let edge = lists_edge(text);
+        let right = |row: &'_ str| -> usize {
+            match edge.and_then(|edge| row.char_indices().nth(edge)) {
+                Some((at, bar @ '│')) => at + bar.len_utf8(),
+                _ => 0,
+            }
+        };
+        text.lines().map(|row| &row[right(row)..]).collect()
+    }
+
+    /// The words right of a project's list on one line, however they wrapped,
     /// and all of what's on the rows it doesn't reach.
     pub(crate) fn flat(text: &str) -> String {
-        let side = sidebars_edge(text);
-        let words: Vec<&str> = text
-            .lines()
-            .map(
-                |row| match (side, row.char_indices().nth(side.unwrap_or(0))) {
-                    (Some(_), Some((at, '│'))) => &row[at..],
-                    _ => row,
-                },
-            )
+        let words: Vec<&str> = beside_list(text)
+            .into_iter()
             .flat_map(|row| row.split(|c: char| c.is_whitespace() || "│├┬┴─━".contains(c)))
             .filter(|w| !w.is_empty())
             .collect();
         words.join(" ")
     }
 
-    pub(super) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
+    pub(crate) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         BotInfo {
             id: id.into(),
             name: id.into(),
@@ -481,7 +504,7 @@ pub(crate) mod tests {
         app
     }
 
-    /// The same in `shop`'s chat, which has the sidebar beside it.
+    /// The same in `shop`'s chat, which has the list beside it.
     pub(super) fn in_shop() -> App {
         let mut app = app();
         app.open("shop");
@@ -559,7 +582,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn chat_fits_80_by_24_with_header_sidebar_messages_and_footer() {
+    fn chat_fits_80_by_24_with_header_list_messages_and_footer() {
         let mut app = in_shop();
         app.update(listed(vec![
             project("web", &[]),
@@ -587,38 +610,26 @@ pub(crate) mod tests {
             "the current screen is underlined: {}",
             rows[1]
         );
-        assert!(rows[2].starts_with("   projects"), "{text}");
+        assert!(rows[3].starts_with("   shop    "), "{text}");
         assert_eq!(text.matches("✹ Travis").count(), 1, "its tab says it");
-        assert!(
-            text.contains("  ·✢· developer"),
-            "at work, spinning: {text}"
-        );
-        assert!(text.contains("developer worki…"), "{text}");
-        assert!(text.contains("   ❋  qa"), "idle, without: {text}");
-        assert!(!text.contains("idle"), "a still spark says idle: {text}");
         assert!(text.contains("fix the build"));
         assert!(text.contains("developer  ● writing\n"), "{text}");
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
-        let asks = "Ask Travis for something · @ another bot · / commands · ! shell";
-        assert!(text.contains(&format!("\n   {asks}\n")), "{text}");
+        let asks = "\n   Ask Travis for something · @ another bot · / commands\n";
+        assert!(text.contains(asks), "{text}");
         assert!(
-            rows[23].starts_with("   ⏎ send   esc screens, projects   ^c stop run  "),
+            rows[23].starts_with("   ⏎ send   esc its cards   ^j/^k next project   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc screens, projects   ^c stop run   ↑ your last message  ";
+        let all = "   ⏎ send   esc its cards   ^j/^k next project   ^c stop run  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
-        assert!(
-            wide_footer.ends_with("● Forge is on"),
-            "the sidebar says who works: {wide_footer}"
-        );
         app.switch_details();
         let text = screen(&app, 80, 24);
-        assert!(text.contains("developer run #3"), "{text}");
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
     }
 
@@ -740,11 +751,8 @@ pub(crate) mod tests {
         app.open("@developer");
         app.focus = Focus::Navigating;
         let text = screen(&app, 120, 32);
-        assert!(text.contains("│   writes and fixes the code"), "{text}");
-        assert!(
-            text.contains("› ·✢· developer"),
-            "the cursor's row is marked: {text}"
-        );
+        let top = "\n   developer\n   writes and fixes the code\n";
+        assert!(text.contains(top), "over the whole width: {text}");
     }
 
     /// What you write in a bot's own chat goes to it without its name.
@@ -757,6 +765,10 @@ pub(crate) mod tests {
             ("@developer", "Ask developer for something · /"),
         ] {
             app.open(chat);
+            let text = flat(&screen(&app, 120, 32));
+            assert!(text.contains("loading what was said…"), "{text}");
+            assert!(!text.contains("Nothing here yet."), "{text}");
+            crate::tui::messages::tests::none_said(&mut app, chat);
             let text = flat(&screen(&app, 120, 32));
             assert!(text.contains("Nothing here yet."), "{text}");
             assert!(!text.contains("every bot"), "{text}");
@@ -782,7 +794,7 @@ pub(crate) mod tests {
                 assert_eq!(after.symbol(), before.symbol(), "nothing else goes");
             }
         }
-        assert!(bars > 28, "the sidebar's edge, a bot's bar and yours");
+        assert!(bars > 28, "the list's edge, a bot's bar and yours");
         let plain = buffer(&app, &Theme::plain(), 120, 32);
         let mut kept = plain.clone();
         solid(&mut kept);

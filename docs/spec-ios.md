@@ -262,7 +262,7 @@ fail:
 ### 4.9 States
 
 A state is always a mark and a word, never a color alone. The words are the Mac's
-(`crates/forge/src/glyphs.rs`, `tui/view/sidebar.rs`, `tui/view/runs.rs`, `routines.rs`); their
+(`crates/forge/src/glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs`); their
 colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tui/theme.rs`).
 
 | What | On the wire | Mark and word |
@@ -1236,7 +1236,7 @@ says, each of these is a port of the Mac's function, checked against fixtures a 
 | What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
 | The answers' words | `asks.rs` (`answers`) |
-| A state's mark and word | `glyphs.rs`, `tui/view/sidebar.rs`, `tui/view/runs.rs`, `routines.rs` |
+| A state's mark and word | `glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs` |
 | Which spark and which hue a bot has | `tui/view/avatar.rs` |
 | The factory page's groups and lines | `tui/factory/overview.rs`, `tui/view/factory/overview.rs` |
 | Times in words: "2 min", "yesterday 15:20" | `tui/view.rs` (`day`) and its callers |

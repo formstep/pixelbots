@@ -1,14 +1,12 @@
-//! A bot's Memory tab (spec §5.3, §17.2): the sidebar, the bot's page tabs
+//! A bot's Memory tab (spec §5.3, §17.2): the bot's page tabs
 //! `chat · memory`, then its memories, one line each, and what the selected
 //! one's line has no room for under them. `!` marks a memory saved after its
 //! run read untrusted content. A memory's id, run, tags and use show with the
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
-use super::chat::panes;
 use super::chrome::{TAB_GAP, part, tabs};
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
-use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use super::{MARGIN, PICKED, ROOMY, Theme, inside};
 use crate::tui::app::{App, Screen};
@@ -25,23 +23,19 @@ use ratatui::text::Span;
 const TEXT_ROWS: usize = 12;
 
 pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let [side, rule, main] = panes(app, area);
-    if side.width > 0 {
-        sidebar(frame, app, t, [side, rule]);
-    }
     // The page starts on the row the chat's does.
     let top = u16::from(area.height >= ROOMY);
     let page = Rect {
-        y: main.y + top,
-        height: main.height.saturating_sub(top),
-        ..main
+        y: area.y + top,
+        height: area.height.saturating_sub(top),
+        ..area
     };
     let width = usize::from(inside(page).width);
-    app.spots.pane(main, Pane::List);
+    app.spots.pane(area, Pane::List);
     let tab = &app.memory;
     let bot = clean(&tab.bot);
     let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
-    let chat = Target::Chat(format!("@{}", tab.bot));
+    let chat = Target::BotChat(format!("@{}", tab.bot));
     let tab_rows = Rect {
         height: 2.min(page.height),
         ..inside(page)
@@ -96,9 +90,8 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     // Two rows are still to come over the list.
     let height = usize::from(page.height).saturating_sub(rows.len() + 2);
     let shown = height.saturating_sub(full.len()).max(1).min(all.len());
-    // Whose they are, the sidebar says where it shows, and how many there
-    // are, the list, unless too few of its rows show to count the others.
-    let whose = (side.width == 0).then(|| bot.clone());
+    // How many there are, the list says, unless too few of its rows show to
+    // count the others.
     let count = match level {
         Level::Details => Some(format!("{} of at most {} memories", list.count, list.max)),
         Level::Overview if shown < all.len() && !listing.counts(shown) => {
@@ -106,7 +99,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         }
         Level::Overview => None,
     };
-    let about = whose.into_iter().chain(count).chain([order.into()]);
+    let about = [bot.clone()].into_iter().chain(count).chain([order.into()]);
     let about = tail_cut(&about.collect::<Vec<_>>().join(" · "), width);
     rows.push(Row::text(MARGIN, about, t.muted));
     rows.push(Row::blank());
@@ -271,11 +264,11 @@ mod tests {
             memory(2, "Port 8080 is the staging proxy."),
         ]));
         assert_eq!(app.screen, Screen::Memory);
-        // Whose it is, the sidebar says where there is one.
-        for (width, named) in [(100, false), (62, true)] {
+        // Whose it is stands over the list, however wide the screen.
+        for width in [100, 62] {
             let shot = screen(&app, width, 24);
-            let over = shot.contains("developer · newest first");
-            assert_eq!(over, named, "{width}: {shot}");
+            let over = "developer · newest first";
+            assert!(shot.contains(over), "{width}: {shot}");
         }
         let shot = screen(&app, 100, 24);
         for said in [
@@ -335,16 +328,16 @@ mod tests {
         ]));
         let t = Theme::color();
         let shown = buffer(&app, &t, 100, 24);
-        let row = |y: u16| (27..100).map(move |x| (x, y));
+        let row = |y: u16| (0..100).map(move |x| (x, y));
         let picked = (0..24).find(|y| row(*y).any(|at| shown[at].symbol() == "›"));
         let picked = picked.expect("a picked memory");
         let lit: Vec<u16> = row(picked)
             .filter(|at| Some(shown[*at].bg) == t.picked.bg)
             .map(|(x, _)| x)
             .collect();
-        assert_eq!((lit[0], lit.last()), (27, Some(&99)), "edge to edge");
-        assert_eq!(shown[(28, picked)].symbol(), "›");
-        assert_eq!(shown[(30, picked)].symbol(), "S", "on the text's edge");
+        assert_eq!((lit[0], lit.last()), (0, Some(&99)), "edge to edge");
+        assert_eq!(shown[(1, picked)].symbol(), "›");
+        assert_eq!(shown[(3, picked)].symbol(), "S", "on the text's edge");
 
         click_on(&mut app, "chat  memory");
         let at = (app.screen, app.current.as_str());
