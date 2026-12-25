@@ -196,7 +196,7 @@ pub fn would_move(
             columns.ids()
         )));
     };
-    let from = columns.shown(&card.place());
+    let from = columns.shown(&card.spot());
     // A card whose own column is gone is shown in one that may act as
     // something else: then moving it there is a change.
     if from.id == column.id && card.column == column.acts_as {

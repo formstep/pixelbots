@@ -1,11 +1,16 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+mod place;
 mod stop;
 
+pub use place::Place;
 pub use stop::{Stop, stop};
 
+use crate::Slug;
+use crate::board::{Column, Who};
 use crate::config::Factory;
 use crate::run::RunMode;
+use place::CARD_DIGITS;
 use std::ops::Range;
 
 str_enum!(
@@ -137,7 +142,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
             .peek()
             .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
         if digits.is_empty()
-            || digits.len() > 12
+            || digits.len() > CARD_DIGITS
             || word_goes_on
             || before_a_run_number(&text[..at])
         {
@@ -162,14 +167,9 @@ pub fn before_a_run_number(text: &str) -> bool {
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
-/// A bot's own chat is the channel `@<bot-id>`.
+/// The name of `bot`'s own chat.
 pub fn bot_chat(bot: &str) -> String {
-    format!("@{bot}")
-}
-
-/// The bot whose chat this is, if `channel` is a bot chat.
-pub fn bot_of_chat(channel: &str) -> Option<&str> {
-    channel.strip_prefix('@')
+    Place::Bot(bot).to_string()
 }
 
 /// Who wrote words that may ask bots (spec §5.5, §6.2).
@@ -179,9 +179,9 @@ pub enum Writer<'a> {
     /// with no mention its default bot or the lead answers, or a bot chat's
     /// own bot.
     YouIn(&'a str),
-    /// You, commenting on a card: a comment has no channel, so `@all`
-    /// asks nobody.
-    YouOnCard,
+    /// You, on a card: `@all` asks nobody there, and with no mention the bot
+    /// given answers, if one does ([`answers_on_card`]).
+    YouOnCard(Option<&'a str>),
     /// The bot with this id: it never asks itself, and `@all` from a bot
     /// asks nobody.
     Bot(&'a str),
@@ -244,15 +244,15 @@ pub fn asked(
             match by {
                 Writer::YouIn(channel) => {
                     // A bot's chat has no roll to call: its bot answers.
-                    let asks = match bot_of_chat(channel) {
-                        Some(_) => &mut asked.bots,
-                        None => &mut asked.roll_call,
+                    let asks = match Place::read(channel) {
+                        Some(Place::Bot(_)) => &mut asked.bots,
+                        _ => &mut asked.roll_call,
                     };
                     for bot in factory.members_of(channel) {
                         ask(bot.as_str(), asks);
                     }
                 }
-                Writer::YouOnCard => asked.unknown.push(m),
+                Writer::YouOnCard(_) => asked.unknown.push(m),
                 Writer::Bot(_) => {}
             }
         } else if is_you(&m) {
@@ -266,21 +266,43 @@ pub fn asked(
         bots, roll_call, ..
     } = &mut asked;
     roll_call.retain(|bot| !bots.contains(bot));
-    if let Writer::YouIn(channel) = by {
-        // A bot's chat is only its bot's to answer. In a channel a name
-        // nobody has is a slip and not for somebody else, and your own is a
-        // note to yourself.
-        let for_its_bot = match bot_of_chat(channel) {
-            Some(_) => asked.asks_no_bot(),
-            None => asked.names_nobody(),
-        };
-        let its_bot = factory
-            .default_bot_for(channel)
-            .filter(|_| for_its_bot)
-            .map(ToString::to_string);
-        asked.bots.extend(its_bot);
-    }
+    // A bot's chat is only its bot's to answer. Anywhere else a name nobody
+    // has is a slip and not for somebody else, and your own is a note to
+    // yourself.
+    let unnamed = match by {
+        Writer::YouIn(channel) => {
+            let for_its_bot = match Place::read(channel) {
+                Some(Place::Bot(_)) => asked.asks_no_bot(),
+                _ => asked.names_nobody(),
+            };
+            let its_bot = factory.default_bot_for(channel).map(Slug::as_str);
+            its_bot.filter(|_| for_its_bot)
+        }
+        Writer::YouOnCard(answers) => answers.filter(|_| asked.names_nobody()),
+        Writer::Bot(_) => None,
+    };
+    asked.bots.extend(unnamed.map(ToString::to_string));
     asked
+}
+
+/// The bot that answers what you write on a card without naming anyone.
+///
+/// Once its work has begun, and until it's done, that's the bot `assignee`
+/// is, or the lead where that's no bot of `factory`'s. Before and after,
+/// what you write is a note, and nobody answers.
+pub fn answers_on_card<'a>(
+    factory: &'a Factory,
+    column: Column,
+    assignee: Option<&Who>,
+) -> Option<&'a Slug> {
+    match column {
+        Column::Backlog | Column::Ready | Column::Done => None,
+        Column::InProgress | Column::Review => {
+            let its_bot = assignee.and_then(Who::bot);
+            let its_bot = its_bot.and_then(|bot| factory.bots.get_key_value(bot));
+            its_bot.map(|(id, _)| id).or(factory.team().lead)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -380,14 +402,14 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_of_yours_asks_each_bot_it_names_and_all_is_nobody() {
+    fn on_a_card_you_ask_each_bot_you_name_and_all_is_nobody() {
         let dir = forge_testkit::temp_factory();
         let f = crate::config::load_factory(dir.path()).unwrap();
         let you = |m: &str| m == "you" || m == "onur";
         let a = asked(
             &f,
             "@developer, @all and @ghost: @developer again, @you",
-            Writer::YouOnCard,
+            Writer::YouOnCard(None),
             you,
         );
         assert_eq!(a.bots, ["developer"]);
@@ -395,7 +417,7 @@ mod tests {
         assert_eq!(a.unknown, ["all", "ghost"]);
         assert!(a.you);
         assert_eq!(
-            asked(&f, "@onur look", Writer::YouOnCard, you),
+            asked(&f, "@onur look", Writer::YouOnCard(None), you),
             Asked {
                 you: true,
                 ..Asked::default()
@@ -437,7 +459,7 @@ mod tests {
         let ask = |by| asked(&f, text, by, |m| m == "you");
         for by in [
             Writer::YouIn("all"),
-            Writer::YouOnCard,
+            Writer::YouOnCard(None),
             Writer::Bot("developer"),
         ] {
             assert_eq!(ask(by).bots, ["lead"], "{by:?}");
@@ -446,8 +468,8 @@ mod tests {
         assert_eq!(ask(Writer::Bot("lead")), Asked::default());
         let unnamed = asked(&f, "plan it", Writer::Bot("developer"), |_| false);
         assert_eq!(unnamed, Asked::default(), "a bot's words are for nobody");
-        let on_card = asked(&f, "plan it", Writer::YouOnCard, |_| false);
-        assert_eq!(on_card, Asked::default(), "a card has no channel");
+        let on_card = asked(&f, "plan it", Writer::YouOnCard(None), |_| false);
+        assert_eq!(on_card, Asked::default(), "a note");
     }
 
     #[test]
@@ -527,10 +549,43 @@ mod tests {
         );
     }
 
+    /// Who answers what you write on a card, by where the card is, whose it
+    /// is and what you write.
     #[test]
-    fn bot_chats() {
-        assert_eq!(bot_chat("qa"), "@qa");
-        assert_eq!(bot_of_chat("@qa"), Some("qa"));
-        assert_eq!(bot_of_chat("all"), None);
+    fn on_a_card_its_bot_answers_what_names_nobody_only_once_its_work_has_begun() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let bot = |id: &str| Some(Who::Bot(Slug::new(id).unwrap()));
+        let ask = |column, assignee: &Option<Who>, text: &str| {
+            let answers = answers_on_card(&f, column, assignee.as_ref()).map(Slug::as_str);
+            let a = asked(&f, text, Writer::YouOnCard(answers), |m| m == "you");
+            assert_eq!(a.roll_call, [] as [&str; 0], "a card has no roll to call");
+            (a.bots, a.unknown)
+        };
+        let names = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let nobody = (names(&[]), names(&[]));
+        for assignee in [bot("developer"), bot("gone"), Some(Who::You), None] {
+            for column in [Column::Backlog, Column::Ready, Column::Done] {
+                let note = ask(column, &assignee, "use semicolons");
+                assert_eq!(note, nobody, "{column:?} {assignee:?}");
+            }
+            let theirs = match &assignee {
+                Some(Who::Bot(id)) if id.as_str() == "developer" => "developer",
+                // It has no bot, or one that left.
+                _ => "lead",
+            };
+            for column in [Column::InProgress, Column::Review] {
+                let said = |text| ask(column, &assignee, text);
+                let its_bot = (names(&[theirs]), names(&[]));
+                assert_eq!(said("use semicolons"), its_bot, "{column:?} {assignee:?}");
+                assert_eq!(said("@you: note to self"), nobody, "yours alone");
+                assert_eq!(said("@ghost look").0, names(&[]), "a slip");
+                assert_eq!(said("@all look"), (names(&[]), names(&["all"])));
+            }
+            for &column in Column::ALL {
+                let lead = ask(column, &assignee, "@lead look").0;
+                assert_eq!(lead, names(&["lead"]), "{column:?} {assignee:?}");
+            }
+        }
     }
 }

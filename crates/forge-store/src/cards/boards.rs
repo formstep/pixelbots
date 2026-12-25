@@ -8,7 +8,7 @@
 use super::{COLUMNS, Card, from_row};
 use crate::{Result, named, named_if_any};
 use forge_core::Slug;
-use forge_core::board::columns::{ColumnId, Place};
+use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{Column, Who};
 use rusqlite::{Connection, Statement, params};
 
@@ -26,7 +26,7 @@ pub enum Scope<'a> {
 pub struct Count {
     /// The project's id; `None` for the factory's own board.
     pub project: Option<String>,
-    pub place: Place,
+    pub spot: Spot,
     pub cards: i64,
 }
 
@@ -102,8 +102,8 @@ fn commented(comments: &mut Statement<'_>, card: i64, needle: &str) -> Result<bo
     Ok(false)
 }
 
-/// How many cards each board holds in each place that has any, the
-/// factory's own board first, then project by project. Two places may be
+/// How many cards each board holds in each spot that has any, the
+/// factory's own board first, then project by project. Two spots may be
 /// shown as one column, where a board has one of them no more.
 pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
     let mut stmt = conn.prepare(
@@ -115,7 +115,7 @@ pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
         let id = named_if_any(r, 2, "column", |id| ColumnId::new(id).ok())?;
         Ok(Count {
             project: r.get(0)?,
-            place: Place::new(acts_as, id),
+            spot: Spot::new(acts_as, id),
             cards: r.get(3)?,
         })
     })?;
@@ -316,9 +316,9 @@ mod tests {
             })
             .await
             .unwrap();
-        let count = |project: Option<&str>, place, cards| Count {
+        let count = |project: Option<&str>, spot, cards| Count {
             project: project.map(String::from),
-            place,
+            spot,
             cards,
         };
         let closed = ColumnId::new("closed").ok();
@@ -328,7 +328,7 @@ mod tests {
                 count(None, Column::Backlog.into(), 1),
                 count(Some("shop"), Column::Backlog.into(), 1),
                 count(Some("shop"), Column::Done.into(), 2),
-                count(Some("shop"), Place::new(Column::Done, closed), 1),
+                count(Some("shop"), Spot::new(Column::Done, closed), 1),
             ]
         );
     }

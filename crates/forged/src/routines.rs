@@ -502,9 +502,9 @@ fn of_card(
         Err(e) => return Err(StoreError::Corrupt(format!("card #{number}: {e}"))),
     };
     // Where it came to then; it may have moved on since.
-    let place = cards::place_in(&event.data, "to")
-        .or_else(|| cards::place_in(&event.data, "column"))
-        .unwrap_or_else(|| card.place());
+    let place = cards::spot_in(&event.data, "to")
+        .or_else(|| cards::spot_in(&event.data, "column"))
+        .unwrap_or_else(|| card.spot());
     let shown = factory.columns(card.project.as_deref()).shown(&place);
     let happened = Event {
         project: project.clone(),
@@ -514,7 +514,7 @@ fn of_card(
             number,
             change: event.seq,
             on,
-            from: cards::place_in(&event.data, "from").map(|from| from.acts_as()),
+            from: cards::spot_in(&event.data, "from").map(|from| from.acts_as()),
             id: shown.id.clone(),
             acts_as: place.acts_as(),
         },

@@ -32,7 +32,7 @@ pub use ready::{
 
 use crate::{Result, StoreError, Tx, counters, named, named_if_any, runs, unknown};
 use forge_core::Slug;
-use forge_core::board::columns::{ColumnId, Place};
+use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -46,7 +46,7 @@ pub struct Card {
     /// What its column acts as: all that a rule reads (ADR 39).
     pub column: Column,
     /// Which column of its board it was put in, where that isn't one of the
-    /// five; the board may have it no more ([`Card::place`]).
+    /// five; the board may have it no more ([`Card::spot`]).
     pub column_id: Option<ColumnId>,
     pub title: String,
     pub description: String,
@@ -227,7 +227,7 @@ pub fn create_ready(
 fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
-    let place = Place::new(c.column, c.column_id.cloned());
+    let place = Spot::new(c.column, c.column_id.cloned());
     let rank = end_of(tx.conn(), c.project, c.column)?;
     let tainted = match c.run {
         Some(run) => runs::tainted(tx.conn(), run)?,
@@ -272,21 +272,18 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
 
 /// Add `place` to an event's `data` as `key`: what its column acts as, and
 /// its id as `<key>_id` where that isn't one of the five.
-fn names(data: &mut serde_json::Value, key: &str, place: &Place) {
+fn names(data: &mut serde_json::Value, key: &str, place: &Spot) {
     data[key] = place.acts_as().as_str().into();
     if let Some(id) = place.id() {
         data[format!("{key}_id")] = id.as_str().into();
     }
 }
 
-/// The place an event's `data` has as `key`, as [`names`] wrote it.
-pub fn place_in(data: &serde_json::Value, key: &str) -> Option<Place> {
+/// The spot an event's `data` has as `key`, as [`names`] wrote it.
+pub fn spot_in(data: &serde_json::Value, key: &str) -> Option<Spot> {
     let acts_as = Column::parse(data[key].as_str()?)?;
     let id = data[format!("{key}_id")].as_str();
-    Some(Place::new(
-        acts_as,
-        id.and_then(|id| ColumnId::new(id).ok()),
-    ))
+    Some(Spot::new(acts_as, id.and_then(|id| ColumnId::new(id).ok())))
 }
 
 pub fn get(conn: &Connection, number: i64) -> Result<Option<Card>> {
@@ -315,7 +312,7 @@ pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
 impl Card {
     /// The card as a move to `place` would leave it.
     #[must_use]
-    pub fn moved_to(&self, place: impl Into<Place>) -> Self {
+    pub fn moved_to(&self, place: impl Into<Spot>) -> Self {
         let place = place.into();
         Self {
             column: place.acts_as(),
@@ -328,8 +325,8 @@ impl Card {
     /// is there now.
     ///
     /// [`Columns::shown`]: forge_core::board::columns::Columns::shown
-    pub fn place(&self) -> Place {
-        Place::new(self.column, self.column_id.clone())
+    pub fn spot(&self) -> Spot {
+        Spot::new(self.column, self.column_id.clone())
     }
 
     fn readiness(&self) -> Readiness<'_> {
@@ -438,7 +435,7 @@ pub fn move_to(
     tx: &mut Tx<'_>,
     number: i64,
     version: i64,
-    to: impl Into<Place>,
+    to: impl Into<Spot>,
     by: By<'_>,
 ) -> Result<Card> {
     let to = to.into();
@@ -450,15 +447,15 @@ pub fn move_to(
         to: to.acts_as(),
         releases,
     };
-    if card.place() != to {
+    if card.spot() != to {
         check(&by.who(), change)?;
     }
     moved(tx, card, &to, by)
 }
 
 /// A checked move, written.
-fn moved(tx: &mut Tx<'_>, card: Card, to: &Place, by: By<'_>) -> Result<Card> {
-    let from = card.place();
+fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
+    let from = card.spot();
     if from == *to {
         return Ok(card);
     }
@@ -869,7 +866,7 @@ mod tests {
     /// nothing it starts or releases.
     #[tokio::test]
     async fn a_card_moves_between_columns_that_act_the_same() {
-        let at = |acts_as, id: &str| Place::new(acts_as, ColumnId::new(id).ok());
+        let at = |acts_as, id: &str| Spot::new(acts_as, ColumnId::new(id).ok());
         let (_dir, store) = store().await;
         let ((places, started), events) = store
             .write(1, move |tx| {
@@ -885,7 +882,7 @@ mod tests {
                     ..new("Then this", Column::Ready, Some(&dev))
                 };
                 create(tx, &waits, &Who::You)?;
-                let mut places = vec![card.place()];
+                let mut places = vec![card.spot()];
                 let mut started = Vec::new();
                 let mut last = card;
                 for to in [
@@ -905,7 +902,7 @@ mod tests {
                             .map(|(c, _)| c.number)
                             .collect::<Vec<_>>(),
                     );
-                    places.push(card.place());
+                    places.push(card.spot());
                     last = card;
                 }
                 Ok((places, started))
@@ -959,7 +956,7 @@ mod tests {
             .unwrap();
         let moved = store
             .write(2, move |tx| {
-                let to = Place::new(Column::Ready, Some(draft_it()));
+                let to = Spot::new(Column::Ready, Some(draft_it()));
                 by_bot("qa", |by| move_to(tx, n, 1, to, by)).map(|_| ())
             })
             .await;

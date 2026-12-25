@@ -15,7 +15,7 @@ use crate::runs::stops::Going;
 use crate::runs::{self, Planned, Start};
 use forge_core::authz::Authorization;
 use forge_core::chat::{
-    Stop, Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions, stop,
+    Place, Stop, Visibility, Writer, asked, bot_chat, card_refs, mentions, stop,
 };
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
@@ -311,10 +311,9 @@ pub async fn shell_record(
     };
     let secrets = redaction::redactor(daemon, Some(Path::new(&p.cwd))).await;
     let text = secrets.redact(&text).into_owned();
-    let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
-    let (visibility, targets) = match bot {
-        Some(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
-        None => (Visibility::Humans, Vec::new()),
+    let (visibility, targets) = match Place::read(&p.channel) {
+        Some(Place::Bot(bot)) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
+        _ => (Visibility::Humans, Vec::new()),
     };
     let new = Posted {
         channel: &p.channel,
@@ -483,9 +482,10 @@ fn bot_status(run: Option<RunStatus>) -> BotStatus {
 }
 
 pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
-    let exists = match bot_of_chat(channel) {
-        Some(bot) => factory.bots.contains_key(bot),
-        None => factory.channel(channel).is_some(),
+    let exists = match Place::read(channel) {
+        Some(Place::Bot(bot)) => factory.bots.contains_key(bot),
+        Some(Place::Channel(name)) => factory.channel(name).is_some(),
+        Some(Place::Card(_)) | None => false,
     };
     if exists {
         Ok(())

@@ -127,7 +127,7 @@ impl Starter {
         let factory = &self.loaded.factory;
         let moved = Coming {
             card,
-            from: card.place().acts_as(),
+            from: card.spot().acts_as(),
             to: column,
             by: Who::Bot(by.clone()),
             workflow_of: routines::workflow_of(conn, self.by.as_ref())?,

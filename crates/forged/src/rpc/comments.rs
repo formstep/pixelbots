@@ -92,6 +92,6 @@ fn asked(
     }
     let loaded = crate::rpc::loaded(host)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
-    let asked = forge_core::chat::asked(&loaded.factory, text, Writer::YouOnCard, you);
+    let asked = forge_core::chat::asked(&loaded.factory, text, Writer::YouOnCard(None), you);
     Ok((asked, Some(loaded)))
 }

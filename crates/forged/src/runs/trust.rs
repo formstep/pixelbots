@@ -9,6 +9,7 @@
 //! own files and command output aren't labelled external: they come from
 //! your project, as a bot works on it.
 
+use forge_core::chat::Place;
 use forge_store::cards::Card;
 use forge_store::messages::Message;
 use forge_store::{StoreError, Tx, runs};
@@ -26,10 +27,15 @@ pub fn of_messages<'m>(messages: impl IntoIterator<Item = &'m Message>) -> Vec<S
         let source = if m.author_kind == "forge" {
             continue;
         } else if m.trust == EXTERNAL {
-            format!("shell output in {}", place(&m.channel))
+            format!("shell output {}", place(&m.channel))
         } else if m.tainted {
+            // On a card it's named by its card: a run may be given another's.
+            let on = match Place::read(&m.channel) {
+                Some(Place::Card(card)) => format!(" on card #{card}"),
+                _ => String::new(),
+            };
             format!(
-                "{}'s message, written after reading untrusted content",
+                "{}'s message{on}, written after reading untrusted content",
                 m.author
             )
         } else {
@@ -64,11 +70,13 @@ pub fn taint(tx: &mut Tx<'_>, run_id: &str, sources: &[String]) -> Result<(), St
     Ok(())
 }
 
-/// A channel as a person reads it: `#all`, or `developer chat`.
-fn place(channel: &str) -> String {
-    match channel.strip_prefix('@') {
-        Some(bot) => format!("{bot} chat"),
-        None => format!("#{channel}"),
+/// Where that is, as a person reads it: `in #all`, `in developer chat` or
+/// `on card #80`.
+fn place(name: &str) -> String {
+    match Place::read(name) {
+        Some(Place::Bot(bot)) => format!("in {bot} chat"),
+        Some(Place::Card(card)) => format!("on card #{card}"),
+        Some(Place::Channel(_)) | None => format!("in #{name}"),
     }
 }
 

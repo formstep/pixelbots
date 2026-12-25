@@ -42,7 +42,7 @@ pub use team::Team;
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
-use crate::chat::bot_of_chat;
+use crate::chat::Place;
 use crate::git::GitAction;
 use crate::ids::Slug;
 use crate::permissions::{
@@ -158,27 +158,33 @@ impl Factory {
         Team::of(Some(&self.forge), &self.bots)
     }
 
-    /// Whether `bot` is in `channel`, and so reads its messages (spec §6.2):
-    /// a channel that lists no members has every bot, any other those it
-    /// lists and the lead, a bot's chat only its bot, and a channel the
-    /// factory doesn't have none.
-    pub fn is_member(&self, bot: &str, channel: &str) -> bool {
-        if let Some(owner) = bot_of_chat(channel) {
-            return owner == bot;
+    /// Whether `bot` reads the messages of the place called `name` when it's
+    /// asked there (spec §6.2): a channel that lists no members has every
+    /// bot, any other those it lists and the lead, a bot's chat only its
+    /// bot, a card whichever bot is asked on it, and what's no place of the
+    /// factory's none.
+    pub fn is_member(&self, bot: &str, name: &str) -> bool {
+        match Place::read(name) {
+            Some(Place::Bot(owner)) => owner == bot,
+            Some(Place::Card(_)) => self.bots.contains_key(bot),
+            Some(Place::Channel(name)) => self
+                .channel(name)
+                .is_some_and(|c| self.team().is_in(c, bot)),
+            None => false,
         }
-        self.channel(channel)
-            .is_some_and(|c| self.team().is_in(c, bot))
     }
 
-    /// The bot that answers a message of yours in `channel` that names none
-    /// (spec §6.2): the bot itself in its own chat; in a shared channel the
-    /// default bot it names, else the factory's lead. None in a factory with
-    /// neither.
-    pub fn default_bot_for(&self, channel: &str) -> Option<&Slug> {
-        if let Some(bot) = bot_of_chat(channel) {
-            return self.bots.get_key_value(bot).map(|(id, _)| id);
+    /// The bot that answers a message of yours in the chat called `name`
+    /// that names none (spec §6.2): the bot itself in its own chat; in a
+    /// shared channel the default bot it names, else the factory's lead.
+    /// None in a factory with neither. On a card it depends on the card:
+    /// [`answers_on_card`](crate::chat::answers_on_card).
+    pub fn default_bot_for(&self, name: &str) -> Option<&Slug> {
+        match Place::read(name)? {
+            Place::Bot(bot) => self.bots.get_key_value(bot).map(|(id, _)| id),
+            Place::Channel(name) => self.team().answers_in(self.channel(name)?),
+            Place::Card(_) => None,
         }
-        self.team().answers_in(self.channel(channel)?)
     }
 
     /// The bots that read `channel` (spec §6.2): its members and the lead,
@@ -363,6 +369,8 @@ mod tests {
             "a bot's chat is its bot's alone"
         );
         assert!(!f.is_member("ops", "retro"), "a channel there isn't");
+        assert!(f.is_member("ops", "#80"), "asked on a card, it reads it");
+        assert!(!f.is_member("ghost", "#80") && !f.is_member("ops", "#80x"));
 
         // #all is every bot's: one that lists some is refused.
         write(

@@ -339,7 +339,7 @@ mod tests {
         .unwrap();
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
         let card = crate::cards::get(&conn, 1).unwrap().unwrap();
-        assert_eq!(card.place(), forge_core::board::Column::InProgress.into());
+        assert_eq!(card.spot(), forge_core::board::Column::InProgress.into());
     }
 
     /// A Mac whose routines were called automations goes on as it was: the

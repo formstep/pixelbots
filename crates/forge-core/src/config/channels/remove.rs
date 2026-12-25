@@ -8,6 +8,7 @@
 
 use super::change::{ChangeError, broken, table_of};
 use super::read_channels;
+use crate::chat::Place;
 use crate::config::schema::ChannelToml;
 use crate::config::{ALL_CHANNEL, Team};
 
@@ -22,7 +23,7 @@ pub struct Removed {
 
 /// Take the channel `name` out of `text`, a `channels.toml`.
 pub fn remove_channel(text: &str, team: Team<'_>, name: &str) -> Result<Removed, ChangeError> {
-    if name.starts_with('@') {
+    if let Some(Place::Bot(_)) = Place::read(name) {
         return Err(ChangeError::BotsChat(name.to_string()));
     }
     if name == ALL_CHANNEL {

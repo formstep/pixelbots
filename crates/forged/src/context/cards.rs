@@ -54,7 +54,7 @@ pub fn cards_named<'a>(
     }
     let mut out = String::from("forge: Your message names these cards on the board.");
     for (card, authors) in named {
-        let column = columns(card.project.as_deref()).shown(&card.place());
+        let column = columns(card.project.as_deref()).shown(&card.spot());
         // What a column of the board's own is to the tools.
         let column = if *column == BoardColumn::from(column.acts_as) {
             column.name.clone()

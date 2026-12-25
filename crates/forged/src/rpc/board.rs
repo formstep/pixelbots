@@ -17,7 +17,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use columns::Boards;
-use forge_core::board::columns::Place;
+use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
@@ -207,7 +207,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
             .columns(project.as_deref())
             .first(Column::Backlog),
     };
-    let column = column.map_or(Column::Backlog.into(), Place::from);
+    let column = column.map_or(Column::Backlog.into(), Spot::from);
     let priority = priority(p.priority);
     let description = p.description;
     started_by(daemon, &host, move |tx| {
@@ -268,7 +268,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
     // A card never changes boards, so it's this one's columns it moves by.
     let card = host.store.read(move |c| cards::get(c, n)).await?;
     let project = card.ok_or_else(|| missing(p.number))?.project;
-    let to = Place::from(columns::named(
+    let to = Spot::from(columns::named(
         &factory.factory,
         project.as_deref(),
         &p.column,
