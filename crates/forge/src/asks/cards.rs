@@ -95,17 +95,18 @@ fn once(s: &StartAsk) -> String {
     }
 }
 
-/// What an OK covers if it's kept, for an ask that starts work: more than
-/// the card that's shown. `None` for one that starts none, or can't be kept.
+/// What an OK covers if it's kept, for an ask that starts work or puts a
+/// card in Done, which one rule allows: more than the card that's shown.
+/// `None` for one that does neither, or can't be kept.
 pub fn if_kept(bot: &str, p: &PermissionAsk) -> Option<String> {
-    let starts_work = match &p.target {
+    let yours = match &p.target {
         AskTarget::Card { ready, .. } => ready.is_some(),
-        AskTarget::Move(m) => m.starts_work(),
+        AskTarget::Move(m) => m.is_yours(),
         _ => false,
     };
-    (starts_work && p.keepable()).then(|| {
+    (yours && p.keepable()).then(|| {
         format!(
-            "covers every card {} starts later on your own message",
+            "covers every card {} starts or puts in Done later on your own message",
             one_line(bot)
         )
     })

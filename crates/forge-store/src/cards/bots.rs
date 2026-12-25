@@ -50,13 +50,13 @@ impl By<'_> {
     }
 }
 
-/// A bot's move that starts work, for your own request (spec §9.3, ADR
-/// 15): a card into Ready, or to Done with cards in Ready waiting for it.
+/// A bot's move that is yours, for your own request (spec §9.3, ADR 15,
+/// ADR 46): a card into Ready, or to Done.
 ///
 /// It does what your own move would; the caller starts what it starts in
 /// the same transaction ([`super::starting`]). To any other column a move
 /// starts nothing, so it's refused here: it's [`super::move_to`]'s.
-pub fn move_starting(
+pub fn move_as_you(
     tx: &mut Tx<'_>,
     number: i64,
     version: i64,
@@ -69,7 +69,7 @@ pub fn move_starting(
         Column::Ready | Column::Done => {}
         Column::Backlog | Column::InProgress | Column::Review => {
             return Err(StoreError::Conflict(
-                "a bot's move that starts work is into Ready or to Done".into(),
+                "a bot's move for your request is into Ready or to Done".into(),
             ));
         }
     }
@@ -84,6 +84,7 @@ mod tests {
     use crate::cards::{Edit, NewCard, Set, create, edit, get, move_to, starting};
     use crate::runs;
     use crate::testing::{insert_run, store};
+    use forge_core::board::columns::ColumnId;
     use forge_core::board::request::{Cause, Requester, Start};
     use forge_core::board::{self, Priority};
     use serde_json::json;
@@ -221,8 +222,10 @@ mod tests {
         Ok(create(tx, &card, &Who::You)?.number)
     }
 
+    /// Whether a card waits for it or not, and into whichever of a board's
+    /// columns acts as Done.
     #[tokio::test]
-    async fn a_bot_lets_no_waiting_card_start_but_for_your_request() {
+    async fn a_bot_puts_no_card_in_done_but_for_your_request() {
         let (_dir, store) = store().await;
         let ((first, second), _) = store
             .write(1, |tx| {
@@ -236,23 +239,40 @@ mod tests {
             })
             .await
             .unwrap();
-        // The other still holds it: an ordinary move.
+        let why = board::Refusal::OnlyYouFinishCards.to_string();
+        let not_yours = |refused: Result<_>| {
+            assert!(
+                matches!(&refused, Err(StoreError::Conflict(w)) if *w == why),
+                "{refused:?}"
+            );
+        };
+        let closed = ColumnId::new("closed").expect("an id");
+        for to in [
+            Spot::from(Column::Done),
+            Spot::new(Column::Done, Some(closed)),
+        ] {
+            // The other still holds it, so it would start nothing.
+            let refused = store.write(2, move |tx| {
+                by_bot("lead", |by| move_to(tx, first, 1, to, by).map(drop))
+            });
+            not_yours(refused.await.map(drop));
+        }
+        let made = store.write(2, |tx| {
+            let done = new("Done already", Column::Done, None);
+            create(tx, &done, &bot("lead")).map(drop)
+        });
+        not_yours(made.await.map(drop));
         store
-            .write(2, move |tx| {
-                by_bot("lead", |by| move_to(tx, first, 1, Column::Done, by))
-            })
+            .write(3, move |tx| move_to(tx, first, 1, Column::Done, By::You))
             .await
-            .expect("starts nothing");
-        let refused = store
-            .write(3, move |tx| {
-                by_bot("lead", |by| move_to(tx, second, 1, Column::Done, by))
+            .expect("your move");
+        // Now it would start one.
+        let refused = store.write(3, move |tx| {
+            by_bot("lead", |by| {
+                move_to(tx, second, 1, Column::Done, by).map(drop)
             })
-            .await;
-        let why = board::Refusal::OnlyYouReleaseCards.to_string();
-        assert!(
-            matches!(&refused, Err(StoreError::Conflict(w)) if *w == why),
-            "{refused:?}"
-        );
+        });
+        not_yours(refused.await.map(drop));
         let ((before, after, would, does), _) = store
             .write(4, move |tx| {
                 let before = get(tx.conn(), second)?.expect("the card");
@@ -265,7 +285,7 @@ mod tests {
                 };
                 let would = numbers(starting(tx.conn(), Some(&before), &as_done)?);
                 let after = as_bot("lead", |by| {
-                    move_starting(tx, second, 1, Column::Done, by, yours())
+                    move_as_you(tx, second, 1, Column::Done, by, yours())
                 })?;
                 let does = numbers(starting(tx.conn(), Some(&before), &after)?);
                 Ok((before.column, after.column, would, does))
@@ -285,7 +305,7 @@ mod tests {
                 insert_run(tx, "r")?;
                 let n = make(tx, "Export CSV", Column::Backlog)?;
                 as_bot("lead", |by| {
-                    move_starting(tx, n, 1, Column::Ready, by, yours())
+                    move_as_you(tx, n, 1, Column::Ready, by, yours())
                 })
             })
             .await
@@ -301,7 +321,7 @@ mod tests {
     /// Your request lets a bot start work, and nothing else past the rules
     /// for its moves: one to a column where no card starts isn't written.
     #[tokio::test]
-    async fn a_move_that_starts_work_is_into_ready_or_to_done() {
+    async fn a_move_for_your_request_is_into_ready_or_to_done() {
         let (_dir, store) = store().await;
         let (n, _) = store
             .write(1, |tx| {
@@ -313,12 +333,12 @@ mod tests {
         for column in [Column::Backlog, Column::InProgress, Column::Review] {
             let refused = store
                 .write(2, move |tx| {
-                    as_bot("lead", |by| move_starting(tx, n, 1, column, by, yours()))
+                    as_bot("lead", |by| move_as_you(tx, n, 1, column, by, yours()))
                 })
                 .await;
             assert!(
                 matches!(&refused, Err(StoreError::Conflict(why))
-                    if why == "a bot's move that starts work is into Ready or to Done"),
+                    if why == "a bot's move for your request is into Ready or to Done"),
                 "{column:?}: {refused:?}"
             );
             let card = store.read(move |c| get(c, n)).await.unwrap();

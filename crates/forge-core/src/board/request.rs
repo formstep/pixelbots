@@ -50,11 +50,19 @@ pub enum Start {
     NewCard,
     /// It moves a card into Ready.
     Ready,
-    /// It moves a card to Done that cards in Ready wait for.
-    Release,
+    /// It moves a card to Done, which starts the cards that wait for it.
+    Done,
 }
 
 impl Start {
+    /// What only your own request's bot does.
+    fn what(self) -> &'static str {
+        match self {
+            Self::NewCard | Self::Ready => "starts work on a card",
+            Self::Done => "moves a card to Done",
+        }
+    }
+
     fn instead(self) -> &'static str {
         match self {
             Self::NewCard => "Make it in Backlog with create_card.",
@@ -62,10 +70,9 @@ impl Start {
                 "Leave it where it is, and say in your reply that it's ready for the person to \
                  start."
             }
-            Self::Release => {
-                "Cards in Ready wait for this one and would start: move it to a column that \
-                 doesn't count as Done, or \
-                 say in your reply that it's done."
+            Self::Done => {
+                "Whether it's done is the person's to say: leave it where it is, or in a column \
+                 that doesn't count as Done, and say in your reply that it's finished."
             }
         }
     }
@@ -127,15 +134,16 @@ impl YourRequest {
             Cause::YourMessage if r.tainted => match start {
                 Start::Ready if r.approved => return Ok(Self(())),
                 Start::Ready => return Err(NotYours::UntilYouSayYes),
-                Start::NewCard | Start::Release => {
+                Start::NewCard | Start::Done => {
                     "this run read untrusted content, which could be what asks for the work"
                 }
             },
             Cause::YourMessage => return Ok(Self(())),
         };
         Err(NotYours::Refused(format!(
-            "Only a run the person started with their own message starts work on a card: {why}. \
-             {} Nothing was written.",
+            "Only a run the person started with their own message {}: {why}. {} Nothing was \
+             written.",
+            start.what(),
             start.instead()
         )))
     }
@@ -159,8 +167,8 @@ mod tests {
         (Start::NewCard, "Make it in Backlog with create_card."),
         (Start::Ready, "ready for the person to start."),
         (
-            Start::Release,
-            "move it to a column that doesn't count as Done",
+            Start::Done,
+            "Whether it's done is the person's to say: leave it where it is",
         ),
     ];
 
@@ -275,9 +283,9 @@ mod tests {
             approved,
             ..YOURS
         };
-        let [new_card, (ready, _), release] = STARTS;
+        let [new_card, (ready, _), done] = STARTS;
         for approved in [false, true] {
-            for start in [new_card, release] {
+            for start in [new_card, done] {
                 refuses(tainted(approved), start, "this run read untrusted content");
             }
         }

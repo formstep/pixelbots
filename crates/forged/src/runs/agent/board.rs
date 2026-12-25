@@ -3,7 +3,7 @@
 //! as the bot on that board: its project's, or the factory's own. Work on a
 //! card is started only for your own request, by the bot's `ready_card`
 //! rule, and asks what it starts (ADR 15): a card made in Ready, one moved
-//! there, or one moved to Done that others wait for. A proposal of
+//! there, or one moved to Done (ADR 46). A proposal of
 //! knowledge, a brief (ADR 19), a glossary term or a decision record (ADR
 //! 24), is decided by its rule too.
 
@@ -261,12 +261,17 @@ fn refused(
     match call {
         BoardCall::Move(_) if action == BoardAction::ReadyCard => {
             let does = match would.start() {
-                Some(Start::Release) => "cards in Ready that wait for it would start",
-                Some(Start::Ready | Start::NewCard) | None => "a card in Ready starts its bot",
+                Some(Start::Done) => {
+                    "says that it's done, which is the person's to say and starts the cards that \
+                     wait for it"
+                }
+                Some(Start::Ready | Start::NewCard) | None => {
+                    "is starting work, as a card in Ready starts its bot"
+                }
             };
             format!(
-                "{why} Moving card {} is starting work, as {does}: the bot's `ready_card` rule \
-                 decides that. Nothing was written.",
+                "{why} Moving card {} {does}: the bot's `ready_card` rule decides that. Nothing \
+                 was written.",
                 would.target(call)
             )
         }

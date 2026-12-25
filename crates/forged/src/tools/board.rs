@@ -5,8 +5,8 @@
 //! A bot's card is made in Backlog with nobody assigned, so it starts
 //! nothing. Work starts one way (§9.3, ADR 15): with its own `ready_card`
 //! rule, a bot whose run is your own request makes a card in Ready for a
-//! bot, moves one there, or moves one to Done that cards in Ready wait for,
-//! and they start as if you had moved it, in that run's chain. Its comment
+//! bot, moves one there, or puts one in Done, and what that starts does as
+//! if you had moved it, in that run's chain. Its comment
 //! is trusted as a bot's, never as yours, and so is what it writes on a card
 //! (§16.1). What it writes fits the limits yours does (`forge_core::board`)
 //! and is cleared of secrets first, as its ask showed it (§16.2).
@@ -88,7 +88,7 @@ pub enum BoardCall {
 }
 
 impl BoardCall {
-    /// The permission its tool needs. A move that starts work needs
+    /// The permission its tool needs. A move into Ready or to Done needs
     /// another ([`Would::action`]).
     pub fn action(&self) -> BoardAction {
         match self {
@@ -155,8 +155,8 @@ pub enum Would {
 }
 
 impl Would {
-    /// The rule that decides it: its tool's own, but for a move that starts
-    /// work, which is decided as making a card in Ready is.
+    /// The rule that decides it: its tool's own, but for a move into Ready
+    /// or to Done, which is decided as making a card in Ready is.
     pub fn action(&self, call: &BoardCall) -> BoardAction {
         match self {
             Self::Move(asked) => asked.action(),
@@ -174,8 +174,8 @@ impl Would {
         }
     }
 
-    /// How it starts work, if it does or may: only for your own request
-    /// ([`your_request`]).
+    /// How it starts work or finishes a card, if it does or may: only for
+    /// your own request ([`your_request`]).
     pub fn start(&self) -> Option<Start> {
         match self {
             Self::Start(_) => Some(Start::NewCard),

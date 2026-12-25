@@ -8,7 +8,7 @@
 use super::AskedWrite;
 use crate::Slug;
 use crate::board::columns::BoardColumn;
-use crate::board::{BoardAction, Column, Priority, Who};
+use crate::board::{self, BoardAction, Column, Priority, Who};
 use serde::{Deserialize, Serialize};
 
 /// A card as it is while a bot asks to change it.
@@ -56,25 +56,39 @@ pub struct MoveAsk {
 }
 
 impl MoveAsk {
-    /// Whether it's starting work: into the column that acts as Ready, even of a card with no bot,
-    /// which starts none yet, or to Done with cards in Ready waiting for it.
-    pub fn starts_work(&self) -> bool {
-        self.to.acts_as == Column::Ready || !self.starts.is_empty()
+    /// Whether the move is yours, which a bot makes only for your own
+    /// request (ADR 15, ADR 46): into the column that acts as Ready, even
+    /// of a card with no bot, which starts none yet, or to Done, even with
+    /// no card waiting for it.
+    pub fn is_yours(&self) -> bool {
+        self.to.acts_as == Column::Ready || self.finishes() || !self.starts.is_empty()
+    }
+
+    /// Whether it says that the card is done, which it wasn't.
+    fn finishes(&self) -> bool {
+        board::finishes(Some(self.from.acts_as), self.to.acts_as)
     }
 
     /// Whether its ask says what starts, even if that's nothing.
     pub fn says_what_starts(&self) -> bool {
-        self.starts_work() || !self.sets_off.is_empty()
+        self.to.acts_as == Column::Ready || !self.starts.is_empty() || !self.sets_off.is_empty()
     }
 
-    /// The rule that decides it: `ready_card` if it starts work, else
+    /// The rule that decides it: `ready_card` if it's yours, else
     /// `move_card`.
     pub fn action(&self) -> BoardAction {
-        if self.starts_work() {
+        if self.is_yours() {
             BoardAction::ReadyCard
         } else {
             BoardAction::MoveCard
         }
+    }
+
+    /// Whether an ask of before ADR 46 stored it under `rule`: a move to
+    /// Done that nothing waited for was `move_card`'s. It's read as what
+    /// decides it now.
+    pub(super) fn was_under(&self, rule: BoardAction) -> bool {
+        rule == BoardAction::MoveCard && self.finishes() && self.starts.is_empty()
     }
 }
 
@@ -264,7 +278,8 @@ mod tests {
         };
         for (ask, rule) in [
             (moving(Column::Review, Vec::new()), "move_card"),
-            (moving(Column::Done, Vec::new()), "move_card"),
+            // That it's done is your word, whether or not a card waits.
+            (moving(Column::Done, Vec::new()), "ready_card"),
             (moving(Column::Done, vec![start.clone()]), "ready_card"),
             (moving(Column::Ready, vec![start]), "ready_card"),
             // Into Ready with nobody to start: still `ready_card`'s.
@@ -284,6 +299,30 @@ mod tests {
             assert_eq!(stored["board"], rule, "{stored}");
             assert_eq!(reads(&stored).as_ref(), Ok(&ask), "{stored}");
         }
+    }
+
+    /// One that doesn't read would keep every other ask from being listed.
+    /// It's under the rule that decides it now, so an answer to it lets
+    /// nothing through that a new one wouldn't.
+    #[test]
+    fn a_move_to_done_asked_about_before_it_was_yours_reads_as_yours() {
+        let ask = moving(Column::Done, Vec::new());
+        let mut stored = serde_json::to_value(&ask).expect("stored");
+        stored["board"] = json!("move_card");
+        let read = reads(&stored).expect("an older ask");
+        assert_eq!(read, ask);
+        assert_eq!(read.target.board_action(), Some(BoardAction::ReadyCard));
+        // One that starts a card was never `move_card`'s.
+        let start = StartAsk {
+            card: 5,
+            title: "Import CSV".into(),
+            bot: bot("developer"),
+            starts: "a run of developer".into(),
+            after: Vec::new(),
+        };
+        let mut starts = serde_json::to_value(moving(Column::Done, vec![start])).expect("stored");
+        starts["board"] = json!("move_card");
+        reads(&starts).expect_err("it starts work");
     }
 
     /// Under another rule, half said, or beside what another ask has, it's

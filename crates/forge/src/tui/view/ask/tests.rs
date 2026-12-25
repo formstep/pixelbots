@@ -443,7 +443,7 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
         "on the shop board",
         "starts developer on #4; developer on #5 once #6 and #7 are done",
         "as qa",
-        "if kept covers every card qa starts later on your own message",
+        "if kept covers every card qa starts or puts in Done later on your own message",
     ] {
         assert!(whole.contains(said), "{said}:\n{whole}");
     }

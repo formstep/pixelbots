@@ -305,9 +305,17 @@ impl StoredPermissionAsk {
                 return Err("a permission ask moves a card or edits one, not both".into());
             }
         };
+        let older = match (&target, self.board) {
+            (AskTarget::Move(moving), Some(rule)) => moving.was_under(rule),
+            _ => false,
+        };
         let only_its_own = Self {
             tool: self.tool.clone(),
-            board: target.board_action(),
+            board: if older {
+                self.board
+            } else {
+                target.board_action()
+            },
             reason: self.reason.clone(),
             rules: self.rules.clone(),
             only_once: self.only_once.clone(),

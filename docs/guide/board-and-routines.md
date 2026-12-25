@@ -69,9 +69,9 @@ The card's activity says who changed what: `forge card show 41`, or open the car
 press `v`. When a bot replaces a title or a description, the old text is kept there, without any
 secrets it held.
 
-**Starting work is a rule of its own, `ready_card`.** It covers making a card in Ready, moving
-one there, and moving a card to Done when that starts a card in Ready that waited for it. A bot
-does any of these only if all of this is so:
+**Starting work and saying that a card is done are a rule of their own, `ready_card`.** It covers
+making a card in Ready, moving one there, and moving a card to Done, which starts the cards in
+Ready that waited for it. A bot does any of these only if all of this is so:
 
 - Its own `ready_card` rule is `ask` or `always`. Without one it's refused; Forge doesn't ask.
 - You started its run with a message you typed. A run that a routine, a workflow, another
@@ -83,7 +83,8 @@ then asks you each time, even with `always`, and your answer isn't kept. That in
 only reads a card made from outside content, such as one a bot found on a website.
 
 With `ask`, you see the whole card and every bot it starts before you say yes. If you keep your
-answer, it covers every card that bot starts later on a message of yours, not only this one.
+answer, it covers every card that bot starts or puts in Done later on a message of yours, not
+only this one.
 Bots never change the title, description or assignee of a card that's in Ready.
 
 The lead bot Forge suggests for a new factory has the rules above. **In a factory you already
@@ -92,7 +93,7 @@ put `ready_card = "ask"` in the `board` line under `[permissions]` of `bots/lead
 commit it, and run `forge factory reload`; or save the file and say yes to it in Waiting.
 Without that line Forge never asks you about a start, so there's no answer to keep that would
 add it. A policy doesn't add it either: a policy's `ask` only turns an `always` into an ask.
-Moves and edits that start nothing work without a line of their own: Forge asks you each time,
+Other moves, and edits, work without a line of their own: Forge asks you each time,
 and `move_card = "always"` and `edit_card = "always"` let lead make them at once.
 
 ### Columns of your own

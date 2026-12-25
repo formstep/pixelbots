@@ -4,8 +4,9 @@
 //! A board may name its own columns ([`columns`]). Each acts as one of the
 //! five in [`Column`], which is all that the rules here read.
 //!
-//! A card in Ready starts its bot. Only you put a card there or let one
-//! there start (§9.3), so a bot can never start work for another bot:
+//! A card in Ready starts its bot. Only you put a card there, or in Done,
+//! which lets one there start (§9.3), so a bot can never start work for
+//! another bot:
 //! [`check_change`] is that rule, [`arrives`] and [`finishes`] say which
 //! changes may start a card, and [`starts`] says whether a card in Ready
 //! starts. The one way a bot does is for your own request
@@ -65,13 +66,13 @@ str_enum!(
         CreateCard => "create_card",
         /// Write a comment on a card of its run's board.
         Comment => "comment",
-        /// Start work on its run's board, as only you otherwise can (ADR
-        /// 15): make a card in Ready, move one there, or move one to Done
-        /// that cards in Ready wait for. Only in a run that is your own
-        /// request ([`request::YourRequest`]), and never with no rule for it.
+        /// What only you otherwise do on its run's board (ADR 15, ADR 46):
+        /// make a card in Ready, move one there, or put one in Done. Only
+        /// in a run that is your own request ([`request::YourRequest`]),
+        /// and never with no rule for it.
         ReadyCard => "ready_card",
-        /// Move a card of its run's board to another column, where that
-        /// starts nothing.
+        /// Move a card of its run's board to a column that acts as neither
+        /// Ready nor Done.
         MoveCard => "move_card",
         /// Change a card of its run's board: its title, description,
         /// labels, priority or assignee.
@@ -262,13 +263,8 @@ pub fn comment(text: &str) -> Result<String, Unfit> {
 pub enum Change {
     /// A new card, made in this column.
     Create(Column),
-    /// The card moves from one column to another. `releases`: cards in
-    /// Ready wait only for this one to be done, so the move starts them.
-    Move {
-        from: Column,
-        to: Column,
-        releases: bool,
-    },
+    /// The card moves from one column to another.
+    Move { from: Column, to: Column },
     /// The card's fields change while it's in `column`. `defines_work`:
     /// its title, description, assignee, blockers or workflow change, which
     /// is what a card in Ready starts.
@@ -280,8 +276,8 @@ pub enum Change {
 pub enum Refusal {
     #[error("only you put a card in Ready: a card there starts its bot")]
     OnlyYouStartCards,
-    #[error("only you move a card to Done while cards in Ready wait for it: that starts them")]
-    OnlyYouReleaseCards,
+    #[error("only you put a card in Done: that it's done is your word, and starts what waited")]
+    OnlyYouFinishCards,
     #[error("only you change what a card in Ready is about: it starts its bot as it is")]
     OnlyYouChangeReadyCards,
 }
@@ -289,8 +285,9 @@ pub enum Refusal {
 /// Whether `by` may make `change` (spec §9.3).
 ///
 /// A card in Ready starts its bot with your authorization, so a bot may
-/// neither put a card there, nor let one waiting there start, nor change
-/// what one there is about; it may still move it out.
+/// neither put a card there nor change what one there is about; it may
+/// still move it out. Nor does it put one in Done: that's your word (ADR
+/// 46), and starts the cards that waited for it.
 pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
     if matches!(by, Who::You) {
         return Ok(());
@@ -300,7 +297,8 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
         | Change::Move {
             to: Column::Ready, ..
         } => Err(Refusal::OnlyYouStartCards),
-        Change::Move { releases: true, .. } => Err(Refusal::OnlyYouReleaseCards),
+        Change::Create(Column::Done) => Err(Refusal::OnlyYouFinishCards),
+        Change::Move { from, to } if finishes(Some(from), to) => Err(Refusal::OnlyYouFinishCards),
         Change::Edit {
             column: Column::Ready,
             defines_work: true,
@@ -469,12 +467,10 @@ mod tests {
             Change::Move {
                 from: Column::Backlog,
                 to: Column::Ready,
-                releases: false,
             },
             Change::Move {
                 from: Column::Done,
                 to: Column::Ready,
-                releases: false,
             },
         ];
         for change in into_ready {
@@ -489,20 +485,29 @@ mod tests {
         }
     }
 
+    /// Whether others wait for it or not: that it's done is your word (ADR
+    /// 46).
     #[test]
-    fn only_you_move_a_card_to_done_that_others_wait_for() {
-        let change = Change::Move {
-            from: Column::Review,
+    fn only_you_put_a_card_in_done() {
+        let from = |from| Change::Move {
+            from,
             to: Column::Done,
-            releases: true,
         };
-        assert_eq!(check_change(&Who::You, change), Ok(()));
-        for by in [bot("lead"), Who::Forge] {
-            assert_eq!(
-                check_change(&by, change),
-                Err(Refusal::OnlyYouReleaseCards),
-                "{by:?}"
-            );
+        for change in [
+            Change::Create(Column::Done),
+            from(Column::Backlog),
+            from(Column::Ready),
+            from(Column::InProgress),
+            from(Column::Review),
+        ] {
+            assert_eq!(check_change(&Who::You, change), Ok(()), "{change:?}");
+            for by in [bot("lead"), Who::Forge] {
+                assert_eq!(
+                    check_change(&by, change),
+                    Err(Refusal::OnlyYouFinishCards),
+                    "{by:?} {change:?}"
+                );
+            }
         }
     }
 
@@ -527,16 +532,17 @@ mod tests {
         let dev = bot("developer");
         let allowed = [
             Change::Create(Column::Backlog),
-            Change::Create(Column::Done),
             Change::Move {
                 from: Column::Ready,
                 to: Column::Backlog,
-                releases: false,
             },
             Change::Move {
                 from: Column::InProgress,
-                to: Column::Done,
-                releases: false,
+                to: Column::Review,
+            },
+            Change::Move {
+                from: Column::Done,
+                to: Column::Review,
             },
             Change::Edit {
                 column: Column::Ready,
@@ -614,7 +620,6 @@ mod tests {
             let change = Change::Move {
                 from: acts_as,
                 to: acts_as,
-                releases: false,
             };
             assert_eq!(check_change(&dev, change), Ok(()), "{acts_as}");
         }

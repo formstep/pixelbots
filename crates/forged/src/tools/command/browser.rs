@@ -171,6 +171,8 @@ mod tests {
             "./forge browser snapshot",
             "forge say hi",
             "forge approval resolve 1 once",
+            "forge card move 1 done",
+            "/usr/local/bin/forge card not-done 1 'no header'",
             "forged mcp",
             "forge",
         ] {

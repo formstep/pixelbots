@@ -297,7 +297,7 @@ async fn a_bot_moves_a_card_by_the_boards_own_columns() {
             &column("sent", "Sent", CardColumn::Review)
         )
     );
-    assert!(!asked.starts_work());
+    assert!(!asked.is_yours());
     resolve(&client, to_sent, GrantScope::Once, None)
         .await
         .expect("yes");
@@ -308,7 +308,7 @@ async fn a_bot_moves_a_card_by_the_boards_own_columns() {
         panic!("{shown:?}");
     };
     assert_eq!(asked.to, column("draft-it", "Draft it", CardColumn::Ready));
-    assert!(asked.starts_work(), "it acts as Ready");
+    assert!(asked.is_yours(), "it acts as Ready");
     resolve(&client, to_draft, GrantScope::Deny, None)
         .await
         .expect("no");

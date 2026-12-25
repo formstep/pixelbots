@@ -84,7 +84,7 @@ pub fn move_spec(columns: &Columns, reason: &Value) -> (String, Value) {
             "Move a card of this run's board to another column, as you: card 12 is `#12`. A card \
              moved to Ready starts its bot on it, and one moved to Done starts the cards in Ready \
              that waited only for it: do either only when the person asked for it in this \
-             conversation.{}",
+             conversation. Forge asks the person whether a card is done when its work ends.{}",
             own_columns(columns)
         ),
         json!({
@@ -208,7 +208,7 @@ pub fn would_move(
     let starts = if column.acts_as == Column::Ready {
         into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why))
     } else {
-        released(conn, &card, column, to)?.map_err(|why| (Start::Release, why))
+        released(conn, &card, column, to)?.map_err(|why| (Start::Done, why))
     };
     let starts = match starts {
         Ok(starts) => starts,
@@ -386,11 +386,12 @@ fn assignee(named: &str, to: &Against<'_>) -> Result<Option<Who>, String> {
     }
 }
 
-/// How a move would start work, if it's one that does or may.
+/// How a move would start work or say that a card is done, if it's one that
+/// does: yours to make, but for your own request.
 pub fn start_of(asked: &MoveAsk) -> Option<Start> {
-    asked.starts_work().then_some(match asked.to.acts_as {
+    asked.is_yours().then_some(match asked.to.acts_as {
         Column::Ready => Start::Ready,
-        Column::Backlog | Column::InProgress | Column::Review | Column::Done => Start::Release,
+        Column::Backlog | Column::InProgress | Column::Review | Column::Done => Start::Done,
     })
 }
 
@@ -461,9 +462,9 @@ pub(super) fn apply(
     }
 }
 
-/// Move the card and start what that starts, or neither: starting work only
-/// if the run is your own request now, with your yes to this very move, read
-/// from its `approval`, where it takes one (ADR 15).
+/// Move the card and start what that starts, or neither: into Ready or to
+/// Done only if the run is your own request now, with your yes to this very
+/// move, read from its `approval`, where it takes one (ADR 15, ADR 46).
 fn moved(
     tx: &mut Tx<'_>,
     asked: &MoveAsk,
@@ -493,7 +494,7 @@ fn moved(
     };
     let runs = tx.unless_refused(|tx| {
         let before = cards::get(tx.conn(), n)?;
-        match refused(cards::move_starting(tx, n, version, &asked.to, by, request))? {
+        match refused(cards::move_as_you(tx, n, version, &asked.to, by, request))? {
             Ok(after) => refused(starter.after(tx, before.as_ref(), &after)),
             Err(why) => Ok(Err(why)),
         }

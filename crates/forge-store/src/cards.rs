@@ -9,7 +9,7 @@
 //! also passes [`board::check_change`] here, the one place cards are
 //! written, so no caller can put a card in Ready for a bot, or let one
 //! there start. A bot does so only with your own request ([`create_ready`],
-//! [`move_starting`]).
+//! [`move_as_you`]).
 //!
 //! Who makes a change, and a bot's in its run, is in `bots`.
 //!
@@ -24,7 +24,7 @@ mod moved;
 mod ready;
 
 pub use boards::{Count, Scope, counts, numbers, open, open_of, search};
-pub use bots::{By, InRun, move_starting};
+pub use bots::{By, InRun, move_as_you};
 pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
@@ -441,12 +441,9 @@ pub fn move_to(
 ) -> Result<Card> {
     let to = to.into();
     let card = current(tx.conn(), number, version)?;
-    let releases = board::finishes(Some(card.column), to.acts_as())
-        && !starting(tx.conn(), Some(&card), &card.moved_to(to.clone()))?.is_empty();
     let change = Change::Move {
         from: card.column,
         to: to.acts_as(),
-        releases,
     };
     if card.spot() != to {
         check(&by.who(), change)?;

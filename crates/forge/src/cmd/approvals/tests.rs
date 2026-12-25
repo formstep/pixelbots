@@ -308,7 +308,7 @@ fn a_move_is_shown_in_full_and_cleaned() {
             "  trust:   a run that read content from outside wrote on this card: what it starts \
              counts as having read it too",
             "  keeps:   board.create_card",
-            "  if kept: covers every card qa starts later on your own message",
+            "  if kept: covers every card qa starts or puts in Done later on your own message",
             "  answers: once · run · mac · team · deny",
         ]
     );
@@ -316,8 +316,13 @@ fn a_move_is_shown_in_full_and_cleaned() {
     assert!(nothing[0].ends_with("which starts nothing"), "{nothing:?}");
     let said = "  starts:  nothing: no bot is assigned to it".to_string();
     assert!(nothing.contains(&said), "{nothing:?}");
-    let ordinary = show(&moved(CardColumn::Done, Vec::new())).join("\n");
-    for unsaid in ["  starts:  d", "trust:", "if kept"] {
+    // That it's done is yours to say, so what a kept OK covers is said.
+    let done = show(&moved(CardColumn::Done, Vec::new())).join("\n");
+    assert!(done.contains("if kept"), "{done}");
+    let ordinary = show(&moved(CardColumn::InProgress, Vec::new())).join("\n");
+    assert!(!ordinary.contains("if kept"), "{ordinary}");
+    for unsaid in ["  starts:  d", "trust:"] {
+        assert!(!done.contains(unsaid), "{done}");
         assert!(!ordinary.contains(unsaid), "{ordinary}");
     }
 }

@@ -41,16 +41,18 @@ pub struct MoveAsk {
 }
 
 impl MoveAsk {
-    /// Whether it's starting work: into Ready, even of a card with no bot,
-    /// which starts none yet, or to Done with cards in Ready waiting for it.
-    /// An OK that's kept keeps `ready_card` then, else `move_card`.
-    pub fn starts_work(&self) -> bool {
-        self.to.acts_as == CardColumn::Ready || !self.starts.is_empty()
+    /// Whether the move is yours, which a bot makes only for your own
+    /// request: into Ready, even of a card with no bot, which starts none
+    /// yet, or to Done, even with no card waiting for it. An OK that's kept
+    /// keeps `ready_card` then, else `move_card`.
+    pub fn is_yours(&self) -> bool {
+        let finishes = self.to.acts_as == CardColumn::Done && self.from.acts_as != CardColumn::Done;
+        self.to.acts_as == CardColumn::Ready || finishes || !self.starts.is_empty()
     }
 
     /// Whether its ask says what starts, even if that's nothing.
     pub fn says_what_starts(&self) -> bool {
-        self.starts_work() || !self.sets_off.is_empty()
+        self.to.acts_as == CardColumn::Ready || !self.starts.is_empty() || !self.sets_off.is_empty()
     }
 }
 
