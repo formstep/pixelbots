@@ -146,7 +146,7 @@ mod tests {
             ),
             (
                 with(""),
-                "the factory's own board needs a column with `as = \"backlog\"`",
+                "the factory's own board needs a column that acts as `backlog`",
             ),
             (
                 format!("{0}{0}", board("project = \"shop\"")),

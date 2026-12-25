@@ -3,7 +3,9 @@
 //!
 //! Every rule reads only what a column acts as; a name or an id decides
 //! nothing. [`Spot`] is where a card is, and [`Columns::shown`] the column
-//! of its board it's then shown in. Reading `boards.toml` is `config`'s.
+//! of its board it's then shown in.
+
+mod line;
 
 use super::Column;
 use crate::Slug;
@@ -129,22 +131,22 @@ impl BoardColumn {
         }
         let Some(id) = id.or_else(|| ColumnId::of_name(name)) else {
             return Err(format!(
-                "`{name}` needs an `id` of its own: lowercase letters, digits and `-`, starting \
-                 with a letter"
+                "`{name}` needs an id of its own, as in `{name}={acts_as}:its-id`: lowercase \
+                 letters, digits and `-`, starting with a letter"
             ));
         };
         if let Some(word) = id.word()
             && word != acts_as
         {
             return Err(format!(
-                "`{name}` has the id `{id}`, which always has `as = \"{word}\"`; give it another `id`"
+                "`{name}` has the id `{id}`, which always acts as `{word}`; give it another id"
             ));
         }
         if let Some(word) = ColumnId::of_name(name).and_then(|id| id.word())
             && word != acts_as
         {
             return Err(format!(
-                "`{name}` is what a column with `as = \"{word}\"` is called; give this one another \
+                "`{name}` is what a column that acts as `{word}` is called; give this one another \
                  name"
             ));
         }
@@ -255,7 +257,8 @@ impl From<&BoardColumn> for Spot {
 
 /// A board's columns, left to right: at least one each as `backlog`,
 /// `in_progress` and `done`, one as `ready`, no name or id twice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<BoardColumn>")]
 pub struct Columns(Vec<BoardColumn>);
 
 static FIVE: LazyLock<Columns> =
@@ -278,7 +281,7 @@ impl Columns {
         }
         for needed in [Column::Backlog, Column::InProgress, Column::Done] {
             if !columns.iter().any(|c| c.acts_as == needed) {
-                wrong.push(format!("needs a column with `as = \"{needed}\"`"));
+                wrong.push(format!("needs a column that acts as `{needed}`"));
             }
         }
         let ready = columns
@@ -287,7 +290,7 @@ impl Columns {
             .count();
         if ready != 1 {
             wrong.push(format!(
-                "needs exactly one column with `as = \"ready\"`, not {ready}"
+                "needs exactly one column that acts as `ready`, not {ready}"
             ));
         }
         for (at, column) in columns.iter().enumerate() {
@@ -336,6 +339,14 @@ impl Columns {
     pub fn ids(&self) -> String {
         let ids: Vec<&str> = self.iter().map(|c| c.id.as_str()).collect();
         ids.join(", ")
+    }
+}
+
+impl TryFrom<Vec<BoardColumn>> for Columns {
+    /// Everything that keeps them from being a board's.
+    type Error = String;
+    fn try_from(columns: Vec<BoardColumn>) -> Result<Self, Self::Error> {
+        Self::new(columns).map_err(|wrong| format!("the board {}", wrong.join("; it ")))
     }
 }
 
@@ -449,28 +460,23 @@ mod tests {
                 Column::Review,
                 "longer than 16 characters",
             ),
-            ("顧客", None, Column::Done, "needs an `id` of its own"),
+            ("顧客", None, Column::Done, "needs an id of its own"),
             // One of the five words is that column wherever it's read, so
             // it can't act as another: a bot would name `review` and put a
             // card in what starts its bot.
-            (
-                "Review",
-                None,
-                Column::Ready,
-                "always has `as = \"review\"`",
-            ),
+            ("Review", None, Column::Ready, "always acts as `review`"),
             (
                 "Sent",
                 Some("done"),
                 Column::Review,
-                "always has `as = \"done\"`",
+                "always acts as `done`",
             ),
             // An ask names the column, so its name can't say it's another.
             (
                 "Done",
                 Some("finish"),
                 Column::Ready,
-                "what a column with `as = \"done\"` is called",
+                "what a column that acts as `done` is called",
             ),
         ] {
             let refused = BoardColumn::new(name, own.map(id), acts_as).expect_err(name);
@@ -500,18 +506,18 @@ mod tests {
             columns
         };
         for (columns, why) in [
-            (vec![], "needs a column with `as = \"backlog\"`"),
+            (vec![], "needs a column that acts as `backlog`"),
             (
                 without(Column::Backlog),
-                "needs a column with `as = \"backlog\"`",
+                "needs a column that acts as `backlog`",
             ),
             (
                 without(Column::InProgress),
-                "needs a column with `as = \"in_progress\"`",
+                "needs a column that acts as `in_progress`",
             ),
-            (without(Column::Done), "needs a column with `as = \"done\"`"),
-            (without(Column::Ready), "`as = \"ready\"`, not 0"),
-            (with(&[("Again", Column::Ready)]), "`as = \"ready\"`, not 2"),
+            (without(Column::Done), "needs a column that acts as `done`"),
+            (without(Column::Ready), "acts as `ready`, not 0"),
+            (with(&[("Again", Column::Ready)]), "acts as `ready`, not 2"),
             (
                 with(&[("Follow up", Column::Review)]),
                 "has 6 columns; the most is 5",
@@ -534,6 +540,22 @@ mod tests {
         let five = Columns::five();
         let listed = Columns::new(five.iter().cloned().collect());
         assert_eq!(listed.as_ref(), Ok(five), "the five could be listed");
+    }
+
+    /// As the store and the wire keep them.
+    #[test]
+    fn columns_that_were_written_down_are_checked_as_they_are_read() {
+        let board = Columns::new(prospects(sent())).expect("a board");
+        for columns in [&board, Columns::five()] {
+            let written = serde_json::to_value(columns).expect("written");
+            let read: Columns = serde_json::from_value(written).expect("read");
+            assert_eq!(&read, columns);
+        }
+        let refused = serde_json::from_value::<Columns>(json!(["ready", "done"]));
+        let why = refused.expect_err("no backlog").to_string();
+        for missing in ["`backlog`", "`in_progress`"] {
+            assert!(why.contains(&format!("acts as {missing}")), "{why}");
+        }
     }
 
     #[test]
