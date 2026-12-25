@@ -3,6 +3,7 @@
 
 pub(crate) mod asks;
 pub(super) mod board;
+mod hint;
 mod hints;
 pub(super) mod mode;
 mod nav;
@@ -380,8 +381,9 @@ impl App {
     }
 }
 
-pub(super) use hints::ASK;
-pub use hints::{Goes, Hint, goes, hints};
+pub(super) use hint::ask;
+pub use hint::{Goes, Hint};
+pub use hints::hints;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -395,8 +397,10 @@ pub(crate) mod tests {
 
     /// The footer's hints on one line, `key label · key label`.
     pub(crate) fn hint_line(app: &App) -> String {
-        let pairs: Vec<String> = hints(app).iter().map(|(k, l)| format!("{k} {l}")).collect();
-        pairs.join(" · ")
+        let said = hints(app)
+            .into_iter()
+            .map(|h| format!("{} {}", h.key, h.does));
+        said.collect::<Vec<_>>().join(" · ")
     }
 
     pub(crate) fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {

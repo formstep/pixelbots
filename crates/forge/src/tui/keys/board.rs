@@ -3,9 +3,7 @@
 //! key moves, adds, assigns or edits a card: you ask a bot, in the prompt
 //! under the page (ADR 38).
 
-use super::Hint;
-use super::hints::ASK;
-use super::project::ITS_CARDS;
+use super::hint::{self, Hint, ITS_CARDS};
 use crate::tui::app::{App, Effect, Focus};
 use forge_proto::ALL;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -73,41 +71,31 @@ impl App {
 
 /// The keys valid on the board right now.
 pub fn hints(app: &App) -> Vec<Hint> {
+    let on_a_card = app.board.current().is_some();
+    let mut hints = vec![Hint::new("←/→", "column")];
+    if on_a_card {
+        hints.push(Hint::new("↑/↓", "card"));
+    }
+    if app.has_other_boards() {
+        // After the arrows, which move on the one that's shown.
+        hints.push(Hint::new("p", "project"));
+    }
+    if on_a_card {
+        hints.push(Hint::new("⏎", "open"));
+    }
+    hints.extend(hint::prompt(app));
+    // First of what acts on the card, where a narrow footer still shows it.
+    let hold = app.board.hold_hint();
+    hints.extend(hold.map(|hold| Hint::new("space", hold.hint())));
+    // Before what opens the run, so 80 columns keep the way out.
     let out = if app.board.picked == ALL {
-        ("esc", "screens")
+        "screens"
     } else {
         ITS_CARDS
     };
-    let pairs: &[(&'static str, &'static str)] = if app.board.current().is_none() {
-        &[("←/→", "column"), ASK, out]
-    } else {
-        &[
-            ("←/→", "column"),
-            ("↑/↓", "card"),
-            ("⏎", "open"),
-            ASK,
-            // Before what opens the run, so 80 columns keep the way out.
-            out,
-            ("o", "open run"),
-        ]
-    };
-    let mut hints: Vec<Hint> = pairs
-        .iter()
-        .filter(|(k, _)| *k != "o" || app.board.run_of().is_some())
-        .map(|(k, l)| ((*k).into(), (*l).into()))
-        .collect();
-    if app.has_other_boards() {
-        // After the arrows, which move on the one that's shown.
-        let arrows = hints.iter().take_while(|(k, _)| k.contains(['→', '↓']));
-        hints.insert(arrows.count(), ("p".into(), "project".into()));
-    }
-    if let Some(hold) = app.board.hold_hint() {
-        // First of what acts on the card, where a narrow footer still shows
-        // it.
-        let ask = hints.iter().position(|(k, _)| *k == ASK.0);
-        let at = ask.map_or(0, |i| i + 1);
-        hints.insert(at, ("space".into(), hold.hint().into()));
-    }
+    hints.push(Hint::new("esc", out));
+    let run = app.board.run_of().filter(|_| on_a_card);
+    hints.extend(run.map(|_| Hint::new("o", "open run")));
     hints
 }
 

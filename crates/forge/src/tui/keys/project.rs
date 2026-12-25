@@ -3,22 +3,12 @@
 //! and on to all projects; `⏎` goes one in. A letter that has no use does
 //! nothing: you write with `tab`, or with `⏎` on the project's name.
 
-use super::Hint;
-use super::hints::{SCREENS, WRITE, fixed};
+use super::hint::{self, Goes, Hint, ITS_CARDS};
 use super::stops::Stops;
 use crate::tui::app::{App, Effect, Focus};
 use crate::tui::project::{Lit, Right};
 use crate::tui::view;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-
-/// The way from a card, its ask or the prompt back to the list.
-pub(super) const ITS_CARDS: (&str, &str) = ("esc", "its cards");
-/// The way from the list to all projects.
-pub(super) const PROJECTS: (&str, &str) = ("esc", "projects");
-/// The project's cards in columns.
-pub(super) const COLUMNS: (&str, &str) = ("b", "columns");
-/// The project after this one, and the one before.
-pub(super) const NEXT_PROJECT: (&str, &str) = ("^j/^k", "next project");
 
 impl App {
     /// A key on a project's list.
@@ -111,27 +101,33 @@ impl App {
 pub(super) fn list_hints(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     if app.listing().lit_rows().nth(1).is_some() {
-        keys.push(("↑/↓", "card"));
+        keys.push(Hint::new("↑/↓", "card"));
     }
     let asks = app.card().is_some();
-    keys.push(match app.lit() {
-        _ if asks && !matches!(app.lit(), Lit::More(_)) => ("⏎", "answer"),
-        Lit::Name => ("⏎", "write"),
-        Lit::Card(_) => ("⏎", "read"),
-        Lit::More(_) => ("⏎", "show them"),
-    });
+    let enter = match app.lit() {
+        Lit::More(_) => "show them",
+        Lit::Name | Lit::Card(_) if asks => "answer",
+        Lit::Name => "write",
+        Lit::Card(_) => "read",
+    };
+    keys.push(Hint::new("⏎", enter));
     // On the name `⏎` says it already.
-    if asks || *app.lit() != Lit::Name {
-        keys.push(WRITE);
+    let tab_too = asks || *app.lit() != Lit::Name;
+    if tab_too {
+        keys.push(hint::write());
+        keys.extend(hint::hides(app));
     }
     keys.extend(on_the_card(app));
-    keys.push(COLUMNS);
+    keys.push(hint::columns());
     if app.has_overview() {
-        keys.push(PROJECTS);
+        keys.push(hint::way_out(app, "projects"));
     }
-    keys.push(SCREENS);
+    keys.push(hint::screens().going(Goes::Next));
     keys.extend(with_its_run(app));
-    fixed(&keys)
+    if !tab_too {
+        keys.extend(hint::hides(app));
+    }
+    keys
 }
 
 /// The keys in a card's text: how to move first, where there's more than the
@@ -139,36 +135,40 @@ pub(super) fn list_hints(app: &App) -> Vec<Hint> {
 pub(super) fn text_hints(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     if view::chat_scrolls(app) {
-        keys.push(("↑/↓", "scroll"));
+        keys.push(Hint::new("↑/↓", "scroll"));
     }
-    keys.push(WRITE);
+    keys.push(hint::write());
+    keys.extend(hint::hides(app));
     keys.extend(on_the_card(app));
     keys.extend(with_its_run(app));
-    keys.push(ITS_CARDS);
-    fixed(&keys)
+    keys.push(hint::way_out(app, ITS_CARDS));
+    keys
 }
 
 /// What stops here, and what holds the lit card's work.
-fn on_the_card(app: &App) -> Vec<(&'static str, &'static str)> {
-    let stops = app.to_stop().map(|stops| ("^c", stops.does()));
+fn on_the_card(app: &App) -> impl Iterator<Item = Hint> {
+    let stops = app.to_stop().map(|stops| hint::stop(app, stops.does()));
     let hold = app.card_page().and_then(|_| app.board.hold_hint());
-    let hold = hold.map(|hold| ("space", hold.hint()));
-    stops.into_iter().chain(hold).collect()
+    let hold = hold.map(|hold| Hint::new("space", hold.hint()).going(Goes::Next));
+    stops.into_iter().chain(hold)
 }
 
 /// The keys that show more of a card's run.
-fn with_its_run(app: &App) -> Vec<(&'static str, &'static str)> {
-    let Some(card) = app.card_page() else {
-        return Vec::new();
-    };
+fn with_its_run(app: &App) -> impl Iterator<Item = Hint> {
+    let card = app.card_page();
     // Until a run has started there's nothing `v` opens but labels.
-    let shows = if app.has_started(card) {
-        Some(("v", "steps"))
-    } else {
-        view::cuts_labels(app).then_some(("v", "details"))
-    };
-    let run = app.board.run_of().map(|_| ("o", "open run"));
-    shows.into_iter().chain(run).collect()
+    let shows = card.and_then(|card| {
+        if app.has_started(card) {
+            Some("steps")
+        } else {
+            view::cuts_labels(app).then_some("details")
+        }
+    });
+    let shows = shows.map(|what| Hint::new("v", what));
+    let run = card.and_then(|_| app.board.run_of());
+    let run = run.map(|_| Hint::new("o", "open run"));
+    let both = shows.into_iter().chain(run);
+    both.map(|hint| hint.going(Goes::Next))
 }
 
 impl Stops {
@@ -177,7 +177,7 @@ impl Stops {
         match self {
             Self::Run(_) => "stop",
             Self::RollCall(_) => "stop reading",
-            Self::ComingIn(_) => super::hints::TAKE_BACK,
+            Self::ComingIn(_) => hint::TAKE_BACK,
         }
     }
 }
