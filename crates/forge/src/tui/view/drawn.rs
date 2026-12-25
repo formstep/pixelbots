@@ -13,10 +13,11 @@
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
 
-use super::tests::{app, buffer};
+use super::tests::{app, buffer, in_shop};
 use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
@@ -42,6 +43,7 @@ mod card;
 mod done;
 mod forms;
 mod mentions;
+mod overview;
 mod pages;
 mod pointer;
 mod projects;
@@ -62,18 +64,18 @@ const SAID: &str = "I found the cause. **Checks:**\n\
 /// The chat where you asked developer for something and `said` is what it
 /// wrote before `calls`.
 fn chat(said: &str, calls: &[(&str, &str)]) -> App {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
-    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+    app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Waiting)]));
     let yours = "Fix the flaky checkout test, see #61";
-    app.update(posted(1, &message(1, "all", "you", "you", yours)));
-    let mut reply = message(10, "all", "developer", "bot", said);
+    app.update(posted(1, &message(1, "shop", "you", "you", yours)));
+    let mut reply = message(10, "shop", "developer", "bot", said);
     reply.run_id = Some("r1".into());
     app.update(posted(10, &reply));
     let calls = calls.iter().zip(1..);
     let events = calls.map(|((tool, on), seq)| event(seq, 20, &call("r1", tool, on)));
     app.update(Msg::Activity(events.collect()));
-    let ended = message(40, "all", "forge", "forge", "run #1 ended");
+    let ended = message(40, "shop", "forge", "forge", "run #1 ended");
     app.update(posted(40, &ended));
     app
 }
@@ -96,7 +98,7 @@ fn worked() -> App {
 fn command_ask() -> ApprovalInfo {
     ask(
         7,
-        "all",
+        "shop",
         "cargo test --workspace --locked",
         &["cargo test …"],
     )
@@ -115,7 +117,7 @@ fn file_ask() -> ApprovalInfo {
         line,
         text: text.into(),
     };
-    let mut asked = ask(8, "all", "", &["files.write"]);
+    let mut asked = ask(8, "shop", "", &["files.write"]);
     if let Ask::Permission(p) = &mut asked.ask {
         p.tool = "edit_file".into();
         p.reason = Some("the test reads the clock twice".into());
@@ -170,18 +172,26 @@ fn rows(drawn: &Buffer) -> Vec<String> {
         .collect()
 }
 
-/// The column the divider right of the sidebar is drawn in.
-fn divider(drawn: &Buffer) -> u16 {
-    let found = (0..drawn.area.width).find(|x| drawn[(*x, 2)].symbol() == "│");
-    found.expect("a sidebar")
+/// The column the divider right of the sidebar is drawn in, if there's one.
+fn divider(drawn: &Buffer) -> Option<u16> {
+    (0..drawn.area.width).find(|x| drawn[(*x, 2)].symbol() == "│")
 }
 
-/// What's right of the sidebar, the divider first.
+/// What's right of the sidebar, the divider first; the whole rows where
+/// there's none.
 fn pane(app: &App, t: &Theme, (width, height): (u16, u16)) -> Vec<String> {
     let drawn = buffer(app, t, width, height);
-    let side = usize::from(divider(&drawn));
+    let side = usize::from(divider(&drawn).unwrap_or(0));
     let right = |row: String| row.chars().skip(side).collect::<String>();
     rows(&drawn).into_iter().map(right).collect()
+}
+
+/// `sketch` where there's no sidebar, whose edge starts each of its rows.
+fn bare(sketch: &str) -> String {
+    let rows = sketch
+        .lines()
+        .map(|row| row.strip_prefix('│').unwrap_or(row));
+    rows.collect::<Vec<_>>().join("\n")
 }
 
 /// Whether `rows` holds the rows of `sketch`, one right after another.
@@ -340,25 +350,23 @@ const FILE: &str = r"│     ◆ developer wants to write a file
 │       n  deny
 │";
 
-const SMALL_FILE: &str = r"│       ↑ 1 more
-│     ◆ developer wants to write a file
-│     src/checkout/retry.rs
-│       12   fn retry() {
-│       13 -     sleep(1);
-│       13 +     clock.advance(RETRY);
-│       14   }
-│          ⋯ 40 unchanged lines
-│       55 +     // the timer fires once
-│     reason   the test reads the clock twice
-│     in the project · write changes the file:
-│     takes away 1 line, adds 2 · as you
-│       1  allow once
-│       2  allow for this run · recommended
-│       3  always allow `files.write` for
-│          developer, on this Mac
-│       4  always allow, and share with the team
-│          · proposes developer's bot.toml
-│       n  deny";
+const SMALL_FILE: &str = r"     ◆ developer wants to write a file
+     src/checkout/retry.rs
+       12   fn retry() {
+       13 -     sleep(1);
+       13 +     clock.advance(RETRY);
+       14   }
+          ⋯ 40 unchanged lines
+       55 +     // the timer fires once
+     reason   the test reads the clock twice
+     in the project · write changes the file: takes away 1 line, adds 2 ·
+     as you
+       1  allow once
+       2  allow for this run · recommended
+       3  always allow `files.write` for developer, on this Mac
+       4  always allow, and share with the team · proposes developer's
+          bot.toml
+       n  deny";
 
 /// `app` with its chat's details on.
 fn detailed(mut app: App) -> App {
@@ -400,7 +408,7 @@ mod the_chat_screens_as_drawn {
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("a cut sidebar", &app, size) {
                 let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
-                assert!(said("   ◆ waiting"), "{size:?}");
+                assert!(said("   shop"), "{size:?}");
                 assert!(said(" ›  ✶  bot-14 "), "{size:?}");
                 assert!(drawn.iter().any(|row| row.contains("↓ ")), "{size:?}");
             }
@@ -423,16 +431,15 @@ mod the_chat_screens_as_drawn {
     }
 
     /// Card #55: what the top of a chat says of its older messages. The
-    /// chat's pane starts on the screen's row 2 at 80×24, 3 at 108×50.
+    /// chat starts on the screen's row 2 at 80×24, 3 at 108×50.
     #[test]
     fn older_messages() {
         use crate::tui::messages::tests::{older, opened, page, to_the_top};
         for (size, top) in [(SMALL_SIZE, 2), (BIG, 3)] {
             let above = |name: &str, app: &App, held: [&str; 3]| {
                 for drawn in print(name, app, size) {
-                    let rows = held.map(|row| format!("│{row}").trim_end().to_string());
-                    assert_eq!(drawn[top..top + 3], rows, "{name}, {size:?}");
-                    assert_eq!(drawn[top + 3], "│", "one blank row, {name}");
+                    assert_eq!(drawn[top..top + 3], held, "{name}, {size:?}");
+                    assert_eq!(drawn[top + 3], "", "one blank row, {name}");
                 }
             };
             let mut app = opened(450, size);
@@ -460,7 +467,7 @@ mod the_chat_screens_as_drawn {
     #[test]
     fn the_command_palette() {
         for typed in ["/", "/c", "/ca"] {
-            let mut app = app();
+            let mut app = in_shop();
             crate::tui::keys::tests::type_text(&mut app, typed);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
@@ -479,7 +486,7 @@ mod the_chat_screens_as_drawn {
     fn the_lead_screens() {
         use crate::tui::projects::tests::{listed, project, shop};
         let with_a_lead = || {
-            let mut app = app();
+            let mut app = in_shop();
             let mut bots = app.bots.clone();
             let lead = bots.iter_mut().find(|bot| bot.id == "lead");
             lead.expect("Travis").description = "Turns requests into specs".into();
@@ -498,7 +505,7 @@ mod the_chat_screens_as_drawn {
             app.open(open);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print_whole(&format!("{open}, nothing written"), &app, size) {
-                    assert_in_order(&drawn, &[" Travis ", &format!("{asks} {shell}")]);
+                    assert_in_order(&drawn, &[" Travis", &format!("{asks} {shell}")]);
                 }
             }
         }
@@ -547,14 +554,14 @@ mod the_chat_screens_as_drawn {
 
     #[test]
     fn runs_a_run_of_107_steps() {
-        let mut app = app();
-        let mut failed = run(41, "all", RunStatus::Failed);
+        let mut app = in_shop();
+        let mut failed = run(41, "shop", RunStatus::Failed);
         failed.tokens_in = 1_200_000;
         failed.tokens_out = 48_000;
         failed.error = Some("cargo test exited 101".into());
         app.update(Msg::Runs(vec![
             failed.clone(),
-            run(40, "all", RunStatus::Completed),
+            run(40, "shop", RunStatus::Completed),
             run(39, "@developer", RunStatus::Completed),
         ]));
         app.open_part(Part::Runs);
@@ -591,13 +598,17 @@ mod the_chat_screens_as_drawn {
     /// and below them.
     #[test]
     fn runs_eight_runs_and_a_tainted_one() {
-        let mut app = app();
-        let mut tainted = run(41, "all", RunStatus::Failed);
+        let mut app = in_shop();
+        let mut tainted = run(41, "shop", RunStatus::Failed);
         tainted.tainted = true;
         tainted.taint_sources = vec!["a web page".into()];
         tainted.error = Some("cargo test exited 101".into());
         let mut runs = vec![tainted.clone()];
-        runs.extend((34..=40).rev().map(|n| run(n, "all", RunStatus::Completed)));
+        runs.extend(
+            (34..=40)
+                .rev()
+                .map(|n| run(n, "shop", RunStatus::Completed)),
+        );
         app.update(Msg::Runs(runs));
         app.open_part(Part::Runs);
         app.update(Msg::Run(Box::new(of_107_steps(&tainted))));
@@ -628,7 +639,7 @@ mod the_chat_screens_as_drawn {
     /// The last of more files than show is the list's last row.
     #[test]
     fn files_on_the_last_one() {
-        let mut app = app();
+        let mut app = in_shop();
         app.show(Screen::Files, Focus::Within);
         let named = |id| {
             let title = format!("file {id}");
@@ -685,8 +696,9 @@ mod the_chat_screens_as_drawn {
 
     #[test]
     fn waiting_with_a_file_ask() {
-        let [_, plain] = print("Waiting", &waiting(), BIG);
-        assert_holds(&plain, FILE, "the file ask in Waiting");
+        // As wide as the chat is beside the sidebar at 108.
+        let [_, plain] = print("Waiting", &waiting(), (80, 50));
+        assert_holds(&plain, &bare(FILE), "the file ask in Waiting");
         let [color, _] = print("Waiting", &waiting(), SMALL_SIZE);
         assert_holds(&color, SMALL_FILE, "the file ask at 80×24");
     }
@@ -863,8 +875,8 @@ const JOBS_SMALL: &str = "\
 
 /// The chat where developer wrote `said` and nothing else is.
 fn said(said: &str) -> App {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
-    app.update(posted(1, &message(1, "all", "developer", "bot", said)));
+    app.update(posted(1, &message(1, "shop", "developer", "bot", said)));
     app
 }

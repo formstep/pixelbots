@@ -99,8 +99,8 @@ fn is_page_line(line: &str) -> bool {
         return false;
     };
     match page.split_once(" · ") {
-        None => ["board", "files", "factory", "settings"].contains(&page),
-        Some(("board", card)) => card.strip_prefix('#').is_some_and(number),
+        None => ["projects", "board", "files", "factory", "settings"].contains(&page),
+        Some(("projects" | "board", card)) => card.strip_prefix('#').is_some_and(number),
         Some(("factory", "runs" | "log")) => true,
         Some(("factory", run)) => run.strip_prefix("run #").is_some_and(number),
         Some(_) => false,
@@ -221,7 +221,12 @@ mod tests {
             assert_eq!(told("all", &asks), None, "{line}");
             assert_eq!(told("all", line), None, "{line}");
         }
+        // The TUI writes it once a project is one page (ADR 54).
+        let from_a_card = "@all stop\nfrom projects · #61";
+        assert_eq!(told("all", from_a_card), Some(Stop::Everyone));
         for text in [
+            "@all stop\nfrom projects · #",
+            "@all stop\nfrom projects · csv-export",
             "@all stop from board",
             "@all stop\nfrom board · #61 please",
             "@all stop\nfrom board · #61\nplease",

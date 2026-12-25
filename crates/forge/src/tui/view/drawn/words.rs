@@ -24,9 +24,9 @@ fn the_time_a_long_chat_takes_to_draw() {
     let prose = "I read the test again and the retry races the timer. ".repeat(12);
     for (what, said) in [("marked up", MARKED), ("plain", prose.trim())] {
         for count in [200, 2000] {
-            let mut app = app();
+            let mut app = in_shop();
             for n in 1..=count {
-                app.update(posted(n, &message(n, "all", "developer", "bot", said)));
+                app.update(posted(n, &message(n, "shop", "developer", "bot", said)));
             }
             let start = std::time::Instant::now();
             for _ in 0..DRAWS {
@@ -61,7 +61,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
         let drawn = buffer(&app, &t, 108, 80);
         let text = rows(&drawn);
-        let mark = divider(&drawn) + 4;
+        let mark = divider(&drawn).expect("a sidebar") + 4;
         let row_of = |words: &str| {
             let found = text.iter().position(|row| row.contains(words));
             let row =

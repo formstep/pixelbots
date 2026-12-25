@@ -1122,6 +1122,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     the database's version: the place is still called `all` in both). The lead's own chat is merged into it
     when the factory is loaded, one way: every bot then reads what you once said to the lead alone. This
     build refuses a factory without a lead, and says the line that names one.
+  - **A project is one page, 1: the lead's tab and the list of all projects** (card #147, ADR 54; no change to
+    the protocol, the database or what bots may do). The lead's chat is the first tab and has the whole width,
+    and Waiting stands under it. `projects` opens on all projects, or on the only one, and the page of the quiet
+    ones is folded into that list. A project still opens as its chat with the sidebar, and `board` is still a
+    tab: cards #148 and #149. forged reads `from projects` and `from projects · #61` as a page's line, so a stop
+    sent from there is a stop. Its words are in the spec's §6.1, §6.4 and §17, in DESIGN.md and in PRODUCT.md.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

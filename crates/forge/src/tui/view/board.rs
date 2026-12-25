@@ -17,6 +17,7 @@ use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::Board;
 use crate::tui::not_done::whether_done;
 use crate::tui::spots::Target;
+use crate::tui::tabs::Tab;
 use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
@@ -146,7 +147,7 @@ fn named(app: &App, t: &Theme) -> Vec<Named> {
     let named = |board: &str| {
         if board == app.board.picked {
             let name = Span::styled(clean(board), t.strong);
-            return (Target::Screen(Screen::Board), name);
+            return (Target::Tab(Tab::Board), name);
         }
         let name = match left(board) {
             0 => clean(board),

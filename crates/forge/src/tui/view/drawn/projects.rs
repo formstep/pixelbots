@@ -1,9 +1,9 @@
-//! The screens for the lead's chat and the projects
-//! (docs/design/project-screens.md, parts 2, 3 and 5, with the lead's row
-//! and `all` as docs/design/travis-first-screens.md has them, parts 1, 2 and
-//! 8): the sidebar with a project, with three and with fifteen, the page of
-//! the quiet ones, a project's chat, the board of one and of all, and a new
-//! factory, where the lead is alone.
+//! The screens for the lead's tab and a project's
+//! (docs/design/project-page-screens.md, parts 6 and 7, and until a project
+//! is one page docs/design/project-screens.md, parts 2, 3 and 5): the lead's
+//! chat, a project's with the sidebar beside it, the board of one and of all,
+//! and a new factory, where the lead is alone. The page of all projects is
+//! `overview`'s.
 
 use super::{assert_holds, buffer, rows};
 use crate::tui::app::tests::{message, posted};
@@ -30,7 +30,7 @@ const SMALL: (u16, u16) = (80, 24);
 const BIG: (u16, u16) = (120, 40);
 
 const STATES: &[State] = &[
-    ("One project, the lead picked", one_project),
+    ("The lead's chat", one_project),
     ("The lead works", || {
         let mut app = three();
         app.update(Msg::Runs(vec![leads_run(RunStatus::Running)]));
@@ -49,6 +49,11 @@ const STATES: &[State] = &[
     ("An `@` in the lead's chat", || {
         let mut app = one_project();
         type_text(&mut app, "@");
+        app
+    }),
+    ("The only project", || {
+        let mut app = one_project();
+        app.open("shop");
         app
     }),
     ("A new factory asks to read your repo", || {
@@ -76,21 +81,10 @@ const STATES: &[State] = &[
     ("One of fifteen projects", || fifteen("refunds")),
     ("A list cut on both sides", || fifteen("p-7")),
     ("Names of 40 columns, and notes", long_names),
-    ("No project", || {
-        let mut app = one_project();
-        app.update(listed(Vec::new()));
-        app
-    }),
     ("The projects not loaded", || {
         let mut app = one_project();
         app.projects = crate::tui::projects::Projects::default();
-        app
-    }),
-    ("The quiet ones, on their row", quiet),
-    ("The quiet ones, in their list", || {
-        let mut app = quiet();
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Down);
+        app.open("@developer");
         app
     }),
     ("A project's board", || {
@@ -108,7 +102,7 @@ const ABOUT: &str = "Customers can export their orders as CSV, so that their boo
                      them without work by hand. It begins with one shop's orders of a month, and \
                      an accountant in Oslo and one in Berlin try each version before it's out.";
 
-fn open(count: u32, project: ProjectInfo) -> ProjectInfo {
+pub(super) fn open(count: u32, project: ProjectInfo) -> ProjectInfo {
     ProjectInfo {
         open: count,
         ..project
@@ -143,7 +137,7 @@ fn quiet_ones() -> impl Iterator<Item = ProjectInfo> {
     })
 }
 
-fn on(id: &str, status: BotStatus, card: u64) -> BotInfo {
+pub(super) fn on(id: &str, status: BotStatus, card: u64) -> BotInfo {
     BotInfo {
         card: Some(card),
         ..bot(id, status, Some(card))
@@ -195,8 +189,8 @@ fn asks_there() -> App {
     app
 }
 
-/// Three projects and twelve quiet ones, with the lead picked.
-fn three() -> App {
+/// Three projects and twelve quiet ones, in the lead's chat.
+pub(super) fn three() -> App {
     let mut app = app();
     let csv = ProjectInfo {
         about: ABOUT.into(),
@@ -269,7 +263,7 @@ fn after_a_stop() -> App {
 }
 
 /// Fifteen projects, `picked` among them, twelve quiet ones and nine bots.
-fn fifteen(picked: &str) -> App {
+pub(super) fn fifteen(picked: &str) -> App {
     let mut app = app();
     let ids = [
         "developer",
@@ -317,13 +311,19 @@ fn long_names() -> App {
         ..open(12, project(name, &[]))
     };
     let asks = format!("a-{name}");
+    let long = "developer-of-the-nordic-customer-portals";
     app.update(listed(vec![
         of(false, name),
         of(true, &asks[..40]),
-        shop(&[]),
+        shop(&[
+            "developer",
+            "qa",
+            "reviewer",
+            long,
+            &long.replace("developer", "designer"),
+        ]),
     ]));
     let noted = |notes, bot: BotInfo| BotInfo { notes, ..bot };
-    let long = "developer-of-the-nordic-customer-portals";
     app.update(Msg::Bots(vec![
         noted(1, bot("developer", BotStatus::Running, Some(152))),
         noted(1, bot("qa", BotStatus::Running, Some(153))),
@@ -338,16 +338,7 @@ fn long_names() -> App {
             ),
         ),
     ]));
-    app
-}
-
-fn quiet() -> App {
-    let mut app = three();
-    app.focus = Focus::Navigating;
-    for _ in 0..5 {
-        press(&mut app, KeyCode::Down);
-    }
-    assert_eq!(app.screen, Screen::Quiet);
+    app.open("shop");
     app
 }
 
@@ -522,33 +513,26 @@ const NARROW: &str = "   csv-export   with Travis, developer, qa, designer
 /// The sketch's rows of a state, as they are at 80×24.
 const SKETCHES: &[(&str, &str)] = &[
     (
-        "One project, the lead picked",
-        "   ✹ Travis               │     Nothing here yet.
-   ◆ waiting              │
-                          │
-   projects               │
-   shop          3 left   │
-                          │
-   bots                   │
-   ·✢· developer on #61   │
-    ❋  qa                 │
-    ✽  reviewer           │
-    ✺  designer           │",
+        "The lead's chat",
+        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 0 waiting
+───────────━━━━━━━━─────────────────────────────────────────────────────────────
+     Nothing here yet.",
     ),
     (
         "The lead works",
-        "   ✹ Travis     working   │     Nothing here yet.
-   ◆ waiting              │",
+        "   forge   ✢ Travis  projects  board  files  factory  settings    ◆ 0 waiting",
     ),
     (
         "Something asks in the lead's chat, in a project",
-        "   ✹ Travis    asks you   │   Customers can export their orders as CSV, so
-   ◆ waiting              │   that their bookkeeping opens them without… more",
+        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 1 waiting
+─────────────────────━━━━━━━━───────────────────────────────────────────────────
+   projects               │   Customers can export their orders as CSV, so",
     ),
     (
         "The same, in the lead's chat",
-        "   ✹ Travis               │     Nothing here yet.
-   ◆ waiting              │",
+        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 1 waiting
+───────────━━━━━━━━─────────────────────────────────────────────────────────────
+     Nothing here yet.",
     ),
     (
         "An `@` in the lead's chat",
@@ -560,30 +544,35 @@ const SKETCHES: &[(&str, &str)] = &[
        @you         yourself; starts nothing",
     ),
     (
+        "The only project",
+        "   projects               │     Nothing here yet.
+   shop          3 left   │
+                          │
+   its bots               │
+   ·✢· developer on #61   │
+    ❋  qa                 │",
+    ),
+    (
         "A new factory, its form closed",
         "   Ask Travis for something · / commands · ! shell",
     ),
     (
         "A project's chat, one of three",
-        "   ✹ Travis               │   Customers can export their orders as CSV, so
-   ◆ waiting              │   that their bookkeeping opens them without… more
-                          │
-   projects               │   ▌ you 01:00
-   shop          8 left   │   ▌ semicolons, not commas: Excel needs them here
+        "   projects               │   Customers can export their orders as CSV, so
+   shop          8 left   │   that their bookkeeping opens them without… more
    csv-export    3 left   │
-   ios-pairing asks you   │   ✹ Travis 01:00
-   12 quiet               │   │ I put it on #83. #80 isn't touched by it.
-                          │
+   ios-pairing asks you   │   ▌ you 01:00
+                          │   ▌ semicolons, not commas: Excel needs them here
    its bots               │
-    ✢  developer  ◆ #83   │
-    ❋  qa                 │
+    ✢  developer  ◆ #83   │   ✹ Travis 01:00
+    ❋  qa                 │   │ I put it on #83. #80 isn't touched by it.
     ✺  designer           │",
     ),
     (
         "A project's chat, nothing said yet",
-        "   ✹ Travis               │   The iPhone app pairs over the same network.
-   ◆ waiting              │
-                          │     Nothing here yet.",
+        "   projects               │   The iPhone app pairs over the same network.
+   shop          8 left   │
+   csv-export    3 left   │     Nothing here yet.",
     ),
     (
         "A message that names a card",
@@ -591,33 +580,21 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "One of fifteen projects",
-        "   projects               │
+        "   projects               │     Nothing here yet.
    shop          8 left   │
    refunds       1 left   │
    customer-por… 3 left   │
    accounting… asks you   │
-   ↓ 11 more   asks you   │
-   12 quiet               │
+   gift-cards    5 left   │
+   tax-reports            │
+   ios-pairing   4 left   │
+   ↓ 8 more    asks you   │
                           │
    its bots               │
    ·✢· developer on #61   │
    ·✢· ios-deve… on #83   │",
     ),
-    (
-        "A list cut on both sides",
-        "   ↑ 5 · ↓ 6   asks you   │
-   12 quiet               │",
-    ),
-    (
-        "The quiet ones, on their row",
-        "   ios-pairing asks you   │       vat-2026                           dec 12
- › 12 quiet               │       stock-alerts                       dec 11",
-    ),
-    (
-        "The quiet ones, in their list",
-        "   ✹ Travis               │       csv-import                         dec 18
-   ◆ waiting              │     › checkout-retry                     dec 17",
-    ),
+    ("A list cut on both sides", "   ↑ 2 · ↓ 6   asks you   │"),
     (
         "A project's board",
         "   all 15   shop 8   csv-export   ios-pairing 4

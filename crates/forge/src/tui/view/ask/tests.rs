@@ -5,7 +5,7 @@ use crate::tui::app::{App, CARD_HEIGHT, Msg, Screen};
 use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::view::rows::Row;
-use crate::tui::view::tests::{app, flat, screen};
+use crate::tui::view::tests::{app, flat, in_shop, screen};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, CardColumn, Keep, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 
@@ -280,11 +280,13 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
 /// them would take as many rows.
 #[test]
 fn facts_keep_their_column_where_it_costs_no_row() {
-    let mut app = app();
-    show(
-        &mut app,
-        vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
-    );
+    let mut app = in_shop();
+    let asked = crate::tui::keys::asks::tests::skill_change_ask(6);
+    let asked = ApprovalInfo {
+        channel: Some("shop".into()),
+        ..asked
+    };
+    show(&mut app, vec![asked]);
     let text = screen(&app, 80, 24);
     for row in [
         "file     skills/test-design/SKILL.md",

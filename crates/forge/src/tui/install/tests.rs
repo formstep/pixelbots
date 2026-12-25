@@ -271,9 +271,7 @@ fn every_row_of_a_file_is_after_the_gutter() {
         .collect();
     assert!(rows.len() >= 3, "{text}");
     for row in rows {
-        // Right of the sidebar's divider, the row starts with the gutter.
-        let after = row.split_once('│').map(|(_, r)| r.trim_start());
-        assert!(after.is_some_and(|r| r.starts_with(GUTTER_MARK)), "{row:?}");
+        assert!(row.trim_start().starts_with(GUTTER_MARK), "{row:?}");
     }
     assert!(text.contains("end"), "{text}");
 }
@@ -305,14 +303,12 @@ fn a_templates_words_never_pass_for_forges_rows() {
             let mut app = shown(p.clone());
             app.update(Msg::Resized { width, height: 60 });
             let text = crate::tui::view::tests::screen(&app, width, 60);
-            // Each row's text right of the sidebar's divider, with the
-            // blanks before it counted.
+            // Each row's text, with the blanks before it counted.
             let rows: Vec<(usize, &str)> = text
                 .lines()
-                .filter_map(|line| {
-                    let (_, rest) = line.split_once('│')?;
-                    let said = rest.trim_start();
-                    Some((rest.chars().count() - said.chars().count(), said))
+                .map(|row| {
+                    let said = row.trim_start();
+                    (row.chars().count() - said.chars().count(), said)
                 })
                 .collect();
             let starts = |what: &str| -> Vec<usize> {

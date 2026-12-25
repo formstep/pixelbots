@@ -107,7 +107,7 @@ impl App {
             .collect();
         self.composer.take();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let mut effects = self.go_to_the_chat();
+        let mut effects = self.go_to_commands();
         effects.extend(command.run(self, &args));
         effects
     }
@@ -115,7 +115,7 @@ impl App {
     /// Run the command in the composer as you typed it, which empties it.
     fn run_typed(&mut self) -> Vec<Effect> {
         let typed = self.composer.take();
-        let mut effects = self.go_to_the_chat();
+        let mut effects = self.go_to_commands();
         let command = typed.trim_start().trim_start_matches('/');
         effects.extend(commands::run(self, command));
         effects
@@ -195,7 +195,7 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Up);
@@ -236,7 +236,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

@@ -52,7 +52,7 @@ Still missing:
 - **forged**: Forge's background service. `forge` (the TUI and the commands) talks to it.
 - **run**: one bot doing one piece of work, from your message, a card or a routine.
 - **ask**: a run waiting for your answer before it does something its rules don't allow.
-- **Waiting**: the TUI's list of everything that waits on you (`forge approval list` shows its
-  asks and interrupted runs).
+- **Waiting**: the TUI's list of everything that waits on you, counted at the top of every screen
+  (`forge approval list` shows its asks and interrupted runs).
 
 The full spec is [docs/spec.md](../spec.md); it also describes what isn't built yet.

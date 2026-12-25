@@ -39,7 +39,8 @@ pub const BOTS: &[(&str, &str, &str)] = &[
 /// Each form of the last line the TUI adds to what you write under a page
 /// (spec §17.3). The TUI writes them and forged knows them, each tested
 /// against this list, since neither can see the other's code.
-pub const PAGE_LINES: [&str; 8] = [
+pub const PAGE_LINES: [&str; 9] = [
+    "from projects",
     "from board",
     "from board · #61",
     "from files",

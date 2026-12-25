@@ -10,6 +10,7 @@ use crate::tui::keys::tests::{hint_line, planned, press, type_text, with_bots};
 use crate::tui::mouse::tests::{click, click_on};
 use crate::tui::page_prompt::tests::PAGES;
 use crate::tui::view::tests::screen;
+use forge_proto::BoardInfo;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
 
@@ -99,7 +100,11 @@ fn sized(mut app: App, (width, height): (u16, u16)) -> App {
 
 /// `page` with the board's cards known and `text` written in its prompt.
 fn wrote(mut page: App, text: &str) -> App {
-    page.update(Msg::Board(BoardMsg::Loaded(shop_board())));
+    let board = BoardInfo {
+        project: page.board.picked.clone(),
+        ..shop_board()
+    };
+    page.update(Msg::Board(BoardMsg::Loaded(board)));
     if page.screen != Screen::Chat {
         press(&mut page, KeyCode::Tab);
     }
@@ -183,8 +188,10 @@ fn once_sent_the_rule_says_where_it_is_and_the_number_opens_the_card() {
                 u16::try_from(x).unwrap(),
                 u16::try_from(y.unwrap()).unwrap(),
             );
+
             click(&mut app, at);
-            assert_eq!((app.screen, app.board.open), (Screen::Board, Some(card)));
+            let open = (app.screen, app.board.open);
+            assert_eq!(open, (Screen::Board, Some(card)), "{name}");
             assert_eq!(app.page_said(), None, "{name}: said until you leave");
         }
     }

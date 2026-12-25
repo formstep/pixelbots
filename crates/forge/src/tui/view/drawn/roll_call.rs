@@ -167,35 +167,27 @@ fn one_named() -> App {
     app
 }
 
-const ASKED: &str = "     ▌ you 01:00
-     ▌ @all anything new?
+const ASKED: &str = "   ▌ you 01:00
+   ▌ @all anything new?
 ";
 const TWO_ANSWERED: &str = "
-     ❋ qa 01:00
-     │ The export test fails on main since 13:40:
-     │ the file has no header row. It's #58.
-       · 5 reads
+   ❋ qa 01:00
+   │ The export test fails on main since 13:40: the file has no header row.
+   │ It's #58.
+     · 5 reads
 
-     ✺ designer 01:00
-     │ The settings sketch is ready to read on #61.
-       · 3 reads
+   ✺ designer 01:00
+   │ The settings sketch is ready to read on #61.
+     · 3 reads
 ";
 
-/// The chat's own rows at 80×24, from its first message to its last words,
-/// two columns in from the sidebar's edge.
+/// The chat's own rows at 80×24, from its first message to its last words.
 fn chat_rows(app: &App, t: &Theme) -> String {
     let drawn = rows(&buffer(app, t, 80, 24));
-    let edge = drawn[2].chars().position(|c| c == '│');
-    let from = edge.map_or(0, |edge| edge + 1);
-    let end = drawn.iter().rposition(|row| row.starts_with("───"));
-    let above = drawn[..end.expect("the footer's rule")]
-        .iter()
-        .rposition(|row| row.starts_with("───"));
-    let own = drawn[2..above.expect("the prompt's rule")].iter();
-    let own = own.map(|row| row.chars().skip(from).collect::<String>());
-    let own: Vec<String> = own.map(|row| format!("  {row}")).collect();
-    let text: Vec<&str> = own.iter().map(|row| row.trim_end()).collect();
-    text.join("\n").trim_end().to_string()
+    let mut rules = drawn.iter().enumerate().skip(2);
+    let prompt = rules.find(|(_, row)| row.starts_with("───"));
+    let (end, _) = prompt.expect("the prompt's rule");
+    drawn[2..end].join("\n").trim_end().to_string()
 }
 
 /// Each state of docs/design/roll-call.md, whole, and its chat and footer as
@@ -205,25 +197,25 @@ fn a_roll_call_as_drawn() {
     use RunStatus::{Completed, Failed, Queued};
     let all = |status| called_with("@all anything new?", [status; 9]);
     let reads_on = "^c stop reading";
-    let quiet = "\n       forge 01:00 · Nobody had anything to add.";
-    let failed = "\n       forge 01:00 · retro-bot couldn't answer:\n         run #209 says why.";
-    let named = "     ▌ you 01:00
-     ▌ @all @developer fix the export test
+    let quiet = "\n     forge 01:00 · Nobody had anything to add.";
+    let failed = "\n     forge 01:00 · retro-bot couldn't answer: run #209 says why.";
+    let named = "   ▌ you 01:00
+   ▌ @all @developer fix the export test
 
-     ✶ developer
+   ✶ developer
 
-       8 bots haven't finished reading";
+     8 bots haven't finished reading";
     let states = vec![
         (
             "just sent",
             just_sent(),
-            format!("{ASKED}\n       9 bots haven't finished reading"),
+            format!("{ASKED}\n     9 bots haven't finished reading"),
             reads_on,
         ),
         (
             "halfway",
             answered(Queued, Failed),
-            format!("{ASKED}{TWO_ANSWERED}\n       6 bots haven't finished reading"),
+            format!("{ASKED}{TWO_ANSWERED}\n     6 bots haven't finished reading"),
             reads_on,
         ),
         (
@@ -268,12 +260,7 @@ fn a_roll_call_as_drawn() {
                 let footer = text.last().expect("a footer");
                 assert_eq!(footer.contains("^c"), !stops.is_empty(), "{at}: {footer}");
                 assert!(footer.contains(stops), "{at}: {footer}");
-                let state = if width == 60 && !stops.is_empty() {
-                    "● on"
-                } else {
-                    "● Forge is on"
-                };
-                assert!(footer.ends_with(state), "{at}: {footer}");
+                assert!(footer.contains("  ● Forge is on"), "{at}: {footer}");
             }
             let drawn = chat_rows(&app, &t);
             assert_eq!(
@@ -312,7 +299,7 @@ fn the_line_is_muted_and_still() {
     let drawn = buffer(&app, &t, 80, 24);
     let y = rows(&drawn).iter().position(|row| row.contains("9 bots"));
     let y = u16::try_from(y.expect("the line")).expect("a row");
-    let muted = (32..63).all(|x| drawn[(x, y)].fg == t.muted.fg.expect("a color"));
+    let muted = (5..36).all(|x| drawn[(x, y)].fg == t.muted.fg.expect("a color"));
     assert!(muted, "from its first cell to its last");
     assert!(!app.animating());
 }
@@ -335,8 +322,7 @@ fn footer(app: &App, size: (u16, u16)) -> String {
     drawn.last().expect("a footer").clone()
 }
 
-/// Wide enough for the footer to say all it has, and high enough for a bot
-/// at work to have a line of its own for it in the sidebar.
+/// Wide enough for the footer to say all it has.
 const WIDE: (u16, u16) = (164, 25);
 
 /// Four of the nine are at work; the line counts them while it's in view.
@@ -366,33 +352,28 @@ fn the_footer_counts_who_reads_only_while_the_line_is_out_of_view() {
     assert!(said.ends_with(counted), "in another chat: {said}");
 }
 
-/// What the sidebar's row of the lead says at 80×24 and 120×40.
-fn leads_rows(app: &App) -> [String; 2] {
-    [(80, 24), (120, 40)].map(|(width, height)| {
-        let drawn = rows(&buffer(app, &Theme::color(), width, height));
-        let mut side = drawn.iter().skip(2).filter_map(|row| row.split('│').next());
-        let row = side.find(|row| row.contains("✹ lead"));
-        row.expect("the lead's row").trim().to_string()
-    })
-}
-
-/// The sidebar says nothing of a roll call, of the lead as of the others.
+/// The spark on the lead's tab turns when he works, not when he only reads
+/// for a roll call.
 #[test]
-fn the_leads_row_says_it_works_only_when_it_does_more_than_read() {
+fn the_leads_tab_turns_only_when_he_does_more_than_read() {
     let mut app = just_sent();
-    assert_eq!(leads_rows(&app), ["✹ lead", "✹ lead"]);
+    app.frame = 1;
+    let tab = |app: &App| {
+        [(80, 24), (120, 40)].map(|(width, height)| {
+            let drawn = rows(&buffer(app, &Theme::color(), width, height));
+            let tab = drawn[0].split("  ").find(|name| name.ends_with(" lead"));
+            tab.expect("his tab").trim().to_string()
+        })
+    };
+    assert_eq!(tab(&app), ["✹ lead"; 2]);
     let mut runs = app.runs.clone();
     runs.push(RunSummary {
         bot: "lead".into(),
         ..run(150, "shop", RunStatus::Running)
     });
     app.update(Msg::Runs(runs));
-    for row in leads_rows(&app) {
-        assert!(
-            row.starts_with("✹ lead  ") && row.ends_with("  working"),
-            "{row}"
-        );
-    }
+    assert!(app.animating());
+    assert_eq!(tab(&app), ["✶ lead"; 2]);
 }
 
 /// developer was on a card in its own chat as you asked everyone.
@@ -408,30 +389,24 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     bots[1] = bot("developer", BotStatus::Running, Some(150));
     app.update(Msg::Bots(bots));
     assert!(app.animating(), "its spark spins");
+    assert_eq!(last_row(&app), "9 bots haven't finished reading");
+    let said = footer(&app, WIDE);
+    assert!(
+        said.contains("^c stop reading"),
+        "its run isn't here: {said}"
+    );
+    // Each bot once, developer too: the line alone doesn't say what it does.
+    let counted = "● Forge is on · 4 bots working";
+    assert!(said.ends_with(counted), "{said}");
+    app.show(Screen::Board, Focus::Within);
+    let said = footer(&app, WIDE);
+    assert!(said.ends_with(counted), "{said}");
+    app.open("shop");
+    app.show(Screen::Chat, Focus::Typing);
     let drawn = rows(&buffer(&app, &Theme::color(), WIDE.0, WIDE.1));
     let row = drawn.iter().find(|row| row.contains("·✢· developer"));
     let row = row.expect("developer, at work");
     assert!(row.contains("  working "), "{row}");
-    let all_said = drawn.last().expect("a footer");
-    assert!(all_said.ends_with("● Forge is on"), "{all_said}");
-    assert_eq!(last_row(&app), "9 bots haven't finished reading");
-    let text = drawn.join("\n");
-    assert!(
-        text.contains("^c stop reading"),
-        "its run isn't here: {text}"
-    );
-    // Each bot once, developer too.
-    app.show(Screen::Board, Focus::Within);
-    let said = footer(&app, WIDE);
-    assert!(said.ends_with("● Forge is on · 4 bots working"), "{said}");
-    // With its row out of view, the line alone doesn't say what it does.
-    app.show(Screen::Chat, Focus::Typing);
-    let mut bots = app.bots.clone();
-    bots.extend((1..=30).map(|n| bot(&format!("bot-{n}"), BotStatus::Idle, None)));
-    bots.rotate_left(2);
-    app.update(Msg::Bots(bots));
-    let said = footer(&app, WIDE);
-    assert!(said.ends_with("● Forge is on · 4 bots working"), "{said}");
 }
 
 /// On the factory page a run's line says how long it has gone on.

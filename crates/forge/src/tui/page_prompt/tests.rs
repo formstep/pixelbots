@@ -11,6 +11,7 @@ use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::mode::tests::{runs, worked};
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, run, type_text, with_bots};
 use crate::tui::mouse::tests::click;
+use crate::tui::overview::tests::on_projects;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::view::tests::composer_area;
@@ -105,7 +106,8 @@ pub(crate) fn refused() -> App {
 type Page = (&'static str, fn() -> App, &'static str);
 
 /// Every page whose prompt asks a bot about it.
-pub(crate) const PAGES: [Page; 6] = [
+pub(crate) const PAGES: [Page; 7] = [
+    ("all projects", on_projects, "from projects"),
     ("the board", on_board, "from board · #64"),
     ("files", on_files, "from files"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
@@ -136,6 +138,7 @@ fn says_tab(app: &App) -> bool {
 #[test]
 fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
     let written = [
+        About::Projects,
         About::Board(None),
         About::Board(Some(61)),
         About::Files,

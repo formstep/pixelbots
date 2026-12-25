@@ -83,9 +83,9 @@ impl App {
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
             Screen::Files => return self.step_file(by),
             Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
-            Screen::Quiet if pane == Some(Pane::List) => self.pick_quiet(by),
             // The item in full, which its keys act on, stays.
-            Screen::Waiting | Screen::Quiet => {}
+            Screen::Waiting => {}
+            Screen::Projects => self.step_overview(by),
             Screen::Memory => self.pick_memory(by),
             Screen::Settings => self.wheel_settings(by),
         }
@@ -130,7 +130,9 @@ mod tests {
     use crate::tui::keys::asks::tests::ask;
     use crate::tui::keys::board::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
-    use crate::tui::messages::{Place, tests::opened};
+    use crate::tui::messages::Place;
+    use crate::tui::messages::tests::{opened, page};
+    use crate::tui::projects::tests::{listed, shop};
     use crate::tui::view::tests::screen;
     use forge_proto::{BotInfo, BotStatus, RunStatus};
     use ratatui::crossterm::event::KeyCode;
@@ -167,7 +169,7 @@ mod tests {
     fn over_the_sidebar_it_brings_more_bots_and_leaves_the_chat() {
         use crate::tui::mouse::tests::click_on;
         let mut app = opened(100, (120, 24));
-        let bots = (1..=40).map(|n| BotInfo {
+        let bot = |n| BotInfo {
             id: format!("bot-{n}"),
             name: format!("bot-{n}"),
             description: String::new(),
@@ -175,8 +177,16 @@ mod tests {
             run: None,
             card: None,
             notes: 0,
+        };
+        let bots: Vec<BotInfo> = (1..=40).map(bot).collect();
+        let ids: Vec<&str> = bots.iter().map(|bot| bot.id.as_str()).collect();
+        app.update(listed(vec![shop(&ids)]));
+        app.update(Msg::Bots(bots));
+        app.open("shop");
+        app.update(Msg::History {
+            channel: "shop".into(),
+            page: page("shop", 100, None),
         });
-        app.update(Msg::Bots(bots.collect()));
         let here = (app.current.clone(), app.place.clone());
         let mut app = sized(app, 120, 24);
         assert!(turn(&mut app, (5, 12), 4).is_empty());
@@ -193,7 +203,7 @@ mod tests {
         assert!(screen(&app, 120, 24).contains("↓ "), "back from the end");
         assert_eq!((app.current.clone(), app.place.clone()), here);
 
-        app.open("all");
+        app.open("@bot-1");
         assert!(screen(&app, 120, 24).contains("  bot-1 "));
     }
 

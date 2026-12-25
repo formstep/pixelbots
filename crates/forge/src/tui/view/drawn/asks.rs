@@ -19,7 +19,7 @@ fn line(kind: DiffKind, line: u32, text: &str) -> DiffLine {
 
 /// qa's ask about `target`, from its run 1.
 fn permission(tool: &str, rule: &str, reason: &str, target: AskTarget) -> ApprovalInfo {
-    let mut asked = ask(9, "all", "", &[rule]);
+    let mut asked = ask(9, "shop", "", &[rule]);
     asked.requested_by = "qa".into();
     if let Ask::Permission(p) = &mut asked.ask {
         p.tool = tool.into();
@@ -36,7 +36,7 @@ pub(super) fn other(by: &str, ask: Ask) -> ApprovalInfo {
         status: ApprovalStatus::Pending,
         run: None,
         requested_by: by.into(),
-        channel: Some("all".into()),
+        channel: Some("shop".into()),
         ask,
         answer: None,
         created_at_ms: 0,
@@ -48,7 +48,7 @@ pub(super) fn request_for_work() -> RunStartAsk {
     RunStartAsk {
         bot: "developer".into(),
         by: "qa".into(),
-        channel: "all".into(),
+        channel: "shop".into(),
         run: 1,
         text: "@developer the retry test is flaky again, can you look at #61?".into(),
         trust: Trust::Bot,

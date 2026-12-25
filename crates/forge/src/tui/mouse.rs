@@ -1,5 +1,5 @@
 //! What the mouse's button does (spec §17.3). A click goes where the arrow
-//! keys and `⏎` could: to a screen, a chat, a line of a list, a card, or
+//! keys and `⏎` could: to a tab, a chat, a line of a list, a card, or
 //! a place in what you're writing. Dragging the sidebar's edge resizes it;
 //! dragging over text selects it (`selection`), so a click counts once you
 //! let go. No click answers an ask, runs a command, changes a setting or starts a
@@ -11,6 +11,7 @@ use super::keys::KeyMode;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
 use super::spots::{Listed, Target};
+use super::tabs::Tab;
 use super::view;
 use super::wheel::Turn;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -72,16 +73,20 @@ impl App {
             // A chat may go between the press and the button up.
             Target::Edge | Target::Covered | Target::Chat(_) => {}
             // An open card is over the board you clicked.
-            Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
+            Target::Tab(Tab::Board) if self.screen == Screen::Board && self.close_card() => {}
             // Its name leads back to its list from the pages that opens.
-            Target::Screen(Screen::Factory) if self.screen == Screen::Factory => {
+            Target::Tab(Tab::Factory) if self.screen == Screen::Factory => {
                 self.focus = Focus::Navigating;
                 return self.back_to_overview();
             }
-            Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
-            Target::Screen(screen) => return self.show(screen, Focus::Navigating),
+            Target::Tab(Tab::Projects) if self.tab() == Tab::Projects => {
+                return self.all_projects(Focus::Typing);
+            }
+            Target::Tab(tab @ (Tab::Lead | Tab::Projects)) => {
+                return self.go_to_tab(tab, Focus::Typing);
+            }
+            Target::Tab(tab) => return self.go_to_tab(tab, Focus::Navigating),
             Target::Waiting => return self.go_to_waiting(),
-            Target::Quiet => return self.go_to_quiet(),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 if matches!(
@@ -127,7 +132,7 @@ impl App {
             Listed::Run(run) => return self.pick_run(run),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
-            Listed::Quiet(name) => return self.click_quiet(&name, was),
+            Listed::Overview(lit) => return self.click_overview(&lit, was),
             Listed::Setting(line) => {
                 self.settings.read = Some(view::settings_top_for(self, &line, y));
                 self.settings.selected = line;
@@ -190,8 +195,11 @@ pub(crate) mod tests {
         app
     }
 
-    fn sized(width: u16, height: u16) -> App {
-        drawn(App::default(), width, height)
+    /// `shop`'s chat, which has the sidebar beside it, drawn this big.
+    fn in_shop(width: u16, height: u16) -> App {
+        let mut app = with_bots();
+        app.open("shop");
+        drawn(app, width, height)
     }
 
     /// Clicks the first cell of `spot`.
@@ -225,7 +233,7 @@ pub(crate) mod tests {
 
     #[test]
     fn dragging_the_divider_resizes_the_sidebar_between_its_ends() {
-        let mut app = sized(120, 40);
+        let mut app = in_shop(120, 40);
         assert_eq!(app.panes.sidebar(), 30);
         app.mouse(at(DOWN, 30, 10));
         assert!(app.panes.dragging);
@@ -260,7 +268,7 @@ pub(crate) mod tests {
 
     #[test]
     fn only_the_divider_starts_a_drag() {
-        let mut app = sized(120, 40);
+        let mut app = in_shop(120, 40);
         for (column, row) in [(10, 10), (60, 10), (30, 0), (30, 39), (33, 10)] {
             app.mouse(at(DOWN, column, row));
             assert!(!app.panes.dragging, "{column},{row}");
@@ -277,7 +285,7 @@ pub(crate) mod tests {
         app.mouse(at(DRAG, 40, 10));
         assert_eq!(app.panes.sidebar(), 30, "the board has no divider");
 
-        let mut narrow = sized(60, 20);
+        let mut narrow = in_shop(60, 20);
         narrow.mouse(at(DOWN, 0, 10));
         assert!(!narrow.panes.dragging, "nor a terminal with no sidebar");
     }
@@ -287,29 +295,39 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
-        click_target(&mut app, Target::Screen(Screen::Board));
+        click_target(&mut app, Target::Tab(Tab::Board));
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
-        click_target(&mut app, Target::Screen(Screen::Chat));
+        click_target(&mut app, Target::Tab(Tab::Lead));
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
         assert_eq!(app.composer.text(), "half a thought");
 
+        click_target(&mut app, Target::Tab(Tab::Projects));
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
         let effects = click_on(&mut app, "developer");
         assert_eq!(app.current, "@developer");
         assert_eq!(
             effects,
             [Effect::Request(Request::LoadHistory("@developer".into()))]
         );
+    }
+
+    /// The header's count opens the lead's tab: with what waits, or where
+    /// nothing does on what's said there.
+    #[test]
+    fn a_click_on_the_count_opens_the_leads_tab() {
+        let mut app = with_bots();
+        app.open("shop");
+        app.update(Msg::Runs(vec![run(7, "shop", RunStatus::Interrupted)]));
+        let mut app = drawn(app, 120, 40);
+        click_on(&mut app, "1 waiting");
+        assert_eq!((app.screen, app.tab()), (Screen::Waiting, Tab::Lead));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
+
+        app.open("shop");
+        app.update(Msg::Runs(Vec::new()));
         click_on(&mut app, "0 waiting");
-        assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Waiting, Focus::Navigating)
-        );
-        // Waiting covers the chat; its row in the sidebar goes back to it.
-        click_target(&mut app, Target::Chat("@developer".into()));
-        assert_eq!(
-            (app.screen, app.current.as_str()),
-            (Screen::Chat, "@developer")
-        );
+        assert_eq!((app.screen, app.tab()), (Screen::Chat, Tab::Lead));
     }
 
     #[test]
@@ -331,14 +349,14 @@ pub(crate) mod tests {
                 .map(|n| run(n, "all", RunStatus::Completed))
                 .collect(),
         ));
-        click_target(&mut app, Target::Screen(Screen::Factory));
+        click_target(&mut app, Target::Tab(Tab::Factory));
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Overview, "it's only picked");
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Runs);
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
-        click_target(&mut app, Target::Screen(Screen::Factory));
+        click_target(&mut app, Target::Tab(Tab::Factory));
         assert_eq!(app.factory.part, Part::Overview, "the header goes back");
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
@@ -460,7 +478,7 @@ pub(crate) mod tests {
         let row = |shot: &str, text: &str| shot.lines().position(|l| l.contains(text));
         let words = "message 56";
         let y = u16::try_from(row(&shot, words).expect("on screen")).expect("a row");
-        assert!(app.mouse(at(DOWN, 34, y)).is_empty());
+        assert!(app.mouse(at(DOWN, 4, y)).is_empty());
         assert!(app.mouse(at(DRAG, 1, y + 1)).is_empty());
         assert!(app.mouse(at(DRAG, 119, y)).is_empty());
         for id in 100..110 {
@@ -505,7 +523,7 @@ pub(crate) mod tests {
 
     #[test]
     fn nothing_dragged_over_is_not_said_to_be_copied() {
-        let mut app = sized(120, 40);
+        let mut app = in_shop(120, 40);
         app.mouse(at(DOWN, 60, 20));
         app.mouse(at(DRAG, 90, 22));
         app.mouse(at(UP, 90, 22));
@@ -516,7 +534,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_press_on_the_divider_ends_a_selection_too() {
-        let mut app = sized(120, 40);
+        let mut app = in_shop(120, 40);
         app.mouse(at(DOWN, 34, 2));
         app.mouse(at(DRAG, 60, 2));
         app.mouse(at(UP, 60, 2));
@@ -528,7 +546,7 @@ pub(crate) mod tests {
     /// Whatever comes between the press and the button up, and moves it.
     #[test]
     fn a_click_goes_to_what_was_pressed() {
-        let mut app = drawn(with_bots(), 120, 40);
+        let mut app = in_shop(120, 40);
         let bot = Some(Target::Chat("@developer".into()));
         let y = (0..40).find(|y| app.spots.at(Position::new(5, *y)) == bot);
         let y = y.expect("developer in the sidebar");
@@ -538,6 +556,7 @@ pub(crate) mod tests {
             ..app.bots[1].clone()
         };
         app.bots.insert(1, new);
+        app.projects.list[0].bots.push("designer".into());
         screen(&app, 120, 40);
         assert_ne!(app.spots.at(Position::new(5, y)), bot, "another is there");
         app.mouse(at(UP, 5, y));

@@ -519,16 +519,14 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
 #[test]
 fn the_welcome_is_set_flush() {
     let shown = screen(&asking(), 80, 24);
-    let rows = shown.lines().filter_map(|row| row.split_once('│'));
-    let rows: Vec<&str> = rows.map(|(_, chat)| chat.trim_end()).collect();
+    let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
     let at = rows
         .iter()
         .position(|row| row.ends_with("Welcome to Forge"));
     let at = at.unwrap_or_else(|| panic!("no welcome:\n{shown}"));
     let edge = rows[at].strip_suffix("Welcome to Forge").expect("its edge");
     let welcome = [
-        "A team of AI bots that builds, tests, reviews",
-        "and repairs your software.",
+        "A team of AI bots that builds, tests, reviews and repairs your software.",
         "Travis leads it, and is here already.",
         "Answer two questions, and I suggest others.",
     ];
@@ -660,7 +658,7 @@ fn why_nothing_is_added_stays_in_sight() {
         call,
         "bot-1: wider".into(),
     )));
-    let shown = screen(&app, 80, 24);
+    let shown = screen(&app, 80, 20);
     let flat = crate::tui::view::tests::flat(&shown);
     for want in [
         "Nothing to add yet: bot-1's permissions aren't taken: p.",
@@ -675,7 +673,7 @@ fn why_nothing_is_added_stays_in_sight() {
     let call = calls(&press(&mut app, KeyCode::Enter)).remove(0);
     let why = "the factory wouldn't load with them; nothing was written";
     app.update(Msg::Starter(StarterMsg::Failed(call, why.into())));
-    let shown = screen(&app, 80, 24);
+    let shown = screen(&app, 80, 20);
     let flat = crate::tui::view::tests::flat(&shown);
     assert!(flat.contains(why), "{shown}");
     assert!(shown.contains("› [x] bot-2"), "{shown}");

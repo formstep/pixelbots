@@ -333,16 +333,14 @@ mod tests {
         app.update(msg);
         let theme = Theme::plain();
         let shown = buffer(&app, &theme, width, 40);
-        // Beside the divider, which the mouse takes hold of.
-        let left = app.panes.sidebar() + 2;
         let row = |y: u16| {
-            let cells = (left..width).map(|x| shown[(x, y)].symbol());
+            let cells = (0..width).map(|x| shown[(x, y)].symbol());
             cells.collect::<String>()
         };
         let from = (0..40).find(|y| row(*y).contains(first)).expect(first);
         let to = (0..40).rfind(|y| row(*y).contains(last)).expect(last);
         let button = MouseButton::Left;
-        app.mouse(at(MouseEventKind::Down(button), left, from));
+        app.mouse(at(MouseEventKind::Down(button), 0, from));
         app.mouse(at(MouseEventKind::Drag(button), width - 1, to));
         app.mouse(at(MouseEventKind::Up(button), width - 1, to));
         app.selected_text(&buffer(&app, &theme, width, 40))

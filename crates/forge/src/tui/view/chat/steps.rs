@@ -123,15 +123,15 @@ mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{app, screen};
+    use crate::tui::view::tests::{in_shop, screen};
     use forge_proto::{RunStatus, StepStatus};
 
     /// A chat with developer's message in run #1 and, after it, the calls
     /// of `tools`, each `(tool, target, failed)`.
     fn did(tools: &[(&str, &str, bool)]) -> App {
-        let mut app = app();
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
-        let mut said = message(10, "all", "developer", "bot", "I'll run the tests.");
+        let mut app = in_shop();
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
+        let mut said = message(10, "shop", "developer", "bot", "I'll run the tests.");
         said.run_id = Some("r1".into());
         app.update(posted(10, &said));
         let events = tools
@@ -185,10 +185,10 @@ mod tests {
         use crate::tui::mouse::tests::click_on;
         let mut app = did(&[("run_command", "cargo test", true)]);
         app.update(Msg::Runs(vec![
-            run(2, "all", RunStatus::Completed),
-            run(1, "all", RunStatus::Running),
+            run(2, "shop", RunStatus::Completed),
+            run(1, "shop", RunStatus::Running),
         ]));
-        let mut theirs = message(40, "all", "qa", "bot", "I'll look too.");
+        let mut theirs = message(40, "shop", "qa", "bot", "I'll look too.");
         theirs.run_id = Some("r2".into());
         app.update(posted(40, &theirs));
         let read = |n| called(n, 50, "r2", "read_file", &format!("src/{n}.rs"));

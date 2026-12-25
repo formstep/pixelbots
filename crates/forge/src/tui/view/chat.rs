@@ -31,6 +31,7 @@ use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
+use crate::tui::tabs::Tab;
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
@@ -46,9 +47,14 @@ use top::{Beside, top};
 /// terminal.
 pub(super) const MEASURE: u16 = 100;
 
-/// The sidebar, the divider and the open chat, side by side in `area`.
+/// The sidebar, the divider and the open chat, side by side in `area`: under
+/// the lead's tab the chat has all of it.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
-    let side = sidebar_width(area.width, app.panes.wanted);
+    let side = if app.tab() == Tab::Lead {
+        0
+    } else {
+        sidebar_width(area.width, app.panes.wanted)
+    };
     Layout::horizontal([
         Constraint::Length(side),
         Constraint::Length(u16::from(side > 0)),
@@ -453,7 +459,7 @@ mod tests {
     use crate::tui::messages::tests::opened;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, composer_area, screen, sidebars_edge};
+    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, screen, sidebars_edge};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -470,16 +476,16 @@ mod tests {
 
     #[test]
     fn yours_the_bots_and_forges_are_told_apart_at_a_glance() {
-        let mut app = app();
+        let mut app = in_shop();
         app.update(posted(
             1,
-            &message(1, "all", "you", "you", "fix the build\nand the docs"),
+            &message(1, "shop", "you", "you", "fix the build\nand the docs"),
         ));
-        app.update(posted(2, &message(2, "all", "developer", "bot", "Done.")));
-        app.update(posted(3, &message(3, "all", "qa", "bot", "Checked.")));
+        app.update(posted(2, &message(2, "shop", "developer", "bot", "Done.")));
+        app.update(posted(3, &message(3, "shop", "qa", "bot", "Checked.")));
         app.update(posted(
             4,
-            &message(4, "all", "forge", "forge", "run #1 ended"),
+            &message(4, "shop", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
         for row in ["│   ▌ you ", "│   ▌ fix the build", "│   ▌ and the docs"] {
@@ -660,7 +666,7 @@ mod tests {
     fn the_divider_is_drawn_where_you_dragged_it_and_lit_while_held() {
         use crate::tui::mouse::tests::at;
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
-        let mut app = app();
+        let mut app = in_shop();
         app.update(crate::tui::app::Msg::Resized {
             width: 120,
             height: 32,
@@ -717,19 +723,20 @@ mod tests {
 
     #[test]
     fn every_size_from_60_by_20_to_250_by_70_keeps_its_parts_inside_the_screen() {
-        let mut app = app();
+        let mut app = in_shop();
         let long = "A sentence long enough to wrap at every width there is, twice over. ";
         app.update(posted(
             1,
-            &message(1, "all", "developer", "bot", &long.repeat(6)),
+            &message(1, "shop", "developer", "bot", &long.repeat(6)),
         ));
-        app.update(posted(2, &message(2, "all", "you", "you", "thanks")));
+        app.update(posted(2, &message(2, "shop", "you", "you", "thanks")));
         for (width, height) in [(60, 20), (64, 20), (80, 24), (120, 40), (250, 70)] {
             let text = screen(&app, width, height);
             let rows: Vec<&str> = text.lines().collect();
             assert_eq!(rows.len(), usize::from(height));
-            assert!(rows[0].contains("forge") && rows[0].contains("waiting"));
-            assert!(text.contains("✹ Travis"), "{width}x{height}:\n{text}");
+            for said in ["✹ Travis", "projects", "settings", "◆ 0"] {
+                assert!(rows[0].contains(said), "{width}: {}", rows[0]);
+            }
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
             assert!(text.contains("\n   Ask Travis for something"), "{text}");

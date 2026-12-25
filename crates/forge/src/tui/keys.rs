@@ -118,8 +118,8 @@ impl App {
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
-            KeyCode::Char('j') if ctrl => return self.step_chat(1),
-            KeyCode::Char('k') if ctrl => return self.step_chat(-1),
+            KeyCode::Char('j') if ctrl => return self.step_project(1),
+            KeyCode::Char('k') if ctrl => return self.step_project(-1),
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
             KeyCode::End if self.end_is_newest() => {
@@ -222,7 +222,7 @@ impl App {
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
                 Screen::Waiting => self.waiting_key(key),
-                Screen::Quiet => self.quiet_key(key),
+                Screen::Projects => self.overview_key(key),
                 // No other screen has a list to be in.
                 Screen::Chat => {
                     self.step_out();
@@ -246,6 +246,7 @@ impl App {
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
             KeyCode::Down => self.down(),
+            KeyCode::Tab if self.tab_opens_waiting() => return self.open_waiting(),
             KeyCode::Char('!')
                 if self.composer.is_empty() && self.saying_whats_missing().is_none() =>
             {
@@ -256,11 +257,19 @@ impl App {
         Vec::new()
     }
 
-    /// Open the shell prompt (spec §6.5). In another bot's chat than the
-    /// lead's the bot sees what you run; anywhere else it goes to the lead's
-    /// chat, hidden from bots.
+    /// Whether `tab` in the lead's chat goes to what waits on you, as
+    /// something does and there's no name or path for it to fill in.
+    pub(super) fn tab_opens_waiting(&self) -> bool {
+        let writes = matches!(
+            self.composer_mode(),
+            ComposerMode::Empty | ComposerMode::Message
+        );
+        writes && self.screen == Screen::Chat && self.current == LEAD_CHAT && self.waiting() > 0
+    }
+
+    /// Open the shell prompt (spec §6.5) where its command is recorded.
     pub(in crate::tui) fn shell_here(&mut self) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Chat, Focus::Typing);
+        let effects = self.go_to_shell();
         if matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm
@@ -268,20 +277,18 @@ impl App {
             self.note("the composer holds a draft; ^u clears it");
             return effects;
         }
-        effects.extend(self.open_shell_chat());
         self.composer = "!".into();
         effects
     }
 
-    /// Where a shell command is recorded (spec §6.5): another bot's chat,
-    /// where the bot sees it, or else the lead's, hidden from bots; opened if
-    /// it isn't open.
-    fn open_shell_chat(&mut self) -> Vec<Effect> {
-        if self.current.starts_with('@') || self.current == LEAD_CHAT {
-            Vec::new()
-        } else {
-            self.open(LEAD_CHAT)
+    /// Where a shell command is recorded (spec §6.5): in another bot's chat,
+    /// if that's on screen, where the bot sees it, or else in the lead's,
+    /// hidden from bots.
+    fn go_to_shell(&mut self) -> Vec<Effect> {
+        if self.screen == Screen::Chat && self.current.starts_with('@') {
+            return self.show(Screen::Chat, Focus::Typing);
         }
+        self.go_to_chat(LEAD_CHAT, Focus::Typing)
     }
 
     /// Share the newest output here that bots can't see yet.
@@ -308,7 +315,7 @@ impl App {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
-            let mut effects = self.go_to_the_chat();
+            let mut effects = self.go_to_shell();
             let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
                 return effects;
@@ -320,7 +327,6 @@ impl App {
                 return effects;
             }
             self.composer.clear();
-            effects.extend(self.open_shell_chat());
             effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
@@ -329,7 +335,7 @@ impl App {
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
-            let mut effects = self.go_to_the_chat();
+            let mut effects = self.go_to_commands();
             effects.extend(commands::run(self, command));
             return effects;
         }
@@ -359,15 +365,6 @@ impl App {
         // A message confirmed for another chat is asked about anew.
         self.composer.unconfirm();
         vec![Effect::Request(Request::Preview(message))]
-    }
-
-    /// The chat, where a command says what came of it, from a prompt under
-    /// a page.
-    pub(super) fn go_to_the_chat(&mut self) -> Vec<Effect> {
-        if self.screen == Screen::Chat {
-            return Vec::new();
-        }
-        self.show(Screen::Chat, Focus::Typing)
     }
 
     /// `/resume` without a run: resume the newest interrupted run in this chat.
@@ -437,11 +434,10 @@ pub(crate) mod tests {
         app
     }
 
-    /// 11 projects and 30 idle bots, more than 24 rows hold.
+    /// The chat of the first of 11 projects, which 30 idle bots are in: more
+    /// than 24 rows hold beside it.
     pub(crate) fn crowded() -> App {
         let mut app = with_bots();
-        let others = (1..=10).map(|n| project(&format!("team-{n}"), &[]));
-        app.update(listed([shop(&[])].into_iter().chain(others).collect()));
         let bot = |n| BotInfo {
             id: format!("bot-{n}"),
             name: format!("bot-{n}"),
@@ -451,7 +447,12 @@ pub(crate) mod tests {
             card: None,
             notes: 0,
         };
-        app.update(Msg::Bots((1..=30).map(bot).collect()));
+        let bots: Vec<BotInfo> = (1..=30).map(bot).collect();
+        let ids: Vec<&str> = bots.iter().map(|bot| bot.id.as_str()).collect();
+        let others = (1..=10).map(|n| project(&format!("team-{n}"), &[]));
+        app.update(listed([shop(&ids)].into_iter().chain(others).collect()));
+        app.update(Msg::Bots(bots));
+        app.open("shop");
         app
     }
 
@@ -634,22 +635,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ctrl_j_walks_the_projects_then_the_bots_chats() {
-        let mut app = with_bots();
-        for chat in ["shop", "@developer"] {
-            assert_eq!(
-                ctrl(&mut app, 'j'),
-                [Effect::Request(Request::LoadHistory(chat.into()))]
-            );
-        }
-        ctrl(&mut app, 'j');
-        assert_eq!(app.current, "all", "wraps around");
-    }
-
-    #[test]
     fn esc_then_arrows_move_between_screens_and_between_projects_and_bots() {
         let mut app = with_bots();
-        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Down);
         assert_eq!(
             (app.screen, app.current.as_str()),
@@ -658,73 +646,28 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Navigating);
+        let around =
+            |keys| format!("←/→ screens · {keys} · ⇧tab hide · / commands · ! shell · ^q quit");
+        assert_eq!(hint_line(&app), around("⏎ or type to write"));
+        press(&mut app, KeyCode::Right);
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↑/↓ projects, bots, waiting · ⏎ or type to write · ⇧tab hide · \
-             / commands · ! shell · \
-             ^q quit"
-        );
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.screen, Screen::Waiting, "under the lead's is Waiting");
-        assert_eq!(
-            hint_line(&app),
-            "←/→ screens · ↑/↓ projects, bots · esc back to the chat · / commands · ! shell · \
-             ^q quit"
+            around("↑/↓ projects, bots · ⏎ or type to write")
         );
         assert_eq!(
             press(&mut app, KeyCode::Down),
-            [Effect::Request(Request::LoadHistory("shop".into()))],
+            [Effect::Request(Request::LoadHistory("@developer".into()))],
             "down opens the next chat"
         );
-        for _ in 0..3 {
-            press(&mut app, KeyCode::Down);
-        }
+        press(&mut app, KeyCode::Down);
         assert_eq!(app.current, "@developer", "and stops at the last");
         for _ in 0..2 {
             press(&mut app, KeyCode::Up);
+            assert_eq!(app.current, "shop", "and up at the first");
         }
-        assert_eq!(app.screen, Screen::Waiting);
-        press(&mut app, KeyCode::Up);
-        assert_eq!(
-            (app.screen, app.focus, app.current.as_str()),
-            (Screen::Chat, Focus::Navigating, "all"),
-            "Waiting is passed with arrows alone"
-        );
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.screen, Screen::Chat, "and up stops at the first");
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Right);
-        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
         press(&mut app, KeyCode::Left);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(
-            (app.screen, app.focus, app.current.as_str()),
-            (Screen::Chat, Focus::Navigating, "all"),
-            "esc goes back to the chat"
-        );
-
-        let mut seen = Vec::new();
-        for _ in 0..5 {
-            press(&mut app, KeyCode::Right);
-            seen.push(app.screen);
-        }
-        assert_eq!(
-            seen,
-            [
-                Screen::Board,
-                Screen::Files,
-                Screen::Factory,
-                Screen::Settings,
-                Screen::Settings
-            ],
-            "right walks the header, past no git until it's built, and stops at its end"
-        );
-        assert_eq!(app.focus, Focus::Navigating);
-        for _ in 0..5 {
-            press(&mut app, KeyCode::Left);
-        }
-        assert_eq!(app.screen, Screen::Chat);
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Navigating, "esc has nowhere further out");
     }
@@ -756,7 +699,7 @@ pub(crate) mod tests {
             run(1, "all", RunStatus::Completed),
         ]));
         press(&mut app, KeyCode::Esc);
-        for _ in 0..3 {
+        for _ in 0..4 {
             press(&mut app, KeyCode::Right);
         }
         assert_eq!(
@@ -801,12 +744,12 @@ pub(crate) mod tests {
     fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
         // Board and factory lists, the factory's second line, and each screen's header.
         let reach: [(usize, &[KeyCode]); 6] = [
-            (1, &[]),
-            (1, &[KeyCode::Down]),
             (2, &[]),
-            (4, &[]),
-            (4, &[KeyCode::Down]),
-            (3, &[KeyCode::Down, KeyCode::Right]),
+            (2, &[KeyCode::Down]),
+            (3, &[]),
+            (5, &[]),
+            (5, &[KeyCode::Down]),
+            (4, &[KeyCode::Down, KeyCode::Right]),
         ];
         for (right, then) in reach {
             let mut app = with_bots();
@@ -837,9 +780,9 @@ pub(crate) mod tests {
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.screen, Screen::Waiting, "arrows still move");
-        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.current, "shop", "arrows still move");
+        press(&mut app, KeyCode::Left);
         crate::tui::keys::asks::tests::settle(&mut app);
         assert!(app.live_card().is_some());
         press(&mut app, KeyCode::Char('/'));

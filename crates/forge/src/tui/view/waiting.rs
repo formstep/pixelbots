@@ -1,5 +1,4 @@
-//! Waiting (spec §10.4, §17.2; mockup `Waiting`): the sidebar, then
-//! everything waiting on you, grouped by kind and oldest first in each
+//! Waiting (spec §10.4, §17.2; mockup `Waiting`): everything waiting on you, grouped by kind and oldest first in each
 //! group, with the selected item in full under the list: an ask's card with
 //! its answers, a mention's under the message it's about and a finished
 //! card's under what its bot said last, an interrupted run
@@ -9,10 +8,8 @@
 mod quoted;
 
 use super::ask::{Room, WIDEST, card};
-use super::chat::panes;
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
-use super::sidebar::sidebar;
 use super::text::{cell, clock, left_out, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::App;
@@ -39,17 +36,13 @@ const KIND: usize = 13;
 const COUNTED: usize = 3;
 
 pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let [side, rule, main] = panes(app, area);
-    if side.width > 0 {
-        sidebar(frame, app, t, [side, rule]);
-    }
     // The list is as wide as the card under it.
-    let inner = inside(main);
+    let inner = inside(area);
     let inner = Rect {
         width: inner.width.min(WIDEST),
         ..inner
     };
-    let room = if main.height >= super::ROOMY {
+    let room = if area.height >= super::ROOMY {
         Room::Roomy
     } else {
         Room::Tight
@@ -322,14 +315,7 @@ mod tests {
         );
         for (width, height) in [(120, 40), (80, 24), (60, 20)] {
             let shown = screen(&app, width, height);
-            let counts = shown.lines().filter(|row| row.contains("◆ 3 waiting"));
-            assert_eq!(counts.count(), 1, "in the header: {shown}");
-            let mut side = shown.lines().filter_map(|row| row.split('│').next());
-            let side = side.find(|row| row.contains("◆ waiting"));
-            assert!(
-                side.is_none_or(|row| row.trim_end().ends_with("waiting")),
-                "{shown}"
-            );
+            assert_eq!(shown.matches("◆ 3").count(), 1, "in the header: {shown}");
             assert!(shown.contains("› permission"), "{width}×{height}:\n{shown}");
             assert!(shown.contains("n  deny"), "{width}×{height}:\n{shown}");
             assert!(shown.contains("run start"), "{width}×{height}:\n{shown}");
@@ -340,11 +326,6 @@ mod tests {
             // The selected ask's card, with its answers.
             assert!(shown.contains("$ cargo test"), "{width}×{height}:\n{shown}");
         }
-        let wide = screen(&app, 120, 40);
-        assert!(
-            wide.contains("› ◆ waiting"),
-            "the sidebar marks it:\n{wide}"
-        );
         let wider = screen(&app, 150, 40);
         assert!(wider.contains("developer · lead's chat"), "{wider}");
     }
@@ -399,7 +380,7 @@ mod tests {
         let asks = |id| ask(id, "all", &format!("cargo test {id}"), &["cargo test …"]);
         let mut app = waiting(vec![asks(1), asks(2)], &[]);
         for (picked, more) in [(1, "↓ 1 more"), (2, "↑ 1 more")] {
-            let shown = screen(&app, 80, 17);
+            let shown = screen(&app, 60, 17);
             let at = |text: &str| shown.lines().position(|row| row.contains(text));
             let list = at(&format!("run `cargo test {picked}`"));
             assert_eq!(at(more), list.map(|row| row + 1), "{shown}");

@@ -481,15 +481,16 @@ mod folded;
 #[cfg(test)]
 mod tests {
     use super::HEAD_AGAIN_MS;
-    use crate::tui::app::tests::{delta, message, posted};
+    use crate::replies::tests::piece;
+    use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, Msg, Screen};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{app, composer_area, screen};
-    use forge_proto::RunStatus;
+    use crate::tui::view::tests::{composer_area, in_shop, screen};
+    use forge_proto::{RunDelta, RunStatus};
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
     pub fn says(app: &mut App, seq: i64, run_id: &str, ts_ms: i64, text: &str) {
-        let mut said = message(seq, "all", "developer", "bot", text);
+        let mut said = message(seq, "shop", "developer", "bot", text);
         said.run_id = Some(run_id.into());
         said.ts_ms = ts_ms;
         app.update(posted(seq, &said));
@@ -511,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_bot_says_who_it_is_once_for_messages_in_a_row() {
-        let mut app = app();
+        let mut app = in_shop();
         says(&mut app, 1, "r1", 0, "One.");
         says(&mut app, 2, "r1", 1000, "Two.");
         assert_eq!(
@@ -532,9 +533,9 @@ mod tests {
     #[test]
     fn a_bot_says_who_it_is_again_after_anyone_else() {
         for (author, kind) in [("you", "you"), ("qa", "bot"), ("forge", "forge")] {
-            let mut app = app();
+            let mut app = in_shop();
             says(&mut app, 1, "r1", 0, "One.");
-            let mut between = message(2, "all", author, kind, "between");
+            let mut between = message(2, "shop", author, kind, "between");
             between.run_id = Some("r1".into());
             app.update(posted(2, &between));
             says(&mut app, 3, "r1", 3, "Two.");
@@ -548,7 +549,7 @@ mod tests {
     #[test]
     fn what_a_run_did_before_its_first_message_stands_under_that_one_only() {
         use crate::tui::activity::tests::called;
-        let mut app = app();
+        let mut app = in_shop();
         says(&mut app, 10, "r1", 10, "One.");
         says(&mut app, 30, "r1", 30, "Two.");
         says(&mut app, 50, "r2", 50, "Another run's.");
@@ -576,10 +577,10 @@ mod tests {
     #[test]
     fn a_runs_steps_are_counted_once_under_its_messages_in_a_row() {
         use crate::tui::activity::tests::{call, called, event};
-        let mut app = app();
+        let mut app = in_shop();
         says(&mut app, 10, "r1", 10, "One.");
         says(&mut app, 30, "r1", 30, "Two.");
-        app.update(posted(50, &message(50, "all", "you", "you", "And?")));
+        app.update(posted(50, &message(50, "shop", "you", "you", "And?")));
         says(&mut app, 60, "r1", 60, "Three.");
         let mut failed = call("r1", "run_command", "cargo test");
         failed.status = forge_proto::StepStatus::Failed;
@@ -612,9 +613,9 @@ mod tests {
 
     #[test]
     fn a_running_bot_that_writes_nothing_has_its_spinning_spark_and_name() {
-        let mut app = app();
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
-        let you = message(1, "all", "you", "you", "fix it");
+        let mut app = in_shop();
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
+        let you = message(1, "shop", "you", "you", "fix it");
         app.update(posted(1, &you));
         assert_eq!(drawn(&app).last().unwrap(), "   ✢ developer");
         app.frame += 1;
@@ -628,7 +629,7 @@ mod tests {
         let rows = drawn(&app);
         assert_eq!(rows[rows.len() - 2..], ["   │ I'll look.", "   ✢ working…"]);
 
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Waiting)]));
         assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "it waits");
         app.update(Msg::Runs(vec![run(1, "ops", RunStatus::Running)]));
         assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "elsewhere");
@@ -636,11 +637,14 @@ mod tests {
 
     #[test]
     fn a_bot_that_writes_isnt_said_to_work_too() {
-        let mut app = app();
-        let mut writes = run(1, "all", RunStatus::Running);
+        let mut app = in_shop();
+        let mut writes = run(1, "shop", RunStatus::Running);
         writes.id = "run-1".into();
         app.update(Msg::Runs(vec![writes]));
-        app.update(delta("On it"));
+        app.update(Msg::Delta(RunDelta {
+            channel: "shop".into(),
+            ..piece("run-1", 0, "On it")
+        }));
         let rows = drawn(&app);
         assert_eq!(rows, ["   ✢ developer  ● writing", "   │ On it▍"]);
     }

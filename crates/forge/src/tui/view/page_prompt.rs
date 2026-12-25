@@ -298,6 +298,14 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
         return format!("@ a bot to ask it{card}");
     };
+    if about == About::Projects {
+        let another = if app.bots.len() == 1 {
+            ""
+        } else {
+            " · @ another bot"
+        };
+        return format!("Ask {lead} for something{another} · / commands");
+    }
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
     if app.bots.len() == 1 {

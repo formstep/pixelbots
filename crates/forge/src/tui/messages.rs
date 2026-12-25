@@ -6,7 +6,7 @@
 //! How rows are laid out, and so where a scroll ends up, is the chat
 //! view's.
 
-use super::app::{App, Effect, Request, Screen, board};
+use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
 use super::keys::KeyMode;
 use super::{notices, view};
@@ -373,9 +373,9 @@ impl App {
             Vec::new()
         } else {
             self.picked = channel.to_string();
-            let picked = self.board_of_picked();
-            board(self.board.show(&picked))
+            self.show_board_of_picked()
         };
+        self.keep_open_chat();
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }

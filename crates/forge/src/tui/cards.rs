@@ -47,7 +47,7 @@ impl App {
         self.board.open = Some(number);
         // A card a card names, opened here, still leads back there.
         let back_to = match self.screen {
-            Screen::Chat | Screen::Waiting => Some((self.screen, self.focus)),
+            Screen::Chat | Screen::Projects | Screen::Waiting => Some((self.screen, self.focus)),
             _ => self.board.back_to,
         };
         // Arriving at the board loads it and the open card with it.

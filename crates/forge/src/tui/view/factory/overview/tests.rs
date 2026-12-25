@@ -81,8 +81,8 @@ fn the_factory_is_named_once() {
         let header = text.lines().next().expect("a header").contains("acme");
         (header, text.lines().any(|line| line.trim() == "acme"))
     };
-    assert_eq!(named(62), (false, true));
-    assert_eq!(named(80), (true, false));
+    assert_eq!(named(80), (false, true));
+    assert_eq!(named(120), (true, false));
 }
 
 /// What holds a run up is said in its line, by what you can do about it.

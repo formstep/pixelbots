@@ -872,7 +872,8 @@ pub(crate) mod tests {
         use crate::tui::app::Msg;
         use crate::tui::mouse::tests::at;
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
-        let mut app = App::default();
+        let mut app = crate::tui::keys::tests::with_bots();
+        app.open("shop");
         app.update(Msg::Resized {
             width: 120,
             height: 40,

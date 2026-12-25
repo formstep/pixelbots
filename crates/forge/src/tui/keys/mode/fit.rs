@@ -13,6 +13,7 @@ use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
 use crate::tui::keys::tests::{crowded, press, run, with_bots};
+use crate::tui::overview::tests as overview;
 use crate::tui::settings::lines::tests::{on_factory, project};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
@@ -445,6 +446,7 @@ const TALL_FIXTURES: &[Fixture] = &[
         app.focus = Focus::Navigating;
         app
     }),
+    ("all of 14 projects", overview::many),
     ("a board of 40 cards", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),

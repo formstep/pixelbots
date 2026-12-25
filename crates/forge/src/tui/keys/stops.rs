@@ -99,7 +99,7 @@ impl App {
                 Item::Starting(number) => number,
                 _ => return None,
             },
-            Screen::Quiet | Screen::Files | Screen::Settings | Screen::Memory => return None,
+            Screen::Projects | Screen::Files | Screen::Settings | Screen::Memory => return None,
         };
         Some(Stops::Run(run))
     }

@@ -5,7 +5,7 @@
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
 use super::chat::panes;
-use super::chrome::{TAB_GAP, note_tabs, tabs};
+use super::chrome::{TAB_GAP, part, tabs};
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
@@ -42,12 +42,12 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let bot = clean(&tab.bot);
     let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
     let chat = Target::Chat(format!("@{}", tab.bot));
-    let names = [("chat", chat), ("memory", Target::Screen(Screen::Memory))];
     let tab_rows = Rect {
         height: 2.min(page.height),
         ..inside(page)
     };
-    note_tabs(app, tab_rows, 0, TAB_GAP, names);
+    let own = part(tab_rows, 0, wide("chat") + TAB_GAP / 2);
+    app.spots.note(own, chat);
     let mut rows = vec![
         Row::new(MARGIN, spans),
         Row::new(
@@ -258,6 +258,7 @@ mod tests {
     #[test]
     fn a_bots_memory_lists_its_notes_and_shows_the_selected_one_in_full() {
         let mut app = with_bots();
+        app.open("@developer");
         app.open_memory("developer");
         let shot = screen(&app, 100, 24);
         assert!(shot.contains("Loading developer's memories…"), "{shot}");
@@ -322,6 +323,7 @@ mod tests {
         use crate::tui::app::Msg;
         use crate::tui::mouse::tests::click_on;
         let mut app = with_bots();
+        app.open("@developer");
         app.open_memory("developer");
         app.update(Msg::Resized {
             width: 100,
@@ -333,7 +335,7 @@ mod tests {
         ]));
         let t = Theme::color();
         let shown = buffer(&app, &t, 100, 24);
-        let row = |y: u16| (26..100).map(move |x| (x, y));
+        let row = |y: u16| (27..100).map(move |x| (x, y));
         let picked = (0..24).find(|y| row(*y).any(|at| shown[at].symbol() == "›"));
         let picked = picked.expect("a picked memory");
         let lit: Vec<u16> = row(picked)
