@@ -145,11 +145,11 @@ fn signed(rows: usize) -> isize {
 }
 
 impl Flow {
-    /// The start of a channel whose messages before the loaded ones are
-    /// `older`.
-    pub fn new(older: &Older, t: &Theme, width: usize) -> Self {
+    /// Where the messages before the loaded ones would stand: what's said
+    /// of them, as they're `older`.
+    pub fn older(&mut self, older: &Older, t: &Theme, width: usize) {
         let said = match older {
-            Older::None => return Self::default(),
+            Older::None => return,
             Older::Unloaded => "⋯ older messages · pgup".to_string(),
             Older::Loading => "⋯ loading older messages…".to_string(),
             Older::Failed(why) => {
@@ -158,16 +158,12 @@ impl Flow {
             }
         };
         let said = wrap(&said, width);
-        let older_from = OLDER_ROOM.saturating_sub(said.len());
-        let mut rows = vec![Row::blank(); older_from];
+        let blank = OLDER_ROOM.saturating_sub(said.len());
+        self.older_from = self.rows.len() + blank;
+        self.rows.extend(vec![Row::blank(); blank]);
         // A click on them goes back a little, as the wheel does.
         let back = |line| Row::text(HANG, line, t.muted).on(Target::More(-1));
-        rows.extend(said.into_iter().map(back));
-        Self {
-            rows: rows.into(),
-            blocks: Vec::new(),
-            older_from,
-        }
+        self.rows.extend(said.into_iter().map(back));
     }
 
     /// Rows of their own, with no message to find them by.

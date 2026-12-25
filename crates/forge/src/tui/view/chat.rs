@@ -9,6 +9,7 @@ mod laid;
 mod message;
 mod shell;
 mod steps;
+mod talk;
 
 use super::ask::{Room, Start, card_in_chat};
 use super::field::{At, Shown};
@@ -30,11 +31,11 @@ pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
 use forge::text::clean;
 pub(in crate::tui) use laid::Laid;
-use message::message_rows;
 pub(super) use message::written;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
+use talk::message_rows;
 
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
@@ -190,14 +191,14 @@ pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
 /// Where each part of the open channel goes, and the parts whose height
 /// decides it.
 struct Parts {
-    /// The channel between its margins; the text's own columns in it.
-    inner: Rect,
+    /// The text's own columns of the channel.
     body: Rect,
-    title: Rect,
-    purpose_area: Rect,
+    /// Where what the channel is stands, which doesn't scroll.
+    head_area: Rect,
     messages: Rect,
     card_area: Rect,
-    purpose: Vec<Row>,
+    /// A blank row where there's room, its name, and what it's for.
+    head: Vec<Row>,
     asked: Vec<Row>,
     /// Where the cursor is in it, while you write there.
     cursor: Option<At>,
@@ -231,9 +232,11 @@ impl Parts {
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        let purpose = purpose_of(app, t, usize::from(inner.width));
-        let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
-        let fixed = 1 + pad + purpose_height;
+        let mut head = vec![Row::blank(); usize::from(pad)];
+        let width = usize::from(inner.width);
+        head.push(title_of(app, t, width));
+        head.extend(purpose_of(app, t, width));
+        let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
         let room_asked = usize::from(inner.height.saturating_sub(fixed));
@@ -268,9 +271,8 @@ impl Parts {
         // A form's text stands on the messages' edge; an ask's does inside
         // its panel.
         let column = if form { body } else { inner };
-        let [title, purpose_area, _, messages, _, card_area, _] = Layout::vertical([
-            Constraint::Length(1 + pad),
-            Constraint::Length(purpose_height),
+        let [head_area, _, messages, _, card_area, _] = Layout::vertical([
+            Constraint::Length(fixed),
             Constraint::Length(under),
             Constraint::Min(0),
             Constraint::Length(above),
@@ -282,10 +284,8 @@ impl Parts {
         let first = app.launch_form().is_some() && app.entries().is_empty();
         let top = if first { messages.y } else { card_area.y };
         Self {
-            inner,
             body,
-            title,
-            purpose_area,
+            head_area,
             messages,
             card_area: Rect {
                 x: column.x,
@@ -293,7 +293,7 @@ impl Parts {
                 width: column.width,
                 ..card_area
             },
-            purpose,
+            head,
             asked,
             cursor,
             room: most,
@@ -304,25 +304,17 @@ impl Parts {
 /// The open channel in `main`.
 fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     let Parts {
-        inner,
         body,
-        title,
-        purpose_area,
+        head_area,
         messages,
         card_area,
-        purpose,
+        head,
         asked,
         cursor,
         ..
     } = Parts::of(app, t, main);
-    let title_line = Rect {
-        y: title.bottom().saturating_sub(1),
-        height: 1,
-        ..title
-    };
-    frame.render_widget(title_of(app, t, usize::from(inner.width)), title_line);
     app.spots.pane(main, Pane::Text);
-    paint_targets(frame, &app.spots, purpose_area, &purpose);
+    paint_targets(frame, &app.spots, head_area, &head);
     let flow = message_rows(app, t, body.width);
     let (part, shown) = flow.shown(app.chat_place(), messages);
     paint_targets(frame, &app.spots, part, &shown);
@@ -336,7 +328,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
 
 /// What the open channel is: its name and which bots are in it, or what
 /// the bot does. How to ask one is the composer's to say.
-fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
+fn title_of(app: &App, t: &Theme, width: usize) -> Row {
     let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
         let bot = app.bots.iter().find(|b| b.id == id);
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
@@ -352,11 +344,12 @@ fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
     let name = tail_cut(&name, width);
     let room = width.saturating_sub(wide(&name) + 3);
     let about = tail_cut(&about.replace('\n', " "), room);
-    Line::from(vec![
+    let line = Line::from(vec![
         Span::styled(name, t.strong),
         Span::raw("   "),
         Span::styled(if room >= 12 { about } else { String::new() }, t.muted),
-    ])
+    ]);
+    Row::line(line)
 }
 
 /// The most lines a channel's instructions take at its top.
@@ -573,12 +566,12 @@ mod tests {
                     "{at}"
                 );
                 let pad = u16::from(height >= 30);
-                assert_eq!(parts.title.height, 1 + pad, "{at}");
+                assert_eq!(parts.head_area.height, 1 + pad, "{at}");
                 // Only the blank rows around the card give way to it, the
                 // one under the title last.
                 let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
                 let under = spare.min(1);
-                assert_eq!(parts.messages.y, parts.title.bottom() + under, "{at}");
+                assert_eq!(parts.messages.y, parts.head_area.bottom() + under, "{at}");
                 let spare = spare - under;
                 let above = spare.min(1);
                 assert_eq!(parts.card_area.y, parts.messages.bottom() + above, "{at}");
