@@ -6,9 +6,9 @@
 //! Each step is written before it's done, and only if your yes still
 //! stands and the card's branch is where it was then ([`Coming::at`]).
 
-use super::super::{self as copies, Works, left, outlook};
 use super::checking::{self, Broken};
 use crate::board::{self, Again, Starter};
+use crate::copies::{self, Works, left, outlook};
 use crate::daemon::Daemon;
 use crate::git::merging::{self, Merged, Move, NotIn, Unsolved, Unsure};
 use crate::git::{copying, step};
