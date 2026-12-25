@@ -20,7 +20,7 @@ ask in `#all`, or on a bot's own page, is for the main project; work for a card 
 its card is in. Work already started keeps its project.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
-own work first if you want it kept apart. A project without a folder is fine too: its bots work
+own work first if you want it kept apart. A card's bot works in a copy. A project without a folder is fine too: its bots work
 without files.
 
 ## Folders
@@ -36,6 +36,16 @@ forge folder list
 
 Linking `shop` again with another path says that it has moved. Don't link the factory's folder:
 bots never change files there.
+
+Work on a card happens in [a copy of its own](board-and-routines.md#where-a-cards-work-is). What Git
+ignores isn't in a copy, so name what a card's bot needs, or switch copies off for the folder:
+
+```sh
+forge folder change shop --bring node_modules,.env
+forge folder change shop --copies off
+```
+
+Only you can set these. `--bring none` brings nothing again, and `--copies on` switches them back on.
 
 `forge folder unlink shop` makes Forge forget the folder and its connection to GitHub. What's in
 it stays. Forge refuses while a project works in it: give each of those another folder first, or

@@ -1,4 +1,4 @@
-//! A card's own copy of the repository (spec §8.6): a worktree in Forge's
+//! A card's own copy of the repository (spec §7.1): a worktree in Forge's
 //! data folder, on a branch of the card's, that all work on the card happens
 //! in, so your checkout stays as you left it. This finds the one a card has
 //! and makes the one it hasn't; [`left`] commits what work leaves in it, and

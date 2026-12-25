@@ -1,4 +1,4 @@
-//! What Forge asks a repository to make a card's copy of it (spec §8.6):
+//! What Forge asks a repository to make a card's copy of it (spec §7.1):
 //! which branch your checkout is on and what in it isn't committed, whether
 //! a copy would have every file, and what may be brought along. `env` must
 //! come from [`super::safe_env`], as for all of Forge's git.

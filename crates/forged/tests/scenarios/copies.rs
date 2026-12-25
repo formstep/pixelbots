@@ -1,4 +1,4 @@
-//! A card works in its own copy of the repository (spec §8.6, ADR 46): made
+//! A card works in its own copy of the repository (spec §7.1, ADR 46): made
 //! as its first run starts, committed on the card's branch as each run
 //! ends, removed once the card is done. Your checkout and other cards see
 //! none of it. A forged killed in between is in `survives_kill/copies.rs`;
@@ -543,6 +543,7 @@ async fn a_question_from_a_cards_run_is_answered_in_the_cards_copy() {
         FakeTurn::call("", "read_file", &json!({ "path": "src/csv.rs" })),
         FakeTurn::text("It is."),
         FakeTurn::text("Exported."),
+        FakeTurn::text("It still is."),
     ];
     let d = Daemon::start_with(turns, |f| {
         may_write(f);
@@ -558,9 +559,15 @@ async fn a_question_from_a_cards_run_is_answered_in_the_cards_copy() {
     event(&mut notes, "run.completed", "run:1").await;
     let results = all_results(&d);
     assert!(results.iter().any(|r| r.contains("right")), "{results:#?}");
+    let at = folder_of(&client, 1).await.display().to_string();
     let asked = run_detail(&client, 2).await;
-    let at = folder_of(&client, 1).await;
-    assert_eq!(asked.workspace, Some(at.display().to_string()));
+    assert_eq!(asked.workspace.as_ref(), Some(&at));
+
+    // So does one you ask on the card, which isn't the card's own run.
+    post(&client, "#1", "@qa is csv.rs right?").await;
+    event(&mut notes, "run.completed", "run:3").await;
+    let asked = run_detail(&client, 3).await;
+    assert_eq!((asked.run.bot.as_str(), asked.workspace), ("qa", Some(at)));
 }
 
 /// A workflow on a card works in the copy the card has, and a run you start

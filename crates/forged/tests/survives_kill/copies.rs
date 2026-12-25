@@ -1,5 +1,5 @@
 //! forged killed while a card's copy of the repository is made, while what
-//! a run left in it is committed, and while it's removed (spec §8.6). Each
+//! a run left in it is committed, and while it's removed (spec §7.1). Each
 //! time, once it's back, the card's work goes on in one whole copy, and is
 //! on the card's branch once.
 

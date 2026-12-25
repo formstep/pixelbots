@@ -1106,6 +1106,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     changes the code that limits bots: which board and which folder a run may touch follow from its
     place alone. Copy `home/` before the dogfood runs it: the database and `local.toml` are brought
     along one way. Also yours: `schema_version` 4 and the glossary's words, both in `forge/`.
+  - **Step 7a, a card works in its own copy of the repository** (card #121; protocol 24, database 43).
+    It changes the code that limits bots: which folder a card's run reaches, and which branches its git
+    may write there. Until 7b you merge a finished card's branch yourself.
 
 - **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
   on `draft/m6`, the spec not changed yet). Say yes, or what to change:

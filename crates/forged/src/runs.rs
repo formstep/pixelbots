@@ -505,11 +505,11 @@ async fn workspace(
             worktrees::snapshot(daemon, host, &folder.path, run.at_commit.as_deref(), at).await?;
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
-        // Its workflow run made it, and keeps it.
+        // Its card's copy, or its workflow run's own.
         WorkspaceKind::Branch if at.is_dir() => {
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
-        WorkspaceKind::Branch => return Err(format!("its workflow's worktree `{path}` is gone")),
+        WorkspaceKind::Branch => return Err(format!("the folder it works in, `{path}`, is gone")),
         WorkspaceKind::Checkout | WorkspaceKind::None if at != folder.path => return Err(moved),
         WorkspaceKind::Checkout | WorkspaceKind::None => Workspace::new(at, &host.path, data),
     };

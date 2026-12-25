@@ -1,6 +1,7 @@
 # The screens for a card's own copy
 
-Status: designer's sketch for card #122 (2026-12-25). Nothing here is built. It draws what
+Status: designer's sketch for card #122 (2026-12-25). None of its screens is built. What step 7a (card #121)
+shows until they are, agreed with designer, is in [the last part](#what-7a-shows-until-then). It draws what
 [card-copies.md](card-copies.md) decides and adds to parts 1, 2, 3, 5 and 6 of
 [project-screens.md](project-screens.md). What isn't named here stays as drawn there. Sentences for the
 spec are proposed and wait for Onur's word.
@@ -887,3 +888,26 @@ test that prints `✓ done` can't pass for Forge.
 - **"Not pushed".** Forge never pushes your branch, so it would stand on every card.
 - **The disk a copy takes,** but for `v`. It helps when the disk is full, not when you read a card.
 - **A time or a bar for the checks.** Forge doesn't know how long they take.
+
+## What 7a shows until then
+
+Built with card #121 and agreed with designer. These stand in until the screens above are built, and go with
+them.
+
+- **The card's line** is one row under the facts: `forge/card-80 · 3 files +156 -5 · without 2 files you
+  changed`. While a run works the count is left out, since it's only counted as a run ends. `nothing changed
+  yet` stands for none. Once the copy is removed the last fact is `its copy is made again when work goes on`, but
+  not on a card in Done. In your checkout it's part 1.e. Before the card starts there's no line, and no `cd` in it.
+- **"Done?"** names the branch after the files, only if there's work on it:
+
+```
+     edited   crates/export/src/csv.rs  +84 -3
+     branch   forge/card-80 · 3 files +156 -5
+              merge it into main yourself before you say yes
+       y  done · starts developer on #83
+```
+
+- **What isn't committed** is a message of Forge's on the card, `not committed: its copy isn't on
+  forge/card-80 any more`, and there's no "done?" until it is.
+- **`forge card show 80`** has `work:`, `folder:` and `without:`, which names three of your files and counts the
+  rest. `forge card folder 80` is as in part 1.

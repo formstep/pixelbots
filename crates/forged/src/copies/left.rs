@@ -1,5 +1,5 @@
 //! What work leaves in a card's copy, committed on the card's branch (spec
-//! §8.6), as a workflow step's work is (ADR 14): the commit is written
+//! §7.1), as a workflow step's work is (ADR 14): the commit is written
 //! before the transaction that ends the run, which keeps it as the run's
 //! move, and the branch takes it after. So nothing that's done is lost, and
 //! a forged stopped in between has the branch take it when it's back.

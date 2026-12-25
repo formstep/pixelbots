@@ -56,6 +56,27 @@ words are a note and start nobody. `@all` asks nobody on a card, and `stop` ends
 Write to the card's bot while it works, and your message waits: when the run ends by itself, one
 more run starts and reads all you wrote. After a stop or a failure none starts until you ask.
 
+### Where a card's work is
+
+A card's bot works in a copy of your repository, on the branch `forge/card-41`, so your files stay as
+you left them and two cards don't get in each other's way. Forge makes the copy when the card's work
+begins, from the newest commit of the branch you're on. What you haven't committed isn't in it, and
+neither is what Git ignores, unless you [have it brought along](connections.md#folders). When a run
+ends, Forge commits what it left on the card's branch.
+
+```sh
+forge card show 41
+forge card folder 41
+```
+
+`show` says which branch the work is on, how much it changed and which of your files the copy lacks;
+`folder` prints where the copy is, so you can run what was built. **Merge the branch yourself** before
+you say that the card is done: `git merge forge/card-41`. Then the copy goes and the branch stays. A
+copy that nothing ran in for 7 days goes too, and is made again when work goes on.
+
+Cards work in your checkout, and each says why, if the project's folder isn't the top of a Git
+repository, or the repository has no commit yet or uses Git LFS, submodules or another filter.
+
 ### Ask a bot to change a card
 
 Tell a bot what should happen, naming the card:
@@ -270,8 +291,9 @@ kind = "system"
 action = "approve"
 ```
 
-With `workspace = "branch"`, a run works on the branch `forge/feature-1` in a worktree of its
-own, never in your checkout, and Forge commits each bot step's work there. A `bot` step is a run
+With `workspace = "branch"`, a run on a card works in the card's copy, and any other on the branch
+`forge/feature-1` in a worktree of its own, never in your checkout. Forge commits each bot step's
+work there. A `bot` step is a run
 of that bot. A `check` step is run by Forge itself: `tests` runs its commands in the sandbox,
 `regression_proof` checks that the new test fails without the change, and `glossary_lint`
 checks the branch's new lines against the glossary's words to avoid. `on_fail = "retry:build"`

@@ -1,4 +1,4 @@
-//! Where a card's work is, in words (spec §8.6), the same in the TUI and
+//! Where a card's work is, in words (spec §7.1), the same in the TUI and
 //! the CLI: its branch, how much that changed and what its copy lacks, or
 //! why it's done in your checkout.
 

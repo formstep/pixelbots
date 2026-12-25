@@ -704,7 +704,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE file_changes ADD COLUMN added INTEGER;
     ALTER TABLE file_changes ADD COLUMN removed INTEGER;
     ",
-    // 43: a card works in its own copy of the repository (spec §8.6), or in
+    // 43: a card works in its own copy of the repository (spec §7.1), or in
     // your checkout and why. One whose work began in the checkout before
     // there were copies left it there, so it goes on there; so does a
     // workflow run, in the worktree it has.

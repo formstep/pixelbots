@@ -63,7 +63,7 @@ pub struct FolderEntry {
     pub copying: Copying,
 }
 
-/// How the copies its cards work in are made of a folder (spec §8.6).
+/// How the copies its cards work in are made of a folder (spec §7.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Copying {

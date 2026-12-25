@@ -404,7 +404,7 @@ pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
 }
 
 /// The run works in its card's copy of the repository, at `path`: found as
-/// it starts, once git can be asked whether there is one (spec §8.6).
+/// it starts, once git can be asked whether there is one (spec §7.1).
 pub fn works_in_copy(tx: &mut Tx<'_>, id: &str, path: &str) -> Result<Run> {
     tx.conn().execute(
         "UPDATE runs SET workspace = ?2, workspace_path = ?3 WHERE id = ?1",

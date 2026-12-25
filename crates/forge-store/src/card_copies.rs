@@ -1,4 +1,4 @@
-//! A card's own copy of the repository (spec §8.6).
+//! A card's own copy of the repository (spec §7.1).
 //!
 //! It's the worktree on a branch of the card's that all work on the card
 //! happens in. A card has at most one, and one that began in your checkout
