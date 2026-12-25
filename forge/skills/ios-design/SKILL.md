@@ -69,7 +69,7 @@ Take the system's part without changing it:
 | A short list of choices from a button | A menu | [Menus](https://developer.apple.com/design/human-interface-guidelines/menus) |
 | "Are you sure" before something that can't be undone | A confirmation dialog | [Action sheets](https://developer.apple.com/design/human-interface-guidelines/action-sheets) |
 | Every size of text | The text styles and Dynamic Type | [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) |
-| Every icon | SF Symbols | [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) |
+| An icon the system draws: back, a sheet's close button, a menu's rows, Face ID | SF Symbols. The app's own icons are Phosphor's, one weight (DESIGN.md, Symbols) | [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) |
 | Glass, blur, what floats | The system's materials, on the top bar's buttons, sheets and menus only | [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) |
 | Light and dark, contrast | Color roles in both appearances | [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) |
 
@@ -122,8 +122,9 @@ How the pages and the stylesheet work, with a page to copy from:
   value in a page. What's missing is added to `ios.css` under the name DESIGN.md gives it.
 - The made-up factory is the same on every page: acme, the project shop, the six bots with their
   sparks and hues, cards #58 to #72, the time 10:44.
-- A symbol is `<i class="sym sym-…">` named after its SF Symbol. A new one needs its name checked
-  in Apple's SF Symbols app first, and a line in DESIGN.md's Symbols table.
+- A symbol is `<i class="sym sym-…">`. The masks there are older drawings, named after SF Symbols;
+  the app draws Phosphor's icons (DESIGN.md, Symbols). A new one needs a line in that table with
+  Phosphor's name for it, and its character in `Symbol.swift` from Phosphor's own `style.css`.
 - Add the file to `docs/design/ios/README.md` and to DESIGN.md's table of screens.
 
 ## 8. Look at it
