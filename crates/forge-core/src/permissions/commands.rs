@@ -121,7 +121,7 @@ impl RuleSet {
             .map(|r| (r.mode, r.source, r.text.clone()))
             .collect();
         if git::is_git(command) {
-            match git::classify(command) {
+            match git::classify_on(command, self.own_branch.as_deref()) {
                 Err(why) => return SegmentDecision::refused(words, why.to_string()),
                 // With an option Forge doesn't know, the bot's git rule
                 // can't allow it: only a command rule can.
@@ -282,6 +282,31 @@ mod tests {
                 .verdict,
             Verdict::Deny
         );
+    }
+
+    /// No rule of the bot's or yours lets a run in a card's copy write what
+    /// all copies share.
+    #[test]
+    fn from_a_cards_copy_no_rule_allows_another_branch_or_the_stash() {
+        let mut rules = git_rules(Mode::Always, Mode::Always, Mode::Always);
+        rules
+            .commands
+            .push(sourced("git …", Mode::Always, RuleSource::PersonalGrant));
+        let verdict =
+            |rules: &RuleSet, cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+        let shared = [
+            "git stash",
+            "git branch topic",
+            "git commit -m x && git push origin main",
+        ];
+        for cmd in shared {
+            assert_eq!(verdict(&rules, cmd), Verdict::Allow, "{cmd}");
+        }
+        rules.own_branch = Some("forge/card-80".into());
+        for cmd in shared {
+            assert_eq!(verdict(&rules, cmd), Verdict::Deny, "{cmd}");
+        }
+        assert_eq!(verdict(&rules, "git commit -m x"), Verdict::Allow);
     }
 
     #[test]

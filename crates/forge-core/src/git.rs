@@ -10,6 +10,7 @@ mod args;
 mod destructive;
 mod fetch;
 mod options;
+mod own_branch;
 mod refname;
 mod refusals;
 mod saved;
@@ -253,6 +254,13 @@ pub enum GitRefusal {
          `git push origin main`"
     )]
     ConfigPublishes(String),
+    #[error(
+        "`git {form}` is refused: this run works in its card's own copy of the repository, on \
+         `{branch}`, and every copy and the person's checkout share the other branches, the \
+         tags, the worktrees and the stash; commit on `{branch}`, and leave the rest to the \
+         person"
+    )]
+    OtherBranch { form: String, branch: String },
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -292,6 +300,13 @@ const HARMLESS_GLOBAL: &[&str] = &[
 
 /// Classify `argv`, a command that runs git (see [`is_git`]).
 pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
+    classify_on(argv, None)
+}
+
+/// Classify `argv` as [`classify`] does, for a run in its card's copy of the
+/// repository, on `branch`: one whose words write another branch, a tag or
+/// the stash is refused too.
+pub fn classify_on(argv: &[String], branch: Option<&str>) -> Result<GitCommand, GitRefusal> {
     if let Some(program) = argv.first().filter(|p| p.contains('/')) {
         return Err(GitRefusal::ByPath(program.clone()));
     }
@@ -373,6 +388,13 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         && let Some(name) = ref_not_ascii(sub, &given)
     {
         return Err(GitRefusal::RefNotAscii(format!("{sub} {name}")));
+    }
+    if action != GitAction::Read
+        && let Some(branch) = branch
+        && let Some(form) = own_branch::writes_elsewhere(sub, &given, branch)
+    {
+        let branch = branch.into();
+        return Err(GitRefusal::OtherBranch { form, branch });
     }
     let destructive = destructive(sub, &given);
     let (files, repositories) = opened(found, &given);

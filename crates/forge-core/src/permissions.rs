@@ -205,6 +205,9 @@ pub struct RuleSet {
     pub hooks: Vec<(Mode, RuleSource)>,
     pub board: Vec<BoardRule>,
     pub mcp: Vec<McpRule>,
+    /// The branch of the card whose copy of the repository the run works in:
+    /// the only one its git commands may write. `None` anywhere else.
+    pub own_branch: Option<String>,
 }
 
 /// Whether a bot's git commands run the repo's hooks (`git.hooks`).
@@ -361,6 +364,7 @@ impl RuleSet {
         self.hooks.extend(other.hooks);
         self.board.extend(other.board);
         self.mcp.extend(other.mcp);
+        self.own_branch = self.own_branch.take().or(other.own_branch);
     }
 
     /// What every run a routine started may do without asking (spec
