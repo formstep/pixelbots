@@ -91,6 +91,9 @@ pub(super) struct Args<'a> {
     pub options: Vec<Given<'a>>,
     /// The words that aren't options or their values, in order.
     pub words: Vec<&'a str>,
+    /// How many of them stand before the `--` that ends the options, if
+    /// it's given.
+    pub before_dashes: Option<usize>,
     /// The first option Forge can't tell the meaning of, as given.
     pub unknown: Option<&'a str>,
 }
@@ -169,6 +172,7 @@ impl Sub {
         let mut words = args.iter().copied();
         while let Some(word) = words.next() {
             if word == "--" {
+                out.before_dashes = Some(out.words.len());
                 out.words.extend(words.by_ref());
                 break;
             }

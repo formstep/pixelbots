@@ -1,17 +1,32 @@
 //! What a git command may not write from a card's copy of the repository
 //! (spec §8.6): all copies share the repository's branches, tags and stash
 //! with your checkout, so a command there whose words write any but the
-//! card's own branch is refused. What its words don't show (a commit after
-//! `git checkout topic`) is kept by the snapshots, as anywhere.
+//! card's own branch is refused, and so is one that may leave it for another.
+//! What its words don't show (a program that runs git itself) is kept by the
+//! snapshots, as anywhere.
 
-use super::RefName;
-use super::args::Args;
+use super::args::{Args, Given};
 use super::fetch::{destination, given};
+use super::{GitRefusal, RefName};
 
-/// What `git sub` writes besides `branch` as its words say, as Forge shows
-/// it; `None` if that's nothing. For a command that doesn't only list.
-pub(super) fn writes_elsewhere(sub: &str, args: &Args<'_>, branch: &str) -> Option<String> {
+/// Why `git sub` is refused in the copy on `branch`, if it is. For a command
+/// that doesn't only list.
+pub(super) fn refused(sub: &str, args: &Args<'_>, branch: &str) -> Option<GitRefusal> {
     let own = Own(branch);
+    if let Some(form) = writes_elsewhere(sub, args, &own) {
+        let branch = branch.into();
+        return Some(GitRefusal::OtherBranch { form, branch });
+    }
+    let word = (sub == "checkout").then(|| may_leave(args, &own))??;
+    Some(GitRefusal::MayLeaveBranch {
+        word: word.into(),
+        branch: branch.into(),
+    })
+}
+
+/// What `git sub` writes besides the card's branch as its words say, as
+/// Forge shows it; `None` if that's nothing.
+fn writes_elsewhere(sub: &str, args: &Args<'_>, own: &Own<'_>) -> Option<String> {
     let found = match sub {
         // One stash for all, whatever is done to it.
         "stash" => Some(String::new()),
@@ -19,11 +34,11 @@ pub(super) fn writes_elsewhere(sub: &str, args: &Args<'_>, branch: &str) -> Opti
         // and a new one makes a branch named after its folder.
         "worktree" => args.words.first().map(ToString::to_string),
         "tag" if !args.has("list") => args.words.first().map(ToString::to_string),
-        "branch" if !args.has("list") => branch_command(args, &own),
-        "checkout" | "switch" => checked_out(sub, args, &own),
-        "fetch" | "pull" => fetched(args, &own),
-        "push" => pushed(args, &own),
-        "rebase" => rebased(args, &own),
+        "branch" if !args.has("list") => branch_command(args, own),
+        "checkout" | "switch" => checked_out(sub, args, own),
+        "fetch" | "pull" => fetched(args, own),
+        "push" => pushed(args, own),
+        "rebase" => rebased(args, own),
         "update-ref" => {
             let name = args.words.first().copied();
             name.filter(|name| *name != "HEAD" && own.is_other(name))
@@ -91,28 +106,60 @@ fn branch_command(args: &Args<'_>, own: &Own<'_>) -> Option<String> {
 
 /// A branch `sub`, `checkout` or `switch`, makes, moves or goes on.
 fn checked_out(sub: &str, args: &Args<'_>, own: &Own<'_>) -> Option<String> {
-    let made = args.options.iter().find_map(|o| {
-        let makes = matches!(o.spec.short, Some('b' | 'B' | 'c' | 'C'))
-            || matches!(o.spec.long, "orphan" | "create" | "force-create");
-        o.value.filter(|name| makes && *name != own.0)
-    });
-    if let Some(name) = made {
+    let mut made = args.options.iter().filter(|o| makes_branch(o));
+    if let Some(name) = made.find_map(|o| o.value.filter(|name| *name != own.0)) {
         return Some(name.into());
     }
+    let stays = keeps_to(args, own);
     // `-t origin/topic` makes `topic`.
-    let tracks = args.may_have("track") && !args.has("detach");
-    let named = args.options.iter().any(|o| o.value == Some(own.0));
-    if tracks && !named {
+    if args.may_have("track") && !stays {
         return Some("--track".into());
     }
     if args.may_have("ignore-other-worktrees") {
         return Some("--ignore-other-worktrees".into());
     }
-    // `switch` takes only a branch, which the next commit would write;
-    // `checkout` may as well name a file or a commit.
-    let goes_on = sub == "switch" && !named && !args.has("detach") && !args.has_short('d');
+    // `switch` takes only a branch, which the next commit would write; what
+    // `checkout` may name besides is for [`may_leave`].
+    let goes_on = sub == "switch" && !stays;
     let to = args.words.first().filter(|to| goes_on && **to != own.0);
     to.map(ToString::to_string)
+}
+
+/// Whether the option makes the branch it names, or moves it.
+fn makes_branch(option: &Given<'_>) -> bool {
+    matches!(option.spec.short, Some('b' | 'B' | 'c' | 'C'))
+        || matches!(option.spec.long, "orphan" | "create" | "force-create")
+}
+
+/// Whether a `checkout` or `switch` goes on no other branch, whatever its
+/// words name: it makes the card's own from them, or is on none after. The
+/// last such option counts, so a `--no-…` after it cancels it.
+fn keeps_to(args: &Args<'_>, own: &Own<'_>) -> bool {
+    let mut given = args.options.iter().rev().filter(|o| !o.guessed);
+    let made = given.find(|o| makes_branch(o));
+    args.has("detach") || made.is_some_and(|o| o.value == Some(own.0))
+}
+
+/// The word of a `checkout` that may be another branch, on which the next
+/// commit would go: any but the card's own and `HEAD`, or what's counted
+/// from it (`HEAD~1`), unless files follow after `--`.
+fn may_leave<'a>(args: &Args<'a>, own: &Own<'_>) -> Option<&'a str> {
+    let before = args.before_dashes;
+    let takes_files = before.is_some_and(|before| before < args.words.len());
+    if takes_files || keeps_to(args, own) {
+        return None;
+    }
+    // Not `HEAD@{u}`: that may be a branch here, by another name.
+    let is_head = |word: &str| {
+        let counted = word.strip_prefix("HEAD");
+        counted.is_some_and(|rest| {
+            let mut steps = rest.chars();
+            steps.next().is_none_or(|c| matches!(c, '~' | '^'))
+                && steps.all(|c| matches!(c, '~' | '^' | '0'..='9'))
+        })
+    };
+    let word = args.words.first().copied();
+    word.filter(|word| *word != own.0 && !is_head(word))
 }
 
 /// Where a fetch writes, but for remote-tracking refs.
@@ -209,6 +256,8 @@ mod tests {
             "git switch --create=topic",
             "git switch --orphan topic",
             "git switch --ignore-other-worktrees main",
+            "git switch -d --no-detach main",
+            "git switch --create=forge/card-80 --no-create main",
             "git worktree add wt",
             "git worktree add --detach wt",
             "git worktree add -b topic wt",
@@ -262,6 +311,86 @@ mod tests {
     }
 
     #[test]
+    fn a_checkout_of_what_may_be_another_branch_is_refused() {
+        for cmd in [
+            "git checkout topic",
+            "git checkout main",
+            "git checkout -",
+            "git checkout @{-1}",
+            "git checkout -f topic",
+            "git checkout topic --",
+            "git checkout refs/heads/topic",
+            "git checkout forge/Card-80",
+            "git checkout HEAD@{u}",
+            "git checkout HEADS",
+            "git checkout head",
+            "git checkout --detach --no-detach topic",
+            "git checkout --orphan=forge/card-80 --no-orphan topic",
+            "git checkout --conflict=forge/card-80 topic",
+            // Files, but only after `--` can no branch be meant.
+            "git checkout src/a.rs",
+            "git checkout .",
+            "git checkout topic src/a.rs",
+        ] {
+            let refused = on_it(cmd);
+            assert!(
+                matches!(refused, Err(GitRefusal::MayLeaveBranch { .. })),
+                "{cmd}: {refused:?}"
+            );
+            // Only from a copy: elsewhere it's as it was.
+            let argv: Vec<String> = cmd.split_whitespace().map(String::from).collect();
+            assert!(classify(&argv).is_ok(), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_checkout_of_its_own_branch_goes_on() {
+        for cmd in [
+            "git checkout forge/card-80",
+            "git checkout -f forge/card-80",
+            "git checkout -B forge/card-80",
+            "git checkout -B forge/card-80 main",
+        ] {
+            assert!(on_it(cmd).is_ok(), "{cmd}: {:?}", on_it(cmd));
+        }
+    }
+
+    #[test]
+    fn a_checkout_of_head_and_what_is_counted_from_it_goes_on() {
+        for cmd in [
+            "git checkout HEAD",
+            "git checkout HEAD~1",
+            "git checkout HEAD^",
+            "git checkout HEAD~2^2",
+            "git checkout HEAD src/a.rs",
+        ] {
+            assert!(on_it(cmd).is_ok(), "{cmd}: {:?}", on_it(cmd));
+        }
+    }
+
+    #[test]
+    fn a_detached_checkout_goes_on() {
+        for cmd in [
+            "git checkout --detach",
+            "git checkout --detach main",
+            "git checkout -d abc123",
+        ] {
+            assert!(on_it(cmd).is_ok(), "{cmd}: {:?}", on_it(cmd));
+        }
+    }
+
+    #[test]
+    fn a_checkout_of_files_after_the_dashes_goes_on() {
+        for cmd in [
+            "git checkout -- topic",
+            "git checkout -- .",
+            "git checkout main -- src/a.rs",
+        ] {
+            assert!(on_it(cmd).is_ok(), "{cmd}: {:?}", on_it(cmd));
+        }
+    }
+
+    #[test]
     fn work_on_its_own_branch_goes_on() {
         for cmd in [
             "git status",
@@ -278,10 +407,6 @@ mod tests {
             "git branch -f forge/card-80 HEAD~1",
             "git tag",
             "git tag -l v1",
-            "git checkout -- src/a.rs",
-            "git checkout HEAD~1",
-            "git checkout forge/card-80",
-            "git checkout -B forge/card-80",
             "git switch forge/card-80",
             "git switch -C forge/card-80 HEAD~1",
             "git switch --detach HEAD~1",
@@ -317,5 +442,15 @@ mod tests {
         let said = said.to_string();
         assert!(said.starts_with("`git push main` is refused"), "{said}");
         assert!(said.contains("`forge/card-80`"), "{said}");
+        let said = on_it("git checkout topic").expect_err("refused");
+        let said = said.to_string();
+        for part in [
+            "`git checkout topic` is refused",
+            "`forge/card-80`",
+            "a file goes after `--`, as in `git checkout -- topic`",
+            "a commit after `--detach`, as in `git checkout --detach topic`",
+        ] {
+            assert!(said.contains(part), "{part} in {said}");
+        }
     }
 }

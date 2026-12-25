@@ -261,6 +261,13 @@ pub enum GitRefusal {
          person"
     )]
     OtherBranch { form: String, branch: String },
+    #[error(
+        "`git checkout {word}` is refused: this run works in its card's own copy of the \
+         repository, on `{branch}`, and `{word}` may be another branch; a file goes after `--`, \
+         as in `git checkout -- {word}`, and a commit after `--detach`, as in \
+         `git checkout --detach {word}`"
+    )]
+    MayLeaveBranch { word: String, branch: String },
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -391,10 +398,9 @@ pub fn classify_on(argv: &[String], branch: Option<&str>) -> Result<GitCommand, 
     }
     if action != GitAction::Read
         && let Some(branch) = branch
-        && let Some(form) = own_branch::writes_elsewhere(sub, &given, branch)
+        && let Some(refused) = own_branch::refused(sub, &given, branch)
     {
-        let branch = branch.into();
-        return Err(GitRefusal::OtherBranch { form, branch });
+        return Err(refused);
     }
     let destructive = destructive(sub, &given);
     let (files, repositories) = opened(found, &given);
