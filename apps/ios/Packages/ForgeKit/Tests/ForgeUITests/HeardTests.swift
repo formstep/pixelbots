@@ -32,7 +32,7 @@ import Testing
         heard.filter { $0.role == role }.map(\.label)
     }
 
-/// An icon is a character of a font, in Unicode's private use, and has
+    /// An icon is a character of a font, in Unicode's private use, and has
     /// no name: nothing that's read may have one in it.
     @Test func noIconIsReadAsACharacter() async throws {
         var all: [Stage.Heard] = []
