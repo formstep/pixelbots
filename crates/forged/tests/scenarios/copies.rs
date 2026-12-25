@@ -563,6 +563,133 @@ async fn a_question_from_a_cards_run_is_answered_in_the_cards_copy() {
     assert_eq!(asked.workspace, Some(at.display().to_string()));
 }
 
+/// A workflow on a card works in the copy the card has, and a run you start
+/// on the card after it goes on there: one branch has the work of both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_on_a_card_and_its_runs_share_the_cards_copy() {
+    let steps = "input = \"card\"\nworkspace = \"branch\"\n\n[[step]]\nkey = \"build\"\n\
+                 kind = \"bot\"\nbot = \"developer\"\n";
+    let question = json!({ "bot": "qa", "question": "Is csv.rs right?" });
+    let turns = [
+        writes("src/csv.rs", "right\n"),
+        FakeTurn::call("", "ask_bot", &question),
+        FakeTurn::call("", "read_file", &json!({ "path": "src/csv.rs" })),
+        FakeTurn::text("It is."),
+        FakeTurn::text("Built."),
+        writes("src/header.rs", "header\n"),
+        FakeTurn::text("With a header."),
+    ];
+    let d = Daemon::start_with(turns, |f| {
+        may_write(f);
+        qa_bot(f);
+        crate::harness::file_permissions(f, "qa", "read = \"always\"");
+        crate::workflows::workflow(f, "feature", steps);
+    })
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    let done = forge_proto::WorkflowStatus::Completed;
+    let done = crate::workflows::until(&client, 1, done).await;
+    assert_eq!(done.branch.as_deref(), Some("forge/card-1"));
+    let at = folder_of(&client, 1).await;
+    on_the_branch(dir.path(), 1, "src/csv.rs").await;
+
+    post(&client, "#1", "@developer it needs a header").await;
+    event(&mut notes, "run.completed", "run:3").await;
+    let files = on_the_branch(dir.path(), 1, "src/header.rs").await;
+    assert_eq!(files, "src/csv.rs\nsrc/header.rs\nsrc/lib.rs");
+    for run in 1..=3 {
+        let works = run_detail(&client, run).await.workspace;
+        assert_eq!(works, Some(at.display().to_string()), "run #{run}");
+    }
+    assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
+}
+
+/// A small job in a copy with the real `cargo` and `npm`, by a bot in the
+/// sandbox and by one that isn't. For a Mac that has both (`cargo test -p
+/// forged --test scenarios -- --ignored --nocapture small_job`, which prints
+/// what each command said).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs cargo and npm installed"]
+async fn a_small_job_with_cargo_and_npm_works_in_a_copy() {
+    let lines = [
+        "cargo test --offline",
+        "npm test",
+        "cargo build --offline",
+        "git status --short",
+        "git add src/lib.rs",
+    ];
+    for sandbox in ["always", "never"] {
+        let mut turns = vec![writes("src/added.rs", "pub fn two() -> u8 {\n    2\n}\n")];
+        turns.extend(lines.iter().map(|line| command(line)));
+        turns.push(FakeTurn::text("Done."));
+        let mut d = Daemon::start_with(turns, |f| {
+            developer_runs(&["cargo …", "npm …", "git …"])(f);
+            let bot = f.join("bots/developer/bot.toml");
+            let text = std::fs::read_to_string(&bot).expect("bot.toml");
+            let boxed = format!("[permissions]\nsandbox = \"{sandbox}\"");
+            std::fs::write(bot, text.replace("[permissions]", &boxed)).expect("written");
+        })
+        .await;
+        d.programs = cargo_and_npm();
+        d.restart().await;
+        let dir = project();
+        for (path, text) in [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"job\"\nedition = \"2024\"\n",
+            ),
+            (
+                "src/lib.rs",
+                "mod added;\n#[test]\nfn adds() {\n    assert_eq!(added::two(), 2);\n}\n",
+            ),
+            (".gitignore", "target/\nnode_modules/\nCargo.lock\n"),
+            (
+                "package.json",
+                "{\"name\":\"job\",\"scripts\":{\"test\":\"node test.js\"}}\n",
+            ),
+            ("test.js", "console.log('dep says ' + require('dep'));\n"),
+        ] {
+            commit(dir.path(), path, text);
+        }
+        let dep = "module.exports = 'hello';\n";
+        forge_testkit::write(dir.path(), "node_modules/dep/index.js", dep);
+        d.link(dir.path()).await;
+        let (client, mut notes) = d.watcher().await;
+        let bring = json!({ "name": "app", "bring": ["node_modules"] });
+        let _: FolderInfo = call(&client, method::FOLDER_CHANGE, bring).await;
+        let card = export(&client).await;
+        ready(&client, &card).await;
+        event(&mut notes, "run.completed", "run:1").await;
+        let results = all_results(&d);
+        eprintln!("sandbox = {sandbox}: {results:#?}");
+        let ran = |line: &str, said: &str| {
+            let mut all = results.iter();
+            all.any(|r| r.contains(line) && r.contains(said) && r.contains("[exit code 0]"))
+        };
+        assert!(ran("cargo test", "1 passed"), "{sandbox}");
+        assert!(ran("npm test", "dep says hello"), "{sandbox}");
+        on_the_branch(dir.path(), 1, "src/added.rs").await;
+        assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
+    }
+}
+
+/// The folder your own `npm` is in, and the one of the Rust toolchain
+/// itself: rustup would look for it in the tests' home.
+fn cargo_and_npm() -> Vec<PathBuf> {
+    let said = |program: &str, args: &[&str]| {
+        let done = std::process::Command::new(program).args(args).output();
+        let done = done.unwrap_or_else(|e| panic!("{program}: {e}"));
+        PathBuf::from(String::from_utf8_lossy(&done.stdout).trim())
+    };
+    let npm = said("/usr/bin/which", &["npm"]);
+    let npm = npm.parent().expect("npm is installed").to_path_buf();
+    vec![npm, said("rustc", &["--print", "sysroot"]).join("bin")]
+}
+
 /// Work that can't be committed is lost nowhere: here Git can't write it,
 /// as on a full disk. The copy stays, though its card is done, until it
 /// can be.

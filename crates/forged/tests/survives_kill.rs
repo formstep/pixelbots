@@ -5,6 +5,8 @@
 
 #[path = "survives_kill/chaos.rs"]
 mod chaos;
+#[path = "survives_kill/copies.rs"]
+mod copies;
 #[path = "survives_kill/done.rs"]
 mod done;
 #[path = "survives_kill/folder.rs"]

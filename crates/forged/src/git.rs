@@ -294,8 +294,19 @@ async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Stri
 
 /// Run one of Forge's own git commands; its stdout as is, or why it failed.
 async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Vec<u8>, String> {
+    git_with(cwd, env, args, Stdio::null()).await
+}
+
+/// [`git_raw`] with `stdin`, which it isn't to read: an open file that git
+/// keeps open for as long as it runs, whether or not forged does.
+async fn git_with(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    stdin: Stdio,
+) -> Result<Vec<u8>, String> {
     let mut cmd = command(cwd, env, args, Fed::Stdin);
-    cmd.stdin(Stdio::null());
+    cmd.stdin(stdin);
     let out = timeout(GIT_TIMEOUT, process::output(&mut cmd))
         .await
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?

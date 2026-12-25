@@ -18,11 +18,16 @@ use crate::platform::sandbox::{Plants, planted, walled};
 use forge_core::permissions::Hooks;
 use forge_store::{StoreError, runs, workflow_runs};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// How long a worktree stays that no run works in: one that couldn't be
 /// removed as its run ended, or whose run nobody knows of.
 const ORPHAN_STAYS_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// How long [`making_ended`] waits, as long as Forge's own git may take, and
+/// how often it looks.
+const ENDS_WITHIN: Duration = Duration::from_secs(120);
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// The folder the worktrees of `host`'s runs are in.
 pub fn folder(daemon: &Daemon, host: &FactoryHost) -> PathBuf {
@@ -60,11 +65,11 @@ pub async fn snapshot(
     commit: Option<&str>,
     at: &Path,
 ) -> Result<(), String> {
-    match plants_of(daemon, at) {
-        Some((real, quarantine)) if Plants::were_kept(&real, &quarantine) => return Ok(()),
-        Some(_) => remove(daemon, host, at).await,
-        None => {}
+    if plants_of(daemon, at).is_some_and(|(real, quarantine)| Plants::were_kept(&real, &quarantine))
+    {
+        return Ok(());
     }
+    clear(daemon, host, at).await;
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
@@ -130,6 +135,28 @@ pub async fn remove(daemon: &Daemon, host: &FactoryHost, at: &Path) {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
     forget(at, kept);
+}
+
+/// Remove what a stopped forged left at `at` of a worktree it made or
+/// removed; whether it's gone.
+pub async fn clear(daemon: &Daemon, host: &FactoryHost, at: &Path) -> bool {
+    if !making_ended(at).await {
+        return false;
+    }
+    remove(daemon, host, at).await;
+    at.symlink_metadata().is_err()
+}
+
+/// Wait for the git a stopped forged had started to make a worktree at `at`,
+/// if it still runs: it writes there, and would remove what's made there
+/// next. Whether it ended.
+pub async fn making_ended(at: &Path) -> bool {
+    let ended = async {
+        while git::worktree::is_made_now(at) {
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    };
+    tokio::time::timeout(ENDS_WITHIN, ended).await.is_ok()
 }
 
 /// Remove the worktrees of `host`'s runs that have been nobody's for

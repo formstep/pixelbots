@@ -130,6 +130,9 @@ async fn make(
         base,
     };
     let at = Path::new(top);
+    if !worktrees::making_ended(at).await {
+        return Err("the git a stopped Forge started is still making it".into());
+    }
     if at.is_dir() {
         let env = worktrees::wall(daemon, at).await;
         step::on(at, &env, branch).await?;

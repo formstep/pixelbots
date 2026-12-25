@@ -70,7 +70,7 @@ enum Came {
     Ended(WorkflowStatus),
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@t"])
         .args(args)
@@ -95,7 +95,7 @@ fn factory() -> tempfile::TempDir {
 
 /// The project: a repository with the program, and the test's own files
 /// ignored, so no step commits them.
-fn the_project(project: &Path) {
+pub(super) fn the_project(project: &Path) {
     std::fs::write(project.join("add.sh"), ADD).expect("add.sh");
     let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(project.join("add.sh"), runs).expect("it may run");

@@ -301,10 +301,9 @@ impl Maker<'_> {
         let (daemon, host, repository) = (self.daemon, self.host, self.folder.path.as_path());
         let at = Path::new(&copy.path);
         // What a stopped forged left of one, half made or half removed.
-        worktrees::remove(daemon, host, at).await;
-        if at.symlink_metadata().is_ok() {
+        if !worktrees::clear(daemon, host, at).await {
             return Err(format!(
-                "what's left of its last copy at {} wasn't removed yet; start it again in a while",
+                "what's left of its last copy at {} can't be removed yet; start it again in a while",
                 at.display()
             ));
         }

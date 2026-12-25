@@ -55,6 +55,9 @@ pub struct Daemon {
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
+    /// Folders of programs put first on the login environment's `PATH`,
+    /// from the next (re)start.
+    pub programs: Vec<PathBuf>,
     /// The Mac's name, for `[routines] host`, from the next (re)start.
     pub mac: String,
     /// The Mac's clock.
@@ -166,6 +169,7 @@ impl Daemon {
             session_env: Vec::new(),
             starts_within: WAIT,
             real_claude: false,
+            programs: Vec::new(),
             mac: MAC.into(),
             clock: Arc::default(),
             github: None,
@@ -190,6 +194,11 @@ impl Daemon {
 
     pub async fn boot(&mut self) {
         let model = self.home.path().join("model.sock");
+        let mut login_env = login_env(self.home.path());
+        for folder in &self.programs {
+            let path = format!("{}:{}", folder.display(), login_env["PATH"]);
+            login_env.insert("PATH".into(), path);
+        }
         let cfg = if self.real_claude {
             forged::DaemonConfig {
                 bridge: env!("CARGO_BIN_EXE_forged").into(),
@@ -204,7 +213,7 @@ impl Daemon {
                     .chain(self.session_env.iter().cloned())
                     .collect(),
                 starts_within: self.starts_within,
-                login_env: Some(login_env(self.home.path())),
+                login_env: Some(login_env),
                 // Pages "from outside" are served here.
                 browser: forged::BrowserConfig {
                     chrome: None,

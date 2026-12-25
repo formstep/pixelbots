@@ -1,9 +1,10 @@
 //! Worktrees Forge makes for runs (spec §7.1), and removes.
 
-use super::git;
+use super::{git, git_with};
 use crate::platform::beneath;
 use nix::errno::Errno;
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -52,8 +53,30 @@ pub async fn add(
         Checkout::Branch(name) => name,
     };
     add.extend(["--", &path, from]);
-    git(dir, env, &add).await?;
-    Ok(sha)
+    let making = making(at);
+    let held = File::create(&making).and_then(|file| file.lock_shared().map(|()| file));
+    let held = held.map_err(|e| format!("{}: {e}", making.display()))?;
+    let made = git_with(dir, env, &add, held.into()).await;
+    // It's empty, and there's one only while a worktree is made.
+    let _ = std::fs::remove_file(&making);
+    made.map(|_| sha)
+}
+
+/// The file that the git that makes a worktree at `at` holds a lock on.
+fn making(at: &Path) -> PathBuf {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    at.with_file_name(format!(".{name}.making"))
+}
+
+/// Whether a git that makes a worktree at `at` still runs: one a forged that
+/// was killed had started goes on without it, writes there, and removes what
+/// is at `at` if it fails.
+pub fn is_made_now(at: &Path) -> bool {
+    // Not one that can't be read either: nothing then says it ended.
+    match File::open(making(at)) {
+        Ok(file) => file.try_lock().is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// The commit `commit` names in the repository `dir`, whatever else the
