@@ -17,8 +17,11 @@ command -v swift >/dev/null || {
 # In a bot's sandboxed run SwiftPM can't start its own sandbox, and may write
 # in the workspace only. The package has no other package in it, so its own
 # manifest is all that runs without that sandbox.
+#
+# One test after another: those that draw a screen all need the main thread,
+# and side by side they make each other late, now one and now another.
 package=Packages/ForgeKit
-exec swift test --package-path "$package" --disable-sandbox \
+exec swift test --package-path "$package" --disable-sandbox --no-parallel \
   --cache-path "$package/.build/cache" \
   --config-path "$package/.build/config" \
   --security-path "$package/.build/security"
