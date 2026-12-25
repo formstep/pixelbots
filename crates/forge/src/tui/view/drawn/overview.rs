@@ -197,7 +197,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 ─────────────────────━━━━━━━━───────────────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.
-   backlog 5 · ready 1 · in progress 1 · review 1           ✽ reviewer on #61
+   backlog 5 · ready 1 · in progress 1 · review 1           ✢ reviewer on #61
 
    tax-reports
    Accountants get a month's VAT as one file.
@@ -209,7 +209,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 
    ios-pairing                                                     ◆ asks you
    The iPhone app pairs over the same network.
-   backlog 1 · ready 1 · in progress 1 · done 1        ✶ ios-developer on #91
+   backlog 1 · ready 1 · in progress 1 · done 1        ✢ ios-developer on #91
 
    12 quiet
 
@@ -223,7 +223,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         120,
         " › shop
    The web shop, and what belongs to no other project.
-   backlog 5 · ready 1 · in progress 1 · review 1 · done 24                  ✽ reviewer on #61 · dec 18",
+   backlog 5 · ready 1 · in progress 1 · review 1 · done 24                  ✢ reviewer on #61 · dec 18",
     ),
     (
         "Its quiet ones listed",

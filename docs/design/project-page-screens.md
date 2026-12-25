@@ -260,6 +260,7 @@ Its columns keep their names and order. What a column acts as decides whether it
    ↑/↓ project   ⏎ open   b columns   tab ask   ←/→ screens     ● Forge is on
 ```
 
+- **A project with nothing written about it** has two rows: its name, then its cards.
 - **The counts lose whole facts from their end,** so done goes first. At least 2 cells stand between them and who's at work. Under 64 columns who's at work goes first.
 - **It scrolls by whole blocks.** `4 quiet` is always its last row.
 - **`⏎` on `4 quiet`** lists them in its place, one row each with the day at the right edge. `⏎` again folds them. The page of quiet projects goes.

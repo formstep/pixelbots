@@ -99,6 +99,12 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     }
 }
 
+/// Whether it names the commands while nothing is written in it, with
+/// `width` columns for its words.
+pub(super) fn names_commands(app: &App, width: usize) -> bool {
+    app.composer.is_empty() && whole_parts(&placeholder(app), width).contains("/ commands")
+}
+
 /// What you could write, or what the keys do instead, while it's empty.
 fn placeholder(app: &App) -> String {
     if let Some(form) = app.launch_form() {

@@ -116,8 +116,8 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
     vec![Span::styled(format!(" {}", look.center), lit), badge]
 }
 
-/// A bot's spark in one cell, left of its name over a message it wrote:
-/// still, in its hue. A bot the factory no longer has is a grey dot.
+/// A bot's spark in one cell, left of its name: still, in its hue. A bot
+/// the factory no longer has is a grey dot.
 pub(super) fn mark(app: &App, t: &Theme, id: &str) -> Span<'static> {
     match look(&app.bots, id) {
         Some(look) => Span::styled(look.center.to_string(), lit(t, look)),
@@ -125,8 +125,8 @@ pub(super) fn mark(app: &App, t: &Theme, id: &str) -> Span<'static> {
     }
 }
 
-/// A bot's spark over the reply it's writing now: spinning with the tick,
-/// as a working one does in lists.
+/// The same of a bot at work, as over the reply it's writing now: spinning
+/// with the tick, as a working one does in lists.
 pub(super) fn mark_writing(app: &App, t: &Theme, id: &str) -> Span<'static> {
     let style = look(&app.bots, id).map_or(t.muted, |look| lit(t, look));
     Span::styled(spin(app).to_string(), style)

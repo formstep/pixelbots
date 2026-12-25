@@ -1,7 +1,7 @@
-//! The page of all projects (spec §17.2, ADR 54): a block of three rows for
-//! each, with what it's about, its cards by column, who's at work on what and
-//! that it asks you, then how many are quiet, or each of those on a row of
-//! its own.
+//! The page of all projects (spec §17.2, ADR 54): a block of two or three
+//! rows for each, with what it's about if that's written down, its cards by
+//! column, who's at work on what and that it asks you, then how many are
+//! quiet, or each of those on a row of its own.
 //!
 //! It scrolls by whole blocks. What's out of view is counted under them, and
 //! the row of the quiet ones stays at the end.
@@ -16,7 +16,7 @@ use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::cards;
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{BotStatus, ProjectInfo};
+use forge_proto::{BotInfo, BotStatus, ProjectInfo};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -31,7 +31,7 @@ const BLOCK: u16 = 106;
 const NARROW: u16 = 64;
 /// The fewest cells between the two sides of a row.
 const APART: usize = 2;
-/// The rows of one block: what's under the page gives way to it.
+/// The most rows of one block: what's under the page gives way to it.
 const LEAST: usize = 3;
 
 type Spans = Vec<Span<'static>>;
@@ -149,7 +149,7 @@ impl Laid {
 /// The rows an entry takes, a blank one after a block with them.
 fn height(entry: &Entry<'_>) -> usize {
     match entry {
-        Entry::Project(_) => 4,
+        Entry::Project(project) => 3 + usize::from(about(project).is_some()),
         Entry::Quiet(_) | Entry::QuietProject(_) => 1,
     }
 }
@@ -241,8 +241,8 @@ fn entry_rows(app: &App, t: &Theme, entry: &Entry<'_>, width: u16) -> Vec<Row> {
         .collect()
 }
 
-/// A project: its name and that it asks you, what it's about, and its cards
-/// with who's at work on them.
+/// A project: its name and that it asks you, what it's about if that's
+/// written down, and its cards with who's at work on them.
 fn block(app: &App, t: &Theme, project: &ProjectInfo, width: u16, room: usize) -> Vec<Row> {
     let asks = Span::styled("◆ asks you", t.accent);
     let asks = Vec::from_iter(project.waits.then_some(asks));
@@ -251,10 +251,18 @@ fn block(app: &App, t: &Theme, project: &ProjectInfo, width: u16, room: usize) -
         MARGIN,
         apart(vec![Span::styled(name, t.strong)], asks, room),
     );
+    let about = about(project).map(|about| Row::text(MARGIN, tail_cut(&about, room), t.muted));
+    let mut rows = vec![name];
+    rows.extend(about);
+    rows.push(facts(app, t, project, width, room));
+    rows
+}
+
+/// What `project` is about, on one line; none where nothing is written.
+fn about(project: &ProjectInfo) -> Option<String> {
     let about = clean(&project.about);
-    let about: Vec<&str> = about.split_whitespace().collect();
-    let about = Row::text(MARGIN, tail_cut(&about.join(" "), room), t.muted);
-    vec![name, about, facts(app, t, project, width, room)]
+    let words: Vec<&str> = about.split_whitespace().collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 /// The columns `right` leaves for what stands at the left of a row.
@@ -349,7 +357,7 @@ fn rights(app: &App, t: &Theme, project: &ProjectInfo, width: u16) -> Vec<Right>
         }
         Right {
             spans,
-            bots: its.iter().map(|(bot, _)| bot.clone()).collect(),
+            bots: its.iter().map(|(bot, _)| bot.id.clone()).collect(),
         }
     };
     let mut rights: Vec<Right> = if !at_work.is_empty() {
@@ -377,12 +385,18 @@ fn rights(app: &App, t: &Theme, project: &ProjectInfo, width: u16) -> Vec<Right>
 }
 
 /// `✢ developer on #61` in `most` columns: the name is cut, never the card.
-fn on_card(app: &App, t: &Theme, bot: &str, card: u64, most: usize) -> Spans {
+/// The spark turns while the bot works, and is still while it asks you.
+fn on_card(app: &App, t: &Theme, bot: &BotInfo, card: u64, most: usize) -> Spans {
     let card = format!("#{card}");
     let taken = wide("✢  on ") + wide(&card);
-    let name = tail_cut(&app.shown_as(bot), most.saturating_sub(taken));
+    let name = tail_cut(&app.shown_as(&bot.id), most.saturating_sub(taken));
+    let spark = if bot.status == BotStatus::Running {
+        avatar::mark_writing(app, t, &bot.id)
+    } else {
+        avatar::mark(app, t, &bot.id)
+    };
     vec![
-        avatar::mark(app, t, bot),
+        spark,
         Span::styled(format!(" {name} on "), t.muted),
         Span::styled(card, link(t)),
     ]
@@ -390,10 +404,10 @@ fn on_card(app: &App, t: &Theme, bot: &str, card: u64, most: usize) -> Spans {
 
 /// The bots at work on cards of `project` or asking you about one, each with
 /// its card, by the cards' numbers.
-fn at_work(app: &App, project: &ProjectInfo) -> Vec<(String, u64)> {
-    let mut at_work: Vec<(String, u64)> = (app.bots.iter())
+fn at_work<'a>(app: &'a App, project: &ProjectInfo) -> Vec<(&'a BotInfo, u64)> {
+    let mut at_work: Vec<(&BotInfo, u64)> = (app.bots.iter())
         .filter(|bot| matches!(bot.status, BotStatus::Running | BotStatus::Waiting))
-        .filter_map(|bot| Some((bot.id.clone(), bot.card?)))
+        .filter_map(|bot| Some((bot, bot.card?)))
         .filter(|(_, card)| app.board.project_of(*card) == Some(project.name.as_str()))
         .collect();
     at_work.sort_by_key(|(_, card)| *card);
@@ -422,24 +436,32 @@ fn used_on(project: &ProjectInfo) -> Option<String> {
     Some(day_label(on, today))
 }
 
-/// What the page says while it has no project to list.
+/// What the page says while it has no project to list. Why they didn't load
+/// goes on under its first word, not under its mark.
 fn nothing(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let (text, style) = match (&app.connection, &app.projects.asked) {
+    let (mark, text, style) = match (&app.connection, &app.projects.asked) {
         (Connection::Lost, _) => (
+            "",
             "Forge stopped, and is starting again. The projects come back with it.".into(),
             t.muted,
         ),
         (Connection::AnotherVersion, _) => (
+            "",
             "Another version of Forge runs now. /quit, then open `forge` again.".into(),
             t.muted,
         ),
-        (Connection::Refused(why), _) => (why.clone(), t.muted),
-        (_, None) => ("loading the projects…".into(), t.muted),
-        (_, Some(Err(why))) => (format!("× {}", clean(why)), t.bad),
-        (_, Some(Ok(()))) => ("no projects yet".into(), t.muted),
+        (Connection::Refused(why), _) => ("", why.clone(), t.muted),
+        (_, None) => ("", "loading the projects…".into(), t.muted),
+        (_, Some(Err(why))) => ("× ", clean(why), t.bad),
+        (_, Some(Ok(()))) => ("", "no projects yet".into(), t.muted),
     };
-    let lines = wrap(&text, width.max(1)).into_iter();
-    lines.map(|line| Row::text(MARGIN, line, style)).collect()
+    let indent = " ".repeat(wide(mark));
+    let lines = wrap(&text, width.saturating_sub(wide(mark)).max(1));
+    let rows = lines.iter().enumerate().map(|(i, line)| {
+        let before = if i == 0 { mark } else { &indent };
+        Row::text(MARGIN, format!("{before}{line}"), style)
+    });
+    rows.collect()
 }
 
 #[cfg(test)]

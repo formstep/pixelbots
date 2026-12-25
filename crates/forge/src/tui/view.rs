@@ -210,6 +210,12 @@ pub fn composer_width(app: &App) -> usize {
     page_prompt::columns(body(app))
 }
 
+/// Whether the prompt is drawn, empty, and names the commands itself, as
+/// it's laid out now.
+pub fn prompt_names_commands(app: &App) -> bool {
+    app.prompt_shown() && compose::names_commands(app, composer_width(app))
+}
+
 /// The columns your text has in a form's field, as it's laid out now: `↑`
 /// and `↓` move by the rows it makes there.
 pub fn form_width(app: &App) -> usize {
@@ -363,7 +369,7 @@ pub(crate) mod tests {
     use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
-    use crate::tui::projects::tests::{listed, shop};
+    use crate::tui::projects::tests::{listed, project, shop};
     use crate::tui::spots::Target;
     use forge_proto::{
         Ask, BotInfo, BotStatus, Keep, RunDelta, RunDetail, RunStatus, StepInfo, StepKind,
@@ -555,6 +561,10 @@ pub(crate) mod tests {
     #[test]
     fn chat_fits_80_by_24_with_header_sidebar_messages_and_footer() {
         let mut app = in_shop();
+        app.update(listed(vec![
+            project("web", &[]),
+            shop(&["developer", "qa"]),
+        ]));
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
         app.update(posted(
             1,

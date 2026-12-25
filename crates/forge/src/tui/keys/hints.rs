@@ -178,7 +178,12 @@ pub fn hints(app: &App) -> Vec<Hint> {
         keys.retain(|(key, does)| (&**key, &**does) != ASK);
     }
     if mode.commands_and_shell() {
-        keys.extend(fixed(&[("/", "commands"), ("!", "shell")]));
+        // The empty prompt under all projects says the first one too.
+        let said = app.screen == Screen::Projects && crate::tui::view::prompt_names_commands(app);
+        if !said {
+            keys.extend(fixed(&[("/", "commands")]));
+        }
+        keys.extend(fixed(&[("!", "shell")]));
     }
     // Quitting is said where nothing else is: while moving around.
     if let KeyMode::Navigating(_) = mode {
@@ -242,7 +247,8 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     let out = if app.has_page_prompt() {
         "back to the page"
-    } else if app.tab() == Tab::Lead {
+    } else if app.tab() == Tab::Lead || !app.has_overview() {
+        // With one project there's no list of them to go to.
         "screens"
     } else {
         "screens, projects"
@@ -776,7 +782,7 @@ fn answers(ask: &Ask) -> Vec<Hint> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Msg, Part};
+    use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::tests::{hint_line, run, with_bots};
     use forge_proto::RunStatus;
 
@@ -806,9 +812,16 @@ mod tests {
         type_text(&mut app, "look at this");
         let keys = "⏎ send · esc screens · @ ask a bot · alt+⏎ new line · ⇧tab hide";
         assert_eq!(hint_line(&app), keys);
-        app.open("shop");
-        let keys = "⏎ send · esc screens, projects · ";
-        assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
+    }
+
+    #[test]
+    fn writing_in_a_projects_chat_esc_leads_to_the_projects_only_where_there_are_more() {
+        use crate::tui::overview::tests::in_a_project;
+        let mut only = with_bots();
+        only.open("shop");
+        assert_eq!(hint_line(&only), "⏎ send · esc screens · ⇧tab hide");
+        let several = hint_line(&in_a_project(Focus::Typing));
+        assert_eq!(several, "⏎ send · esc screens, projects · ⇧tab hide");
     }
 
     #[test]

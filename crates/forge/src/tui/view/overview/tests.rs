@@ -9,7 +9,7 @@ use crate::tui::keys::tests::{press, with_bots};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::tabs::Tab;
-use forge_proto::{BoardSummary, BotInfo, CardColumn, ColumnCount};
+use forge_proto::{BoardSummary, CardColumn, ColumnCount};
 use ratatui::crossterm::event::KeyCode;
 
 /// The board of `project` with this many cards in each of the five columns,
@@ -25,10 +25,10 @@ fn board(project: &str, cards: [u64; 5], numbers: &[u64]) -> BoardSummary {
     }
 }
 
-fn on(id: &str, card: u64) -> BotInfo {
+fn on(id: &str, status: BotStatus, card: u64) -> BotInfo {
     BotInfo {
         card: Some(card),
-        ..bot(id, BotStatus::Running, Some(card))
+        ..bot(id, status, Some(card))
     }
 }
 
@@ -40,8 +40,9 @@ fn noon(ago: i64) -> i64 {
     noon.unwrap().timestamp().as_millisecond()
 }
 
-/// `csv-export`, which asks you, with two bots on its cards, `order-search`
-/// with a card and no bot, and `shop`, which is idle and has no card.
+/// `csv-export`, with developer at work on a card and designer asking you
+/// about another, `order-search` with a card and no bot, and `shop`, which
+/// is idle and has no card.
 fn factory() -> App {
     let mut app = with_bots();
     let about = |about: &str, last, project| ProjectInfo {
@@ -68,8 +69,8 @@ fn factory() -> App {
     ]));
     app.update(Msg::Bots(vec![
         bot("lead", BotStatus::Idle, None),
-        on("designer", 62),
-        on("developer", 61),
+        on("designer", BotStatus::Waiting, 62),
+        on("developer", BotStatus::Running, 61),
     ]));
     app.update(Msg::Board(BoardMsg::Boards(vec![
         board("shop", [0; 5], &[]),
@@ -112,6 +113,51 @@ fn each_says_what_its_about_its_cards_and_who_works_on_what() {
         "   backlog 4                                                       no bot yet",
     ];
     assert_eq!(rows[..says.len()], says);
+}
+
+/// A blank row in its middle would read as the end of it.
+#[test]
+fn a_project_with_nothing_written_about_it_has_two_rows() {
+    let mut app = factory();
+    for project in &mut app.projects.list {
+        if project.name != "order-search" {
+            project.about = " \n ".into();
+        }
+    }
+    let rows = page(&app, 80, 24);
+    let says = [
+        " › shop",
+        "   no cards yet",
+        "",
+        "   csv-export                                                      ◆ asks you",
+        "   ready 1 · in progress 2 · done 1                        ✢ developer on #61",
+        "",
+        "   order-search",
+        "   Find an order.",
+        "   backlog 4                                                       no bot yet",
+    ];
+    assert_eq!(rows[..says.len()], says);
+}
+
+/// As on the lead's tab: a spark that turns says that its bot works.
+#[test]
+fn a_spark_turns_while_its_bot_works_and_is_still_while_it_asks_you() {
+    let mut app = factory();
+    let mut sparks = |frame| {
+        app.frame = frame;
+        let row = page(&app, 120, 40)[7].clone();
+        ["developer", "designer"].map(|bot| {
+            let before = row.split(&format!(" {bot} on #")).next();
+            before.and_then(|before| before.chars().last())
+        })
+    };
+    let [first, later] = [0, 2].map(&mut sparks);
+    assert_ne!(first[0], later[0], "developer works");
+    assert_eq!(
+        [first[1], later[1]],
+        [Some('❋'); 2],
+        "designer asks you: its own spark"
+    );
 }
 
 /// A block isn't as wide as the screen then, and has room for each bot and
@@ -186,8 +232,11 @@ fn many() -> App {
         about: format!("What {n} is about."),
         ..project(&format!("p-{n}"), &["developer"])
     });
-    let all = quiet.chain(others).chain([shop(&["developer"])]);
-    app.update(listed(all.collect()));
+    let shop = ProjectInfo {
+        about: "What the shop is about.".into(),
+        ..shop(&["developer"])
+    };
+    app.update(listed(quiet.chain(others).chain([shop]).collect()));
     app.go_to_tab(Tab::Projects, Focus::Within);
     app
 }
@@ -289,7 +338,7 @@ fn a_click_on_the_count_goes_on_and_one_on_a_card_opens_it() {
 
     let mut app = sized(factory(), 80, 24);
     click_on(&mut app, "#61");
-    assert_eq!(app.screen, Screen::Board, "its page");
+    assert_eq!(app.card_page(), Some(61), "its page, and no other card's");
 }
 
 /// The three rows are lit to the block's edge, and marked only while the
@@ -324,4 +373,19 @@ fn without_a_project_it_says_why() {
     app.update(Msg::Disconnected);
     let says = "Forge stopped, and is starting again. The projects come back with it.";
     assert_eq!(first(&app), says);
+}
+
+#[test]
+fn why_they_didnt_load_wraps_under_its_first_word_and_is_whole() {
+    let mut app = with_bots();
+    app.update(listed(Vec::new()));
+    app.show(Screen::Projects, Focus::Within);
+    let why = "the database is busy, as another program has had it open for the last minute";
+    app.update(Msg::Projects(Err(why.into())));
+    let rows = page(&app, 60, 20);
+    let says = [
+        "   × the database is busy, as another program has had it",
+        "     open for the last minute",
+    ];
+    assert_eq!(rows[..2], says);
 }

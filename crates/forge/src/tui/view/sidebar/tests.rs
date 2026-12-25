@@ -384,6 +384,10 @@ fn the_leads_tab_has_the_whole_width() {
 #[test]
 fn a_narrow_terminal_drops_the_sidebar_and_keeps_the_chat() {
     let mut app = app();
+    app.update(listed(vec![
+        project("web", &[]),
+        shop(&["developer", "qa"]),
+    ]));
     app.update(posted(1, &message(1, "shop", "developer", "bot", "Done.")));
     app.open("shop");
     let text = screen(&app, 60, 20);

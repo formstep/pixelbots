@@ -161,9 +161,41 @@ fn b_shows_every_projects_cards_in_columns() {
 fn page_keys_go_as_many_on_as_are_in_view() {
     let mut app = small(many());
     press(&mut app, KeyCode::PageDown);
-    assert_eq!(app.overview_at(), Some(4));
+    assert_eq!(app.overview_at(), Some(5), "of three rows each");
     press(&mut app, KeyCode::PageUp);
     assert_eq!(app.overview_at(), Some(0));
+    for project in &mut app.projects.list {
+        project.about = "What it's about.".into();
+    }
+    press(&mut app, KeyCode::PageDown);
+    assert_eq!(app.overview_at(), Some(4), "of four");
+}
+
+/// The footer says `/ commands` only where the prompt doesn't.
+#[test]
+fn the_footer_leaves_the_commands_to_the_empty_prompt() {
+    let says = |app: &App| {
+        let hints = hint_line(app);
+        assert!(hints.contains("! shell"), "the prompt never does: {hints}");
+        hints.contains("/ commands")
+    };
+    let sized = |width| {
+        let mut app = on_projects();
+        app.update(Msg::Resized { width, height: 40 });
+        app
+    };
+    let mut app = sized(120);
+    assert!(!says(&app), "it's in the prompt");
+    press(&mut app, KeyCode::BackTab);
+    assert!(!app.prompt_shown());
+    assert!(says(&app), "the prompt is hidden");
+    press(&mut app, KeyCode::BackTab);
+    assert!(!says(&app), "it's back");
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "what's next?");
+    press(&mut app, KeyCode::Esc);
+    assert!(says(&app), "a draft is in its place");
+    assert!(says(&sized(50)), "it's cut from a narrow prompt");
 }
 
 /// Another project takes no key from the one that's lit.
