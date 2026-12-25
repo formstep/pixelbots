@@ -1,10 +1,14 @@
 //! Where you are in the TUI (spec §17.2, §17.3): the screen showing, and
-//! what the keys act on. How keys move between them is in `keys::nav`.
+//! what the keys act on. The header's tabs, which the screens stand under,
+//! are `tabs`'; how keys move between them is in `keys::nav`.
 
-/// Which screen is showing, in the order the header lists them.
+/// Which screen is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
+    /// The open chat: the lead's, a project's or another bot's.
     Chat,
+    /// All projects (ADR 54).
+    Projects,
     Board,
     /// What there is to read (spec §10.2).
     Files,
@@ -14,57 +18,39 @@ pub enum Screen {
     /// This Mac's display, which the TUI keeps, and the factory's settings
     /// that forged reports, the secrets among them (spec §17.2).
     Settings,
-    /// Everything waiting on you: not in the header's order, but opened
-    /// from the chat's sidebar (spec §17.2).
+    /// Everything waiting on you, opened from the header's count or the
+    /// lead's chat (spec §17.2).
     Waiting,
-    /// The quiet projects, opened from the sidebar as Waiting is.
-    Quiet,
     /// A bot's memories: its page's Memory tab, opened from its chat.
     Memory,
 }
 
 impl Screen {
-    /// Every screen, as the header lists them and ←/→ walk them. Git's
-    /// tab shows once Git is built (spec §17.2).
-    pub const ALL: [Self; 5] = [
-        Self::Chat,
-        Self::Board,
-        Self::Files,
-        Self::Factory,
-        Self::Settings,
-    ];
-
     pub fn name(self) -> &'static str {
         match self {
             Self::Chat => "chat",
+            Self::Projects => "projects",
             Self::Board => "board",
             Self::Files => "files",
             Self::Factory => "factory",
             Self::Settings => "settings",
             Self::Waiting => "waiting",
-            Self::Quiet => "quiet projects",
             Self::Memory => "memory",
         }
     }
 
-    /// Its place in [`Screen::ALL`]; that of the ones that aren't there is
-    /// the chat's, which they open from.
-    pub fn index(self) -> usize {
-        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
-    }
-
     /// Whether it has a list of its own for the keys to step into.
     pub fn has_list(self) -> bool {
-        matches!(
-            self,
-            Self::Board
-                | Self::Files
-                | Self::Factory
-                | Self::Settings
-                | Self::Waiting
-                | Self::Quiet
-                | Self::Memory
-        )
+        match self {
+            Self::Projects
+            | Self::Board
+            | Self::Files
+            | Self::Factory
+            | Self::Settings
+            | Self::Waiting
+            | Self::Memory => true,
+            Self::Chat => false,
+        }
     }
 
     /// Whether all it shows is a factory's: the chat asks for the first
@@ -74,12 +60,14 @@ impl Screen {
     }
 
     /// The focus this screen can have that is nearest to `wanted`: the
-    /// chat has no list of its own, Memory is only a list, and nothing is
-    /// written under Waiting or the quiet projects.
+    /// chat has no list of its own, Memory and Waiting are only a list, and
+    /// in the list of all projects ←/→ change the screen already.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Memory, _) | (Self::Waiting | Self::Quiet, Focus::Typing) => Focus::Within,
+            (Self::Memory | Self::Waiting, _) | (Self::Projects, Focus::Navigating) => {
+                Focus::Within
+            }
             (_, wanted) => wanted,
         }
     }

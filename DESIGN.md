@@ -129,11 +129,11 @@ Space is counted in cells across and rows down.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.
-- **The sidebar:** first stands the lead, by its spark and its name. It's in no list of bots below, and
-  its row doesn't say what waits: the header does. Then come two lists, the projects and the bots of what's picked, and each is cut by itself
+- **The sidebar** stands beside a project's chat, and never beside the lead's, which has a tab. It has
+  two lists, the projects and the bots of the one you're in but the lead, and each is cut by itself
   and counts its rest in its last row. What a row says of its name stands at the right edge. The name
-  gives way to a count or a card's number. While Waiting, the quiet ones or a bot's own chat is open,
-  the name of what's picked is bold.
+  gives way to a count or a card's number. While a bot's own chat is open, the name of what's picked is
+  bold.
 - **The chat** has a margin of 3 cells on each side. At its top stands what its project is about, or
   what its bot does, on two rows at most: a longer text ends in `… more`, and a click shows it whole.
   Its name is there only where no row of the sidebar has it. One blank row stands between blocks: a message
@@ -170,7 +170,9 @@ column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** `forge`, the screens, **◆ N waiting**, the factory. A card's page has its project after
+- **Header:** `forge`, the lead's tab by its spark and its name, the other tabs, **◆ N waiting**, the
+  factory. Where the tabs don't fit one column apart `forge` goes, then the lead's name is cut. The
+  count's word goes last, its number never. A card's page has its project after
   it, and that one alone where both don't fit; the files, the factory page and settings have the main
   project after it where there's room. In the chat the sidebar names the project, and on the board the
   row over the columns does; over the only project's board the header does, as on the files. Where not even one name fits, the factory's stands over its list, and

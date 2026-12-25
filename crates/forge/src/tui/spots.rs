@@ -4,12 +4,14 @@
 //! where each list was scrolled to, so that it stays still while what you
 //! pick in it is in view.
 
-use super::app::{Part, Screen};
+use super::app::Part;
 use super::dialog::form::Line as FormLine;
 use super::factory;
 use super::folds;
+use super::overview;
 use super::settings::lines::Line;
 use super::side::Side;
+use super::tabs::Tab;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
 use std::cell::{Cell, Ref, RefCell};
@@ -20,13 +22,11 @@ use std::ops::Range;
 /// you clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A screen's name in the header.
-    Screen(Screen),
-    /// What waits on you: the count in the header, its row in the sidebar.
+    /// A tab of the header.
+    Tab(Tab),
+    /// What waits on you: the count in the header.
     Waiting,
-    /// The sidebar's row that opens the page of the quiet projects.
-    Quiet,
-    /// A chat in the sidebar: `all`, a project's or `@bot`.
+    /// A chat in the sidebar: a project's or `@bot`.
     Chat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
@@ -78,8 +78,8 @@ pub enum Listed {
     /// An event in the log, by its sequence number.
     Event(i64),
     Memory(i64),
-    /// A quiet project, by its name.
-    Quiet(String),
+    /// An entry of the page of all projects.
+    Overview(overview::Lit),
     Setting(Line),
 }
 
@@ -121,7 +121,8 @@ pub enum List {
     Form,
     Log,
     Memories,
-    Quiet,
+    /// The projects of the page of them all.
+    Overview,
     Runs,
     Sidebar(Side),
     Waiting,

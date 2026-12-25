@@ -16,6 +16,7 @@ pub use says::WORKFLOW;
 
 use super::app::{App, Effect, Focus, Part, Request, Screen};
 use super::completion::{self, Offers};
+use super::tabs::Tab;
 use args::{one, word, written};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
@@ -147,10 +148,25 @@ pub const COMMANDS: &[Command] = &[
         name: "board",
         also: &[],
         args: Args::None,
-        about: "open the board",
+        about: "open the board: this project's, or every card",
         group: Group::Board,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Board, Focus::Within)),
+        run: |app, _| {
+            let mut effects = app.show(Screen::Board, Focus::Within);
+            // The columns, whichever card was open over them.
+            app.close_card();
+            effects.extend(app.show_board_of_picked());
+            Ok(effects)
+        },
+    },
+    Command {
+        name: "projects",
+        also: &[],
+        args: Args::None,
+        about: "open all projects",
+        group: Group::Board,
+        offers: None,
+        run: |app, _| Ok(app.all_projects(Focus::Typing)),
     },
     Command {
         name: "workflow",
@@ -249,10 +265,10 @@ pub const COMMANDS: &[Command] = &[
         name: "chat",
         also: &[],
         args: Args::None,
-        about: "open the chat",
+        about: "open the lead's chat",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Chat, Focus::Typing)),
+        run: |app, _| Ok(app.go_to_tab(Tab::Lead, Focus::Typing)),
     },
     Command {
         name: "share",
@@ -299,7 +315,7 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Forge,
         offers: None,
         run: |app, _| {
-            let mut effects = app.show(Screen::Chat, Focus::Typing);
+            let mut effects = app.go_to_tab(Tab::Lead, Focus::Typing);
             effects.extend(app.open_launch());
             Ok(effects)
         },
@@ -415,11 +431,11 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 8] = [
-    "esc, then ←/→ change the screen (chat, board, files, factory, settings) and ↑/↓ the \
-     project or bot; \
-     ⏎ or typing writes again",
-    "tab asks a bot from the board, files, factory or settings · ⇧tab hides the prompt on every \
-     screen, or shows it again",
+    "esc, then ←/→ change the screen (the lead, projects, board, files, factory, settings), \
+     in a project ↑/↓ the project or bot, and esc again lists all projects; ⏎ or typing writes \
+     again · ^j and ^k go to the next project and the one before from anywhere",
+    "tab asks a bot from the projects, board, files, factory or settings · ⇧tab hides the \
+     prompt on every screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
@@ -575,7 +591,7 @@ mod tests {
             let at = header[after..].find(name);
             after += at.unwrap_or_else(|| panic!("no {name} in {header}"));
         }
-        assert_eq!(screens.split(", ").count(), 5);
+        assert_eq!(screens.split(", ").count(), Tab::ALL.len());
     }
 
     #[test]

@@ -8,7 +8,6 @@ use super::{MARGIN, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
-use crate::tui::view::sidebar::leads_name;
 use crate::tui::view::text::{first_lines, tail_cut, wrap};
 use forge::columns::wide;
 use forge::text::clean;
@@ -106,15 +105,15 @@ fn whole(app: &App) -> bool {
 
 /// The chat's name, where the sidebar doesn't have it: there's none, or no
 /// row of it is this chat's. Without one a project's bots are named too, the
-/// lead first. An ask in the lead's chat has the row of its name.
+/// lead first.
 fn name(app: &App, t: &Theme, beside: Beside, width: usize) -> Option<Row> {
     let listed = || app.sidebar_rows().contains(&app.current);
     if beside == Beside::Sidebar && listed() {
         return None;
     }
+    // The header has the lead's, as its tab.
     if app.current == LEAD_CHAT {
-        let named = || Row::new(0, leads_name(app, t, width));
-        return app.card().is_none().then(named);
+        return None;
     }
     let project = app.projects.named(&app.current).is_some();
     let name = app.chat_bot().unwrap_or(&app.current);
@@ -291,8 +290,10 @@ mod tests {
         let says = ["   developer", "   writes and fixes the code", ""];
         assert_eq!(top(&app, (80, 24), 3), says);
         app.open("all");
-        assert_eq!(top(&app, narrow, 2), ["   ✹ Travis", ""]);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        assert!(!top(&app, narrow, 1)[0].contains("Travis"), "the ask's row");
+        assert_eq!(
+            top(&app, narrow, 1),
+            ["     Nothing here yet."],
+            "his tab's"
+        );
     }
 }

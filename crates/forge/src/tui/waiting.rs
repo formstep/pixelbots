@@ -1,23 +1,21 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): everything that waits on
-//! you, grouped by kind and oldest first in each group. It's the sidebar's
-//! row under the lead's: the arrows open it and still navigate there, so
-//! passing by it takes no other key. `⏎` steps into its items, whose arrows
-//! pick one then, and `esc` goes back to the chat.
+//! you, grouped by kind and oldest first in each group. It stands under the
+//! lead's tab: the header's count opens it, and so does `tab` in the lead's
+//! chat, where `esc` goes back to. The arrows pick an item.
 //!
-//! The selected item shows in full, its keys with it, so they act either
-//! way: an ask is answered with the keys its card shows, an interrupted run
-//! is resumed (`r`) or discarded (`d`), one whose Claude Code doesn't start is
-//! stopped (`^c`), and `o` opens where it arose, at a mention's message.
+//! The selected item shows in full, its keys with it: an ask is answered with
+//! the keys its card shows, an interrupted run is resumed (`r`) or discarded
+//! (`d`), one whose Claude Code doesn't start is stopped (`^c`), and `o` opens
+//! where it arose, at a mention's message.
 //!
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
 //! takes its place is new on screen, and its card settles before it takes
 //! a key (spec §17.3).
 
-use super::keys::held;
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use forge::text::card_of;
-use forge_proto::{ApprovalInfo, Ask};
+use forge_proto::{ApprovalInfo, Ask, LEAD_CHAT};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// One thing waiting on you.
@@ -92,7 +90,7 @@ pub struct Selection {
 
 impl App {
     /// Everything that waits on you, in the order Waiting lists it: one
-    /// list, so the header, the sidebar, the footer and Waiting count alike.
+    /// list, so the header, the footer and Waiting count alike.
     pub fn waiting_items(&self) -> Vec<(Group, Item)> {
         let mut asks: Vec<(Group, &ApprovalInfo)> =
             self.asks.iter().map(|a| (Group::of(&a.ask), a)).collect();
@@ -130,59 +128,31 @@ impl App {
         self.asks.unanswered(id)
     }
 
-    /// Open Waiting with the keys on its items, at the one it had selected.
+    /// Open Waiting over the lead's chat, at the item it had selected.
     pub(crate) fn open_waiting(&mut self) -> Vec<Effect> {
-        self.show(Screen::Waiting, Focus::Within)
+        let mut effects = self.go_to_chat(LEAD_CHAT, Focus::Navigating);
+        effects.extend(self.show(Screen::Waiting, Focus::Within));
+        effects
     }
 
-    /// Go to Waiting as to any row of the sidebar: the arrows go on from it.
+    /// The header's count: what waits on you, or the lead's chat where it
+    /// would stand.
     pub(super) fn go_to_waiting(&mut self) -> Vec<Effect> {
-        self.show(Screen::Waiting, Focus::Navigating)
-    }
-
-    /// A key while you navigate and Waiting is open: its place is between
-    /// the lead's chat and the projects'.
-    pub(super) fn waiting_passed(&mut self, key: KeyEvent) -> Vec<Effect> {
-        if held(key) {
-            return Vec::new();
-        }
-        match key.code {
-            KeyCode::Up => self.step_side(-1),
-            KeyCode::Down => self.step_side(1),
-            KeyCode::Esc => self.show(Screen::Chat, Focus::Navigating),
-            KeyCode::Enter => {
-                if self.waiting() > 0 {
-                    self.focus = Focus::Within;
-                }
-                Vec::new()
-            }
-            // Picking an answer is for `⏎` to give it.
-            KeyCode::Tab | KeyCode::BackTab if self.live_card().is_some() => {
-                self.focus = Focus::Within;
-                self.item_key(key)
-            }
-            _ => self.item_key(key),
+        if self.waiting() > 0 {
+            self.open_waiting()
+        } else {
+            self.go_to_chat(LEAD_CHAT, Focus::Typing)
         }
     }
 
     /// A key among Waiting's items.
     pub(super) fn waiting_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') if self.on_the_first() => {
-                self.step_out();
-                Vec::new()
-            }
             KeyCode::Up | KeyCode::Char('k') => self.pick(-1),
             KeyCode::Down | KeyCode::Char('j') => self.pick(1),
-            KeyCode::Esc => self.show(Screen::Chat, Focus::Navigating),
+            KeyCode::Esc => self.go_to_chat(LEAD_CHAT, Focus::Navigating),
             _ => self.item_key(key),
         }
-    }
-
-    /// Whether there's no item above the selected one.
-    fn on_the_first(&self) -> bool {
-        let first = self.waiting_items().first().map(|(_, item)| *item);
-        first == self.waiting_selected()
     }
 
     /// A key of the selected item's own: what it offers, else an answer its
@@ -330,7 +300,7 @@ mod tests {
         }
     }
 
-    /// Navigating in the lead's chat, one row above Waiting, with these
+    /// Navigating in the lead's chat, a `tab` away from Waiting, with these
     /// waiting.
     fn waiting_on(asks: Vec<ApprovalInfo>, interrupted: &[u64]) -> App {
         let mut app = with_bots();
@@ -360,8 +330,7 @@ mod tests {
             held.clone(),
             run(9, "all", RunStatus::Interrupted),
         ]));
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
         assert_eq!(items(&app), [Item::Starting(8), Item::Run(9)]);
         assert_eq!(app.waiting(), 2);
         assert!(
@@ -381,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn down_from_the_leads_chat_opens_waiting_by_kind_oldest_first() {
+    fn tab_in_the_leads_chat_opens_waiting_by_kind_oldest_first() {
         let mut app = waiting_on(
             vec![
                 proposal(6, 0),
@@ -395,7 +364,7 @@ mod tests {
             &[9, 8],
         );
         assert_eq!(app.screen, Screen::Chat);
-        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Tab);
         assert_eq!(app.screen, Screen::Waiting);
         assert_eq!(
             items(&app),
@@ -422,49 +391,28 @@ mod tests {
         );
     }
 
-    /// Waiting is one more row of the sidebar to the arrows, but its item
-    /// shows its keys, so they act.
     #[test]
-    fn passing_waiting_the_arrows_navigate_and_the_shown_items_keys_act() {
-        let asks = || vec![request(1, 10), request(2, 20)];
-        let passing = |asks| {
+    fn the_shown_items_keys_answer_it_and_enter_only_a_picked_answer() {
+        let on = |asks| {
             let mut app = waiting_on(asks, &[]);
-            press(&mut app, KeyCode::Down);
+            press(&mut app, KeyCode::Tab);
             settle(&mut app);
             app
         };
-        let mut app = passing(asks());
-        assert!(
-            hint_line(&app).starts_with(
-                "←/→ screens · ↑/↓ projects, bots · ⏎ items · tab pick · y start it · n start nothing"
-            ),
-            "{}",
-            hint_line(&app)
-        );
-        press(&mut app, KeyCode::Up);
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
-        assert_eq!(app.current, "all", "the lead's is above it");
-        assert_eq!(
-            app.waiting_selected(),
-            Some(Item::Ask(1)),
-            "none was picked"
-        );
-
-        // `⏎` gives no answer on the way in; `↑` from the first is out again.
-        let mut app = passing(asks());
-        assert_eq!(press(&mut app, KeyCode::Enter), []);
-        assert_eq!(app.focus, Focus::Within);
+        let asks = || vec![request(1, 10), request(2, 20)];
+        let mut app = on(asks());
+        let keys = "↑/↓ item · tab pick · y start it · n start nothing";
+        assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "none is picked");
         press(&mut app, KeyCode::Down);
         assert_eq!(app.waiting_selected(), Some(Item::Ask(2)));
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Within);
-        press(&mut app, KeyCode::Up);
-        assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Waiting, Focus::Navigating)
-        );
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Up);
+            assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Within));
+            assert_eq!(app.waiting_selected(), Some(Item::Ask(1)), "the first");
+        }
 
-        let mut app = passing(asks());
+        let mut app = on(asks());
         let given = |id| {
             Effect::Request(Request::Resolve {
                 id,
@@ -474,20 +422,15 @@ mod tests {
         };
         assert_eq!(press(&mut app, KeyCode::Char('y')), [given(1)]);
         // A picked answer is `⏎`'s to give.
-        let mut app = passing(asks());
+        let mut app = on(asks());
         press(&mut app, KeyCode::Tab);
         assert_eq!(press(&mut app, KeyCode::Enter), [given(1)]);
-
-        let mut app = passing(Vec::new());
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(app.focus, Focus::Navigating, "nothing to step into");
     }
 
     #[test]
     fn the_selection_is_held_by_item_so_a_key_never_lands_on_another() {
         let mut app = waiting_on(vec![request(1, 10), request(2, 20), request(3, 30)], &[]);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Down);
         settle(&mut app);
         assert_eq!(app.live_card(), Some(2));
@@ -526,8 +469,7 @@ mod tests {
             ],
             &[7],
         );
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
         settle(&mut app);
         assert!(
             hint_line(&app)
@@ -589,7 +531,7 @@ mod tests {
     #[test]
     fn o_opens_the_card_an_ask_or_a_run_is_on() {
         let on_a_card = |app: &mut App| {
-            press(app, KeyCode::Down);
+            press(app, KeyCode::Tab);
             assert!(hint_line(app).contains("o its card"), "{}", hint_line(app));
             press(app, KeyCode::Char('o'));
             assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
@@ -607,12 +549,10 @@ mod tests {
     fn a_skill_change_is_edited_from_waiting_too() {
         let change = crate::tui::keys::asks::tests::skill_change_ask(6);
         let mut app = waiting_on(vec![change], &[]);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
         settle(&mut app);
         assert!(
-            hint_line(&app)
-                .starts_with("↑/↓ item · tab pick · y accept it · e edit it first · n reject it"),
+            hint_line(&app).starts_with("tab pick · y accept it · e edit it first · n reject it"),
             "{}",
             hint_line(&app)
         );
@@ -625,11 +565,10 @@ mod tests {
     #[test]
     fn a_proposal_is_accepted_or_rejected_and_never_kept_as_a_grant() {
         let mut app = waiting_on(vec![proposal(6, 0)], &[]);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · tab pick · y accept it · n reject it"),
+            hint_line(&app).starts_with("tab pick · y accept it · n reject it"),
             "{}",
             hint_line(&app)
         );
@@ -645,7 +584,7 @@ mod tests {
             })]
         );
         let mut app = waiting_on(vec![proposal(6, 0)], &[]);
-        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Tab);
         settle(&mut app);
         assert_eq!(
             press(&mut app, KeyCode::Char('n')),

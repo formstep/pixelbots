@@ -89,8 +89,10 @@ pub struct App {
     pub details: Details,
     /// Where the sidebar's lists were turned to.
     pub(super) turned: super::side::Turned,
-    /// The page of the quiet projects.
-    pub(super) quiet: super::quiet::Quiet,
+    /// The page of all projects.
+    pub(super) overview: super::overview::Overview,
+    /// What the `projects` tab goes back to.
+    pub(super) left_projects: super::tabs::LeftProjects,
     /// Which runs stand whole in a chat, and which show their steps.
     pub(super) folds: Folds,
     pub connection: Connection,
@@ -192,7 +194,8 @@ impl Default for App {
             focus: Focus::Typing,
             details: Details::default(),
             turned: super::side::Turned::default(),
-            quiet: super::quiet::Quiet::default(),
+            overview: super::overview::Overview::default(),
+            left_projects: super::tabs::LeftProjects::default(),
             folds: Folds::default(),
             connection: Connection::Connecting,
             projects: Projects::default(),
@@ -466,7 +469,6 @@ impl App {
         let card = self.card().or_else(|| self.saying_whats_missing());
         let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
-        self.quiet_drawn(at);
         // The form settles as a card does, from when it's first drawn
         // with its preview; hidden, it starts again.
         let shown = room && self.install_form().is_some();
@@ -628,8 +630,8 @@ impl App {
                 Effect::Request(Request::LoadShellFolder),
                 Effect::Request(Request::LoadAsks),
             ],
-            // The sidebar says of each project how many of its cards are left
-            // and whether it asks you.
+            // The sidebar and the overview say of each project how much is
+            // left and whether it asks you.
             kind if kind.starts_with("card.") => vec![Effect::Request(Request::LoadProjects)],
             kind if kind.starts_with("approval.") => vec![
                 Effect::Request(Request::LoadAsks),
@@ -669,10 +671,10 @@ impl App {
             // it, and what the day used.
             Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
             Screen::Chat
+            | Screen::Projects
             | Screen::Board
             | Screen::Factory
             | Screen::Waiting
-            | Screen::Quiet
             | Screen::Files
             | Screen::Memory => Vec::new(),
         }
@@ -760,6 +762,7 @@ impl App {
         // too, which no bot's status tells of.
         let timed = self.screen == Screen::Factory && self.running() > 0;
         self.bots.iter().any(working)
+            || self.lead_at_work()
             || self.replies.writing().next().is_some()
             || settling
             || timed

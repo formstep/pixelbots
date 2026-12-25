@@ -1,7 +1,8 @@
 # A project is one page: every screen and every key
 
 Status: designer's drawings for card #146, accepted by Onur on 2026-12-25 with the seven changes below.
-Nothing here is built. It completes [project-page.md](project-page.md) and
+Card #147 built Travis's tab across the whole width (part 7, but for what waits at the end of his chat) and
+the overview (part 2), with their keys; the rest isn't built. It completes [project-page.md](project-page.md) and
 [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md); where it differs from the pictures in
 [project-page/](project-page/), this holds.
 

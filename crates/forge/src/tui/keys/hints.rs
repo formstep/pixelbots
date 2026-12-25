@@ -10,9 +10,11 @@ use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
 use crate::tui::mentions::Stands;
 use crate::tui::new_factory::{Field, Stage};
+use crate::tui::overview::{Entry, Quiet};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
+use crate::tui::tabs::Tab;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
@@ -43,8 +45,12 @@ const ITS_CARD: &str = "its card";
 const PICK: &str = "pick";
 /// The way out of Waiting.
 const BACK: (&str, &str) = ("esc", "back to the chat");
-/// The way out of a list, to going around.
-const OUT: (&str, &str) = ("esc", "screens");
+/// What `tab` does in the lead's chat while something waits on you.
+const WHAT_WAITS: (&str, &str) = ("tab", "what waits");
+/// How the arrows change the screen.
+const SCREENS: (&str, &str) = ("←/→", "screens");
+/// Every project's cards, from the page of all projects.
+const COLUMNS: (&str, &str) = ("b", "columns");
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +85,8 @@ pub fn goes(app: &App, hint: &Hint) -> Goes {
             Goes::First
         }
         ("pgup/pgdn", SCROLL) => Goes::Next,
+        // On the page of all projects, which has other ways to both.
+        does if [SCREENS, COLUMNS].contains(&does) && app.screen == Screen::Projects => Goes::Next,
         // Before the way out of a card's page.
         ("v" | "o", _) if page => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
@@ -148,7 +156,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Settings => settings(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
-            Screen::Quiet => fixed(&[("↑/↓", "project"), ("⏎", "open its chat"), OUT]),
+            Screen::Projects => projects(app),
             Screen::Chat => Vec::new(),
         },
     };
@@ -234,6 +242,8 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     let out = if app.has_page_prompt() {
         "back to the page"
+    } else if app.tab() == Tab::Lead {
+        "screens"
     } else {
         "screens, projects"
     };
@@ -254,6 +264,9 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 None => "send",
             };
             let mut keys = fixed(&[("⏎", enter), ("esc", out)]);
+            if app.tab_opens_waiting() {
+                keys.extend(fixed(&[WHAT_WAITS]));
+            }
             // Empty, the composer says itself what you could write.
             if mode != ComposerMode::Empty {
                 keys.extend(fixed(&[("@", "ask a bot")]));
@@ -278,28 +291,19 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     }
 }
 
-/// Moving around: the arrows first, then how to get back to work. In a
-/// bot's chat, `tab` opens its memory; under a page it writes.
+/// Moving around: the arrows first, then how to get back to work; under a
+/// page `tab` writes.
 fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
-    let mut keys: Vec<(&str, &str)> = vec![("←/→", "screens")];
+    let mut keys: Vec<(&str, &str)> = vec![SCREENS];
     match screen {
-        Screen::Chat => keys.extend([
-            ("↑/↓", "projects, bots, waiting"),
-            ("⏎", "or type to write"),
-        ]),
+        Screen::Chat => return in_a_chat(app),
         Screen::Board if app.card_page().is_some() => keys.push(("↓", "card")),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Factory => keys.push(("↓", app.factory.part.name())),
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
-        Screen::Waiting => return passing_waiting(app),
-        Screen::Quiet => {
-            keys.extend([("↑/↓", "projects, bots"), ("⏎", "quiet projects"), BACK]);
-        }
-        Screen::Memory => {}
-    }
-    if screen == Screen::Chat && app.chat_bot().is_some() {
-        keys.push(("tab", "memory"));
+        // They're a list, and nothing beside it to go around in.
+        Screen::Projects | Screen::Waiting | Screen::Memory => {}
     }
     if app.has_page_prompt() {
         keys.push(if app.card_page().is_some() {
@@ -308,6 +312,49 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
             ASK
         });
     }
+    fixed(&keys)
+}
+
+/// Moving around from the open chat: in the lead's the arrows scroll and
+/// `tab` opens what waits; in a project's they go through the sidebar, and
+/// `esc` goes on to all projects. In a bot's, `tab` opens its memory.
+fn in_a_chat(app: &App) -> Vec<Hint> {
+    let mut keys = vec![SCREENS];
+    if app.tab() == Tab::Lead {
+        if crate::tui::view::chat_scrolls(app) {
+            keys.push(("↑/↓", SCROLL));
+        }
+        if app.waiting() > 0 {
+            keys.push(WHAT_WAITS);
+        }
+    } else {
+        if app.sidebar_rows().len() > 1 {
+            keys.push(("↑/↓", "projects, bots"));
+        }
+        if app.has_overview() {
+            keys.push(("esc", "projects"));
+        }
+        if app.chat_bot().is_some() {
+            keys.push(("tab", "memory"));
+        }
+    }
+    keys.push(("⏎", "or type to write"));
+    fixed(&keys)
+}
+
+/// On the page of all projects.
+fn projects(app: &App) -> Vec<Hint> {
+    let entries = app.overview_entries();
+    let mut keys = Vec::new();
+    if entries.len() > 1 {
+        keys.push(("↑/↓", "project"));
+    }
+    let lit = app.overview_at().and_then(|at| entries.get(at));
+    keys.extend(lit.map(|entry| match entry {
+        Entry::Quiet(_) if app.overview_quiet() == Quiet::Listed => ("⏎", "fold"),
+        _ => ("⏎", "open"),
+    }));
+    keys.extend([COLUMNS, ASK, SCREENS]);
     fixed(&keys)
 }
 
@@ -608,23 +655,11 @@ fn factory(app: &App) -> Vec<Hint> {
     })
 }
 
-/// Waiting while you navigate: the way on from it, the way into its items,
-/// and the selected one's keys.
-fn passing_waiting(app: &App) -> Vec<Hint> {
-    let mut keys = fixed(&[("←/→", "screens"), ("↑/↓", "projects, bots")]);
-    if app.waiting() > 0 {
-        keys.extend(fixed(&[("⏎", "items")]));
-    }
-    keys.extend(waiting_item(app));
-    keys.extend(fixed(&[BACK]));
-    keys
-}
-
 /// Among Waiting's items: how to move, the selected one's keys, then how to
 /// leave.
 fn waiting(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
-    if app.waiting() > 0 {
+    if app.waiting() > 1 {
         keys.extend(fixed(&[("↑/↓", "item")]));
     }
     keys.extend(waiting_item(app));
@@ -767,13 +802,13 @@ mod tests {
     fn the_footer_doesnt_repeat_what_the_composer_says() {
         use crate::tui::keys::tests::type_text;
         let mut app = with_bots();
-        assert_eq!(
-            hint_line(&app),
-            "⏎ send · esc screens, projects · ⇧tab hide"
-        );
+        assert_eq!(hint_line(&app), "⏎ send · esc screens · ⇧tab hide");
         type_text(&mut app, "look at this");
-        let keys = "⏎ send · esc screens, projects · @ ask a bot · alt+⏎ new line · ⇧tab hide";
+        let keys = "⏎ send · esc screens · @ ask a bot · alt+⏎ new line · ⇧tab hide";
         assert_eq!(hint_line(&app), keys);
+        app.open("shop");
+        let keys = "⏎ send · esc screens, projects · ";
+        assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
     }
 
     #[test]

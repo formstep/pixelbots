@@ -116,9 +116,9 @@ impl App {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
             Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
             Screen::Chat
+            | Screen::Projects
             | Screen::Board
             | Screen::Waiting
-            | Screen::Quiet
             | Screen::Files
             | Screen::Memory => false,
         }
@@ -153,6 +153,7 @@ pub(crate) mod tests {
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::new_factory::tests::{asked, naming};
     use crate::tui::not_done::tests as done;
+    use crate::tui::overview::tests as overview;
     use crate::tui::page_prompt::tests as prompts;
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
@@ -486,6 +487,28 @@ pub(crate) mod tests {
         ("navigating the chat", || {
             on(Screen::Chat, Focus::Navigating)
         }),
+        ("navigating the lead's chat, something waits", || {
+            let mut app = on(Screen::Chat, Focus::Navigating);
+            app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+            app
+        }),
+        ("navigating a project's chat", || {
+            overview::in_a_project(Focus::Navigating)
+        }),
+        ("typing in a project's chat", || {
+            overview::in_a_project(Focus::Typing)
+        }),
+        ("navigating the only project's chat", || {
+            let mut app = on(Screen::Chat, Focus::Navigating);
+            app.open("shop");
+            app
+        }),
+        ("in all projects", overview::on_projects),
+        ("in all projects, on the quiet ones", overview::on_quiet),
+        ("in all projects, on a quiet one", overview::on_a_quiet_one),
+        ("under all projects, a message", || {
+            prompts::written(overview::on_projects(), "again")
+        }),
         ("navigating a bot's chat", || {
             let mut app = on(Screen::Chat, Focus::Navigating);
             app.current = "@developer".into();
@@ -670,34 +693,6 @@ pub(crate) mod tests {
             settle(&mut app);
             app
         }),
-        ("waiting, passing an ask", || {
-            let mut app = with_bots();
-            app.update(Msg::Asks(vec![ask(
-                3,
-                "all",
-                "cargo test",
-                &["cargo test"],
-            )]));
-            app.go_to_waiting();
-            settle(&mut app);
-            app
-        }),
-        ("waiting, passing a run", || {
-            let mut app = with_bots();
-            app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
-            app.go_to_waiting();
-            app
-        }),
-        ("waiting, passing with nothing there", || {
-            let mut app = with_bots();
-            app.go_to_waiting();
-            app
-        }),
-        (
-            "the quiet projects, passing",
-            crate::tui::quiet::tests::passing,
-        ),
-        ("in the quiet projects", crate::tui::quiet::tests::within),
         ("waiting, a run selected", || {
             let mut app = with_bots();
             app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
@@ -778,6 +773,7 @@ pub(crate) mod tests {
     /// later, so the footer doesn't jump.
     const SAID_AHEAD: &[(&str, &str)] = &[
         ("typing, empty", "⏎"),
+        ("typing in a project's chat", "⏎"),
         ("under the board, empty", "⏎"),
         ("under the board, refused", "⏎"),
         ("saying what's missing, empty", "⏎"),
@@ -975,13 +971,17 @@ pub(crate) mod tests {
         assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
         assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));
         assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
-        for screen in Screen::ALL {
+        for screen in [
+            Screen::Chat,
+            Screen::Board,
+            Screen::Files,
+            Screen::Factory,
+            Screen::Settings,
+        ] {
             assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
         }
-        assert!(modes.contains(&KeyMode::Navigating(Screen::Waiting)));
-        assert!(modes.contains(&KeyMode::Navigating(Screen::Quiet)));
         for screen in [
-            Screen::Quiet,
+            Screen::Projects,
             Screen::Board,
             Screen::Files,
             Screen::Factory,

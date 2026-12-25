@@ -331,7 +331,7 @@ fn no_boards_names_stand_over_a_card() {
     use crate::tui::board::shown_tests::boards;
     let mut app = in_backlog();
     app.update(Msg::Board(BoardMsg::Boards(boards())));
-    let rows = rows(&app, SMALL);
+    let rows = rows(&app, (120, 24));
     assert!(rows[0].ends_with("csv-export"), "{rows:#?}");
     assert!(rows[2].starts_with("   #84 Export button"), "{rows:#?}");
     assert_eq!(

@@ -10,22 +10,22 @@ use crate::tui::keys::tests::{press, run};
 use crate::tui::messages::Place;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::roll_call::tests::reads;
-use crate::tui::view::tests::{app, screen};
+use crate::tui::view::tests::{in_shop, screen};
 use forge_proto::{RunStatus, RunSummary, StepStatus};
 use ratatui::crossterm::event::KeyCode;
 
 /// developer's run #1 in the lead's chat, which is `status` now: three
 /// messages, one of yours before the last, and a step or two after each.
 fn worked(status: RunStatus) -> App {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Resized {
         width: 120,
         height: 32,
     });
-    app.update(Msg::Runs(vec![run(1, "all", status)]));
+    app.update(Msg::Runs(vec![run(1, "shop", status)]));
     says(&mut app, 10, "r1", 10, "I'll look.");
     says(&mut app, 20, "r1", 20, "It's the clock.");
-    app.update(posted(30, &message(30, "all", "you", "you", "And qa?")));
+    app.update(posted(30, &message(30, "shop", "you", "you", "And qa?")));
     says(&mut app, 40, "r1", 40, "Fixed.");
     let mut failed = call("r1", "run_command", "cargo test");
     failed.status = StepStatus::Failed;
@@ -64,9 +64,9 @@ fn a_run_that_has_ended_is_its_last_message_and_a_line_that_counts_the_rest() {
     assert_eq!(rows(&worked(RunStatus::Completed)), FOLDED);
 
     // Its number counts the messages that aren't loaded.
-    let mut app = app();
-    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
-    let mut last = message(9, "all", "developer", "bot", "Done.");
+    let mut app = in_shop();
+    app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
+    let mut last = message(9, "shop", "developer", "bot", "Done.");
     (last.run_id, last.reply) = (Some("r1".into()), Some(6));
     app.update(posted(9, &last));
     let counted = drawn(&app);
@@ -76,12 +76,12 @@ fn a_run_that_has_ended_is_its_last_message_and_a_line_that_counts_the_rest() {
 /// forged lists no run from long ago: it has ended for all that.
 #[test]
 fn a_run_that_isnt_listed_anymore_has_ended() {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Runs(vec![run(7, "ops", RunStatus::Running)]));
     for (seq, number) in [(1, 0), (2, 1)] {
         let mut said = message(
             seq,
-            "all",
+            "shop",
             "developer",
             "bot",
             &format!("Message {number}."),
@@ -106,7 +106,7 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
     let leave: [fn(&mut App); 2] = [
         |app| {
             app.open("@qa");
-            app.open("all");
+            app.open("shop");
         },
         |app| {
             app.show(Screen::Files, Focus::Within);
@@ -117,10 +117,10 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
         let mut app = worked(RunStatus::Waiting);
         let before = rows(&app);
         assert!(before.contains(&"   │ I'll look.".into()), "{before:#?}");
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
         assert_eq!(rows(&app), before);
         // Listed again, it has still ended as you looked.
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
         assert_eq!(rows(&app), before);
         leave(&mut app);
         assert_eq!(rows(&app), FOLDED);
@@ -132,7 +132,7 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
 #[test]
 fn a_followed_run_opens_its_steps_then_folds_then_opens_whole() {
     let mut app = worked(RunStatus::Waiting);
-    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+    app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
     let first = "· 1 command · 1 read · 1 failed";
     let at = row_of(&app, first);
     click_on(&mut app, first);
@@ -185,12 +185,12 @@ fn an_opened_runs_line_stays_where_the_chat_has_rows_to_spare() {
 fn a_place_at_a_folded_message_holds() {
     let mut app = worked(RunStatus::Waiting);
     for seq in 50..90 {
-        let yours = message(seq, "all", "you", "you", &format!("line {seq}"));
+        let yours = message(seq, "shop", "you", "you", &format!("line {seq}"));
         app.update(posted(seq, &yours));
     }
-    let clock = app.logs["all"].spot_of("m20").expect("the message");
+    let clock = app.logs["shop"].spot_of("m20").expect("the message");
     app.place = crate::tui::view::place_of(&app, &clock);
-    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+    app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
     app.show(Screen::Files, Focus::Within);
     app.show(Screen::Chat, Focus::Typing);
     let text = screen(&app, 120, 32);
@@ -204,7 +204,7 @@ fn a_place_at_a_folded_message_holds() {
 fn failed(number: u64, why: &str) -> RunSummary {
     RunSummary {
         error: Some(why.into()),
-        ..run(number, "all", RunStatus::Failed)
+        ..run(number, "shop", RunStatus::Failed)
     }
 }
 
@@ -214,7 +214,7 @@ fn failed(number: u64, why: &str) -> RunSummary {
 fn how_a_run_broke_off_or_was_stopped_stands_under_it() {
     let mut app = worked(RunStatus::Completed);
     app.update(Msg::Runs(vec![failed(1, "its budget\u{1b}[2J is used up")]));
-    let mut notice = message(50, "all", "forge", "forge", "run #1 failed: its budget");
+    let mut notice = message(50, "shop", "forge", "forge", "run #1 failed: its budget");
     notice.run_id = Some("r1".into());
     app.update(posted(50, &notice));
     let line = "     · 2 earlier messages · 1 edit · 1 command · 1 read · 1 failed";
@@ -238,7 +238,7 @@ fn how_a_run_broke_off_or_was_stopped_stands_under_it() {
     let after = &rows[at.expect("how it ended") + 1];
     assert!(after.starts_with("       "), "set in: {after:?}");
 
-    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Cancelled)]));
+    app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Cancelled)]));
     assert_eq!(ends(&app), ["     ■ stopped 01:00", line]);
 }
 
@@ -246,22 +246,22 @@ fn how_a_run_broke_off_or_was_stopped_stands_under_it() {
 /// its time; one that only read for your `@all` hasn't.
 #[test]
 fn a_run_that_ended_without_a_word_says_so_where_it_began() {
-    let mut app = app();
-    app.update(posted(10, &message(10, "all", "you", "you", "Fix it.")));
-    app.update(posted(30, &message(30, "all", "you", "you", "Well?")));
+    let mut app = in_shop();
+    app.update(posted(10, &message(10, "shop", "you", "you", "Fix it.")));
+    app.update(posted(30, &message(30, "shop", "you", "you", "Well?")));
     let began = |run: RunSummary| RunSummary {
         created_at_ms: 10,
         ..run
     };
     app.update(Msg::Runs(vec![
-        began(reads(3, "qa", "all", RunStatus::Failed)),
-        began(run(2, "all", RunStatus::Cancelled)),
+        began(reads(3, "qa", "shop", RunStatus::Failed)),
+        began(run(2, "shop", RunStatus::Cancelled)),
         began(failed(1, "Claude Code didn't start")),
         began(run(4, "ops", RunStatus::Cancelled)),
     ]));
     let read = called(1, 12, "r2", "read_file", "src/lib.rs");
     app.update(Msg::Activity(vec![read]));
-    let mut notice = message(40, "all", "forge", "forge", "run #1 failed: Claude Code");
+    let mut notice = message(40, "shop", "forge", "forge", "run #1 failed: Claude Code");
     notice.run_id = Some("r1".into());
     app.update(posted(40, &notice));
     assert_eq!(
@@ -290,7 +290,7 @@ fn a_message_from_a_run_elsewhere_stands_by_itself() {
     let mut app = worked(RunStatus::Completed);
     app.update(Msg::Runs(vec![
         run(2, "#61", RunStatus::Running),
-        run(1, "all", RunStatus::Completed),
+        run(1, "shop", RunStatus::Completed),
     ]));
     says(&mut app, 50, "r2", 50, "See #61.");
     says(&mut app, 60, "r2", 60, "And #62.");
@@ -317,10 +317,10 @@ fn older_messages_of_a_folded_run_move_nothing() {
     let mut app = worked(RunStatus::Completed);
     press(&mut app, KeyCode::PageUp);
     let before = rows(&app);
-    let mut first = message(2, "all", "developer", "bot", "First of all.");
+    let mut first = message(2, "shop", "developer", "bot", "First of all.");
     first.run_id = Some("r1".into());
     // Two were before those loaded, by the last one's number.
-    app.logs.get_mut("all").unwrap().entries[3].reply = Some(4);
+    app.logs.get_mut("shop").unwrap().entries[3].reply = Some(4);
     let counted = rows(&app);
     app.update(posted(2, &first));
     let now = rows(&app);

@@ -95,13 +95,18 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 
 ## Ask a bot
 
-You talk to bots in the lead's chat, first in the sidebar under its name (Travis), in a project's
-chat, which has the project's name (`#shop`), on a card and in another bot's own chat. In the lead's
-chat is every bot; in a project's chat are its bots and the lead.
+You talk to bots in the lead's chat, the first tab, under its name (Travis), in a project's chat,
+which you open from the `projects` tab, on a card and in another bot's own chat. In the lead's chat
+is every bot; in a project's chat are its bots and the lead.
+
+The `projects` tab lists all projects: what each is about, its cards by column, who works on which,
+and whether one asks you something. `⏎` opens one, `esc` twice goes back to the list, and `^j`/`^k`
+go to the next one and the one before from anywhere. Projects nobody has touched for three days are
+counted at the end (`4 quiet`); `⏎` there lists them. With one project the tab opens on it.
 
 Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
 shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat
-(`@docs-writer` in the sidebar) needs no mention.
+(`docs-writer` in the sidebar beside a project's chat) needs no mention.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every

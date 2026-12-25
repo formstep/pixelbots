@@ -14,7 +14,8 @@ and projects.md differ in how something looks, this holds.
 
 Part 1's drawings are printed by a test, in every state at 80×24 and 120×40, with color and without
 (`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`), and part
-6's by `a_finished_card_as_drawn` and parts 2, 3 and 5's by `the_projects_screens_as_drawn` in the same way.
+6's by `a_finished_card_as_drawn`, parts 2, 3 and 5's by `the_projects_screens_as_drawn` and the page of all
+projects by `the_overview_as_drawn` in the same way.
 The others are made by hand, and so are Forge's lines in part 3. In color, the `│` beside the
 sidebar is only space.
 Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gives a tall terminal.
@@ -393,6 +394,10 @@ its line and the comment's confirm row go.
 it asks for; a stop starts nobody, also with a message of yours waiting.
 
 ## 2. The sidebar
+
+Since card #147 it stands beside a project's chat only, and has its two lists alone. The rows `◆ waiting`, `# all`
+and `12 quiet` and the page of the quiet ones are gone: Travis is a tab, what waits is a part of it, and the quiet
+ones are listed under all projects (project-page-screens.md, part 2). The sidebar itself goes with card #148.
 
 Three of them at 80×24, each 26 columns wide. From the left: one project with `# all` picked;
 `csv-export` picked among three; `refunds` picked among fifteen.

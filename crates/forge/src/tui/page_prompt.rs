@@ -1,9 +1,9 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
-//! the board, the files, the factory and the settings, so that you can ask a
-//! bot from wherever you are; on a card's own page it writes on the card
-//! (`card_page`). Here is where such a message goes, what it
-//! says it's about, and what came of it. Its keys are the composer's
-//! (`keys`), and it's drawn by `view::page_prompt`.
+//! all projects, the board, the files, the factory and the settings, so that
+//! you can ask a bot from wherever you are; on a card's own page it writes on
+//! the card (`card_page`). Here is where such a message goes, what it says
+//! it's about, and what came of it. Its keys are the composer's (`keys`), and
+//! it's drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, ComposerMode, Outgoing, Posted};
@@ -19,6 +19,8 @@ use std::fmt;
 /// in your message it would read as yours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum About {
+    /// All projects: which of them is lit, its name would say.
+    Projects,
     /// The board's columns, and the card that's picked there.
     Board(Option<u64>),
     /// A card's own page: what you write there is said on the card.
@@ -41,12 +43,18 @@ impl About {
             // `run` before it: `#152` alone would be a card's number.
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
             // The page's title says it.
-            Self::Card(_) | Self::Files | Self::Factory | Self::Log | Self::Settings => None,
+            Self::Projects
+            | Self::Card(_)
+            | Self::Files
+            | Self::Factory
+            | Self::Log
+            | Self::Settings => None,
         }
     }
 
     fn screen(self) -> Screen {
         match self {
+            Self::Projects => Screen::Projects,
             Self::Board(_) | Self::Card(_) => Screen::Board,
             Self::Files => Screen::Files,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
@@ -172,7 +180,8 @@ impl App {
             return None;
         }
         match self.screen {
-            Screen::Chat | Screen::Waiting | Screen::Quiet | Screen::Memory => None,
+            Screen::Chat | Screen::Waiting | Screen::Memory => None,
+            Screen::Projects => Some(About::Projects),
             Screen::Board => Some(match self.board.open {
                 Some(card) => About::Card(card),
                 None => About::Board(self.board.current().map(|card| card.number)),

@@ -396,7 +396,7 @@ fn place(screen: Screen) -> &'static str {
         Screen::Board => "the board",
         Screen::Memory => "a bot's memory",
         Screen::Factory => "the factory",
-        Screen::Files | Screen::Settings | Screen::Waiting | Screen::Quiet => screen.name(),
+        Screen::Projects | Screen::Files | Screen::Settings | Screen::Waiting => screen.name(),
     }
 }
 

@@ -75,7 +75,7 @@ impl Details {
 pub fn switched_by_v(screen: Screen) -> bool {
     match screen {
         Screen::Board | Screen::Settings | Screen::Files | Screen::Memory => true,
-        Screen::Chat | Screen::Factory | Screen::Waiting | Screen::Quiet => false,
+        Screen::Chat | Screen::Projects | Screen::Factory | Screen::Waiting => false,
     }
 }
 
@@ -120,7 +120,7 @@ mod tests {
     fn v_switches_the_details_of_the_list_it_is_pressed_in_and_no_other() {
         let mut app = with_bots();
         assert!(
-            Screen::ALL.iter().all(|s| !app.details.shows(*s)),
+            (Details::SCREENS.iter()).all(|s| !app.details.shows(*s)),
             "every screen starts with its details off"
         );
         app.show(Screen::Board, Focus::Within);
@@ -151,10 +151,16 @@ mod tests {
         app.show(Screen::Waiting, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
         assert!(!app.details.shows(Screen::Waiting), "v does nothing there");
-        for screen in Screen::ALL
-            .into_iter()
-            .chain([Screen::Waiting, Screen::Memory])
-        {
+        for screen in [
+            Screen::Chat,
+            Screen::Projects,
+            Screen::Board,
+            Screen::Files,
+            Screen::Factory,
+            Screen::Settings,
+            Screen::Waiting,
+            Screen::Memory,
+        ] {
             assert_eq!(
                 super::switched_by_v(screen),
                 screen != Screen::Chat && Details::SCREENS.contains(&screen),

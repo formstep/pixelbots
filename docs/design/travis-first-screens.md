@@ -4,8 +4,8 @@ Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis i
 page. Where things stand and which keys go there is in
 [project-page-screens.md](project-page-screens.md), and where they differ, that holds.
 
-Status: designer's sketch for card #128 (2026-12-25). Card #127 built his row, his chat and the
-board of the only project; what waits still has its own screen, the other bots their own chats, and a new
+Status: designer's sketch for card #128 (2026-12-25). Card #127 built his chat and the
+board of the only project, and card #147 made him the first tab; what waits still has its own screen, the other bots their own chats, and a new
 factory its form, until the cards that change those. It draws what
 [travis-first.md](travis-first.md) decides (ADR 50, ADR 51, ADR 53). What isn't named here stays as drawn in
 [project-screens.md](project-screens.md). Part 2b draws ADR 53: what waits stands in Travis's chat. Where
@@ -15,63 +15,13 @@ proposed and wait for Onur's word.
 The drawings are made by hand. Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md
 gives a tall terminal. "Travis" is the name in the lead's `bot.toml`: another factory shows its own.
 
-## 1. The sidebar
+## 1. Travis's tab
 
-At 80 columns, 26 wide. From the left: a new factory; Travis picked; `csv-export` picked while Travis himself
-asks something.
+**Travis is the first tab,** by his spark and his name. The spark turns while he works, but not for a roll call.
+His chat has the whole width, and no list stands beside it. His tab doesn't say what waits: the count does.
 
-```
-   ✹ Travis               │   ✹ Travis     working   │   ✹ Travis    asks you   │
-                          │                          │                          │
-   projects               │   projects               │   projects               │
-   shop                   │   shop          8 left   │   shop          8 left   │
-                          │   csv-export    3 left   │   csv-export    3 left   │
-                          │   ios-pairing asks you   │   ios-pairing asks you   │
-                          │   12 quiet               │   12 quiet               │
-                          │                          │                          │
-                          │   bots                   │   its bots               │
-                          │   ·✢· developer on #83   │   ·✢· developer on #83   │
-                          │    ❋  qa         ◆ #82   │    ❋  qa         ◆ #82   │
-                          │    ✽  reviewer           │                          │
-```
-
-At 120, 30 wide:
-
-```
-   ✹ Travis         working   │
-```
-
-### The rules
-
-- **Travis's row is the first.** His spark is in his hue, and his name is bold as every bot's.
-- **At its right edge** stands `asks you` in the accent, only for an ask that arose in his own chat, as on a
-  project's row. Else `working` in `good`. That other things wait isn't said here: the header counts them. While
-  he's picked, `asks you` isn't there.
-- **He's in no list under it,** neither `bots` nor `its bots`.
-- **While he's picked,** `bots` has every other bot and what each is on. It's cut as part 2 of
-  project-screens.md says. With no other bot the heading goes too.
-- **`↑/↓` go through places:** Travis, the projects, the quiet ones. `↑` stops at Travis. A bot isn't a place, so
-  the arrows pass by. A click on a bot opens its page, and `esc` there comes back. By key, bots are on
-  `factory · bots`.
-- **Under 64 columns** there's no sidebar. Over the chat stands `✹ Travis`, bold, while there's a row for it: an
-  open ask takes it.
-- **Without color** a row that's picked is reversed, and the words at the right edge say the rest.
-
-### What the build does, and which sentences change
-
-The rows `◆ waiting` and `# all` go, and the lead's row takes their place. A bot's row opens the factory page at
-that bot.
-
-**DESIGN.md**
-- **Layout, "The sidebar",** at its start: "First stands the lead, by its spark and its name. It's in no list of
-  bots below, and its row doesn't say what waits: the header does." At its end: "The arrows go through the
-  places you can write in. A bot's row is opened by a click."
-
-**Spec**
-- **§17.2, chat:** "sidebar with ◆ waiting, `# all`, the projects" becomes "sidebar with the lead by its name,
-  the projects".
-- **§17.3:** "`↑`/`↓` change the project or bot, with waiting above them" becomes "`↑`/`↓` go to the lead's chat or
-  a project".
+The full drawings below are from before that: the list at the left of each is gone from his tab, and the header
+has the tabs of project-page-screens.md, part 7.
 
 ## 2. Travis's chat
 
@@ -725,7 +675,7 @@ After `pgdn`, at its end, right of the sidebar at 80×24:
   the rest of what's in view is left, it's `… 5 more lines · pgdn`.
 - **The title, a `!` line and the answers stay.** `y` is taken once the last line was in view. The footer names
   `y` from then on.
-- **After `y`** you stay in Travis's chat, as more may wait there, and the new project is in the sidebar. One
+- **After `y`** you stay in Travis's chat, as more may wait there, and the new project is on the overview. One
   notice says what's new on disk:
   `docs is new in bots/docs: commit it to share it with your team.`
 - **After `n`** nothing is made. To leave out one bot, tell him, and he proposes again.

@@ -1,6 +1,5 @@
 //! What's picked (spec §17.2): the lead's chat or one project. The sidebar
-//! lists what there is to pick, and the bots it lists are those of what's
-//! picked. A bot's own chat is opened over it: what you came from stays
+//! lists the projects, and the bots it lists are those of what's picked. A bot's own chat is opened over it: what you came from stays
 //! picked.
 //!
 //! The board shows what's picked in the chat: a project's cards, or every
@@ -9,8 +8,8 @@
 //! as it's a view and no place. With one project there's one board.
 //!
 //! A project nobody has used for a while is quiet, as forged says: it's
-//! listed only while it's picked, and the page of the quiet ones
-//! (`quiet`) has the others.
+//! listed only while it's picked, and the overview (`overview`) has the
+//! others.
 
 use super::app::{App, Effect, board};
 use forge_proto::{ALL, LEAD_CHAT, ProjectInfo};
@@ -21,8 +20,7 @@ impl App {
         &self.picked
     }
 
-    /// Whether the sidebar lists `project`, and not only the page of the
-    /// quiet ones.
+    /// Whether the sidebar lists `project`, and not only the overview.
     pub(super) fn lists(&self, project: &ProjectInfo) -> bool {
         !project.quiet || project.name == self.picked()
     }
@@ -33,20 +31,11 @@ impl App {
         projects.filter(|project| self.lists(project))
     }
 
-    /// The lead's chat, then the projects the sidebar lists.
-    pub fn places(&self) -> Vec<&str> {
-        self.projects_after(LEAD_CHAT)
-    }
-
     /// The boards there are: every project's cards, then each project's that
     /// the sidebar lists.
     pub fn boards(&self) -> Vec<&str> {
-        self.projects_after(ALL)
-    }
-
-    fn projects_after<'a>(&'a self, first: &'a str) -> Vec<&'a str> {
         let projects = self.listed_projects().map(|project| project.name.as_str());
-        std::iter::once(first).chain(projects).collect()
+        std::iter::once(ALL).chain(projects).collect()
     }
 
     /// Where the board shown is among them, from one, and how many there
@@ -70,6 +59,12 @@ impl App {
             _ if self.picked == LEAD_CHAT => ALL.into(),
             _ => self.picked.clone(),
         }
+    }
+
+    /// Show the board of what's picked, if another one is shown.
+    pub(super) fn show_board_of_picked(&mut self) -> Vec<Effect> {
+        let picked = self.board_of_picked();
+        board(self.board.show(&picked))
     }
 
     /// `p` and `P` on the board: the board `by` further, around the ends.
@@ -178,14 +173,18 @@ mod tests {
     fn a_quiet_project_is_passed_over_unless_its_picked() {
         let mut app = with_bots();
         app.update(three(true));
-        assert_eq!(app.places(), ["all", "shop", "web"]);
+        let names = |app: &App| -> Vec<String> {
+            let listed = app.listed_projects();
+            listed.map(|project| project.name.clone()).collect()
+        };
+        assert_eq!(names(&app), ["shop", "web"]);
         app.open("docs");
-        assert_eq!(app.places(), ["all", "shop", "web", "docs"]);
+        assert_eq!(names(&app), ["shop", "web", "docs"]);
         assert_eq!(app.board_among(), Some((4, 4)));
         app.open("web");
-        assert_eq!(app.places(), ["all", "shop", "web"]);
+        assert_eq!(names(&app), ["shop", "web"]);
         app.update(three(false));
-        assert_eq!(app.places(), ["all", "shop", "web", "docs"], "it woke");
+        assert_eq!(names(&app), ["shop", "web", "docs"], "it woke");
     }
 
     /// With one project there's one board, whatever is picked in the chat,

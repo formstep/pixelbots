@@ -21,10 +21,10 @@ mod links;
 mod log;
 mod memory;
 mod new_factory;
+mod overview;
 mod page_prompt;
 mod palette;
 mod panes;
-mod quiet;
 mod reading;
 mod routines;
 mod rows;
@@ -173,6 +173,11 @@ pub fn without_blanks(app: &App) -> Option<Place> {
 /// what's read is what was drawn.
 pub fn install_window(app: &App) -> (usize, usize) {
     chat::install_window(app, page(app))
+}
+
+/// How many entries the page of all projects shows, as it's laid out now.
+pub fn overview_shown(app: &App) -> usize {
+    overview::shown(app, page(app))
 }
 
 /// Whether the runs' page shows the selected run's steps only in part, so
@@ -328,7 +333,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
         rows.push(Row::text(MARGIN, "No factory yet.", t.strong));
         rows.push(Row::text(
             MARGIN,
-            "The chat asks what it needs to make one.",
+            "The first tab asks what it needs to make one.",
             t.muted,
         ));
         rows::paint(frame, body, &rows);
@@ -343,7 +348,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
         Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
-        Screen::Quiet => quiet::quiet(frame, app, t, page),
+        Screen::Projects => overview::overview(frame, app, t, page),
         Screen::Memory => memory::memory(frame, app, t, page),
         Screen::Settings => settings::settings(frame, app, t, page),
     });
@@ -352,15 +357,17 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::replies::tests::piece;
     use crate::tui::activity::tests::{call, called, event};
-    use crate::tui::app::tests::{delta, message, posted};
+    use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
     use crate::tui::projects::tests::{listed, shop};
     use crate::tui::spots::Target;
     use forge_proto::{
-        Ask, BotInfo, BotStatus, Keep, RunDetail, RunStatus, StepInfo, StepKind, StepStatus,
+        Ask, BotInfo, BotStatus, Keep, RunDelta, RunDetail, RunStatus, StepInfo, StepKind,
+        StepStatus,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -468,6 +475,13 @@ pub(crate) mod tests {
         app
     }
 
+    /// The same in `shop`'s chat, which has the sidebar beside it.
+    pub(super) fn in_shop() -> App {
+        let mut app = app();
+        app.open("shop");
+        app
+    }
+
     #[test]
     fn an_ask_shows_in_place_with_its_five_answers() {
         let mut app = app();
@@ -540,25 +554,31 @@ pub(crate) mod tests {
 
     #[test]
     fn chat_fits_80_by_24_with_header_sidebar_messages_and_footer() {
-        let mut app = app();
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
-        app.update(posted(1, &message(1, "all", "you", "you", "fix the build")));
-        app.update(delta("On it, looking at"));
+        let mut app = in_shop();
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
+        app.update(posted(
+            1,
+            &message(1, "shop", "you", "you", "fix the build"),
+        ));
+        app.update(Msg::Delta(RunDelta {
+            channel: "shop".into(),
+            ..piece("run-1", 0, "On it, looking at")
+        }));
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("   forge   chat  board  files  factory  settings"),
+            rows[0].starts_with("   forge   ✹ Travis  projects  board  files  factory  settings"),
             "{}",
             rows[0]
         );
-        assert!(rows[0].ends_with("◆ 0 waiting   acme"), "{}", rows[0]);
+        assert!(rows[0].ends_with("◆ 0 waiting"), "{}", rows[0]);
         assert!(
-            rows[1].starts_with("───────────━━━━──"),
+            rows[1].starts_with("─────────────────────━━━━━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
-        assert!(rows[2].starts_with("   ✹ Travis"), "{text}");
-        assert_eq!(text.matches("✹ Travis").count(), 1, "its row says it");
+        assert!(rows[2].starts_with("   projects"), "{text}");
+        assert_eq!(text.matches("✹ Travis").count(), 1, "its tab says it");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
@@ -623,11 +643,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_bots_message_has_its_avatar_its_run_and_what_it_did() {
-        let mut app = app();
-        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
-        let mut first = message(10, "all", "developer", "bot", "I'll run the tests.");
+        let mut app = in_shop();
+        app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
+        let mut first = message(10, "shop", "developer", "bot", "I'll run the tests.");
         first.run_id = Some("r1".into());
-        let mut second = message(30, "all", "developer", "bot", "Fixed.");
+        let mut second = message(30, "shop", "developer", "bot", "Fixed.");
         second.run_id = Some("r1".into());
         app.update(posted(10, &first));
         app.update(posted(30, &second));
@@ -736,9 +756,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_bar_is_a_background_with_no_character_on_it() {
-        let mut app = app();
-        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
-        app.update(posted(2, &message(2, "all", "you", "you", "Thanks.")));
+        let mut app = in_shop();
+        app.update(posted(1, &message(1, "shop", "developer", "bot", "Done.")));
+        app.update(posted(2, &message(2, "shop", "you", "you", "Thanks.")));
         let marked = buffer(&app, &Theme::color(), 120, 32);
         let mut shown = marked.clone();
         solid(&mut shown);

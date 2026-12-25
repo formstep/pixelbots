@@ -1,14 +1,17 @@
 //! Moving around the TUI (spec §17.3). Esc steps out to navigating, from
 //! the composer or from a screen's own list. While navigating, ←/→ change
-//! the screen in the header's order and, in the chat, ↑/↓ go through the
-//! sidebar's rows (`side`); Enter or typing goes back to the composer, and
-//! ↓ or Enter steps into the list of a screen that has one. Arrows alone
-//! do it all: no letter is needed to move. From a page's list or its
-//! header, tab writes in the prompt under it (`page_prompt`), and esc there
-//! goes back to the list.
+//! the tab in the header's order (`tabs`). In the lead's chat ↑/↓ scroll
+//! then and tab opens what waits; in a project's they go through the
+//! sidebar's rows (`side`), and another esc goes to all projects. Enter or
+//! typing goes back to the composer, and ↓ or Enter steps into the list of a
+//! screen that has one. Arrows alone do it all: no letter is needed to move.
+//! From a page's list or its header, tab writes in the prompt under it
+//! (`page_prompt`), and esc there goes back to the list.
 
 use crate::tui::app::{App, Effect, Focus, Screen, board};
+use crate::tui::tabs::Tab;
 use crate::tui::view::Reading;
+use forge_proto::{ALL, LEAD_CHAT};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -26,7 +29,7 @@ impl App {
             }
             Screen::Files => vec![Self::load_files()],
             Screen::Settings => self.load_settings(),
-            Screen::Chat | Screen::Waiting | Screen::Quiet | Screen::Memory => Vec::new(),
+            Screen::Chat | Screen::Projects | Screen::Waiting | Screen::Memory => Vec::new(),
         }
     }
 
@@ -38,7 +41,11 @@ impl App {
         self.settings.read = None;
         // A chat you left isn't moved behind your back.
         self.sought = None;
+        self.leaving_projects();
         if self.screen != screen {
+            if self.screen == Screen::Projects {
+                self.left_overview();
+            }
             self.left_page();
             self.folds.left();
             self.board.back_to = None;
@@ -51,13 +58,22 @@ impl App {
     pub(super) fn navigating(&mut self, key: KeyEvent) -> Vec<Effect> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Left => return self.step_screen(-1),
-            KeyCode::Right => return self.step_screen(1),
+            KeyCode::Left => return self.step_tab(-1),
+            KeyCode::Right => return self.step_tab(1),
             _ => {}
         }
+        let leads = self.tab() == Tab::Lead;
         match (self.screen, key.code) {
+            (Screen::Chat, KeyCode::Up) if leads => return self.scroll_chat(-1),
+            (Screen::Chat, KeyCode::Down) if leads => return self.scroll_chat(1),
+            (Screen::Chat, KeyCode::Tab) if leads && self.waiting() > 0 => {
+                return self.open_waiting();
+            }
             (Screen::Chat, KeyCode::Up) => return self.step_side(-1),
             (Screen::Chat, KeyCode::Down) => return self.step_side(1),
+            (Screen::Chat, KeyCode::Esc) if !leads && self.has_overview() => {
+                return self.show_overview();
+            }
             (Screen::Chat, KeyCode::Enter | KeyCode::Backspace) => self.focus = Focus::Typing,
             // A bot's chat is its page's first tab; its memory the next.
             (Screen::Chat, KeyCode::Tab) => {
@@ -70,8 +86,6 @@ impl App {
                 self.focus = Focus::Typing;
                 self.composer.push(c);
             }
-            (Screen::Waiting, _) => return self.waiting_passed(key),
-            (Screen::Quiet, _) => return self.quiet_passed(key),
             (screen, KeyCode::Down | KeyCode::Enter) if screen.has_list() => {
                 self.focus = Focus::Within;
             }
@@ -80,20 +94,11 @@ impl App {
         Vec::new()
     }
 
-    /// The screen left (`-1`) or right (`1`) of this one in the header;
-    /// none past the ends. The keys stay on the header.
-    fn step_screen(&mut self, by: isize) -> Vec<Effect> {
-        let next = self.screen.index().saturating_add_signed(by);
-        match Screen::ALL.get(next) {
-            Some(screen) if *screen != self.screen => self.show(*screen, Focus::Navigating),
-            _ => Vec::new(),
-        }
-    }
-
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
-    /// on (down) or back (up): the file on the Files screen; on the factory
-    /// page a page of what's picked, or of the selected run's steps; else
-    /// what was said on the open card or in the chat.
+    /// on (down) or back (up): the file on the Files screen; a page of all
+    /// projects; on the factory page a page of what's picked, or of the
+    /// selected run's steps; else what was said on the open card or in the
+    /// chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
@@ -101,6 +106,7 @@ impl App {
         }
         match self.screen {
             Screen::Files => self.read_on(by),
+            Screen::Projects => self.page_overview(by),
             Screen::Factory if self.factory.part.is_list() => {
                 let page = if by > 0 {
                     Reading::next_page
@@ -122,10 +128,31 @@ impl App {
         self.focus = Focus::Navigating;
     }
 
-    /// `/` anywhere but in a draft: the chat's composer with the command
+    /// The chat a command is written in, where what comes of it is said: from
+    /// a project's chat or its board that project's, from a bot's its own,
+    /// and from anywhere else the lead's.
+    pub(super) fn go_to_commands(&mut self) -> Vec<Effect> {
+        let chat = match self.screen {
+            Screen::Chat | Screen::Memory => self.current.clone(),
+            Screen::Board => {
+                let its = (self.board.open).and_then(|card| self.board.project_of(card));
+                let project = its.unwrap_or(&self.board.picked);
+                let project = Some(project).filter(|project| *project != ALL);
+                project.unwrap_or(LEAD_CHAT).to_string()
+            }
+            Screen::Projects
+            | Screen::Files
+            | Screen::Factory
+            | Screen::Settings
+            | Screen::Waiting => LEAD_CHAT.to_string(),
+        };
+        self.go_to_chat(&chat, Focus::Typing)
+    }
+
+    /// `/` anywhere but in a draft: a chat's composer with the command
     /// palette open (spec §6.4).
     pub(in crate::tui) fn start_command(&mut self) -> Vec<Effect> {
-        let effects = self.show(Screen::Chat, Focus::Typing);
+        let effects = self.go_to_commands();
         if self.composer.is_empty() {
             self.composer.push('/');
         } else {

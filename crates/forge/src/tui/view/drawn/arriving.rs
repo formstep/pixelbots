@@ -432,12 +432,14 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "Twice in a row, in Waiting",
-        "                          │     ! didn't come in 14:12 ·
-   projects               │       `cargo test` failed again ·
-   shop                   │       nothing of yours has changed
-   csv-export             │     ⋯ the rest: o opens card #80
-                          │
-   its bots               │     ◆ #80 didn't come in, twice in a row: try",
+        "     ! didn't come in 14:12 · `cargo test` failed again ·
+       nothing of yours has changed
+     ⋯ 12 lines before these: o opens card #80
+   │ test filter::keeps_the_totals ... FAILED
+   │ assertion failed: left 3, right 4, at tests/filter.rs:41
+   │ test result: FAILED. 41 passed; 1 failed
+
+     ◆ #80 didn't come in, twice in a row: try again?",
     ),
     (
         "Not tested",

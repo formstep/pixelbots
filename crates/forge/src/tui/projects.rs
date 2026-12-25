@@ -1,10 +1,10 @@
 //! The factory's projects as the TUI knows them (spec §6.1): which there
-//! are, what each is about and which bots are in it. The sidebar lists
-//! them under the lead, the header names the main one, and Settings says
+//! are, what each is about and which bots are in it. The overview and the
+//! sidebar list them, the header names the main one, and Settings says
 //! where their folders are. forged makes and changes them; the TUI only
 //! asks for the list again when one is.
 
-use super::app::{App, Effect, board};
+use super::app::{App, Effect, Focus, Screen, board};
 use forge_proto::ProjectInfo;
 
 /// The projects, and how the last time they were asked for went.
@@ -44,8 +44,15 @@ impl App {
         listed: Result<Vec<ProjectInfo>, String>,
     ) -> Vec<Effect> {
         let had_one = self.projects.list.len() == 1;
-        self.keep_line_shown(|app| app.projects.take(listed));
-        let mut effects = self.quiet_listed();
+        self.keep_overview(|app| app.keep_line_shown(|app| app.projects.take(listed)));
+        let mut effects = Vec::new();
+        // There's nothing to choose between.
+        if self.screen == Screen::Projects && !self.has_overview() {
+            effects.extend(self.all_projects(match self.focus {
+                Focus::Typing => Focus::Typing,
+                Focus::Navigating | Focus::Within => Focus::Navigating,
+            }));
+        }
         if had_one || !self.has_other_boards() {
             effects.extend(board(self.board.turn_to(&self.board_of_picked())));
         }
@@ -99,10 +106,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         let old = project("old", &[]);
         app.update(listed(vec![old, shop(&[]), project("new", &[])]));
-        assert_eq!(
-            app.sidebar_rows(),
-            ["all", "shop", "new", "old", "@developer"]
-        );
+        assert_eq!(app.sidebar_rows(), ["shop", "new", "old", "@developer"]);
         assert_eq!(app.projects.main().map(|p| p.name.as_str()), Some("shop"));
     }
 

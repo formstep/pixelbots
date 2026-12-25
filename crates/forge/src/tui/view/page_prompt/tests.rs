@@ -59,6 +59,7 @@ fn it_says_whom_you_would_ask_and_about_what() {
     let ask = "Ask lead · @ another bot";
     for (name, page, _) in PAGES {
         let says = match name {
+            "all projects" => "Ask lead for something · @ another bot · / commands",
             "the board" => "Ask lead about #64 · @ another bot",
             "runs" => "Ask lead about run #1 · @ another bot",
             _ => ask,

@@ -224,10 +224,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn right_of_the_chat_is_the_board_and_down_steps_into_its_cards() {
+    fn right_of_the_projects_is_the_board_and_down_steps_into_its_cards() {
         let mut app = with_bots();
         app.update(listed(vec![shop(&["developer"]), project("web", &[])]));
         press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Right);
         let loads = press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
         let wanted = [
@@ -270,7 +271,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Up);
         assert_eq!(app.focus, Focus::Navigating, "up from the top card too");
         press(&mut app, KeyCode::Left);
-        assert_eq!(app.screen, Screen::Chat);
+        assert_eq!(app.screen, Screen::Projects);
     }
 
     #[test]

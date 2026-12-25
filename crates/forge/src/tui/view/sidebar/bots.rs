@@ -8,7 +8,7 @@ use super::super::rows::Row;
 use super::super::text::tail_cut;
 use super::{List, apart, chat_row, is_open, width};
 use crate::tui::app::{App, Screen};
-use crate::tui::side::{Row as SideRow, Side};
+use crate::tui::side::Side;
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus, LEAD_CHAT};
 use ratatui::style::Style;
@@ -19,7 +19,7 @@ const LEAST: usize = 3;
 
 pub(super) fn bots(app: &App, t: &Theme, across: u16) -> List {
     let bots = app.listed_bots();
-    let is_open = |bot: &&BotInfo| is_open(app, &SideRow::Chat(format!("@{}", bot.id)));
+    let is_open = |bot: &&BotInfo| is_open(app, &format!("@{}", bot.id));
     List {
         side: Side::Bots,
         heading: if app.picked() == LEAD_CHAT {
@@ -30,7 +30,6 @@ pub(super) fn bots(app: &App, t: &Theme, across: u16) -> List {
         open: bots.iter().position(is_open),
         rows: bots.iter().map(|bot| line(app, t, bot, across)).collect(),
         asks: Vec::new(),
-        foot: None,
     }
 }
 

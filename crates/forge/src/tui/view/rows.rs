@@ -19,8 +19,8 @@ pub(super) struct Row {
     /// The stretches a click goes somewhere from, and where to: the column
     /// each starts at and its width.
     targets: Vec<(u16, u16, Target)>,
-    /// The bot it says the work of, by its id, if it does.
-    bot: Option<String>,
+    /// The bots it says the work of, by their ids.
+    bots: Vec<String>,
     /// Whether it counts the bots that read for your `@all`.
     readers: bool,
     /// The columns before its own text: marks, and what it's set in by.
@@ -117,10 +117,10 @@ impl Row {
         self
     }
 
-    /// The row as the one that says what `bot` does.
+    /// The row as one that says what `bot` does.
     #[must_use]
     pub fn saying_work_of(mut self, bot: &str) -> Self {
-        self.bot = Some(bot.into());
+        self.bots.push(bot.into());
         self
     }
 
@@ -150,7 +150,7 @@ pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, ro
         };
         let own = column(usize::from(row.edge))..column(row.line.width());
         spots.note_text(y, own, row.broken);
-        if let Some(bot) = &row.bot {
+        for bot in &row.bots {
             spots.note_bot(bot);
         }
         if row.readers {

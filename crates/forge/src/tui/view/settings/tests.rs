@@ -286,7 +286,7 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   forge   chat  board  files  factory  settings"),
+        text.starts_with("   forge   ✹ lead  projects  board  files  factory  settings"),
         "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
@@ -309,28 +309,38 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 65 columns the five tabs fit 2 apart beside what waits on
-    // you; narrower, they close up so that it still fits.
+    // At 77 columns the six tabs fit 2 apart beside what waits on you;
+    // narrower, they close up, then `forge` goes, then the count's word.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            65,
-            "   forge   chat  board  files  factory  settings   ◆ 0 waiting",
+            77,
+            "   forge   ✹ lead  projects  board  files  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            65,
-            "   forge   chat  board  files  factory ‹settings›  ◆ 0 waiting",
+            77,
+            "   forge   ✹ lead  projects  board  files  factory ‹settings›  ◆ 0 waiting",
+        ),
+        (
+            Focus::Within,
+            71,
+            "   forge   ✹ lead projects board files factory settings  ◆ 0 waiting",
+        ),
+        (
+            Focus::Navigating,
+            71,
+            "   forge   ✹ lead projects board files factory‹settings› ◆ 0 waiting",
+        ),
+        (
+            Focus::Within,
+            63,
+            "   ✹ lead projects board files factory settings  ◆ 0 waiting",
         ),
         (
             Focus::Within,
             60,
-            "   forge   chat board files factory settings  ◆ 0 waiting",
-        ),
-        (
-            Focus::Navigating,
-            60,
-            "   forge   chat board files factory‹settings›  ◆ 0 waiting",
+            "   ✹ lead projects board files factory settings       ◆ 0",
         ),
     ] {
         app.focus = focus;
