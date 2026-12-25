@@ -56,8 +56,8 @@ instructions, its bots, its first cards. One ask, one yes.
 **Travis sets up bots.** When a job has nobody, the plan has a new bot in it: its name, its job, its
 instructions, and what it may do.
 
-- What a new bot may do is one of the ready-made sets that Forge ships (reads only; changes code and runs
-  tests; and so on). The ask shows the set in plain words. For more than that you change the bot's
+- A new bot may do what one of the bots Forge ships may do (reviewer reads only, developer changes code
+  and runs tests, and so on). The ask says it in plain words. For more than that you change the bot's
   permissions yourself.
 - The separate setup interview of each bot goes. Travis asks those questions before he proposes it.
 - He changes a bot's instructions the same way: he proposes, you see the difference and say yes.
@@ -85,7 +85,7 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
 | Part | Refused |
 |---|---|
 | **A new bot, or new instructions for one** (a new kind of ask, behind a rule in `bot.toml` that only the lead has) | From any run but one your own typed message started. From a run that read something from outside. An answer that's kept: you say yes each time |
-| **What it may do** | Anything but a ready-made set. Any change to an existing bot's permissions, the lead's included |
+| **What it may do** | Anything but what a bot that Forge ships may do. Any change to an existing bot's permissions, the lead's included |
 | **Its files** | The bot never writes them. Forge does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
 | **Its name** | One that's taken, by a bot, a project or `all` |
 | **From the iPhone** | "Answer this on the Mac" |
