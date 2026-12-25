@@ -26,15 +26,15 @@ they installed nothing but the app.
    with one tap and a look at the phone.
 2. **Talk.** They write to Travis, who leads the work, in a project or on a card, with pictures, and
    read the reply as it's written.
-3. **See.** The board, and what goes on in the factory.
+3. **See.** How each project's cards stand, and what goes on in the factory.
 
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
 answer in a moment, and let me put the phone away."
 
 ## What the app must do
 
-- Have three tabs at the bottom: **Chats**, **Board**, **Factory**. Chats begins with Travis, and the
-  projects follow him.
+- Have three tabs at the bottom: **Travis**, **Projects**, **Factory**. The first is his chat, under his
+  own name. A project is one page, its chat and then its cards, as in the terminal (ADR 54).
 - Show everything that waits for the person at the end of Travis's chat, in Forge's words, one tap
   away from every screen. Travis never puts an ask in his own words.
 - Be simple and polished, and at home on an iPhone. Onur named the Claude app as the example:

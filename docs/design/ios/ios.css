@@ -94,7 +94,7 @@
   --w: 393px;
   --h: 852px;
   --top: 59px;                /* the safe area's top */
-  --foot: 26px;               /* from the screen's bottom to what floats above it */
+  --foot: 34px;               /* the safe area's bottom: the tabs stand on it */
   --bar: 44px;
 }
 
@@ -210,8 +210,8 @@ b, strong { font-weight: 600; }
 .bar { position: absolute; left: var(--space-l); right: var(--space-l); top: var(--top); height: var(--bar); z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); }
 .bar-title { position: absolute; left: 60px; right: 76px; text-align: center; font: 600 17px/22px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.bar-title .spark { margin-right: 6px; }
-.bar-title .sym { font-size: 14px; margin-right: 4px; color: var(--muted); }
+.bar-title .spark { margin-right: var(--space-xs); }
+.bar-title .sym { font-size: 14px; margin-right: var(--space-xs); color: var(--muted); }
 .bar-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--tap); min-width: var(--tap); padding: 0 14px; border-radius: 22px; background: var(--glass); border: var(--hair) solid var(--glass-edge); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); color: var(--text); font: 600 17px/22px var(--sans); white-space: nowrap; flex: none; }
 .bar-button.round { padding: 0; width: var(--tap); }
 .bar-button .sym { font-size: 19px; }
@@ -665,9 +665,8 @@ b, strong { font-weight: 600; }
 .tabs .tab .sym { font-size: 24px; }
 .tabs .tab.on { color: var(--text); background: var(--raised); }
 
-/* The page's name, in the page. After it, muted, whose it is: the board's project. */
+/* The page's name, in the page. */
 .page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--sans); }
-.page-name .of { color: var(--muted); font-weight: 400; }
 .page-name + .section-label { margin-top: var(--space-m); }
 
 /* A list's lead is one cell: the spark, or a place's # in the same face. */
@@ -735,13 +734,8 @@ html[data-device="se"] { --keyboard: 260px; }
 /* "Show all 37" goes on from the rows' text. */
 .show-more.in-list { padding-left: calc(var(--lead) + var(--space-m)); }
 
-/* The project after "Board", when it's a menu: 44 to tap, in the room of its line. */
-.page-name .pick { display: inline-flex; align-items: center; gap: 6px; min-width: var(--tap); min-height: var(--tap); margin: min(0px, calc((1lh - var(--tap)) / 2)) 0; }
-.page-name .pick .sym { font-size: 0.55em; }
-.menu.under-name { left: var(--margin); top: calc(var(--top) + var(--bar) + 56px); }
-
-/* Asks wait in a factory that isn't shown. */
-.elsewhere { width: 6px; height: 6px; border-radius: 50%; background: var(--text); flex: none; }
+/* Asks wait in a factory that isn't shown: the sign of an ask, grey as it isn't here. A square of 6 on its corner. */
+.elsewhere { width: 6px; height: 6px; margin: 0 1px; border-radius: 1px; background: var(--muted); transform: rotate(45deg); flex: none; }
 
 /* After sending from a tab: the whole line is tapped and opens the chat. */
 .dock .starts.sent { align-items: center; min-height: var(--tap); margin: 0 var(--space-xs) calc(0px - var(--space-m)); }
@@ -751,8 +745,8 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* ---------- a place: a project's chat, or a card */
 
-/* What stays under the bar: what a project is about and the way to its board, or a card's title
-   and its facts. The text runs on under it and fades. It goes while you write. */
+/* What a project is about, first on its page; it scrolls with the cards. A card's title and its facts,
+   which stay under the bar: the text runs on under them and fades. They go while you write. */
 .place-head { padding-bottom: var(--space-s); }
 .place-head .both { display: flex; align-items: center; gap: var(--space-m); }
 .place-head .about { flex: 1; min-width: 0; min-height: var(--tap); display: flex; align-items: center; color: var(--muted); font: 400 var(--subheadline) var(--sans); }
@@ -765,7 +759,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .content.newest.under-bar > .place-head { position: absolute; z-index: 16; left: var(--margin); right: var(--margin); top: 0; padding-top: calc(var(--top) + var(--bar) + var(--space-s)); }
 .content.newest.under-bar > .place-head::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(0px - var(--margin)) calc(0px - var(--space-l)); background: linear-gradient(to bottom, var(--canvas) calc(100% - var(--space-l)), transparent); }
 
-/* The largest sizes: a project's head is two buttons, and a card's scrolls with its text. */
+/* The largest sizes: a project's head is a button, and a card's scrolls with its text. */
 [data-size^="ax"] .place-head .both { justify-content: space-between; }
 [data-size^="ax"] .place-head .about { flex: none; color: var(--text); font-weight: 600; }
 [data-size^="ax"] .place-head .about .lines { display: none; }
@@ -814,3 +808,21 @@ html[data-device="se"] { --keyboard: 260px; }
 .content.with-waits > .chat { flex: 0 1 auto; min-height: 0; margin-top: auto; padding-top: 0; overflow: hidden; justify-content: flex-end; }
 .content.with-waits > .chat > * { flex: none; }
 .content.with-waits > .waits { margin-top: var(--space-2xl); }
+
+/* ---------- the three tabs: Travis, Projects, Factory */
+
+/* The lead's tab is its spark, in the tabs' greys. The dot says it wrote something new. */
+.tabs .tab { position: relative; }
+.tabs .tab .spark { font-size: 30px; translate: 0 -2px; }   /* Menlo draws it 2 under the middle of its line */
+.tabs .tab .unread { position: absolute; left: 44px; top: 8px; }
+
+/* The lead's chat is a tab's first screen: the factory's name gives way to the title in the middle. */
+.factory-button:has(+ .bar-title) { max-width: calc(50% - 46px); }
+.factory-button + .bar-title { left: calc(50% - 38px); right: calc(50% - 38px); overflow: visible; }
+
+/* A chat fades out under what stands over it, as it does under the bar. */
+.content.with-waits > .reach, .content.with-waits > .failure { position: relative; z-index: 16; }
+.content.with-waits > .reach::after, .content.with-waits > .failure::after { content: ""; position: absolute; left: calc(0px - var(--margin)); right: calc(0px - var(--margin)); top: 100%; height: var(--space-2xl); background: linear-gradient(to bottom, var(--canvas) 40%, transparent); }
+
+/* How a message begins, on the row that opens its chat: one line, and at the largest sizes three. */
+[data-size^="ax"] .row-sub.begins { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
