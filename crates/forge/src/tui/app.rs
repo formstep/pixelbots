@@ -595,9 +595,12 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
+            // A request for work says where it would work, and whether that
+            // folder is linked here.
             kind if of_projects(kind) => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
+                Effect::Request(Request::LoadAsks),
             ],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             // The sidebar counts each bot's waiting notes.
