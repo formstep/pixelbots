@@ -4,7 +4,7 @@
 
 use forge_proto::{
     ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MessageInfo, ProjectInfo,
-    RoutineList, RunSummary, UsageSummary,
+    RoutineList, RunSummary, StepInfo, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -77,6 +77,21 @@ fn the_made_up_factory_is_in_the_wires_shape() {
             let messages = messages.as_array().expect("messages");
             assert!(messages.iter().all(|m| m["channel"] == **channel));
         }
-        assert_eq!(factory.as_object().expect("an object").len(), 9, "{file}");
+        let mut answers = 9;
+        // A run is asked for by itself, and only one with steps has its own.
+        if let Some(runs) = factory.get("run.get") {
+            answers += 1;
+            let listed = factory["run.list"].as_array().expect("runs");
+            for (run, steps) in runs.as_object().expect("runs") {
+                is_wire::<Vec<StepInfo>>(&format!("{file} run {run}"), steps);
+                let number: u64 = run.parse().expect("a run's number");
+                assert!(listed.iter().any(|r| r["number"] == number), "{run}");
+            }
+        }
+        assert_eq!(
+            factory.as_object().expect("an object").len(),
+            answers,
+            "{file}"
+        );
     }
 }

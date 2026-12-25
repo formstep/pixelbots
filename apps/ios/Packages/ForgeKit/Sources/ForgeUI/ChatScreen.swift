@@ -55,9 +55,9 @@ struct ChatScreen: View {
         .confirmationDialog(
             Text(verbatim: "Open \(asked?.absoluteString ?? "")?"),
             isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Open in Safari") { if let asked { openURL(asked) } }
+            titleVisibility: .visible, presenting: asked
+        ) { url in
+            Button("Open in Safari") { openURL(url) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -262,7 +262,11 @@ struct ChatScreen: View {
             let from = recent > 0 && lines[recent - 1].isDay ? recent - 1 : recent
             if isShort, card?.card.description?.isEmpty ?? true { nothing }
             ForEach(Array(lines[..<from])) { line in
-                view(line, lines, messages, seen)
+                // One view for each line, so that a long chat isn't built
+                // whole to count them.
+                VStack(alignment: .leading, spacing: Space.xxl) {
+                    view(line, lines, messages, seen)
+                }
             }
             // What it opens with is one row, laid out whole: where a lazy
             // stack guesses the height of long messages, a chat that opens

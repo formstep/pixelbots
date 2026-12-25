@@ -175,6 +175,8 @@ struct DemoChats: Sendable {
             \(rows.joined(separator: "\n"))
             }
             ```
+
+            The whole log is on [example.com](https://example.com/log).
             """
         let long = (1...400).map { "Order \($0) has its tax and its total, to the cent." }
         return (1...130).map { number in

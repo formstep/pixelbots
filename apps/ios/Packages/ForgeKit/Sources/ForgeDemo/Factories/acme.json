@@ -195,85 +195,118 @@
   "run.get": {
     "152": [
       {
+        "n": 1,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file site/menu.toml",
         "status": "finished",
-        "finished_at_ms": 1798108930000
+        "started_at_ms": 1798108929000,
+        "finished_at_ms": 1798108930000,
+        "secrets": []
       },
       {
+        "n": 2,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file site/export/index.md",
         "status": "finished",
-        "finished_at_ms": 1798108932000
+        "started_at_ms": 1798108931000,
+        "finished_at_ms": 1798108932000,
+        "secrets": []
       },
       {
+        "n": 3,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file site/build.toml",
         "status": "finished",
-        "finished_at_ms": 1798108934000
+        "started_at_ms": 1798108933000,
+        "finished_at_ms": 1798108934000,
+        "secrets": []
       },
       {
+        "n": 4,
         "kind": "tool_call",
         "tool": "run_command",
         "summary": "run_command zola build",
         "status": "finished",
-        "finished_at_ms": 1798108940000
+        "started_at_ms": 1798108939000,
+        "finished_at_ms": 1798108940000,
+        "secrets": []
       }
     ],
     "151": [
       {
+        "n": 1,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file src/export.rs",
         "status": "finished",
-        "finished_at_ms": 1798108262000
+        "started_at_ms": 1798108261000,
+        "finished_at_ms": 1798108262000,
+        "secrets": []
       },
       {
+        "n": 2,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file src/orders/query.rs",
         "status": "finished",
-        "finished_at_ms": 1798108263000
+        "started_at_ms": 1798108262000,
+        "finished_at_ms": 1798108263000,
+        "secrets": []
       },
       {
+        "n": 3,
         "kind": "tool_call",
         "tool": "edit_file",
         "summary": "edit_file src/export.rs",
         "status": "finished",
-        "finished_at_ms": 1798108266000
+        "started_at_ms": 1798108265000,
+        "finished_at_ms": 1798108266000,
+        "secrets": []
       },
       {
+        "n": 4,
         "kind": "tool_call",
         "tool": "run_command",
         "summary": "run_command cargo test export",
         "status": "failed",
-        "finished_at_ms": 1798108268000
+        "started_at_ms": 1798108267000,
+        "finished_at_ms": 1798108268000,
+        "secrets": []
       }
     ],
     "150": [
       {
+        "n": 1,
         "kind": "tool_call",
         "tool": "read_file",
         "summary": "read_file web/orders/toolbar.tsx",
         "status": "finished",
-        "finished_at_ms": 1798107570000
+        "started_at_ms": 1798107569000,
+        "finished_at_ms": 1798107570000,
+        "secrets": []
       },
       {
+        "n": 2,
         "kind": "tool_call",
         "tool": "write_file",
         "summary": "write_file mocks/export-a.png",
         "status": "finished",
-        "finished_at_ms": 1798107580000
+        "started_at_ms": 1798107579000,
+        "finished_at_ms": 1798107580000,
+        "secrets": []
       },
       {
+        "n": 3,
         "kind": "tool_call",
         "tool": "write_file",
         "summary": "write_file mocks/export-b.png",
         "status": "finished",
-        "finished_at_ms": 1798107585000
+        "started_at_ms": 1798107584000,
+        "finished_at_ms": 1798107585000,
+        "secrets": []
       }
     ]
   },
