@@ -30,6 +30,7 @@ use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::list_width;
+use crate::tui::project::Right;
 use crate::tui::spots::{Pane, Target};
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
@@ -299,22 +300,25 @@ impl Parts {
         let form = app.install_form().is_some() || app.launch_form().is_some();
         let ask = app.card().or_else(|| app.saying_whats_missing());
         let ask = ask.filter(|_| !form);
-        if let Some(card) = app.card_page() {
-            head.extend(card::title(app, t, card, width));
-            // An ask that needs their rows to be whole has them.
-            let under = card::under_title(app, t, card, width);
-            let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
-            if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
-                head.extend(under);
+        match app.right() {
+            Some(Right::Card(card)) => {
+                head.extend(card::title(app, t, card, width));
+                // An ask that needs their rows to be whole has them.
+                let under = card::under_title(app, t, card, width);
+                let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
+                if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
+                    head.extend(under);
+                }
             }
-        } else {
-            let beside = if main.x > 0 {
-                Beside::List
-            } else {
-                Beside::Nothing
-            };
-            let left = usize::from(inner.height.saturating_sub(top_pad));
-            head.extend(top(app, t, beside, width.min(measure), left));
+            Some(Right::Chat) | None => {
+                let beside = if main.x > 0 {
+                    Beside::List
+                } else {
+                    Beside::Nothing
+                };
+                let left = usize::from(inner.height.saturating_sub(top_pad));
+                head.extend(top(app, t, beside, width.min(measure), left));
+            }
         }
         // Messages stand apart from what's over them, if anything is.
         let apart = u16::from(head.len() > usize::from(top_pad));
@@ -393,8 +397,9 @@ impl Parts {
 /// asks for is above. What came of a key may need more rows than the reason
 /// has: it takes the next one too, and the text's first ones.
 fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
-    if app.card_page().is_none() {
-        return Vec::new();
+    match app.right() {
+        Some(Right::Card(_)) => {}
+        Some(Right::Chat) | None => return Vec::new(),
     }
     let reason = parts.unopened.len();
     let notice = card::notice(app, t, usize::from(parts.body.width + HANG));

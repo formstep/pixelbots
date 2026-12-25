@@ -26,6 +26,7 @@ use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
 use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
+use super::project::Right;
 use super::projects::Projects;
 use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
@@ -835,7 +836,11 @@ impl App {
         // A form is where the chat's card goes, and yours to finish.
         let form =
             self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
-        if form && self.card_page().is_none() || self.saying_whats_missing().is_some() {
+        let form_here = match self.right() {
+            Some(Right::Card(_)) => false,
+            Some(Right::Chat) | None => form,
+        };
+        if form_here || self.saying_whats_missing().is_some() {
             return None;
         }
         let shows = self.project_page().is_some() || self.card_room();
@@ -845,8 +850,11 @@ impl App {
     /// Whether the chat has room for a card or a form: it's on screen, with
     /// the keys on it, and you aren't writing a draft.
     pub fn card_room(&self) -> bool {
-        let beside = self.card_page().is_some()
-            || (self.project_page().is_some() && self.focus == Focus::Within);
+        let beside = match self.right() {
+            Some(Right::Card(_)) => true,
+            Some(Right::Chat) => self.focus == Focus::Within,
+            None => false,
+        };
         self.screen == Screen::Chat && !beside && !self.is_drafting()
     }
 

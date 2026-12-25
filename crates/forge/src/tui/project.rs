@@ -38,6 +38,15 @@ pub enum Lit {
     More(String),
 }
 
+/// What stands at the right of a project's list, by what's lit there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Right {
+    /// The project's chat.
+    Chat,
+    /// This card's page.
+    Card(u64),
+}
+
 /// What one project's list keeps.
 #[derive(Debug, Default)]
 struct Kept {
@@ -74,6 +83,13 @@ impl App {
         (self.screen == Screen::Chat && project).then_some(self.current.as_str())
     }
 
+    /// What stands at the right of the list; none on every page but a
+    /// project's.
+    pub fn right(&self) -> Option<Right> {
+        self.project_page()?;
+        Some(self.board.open.map_or(Right::Chat, Right::Card))
+    }
+
     fn kept(&self) -> Option<&Kept> {
         self.lists.kept.get(self.project_page()?)
     }
@@ -102,12 +118,16 @@ impl App {
     /// project's page has its list, the prompt, and what stands at the right
     /// where that takes keys: a card, or an ask in the project's chat.
     pub(super) fn nearest(&self, wanted: Focus) -> Focus {
-        if self.project_page().is_none() {
+        let Some(right) = self.right() else {
             return self.screen.focus(wanted);
-        }
+        };
+        let takes_keys = match right {
+            Right::Chat => self.card().is_some(),
+            Right::Card(_) => true,
+        };
         match wanted {
             Focus::Typing => Focus::Typing,
-            Focus::Reading if self.card_page().is_some() || self.card().is_some() => Focus::Reading,
+            Focus::Reading if takes_keys => Focus::Reading,
             Focus::Reading | Focus::Within | Focus::Navigating => Focus::Within,
         }
     }
@@ -204,16 +224,19 @@ impl App {
         self.lists.resting.map(|since| since + REST)
     }
 
-    /// Ask for what the card at the right has, if it wasn't yet.
+    /// Ask for what stands at the right, if it wasn't yet.
     pub(super) fn read_lit(&mut self) -> Vec<Effect> {
         if self.lists.resting.take().is_none() {
             return Vec::new();
         }
-        let card = self.card_page();
-        card.map_or_else(Vec::new, |card| {
-            let details = Effect::Request(Request::Board(BoardCall::Open(card)));
-            vec![details, Self::read_card(card)]
-        })
+        match self.right() {
+            Some(Right::Card(card)) => {
+                let details = Effect::Request(Request::Board(BoardCall::Open(card)));
+                vec![details, Self::read_card(card)]
+            }
+            // The chat's messages are asked for as it opens.
+            Some(Right::Chat) | None => Vec::new(),
+        }
     }
 
     /// `name`'s page is about to open with `lit` lit, whatever was.

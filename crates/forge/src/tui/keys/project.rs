@@ -7,7 +7,7 @@ use super::Hint;
 use super::hints::{SCREENS, WRITE, fixed};
 use super::stops::Stops;
 use crate::tui::app::{App, Effect, Focus};
-use crate::tui::project::Lit;
+use crate::tui::project::{Lit, Right};
 use crate::tui::view;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -54,10 +54,12 @@ impl App {
 
     /// The keys that are the same on the list and in a card's text.
     fn card_or_columns(&mut self, code: KeyCode) -> Vec<Effect> {
-        match code {
-            KeyCode::Char('b') => self.columns_here(),
-            _ if self.card_page().is_none() => Vec::new(),
-            code => self.key_on_card(code).unwrap_or_default(),
+        if code == KeyCode::Char('b') {
+            return self.columns_here();
+        }
+        match self.right() {
+            Some(Right::Card(_)) => self.key_on_card(code).unwrap_or_default(),
+            Some(Right::Chat) | None => Vec::new(),
         }
     }
 

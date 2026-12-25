@@ -9,6 +9,7 @@
 use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
 use super::keys::KeyMode;
+use super::project::Right;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
@@ -364,7 +365,11 @@ impl App {
 
     /// Whether `home` goes to what the card asks for, on its page.
     pub fn home_is_the_text(&self) -> bool {
-        self.card_page().is_some() && self.ends_are_the_places()
+        let has_text = match self.right() {
+            Some(Right::Card(_)) => true,
+            Some(Right::Chat) | None => false,
+        };
+        has_text && self.ends_are_the_places()
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not

@@ -224,6 +224,22 @@ fn every_one_of_forty_cards_is_reached_with_the_arrows() {
 }
 
 #[test]
+fn what_stands_at_the_right_is_the_lit_ones_and_nothing_on_other_pages() {
+    let mut app = forty();
+    resize(&mut app, SMALL);
+    assert_eq!(app.right(), Some(Right::Chat));
+    on(&mut app, 83);
+    assert_eq!(app.right(), Some(Right::Card(83)));
+    app.light(Lit::More("backlog".into()));
+    assert_eq!(app.right(), Some(Right::Chat));
+    on(&mut app, 83);
+    press(&mut app, KeyCode::Char('b'));
+    assert_eq!((app.screen, app.right()), (Screen::Board, None));
+    app.go_to_chat(LEAD_CHAT, Focus::Within);
+    assert_eq!((app.screen, app.right()), (Screen::Chat, None));
+}
+
+#[test]
 fn a_card_you_go_to_has_a_row_and_its_column_is_cut_again_once_you_leave() {
     let mut app = forty();
     resize(&mut app, SMALL);
