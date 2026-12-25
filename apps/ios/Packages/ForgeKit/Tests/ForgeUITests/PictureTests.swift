@@ -367,6 +367,13 @@ import Testing
                 #expect(abs(measured - high) <= 2 * lines, "\(setting.name), \(grown): \(measured), \(high)")
                 let list = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: 100)
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme), "the list shows")
+                if isLarge, atRest == 2 {
+                    let top = try #require(drawn.rows(of: .field, setting.scheme)).lowerBound
+                    let second = CGRect(
+                        x: 2 * Space.l, y: top + Fixed.promptWords + line + Space.s,
+                        width: setting.screen.width / 2, height: line - Space.s)
+                    #expect(!drawn.isOnly(.field, in: second, setting.scheme), "the second line")
+                }
                 let heard = try await stage.heard()
                 #expect(heard.contains { $0.value == draft }, "VoiceOver reads all of it")
                 #expect(!heard.contains { $0.label == draft }, "and once")
@@ -379,6 +386,39 @@ import Testing
                 }
             }
         }
+    }
+
+    /// The field under them can be a little lower than the words' own lines,
+    /// and that mustn't cost them the second.
+    @Test(arguments: DynamicTypeSize.allCases.filter(\.isAccessibilitySize))
+    func theWordsAtRestKeepTheirSecondLine(size: DynamicTypeSize) throws {
+        let line = Measures(size).line
+        let draw = { (draft: String, limit: Int, short: CGFloat) in
+            let words = Resting(draft: draft, lines: limit)
+                .frame(width: 300, height: 2 * line - short)
+                .frame(height: 4 * line, alignment: .top)
+                .background(Paint.field)
+                .environment(\.dynamicTypeSize, size)
+                .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: words)
+            renderer.scale = CGFloat(Drawn.scale)
+            return try Drawn(#require(renderer.cgImage))
+        }
+        let two = "row\nrow"
+        let more = two + "\nrow"
+        for draft in [two, more] {
+            // With room to spare.
+            let whole = try draw(draft, 2, -line)
+            let rows = try #require(whole.rows(of: .text, .dark))
+            #expect(rows.upperBound - rows.lowerBound > line, "both lines")
+            for short: CGFloat in [0, 0.5, 2, 4] {
+                let drawn = try draw(draft, 2, short)
+                #expect(drawn.looksLike(whole), "\(draft.debugDescription), \(short) short")
+            }
+        }
+        let uncut = try draw(two, 6, -line)
+        #expect(try draw(two, 2, 0).looksLike(uncut), "no … when nothing follows")
+        #expect(try !draw(more, 2, 0).looksLike(uncut), "… when more follows")
     }
 
     /// At every width with room for it, a mark stands on the line its state

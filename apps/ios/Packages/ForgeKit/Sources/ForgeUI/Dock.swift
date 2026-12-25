@@ -294,7 +294,7 @@ private struct AtMost: ViewModifier {
 /// The start of a draft, drawn over the field while you aren't writing: the
 /// field itself stops wherever it was scrolled to, and has no "…". The field
 /// stays under it, with its cursor, and is what VoiceOver reads.
-private struct Resting: View {
+struct Resting: View {
     let draft: String
     let lines: Int
 
@@ -304,7 +304,11 @@ private struct Resting: View {
             .foregroundStyle(Paint.text)
             .lineLimit(lines)
             .truncationMode(.tail)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The field can be a little lower than these lines, and then the
+            // last would be left out.
+            .fixedSize(horizontal: false, vertical: true)
+            // As high as the field all the same, so they hold to its top.
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .background(Paint.field)
             // A tap here is the prompt's: the field's own would move the
             // cursor.
