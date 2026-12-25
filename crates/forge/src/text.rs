@@ -100,12 +100,53 @@ pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
     }
 }
 
+/// Whether `c` is drawn as nothing but room: a braille pattern with no dots
+/// is as blank as a space.
+fn blank(c: char) -> bool {
+    c.is_whitespace() || c == '\u{2800}'
+}
+
+/// The most blanks in a row that [`exactly`] leaves as they are: as deep as
+/// code is usually set in.
+const FEW_BLANKS: usize = 8;
+
+/// A part of what an answer covers, as an ask shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stretch {
+    Theirs(String),
+    /// So many blanks, which Forge says in words: drawn, they would push
+    /// what follows them out of sight, or to where Forge's words stand.
+    Blanks(usize),
+}
+
+/// A command, a rule or a path on [`one_line`], its long runs of blanks
+/// counted. `⋯` is Forge's sign before that count, so one in `text` is
+/// shown as `⟨U+22EF⟩`: no words of a bot read as the count.
+pub fn exactly(text: &str) -> Vec<Stretch> {
+    let text = one_line(text).replace('⋯', "⟨U+22EF⟩");
+    let chars: Vec<char> = text.chars().collect();
+    let mut stretches = Vec::new();
+    let mut theirs = String::new();
+    for run in chars.chunk_by(|a, b| blank(*a) == blank(*b)) {
+        if run.len() <= FEW_BLANKS || !blank(run[0]) {
+            theirs.extend(run);
+            continue;
+        }
+        if !theirs.is_empty() {
+            stretches.push(Stretch::Theirs(std::mem::take(&mut theirs)));
+        }
+        stretches.push(Stretch::Blanks(run.len()));
+    }
+    if !theirs.is_empty() {
+        stretches.push(Stretch::Theirs(theirs));
+    }
+    stretches
+}
+
 /// `text` with one space for each run of blanks, for a sentence of Forge's
 /// that quotes a name: no run of spaces in it can push what follows to a
 /// line of its own, as if Forge said it.
 pub fn closed_up(text: &str) -> String {
-    // A braille pattern with no dots is as blank as a space.
-    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if !blank(c) {
@@ -401,6 +442,30 @@ mod tests {
         assert_eq!(closed_up(" a  b\n\tc "), " a b c ");
         let blanks = "\u{a0}\u{2003}\u{2800}\u{3000}";
         assert_eq!(closed_up(&format!("a{blanks}b")), "a b");
+    }
+
+    #[test]
+    fn a_long_run_of_blanks_is_counted_and_a_short_one_kept() {
+        let theirs = |text: &str| Stretch::Theirs(text.into());
+        let eight = format!("a{}b", " ".repeat(8));
+        assert_eq!(exactly(&eight), [theirs(&eight)]);
+        let mixed = "\u{a0}\u{3000}\u{2800} ".repeat(100);
+        assert_eq!(
+            exactly(&format!("{mixed}rm{}-rf /{mixed}", " ".repeat(9))),
+            [
+                Stretch::Blanks(400),
+                theirs("rm"),
+                Stretch::Blanks(9),
+                theirs("-rf /"),
+                Stretch::Blanks(400),
+            ]
+        );
+        assert_eq!(exactly("a\n\tb"), [theirs("a␊␉b")]);
+        assert_eq!(exactly(""), []);
+        for own in ["⋯ 400 blanks", "⋯\u{a0}400\u{a0}blanks"] {
+            let shown = own.replace('⋯', "⟨U+22EF⟩");
+            assert_eq!(exactly(own), [theirs(&shown)], "never Forge's count");
+        }
     }
 
     #[test]

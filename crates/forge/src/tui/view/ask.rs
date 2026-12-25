@@ -6,6 +6,7 @@
 //! pass for what Forge says; a mention's message isn't on its card at all.
 
 mod done;
+mod fit;
 mod mention;
 mod permission;
 
@@ -15,11 +16,12 @@ use super::rows::Row;
 use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::spots::Broken;
+use fit::Part;
 use forge::asks::{
     Act, Answer, Proposed, ProposedKind, start_warning, trust_words, whole_text, works_in,
 };
 use forge::columns::{cut, wide};
-use forge::text::{at_place, clean, closed_up, place};
+use forge::text::{Stretch, at_place, clean, closed_up, exactly, place};
 use forge_proto::{
     ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
 };
@@ -107,30 +109,6 @@ enum Last {
     Diff,
 }
 
-/// Where a card too tall for the screen is cut.
-struct Cut {
-    /// The rows kept before it's cut: those after the extra part go.
-    rows: usize,
-    /// The rows left for the card besides the line that says what's cut.
-    room: usize,
-    /// The first row of what stays on screen at its end.
-    from: usize,
-    /// Whether all before the answers goes, the rule an answer keeps too.
-    before_answers: bool,
-    /// See [`Card::padded`].
-    padded: Option<usize>,
-}
-
-impl Cut {
-    /// How many rows show before the line that says what's cut, and how
-    /// many after it.
-    fn shown(&self) -> (usize, usize) {
-        let end = (self.rows - self.from).min(self.room.saturating_sub(1));
-        let start = self.room - end;
-        (self.padded.map_or(start, |row| start.min(row)), end)
-    }
-}
-
 /// A card being put together: a panel `width` wide, its text inside `PAD`.
 /// Its parts are the head, the box with words that aren't Forge's, the
 /// facts and the answers. Where there's room one blank row stands between
@@ -152,8 +130,8 @@ struct Card<'t> {
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
-    /// The first row of what goes before any of that does, at its end.
-    extra: Option<usize>,
+    /// The rows of each part of a command's ask that can give way.
+    parts: Vec<(Part, Range<usize>)>,
     /// The first row of the answers themselves. When what stays can't all
     /// be shown, what goes before them is left out, not cut: no part of a
     /// rule a bot's words make stands alone above them.
@@ -179,7 +157,7 @@ impl<'t> Card<'t> {
             boxed: 0..0,
             padded: None,
             stays: 0,
-            extra: None,
+            parts: Vec::new(),
             answers: None,
             takes: Vec::new(),
             picked: None,
@@ -227,9 +205,9 @@ impl<'t> Card<'t> {
     /// rows and the columns for that. Else they follow one another in a
     /// line if that takes fewer rows, so what the box shows keeps its own.
     fn facts(&mut self, facts: &[(&str, String)]) {
-        let mut line = self.part();
+        let mut line = self.empty();
         line.facts_in_a_line(facts);
-        let mut column = self.part();
+        let mut column = self.empty();
         for (name, what) in facts {
             let name = Span::styled(format!("{name:<NAME$}"), self.t.muted);
             column.wrapped(vec![name], &[(what, self.t.text)]);
@@ -339,12 +317,36 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// The exact command or file, or words that aren't Forge's, in a box
-    /// of their own, after Forge's `lead`. A row it goes on to is indented
-    /// under the first ([`GOES_ON`]).
-    fn inset(&mut self, lead: &str, what: &str) {
+    /// Words that aren't Forge's, in a box of their own. A row they go on
+    /// to is indented under the first ([`GOES_ON`]).
+    fn inset(&mut self, what: &str) {
         self.apart(Last::Boxed);
-        self.flowed(lead, what, "");
+        let what = self.said_as(what);
+        self.flowed("", what);
+        self.last = Last::Boxed;
+    }
+
+    /// The exact command, file or rule your answer covers, in the box after
+    /// Forge's `mark`, which has the columns of [`GOES_ON`] or none. The
+    /// mark is no place to break a row at, so the first one always has some
+    /// of what it stands before.
+    fn exact(&mut self, mark: &str, what: &str) {
+        self.exact_with(mark, what, "");
+    }
+
+    /// The same, and after it a `note` of Forge's.
+    fn exact_with(&mut self, mark: &str, what: &str, note: &str) {
+        self.apart(Last::Boxed);
+        let mut before = mark.to_string();
+        let room = self.inner() - GOES_ON.len();
+        let mut what = self.exactly_as(what);
+        what.push((note.into(), self.t.text));
+        for (line, broken) in wrap_whole(&borrowed(&what), room) {
+            let before = std::mem::replace(&mut before, GOES_ON.into());
+            let mut spans = line.spans;
+            spans.insert(0, Span::styled(before, self.t.muted));
+            self.inset_row(spans, broken.map(|how| (how, GOES_ON.len())));
+        }
         self.last = Last::Boxed;
     }
 
@@ -352,17 +354,55 @@ impl<'t> Card<'t> {
     /// The name has a column, and the words stand beside it on every row
     /// they take, so no row of a bot's words starts where a name does.
     fn named(&mut self, name: &str, what: &str) {
-        self.named_in(name, what, "");
+        let what = self.said_as(what);
+        self.beside_name(name, what);
     }
 
-    /// The same, and after what isn't Forge's a `note` that is.
+    /// [`Card::named`] of something your answer covers, exactly.
+    fn named_exactly(&mut self, name: &str, what: &str) {
+        let what = self.exactly_as(what);
+        self.beside_name(name, what);
+    }
+
+    /// [`Card::named`], and after what isn't Forge's a `note` that is.
     fn named_in(&mut self, name: &str, what: &str, note: &str) {
+        let mut what = self.said_as(what);
+        what.push((note.into(), self.t.muted));
+        self.beside_name(name, what);
+    }
+
+    /// Words that aren't Forge's as the box shows them.
+    fn said_as(&self, what: &str) -> Vec<(String, Style)> {
+        let what = clean(what).replace(['\n', '\t'], " ");
+        vec![(what, self.t.text)]
+    }
+
+    /// What your answer covers as the box shows it: a long run of blanks is
+    /// Forge's count of them, and the words after it stay in its row.
+    fn exactly_as(&self, what: &str) -> Vec<(String, Style)> {
+        let t = self.t;
+        let mut parts = Vec::new();
+        for stretch in exactly(what) {
+            match stretch {
+                Stretch::Theirs(words) => parts.push((words, t.text)),
+                Stretch::Blanks(many) => {
+                    if !parts.is_empty() {
+                        parts.push((" ".into(), t.text));
+                    }
+                    // No row is broken at a no-break space.
+                    parts.push((format!("⋯\u{a0}{many}\u{a0}blanks\u{a0}"), t.muted));
+                }
+            }
+        }
+        parts
+    }
+
+    /// `what` in rows of the box beside Forge's `name` for it.
+    fn beside_name(&mut self, name: &str, what: Vec<(String, Style)>) {
         self.apart(Last::Named);
         let t = self.t;
-        let what = clean(what).replace(['\n', '\t'], " ");
         if self.names_beside() {
-            let parts = [(what.as_str(), t.text), (note, t.muted)];
-            let mut lines = wrap_whole(&parts, self.inner() - NAME);
+            let mut lines = wrap_whole(&borrowed(&what), self.inner() - NAME);
             if lines.is_empty() {
                 lines.push((ratatui::text::Line::default(), None));
             }
@@ -378,19 +418,16 @@ impl<'t> Card<'t> {
                 "" => GOES_ON.to_string(),
                 name => format!("{name} "),
             };
-            self.flowed(&lead, &what, note);
+            self.flowed(&lead, what);
         }
         self.last = Last::Named;
     }
 
-    /// Rows of the box: Forge's `lead`, then `what`, which isn't Forge's,
-    /// and Forge's `note` on it.
-    fn flowed(&mut self, lead: &str, what: &str, note: &str) {
-        let t = self.t;
+    /// Rows of the box: Forge's `lead`, then `what`.
+    fn flowed(&mut self, lead: &str, mut what: Vec<(String, Style)>) {
+        what.insert(0, (lead.into(), self.t.muted));
         let inner = self.inner().saturating_sub(GOES_ON.len());
-        let what = clean(what).replace(['\n', '\t'], " ");
-        let lines = wrap_whole(&[(lead, t.muted), (&what, t.text), (note, t.muted)], inner);
-        for (line, broken) in lines {
+        for (line, broken) in wrap_whole(&borrowed(&what), inner) {
             let mut spans = line.spans;
             if broken.is_some() {
                 spans.insert(0, Span::raw(GOES_ON));
@@ -412,7 +449,7 @@ impl<'t> Card<'t> {
     /// it wrapped.
     fn quote(&mut self, text: &str) {
         for line in clean(text).trim().lines() {
-            self.inset("", line);
+            self.inset(line);
         }
     }
 
@@ -499,7 +536,7 @@ impl<'t> Card<'t> {
     }
 
     /// An empty card like this one, to put a part together apart.
-    fn part(&self) -> Self {
+    fn empty(&self) -> Self {
         Self::new(self.t, self.width, self.room)
     }
 
@@ -508,75 +545,12 @@ impl<'t> Card<'t> {
     fn stay(&mut self) {
         self.stays = self.rows.len();
     }
+}
 
-    /// The card of ask `id` in at most `most` rows. One that's taller
-    /// keeps its title and its answers: a line between them says how many
-    /// rows it leaves out, and what shows them. Where not even the answers
-    /// fit, the one you've picked is among those that show: `⏎` never
-    /// gives one you can't see.
-    fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
-        let cut = self.cut(id, most);
-        self.rows.truncate(cut.rows);
-        let all = self.rows.len();
-        if all <= most {
-            return self.rows;
-        }
-        let (start, end) = cut.shown();
-        let says = self.left_out(id, all - start - end);
-        let last = if self.lit.is_empty() {
-            all
-        } else {
-            all.min(self.lit.start + end)
-        };
-        self.rows.truncate(last);
-        self.rows.splice(start..last - end, says);
-        self.rows.truncate(most);
-        self.rows
-    }
-
-    /// Whether the card of ask `id`, too tall for `most` rows anyway, can do
-    /// with one less at the cost of a row of its box alone: never of its
-    /// title, a warning, or what stays.
-    fn spares_a_row(&self, id: u64, most: usize) -> bool {
-        let less = self.cut(id, most.saturating_sub(1));
-        let (start, end) = less.shown();
-        self.rows.len() > most && self.boxed.contains(&start) && end == less.rows - self.stays
-    }
-
-    /// How the card of ask `id` is cut to `most` rows.
-    fn cut(&self, id: u64, most: usize) -> Cut {
-        let all = self.rows.len();
-        let room = most.saturating_sub(self.left_out(id, all).len());
-        let staying = room.saturating_sub(1);
-        let rows = if all > most && all - self.stays > staying {
-            let extra = self.extra.filter(|_| self.picked != Some(Act::Edit));
-            extra.unwrap_or(all)
-        } else {
-            all
-        };
-        let before_answers = rows > most && rows - self.stays > staying;
-        let from = match self.answers {
-            Some(answers) if before_answers => answers,
-            _ => self.stays,
-        };
-        Cut {
-            rows,
-            room,
-            from,
-            before_answers: before_answers && self.answers.is_some(),
-            padded: self.padded,
-        }
-    }
-
-    /// The line that says `rows` of ask `id` are left out, and what shows
-    /// them.
-    fn left_out(&self, id: u64, rows: usize) -> Vec<Row> {
-        let mut part = self.part();
-        let says =
-            format!("⋯ {rows} more lines of this request: `forge approval show {id}` shows them");
-        part.text(&[(&says, self.t.accent)]);
-        part.rows
-    }
+/// `parts` as what wraps them takes them.
+fn borrowed(parts: &[(String, Style)]) -> Vec<(&str, Style)> {
+    let parts = parts.iter();
+    parts.map(|(text, style)| (text.as_str(), *style)).collect()
 }
 
 /// The card for an ask in a pane with room for `width` columns, at most
@@ -605,11 +579,29 @@ pub(super) fn card_in_chat(
     let width = width.min(WIDEST);
     let says = |rule| Says { rule, start };
     let card = built(app, a, t, width, room, most, says(Rule::InSight));
-    if card.cut(a.id, most).before_answers {
+    if card.leaves_out_its_rule(a.id, most) {
         let card = built(app, a, t, width, card.room, most, says(Rule::LeftOut));
         return card.fit(a.id, most);
     }
     card.fit(a.id, most)
+}
+
+/// Whether the card for an ask leaves nothing out in `most` rows, once its
+/// blank ones are gone.
+pub(super) fn fits(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    most: usize,
+    start: Start,
+) -> bool {
+    let says = Says {
+        rule: Rule::InSight,
+        start,
+    };
+    let card = built(app, a, t, width.min(WIDEST), Room::Tight, most, says);
+    card.rows.len() <= most
 }
 
 /// The tight card for an ask in one row less than `most`, which leaves that
@@ -747,10 +739,10 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
         let description = clean(&tool.description);
         let description = tail_cut(description.trim(), MAX_DESCRIPTION);
         let arguments = tool.arguments.join(", ");
-        card.inset(
-            "",
-            &format!("{} ({arguments}) · {state}: {description}", tool.name),
-        );
+        card.inset(&format!(
+            "{} ({arguments}) · {state}: {description}",
+            tool.name
+        ));
     }
     if m.server_only() {
         let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
@@ -856,7 +848,7 @@ fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
     let title = format!("{} proposes a rule for the team", p.bot);
     about(card, &title, None);
     for rule in &p.rules {
-        card.inset("+ ", &format!("{rule} = always"));
+        card.exact_with("+ ", rule, " = always");
     }
     card.stay();
     card.gap();

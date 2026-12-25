@@ -524,7 +524,7 @@ mod tests {
         for said in [
             "› proposal",
             "1 + line 1",
-            "more lines of this request",
+            "more lines · forge approval show",
             "n reject it",
         ] {
             assert!(shown.contains(said), "{said}:\n{text}");

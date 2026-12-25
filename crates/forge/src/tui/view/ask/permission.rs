@@ -3,13 +3,14 @@
 //! keeps. A rule an answer would keep can be a bot's whole command, so it's
 //! never in a line of Forge's unless it's short and in quotes it can't close.
 
+use super::fit::Part;
 use super::{Card, Rule};
 use crate::tui::app::App;
 use forge::asks::{
     Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
     starts_nothing, starts_tainted, starts_who, whole_text, write_words,
 };
-use forge::text::{one_line, tilde_home};
+use forge::text::{closed_up, one_line, tilde_home};
 use forge_proto::{
     Actor, ApprovalInfo, AskTarget, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
 };
@@ -150,14 +151,18 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
         AskTarget::Command {
             line, cwd, given, ..
         } => {
-            card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
-            card.named("in", &tilde_home(cwd));
+            let asked = app.edit_for(a.id).unwrap_or(line);
+            card.giving(Part::Command, |card| card.exact("$ ", asked));
             if !given.is_empty() {
-                card.named("given", &given_words(line, given));
+                let given = given_words(line, given);
+                card.giving(Part::Given, |card| card.named_exactly("given", &given));
             }
+            card.giving(Part::Folder, |card| {
+                card.named_exactly("in", &tilde_home(cwd));
+            });
         }
         AskTarget::File { path, write, .. } => {
-            card.inset("", path);
+            card.exact("", path);
             if let Some(write) = write {
                 card.diff(&write.diff);
             }
@@ -185,12 +190,12 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
             }
         }
         AskTarget::Comment { text, .. } => card.quote(text),
-        AskTarget::Tool { arguments, .. } => card.named("with", arguments),
+        AskTarget::Tool { arguments, .. } => card.named_exactly("with", arguments),
         AskTarget::Move(m) => moved(card, m),
         AskTarget::Edit(e) => edited(card, e),
     }
     if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
-        card.named("reason", reason.trim());
+        card.giving(Part::Reason, |card| card.named("reason", reason.trim()));
     }
     // What Forge says of the file's change stands under the box.
     match &p.target {
@@ -217,7 +222,7 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
     }
     facts.extend(if_kept(bot, p).map(|covers| ("if kept", covers)));
     card.gap();
-    card.facts(&facts);
+    card.giving(Part::Facts, |card| card.facts(&facts));
     card.gap();
     permission_answers(card, a, p);
 }
@@ -226,13 +231,14 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
 const SHORT: usize = 40;
 
 /// The rules an answer would keep, in quotes they can't close. `None` if
-/// they're long: a rule may be a bot's whole command, and where that goes
+/// a line of Forge's wouldn't show one as it is, whose blanks it closes up,
+/// or if they're long: a rule may be a bot's whole command, and where that goes
 /// on in a line of Forge's it would read as Forge's.
 fn in_quotes(rules: &[String]) -> Option<String> {
     let quoted: Vec<String> = rules.iter().map(|rule| format!("`{rule}`")).collect();
     let said = quoted.join(", ");
-    let closed = rules.iter().any(|rule| rule.contains('`'));
-    (!closed && said.chars().count() <= SHORT).then_some(said)
+    let as_it_is = |rule: &String| !rule.contains(['`', '⋯']) && closed_up(rule) == *rule;
+    (rules.iter().all(as_it_is) && said.chars().count() <= SHORT).then_some(said)
 }
 
 /// The answers to a permission ask, each with what it keeps.
@@ -241,9 +247,11 @@ fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) 
     let bot = a.requested_by.as_str();
     let keeps = match &p.keep {
         Keep::Rules(rules) => in_quotes(rules).unwrap_or_else(|| {
-            for rule in rules {
-                card.named("rule", rule);
-            }
+            card.giving(Part::Rule, |card| {
+                for rule in rules {
+                    card.named_exactly("rule", rule);
+                }
+            });
             match card.rule {
                 Rule::InSight => "the rule above".into(),
                 Rule::LeftOut => format!("its rule (`forge approval show {}` shows it)", a.id),
@@ -281,8 +289,9 @@ fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) 
                 ],
             ),
             Act::Edit => {
-                card.extra = Some(card.rows.len());
-                card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
+                card.giving(Part::Edit, |card| {
+                    card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
+                });
             }
             Act::Answer(_) | Act::SayWhatsMissing => {
                 card.answer(&answer, t.muted, &[(label, t.text)]);

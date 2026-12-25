@@ -293,14 +293,15 @@ async fn check_answer(
 
 /// A mark in `edited` that isn't in the command as `asked`: your edit starts
 /// from the command as it's shown, where a secret is `[redacted]` and what
-/// you wouldn't see has a mark, and neither is what would have run.
+/// you wouldn't see has a mark, `⋯ 400 blanks` among them, and neither is
+/// what would have run.
 fn mark_left_in(edited: &str, asked: &str) -> Option<String> {
     if edited.contains(MARK) && !asked.contains(MARK) {
         return Some(MARK.into());
     }
     let pictures = edited
         .chars()
-        .filter(|c| ('\u{2400}'..='\u{2421}').contains(c));
+        .filter(|c| ('\u{2400}'..='\u{2421}').contains(c) || *c == '⋯');
     let picture = pictures.map(String::from).find(|c| !asked.contains(c));
     let code = "⟨U+";
     picture.or_else(|| (edited.contains(code) && !asked.contains(code)).then(|| code.into()))
@@ -469,12 +470,18 @@ mod tests {
             ("printf a␊b", Some("␊")),
             ("printf a␡", Some("␡")),
             ("echo a⟨U+202E⟩b", Some("⟨U+")),
+            ("rm ⋯ 400 blanks -rf /", Some("⋯")),
             ("curl -H 'x: s3cr3t' good", None),
         ] {
             assert_eq!(mark_left_in(edited, asked).as_deref(), mark, "{edited}");
         }
         // One the bot wrote itself is only text.
-        for own in ["grep '[redacted]' log", "grep ␛ log", "grep '⟨U+' log"] {
+        for own in [
+            "grep '[redacted]' log",
+            "grep ␛ log",
+            "grep '⟨U+' log",
+            "grep ⋯ log",
+        ] {
             assert_eq!(mark_left_in(&format!("{own} -n"), own), None, "{own}");
         }
     }

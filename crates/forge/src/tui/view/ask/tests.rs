@@ -322,7 +322,7 @@ fn a_long_skill_change_is_cut_to_keep_its_answers_on_screen() {
         for said in [
             "qa proposes a change to the skill test-design",
             "1 + line 1",
-            "more lines of this request: `forge approval show 6` shows them",
+            "more lines · forge approval show 6",
             "y accept it",
             "e edit it first",
             "n reject it",
@@ -677,6 +677,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
     );
 }
 
+mod command;
 mod fit;
 
 /// The answer you've picked is marked in the columns before its key, and

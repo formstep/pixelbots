@@ -16,7 +16,7 @@ mod steps;
 mod talk;
 mod top;
 
-use super::ask::{Room, Start, card_in_chat};
+use super::ask::{self, Room, Start, card_in_chat};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
@@ -296,8 +296,17 @@ impl Parts {
         let mut head = vec![Row::blank(); usize::from(top_pad)];
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
+        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let ask = app.card().or_else(|| app.saying_whats_missing());
+        let ask = ask.filter(|_| !form);
         if let Some(card) = app.card_page() {
-            head.extend(card::head(app, t, card, width));
+            head.extend(card::title(app, t, card, width));
+            // An ask that needs their rows to be whole has them.
+            let under = card::under_title(app, t, card, width);
+            let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
+            if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
+                head.extend(under);
+            }
         } else {
             let beside = if main.x > 0 {
                 Beside::List
@@ -313,7 +322,6 @@ impl Parts {
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
         let room_asked = usize::from(inner.height.saturating_sub(fixed));
-        let form = app.install_form().is_some() || app.launch_form().is_some();
         let most = room_asked.saturating_sub(usize::from(form));
         let Shown {
             rows: asked,
@@ -321,9 +329,7 @@ impl Parts {
         } = match (app.install_form(), app.launch_form()) {
             (Some(form), _) => install::window(form, body.width, most, t).into(),
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
-            (None, None) => app
-                .card()
-                .or_else(|| app.saying_whats_missing())
+            (None, None) => ask
                 .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
                 .into(),
