@@ -86,6 +86,9 @@ An older forged can also stop at `local.toml`, saying it has the unknown field `
 newer one wrote there a folder you unlinked. Take that line out of the file it names, and start
 forged again. Without the line, it no longer asks about what bots committed from that folder.
 
+One from before schema 41 stops there at `folders`. Write `projects` for `folders` in each heading,
+as in `[projects.shop]`, and put `default_project = "shop"` on the first line if there are several.
+
 Your factory's own files, your code and your secrets aren't in the database, and stay as they are.
 
 ## Remove

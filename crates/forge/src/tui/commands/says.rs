@@ -84,16 +84,6 @@ pub const DISCARD: Says = Says {
     ..PLAIN
 };
 
-pub const LINK_PROJECT: Says = Says {
-    title: Title::Plain("Link your code"),
-    under: |_| "Your project's folder. Forge changes nothing there until you ask.",
-    act: "link the folder",
-    ready: |_, _| "link the folder".into(),
-    doing: Some("linking"),
-    key: "link it",
-    ..PLAIN
-};
-
 pub const NEW_CHANNEL: Says = Says {
     title: Title::Plain("New channel"),
     nothing: |_| "the factory has no bots yet; /starter suggests some".into(),

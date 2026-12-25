@@ -4,7 +4,7 @@
 //! pass. The new test is what the steps the check needs committed; the
 //! base runs move no ref.
 
-use crate::harness::{self, Daemon, eventually, git, worktree, worktree_made};
+use crate::harness::{self, Daemon, MAIN, eventually, git, worktree, worktree_made};
 use crate::routines::{commit, project};
 use crate::workflow_checks::run_it;
 use crate::workflows::{begin, start, tried, until, workflow};
@@ -273,7 +273,7 @@ async fn a_proof_cut_off_on_the_base_runs_again_from_the_head() {
     commit(dir.path(), ".gitignore", "ignored/\n");
     d.link(dir.path()).await;
     let client = d.client().await;
-    let n = start(&client, begin("w", Some("app")))
+    let n = start(&client, begin("w", Some(MAIN)))
         .await
         .expect("it starts")
         .number;

@@ -11,7 +11,7 @@ use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
 use crate::rpc::{stored, wire};
-use forge_core::run::RunStatus;
+use forge_core::run::{RunStatus, WorkspaceKind};
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
 use forge_store::runs;
@@ -80,7 +80,7 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
     let (project, repo_text) = (snap.project.clone(), snap.repo.clone());
     let before_id = host
         .write(daemon.now_ms(), move |tx| {
-            git_snapshots::record(tx, &before.to_store(&repo_text, None, project.as_deref()))
+            git_snapshots::record(tx, &before.to_store(&repo_text, None, &project))
         })
         .await?;
     restore.apply(&env).await.map_err(|e| {
@@ -117,9 +117,9 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
 /// what it's doing. It works in the tree as it left it, and what it writes
 /// between the save of what's there and the restore would be gone.
 ///
-/// That's one of the snapshot's project, and one whose project is the same
-/// repository by another name: another folder of it, another worktree of
-/// it, or another factory's.
+/// That's one of the snapshot's project, and one whose folder is of the same
+/// repository: another project's, another folder or worktree of it, or
+/// another factory's.
 async fn working_there(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -129,19 +129,17 @@ async fn working_there(
     for other in daemon.hosts() {
         let same = other.id == host.id;
         for run in other.store.read(runs::unfinished).await? {
-            if run.status == RunStatus::Proposed {
-                continue; // it hasn't worked anywhere yet
+            if run.status == RunStatus::Proposed || run.workspace == WorkspaceKind::None {
+                continue; // it hasn't worked anywhere yet, or does without files
             }
-            let Some(project) = run.project.as_deref() else {
-                continue;
-            };
-            let n = run.number;
-            if same && snap.project.as_deref() == Some(project) {
+            let (n, project) = (run.number, run.project.as_str());
+            if same && snap.project == project {
                 return Ok(Some(format!("run {n} is working in this project")));
             }
-            // A copy it works in has the project's repository too.
-            let linked = crate::runs::linked(&other, project).map(|p| p.path);
-            let at = linked.or_else(|| run.workspace_path.as_deref().map(PathBuf::from));
+            // A copy it works in has its folder's repository too.
+            let place = other.workplaces().find(project);
+            let folder = place.ok().and_then(|p| p.folder).map(|f| f.path);
+            let at = folder.or_else(|| run.workspace_path.as_deref().map(PathBuf::from));
             if there.is_some() && at.is_some_and(|at| walled::shared(&at) == there) {
                 let of = if same {
                     String::new()

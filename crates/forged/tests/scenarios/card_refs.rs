@@ -4,13 +4,14 @@
 //! what you type names a card: shell output and bots' words start nothing.
 
 use crate::harness::{
-    Daemon, board_rules, call, command, event, events, next_ask, next_event, post, resolve, runs,
+    Daemon, MAIN, board_rules, call, command, event, events, link_folder, make_project, next_ask,
+    next_event, post, resolve, run_detail, runs,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     CardColumn, CardDetail, CardInfo, GrantScope, Notification, PostParams, PostPreview,
-    ProjectInfo, RunSummary, ShellRecordParams, method,
+    RunSummary, ShellRecordParams, method,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -235,12 +236,9 @@ async fn naming_cards_gives_bots_their_context_and_one_to_its_own_bot_alone_is_i
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_its_bot_cant_work_now_is_only_read_and_forge_says_why() {
-    let d = Daemon::start([
-        FakeTurn::text("One."),
-        FakeTurn::text("Two."),
-        FakeTurn::text("Three."),
-    ])
-    .await;
+    let turns = ["One.", "Two.", "Three."].map(FakeTurn::text);
+    let mut d = Daemon::start(turns).await;
+    d.project_elsewhere("shop").await;
     let (client, mut notes) = d.watcher().await;
     let developer = json!({ "bot": "developer" });
     let done = card(&client, json!({ "title": "Old", "assignee": developer })).await;
@@ -256,26 +254,19 @@ async fn a_card_its_bot_cant_work_now_is_only_read_and_forge_says_why() {
         json!({ "title": "Docs", "assignee": developer, "blocked_by": [first.number] }),
     )
     .await;
-    let elsewhere = card(&client, json!({ "title": "Port", "assignee": developer })).await;
-    let number = i64::try_from(elsewhere.number).expect("a card number");
-    d.store()
-        .write(0, move |tx| {
-            tx.conn().execute(
-                "UPDATE cards SET project = 'shop' WHERE number = ?1",
-                [number],
-            )?;
-            Ok(())
-        })
-        .await
-        .expect("a card on a project not linked here");
+    let elsewhere = card(
+        &client,
+        json!({ "title": "Port", "assignee": developer, "project": "shop" }),
+    )
+    .await;
 
     for (card, why) in [
         (&done, "it's done".to_string()),
         (&waiting, format!("it waits for #{}", first.number)),
         (
             &elsewhere,
-            "it's on `shop`, which isn't linked on this Mac; link it with `forge project link \
-             shop <folder>`"
+            "the project `shop` works in the folder `shop`, which isn't linked on this Mac; link \
+             it with `forge folder link shop <path>`"
                 .to_string(),
         ),
     ] {
@@ -411,81 +402,73 @@ async fn only_what_you_type_names_a_card() {
     assert_eq!(export.activity[1].data["by"], "bot:developer");
 }
 
-/// A bot changes cards only on its run's board, so your message about a
-/// card has it run there: "move it" under another project's board works.
-/// Where the cards don't say which one project, it's the default.
+/// Which project a run is for follows from where you write: a card's from
+/// its card, `#all` and a bot's page from the main one, whatever cards the
+/// message names. It works in that project's folder, and changes cards on
+/// that project's board only.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_is_on_the_project_of_the_cards_your_message_names() {
+async fn a_run_is_on_the_project_of_its_place() {
     let move_it = json!({ "card": 2, "column": "review", "reason": "you asked" });
+    let moves = || FakeTurn::call("", "move_card", &move_it);
     let turns = [
-        FakeTurn::call("", "move_card", &move_it),
+        moves(),
+        FakeTurn::text("It's another project's."),
+        FakeTurn::text("Read it."),
+        FakeTurn::text("Read it."),
+        moves(),
         FakeTurn::text("Moved."),
     ];
-    let d = Daemon::start_with(
-        turns
-            .into_iter()
-            .chain((0..7).map(|_| FakeTurn::text("Read it."))),
-        |f| board_rules(f, "lead", "move_card = \"always\""),
-    )
-    .await;
-    let folder = || tempfile::tempdir().expect("a project");
+    let rules = |f: &std::path::Path| board_rules(f, "lead", "move_card = \"always\"");
+    let d = Daemon::start_with(turns, rules).await;
+    let folder = || tempfile::tempdir().expect("a folder");
     let (app, shop) = (folder(), folder());
+    let app = d.link(app.path()).await;
     let (client, mut notes) = d.watcher().await;
-    for (id, dir) in [("app", &app), ("shop", &shop)] {
-        let link = json!({ "project": id, "path": dir.path().display().to_string() });
-        let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
-    }
-    // #1 on app, the default; #2 and #3 on shop; #4 on one not linked here;
-    // #5 on the factory's own board.
-    for on in ["app", "shop", "shop", "shop"] {
+    let there = link_folder(&client, "shop", shop.path()).await.path;
+    make_project(&client, "shop", Some("shop")).await;
+    for on in [MAIN, "shop"] {
         card(&client, json!({ "title": "Export", "project": on })).await;
     }
-    card(&client, json!({ "title": "Name the bots" })).await;
-    d.store()
-        .write(0, |tx| {
-            let sql = "UPDATE cards SET project = 'gone' WHERE number = 4";
-            Ok(tx.conn().execute(sql, []).map(drop)?)
-        })
-        .await
-        .expect("a card on a project not linked here");
 
-    for (text, on) in [
-        ("@lead move it\nfrom board · #2", "shop"),
-        ("@lead compare #2 and #3", "shop"),
-        ("@lead compare #2 and #1", "app"),
-        ("@lead compare #2, #1 and #3", "app"),
-        ("@lead what about #4", "app"),
-        ("@lead what about #99", "app"),
-        ("@lead what about #5", "app"),
-        ("@lead compare #2 and #5", "app"),
+    for (channel, text, on, column) in [
+        (
+            "all",
+            "@lead move it\nfrom board · #2",
+            MAIN,
+            CardColumn::Backlog,
+        ),
+        ("@lead", "what about #2?", MAIN, CardColumn::Backlog),
+        ("#1", "@lead what about #2?", MAIN, CardColumn::Backlog),
+        ("#2", "@lead move it", "shop", CardColumn::Review),
     ] {
-        // You're told of a project that isn't the default one.
-        let preview = previewed(&client, text).await;
-        let told = (on != "app").then_some(on);
-        assert_eq!(preview.runs[0].project.as_deref(), told, "{text}");
-        let posted = post(&client, "all", text).await;
+        // You're told of a project that isn't the main one.
+        let asked = json!({ "channel": channel, "text": text });
+        let preview: PostPreview = call(&client, method::CHANNEL_PREVIEW, asked).await;
+        let told = (on != MAIN).then_some(on);
+        assert_eq!(preview.runs[0].project.as_deref(), told, "{channel}");
+        let posted = post(&client, channel, text).await;
         let run = &posted.runs[0];
         event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
-        assert_eq!(run.project.as_deref(), Some(on), "{text}");
-        assert_eq!(run.card, None, "{text}");
+        assert_eq!(run.project, on, "{channel}");
+        let worked_in = run_detail(&client, run.number).await.workspace;
+        let folder = if on == MAIN {
+            app.display().to_string()
+        } else {
+            there.clone()
+        };
+        assert_eq!(worked_in, Some(folder), "{channel}");
+        assert_eq!(shown(&client, 2).await.card.column, column, "{channel}");
     }
-    assert_eq!(shown(&client, 2).await.card.column, CardColumn::Review);
 }
 
-/// A card's project is where your message has its bot work, not where words
-/// you didn't write do: what a command printed, or another bot's mention
-/// you said yes to, keep the default one.
+/// What a command printed, or another bot's mention you said yes to, is
+/// for the main project too, whatever card it names.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_what_you_type_takes_a_run_to_another_project() {
+async fn no_words_take_a_run_to_another_project() {
     let turns = ["Seen.", "@developer look at #1", "Looked."].map(FakeTurn::text);
     let d = Daemon::start(turns).await;
     let (client, mut notes) = d.watcher().await;
-    let folder = || tempfile::tempdir().expect("a project");
-    let (app, shop) = (folder(), folder());
-    for (id, dir) in [("app", &app), ("shop", &shop)] {
-        let link = json!({ "project": id, "path": dir.path().display().to_string() });
-        let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
-    }
+    make_project(&client, "shop", None).await;
     card(&client, json!({ "title": "Export", "project": "shop" })).await;
 
     let shared: forge_proto::PostResult = call(
@@ -497,7 +480,7 @@ async fn only_what_you_type_takes_a_run_to_another_project() {
     .await;
     let run = &shared.runs[0];
     event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
-    assert_eq!(run.project.as_deref(), Some("app"));
+    assert_eq!(run.project, MAIN);
 
     post(&client, "all", "@lead who takes the export?").await;
     let asked = next_event(&mut notes, "the mention's ask", |e| {
@@ -514,7 +497,7 @@ async fn only_what_you_type_takes_a_run_to_another_project() {
     })
     .await;
     assert_eq!(
-        (led.bot.as_str(), led.project.as_deref()),
-        ("developer", Some("app"))
+        (led.bot.as_str(), led.project.as_str()),
+        ("developer", MAIN)
     );
 }

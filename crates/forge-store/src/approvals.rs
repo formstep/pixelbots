@@ -746,7 +746,7 @@ mod tests {
                     config_snapshot: "snap",
                     inputs: &inputs,
                     channel: "all",
-                    project: None,
+                    project: "shop",
                     card: None,
                     worktree: None,
                     authorization: forge_core::authz::Authorization::StandingPolicy,

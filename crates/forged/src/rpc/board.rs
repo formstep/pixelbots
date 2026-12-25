@@ -10,6 +10,7 @@
 
 pub(super) mod columns;
 
+use super::projects::missing as no_project;
 use super::{Failure, admitting, host, run_status};
 use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
@@ -26,10 +27,10 @@ use forge_proto::{
     CardSearchParams, CardWorkflowRun, FactoryParams, Set,
 };
 use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
+use forge_store::projects::Project;
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const MAX_BLOCKERS: usize = 50;
@@ -56,9 +57,8 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
     let (columns, cards) = host
         .store
         .read(move |c| {
-            let on = on.as_deref();
-            let shown = infos(c, &boards, &cards::on_board(c, on)?)?;
-            Ok((boards.starting(c, on)?.0, shown))
+            let shown = infos(c, &boards, &cards::on_board(c, &on)?)?;
+            Ok((boards.starting(c, &on)?.0, shown))
         })
         .await?;
     Ok(BoardInfo {
@@ -68,40 +68,29 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
     })
 }
 
-/// The factory's own board and every project's: each project linked on
-/// this Mac, even with no cards, and each one that holds cards, linked or
-/// not; with how many cards each holds per column.
+/// Every project's board, the main one's first, with how many cards each
+/// holds per column.
 pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BoardSummary>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let read = |c: &Connection| Ok((cards::counts(c)?, cards::numbers(c)?));
     let (counts, numbers) = host.store.read(read).await?;
-    let linked: Vec<String> = host
-        .local
-        .projects()
-        .into_iter()
-        .map(|p| p.id.to_string())
-        .collect();
-    let mut boards: BTreeMap<Option<String>, Vec<u64>> = std::iter::once(None)
-        .chain(linked.iter().cloned().map(Some))
-        .map(|project| (project, Vec::new()))
-        .collect();
-    for (project, number) in numbers {
-        boards.entry(project).or_default().push(wire(number));
-    }
-    let named = Boards::of(daemon, &host);
-    Ok(boards
-        .into_iter()
-        .map(|(project, numbers)| BoardSummary {
-            linked: project.as_ref().is_none_or(|id| linked.contains(id)),
-            cards: named.counts(project.as_deref(), &counts),
-            project,
-            numbers,
-        })
-        .collect())
+    let (projects, boards) = (host.projects(), Boards::of(daemon, &host));
+    let mut all: Vec<_> = projects.iter().collect();
+    all.sort_by_key(|project| (!project.main, &project.name));
+    let summary = |project: &Project| {
+        let name = project.name.as_str();
+        let here = numbers.iter().filter(|(on, _)| on == name);
+        BoardSummary {
+            project: name.to_string(),
+            cards: boards.counts(name, &counts),
+            numbers: here.map(|(_, number)| wire(*number)).collect(),
+        }
+    };
+    Ok(all.into_iter().map(summary).collect())
 }
 
 /// The newest cards whose words contain the text, on every board or on
-/// one project's: linked, or holding cards from when it was.
+/// one project's.
 pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let words = p.text.trim().to_string();
@@ -113,30 +102,16 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
             "the search is too long; at most {MAX_SEARCH} characters"
         )));
     }
-    let named = p.project.clone();
-    let linked = named
-        .as_deref()
-        .is_none_or(|id| host.local.projects().iter().any(|l| l.id.as_str() == id));
+    let named = match &p.project {
+        Some(named) => Some(project(&host, Some(named))?),
+        None => None,
+    };
     let boards = Boards::of(daemon, &host);
-    let found = host
-        .store
-        .read(move |c| {
-            let scope = match named.as_deref() {
-                None => Scope::Every,
-                Some(id) if linked || holds_cards(c, id)? => Scope::Project(id),
-                Some(_) => return Ok(None),
-            };
-            infos(c, &boards, &cards::search(c, &words, scope, FOUND)?).map(Some)
-        })
-        .await?;
-    found.ok_or_else(|| no_project(p.project.as_deref().unwrap_or_default()))
-}
-
-/// Whether a project's board holds any card.
-fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
-    Ok(cards::counts(c)?
-        .iter()
-        .any(|n| n.project.as_deref() == Some(project)))
+    let found = host.store.read(move |c| {
+        let scope = named.as_deref().map_or(Scope::Every, Scope::Project);
+        infos(c, &boards, &cards::search(c, &words, scope, FOUND)?)
+    });
+    Ok(found.await?)
 }
 
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
@@ -155,7 +130,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
         })
         .await?;
     let (card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
-    let columns = boards.columns(card.project.as_deref());
+    let columns = boards.columns(&card.project);
     Ok(CardDetail {
         columns: columns.iter().map(columns::info).collect(),
         card,
@@ -197,20 +172,18 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
     let assignee = p.assignee.map(|a| assignee(&factory, a)).transpose()?;
     let due = p.due.as_deref().map(due).transpose()?;
     let blocked_by = blockers(&p.blocked_by)?;
+    let projects = host.projects();
     let column = match &p.column {
-        Some(id) => Some(columns::named(&factory.factory, project.as_deref(), id)?),
+        Some(id) => Some(columns::named(&projects, &project, id)?),
         // Where Forge puts a card that's for later.
-        None => factory
-            .factory
-            .columns(project.as_deref())
-            .first(Column::Backlog),
+        None => projects.columns(&project).first(Column::Backlog),
     };
     let column = column.map_or(Column::Backlog.into(), Spot::from);
     let priority = priority(p.priority);
     let description = p.description;
     started_by(daemon, &host, move |tx| {
         let new = NewCard {
-            project: project.as_deref(),
+            project: &project,
             column: column.acts_as(),
             column_id: column.id(),
             title: &title,
@@ -261,16 +234,11 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
 pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let factory = crate::rpc::loaded(&host)?;
     let (n, version) = (stored(p.number), stored(p.version));
     // A card never changes boards, so it's this one's columns it moves by.
     let card = host.store.read(move |c| cards::get(c, n)).await?;
     let project = card.ok_or_else(|| missing(p.number))?.project;
-    let to = Spot::from(columns::named(
-        &factory.factory,
-        project.as_deref(),
-        &p.column,
-    )?);
+    let to = Spot::from(columns::named(&host.projects(), &project, &p.column)?);
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
         Ok((before, cards::move_to(tx, n, version, to, By::You)?))
@@ -340,24 +308,14 @@ async fn started_by(
     shown(daemon, host, n).await
 }
 
-/// The board a request is about: the project named, else the default
-/// project's, else the factory's own.
-fn project(host: &FactoryHost, named: Option<&str>) -> Result<Option<String>, Failure> {
-    let Some(named) = named else {
-        return Ok(host.local.default_project().map(|p| p.id.to_string()));
+/// The board a request is about: the project named, else the main one's.
+fn project(host: &FactoryHost, named: Option<&str>) -> Result<String, Failure> {
+    let projects = host.projects();
+    let found = match named {
+        Some(named) => projects.get(named).ok_or_else(|| no_project(named))?,
+        None => projects.main(),
     };
-    host.local
-        .projects()
-        .into_iter()
-        .find(|p| p.id.as_str() == named)
-        .map(|p| Some(p.id.to_string()))
-        .ok_or_else(|| no_project(named))
-}
-
-fn no_project(named: &str) -> Failure {
-    Failure::not_found(format!(
-        "there's no project `{named}`; link it with `forge project link`"
-    ))
+    Ok(found.name.to_string())
 }
 
 pub(super) fn missing(number: u64) -> Failure {

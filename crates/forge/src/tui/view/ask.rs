@@ -584,13 +584,9 @@ fn built<'t>(
                 Some(model) => format!(" on {}", clean(model)),
                 None => String::new(),
             };
-            let folder = match r.project.as_deref() {
-                Some(project) => format!("your checkout of {}", clean(project)),
-                None => "no project's folder".to_string(),
-            };
             let facts = [
                 ("starts", format!("{bot}{on} {place}")),
-                ("in", folder),
+                ("in", forge::asks::works_in(r)),
                 ("reads it", format!("as {by}'s words, not yours")),
             ];
             let why = format!(

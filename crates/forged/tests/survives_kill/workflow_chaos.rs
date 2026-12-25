@@ -220,7 +220,7 @@ async fn chaos(seed: u64) -> Vec<Kill> {
     let start = WorkflowStartParams {
         factory: None,
         workflow: "chain".into(),
-        project: Some("app".into()),
+        project: None,
         commit: None,
         channel: None,
         card: None,
@@ -463,7 +463,7 @@ async fn check_cut_off(secs: u64) -> (WorkflowRunInfo, String, Forged) {
     let start = WorkflowStartParams {
         factory: None,
         workflow: "checked".into(),
-        project: Some("app".into()),
+        project: None,
         commit: None,
         channel: None,
         card: None,

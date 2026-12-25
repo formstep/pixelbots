@@ -50,7 +50,7 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
         (
             "card",
             AskTarget::Card {
-                project: None,
+                project: "shop".into(),
                 title: "Flaky test".into(),
                 description: long.into(),
                 labels: Vec::new(),
@@ -198,7 +198,8 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         text: long.into(),
         trust: forge_proto::Trust::Bot,
         model: Some("sonnet".into()),
-        project: Some("shop".into()),
+        project: "shop".into(),
+        folder: Some("shop".into()),
         tainted: true,
     };
     let mut asks = vec![

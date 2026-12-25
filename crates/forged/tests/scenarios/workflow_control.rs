@@ -2,7 +2,7 @@
 //! workflows and its runs, pause a run, resume it, cancel it; each refused
 //! where the run's status doesn't let it be done.
 
-use crate::harness::{self, Daemon};
+use crate::harness::{self, Daemon, MAIN};
 use crate::routines::{MANY_LOOKS, project};
 use crate::workflows::{TWO, begin, get, start, tried, until, workflow};
 use forge::Client;
@@ -58,7 +58,7 @@ async fn you_pause_and_resume_a_workflow_run() {
         ("branch", vec!["plan".into(), "build".into()])
     );
 
-    let started = start(&client, begin("two", Some("app")))
+    let started = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts");
     let n = started.number;
@@ -113,7 +113,7 @@ async fn you_cancel_a_workflow_run_and_its_step() {
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let started = start(&client, begin("two", Some("app")))
+    let started = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts");
     let n = started.number;
@@ -139,7 +139,7 @@ async fn what_a_workflow_run_s_status_refuses() {
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let n = start(&client, begin("two", Some("app")))
+    let n = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts")
         .number;

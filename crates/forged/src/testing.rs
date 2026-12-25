@@ -60,7 +60,7 @@ pub fn new_run<'a>(id: &'a str, bot: &'a str, channel: &'a str) -> NewRun<'a> {
         config_snapshot: "snap",
         budget_tokens: 1000,
         budget: None,
-        project: None,
+        project: FACTORY,
         workspace_path: None,
         card: None,
         routine: None,

@@ -52,12 +52,35 @@ fn without_questions(factory: &mut Value) {
     asks.retain(|ask| ask["ask"]["kind"] != "question");
 }
 
+/// Protocol 23 has every board, card and run in a project, and says a
+/// board is linked no more. Until the app speaks it, what it was before is
+/// held as what it is now, with `main` for the factory's own.
+fn of_projects(answer: &mut Value, main: &str) {
+    match answer {
+        Value::Array(all) => all.iter_mut().for_each(|one| of_projects(one, main)),
+        Value::Object(fields) => {
+            fields.remove("linked");
+            if let Some(project) = fields.get_mut("project").filter(|p| p.is_null()) {
+                *project = json!(main);
+            }
+            if fields.get("kind") == Some(&json!("run_start")) {
+                fields.insert("folder".into(), Value::Null);
+            }
+            fields.values_mut().for_each(|one| of_projects(one, main));
+        }
+        _ => {}
+    }
+}
+
 #[test]
 fn the_made_up_factory_is_in_the_wires_shape() {
     is_wire::<Vec<FactorySummary>>("factory.list", &read("factories.json"));
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         without_questions(&mut factory);
+        for method in ["run.list", "approval.list", "board.list", "board.show"] {
+            of_projects(&mut factory[method], "notes-app");
+        }
         let answer = |method: &str| (format!("{file} {method}"), factory[method].clone());
         let check = |method, is_wire: fn(&str, &Value)| {
             let (what, value) = answer(method);

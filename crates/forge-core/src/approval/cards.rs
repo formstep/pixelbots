@@ -18,9 +18,8 @@ pub struct CardAsked {
     pub number: i64,
     /// The version it was read at: never shown to a bot, nor to you.
     pub version: i64,
-    /// Its project's id; `None` on the factory's own board.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
+    /// The project whose board it's on.
+    pub project: String,
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -124,8 +123,7 @@ pub struct EditAsk {
     pub number: i64,
     /// The version it was read at, as in [`CardAsked`].
     pub version: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
+    pub project: String,
     /// Its title as it is.
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,7 +194,7 @@ mod tests {
         CardAsked {
             number: 4,
             version: 2,
-            project: Some("app".into()),
+            project: "app".into(),
             title: "Export CSV".into(),
             description: "GET /orders.csv".into(),
             labels: vec!["api".into()],
@@ -225,7 +223,7 @@ mod tests {
         let ask = EditAsk {
             number: 4,
             version: 2,
-            project: None,
+            project: "app".into(),
             title: "Export CSV".into(),
             new_title: Some("Export orders as CSV".into()),
             description: Some(AskedWrite {
@@ -332,6 +330,11 @@ mod tests {
             moving.remove("starts").expect("what it starts");
             bad.push(unsaid);
         }
+        // One that doesn't say whose card it is.
+        let (mut moving, mut editing) = (moved.clone(), edited.clone());
+        moving["moving"]["card"]["project"].take();
+        editing["editing"]["project"].take();
+        bad.extend([moving, editing]);
         let mut unknown = moved.clone();
         unknown["moving"]["due"] = json!("2026-12-24");
         bad.push(unknown);

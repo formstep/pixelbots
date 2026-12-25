@@ -309,8 +309,8 @@ fn scripted_model(
     (fake, model.display().to_string())
 }
 
-/// Register the factory and link a project to it, which a bot's commands
-/// run in.
+/// Register the factory and give its main project a folder, which a bot's
+/// commands run in.
 async fn register_and_link(you: &Client, factory: &Path) -> tempfile::TempDir {
     let _: serde_json::Value = you
         .call(
@@ -322,17 +322,14 @@ async fn register_and_link(you: &Client, factory: &Path) -> tempfile::TempDir {
         .await
         .expect("register");
     let project = tempfile::tempdir().expect("a project folder");
-    let _: serde_json::Value = you
-        .call(
-            method::PROJECT_LINK,
-            forge_proto::ProjectLinkParams {
-                factory: None,
-                project: "app".into(),
-                path: project.path().display().to_string(),
-            },
-        )
-        .await
-        .expect("link a project");
+    let folder = serde_json::json!({ "name": "app", "path": project.path() });
+    let there = serde_json::json!({ "name": "test-factory", "folder": { "to": "app" } });
+    for (method, params) in [
+        (method::FOLDER_LINK, serde_json::json!({ "folder": folder })),
+        (method::PROJECT_CHANGE, there),
+    ] {
+        let _: serde_json::Value = you.call(method, params).await.expect(method);
+    }
     project
 }
 
@@ -532,7 +529,7 @@ async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
     let start = WorkflowStartParams {
         factory: None,
         workflow: "four".into(),
-        project: Some("app".into()),
+        project: None,
         commit: None,
         channel: None,
         card: None,

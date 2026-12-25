@@ -6,7 +6,7 @@ Each project has a board of cards in five columns: Backlog, Ready, In progress, 
 in [columns of its own](#columns-of-your-own).
 Open it with the Board tab in the TUI (`/board`). To add, move, assign or edit a card, ask a
 bot: press `tab` and write under the board what you want done with the card you're on. The Board
-tab opens on the default project's board; `p` shows the next project's and `P` the one before.
+tab opens on the main project's board; `p` shows the next project's and `P` the one before.
 Or from a shell:
 
 ```sh
@@ -97,37 +97,30 @@ and `move_card = "always"` and `edit_card = "always"` let lead make them at once
 
 ### Columns of your own
 
-Where the five don't fit a project's work, list its board's columns in `boards.toml`, left to
-right, and commit it:
+Where the five don't fit a project's work, say its board's columns on one line, left to right:
 
-```toml
-# boards.toml
-[[board]]
-project = "prospects"
-columns = [
-  { name = "Found", as = "backlog" },
-  { name = "Draft it", as = "ready" },
-  { name = "To send", as = "in_progress" },
-  { name = "Customer", as = "done" },
-  { name = "Declined", as = "done", id = "closed" },
-]
+```sh
+forge project change prospects --columns 'Found=backlog,Draft it=ready,To send=in_progress,Customer=done,Declined=done:closed'
 ```
 
-`as` says which of the five a column acts as, and that's all Forge's rules go by: a card in Draft
-it starts its bot as one in Ready does, and a card in Declined is as done as one in Customer. A
-board needs a column as `backlog`, `ready`, `in_progress` and `done`, and has room for one more: as
-`review`, or a second of another kind but `ready`. Five is the most, so they all fit beside each
-other. Leave out `project` for the factory's own board.
+After each name comes which of the five the column acts as, and that's all Forge's rules go by: a
+card in Draft it starts its bot as one in Ready does, and a card in Declined is as done as one in
+Customer. A board needs a column as `backlog`, `ready`, `in_progress` and `done`, and has room for
+one more: as `review`, or a second of another kind but `ready`. Five is the most, so they all fit
+beside each other. `forge project change --help` shows the line that brings the five back.
 
-A column's `id` is its name in small letters with dashes, `draft-it`, unless you give one. It's
-what the shell, bots and routines name it by: `forge card move 41 draft-it`; `forge card list`
-shows them. To rename a column, give it the `id` it had, and its cards stay in it. Take a column
+A column's id is its name in small letters with dashes, `draft-it`, unless you give one, as
+`closed` is here. It's what the shell, bots and routines name it by: `forge card move 41
+draft-it`; `forge card list`
+shows them. To rename a column, give it the id it had, and its cards stay in it. Take a column
 away, and its cards show in the first one that acts the same; put it back, and so are they.
 
 Under each column's name the board says what a card that comes into it starts: `starts a card's
 bot`, or the bot of a routine that's on before it, `starts writer, a card's bot`. It names a
-routine that waits there and is off, too: `off: draft-posts`. Forge asks you in
-Waiting before it takes a change to `boards.toml` that you didn't commit.
+routine that waits there and is off, too: `off: draft-posts`.
+
+A factory from before had its columns in a file, `boards.toml`. Forge refuses a factory that still
+has one, and says which commands give each board its columns again before you delete the file.
 
 ## Routines
 
@@ -161,14 +154,17 @@ Each trigger and what it takes besides `on`:
 
 | `on =` | Starts when | Keys |
 |---|---|---|
-| `"commit"` | a branch of a linked project has a new commit | `branches` (`*` for any text), `project` |
+| `"commit"` | a branch in a project's folder has a new commit | `branches` (`*` for any text), `project` |
 | `"schedule"` | the time comes, on this Mac's clock | `cron` (five fields) or `at` (`2026-12-24T09:00`) |
 | `"card"` | a card is created, moved or assigned | `events`, `column`, `project` |
 | `"run_finished"` | a run ends | `bot`, `status` (`completed` if left out) |
 | `"pull_request"` | a pull request on GitHub is opened, updated, reviewed, merged or closed | `events` |
 | `"error_source"` | nothing yet: no error source reports to Forge | `levels` |
 
-A pull request trigger needs the project connected to GitHub (see
+Where projects share a folder, a commit or a pull request there starts a routine once: in its
+`project`, or without one in the oldest project of that folder.
+
+A pull request trigger needs the folder connected to GitHub (see
 [connections.md](connections.md)). A card that comes into Done, looked back on once:
 
 ```toml
@@ -189,7 +185,7 @@ instruction = "Look back at this card's runs. Propose one change that would have
 once_per = "card"
 ```
 
-`column` takes one of the five, or the `id` of [a board's own](#columns-of-your-own) together with
+`column` takes one of the five, or the id of [a board's own](#columns-of-your-own) together with
 its `project`. One of the five means every column that acts as it, and a card moved from one of
 those to another starts nothing again.
 

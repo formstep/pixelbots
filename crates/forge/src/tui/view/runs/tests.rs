@@ -11,7 +11,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     app.open_part(Part::Runs);
     let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
     interrupted.tokens_in = 2_449;
-    interrupted.project = Some("shop".into());
+    interrupted.project = "shop".into();
     interrupted.tainted = true;
     interrupted.taint_sources = vec!["shell output in #all".into()];
     let mut asking = run(5, "all", RunStatus::Waiting);
@@ -49,7 +49,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         if height == 40 {
             // Under 30 rows the list keeps a third: run #5's second line
             // is below it there.
-            assert!(text.contains("from #all · waits: question"), "{text}");
+            assert!(text.contains("#all · shop · waits: question"), "{text}");
         }
         assert_eq!(
             text.matches("run #7").count(),
@@ -430,7 +430,7 @@ fn what_a_run_names_is_drawn_clean() {
     app.open_part(Part::Runs);
     let mut named = run(7, &odd("all"), RunStatus::Completed);
     named.bot = odd("dev");
-    named.project = Some(odd("shop"));
+    named.project = odd("shop");
     app.update(Msg::Runs(vec![named.clone()]));
     let mut d = detail(&named);
     d.workspace = Some(odd("/work/shop"));
@@ -454,7 +454,7 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
     short.wait_reason = Some(WaitReason::Question);
     let mut long = run(6, "release-notes-for-customers", RunStatus::Waiting);
     long.bot = "documentation-writer".into();
-    long.project = Some("storefront".into());
+    long.project = "storefront".into();
     long.wait_reason = Some(WaitReason::Question);
     app.update(Msg::Runs(vec![long, short]));
     app.update(Msg::Resized {
@@ -586,9 +586,9 @@ fn a_projects_own_channel_is_named_once() {
     let mut app = app();
     app.open_part(Part::Runs);
     let mut own = run(6, "shop", RunStatus::Completed);
-    own.project = Some("shop".into());
+    own.project = "shop".into();
     let mut other = run(5, "all", RunStatus::Completed);
-    other.project = Some("shop".into());
+    other.project = "shop".into();
     app.update(Msg::Runs(vec![own, other]));
     let text = screen(&app, 80, 40);
     assert!(text.contains("from #shop"), "{text}");

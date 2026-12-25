@@ -340,6 +340,7 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
                 id: "second".into(),
                 name: "Second".into(),
                 model: None,
+                folder: None,
             },
         )
         .await

@@ -3,7 +3,7 @@
 //! that run's (ADR 13), and the branch takes the commit before the run
 //! goes on. What can't be committed or put on the branch asks you.
 
-use crate::harness::{self, Daemon, git, may_write, worktree, writes};
+use crate::harness::{self, Daemon, MAIN, git, may_write, worktree, writes};
 use crate::routine_lineage::lineage;
 use crate::routines::{self, project};
 use crate::workflows::{ONE, begin, start, tried, until, workflow};
@@ -34,7 +34,7 @@ async fn forged_commits_a_step_s_work_on_its_branch() {
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     let client = d.client().await;
 
-    let started = start(&client, begin("one", Some("app")))
+    let started = start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
     let done = until(&client, started.number, WorkflowStatus::Completed).await;
@@ -89,7 +89,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
     routines::seen(&d).await;
     let (client, mut notes) = d.watcher().await;
 
-    start(&client, begin("one", Some("app")))
+    start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
     let review = routines::started(&client, &mut notes, "po-review").await;
@@ -120,7 +120,7 @@ async fn a_step_s_work_that_can_t_be_committed_asks_you() {
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let started = start(&client, begin("one", Some("app")))
+    let started = start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
 
@@ -160,7 +160,7 @@ needs = ["build"]
 /// returns the step's commit.
 async fn after_a_stop(d: &mut Daemon, dir: &Path, move_to: &str) -> String {
     let client = d.client().await;
-    let started = start(&client, begin("held", Some("app")))
+    let started = start(&client, begin("held", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;

@@ -375,7 +375,7 @@ mod tests {
         );
         let odd =
             json!({ "project": "demo", "path": "/code/demo", "nested": { "a": 1 }, "none": null });
-        let shown = describe(&event(5, "project.linked", odd));
+        let shown = describe(&event(5, "project.made", odd));
         assert_eq!(shown, r#"nested {"a":1} · path /code/demo · project demo"#);
         assert_eq!(subject(&event(6, "run.queued", json!({}))), "run #1");
     }

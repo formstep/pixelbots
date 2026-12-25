@@ -515,7 +515,7 @@ width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| After the page's name, the project's (nothing for the factory's own board). With more than one board it's a menu of them, where the factory's own has the factory's name | `board.list` → `project`, `linked` |
+| After the page's name, the project's: every board is a project's, the main one's first. With more than one board it's a menu of them | `board.list` → `project` |
 | The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
 | A card: its bot's spark in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
 

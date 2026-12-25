@@ -1,18 +1,16 @@
-//! Which of the factory's boards the screen shows (spec §10.1): each linked
-//! project has one. It's the default project's until you step to another,
-//! which stays until you step on, unlink it or make another project the
-//! default.
+//! Which of the factory's boards the screen shows (spec §10.1): each
+//! project has one. It's the main project's until you step to another.
 
 use super::{Board, BoardCall};
 use forge_proto::{BoardInfo, BoardSummary};
 
 impl Board {
-    /// The other linked projects' boards, in forged's order, and how many
-    /// cards each has.
+    /// The other projects' boards, in forged's order, the main one's first,
+    /// and how many cards each has.
     pub fn others(&self) -> impl Iterator<Item = (&str, u64)> {
         let shown = self.project();
-        self.linked()
-            .filter(move |(project, _)| Some(*project) != shown)
+        let others = self.boards.iter().map(|b| (b.project.as_str(), b.total()));
+        others.filter(move |(project, _)| Some(*project) != shown)
     }
 
     /// Whether there's another board to step to.
@@ -20,43 +18,37 @@ impl Board {
         self.others().next().is_some()
     }
 
-    /// Each linked project's board, and how many cards it has.
-    fn linked(&self) -> impl Iterator<Item = (&str, u64)> {
-        self.boards
-            .iter()
-            .filter(|b| b.linked)
-            .filter_map(|b| Some((b.project.as_deref()?, b.total())))
-    }
-
-    /// The project whose board is shown, or loading.
+    /// The project whose board is shown, or loading: the main one's is
+    /// forged's first.
     pub fn project(&self) -> Option<&str> {
-        self.picked
-            .as_deref()
-            .or_else(|| self.info.as_ref()?.project.as_deref())
+        let shown = self.info.as_ref().map(|b| b.project.as_str());
+        let first = || self.boards.first().map(|b| b.project.as_str());
+        self.picked.as_deref().or(shown).or_else(first)
     }
 
     /// Where the shown board is among them, from one, and how many there are.
     pub fn place(&self) -> Option<(usize, usize)> {
-        let at = self.linked().position(|(p, _)| Some(p) == self.project())?;
-        Some((at + 1, self.linked().count()))
+        let shown = self.project()?;
+        let at = self.boards.iter().position(|b| b.project == shown)?;
+        Some((at + 1, self.boards.len()))
     }
 
     /// Show the next board (`1`) or the one before (`-1`), around the ends.
     /// A change on its way keeps the board it was made on.
     pub fn step_board(&mut self, by: isize) -> Vec<BoardCall> {
-        let boards: Vec<String> = self.linked().map(|(p, _)| p.to_string()).collect();
         if self.awaiting || !self.has_others() {
             return Vec::new();
         }
         let at = self.place().map_or(0, |(at, _)| at - 1);
-        let to = (at.cast_signed() + by).rem_euclid(boards.len().cast_signed());
-        self.show_project(&boards[to.cast_unsigned()])
+        let to = (at.cast_signed() + by).rem_euclid(self.boards.len().cast_signed());
+        let project = self.boards[to.cast_unsigned()].project.clone();
+        self.show_project(&project)
     }
 
-    /// Show the board of `project`, if it's linked. A change on its way
+    /// Show the board of `project`, if there is one. A change on its way
     /// keeps the board it was made on.
     pub fn show_project(&mut self, project: &str) -> Vec<BoardCall> {
-        if self.awaiting || !self.linked().any(|(p, _)| p == project) {
+        if self.awaiting || !self.boards.iter().any(|b| b.project == project) {
             return Vec::new();
         }
         self.picked = Some(project.into());
@@ -71,24 +63,15 @@ impl Board {
             return None;
         }
         let shown = self.project();
-        let other = |b: &&BoardSummary| {
-            b.linked && b.numbers.contains(&number) && b.project.as_deref() != shown
-        };
-        self.boards.iter().find(other)?.project.as_deref()
-    }
-
-    /// Another project is the default now, or the one you stepped to is
-    /// unlinked: the board shows the default's.
-    pub(super) fn follow_default(&mut self) {
-        if self.picked.take().is_some() {
-            self.leave_cards();
-        }
+        let other =
+            |b: &&BoardSummary| b.numbers.contains(&number) && Some(b.project.as_str()) != shown;
+        self.boards.iter().find(other).map(|b| b.project.as_str())
     }
 
     /// Whether `info` is the board to show, and not one you stepped past
     /// before it came.
     pub(super) fn wants(&self, info: &BoardInfo) -> bool {
-        self.picked.is_none() || self.picked == info.project
+        self.picked.as_ref().is_none_or(|p| *p == info.project)
     }
 
     /// Nothing of the board before stays on screen or under the keys.
@@ -108,12 +91,11 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::board::BoardMsg;
     use crate::tui::board::tests::board;
-    use forge_proto::{CardColumn, ColumnCount, EventRecord};
+    use forge_proto::{CardColumn, ColumnCount};
 
-    fn summary(project: Option<&str>, linked: bool, backlog: u64, done: u64) -> BoardSummary {
+    fn summary(project: &str, backlog: u64, done: u64) -> BoardSummary {
         BoardSummary {
-            project: project.map(Into::into),
-            linked,
+            project: project.into(),
             cards: [backlog, 0, 0, 0, done]
                 .into_iter()
                 .zip(CardColumn::ALL)
@@ -126,15 +108,12 @@ pub(crate) mod tests {
         }
     }
 
-    /// Three boards to step through, and two that aren't: the factory's own
-    /// and that of a project that isn't linked here.
+    /// Three boards to step through, `docs` the main project's.
     pub(crate) fn boards() -> Vec<BoardSummary> {
         vec![
-            summary(None, true, 1, 0),
-            summary(Some("docs"), true, 0, 0),
-            summary(Some("gone"), false, 4, 0),
-            summary(Some("shop"), true, 4, 1),
-            summary(Some("web"), true, 2, 1),
+            summary("docs", 0, 0),
+            summary("shop", 4, 1),
+            summary("web", 2, 1),
         ]
     }
 
@@ -147,13 +126,13 @@ pub(crate) mod tests {
 
     fn of(project: &str) -> BoardInfo {
         BoardInfo {
-            project: Some(project.into()),
+            project: project.into(),
             ..board()
         }
     }
 
     #[test]
-    fn it_steps_through_the_linked_projects_and_around() {
+    fn it_steps_through_the_projects_and_around() {
         let mut b = on_shop();
         assert_eq!(b.place(), Some((2, 3)));
         assert_eq!(b.others().collect::<Vec<_>>(), [("docs", 0), ("web", 3)]);
@@ -184,7 +163,18 @@ pub(crate) mod tests {
         b.take(BoardMsg::Loaded(of("web")));
         assert!(b.info.is_none(), "docs is on its way");
         b.take(BoardMsg::Loaded(of("docs")));
-        assert_eq!(b.info.as_ref().unwrap().project.as_deref(), Some("docs"));
+        assert_eq!(b.info.as_ref().unwrap().project, "docs");
+    }
+
+    /// The boards may be listed before the first one comes: the main
+    /// project's is on its way.
+    #[test]
+    fn the_main_projects_board_is_the_one_that_loads_first() {
+        let mut b = Board::default();
+        b.take(BoardMsg::Boards(boards()));
+        assert_eq!((b.project(), b.place()), (Some("docs"), Some((1, 3))));
+        b.take(BoardMsg::Loaded(board()));
+        assert_eq!(b.project(), Some("shop"), "what forged gave");
     }
 
     #[test]
@@ -192,7 +182,7 @@ pub(crate) mod tests {
         let mut b = Board::default();
         b.take(BoardMsg::Loaded(board()));
         assert_eq!(b.step_board(1), [], "not listed yet");
-        b.take(BoardMsg::Boards(vec![summary(Some("shop"), true, 5, 0)]));
+        b.take(BoardMsg::Boards(vec![summary("shop", 5, 0)]));
         assert_eq!(b.step_board(1), [], "the only one");
         let mut b = on_shop();
         b.awaiting = true;
@@ -201,40 +191,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn another_default_project_is_shown_and_other_events_keep_your_pick() {
-        let about = |kind: &str, data: serde_json::Value| EventRecord {
-            seq: 1,
-            factory: "acme".into(),
-            ts_ms: 0,
-            kind: kind.into(),
-            subject: "factory".into(),
-            data,
-        };
-        let event = |kind: &str| about(kind, serde_json::Value::Null);
-        let unlinked = |project: &str| {
-            about(
-                "project.unlinked",
-                serde_json::json!({ "project": project }),
-            )
-        };
+    fn the_board_you_stepped_to_stays_whatever_happens() {
         let mut b = on_shop();
         b.visit();
         b.step_board(1);
         let kept = [BoardCall::Load(Some("web".into())), BoardCall::Boards];
-        assert_eq!(b.heard(&event("card.moved")), kept);
-        assert_eq!(b.heard(&unlinked("docs")), kept, "another board is gone");
-        let followed = [BoardCall::Load(None), BoardCall::Boards];
-        assert_eq!(b.heard(&event("project.default_set")), followed);
-        b.take(BoardMsg::Loaded(of("docs")));
-        assert_eq!(b.project(), Some("docs"));
-
-        b.step_board(1);
-        assert_eq!(b.project(), Some("shop"));
-        assert_eq!(
-            b.heard(&unlinked("shop")),
-            followed,
-            "the one shown is gone"
-        );
-        assert_eq!(b.heard(&unlinked("web")), followed);
+        for kind in ["card.moved", "project.made", "project.changed"] {
+            let event = forge_proto::EventRecord {
+                seq: 1,
+                factory: "acme".into(),
+                ts_ms: 0,
+                kind: kind.into(),
+                subject: "factory".into(),
+                data: serde_json::Value::Null,
+            };
+            assert_eq!(b.heard(&event), kept, "{kind}");
+        }
     }
 }

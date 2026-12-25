@@ -220,7 +220,7 @@ fn the_runs_a_message_starts_are_named_where_you_confirm_it() {
 /// A run about a card works on that card's project: said where that isn't
 /// the default one, since what it changes is in another folder.
 #[test]
-fn a_run_on_another_project_than_the_default_names_it_where_you_confirm_it() {
+fn a_run_on_another_project_than_the_main_one_names_it_where_you_confirm_it() {
     let mut app = written(on_board(), "@lead move it to ready");
     let message = app.outgoing().expect("lead's");
     let mut run = planned("lead");

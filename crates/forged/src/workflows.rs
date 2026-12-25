@@ -20,6 +20,7 @@ use crate::context::{self, Failed, Place, said};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening};
+use crate::workplaces::Workplaces;
 use crate::{git, worktrees};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
@@ -63,9 +64,10 @@ pub async fn keep_going(daemon: Arc<Daemon>) {
 #[derive(Debug, Clone)]
 pub struct Begin {
     pub workflow: Slug,
-    /// The linked project it works on.
-    pub project: Option<Slug>,
-    /// The commit its branch starts from; the project's newest if none.
+    /// The project it's in.
+    pub project: String,
+    /// The commit its branch starts from; the newest in the project's
+    /// folder if none.
     pub commit: Option<String>,
     /// Where it tells and asks you, if it's about no card: on that then.
     pub channel: String,
@@ -112,13 +114,11 @@ pub async fn start(
     mut begin: Begin,
 ) -> Result<WorkflowRun, StartError> {
     let starting = Starting::of(daemon, host).map_err(StartError::Refused)?;
-    let project = begin
-        .project
-        .as_ref()
-        .and_then(|p| runs::linked(host, p.as_str()));
-    if let (Some(commit), Some(project)) = (begin.commit.as_deref(), project) {
-        let env = worktrees::git_env(daemon, &project.path).await;
-        let sha = git::worktree::commit_of(&project.path, &env, commit).await;
+    let place = starting.places.find(&begin.project);
+    let folder = place.map_err(StartError::Refused)?.folder;
+    if let (Some(commit), Some(folder)) = (begin.commit.as_deref(), folder) {
+        let env = worktrees::git_env(daemon, &folder.path).await;
+        let sha = git::worktree::commit_of(&folder.path, &env, commit).await;
         begin.commit = Some(sha.map_err(StartError::Refused)?);
     }
     let started = host
@@ -133,8 +133,7 @@ pub async fn start(
 #[derive(Debug)]
 pub struct Starting {
     loaded: Arc<Loaded>,
-    /// The ids of the projects linked on this Mac.
-    linked: Vec<String>,
+    places: Workplaces,
     /// Where workflow runs' worktrees go.
     worktrees: PathBuf,
     ids: Arc<dyn forge_core::IdGen>,
@@ -148,10 +147,9 @@ impl Starting {
 
     /// As `host` is now, its factory as `loaded` says.
     pub fn with(daemon: &Daemon, host: &FactoryHost, loaded: Arc<Loaded>) -> Self {
-        let linked = host.local.projects().into_iter();
         Self {
             loaded,
-            linked: linked.map(|p| p.id.as_str().to_owned()).collect(),
+            places: host.workplaces(),
             worktrees: worktrees::folder(daemon, host),
             ids: Arc::clone(&daemon.ids),
         }
@@ -159,8 +157,8 @@ impl Starting {
 
     /// Start a run of `begin.workflow` in `tx`, or say why not, writing
     /// nothing. Its worktree, if it works in a branch, is made at the
-    /// first look ([`work::prepare`]), from `begin.commit` or the
-    /// project's newest commit then.
+    /// first look ([`work::prepare`]), from `begin.commit` or the newest
+    /// commit in its project's folder then.
     pub fn begin(&self, tx: &mut Tx<'_>, begin: &Begin) -> Result<WorkflowRun, StartError> {
         let factory = &self.loaded.factory;
         let id = begin.workflow.as_str();
@@ -179,18 +177,18 @@ impl Starting {
         if let Some(why) = input_refused(tx.conn(), workflow, begin)? {
             return refused(why);
         }
-        let in_branch = match (&begin.project, workflow.workspace) {
-            (Some(p), _) if !self.linked.iter().any(|l| l == p.as_str()) => {
-                return refused(format!("`{p}` isn't linked on this Mac"));
-            }
-            (None, Workspace::Branch) => {
-                return refused(format!(
-                    "`{id}` works in a branch of a project: name the project"
-                ));
-            }
-            (Some(_), workspace) => workspace == Workspace::Branch,
-            (None, Workspace::Nothing) => false,
+        let place = match self.places.find(&begin.project) {
+            Ok(place) => place,
+            Err(why) => return refused(why),
         };
+        let in_branch = workflow.workspace == Workspace::Branch;
+        if in_branch && place.folder.is_none() {
+            return refused(format!(
+                "`{id}` works in a branch, and the project `{}` has no folder; give it one with \
+                 `forge project change {0} --folder <name>`",
+                begin.project
+            ));
+        }
         let run_id = self.ids.new_uuid().to_string();
         let number = workflow_runs::number(tx)?;
         let path = self.worktrees.join(&run_id).to_string_lossy().into_owned();
@@ -212,7 +210,7 @@ impl Starting {
             config_snapshot: &self.loaded.snapshot,
             inputs: &inputs,
             channel: &channel,
-            project: begin.project.as_ref().map(Slug::as_str),
+            project: &begin.project,
             card: begin.card,
             worktree: in_branch.then_some(Worktree {
                 path: &path,
@@ -272,16 +270,11 @@ fn card_refused(
     let Some(card) = cards::get(conn, number)? else {
         return Ok(Some(format!("there's no card #{number}")));
     };
-    let board = |project: Option<&str>| {
-        project.map_or_else(
-            || "the factory's own board".into(),
-            |p| format!("`{p}`'s board"),
-        )
-    };
-    let on = begin.project.as_ref().map(Slug::as_str);
-    if card.project.as_deref() != on {
-        let (is, not) = (board(card.project.as_deref()), board(on));
-        return Ok(Some(format!("card #{number} is on {is}, not {not}")));
+    if card.project != begin.project {
+        return Ok(Some(format!(
+            "card #{number} is on `{}`'s board, not `{}`'s",
+            card.project, begin.project
+        )));
     }
     let why = cards::not_workable(conn, &card)?;
     Ok(why.map(|why| format!("card #{number} can't be worked now: {why}")))
@@ -531,7 +524,7 @@ impl Engine {
             config_snapshot: &self.loaded.snapshot,
             budget_tokens: tokens,
             budget: budget.as_ref(),
-            project: run.project.as_deref(),
+            project: &run.project,
             workspace_path: run.worktree_path.as_deref(),
             card: run.card,
             routine: None,
@@ -613,7 +606,7 @@ impl Engine {
         attempts: &[Attempt],
         ready: &Ready<'_>,
     ) -> Result<Opening, StoreError> {
-        let place = Place::of(ready.workspace, run.project.as_deref());
+        let place = Place::of(ready.workspace, &run.project);
         let you = self.you.as_ref().map(Slug::as_str);
         let seed = context::seed(&self.loaded.factory, ready.config, None, &[], place, you);
         let (bot, mode) = (ready.bot.as_str(), RunMode::WorkflowStep);

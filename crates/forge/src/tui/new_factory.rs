@@ -43,7 +43,7 @@ pub struct NewFactory {
     here: Here,
 }
 
-/// The factory to make, and the code to link to it.
+/// The factory to make, and the folder with the code its bots work on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub factory: PathBuf,
@@ -54,8 +54,6 @@ pub struct Plan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Made {
     All,
-    /// The factory is there, but the code isn't linked, for this reason.
-    Unlinked(String),
     /// There's no factory: what this field says won't do, for this reason.
     Refused(Field, String),
 }
@@ -173,13 +171,6 @@ impl App {
                     self.note(&format!("The factory you asked for wasn't made: {why}"));
                 }
                 return Vec::new();
-            }
-            Made::Unlinked(why) => {
-                form.stage = Stage::Made;
-                self.note(&format!(
-                    "The factory is made, but your code isn't linked to it: {why}. \
-                     /link-project links it."
-                ));
             }
             Made::All => form.stage = Stage::Made,
         }

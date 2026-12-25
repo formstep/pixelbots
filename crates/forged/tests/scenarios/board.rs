@@ -3,12 +3,10 @@
 //! card's activity read back; cards found by their words on any board, and
 //! every board listed with its counts.
 
-use crate::harness::{Daemon, call, events, history, post, refusal};
+use crate::harness::{Daemon, MAIN, call, events, history, make_project, post, refusal};
 use forge::client::Client;
-use forge_core::board::{Column, Priority, Who};
 use forge_proto::{
-    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, ChannelInfo, ProjectInfo,
-    code, method,
+    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, ChannelInfo, code, method,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -285,41 +283,18 @@ async fn a_card_belongs_to_its_factory() {
     assert!(board.cards.is_empty(), "{board:?}");
 }
 
-/// A daemon with cards on three boards: #1 on `legacy`, a project not
-/// linked here any more (made while forged is stopped); #2 on the
-/// factory's own board, in Review; #3, #4 (waiting for #3) and #5 on
-/// `app`, linked and the default. `web` is linked and has no cards. The folders stay while the
-/// test holds them.
-async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
+/// A daemon with cards on three boards: #1 on `legacy`, whose folder isn't
+/// linked here; #2, in Review, #3, #4 (waiting for #3) and #5 on the main
+/// one's. `web` works in the main one's folder and has no cards. The folder
+/// stays while the test holds it.
+async fn three_boards() -> (Daemon, Client, TempDir) {
     let mut d = Daemon::start([]).await;
-    d.stop().await;
-    d.store()
-        .write(0, |tx| {
-            let new = forge_store::cards::NewCard {
-                project: Some("legacy"),
-                column: Column::Done,
-                column_id: None,
-                title: "Old CSV export",
-                description: "",
-                priority: Priority::Normal,
-                labels: &[],
-                assignee: None,
-                due: None,
-                blocked_by: &[],
-                run: None,
-            };
-            forge_store::cards::create(tx, &new, &Who::You)
-        })
-        .await
-        .expect("a card from when legacy was linked");
-    d.restart().await;
+    let app = d.new_project(&[]).await;
+    d.project_elsewhere("legacy").await;
     let client = d.client().await;
-    let ours = json!({ "title": "Export orders as CSV", "column": "review" });
-    let _: CardInfo = call(&client, method::CARD_CREATE, ours).await;
-    let app = tempfile::tempdir().expect("app's folder");
-    let web = tempfile::tempdir().expect("web's folder");
-    d.link(app.path()).await;
     for card in [
+        json!({ "title": "Old CSV export", "column": "done", "project": "legacy" }),
+        json!({ "title": "Export orders as CSV", "column": "review" }),
         json!({ "title": "Orders page", "labels": ["CSV"] }),
         json!({ "title": "Rotate keys", "blocked_by": [3] }),
         json!({ "title": "Unrelated", "description": "Nothing to see" }),
@@ -327,9 +302,8 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
         let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
     }
     post(&client, "#4", "The csv signing keys too").await;
-    let link = json!({ "project": "web", "path": web.path().display().to_string() });
-    let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
-    (d, client, [app, web])
+    make_project(&client, "web", Some("app")).await;
+    (d, client, app)
 }
 
 fn numbers(cards: &[CardInfo]) -> Vec<u64> {
@@ -341,10 +315,10 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
     let (_d, client, _folders) = three_boards().await;
     let every: Vec<CardInfo> = call(&client, method::CARD_SEARCH, json!({ "text": " csv " })).await;
     assert_eq!(numbers(&every), [4, 3, 2, 1], "newest first");
-    let boards: Vec<Option<&str>> = every.iter().map(|c| c.project.as_deref()).collect();
-    assert_eq!(boards, [Some("app"), Some("app"), None, Some("legacy")]);
+    let boards: Vec<&str> = every.iter().map(|c| c.project.as_str()).collect();
+    assert_eq!(boards, [MAIN, MAIN, MAIN, "legacy"]);
     assert_eq!(every[0].waits_for, [3], "shown as board.show shows it");
-    for (project, expected) in [("app", vec![4, 3]), ("legacy", vec![1]), ("web", vec![])] {
+    for (project, expected) in [(MAIN, vec![4, 3, 2]), ("legacy", vec![1]), ("web", vec![])] {
         let params = json!({ "text": "CSV", "project": project });
         let found: Vec<CardInfo> = call(&client, method::CARD_SEARCH, params).await;
         assert_eq!(numbers(&found), expected, "{project}");
@@ -384,65 +358,49 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_board_is_listed_with_its_counts_linked_or_not() {
+async fn every_board_is_listed_with_its_counts_the_main_one_first() {
     let (_d, client, _folders) = three_boards().await;
     let boards: Vec<BoardSummary> = call(&client, method::BOARD_LIST, json!({})).await;
-    let shown: Vec<(Option<&str>, bool, Vec<u64>)> = boards
+    let shown: Vec<(&str, Vec<u64>)> = boards
         .iter()
         .map(|b| {
             let counts = b.cards.iter().map(|c| c.cards).collect();
-            (b.project.as_deref(), b.linked, counts)
+            (b.project.as_str(), counts)
         })
         .collect();
     assert_eq!(
         shown,
         [
-            (None, true, vec![0, 0, 0, 1, 0]),
-            (Some("app"), true, vec![3, 0, 0, 0, 0]),
-            (Some("legacy"), false, vec![0, 0, 0, 0, 1]),
-            (Some("web"), true, vec![0, 0, 0, 0, 0]),
+            (MAIN, vec![3, 0, 0, 1, 0]),
+            ("legacy", vec![0, 0, 0, 0, 1]),
+            ("web", vec![0, 0, 0, 0, 0]),
         ]
     );
     let (code, why) = refusal(&client, method::BOARD_LIST, json!({ "factory": "nowhere" })).await;
     assert_eq!(code, code::NOT_FOUND, "{why}");
 }
 
-/// What `board.show` does with each board `board.list` lists. Pinned as it
-/// is: once a project is linked, no project means the default project's
-/// board, so the factory's own can't be opened (its cards are found by
-/// `card.search` and `card.show`); a project not linked here is refused
-/// with how to link it.
+/// `board.show` opens each board that `board.list` lists, wherever its
+/// project's folder is; the main one's for none, and no other.
 #[tokio::test(flavor = "multi_thread")]
-async fn each_listed_board_opens_or_says_why_not() {
+async fn each_listed_board_opens() {
     let (_d, client, _folders) = three_boards().await;
-    let boards: Vec<BoardSummary> = call(&client, method::BOARD_LIST, json!({})).await;
-    let mut opened = Vec::new();
-    for b in &boards {
-        let params = json!({ "project": b.project });
-        match client
-            .call::<_, BoardInfo>(method::BOARD_SHOW, params)
-            .await
-        {
-            Ok(shown) => opened.push((b.project.clone(), Ok(shown.project))),
-            Err(forge::ClientError::Rpc(e)) => {
-                opened.push((b.project.clone(), Err((e.code, e.message))));
-            }
-            Err(e) => panic!("board.show: {e}"),
-        }
+    for (project, opens) in [
+        (None, MAIN),
+        (Some(MAIN), MAIN),
+        (Some("legacy"), "legacy"),
+        (Some("web"), "web"),
+    ] {
+        let params = json!({ "project": project });
+        let shown: BoardInfo = call(&client, method::BOARD_SHOW, params).await;
+        assert_eq!(shown.project, opens);
     }
+    let gone = json!({ "project": "gone" });
     assert_eq!(
-        opened,
-        [
-            (None, Ok(Some("app".to_string()))),
-            (Some("app".into()), Ok(Some("app".into()))),
-            (
-                Some("legacy".into()),
-                Err((
-                    code::NOT_FOUND,
-                    "there's no project `legacy`; link it with `forge project link`".into()
-                ))
-            ),
-            (Some("web".into()), Ok(Some("web".into()))),
-        ]
+        refusal(&client, method::BOARD_SHOW, gone).await,
+        (
+            code::NOT_FOUND,
+            "there's no project `gone`; `forge project list` shows which there are".into()
+        )
     );
 }

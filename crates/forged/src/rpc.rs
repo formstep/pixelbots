@@ -11,6 +11,7 @@ mod chat;
 mod daemon;
 mod factory;
 mod factory_edit;
+mod folders;
 mod git;
 mod github;
 mod mcp;
@@ -140,9 +141,11 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ME_SET => ok(me::set(daemon, params(p)?).await?),
 
         method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
-        method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),
-        method::PROJECT_DEFAULT => ok(projects::make_default(daemon, params(p)?).await?),
-        method::PROJECT_UNLINK => ok(projects::unlink(daemon, params(p)?).await?),
+        method::PROJECT_NEW => ok(projects::new(daemon, params(p)?).await?),
+        method::PROJECT_CHANGE => ok(projects::change(daemon, params(p)?).await?),
+        method::FOLDER_LIST => ok(folders::list(daemon, &params(p)?)?),
+        method::FOLDER_LINK => ok(folders::link(daemon, params(p)?).await?),
+        method::FOLDER_UNLINK => ok(folders::unlink(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),

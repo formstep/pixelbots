@@ -6,8 +6,8 @@
 //! a run that has begun holds its place for as long as the test needs.
 
 use crate::harness::{
-    Daemon, MAC, approvals, call, command, event, eventually, history, next_ask, post, qa_bot,
-    resolve, run_detail, runs,
+    Daemon, MAC, MAIN, approvals, call, command, event, eventually, history, next_ask, post,
+    qa_bot, resolve, run_detail, runs,
 };
 use crate::routines::project;
 use crate::workflows::{TWO, begin, start, workflow};
@@ -244,7 +244,7 @@ async fn no_other_run_takes_the_leads_place() {
     let _: Value = call(&client, method::ROUTINE_RUN_NOW, nightly).await;
     waits("lead", "automated", "standing_policy").await;
 
-    let step = start(&client, begin("two", Some("app"))).await;
+    let step = start(&client, begin("two", Some(MAIN))).await;
     step.expect("it starts");
     waits("lead", "workflow_step", "workflow").await;
 

@@ -97,7 +97,7 @@ fn day_of_runs() -> App {
     let mut app = app();
     let of = |number, bot: &str, channel: &str, status, error: Option<&str>| RunSummary {
         bot: bot.into(),
-        project: Some("shop".into()),
+        project: "shop".into(),
         error: error.map(Into::into),
         tokens_in: 120_400,
         tokens_out: 6_120,
@@ -364,7 +364,7 @@ fn empty(screen: Screen, loaded: Msg) -> App {
 /// Each of them by its page's name.
 pub(super) fn states() -> Vec<(&'static str, App)> {
     let board = BoardInfo {
-        project: Some("shop".into()),
+        project: "shop".into(),
         columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     };

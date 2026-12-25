@@ -261,7 +261,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
                 ready,
                 ..
             } => {
-                let board = project.as_deref().map_or("the factory's".into(), clean);
+                let board = clean(project);
                 let bot = clean(&a.requested_by);
                 match ready {
                     None => out.push(format!("  board:   {board} (in Backlog, as {bot})")),
@@ -360,15 +360,14 @@ fn fitted(line: &str, wide: Option<usize>) -> Cow<'_, str> {
 }
 
 /// The board an ask is about, and as whom: `web (as qa)`.
-fn on_board(project: Option<&str>, bot: &str) -> String {
-    let board = project.map_or("the factory's".into(), clean);
-    format!("  board:   {board} (as {})", clean(bot))
+fn on_board(project: &str, bot: &str) -> String {
+    format!("  board:   {} (as {})", clean(project), clean(bot))
 }
 
 /// A move a bot asks for: the card whole, then what it starts, if it
 /// starts work.
 fn moved(m: &MoveAsk, bot: &str) -> Vec<String> {
-    let mut out = vec![on_board(m.project.as_deref(), bot)];
+    let mut out = vec![on_board(&m.project, bot)];
     let whom = m.assignee.as_ref().map_or("nobody", Actor::name);
     out.push(format!("  for:     {}", clean(whom)));
     if !m.description.is_empty() {
@@ -392,7 +391,7 @@ fn moved(m: &MoveAsk, bot: &str) -> Vec<String> {
 /// An edit a bot asks for: each field it changes and what it was, the
 /// description as a diff.
 fn edited(e: &EditAsk, a: &ApprovalInfo) -> Vec<String> {
-    let mut out = vec![on_board(e.project.as_deref(), &a.requested_by)];
+    let mut out = vec![on_board(&e.project, &a.requested_by)];
     for change in changes(e) {
         let name = format!("{}:", change.field);
         let now = clean(&change.now).replace('\n', " ");
@@ -416,15 +415,14 @@ const OUTSIDE: &str = "  trust:   the run that wrote it had read content from ou
 /// then what would start.
 fn run_start(r: &RunStartAsk) -> Vec<String> {
     let model = r.model.as_deref().map_or("its default model".into(), clean);
-    let folder = r
-        .project
-        .as_deref()
-        .map_or("no project folder".into(), |p| {
-            format!("your checkout of {}", clean(p))
-        });
     let mut out = vec![
         format!("  says:    {}", set_in(&r.text)),
-        format!("  starts:  {} on {model}, with {folder}", clean(&r.bot)),
+        format!(
+            "  starts:  {} on {model}, for {}",
+            clean(&r.bot),
+            clean(&r.project)
+        ),
+        format!("  in:      {}", forge::asks::works_in(r)),
     ];
     out.extend(r.tainted.then(|| OUTSIDE.into()));
     out

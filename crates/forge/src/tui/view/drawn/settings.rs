@@ -2,20 +2,21 @@
 //! each frame of the sketch at its size, in color and with `NO_COLOR`, and
 //! the rows the sketch leaves to words: a width at its end, a width you
 //! set, a long secret's name, a server that needs nothing and failed, the
-//! parts while they load or can't be listed, and no project linked; and
-//! the default project as it's changed (card #74), and what came of `⏎` on
-//! the last line of a long list (card #82, designer's sketch for #87).
+//! parts while they load or can't be listed; the projects, with what's
+//! said of each one's folder (card #117); and what came of `⏎` on the last
+//! line of a long list (card #82, designer's sketch for #87).
 
 use super::*;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::secrets::tests::secret;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, select};
+use crate::tui::settings::lines::tests::{on_factory, project, select};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::view::settings::tests::results::{
-    OLDER, UNREACHED, answer, ask, fifteen_of_each, project_line, routine_line,
+    UNREACHED, answer, ask, fifteen_of_each, routine_line,
 };
+use forge_proto::ProjectInfo;
 
 /// The factory the sketch shows: as `on_factory`, its secret not set here.
 fn sketched() -> App {
@@ -71,13 +72,7 @@ const WIDTH: &str = "   the prompt                  shown
 
    Projects";
 
-const ROUTINE: &str =
-    "   or a card names no project, bots work in the default, which you can change
-   here.
-   /link-project <folder> links one, named after its folder; `forge project
-   link <id> <folder>` in a terminal moves it.
-
-   shop                        default
+const ROUTINE: &str = "   shop                        main
    docs
 
    Routines on this Mac
@@ -91,19 +86,13 @@ const ROUTINE: &str =
    On a commit to main, it starts reviewer.
    The factory page shows what it did.";
 
-const PROJECT: &str = "   Projects
-   The code the bots work on, each in its folder on this Mac. When a message
-   or a card names no project, bots work in the default, which you can change
-   here.
-   /link-project <folder> links one, named after its folder; `forge project
-   link <id> <folder>` in a terminal moves it.
-
-   shop                        default
- › docs
-
-   ⏎ makes it the default on this Mac: the board shows its cards, and new
-   work that names no project goes to it.
-   Runs already started and cards already made keep their project.";
+const PROJECTS: &str = "   Projects
+   What the bots work on: each project has its board, and a folder on this
+   Mac or none. When a message or a card names no project, it goes to the
+   main one.
+   In a terminal, `forge project` makes and changes them, and `forge folder`
+   says where their folders are on this Mac.
+";
 
 const LAST: &str = "   MCP servers
    Tools from outside Forge that bots can call, listed in the factory's
@@ -141,25 +130,6 @@ const SMALL: &str = "   colors                      on
    Given back, a drag selects text. /mouse switches it
    too.";
 
-/// A failure on a short list.
-const REFUSED: &str = "   shop                        default
- › docs                        × this forged can't change the default project
-                               yet; restart it with `forge daemon restart`";
-
-const REFUSED_WIDE: &str = "   shop                        default
- › docs                        × this forged can't change the default project yet; restart it with
-                               `forge daemon restart`";
-
-const PROJECT_HELP: &str = "
-   ⏎ makes it the default on this Mac: the board shows its cards, and new
-   work that names no project goes to it.
-   Runs already started and cards already made keep their project.";
-const PROJECT_HELP_60: &str = "
-   ⏎ makes it the default on this Mac: the board shows
-   its cards, and new work that names no project goes to
-   it.
-   Runs already started and cards already made keep their
-   project.";
 const ROUTINE_HELP: &str = "
    On a commit to main, it starts reviewer.
    The factory page shows what it did.";
@@ -174,50 +144,8 @@ fn others(name: &str, of: std::ops::RangeInclusive<usize>, value: &str) -> Strin
 mod the_settings_screens_as_drawn {
     use super::*;
 
-    /// The sketch's frames of a project, each a whole body: the last of 15
+    /// The sketch's frames of a routine, each a whole body: the last of 15
     /// picked, and `⏎` failed or worked.
-    #[test]
-    fn what_came_of_enter_on_the_last_of_15_projects() {
-        let failed = " › project-15                  × this forged can't change the default project
-                               yet; restart it with `forge daemon restart`";
-        let failed_60 = " › project-15                  × this forged can't change
-                               the default project yet;
-                               restart it with `forge
-                               daemon restart`";
-        let worked = " › project-1                   project-15 is the default on this Mac now.";
-        let worked_60 = " › project-1                   project-15 is the default
-                               on this Mac now.";
-        let new_default = "   project-15                  default";
-        // The page starts at the row that says so, so the help is cut.
-        let (cut_help, _) = PROJECT_HELP.rsplit_once('\n').expect("three lines");
-        let list = |of| others("project", of, "");
-        for (came, size, body) in [
-            (
-                Err(OLDER),
-                (80, 24),
-                [&list(3..=14), failed, PROJECT_HELP].join("\n"),
-            ),
-            (
-                Ok(()),
-                (80, 24),
-                [worked, &list(2..=14), new_default, cut_help].join("\n"),
-            ),
-            (
-                Err(OLDER),
-                (60, 20),
-                [&list(11..=14), failed_60, PROJECT_HELP_60].join("\n"),
-            ),
-            (Ok(()), (60, 20), [worked_60, &list(2..=13)].join("\n")),
-        ] {
-            came_on(&project_line(15), came, size, &body);
-        }
-        let mut app = fifteen_of_each();
-        ask(&mut app, &project_line(15));
-        answer(&mut app, &project_line(15), Err(OLDER));
-        print("the last of 15 projects, failed", &mut app, (130, 50));
-    }
-
-    /// The sketch's frames of a routine, as those of a project.
     #[test]
     fn what_came_of_enter_on_the_last_of_15_routines() {
         let worked = " › routine-15                  off
@@ -359,68 +287,60 @@ mod the_settings_screens_as_drawn {
         }
     }
 
+    /// The projects as designer had them for card #117, read only: the main
+    /// one first and the others by name; a folder that isn't on this Mac is
+    /// said with details on or off.
     #[test]
-    fn a_project_picked_becomes_the_default_or_says_why_not() {
-        let picked = || {
-            let mut app = sketched();
-            select(&mut app, &Line::Project("docs".into()));
-            app
+    fn the_projects_and_their_folders() {
+        let elsewhere = |main| ProjectInfo {
+            path: None,
+            ..project("shop", main)
         };
-        let docs = forge_proto::ProjectInfo {
-            id: "docs".into(),
-            path: "/code/docs".into(),
-            default: true,
+        let faq = ProjectInfo {
+            name: "faq".into(),
+            folder: None,
+            path: None,
+            ..project("faq", false)
         };
-        for size in [(80, 24), (130, 50)] {
-            let mut app = picked();
-            for drawn in print("a project picked", &mut app, size) {
-                if size == (80, 24) {
-                    assert_holds(&drawn, PROJECT, "a project picked");
+        let listed = [project("web", false), faq, project("shop", true)];
+        let mut app = sketched();
+        app.update(Msg::Projects(Ok(listed.to_vec())));
+        let folded = "   shop                        main
+   faq
+   web";
+        let whole = "   shop                        main · /code/shop
+   faq                         no folder
+   web                         /code/web";
+        let missing = "   shop                        main · folder shop isn't linked here
+   faq
+   web";
+        for size in [(80, 40), (130, 50)] {
+            select(&mut app, &Line::Routine("review-on-commit".into()));
+            for drawn in print("the projects", &mut app, size) {
+                if size.0 == 80 {
+                    assert_holds(&drawn, &format!("{PROJECTS}\n{folded}"), "80 columns");
                 }
-                assert!(has(&drawn, " › docs"), "{}", drawn.join("\n"));
-                let footer = drawn.last().expect("a footer");
-                let footer = footer.replace("   ⇧tab hide", "");
-                assert!(
-                    footer.starts_with(
-                        "   ↑/↓ setting   tab ask   ⏎ make it the default   esc screens"
-                    ),
-                    "{footer}"
-                );
+                assert_holds(&drawn, folded, "the projects");
             }
             app.switch_details_of(Screen::Settings);
-            for drawn in print("a project picked, details on", &mut app, size) {
-                let rows = "   shop                        default · /code/shop
- › docs                        /code/docs";
-                assert_holds(&drawn, rows, "the folders");
+            for drawn in print("the projects, details on", &mut app, size) {
+                assert_holds(&drawn, whole, "their folders");
             }
+            app.switch_details_of(Screen::Settings);
+        }
 
-            let mut app = picked();
-            press(&mut app, KeyCode::Enter);
-            app.update(Msg::DefaultProject(Ok(docs.clone())));
-            for drawn in print("the default just changed", &mut app, size) {
-                let rows = " › shop                        docs is the default on this Mac now.
-   docs                        default";
-                assert_holds(&drawn, rows, "changed");
-            }
-
-            let mut app = picked();
-            press(&mut app, KeyCode::Enter);
-            app.update(Msg::DefaultProject(Err(OLDER.into())));
-            for drawn in print("the default not changed", &mut app, size) {
-                let sketch = if size.0 == 80 { REFUSED } else { REFUSED_WIDE };
-                assert_holds(&drawn, sketch, "not changed");
-            }
-
-            let mut app = sketched();
-            let only = crate::tui::settings::lines::tests::projects()[..1].to_vec();
-            app.update(Msg::Projects(Ok(only)));
-            select(&mut app, &Line::Routine("review-on-commit".into()));
-            for drawn in print("one project only", &mut app, size) {
-                let row = "   shop                        default";
-                assert!(has(&drawn, row), "{}", drawn.join("\n"));
-                let offered = drawn.join(" ").contains("which you");
-                assert!(!offered, "nothing to change: {}", drawn.join("\n"));
-            }
+        let mut app = sketched();
+        let mut listed = listed;
+        listed[2] = elsewhere(true);
+        app.update(Msg::Projects(Ok(listed.to_vec())));
+        select(&mut app, &Line::Routine("review-on-commit".into()));
+        for drawn in print("a folder not on this Mac", &mut app, (80, 24)) {
+            assert_holds(&drawn, missing, "a folder not on this Mac");
+        }
+        for drawn in print("a folder not on this Mac", &mut app, (60, 24)) {
+            let wrapped = "   shop                        main · folder shop isn't
+                               linked here";
+            assert_holds(&drawn, wrapped, "60 columns");
         }
     }
 
@@ -536,15 +456,11 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn loading_cant_list_and_no_project() {
+    fn loading_and_cant_list() {
         let mut app = on_settings();
         select(&mut app, &Line::Mac(Setting::Sidebar));
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
-        }
-        app.update(Msg::Projects(Ok(Vec::new())));
-        for drawn in print("no project linked", &mut app, (80, 24)) {
-            assert!(has(&drawn, "   No project linked yet."), "{drawn:?}");
         }
         app.update(Msg::Projects(Err("no factory `acme`".into())));
         for drawn in print("can't list", &mut app, (80, 24)) {

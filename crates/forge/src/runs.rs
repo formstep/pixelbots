@@ -145,7 +145,7 @@ mod tests {
             error: Some("model said \u{1b}]0;pwned\u{7}\u{1b}[2Jno".into()),
             tokens_in: 0,
             tokens_out: 0,
-            project: None,
+            project: "shop".into(),
             card: None,
             tainted: false,
             taint_sources: Vec::new(),

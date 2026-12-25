@@ -95,7 +95,7 @@ pub struct App {
     pub channels: Vec<String>,
     /// What forged says of each channel: its bots and what it's for.
     pub about: HashMap<String, ChannelInfo>,
-    /// The project interactive runs work on, for the header.
+    /// The main project, for the header; `None` until it's loaded.
     pub project: Option<String>,
     pub bots: Vec<BotInfo>,
     /// The open channel: a shared one, or `@bot` for a bot chat.
@@ -293,7 +293,6 @@ impl App {
                 Vec::new()
             }
             Msg::Projects(listed) => self.projects_listed(listed),
-            Msg::DefaultProject(answer) => self.default_answered(answer),
             Msg::ShellFolder(folder) => {
                 self.shell_folder = Some(folder);
                 Vec::new()
@@ -332,10 +331,6 @@ impl App {
             Msg::Posted { message, answer } => self.posted(message, answer),
             Msg::Note(text) => {
                 self.note(&text);
-                Vec::new()
-            }
-            Msg::NotLinked(why) => {
-                self.note(&format!("That folder isn't linked: {why}."));
                 Vec::new()
             }
             Msg::Filled(answer) => self.form_answered(*answer),
@@ -600,7 +595,7 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            kind if kind.starts_with("project.") => vec![
+            kind if of_projects(kind) => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
             ],
@@ -818,6 +813,12 @@ pub fn board(calls: Vec<BoardCall>) -> Vec<Effect> {
         .into_iter()
         .map(|c| Effect::Request(Request::Board(c)))
         .collect()
+}
+
+/// Whether an event of `kind` changes the projects or where their folders
+/// are.
+pub(super) fn of_projects(kind: &str) -> bool {
+    kind.starts_with("project.") || kind.starts_with("folder.")
 }
 
 /// Whether event `e` changes the channels and bots forged lists: a factory

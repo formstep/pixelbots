@@ -5,16 +5,16 @@
 
 use serde::{Deserialize, Serialize};
 
-/// `github.connect`: check `token` can read the project's repository on
+/// `github.connect`: check `token` can read the folder's repository on
 /// GitHub, and keep both on this Mac.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GithubConnectParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// The project; your default one if none.
+    /// A folder linked on this Mac; the main project's if none.
     #[serde(default)]
-    pub project: Option<String>,
+    pub folder: Option<String>,
     /// `owner/name`; the one its `origin` remote names on GitHub if none.
     #[serde(default)]
     pub repo: Option<String>,
@@ -25,12 +25,12 @@ pub struct GithubConnectParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GithubConnected {
-    pub project: String,
+    pub folder: String,
     pub repo: String,
     pub default_branch: String,
 }
 
-/// `github.disconnect`: forget the factory's token and its projects'
+/// `github.disconnect`: forget the factory's token and its folders'
 /// repositories on this Mac.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,7 +47,7 @@ mod tests {
     fn a_connect_round_trips_and_takes_nothing_unknown() {
         let p = GithubConnectParams {
             factory: None,
-            project: Some("shop".into()),
+            folder: Some("shop".into()),
             repo: Some("acme/shop".into()),
             token: "ghp_x".into(),
         };

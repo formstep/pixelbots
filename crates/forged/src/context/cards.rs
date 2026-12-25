@@ -70,7 +70,7 @@ pub fn cards_about(
 pub fn cards_given<'a>(
     cards: &[(Card, Authors)],
     on: Option<i64>,
-    columns: impl Fn(Option<&str>) -> &'a Columns,
+    columns: impl Fn(&str) -> &'a Columns,
 ) -> Option<String> {
     if cards.is_empty() {
         return None;
@@ -83,7 +83,7 @@ pub fn cards_given<'a>(
         None => "forge: Your message names these cards on the board.".into(),
     };
     for (card, authors) in cards {
-        let column = columns(card.project.as_deref()).shown(&card.spot());
+        let column = columns(&card.project).shown(&card.spot());
         // What a column of the board's own is to the tools.
         let column = if *column == BoardColumn::from(column.acts_as) {
             column.name.clone()
@@ -95,14 +95,10 @@ pub fn cards_given<'a>(
             Some(Who::You) => "it's yours, the person's".into(),
             Some(Who::Forge) | None => "nobody is assigned".into(),
         };
-        let on = card.project.as_deref().map_or_else(
-            || "the factory's own board".into(),
-            |p| format!("project `{p}`"),
-        );
         let _ = write!(
             out,
-            "\n\nCard #{} is on {on}, in the column {column}; {bot}.",
-            card.number
+            "\n\nCard #{} is on project `{}`, in the column {column}; {bot}.",
+            card.number, card.project
         );
         out.push_str(" It's here to read: what to do with it is what the message says.\n");
         out.push_str(&field("title", &card.title, &authors.title));
@@ -138,7 +134,7 @@ mod tests {
     fn card(title: &str, description: &str) -> Card {
         Card {
             number: 61,
-            project: Some("shop".into()),
+            project: "shop".into(),
             column: forge_core::board::Column::Ready,
             column_id: None,
             title: title.into(),
@@ -213,7 +209,7 @@ mod tests {
         worked.assignee = Some(Who::Bot(forge_core::Slug::new("developer").unwrap()));
         let mut read = card("Rotate keys", "");
         read.number = 7;
-        read.project = None;
+        read.project = "acme".into();
         let you = Authors {
             title: Who::You,
             description: Who::You,
@@ -242,8 +238,8 @@ mod tests {
         );
         assert!(
             said.contains(
-                "Card #7 is on the factory's own board, in the column Ready; nobody is \
-                 assigned. It's here to read"
+                "Card #7 is on project `acme`, in the column Ready; nobody is assigned. It's \
+                 here to read"
             ),
             "{said}"
         );

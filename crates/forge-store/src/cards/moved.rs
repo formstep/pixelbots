@@ -53,7 +53,7 @@ mod tests {
             .write(1, |tx| {
                 for title in ["One", "Two", "Three"] {
                     let new = NewCard {
-                        project: None,
+                        project: "shop",
                         column: Column::Backlog,
                         column_id: None,
                         title,

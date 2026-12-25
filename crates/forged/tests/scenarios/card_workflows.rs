@@ -3,7 +3,7 @@
 //! its bot; never beside a workflow run it started that still goes, and
 //! with the card's text, fenced where a bot wrote it, as every step's task.
 
-use crate::harness::{self, Daemon, call, history, post, refusal};
+use crate::harness::{self, Daemon, MAIN, call, history, make_project, post, refusal};
 use crate::routines::project;
 use crate::workflows::{get, tried, until, workflow};
 use forge::client::Client;
@@ -37,7 +37,7 @@ action = "open_pr"
 /// A card on `app`'s board for developer, in Backlog.
 async fn card(client: &Client, title: &str) -> CardInfo {
     let new = json!({
-        "project": "app",
+        "project": MAIN,
         "title": title,
         "description": "GET /orders.csv with a header row",
         "assignee": { "bot": "developer" },
@@ -170,9 +170,9 @@ async fn a_card_starts_the_workflow_you_name_on_it() {
 }
 
 /// What a card's workflow can't be: one that isn't there, or one that
-/// doesn't start from a card. A card on the factory's own board starts its
-/// bot rather than the factory's workflow for cards that works in a branch;
-/// one you name for it there can't start.
+/// doesn't start from a card. A card of a project without a folder starts
+/// its bot rather than the factory's workflow for cards that works in a
+/// branch; one you name for it there can't start.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_card_s_workflow_refuses() {
     let incident = FEATURE.replace("input = \"card\"", "input = \"incident\"");
@@ -182,14 +182,11 @@ async fn what_a_card_s_workflow_refuses() {
     })
     .await;
     let client = d.client().await;
-    // On the factory's own board: no project is linked yet.
-    let new = json!({ "title": "Tidy the factory", "assignee": { "bot": "developer" } });
+    make_project(&client, "plans", None).await;
+    let new = json!({ "title": "Plan the year", "project": "plans",
+        "assignee": { "bot": "developer" } });
     let ours: CardInfo = call(&client, method::CARD_CREATE, new.clone()).await;
     let named: CardInfo = call(&client, method::CARD_CREATE, new).await;
-    assert_eq!(
-        (ours.project.as_ref(), named.project.as_ref()),
-        (None, None)
-    );
     let dir = project();
     d.link(dir.path()).await;
     let card = card(&client, "Export orders as CSV").await;
@@ -218,7 +215,7 @@ async fn what_a_card_s_workflow_refuses() {
     let (code, why) = refusal(&client, method::CARD_MOVE, to).await;
     assert_eq!(code, code::CONFLICT);
     assert!(
-        why.contains("`feature` works in a branch of a project: name the project"),
+        why.contains("`feature` works in a branch, and the project `plans` has no folder"),
         "{why}"
     );
 }
@@ -234,10 +231,11 @@ async fn what_a_workflow_run_s_card_refuses() {
     })
     .await;
     let client = d.client().await;
+    make_project(&client, "plans", None).await;
     let ours: CardInfo = call(
         &client,
         method::CARD_CREATE,
-        json!({ "title": "Tidy the factory" }),
+        json!({ "title": "Plan the year", "project": "plans" }),
     )
     .await;
     let dir = project();
@@ -245,7 +243,7 @@ async fn what_a_workflow_run_s_card_refuses() {
     let theirs = card(&client, "Export orders as CSV").await;
     let done = move_to(&client, &card(&client, "Done already").await, "done").await;
     let start = |workflow: &str, card: Option<u64>| {
-        let mut params = crate::workflows::begin(workflow, Some("app"));
+        let mut params = crate::workflows::begin(workflow, Some(MAIN));
         params.card = card;
         serde_json::to_value(params).expect("params")
     };
@@ -262,7 +260,7 @@ async fn what_a_workflow_run_s_card_refuses() {
         (
             start("feature", Some(ours.number)),
             format!(
-                "card #{} is on the factory's own board, not `app`'s board",
+                "card #{} is on `plans`'s board, not `test-factory`'s",
                 ours.number
             ),
         ),
@@ -297,7 +295,7 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_workflow_fenced() {
         .write(0, move |tx| {
             let dev = Who::Bot(forge_core::Slug::new("developer").expect("a bot id"));
             let new = forge_store::cards::NewCard {
-                project: Some("app"),
+                project: MAIN,
                 column: Column::Backlog,
                 column_id: None,
                 title: "Flaky checkout test",

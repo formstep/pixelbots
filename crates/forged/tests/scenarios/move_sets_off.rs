@@ -4,8 +4,8 @@
 
 use crate::board_columns::{SENT, into, own_columns};
 use crate::harness::{
-    Daemon, MAC, all_results, approval, call, eventually, next_ask, permission, post, resolve,
-    run_detail, runs,
+    Daemon, MAC, MAIN, all_results, approval, board_rules, call, eventually, next_ask, permission,
+    post, resolve, run_detail, runs,
 };
 use crate::move_cards::{card, completed, done, for_developer, mark_tainted, moving, yours};
 use crate::routines;
@@ -14,7 +14,7 @@ use forge_llm::FakeTurn;
 use forge_proto::{AskTarget, CardColumn, CardInfo, GrantScope, Keep, MoveAsk, SetsOff, method};
 use serde_json::{Value, json};
 
-/// `app` with columns of its own, `host` running its routines: `draft`
+/// A board with columns of its own, `host` running its routines: `draft`
 /// starts developer on a card that comes into Ready, `mine` starts lead,
 /// and `off` is switched off. Card 1 is nobody's, and from outside.
 async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::TempDir) {
@@ -25,7 +25,7 @@ async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::T
         ("off", theirs.as_str()),
     ];
     let d = Daemon::start_with(turns, |f| {
-        own_columns(SENT, "ready_card = \"ask\"")(f);
+        board_rules(f, "lead", "ready_card = \"ask\"");
         routines::with(host, &files)(f);
     })
     .await;
@@ -33,6 +33,7 @@ async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::T
     let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
+    own_columns(&client, SENT).await;
     let _: Value = call(&client, method::ROUTINE_DISABLE, json!({ "name": "off" })).await;
     if host == MAC {
         routines::looked(&d).await;
@@ -133,7 +134,7 @@ async fn an_ask_leaves_out_only_routines_the_move_doesnt_set_off() {
     let draft = into("developer", "ready");
     let skips = format!("{draft}\n[guards]\nskip_if_author = [\"lead\"]\n");
     let once = format!("{draft}\n[guards]\nonce_per = \"card\"\n");
-    let elsewhere = draft.replace("\"app\"", "\"shop\"");
+    let elsewhere = draft.replace(MAIN, "shop");
     let files = [
         ("draft", draft.as_str()),
         ("skips", &skips),
@@ -141,13 +142,14 @@ async fn an_ask_leaves_out_only_routines_the_move_doesnt_set_off() {
         ("elsewhere", &elsewhere),
     ];
     let d = Daemon::start_with([moving(1, "draft-it"), done(), done()], |f| {
-        own_columns(SENT, "ready_card = \"ask\"")(f);
+        board_rules(f, "lead", "ready_card = \"ask\"");
         routines::with(MAC, &files)(f);
     })
     .await;
     let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
+    own_columns(&client, SENT).await;
     routines::looked(&d).await;
     yours(&client, "Ask Ada", json!({})).await;
     d.store()
@@ -192,13 +194,14 @@ async fn an_ask_names_what_forge_moving_the_card_on_sets_off_and_all_of_it_start
     let mut turns = vec![moving(1, "draft-it")];
     turns.extend((0..6).map(|_| done()));
     let d = Daemon::start_with(turns, |f| {
-        own_columns(SENT, "ready_card = \"ask\"")(f);
+        board_rules(f, "lead", "ready_card = \"ask\"");
         routines::with(MAC, &files)(f);
     })
     .await;
     let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
+    own_columns(&client, SENT).await;
     routines::looked(&d).await;
     for_developer(&client, "Ask Ada").await;
     mark_tainted(&d).await;
@@ -234,13 +237,14 @@ async fn an_ask_names_what_forge_moving_the_card_on_sets_off_and_all_of_it_start
 async fn an_ask_names_nothing_set_off_later_for_a_card_that_waits() {
     let next = into("lead", "to-send");
     let d = Daemon::start_with([moving(1, "draft-it"), done()], |f| {
-        own_columns(SENT, "ready_card = \"ask\"")(f);
+        board_rules(f, "lead", "ready_card = \"ask\"");
         routines::with(MAC, &[("next", next.as_str())])(f);
     })
     .await;
     let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
+    own_columns(&client, SENT).await;
     let card = for_developer(&client, "Ask Ada").await;
     let first = yours(&client, "Find Ada", json!({})).await;
     let waits = json!({ "number": card.number, "version": card.version,
@@ -271,13 +275,14 @@ async fn asked_with(
 ) -> (Daemon, Client, u64, MoveAsk, tempfile::TempDir) {
     let turns = [moving(1, to), done(), done(), done(), done()];
     let d = Daemon::start_with(turns, |f| {
-        own_columns(SENT, "ready_card = \"ask\"\nmove_card = \"ask\"")(f);
+        board_rules(f, "lead", "ready_card = \"ask\"\nmove_card = \"ask\"");
         routines::with(MAC, files)(f);
     })
     .await;
     let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
+    own_columns(&client, SENT).await;
     routines::looked(&d).await;
     prepare(&d, &client).await;
     post(&client, "all", "@lead move the export").await;

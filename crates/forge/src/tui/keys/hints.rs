@@ -353,7 +353,6 @@ fn settings(app: &App) -> Vec<Hint> {
                 keys.push(("d", "terminal's width"));
             }
         }
-        (Line::Project(_), _) => keys.push(("⏎", "make it the default")),
         (Line::Routine(name), _) => {
             let on = app.routines.shown().into_iter().find(|a| a.name == *name);
             if let Some(a) = on {

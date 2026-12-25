@@ -21,13 +21,12 @@ pub mod trust;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::local::Project;
 use crate::tools::FileMemory;
+use crate::workplaces::Workplaces;
 use crate::workspace::Workspace;
 use crate::worktrees;
 use agent::{Agent, End};
 pub use control::{RunControl, StopKind};
-use forge_core::Slug;
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
@@ -35,13 +34,15 @@ use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, Tx, approvals, cards, file_changes, messages, runs, steps};
+use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
 use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
 /// A request to start a bot where it's asked: in a channel, in its chat or
-/// on a card. A card's own run starts as [`crate::board`] says instead.
+/// on a card, which says which project the run is for
+/// ([`Workplaces::asked_in`]). A card's own run starts as [`crate::board`]
+/// says instead.
 #[derive(Debug, Clone, Copy)]
 pub struct Start<'a> {
     pub bot: &'a str,
@@ -50,10 +51,6 @@ pub struct Start<'a> {
     pub channel: &'a str,
     pub trigger_message: Option<&'a str>,
     pub authorization: Authorization,
-    /// The cards it's about (spec §6.2), in order: the one it's asked on,
-    /// then those your message names as `#62`. The run works on their
-    /// project, and only reads the cards.
-    pub cards: &'a [i64],
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
     pub approved: Option<i64>,
@@ -110,11 +107,8 @@ pub struct Planned {
     loaded: Arc<Loaded>,
     budget: Option<RunBudget>,
     budget_tokens: i64,
-    /// Interactive runs work in your checkout of the default project (spec
-    /// §7.1), unless the cards it's about are on another.
-    default: Option<Project>,
-    linked: Vec<Project>,
-    named: Vec<i64>,
+    /// Interactive runs work in the project's folder itself (spec §7.1).
+    places: Workplaces,
     approved: Option<i64>,
     notice_id: String,
 }
@@ -135,9 +129,7 @@ impl Planned {
             loaded,
             budget,
             budget_tokens,
-            default: host.local.default_project(),
-            linked: host.local.projects(),
-            named: req.cards.to_vec(),
+            places: host.workplaces(),
             approved: req.approved,
             notice_id: daemon.ids.new_uuid().to_string(),
         })
@@ -160,13 +152,8 @@ impl Planned {
         if let Some(id) = self.approved {
             approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
         }
-        let on = project_named(tx.conn(), &self.named, &self.linked)?;
-        let project = on.as_ref().or(self.default.as_ref());
-        let workspace = if project.is_some() {
-            WorkspaceKind::Checkout
-        } else {
-            WorkspaceKind::None
-        };
+        let project = self.places.asked_in(tx.conn(), channel)?;
+        let place = self.places.find(&project).map_err(StoreError::Conflict)?;
         let run = runs::insert(
             tx,
             NewRun {
@@ -175,14 +162,14 @@ impl Planned {
                 channel,
                 authorization: self.authorization,
                 mode: self.mode,
-                workspace,
+                workspace: place.checkout(),
                 parent: None,
                 trigger_message: self.trigger.as_deref(),
                 config_snapshot: &self.loaded.snapshot,
                 budget_tokens: self.budget_tokens,
                 budget: self.budget.as_ref(),
-                project: project.map(|p| p.id.as_str()),
-                workspace_path: project.and_then(|p| p.path.to_str()),
+                project: &project,
+                workspace_path: place.path(),
                 card: None,
                 routine: None,
                 at_commit: None,
@@ -198,36 +185,6 @@ impl Planned {
         }
         Ok(run)
     }
-}
-
-/// The project a run about the cards `named` would work on, for the confirm
-/// line, if that isn't the default one.
-pub async fn elsewhere(host: &FactoryHost, named: &[i64]) -> Result<Option<Slug>, StoreError> {
-    let (named, linked) = (named.to_vec(), host.local.projects());
-    let read = move |c: &forge_store::Connection| project_named(c, &named, &linked);
-    let on = host.store.read(read).await?.map(|project| project.id);
-    let default = host.local.default_project().map(|project| project.id);
-    Ok(on.filter(|id| Some(id) != default.as_ref()))
-}
-
-/// The project your message is about: the one every card it names is on. A
-/// bot changes cards only on its run's board, so "move it" about a card of
-/// another board needs the run there. `None` when they're on several boards
-/// or on the factory's own, or the project isn't linked on this Mac.
-fn project_named(
-    conn: &forge_store::Connection,
-    named: &[i64],
-    linked: &[Project],
-) -> Result<Option<Project>, StoreError> {
-    let mut on = Vec::new();
-    for &number in named {
-        on.extend(cards::get(conn, number)?.map(|card| card.project));
-    }
-    on.dedup();
-    let [Some(id)] = on.as_slice() else {
-        return Ok(None);
-    };
-    Ok(linked.iter().find(|p| p.id.as_str() == id).cloned())
 }
 
 /// Drive a queued run on its own task. A panic inside fails the run instead
@@ -513,9 +470,9 @@ fn next_session(daemon: &Daemon, run: &Run, going: Option<String>, started: u32)
     }
 }
 
-/// The folder `run` works in, if any, or why it can't be used: your
-/// checkout, or its snapshot, made now if it isn't there yet. None once its
-/// project is unlinked, which a run queued meanwhile finds here.
+/// The folder `run` works in, if any, or why it can't be used: its
+/// project's own, or its snapshot, made now if it isn't there yet. The
+/// project may have another folder since the run was queued.
 async fn workspace(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -525,10 +482,12 @@ async fn workspace(
         return Ok(None);
     };
     let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
-    let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
+    let place = host.workplaces().find(&run.project)?;
+    let moved = format!("the project `{}` has another folder now", run.project);
+    let folder = place.folder.ok_or_else(|| moved.clone())?;
     let made = match run.workspace {
         WorkspaceKind::Snapshot => {
-            worktrees::snapshot(daemon, host, &project.path, run.at_commit.as_deref(), at).await?;
+            worktrees::snapshot(daemon, host, &folder.path, run.at_commit.as_deref(), at).await?;
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
         // Its workflow run made it, and keeps it.
@@ -536,21 +495,11 @@ async fn workspace(
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
         WorkspaceKind::Branch => return Err(format!("its workflow's worktree `{path}` is gone")),
+        WorkspaceKind::Checkout | WorkspaceKind::None if at != folder.path => return Err(moved),
         WorkspaceKind::Checkout | WorkspaceKind::None => Workspace::new(at, &host.path, data),
     };
     made.map(Some)
         .map_err(|e| format!("the project folder `{path}` can't be used: {e}"))
-}
-
-/// The linked project a run works in or on a copy of.
-pub(crate) fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
-    linked(host, run.project.as_deref()?)
-}
-
-/// The project `id`, if it's linked on this Mac.
-pub(crate) fn linked(host: &FactoryHost, id: &str) -> Option<Project> {
-    let linked = host.local.projects();
-    linked.into_iter().find(|p| p.id.as_str() == id)
 }
 
 /// What a run said last, if it said anything.

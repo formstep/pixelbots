@@ -27,6 +27,7 @@ use forge_core::run::{RunMode, RunStatus};
 use forge_llm::{ChatMessage, Role};
 use forge_store::cards::{Authors, Card};
 use forge_store::messages::{self, Message};
+use forge_store::projects::Projects;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError, Tx, run_messages};
 
@@ -74,7 +75,7 @@ pub async fn start(
         .read(move |c| Read::of(c, &asked, member))
         .await?;
     let you = daemon.me.handle();
-    let mut first = read.first(run, factory, bot, you.as_ref());
+    let mut first = read.first(run, factory, &host.projects(), bot, you.as_ref());
     // Its memories are found for the message that asked it.
     let secrets = redaction::for_factory(daemon, host).await;
     if let Some(opening) = overview::opening(daemon, host, factory, run, &secrets).await? {
@@ -141,7 +142,14 @@ impl Read {
 
     /// What `run` starts from, before its memories and notes: its bot's
     /// instructions, what it reads, and what it's asked.
-    fn first(self, run: &Run, factory: &Factory, bot: &Bot, you: Option<&Slug>) -> First {
+    fn first(
+        self,
+        run: &Run,
+        factory: &Factory,
+        projects: &Projects,
+        bot: &Bot,
+        you: Option<&Slug>,
+    ) -> First {
         let Self {
             trigger,
             mut history,
@@ -159,7 +167,7 @@ impl Read {
             bot,
             Some(&run.channel),
             &history,
-            context::Place::of(run.workspace, run.project.as_deref()),
+            context::Place::of(run.workspace, &run.project),
             you.map(Slug::as_str),
         );
         // After what it reads: the card it's asked on and those your message
@@ -167,7 +175,7 @@ impl Read {
         // reads what it started from.
         let mut after = Vec::new();
         let on = Place::card_of(&run.channel);
-        if let Some(text) = context::cards_given(&cards, on, |p| factory.columns(p)) {
+        if let Some(text) = context::cards_given(&cards, on, |p| projects.columns(p)) {
             after.push(ChatMessage::user(text));
         }
         // What it reads that taints it (spec §16.1), marked as it's given.

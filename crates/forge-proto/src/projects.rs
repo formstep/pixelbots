@@ -1,0 +1,201 @@
+//! `project.*` and `folder.*` (spec §4.4, §14.4, ADR 46): what the factory
+//! works on, and the folders on this Mac it's done in. Yours alone: a
+//! bot's session can't call them.
+
+use crate::Set;
+use serde::{Deserialize, Serialize};
+
+/// A project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectInfo {
+    pub name: String,
+    pub about: String,
+    pub bots: Vec<String>,
+    /// The folder its bots work in, by its name; without one they work
+    /// without files.
+    pub folder: Option<String>,
+    /// Where that folder is on this Mac.
+    pub path: Option<String>,
+    /// Its board's own columns, as `project.change` takes them; `None` for
+    /// the five.
+    pub columns: Option<String>,
+    /// The one that work which names none is for. One is, always.
+    pub main: bool,
+}
+
+/// `project.new`: a project to make; answers with its [`ProjectInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectNewParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// Lowercase letters, digits and `-`, starting with a letter; not
+    /// `all`, nor a bot's.
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
+    /// Bots of the factory.
+    #[serde(default)]
+    pub bots: Vec<String>,
+    /// A folder linked on this Mac.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Its board's columns on one line, `Found=backlog,Draft it=ready,…`;
+    /// the five if none.
+    #[serde(default)]
+    pub columns: Option<String>,
+}
+
+/// `project.change`: a change to a project, which keeps what's left out;
+/// answers with its [`ProjectInfo`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectChangeParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub about: Option<String>,
+    /// All of them.
+    #[serde(default)]
+    pub bots: Option<Vec<String>>,
+    #[serde(default)]
+    pub folder: Option<Set<String>>,
+    /// Like [`ProjectNewParams::columns`].
+    #[serde(default)]
+    pub columns: Option<String>,
+}
+
+/// A folder on this Mac that projects may work in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderInfo {
+    pub name: String,
+    pub path: String,
+    /// Its repository on GitHub, `owner/name`, once it's connected.
+    pub github: Option<String>,
+    /// The projects that work in it, the oldest first.
+    pub projects: Vec<String>,
+}
+
+/// A folder and what to call it: `folder.link`'s, and the one a new
+/// factory's first project works in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewFolder {
+    /// Like a project's name.
+    pub name: String,
+    /// Its whole path.
+    pub path: String,
+}
+
+/// `folder.link`: say where a folder is on this Mac; answers with its
+/// [`FolderInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderLinkParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub folder: NewFolder,
+}
+
+/// `folder.unlink`: forget where a folder is on this Mac; answers with it
+/// as it was. One that a project names stays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderUnlinkParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    #[test]
+    fn a_project_says_its_folder_and_where_that_is() {
+        let shop = ProjectInfo {
+            name: "shop".into(),
+            about: "The web shop.".into(),
+            bots: vec!["developer".into()],
+            folder: Some("shop".into()),
+            path: Some("/code/shop".into()),
+            columns: Some("Found=backlog,Go=ready,Work=in_progress,Sold=done".into()),
+            main: true,
+        };
+        on_the_wire(
+            &shop,
+            &json!({
+                "name": "shop", "about": "The web shop.", "bots": ["developer"],
+                "folder": "shop", "path": "/code/shop",
+                "columns": "Found=backlog,Go=ready,Work=in_progress,Sold=done", "main": true,
+            }),
+        );
+        on_the_wire(
+            &FolderInfo {
+                name: "shop".into(),
+                path: "/code/shop".into(),
+                github: None,
+                projects: vec!["shop".into(), "csv-export".into()],
+            },
+            &json!({
+                "name": "shop", "path": "/code/shop", "github": null,
+                "projects": ["shop", "csv-export"],
+            }),
+        );
+    }
+
+    #[test]
+    fn a_change_says_only_what_changes() {
+        let new: ProjectNewParams = read(json!({ "name": "faq" }));
+        assert_eq!((new.about.as_str(), new.bots.len()), ("", 0));
+        assert_eq!((new.folder, new.columns), (None, None));
+        let same: ProjectChangeParams = read(json!({ "name": "faq" }));
+        let nothing = ProjectChangeParams {
+            name: "faq".into(),
+            ..ProjectChangeParams::default()
+        };
+        assert_eq!(same, nothing);
+        on_the_wire(
+            &ProjectChangeParams {
+                folder: Some(Set::Clear),
+                bots: Some(Vec::new()),
+                ..nothing
+            },
+            &json!({
+                "factory": null, "name": "faq", "about": null, "bots": [], "folder": "clear",
+                "columns": null,
+            }),
+        );
+        // Which one is the main one isn't a change to make.
+        refused::<ProjectChangeParams>(json!({ "name": "faq", "main": true }));
+        refused::<ProjectNewParams>(json!({ "about": "Questions." }));
+        refused::<ProjectNewParams>(json!({ "name": "faq", "path": "/code/faq" }));
+    }
+
+    #[test]
+    fn a_folder_is_linked_by_name_and_path() {
+        on_the_wire(
+            &FolderLinkParams {
+                factory: None,
+                folder: NewFolder {
+                    name: "shop".into(),
+                    path: "/code/shop".into(),
+                },
+            },
+            &json!({ "factory": null, "folder": { "name": "shop", "path": "/code/shop" } }),
+        );
+        on_the_wire(
+            &FolderUnlinkParams {
+                factory: None,
+                name: "shop".into(),
+            },
+            &json!({ "factory": null, "name": "shop" }),
+        );
+        refused::<FolderLinkParams>(json!({ "folder": { "name": "shop" } }));
+    }
+}

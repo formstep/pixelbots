@@ -1,6 +1,6 @@
 //! A run's board calls (spec §8.1, §10.1): decided by the bot's rule for
 //! the action, checked against the run's board before any ask, and written
-//! as the bot on that board: its project's, or the factory's own. Work on a
+//! as the bot on that board: its project's. Work on a
 //! card is started only for your own request, by the bot's `ready_card`
 //! rule, and asks what it starts (ADR 15): a card made in Ready, one moved
 //! there, or one moved to Done that others wait for. A proposal of
@@ -104,7 +104,7 @@ impl Agent {
         let read = move |c: &Connection| {
             let to = Against {
                 by: &by,
-                board: board.as_deref(),
+                board: &board,
                 secrets: &secrets,
                 starter: starter.as_ref(),
             };
@@ -210,13 +210,13 @@ fn no_bot(e: &InvalidSlug) -> String {
 /// what it starts.
 pub(super) fn ask_target(
     call: &BoardCall,
-    project: Option<&str>,
+    project: &str,
     would: &Would,
     secrets: &Redactor,
 ) -> Result<AskTarget, StoreError> {
     let shown = |text: &str| secrets.redact(text.trim()).into_owned();
     let card = |a: &CardArgs, ready| AskTarget::Card {
-        project: project.map(String::from),
+        project: project.to_string(),
         title: shown(&a.title),
         description: shown(&a.description),
         labels: a.labels.iter().map(|l| shown(l)).collect(),

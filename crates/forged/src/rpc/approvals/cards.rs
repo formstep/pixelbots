@@ -28,7 +28,7 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
     };
     forge_proto::MoveAsk {
         card: wire(card.number),
-        project: project(card.project.as_deref(), secrets),
+        project: name_shown(&card.project, secrets),
         from: columns::asked(&asked.from, secrets),
         to: columns::asked(&asked.to, secrets),
         title: one(&card.title),
@@ -50,7 +50,7 @@ pub(super) fn edited(asked: &EditAsk, secrets: &Redactor) -> forge_proto::EditAs
     let who = |who: &Option<Who>| who.as_ref().map(actor);
     forge_proto::EditAsk {
         card: wire(asked.number),
-        project: project(asked.project.as_deref(), secrets),
+        project: name_shown(&asked.project, secrets),
         title: one(&asked.title),
         new_title: asked.new_title.as_deref().map(one),
         description: asked.description.as_ref().map(asked_write),
@@ -61,10 +61,6 @@ pub(super) fn edited(asked: &EditAsk, secrets: &Redactor) -> forge_proto::EditAs
             .map(|was| both(was, |p| card_priority(*p))),
         assignee: asked.assignee.as_ref().map(|was| both(was, who)),
     }
-}
-
-fn project(id: Option<&str>, secrets: &Redactor) -> Option<String> {
-    id.map(|id| name_shown(id, secrets))
 }
 
 /// A field as it is and as it would be, each `shown`.

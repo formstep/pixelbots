@@ -8,7 +8,6 @@ use crate::context::{self, Place};
 use crate::git::branches::Moved;
 use crate::github::PullRequest;
 use crate::host::post_notice;
-use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
 use crate::workflows::{Begin, StartError, Told};
 use forge_core::Slug;
@@ -28,15 +27,21 @@ use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{StoreError, Tx};
 
-/// A routine, the key of the event that's for it, and the event.
-pub(super) type Happened<'a> = (&'a Routine, String, Cause);
+/// Something that happened, for one routine.
+#[derive(Debug)]
+pub(super) struct Happened<'a> {
+    pub(super) routine: &'a Routine,
+    /// The event's key.
+    pub(super) key: String,
+    /// What it starts is in this project.
+    pub(super) project: Slug,
+    pub(super) cause: Cause,
+}
 
 /// What happened, as the run it starts is told.
 #[derive(Debug, Clone)]
 pub(super) struct Cause {
-    /// The project the run works in.
-    project: Option<Slug>,
-    /// The commit its snapshot is of; the project's newest if none.
+    /// The commit its snapshot is of; the folder's newest if none.
     commit: Option<String>,
     /// What happened, in Forge's words.
     told: String,
@@ -109,9 +114,8 @@ impl Cause {
         self
     }
 
-    fn by_hand(project: Option<Slug>) -> Self {
+    fn by_hand() -> Self {
         Self {
-            project,
             card: None,
             pull: None,
             commit: None,
@@ -130,9 +134,9 @@ impl Cause {
         }
     }
 
-    /// A branch's new commit; `by` is the run that moved it there, if one
-    /// did (ADR 13).
-    pub(super) fn commit(project: &Slug, moved: &Moved, by: Option<Run>) -> Self {
+    /// A new commit on a branch in `folder`; `by` is the run that moved it
+    /// there, if one did (ADR 13).
+    pub(super) fn commit(folder: &Slug, moved: &Moved, by: Option<Run>) -> Self {
         // Whoever names a branch can write in its name.
         let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
         let branch = if moved.branch.chars().all(plain) {
@@ -141,12 +145,11 @@ impl Cause {
             "a branch".into()
         };
         Self {
-            project: Some(project.clone()),
             card: None,
             pull: None,
             commit: Some(moved.sha.clone()),
             told: format!(
-                "{branch} of the project `{project}` has a new commit, {}",
+                "{branch} in the folder `{folder}` has a new commit, {}",
                 moved.sha
             ),
             given: None,
@@ -156,20 +159,13 @@ impl Cause {
     }
 
     /// What happened to `card`; `by` is the run that made it, if one did.
-    pub(super) fn card(
-        project: Option<Slug>,
-        card: &Card,
-        authors: &Authors,
-        on: CardEvent,
-        by: Option<Run>,
-    ) -> Self {
+    pub(super) fn card(card: &Card, authors: &Authors, on: CardEvent, by: Option<Run>) -> Self {
         let did = match on {
             CardEvent::Created => "was made",
             CardEvent::Moved => "was moved",
             CardEvent::Assigned => "was assigned",
         };
         Self {
-            project,
             card: Some(card.number),
             pull: None,
             commit: None,
@@ -194,7 +190,6 @@ impl Cause {
             ));
         }
         Self {
-            project: run.project.as_deref().and_then(|p| Slug::new(p).ok()),
             card: None,
             pull: None,
             commit: None,
@@ -205,9 +200,8 @@ impl Cause {
         }
     }
 
-    pub(super) fn due(project: Option<Slug>, at: &jiff::Zoned) -> Self {
+    pub(super) fn due(at: &jiff::Zoned) -> Self {
         Self {
-            project,
             card: None,
             pull: None,
             commit: None,
@@ -221,7 +215,7 @@ impl Cause {
     /// Pull request `pull` of `repo`, as GitHub says it is: its title and
     /// who opened it are anyone's words, so the run reads them fenced, and
     /// is tainted by them.
-    pub(super) fn pull(project: &Slug, repo: &Repo, pull: &PullRequest, on: PullEvent) -> Self {
+    pub(super) fn pull(repo: &Repo, pull: &PullRequest, on: PullEvent) -> Self {
         let did = match on {
             PullEvent::Opened => "was opened",
             PullEvent::Updated => "has new commits",
@@ -231,7 +225,6 @@ impl Cause {
         };
         let number = pull.number;
         Self {
-            project: Some(project.clone()),
             card: None,
             pull: Some(number),
             commit: Some(pull.head.sha.clone()),
@@ -249,18 +242,17 @@ impl Cause {
 }
 
 impl Look {
-    /// Start what `routine` starts for the event `key`, unless it was
+    /// Start what the routine that `happened` is for starts, unless it did
     /// already, or its guards say no, or its workflow can't start; the
     /// event is then written down with why. One that's off, or paused, is
     /// as if nothing happened.
     pub(super) fn fire(
         &self,
         tx: &mut Tx<'_>,
-        routine: &Routine,
-        key: &str,
-        cause: &Cause,
+        happened: &Happened<'_>,
         secrets: &Redactor,
     ) -> Result<Option<Started>, StoreError> {
+        let (routine, key) = (happened.routine, happened.key.as_str());
         let name = routine.name.as_str();
         if routines::paused_at(tx.conn())?.is_some()
             || routines::state(tx.conn(), name, routine.first_switch())?.switch != Switch::On
@@ -268,9 +260,9 @@ impl Look {
         {
             return Ok(None);
         }
-        let held = match self.held_back(tx, routine, cause)? {
+        let held = match self.held_back(tx, happened)? {
             Some(held) => held,
-            None => match self.start(tx, routine, key, cause, secrets)? {
+            None => match self.start(tx, happened, secrets)? {
                 Ok(started) => return Ok(Some(started)),
                 Err(held) => held,
             },
@@ -295,12 +287,16 @@ impl Look {
                            `forge routine resume-all`."
                 .into()));
         }
-        let cause = Cause::by_hand(self.project(routine));
-        if let Some(held) = self.held_back(tx, routine, &cause)? {
+        let happened = Happened {
+            routine,
+            key: routine::by_hand(&self.ids.new_uuid().to_string()),
+            project: self.project(routine),
+            cause: Cause::by_hand(),
+        };
+        if let Some(held) = self.held_back(tx, &happened)? {
             return Ok(Err(held.why(routine)));
         }
-        let key = routine::by_hand(&self.ids.new_uuid().to_string());
-        let started = self.start(tx, routine, &key, &cause, secrets)?;
+        let started = self.start(tx, &happened, secrets)?;
         Ok(started.map_err(|held| held.why(routine)))
     }
 
@@ -309,15 +305,14 @@ impl Look {
     fn start(
         &self,
         tx: &mut Tx<'_>,
-        routine: &Routine,
-        key: &str,
-        cause: &Cause,
+        happened: &Happened<'_>,
         secrets: &Redactor,
     ) -> Result<Result<Started, Held>, StoreError> {
+        let (routine, key) = (happened.routine, happened.key.as_str());
         let name = routine.name.as_str();
         let started = match &routine.action {
-            Action::Bot(bot) => Started::Run(self.queue(tx, routine, bot, cause, secrets)?),
-            Action::Workflow(workflow) => match self.flow(tx, routine, workflow, cause) {
+            Action::Bot(bot) => Started::Run(self.queue(tx, happened, bot, secrets)?),
+            Action::Workflow(workflow) => match self.flow(tx, happened, workflow) {
                 Ok(run) => Started::Workflow(run),
                 Err(StartError::Refused(why)) => {
                     let by = FireOutcome::Refused;
@@ -341,10 +336,10 @@ impl Look {
     fn flow(
         &self,
         tx: &mut Tx<'_>,
-        routine: &Routine,
+        happened: &Happened<'_>,
         workflow: &Slug,
-        cause: &Cause,
     ) -> Result<WorkflowRun, StartError> {
+        let (routine, cause) = (happened.routine, &happened.cause);
         let name = routine.name.as_str();
         let factory = &self.loaded.factory;
         // One that starts from the card is given it as it is, by its steps.
@@ -357,7 +352,7 @@ impl Look {
         };
         let begin = Begin {
             workflow: workflow.clone(),
-            project: cause.project.clone(),
+            project: happened.project.to_string(),
             commit: cause.commit.clone(),
             channel: EVERYONE.into(),
             card: cause.card.filter(|_| takes_card),
@@ -380,13 +375,10 @@ impl Look {
         Ok(run)
     }
 
-    /// What keeps `routine` from starting a run for this, if anything.
-    fn held_back(
-        &self,
-        tx: &Tx<'_>,
-        routine: &Routine,
-        cause: &Cause,
-    ) -> Result<Option<Held>, StoreError> {
+    /// What keeps the routine from starting a run for what `happened`, if
+    /// anything.
+    fn held_back(&self, tx: &Tx<'_>, happened: &Happened<'_>) -> Result<Option<Held>, StoreError> {
+        let (routine, cause) = (happened.routine, &happened.cause);
         let held = |by, why| Ok(Some(Held { by, why }));
         if let Some(by) = &cause.by
             && by.depth >= MAX_DEPTH
@@ -424,22 +416,10 @@ impl Look {
                 ),
             );
         }
-        if let Some(project) = &cause.project
-            && self.linked(project).is_none()
-        {
-            return held(
-                FireOutcome::NoProject,
-                format!(
-                    "`{project}` isn't linked on this Mac. Link it with `forge project link \
-                     {project} <folder>`"
-                ),
-            );
+        match self.places.find(happened.project.as_str()) {
+            Ok(_) => Ok(None),
+            Err(why) => held(FireOutcome::NoProject, why),
         }
-        Ok(None)
-    }
-
-    fn linked(&self, id: &Slug) -> Option<&Project> {
-        self.projects.iter().find(|p| p.id == *id)
     }
 
     /// Queue the run of `bot`, told what happened and what to do about
@@ -447,20 +427,24 @@ impl Look {
     fn queue(
         &self,
         tx: &mut Tx<'_>,
-        routine: &Routine,
+        happened: &Happened<'_>,
         bot: &Slug,
-        cause: &Cause,
         secrets: &Redactor,
     ) -> Result<Run, StoreError> {
+        let (routine, cause) = (happened.routine, &happened.cause);
         let factory = &self.loaded.factory;
         let id = bot.as_str();
         let bot = factory
             .bots
             .get(bot)
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
-        let project = cause.project.as_ref().and_then(|id| self.linked(id));
-        let project = project.map(|p| p.id.as_str());
-        let workspace = if project.is_some() {
+        let project = happened.project.as_str();
+        let folder = self
+            .places
+            .find(project)
+            .map_err(StoreError::Conflict)?
+            .folder;
+        let workspace = if folder.is_some() {
             WorkspaceKind::Snapshot
         } else {
             WorkspaceKind::None
@@ -496,7 +480,7 @@ impl Look {
             budget_tokens,
             budget: budget.as_ref(),
             project,
-            workspace_path: project.and(at.to_str()),
+            workspace_path: folder.and_then(|_| at.to_str()),
             card: None,
             routine: Some(routine.name.as_str()),
             at_commit: cause.commit.as_deref(),

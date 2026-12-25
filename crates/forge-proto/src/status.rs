@@ -83,7 +83,7 @@ wire_enum!(
         TooDeep => "too_deep",
         /// The factory's runs had used what they may in a day.
         FactoryOverBudget => "factory_over_budget",
-        /// Its project isn't linked on this Mac.
+        /// Its project isn't there, or its folder isn't on this Mac.
         NoProject => "no_project",
         /// Its workflow couldn't start a run, as forged said why.
         Refused => "refused",

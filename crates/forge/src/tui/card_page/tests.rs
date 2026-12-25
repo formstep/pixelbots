@@ -126,7 +126,7 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
 
 fn on_the_board(app: &mut App, cards: Vec<CardInfo>) {
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: Some("csv-export".into()),
+        project: "csv-export".into(),
         columns: five(),
         cards,
     })));

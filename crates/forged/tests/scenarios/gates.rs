@@ -3,7 +3,7 @@
 //! but yes or no is taken. A no pauses the run, and resuming it asks again;
 //! a cancelled run closes its ask; a restarted forged finds it waiting.
 
-use crate::harness::{self, Daemon};
+use crate::harness::{self, Daemon, MAIN};
 use crate::routines::{MANY_LOOKS, project};
 use crate::workflows::{begin, get, start, tried, until, workflow};
 use forge::Client;
@@ -74,7 +74,7 @@ pub async fn at_the_gate(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir, Cl
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    let started = start(&client, begin("gated", Some("app"))).await;
+    let started = start(&client, begin("gated", Some(MAIN))).await;
     assert_eq!(started.expect("it starts").number, 1);
     until(&client, 1, WorkflowStatus::WaitingGate).await;
     (d, dir, client)

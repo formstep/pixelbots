@@ -5,12 +5,12 @@ use crate::tui::keys::tests::press;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, projects, select as select_line};
+use crate::tui::settings::lines::tests::{on_factory, project, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{flat, screen};
-use forge_proto::{ProjectInfo, RoutineList};
+use forge_proto::RoutineList;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
@@ -37,7 +37,7 @@ fn has_row(drawn: &str, wanted: &str) -> bool {
 /// lines are all there are.
 pub(in crate::tui::view) fn fresh() -> App {
     let mut app = on_settings();
-    app.update(Msg::Projects(Ok(projects()[..1].to_vec())));
+    app.update(Msg::Projects(Ok(vec![project("shop", true)])));
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
@@ -49,15 +49,11 @@ pub(in crate::tui::view) fn fresh() -> App {
     app
 }
 
-/// The factory with 12 projects, all but the default to pick.
+/// The factory with 12 projects: rows no line stands on.
 fn twelve_projects() -> App {
     let mut app = on_factory();
-    let project = |n| ProjectInfo {
-        id: format!("project-{n}"),
-        path: format!("/code/project-{n}"),
-        default: n == 1,
-    };
-    app.update(Msg::Projects(Ok((1..=12).map(project).collect())));
+    let projects = (1..=12).map(|n| project(&format!("project-{n}"), n == 1));
+    app.update(Msg::Projects(Ok(projects.collect())));
     app
 }
 
@@ -483,22 +479,16 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 #[test]
 fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let mut app = on_factory();
-    let text = drawn_on(&mut app, &Line::Project("docs".into()));
+    select_line(&mut app, &Line::Routine("review-on-commit".into()));
+    let text = sized(&mut app, 80, 40);
     let words = flat(&text);
     assert!(has_row(&text, "  Projects"), "{text}");
     assert!(
-        words.contains("bots work in the default, which you can change here."),
+        words.contains("When a message or a card names no project, it goes to the main one."),
         "{text}"
     );
-    assert!(
-        words.contains(
-            "/link-project <folder> links one, named after its folder; `forge project link <id> \
-             <folder>` in a terminal moves it."
-        ),
-        "{text}"
-    );
-    assert!(has_row(&text, &row(" ", "shop", "default")), "{text}");
-    assert!(has_row(&text, "› docs"), "{text}");
+    assert!(has_row(&text, &row(" ", "shop", "main")), "{text}");
+    assert!(has_row(&text, "  docs"), "{text}");
     assert!(!text.contains("/code/"), "a folder is a detail: {text}");
 
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
@@ -576,7 +566,7 @@ fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     assert!(app.details.shows(Screen::Settings));
 
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
-    assert!(text.contains("default · /code/shop"), "{text}");
+    assert!(text.contains("main · /code/shop"), "{text}");
     assert!(text.contains("/code/docs"), "{text}");
     assert!(
         flat(&text).contains("routines/heal-incident.toml"),

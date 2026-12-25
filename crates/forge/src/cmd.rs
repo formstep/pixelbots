@@ -8,6 +8,7 @@ pub mod chat;
 pub mod chrome_extension;
 #[cfg(test)]
 mod fake_forged;
+pub mod folders;
 pub mod git;
 pub mod github;
 pub mod mcp;

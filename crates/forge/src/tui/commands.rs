@@ -17,7 +17,6 @@ pub use says::{Says, Title};
 use super::app::{App, Effect, Focus, Part, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
-use super::projects;
 use args::{one, purpose, several, text, word, written};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
@@ -264,15 +263,6 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Forge,
         offers: None,
         run: |app, _| Ok(app.share_here()),
-    },
-    Command {
-        name: "link-project",
-        also: &[],
-        args: Args::Needs(&[text("folder", "e.g. ~/code/shop")], &says::LINK_PROJECT),
-        about: "your code's folder, for bots to work on",
-        group: Group::Forge,
-        offers: None,
-        run: |_, args| projects::link(args),
     },
     Command {
         name: "new-channel",

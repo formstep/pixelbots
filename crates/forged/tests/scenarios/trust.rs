@@ -9,8 +9,8 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    DiffKind, FactoryParams, GrantScope, Notification, ProjectInfo, TrustAsk, TrustChange, code,
-    method,
+    DiffKind, FactoryParams, FolderInfo, GrantScope, Notification, ProjectInfo, TrustAsk,
+    TrustChange, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -492,7 +492,7 @@ async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
     let mut d = Daemon::start_with([], commit_all).await;
     let project = d.factory_path().join("app");
     std::fs::create_dir_all(&project).expect("a project folder");
-    // `project.link` refuses this folder; an older or hand-edited
+    // `folder.link` refuses this folder; an older or hand-edited
     // `local.toml` can still name it, and bots' commands run there.
     d.link_in_local_toml(&project).await;
     let f = d.factory_path();
@@ -566,20 +566,22 @@ async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
     assert_eq!(beside_another(&d.client().await).await, held);
 }
 
-/// A bot's commit doesn't become yours by unlinking the project it was made
-/// in, or by linking that project to another folder.
+/// A bot's commit doesn't become yours by unlinking the folder it was made
+/// in, or by saying that folder is elsewhere.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_where_bots_worked_before_waits_for_you() {
     let elsewhere = tempfile::tempdir().expect("a folder");
-    let app = json!({ "factory": "zeta", "project": "app" });
-    let mut moved = app.clone();
-    moved["path"] = json!(elsewhere.path());
-    for (change, params) in [(method::PROJECT_UNLINK, app), (method::PROJECT_LINK, moved)] {
+    let app = json!({ "factory": "zeta", "name": "app" });
+    let moved = json!({ "name": "app", "path": elsewhere.path() });
+    let moved = json!({ "factory": "zeta", "folder": moved });
+    for (change, params) in [(method::FOLDER_UNLINK, app), (method::FOLDER_LINK, moved)] {
         let mut d = Daemon::start_with([], commit_all).await;
         let f = d.factory_path().to_path_buf();
         let _other = d.another_factory(&f, |_| {}).await;
         let client = d.client().await;
-        let _: ProjectInfo = call(&client, change, params).await;
+        let nowhere = json!({ "factory": "zeta", "name": "zeta", "folder": "clear" });
+        let _: ProjectInfo = call(&client, method::PROJECT_CHANGE, nowhere).await;
+        let _: FolderInfo = call(&client, change, params).await;
         rename(&f, "Dev two");
         git(&f, &["commit", "-qam", "a bot's commit"]);
         let _: serde_json::Value = client

@@ -3,7 +3,7 @@
 //! call is checked where it would act, decided by the rules, and asked
 //! about when they say so.
 
-use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
+use super::{Agent, NO_FOLDER, NOT_DECIDED, board};
 use crate::asks::{self, Asking, Gives, Told};
 use crate::context::overview;
 use crate::host::post_approval_notice;
@@ -366,7 +366,7 @@ impl Agent {
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
             (Call::Own(_) | Call::Ask(_), _) => return Ok(Err(NOT_DECIDED.into())),
-            (_, None) => return Ok(Err(NO_PROJECT.into())),
+            (_, None) => return Ok(Err(NO_FOLDER.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
                 let tainted = self.tainted().await?;
@@ -617,7 +617,7 @@ impl Agent {
                     Action::Board(would.action(b))
                 };
                 (
-                    board::ask_target(b, self.run.project.as_deref(), would, secrets)?,
+                    board::ask_target(b, &self.run.project, would, secrets)?,
                     asks::keepable(Asking::Action(action), rules, secrets),
                 )
             }

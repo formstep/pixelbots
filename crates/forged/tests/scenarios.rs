@@ -100,6 +100,8 @@ mod moved_routines;
 mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
+#[path = "scenarios/older_factory.rs"]
+mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
 #[path = "scenarios/planted.rs"]
@@ -160,6 +162,8 @@ mod secrets;
 mod sessions;
 #[path = "scenarios/setups.rs"]
 mod setups;
+#[path = "scenarios/shared_folder.rs"]
+mod shared_folder;
 #[path = "scenarios/shell.rs"]
 mod shell;
 #[path = "scenarios/shown.rs"]

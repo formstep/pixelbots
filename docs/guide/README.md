@@ -1,7 +1,7 @@
 # Using Forge
 
 This guide is for you once you've followed the [README](../../README.md)'s "Getting started": you
-have a factory, a project linked to it, and `forge` open. Read the pages in this order:
+have a factory, its main project with your code, and `forge` open. Read the pages in this order:
 
 1. [Bots](bots.md): what your factory's folder holds, how to write a bot, how to ask it for
    work, and what a run may spend.
@@ -9,7 +9,8 @@ have a factory, a project linked to it, and `forge` open. Read the pages in this
    a bot's git command.
 3. [The board and routines](board-and-routines.md): cards that start bots, routines
    that start them without you typing, and workflows that take a card through steps.
-4. [Connections](connections.md): projects, GitHub, MCP servers, secrets and the browser.
+4. [Connections](connections.md): projects, their folders, GitHub, MCP servers, secrets and the
+   browser.
 5. [Installing, upgrading and going back](installing.md): where Forge's programs live, what an
    upgrade does to your data, and how to undo one.
 6. [When something goes wrong](trouble.md): `forge doctor`, the daemon, runs that wait, fail
@@ -46,7 +47,7 @@ Still missing:
 
 - **factory**: a Git folder with your bots, their skills and rules, channels, routines and
   workflows. One Forge serves several.
-- **project**: the code bots work on, in a checkout on your Mac.
+- **project**: something your bots work on, with a board of its own and mostly a folder with code.
 - **forged**: Forge's background service. `forge` (the TUI and the commands) talks to it.
 - **run**: one bot doing one piece of work, from your message, a card or a routine.
 - **ask**: a run waiting for your answer before it does something its rules don't allow.

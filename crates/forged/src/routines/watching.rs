@@ -30,18 +30,15 @@ pub struct Watching<'a> {
 pub fn on_board<'a>(
     conn: &Connection,
     factory: &'a Factory,
-    project: Option<&str>,
+    project: &str,
 ) -> Result<Watching<'a>, StoreError> {
     let mut all = Watching::default();
     if routines::paused_at(conn)?.is_some() {
         return Ok(all);
     }
     for a in factory.routines.values() {
-        let watches = a
-            .project
-            .as_ref()
-            .is_none_or(|p| Some(p.as_str()) == project);
-        if !watches {
+        let named = a.project.as_ref();
+        if named.is_some_and(|named| named.as_str() != project) {
             continue;
         }
         match routines::state(conn, a.name.as_str(), a.first_switch())?.switch {
@@ -73,9 +70,10 @@ pub fn set_off<'a>(
     coming: Coming<'_>,
 ) -> Result<Vec<&'a Routine>, StoreError> {
     let Coming { card, to, .. } = coming;
-    let project = card.project.as_deref().map(Slug::new).transpose();
+    let project = Slug::new(&card.project)
+        .map_err(|e| StoreError::Corrupt(format!("card #{}: {e}", card.number)))?;
     let moved = Event {
-        project: project.map_err(|e| StoreError::Corrupt(format!("card #{}: {e}", card.number)))?,
+        projects: vec![project],
         by: Some(coming.by),
         workflow_of: coming.workflow_of,
         what: What::Card {
@@ -89,7 +87,7 @@ pub fn set_off<'a>(
         },
     };
     let mut all = Vec::new();
-    for a in on_board(conn, factory, card.project.as_deref())?.on {
+    for a in on_board(conn, factory, &card.project)?.on {
         if let Some(key) = a.key(&moved)
             && !routines::has_fired(conn, a.name.as_str(), &key)?
         {

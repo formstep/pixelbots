@@ -1,6 +1,6 @@
 //! `factory.*`: validate, register, create and reload factory folders.
 
-use super::Failure;
+use super::{Failure, folders};
 use crate::daemon::Daemon;
 use crate::starter;
 use forge_core::config::{Issue, load_factory};
@@ -41,6 +41,12 @@ pub async fn register(daemon: &Arc<Daemon>, p: PathParams) -> Result<FactorySumm
 
 pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary, Failure> {
     let path = PathBuf::from(&p.path);
+    // Before anything is written: the factory stays, whatever is wrong here.
+    let folder = p.folder.as_ref();
+    let folder = folder
+        .map(|code| folders::checked(daemon, &path, code))
+        .transpose()
+        .map_err(|Failure(why)| Failure::new(code::INVALID_FOLDER, why.message))?;
     let written = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || {
@@ -50,13 +56,10 @@ pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary,
         .map_err(|e| Failure::internal(e.to_string()))?
     };
     written.map_err(|e| Failure::conflict(format!("{e:#}")))?;
-    register(
-        daemon,
-        PathParams {
-            path: path.display().to_string(),
-        },
-    )
-    .await
+    let path = canonical(&p.path)?;
+    let id = factory_id(&path).await?;
+    let host = daemon.register_with(&id, &path, folder).await?;
+    Ok(host.summary())
 }
 
 pub async fn reload(daemon: &Arc<Daemon>, p: FactoryParams) -> Result<FactorySummary, Failure> {

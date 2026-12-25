@@ -134,7 +134,7 @@ mod tests {
     fn a_card_a_tainted_run_made_taints_a_reader() {
         let card = |number, tainted| Card {
             number,
-            project: None,
+            project: "app".into(),
             column: Column::Ready,
             column_id: None,
             title: "Export".into(),

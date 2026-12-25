@@ -3,7 +3,7 @@
 //! for is done, with the card as the run's task and its text fenced where a
 //! bot wrote it.
 
-use crate::harness::{Daemon, call, command, event, next_ask, next_event, resolve, runs};
+use crate::harness::{Daemon, MAIN, call, command, event, next_ask, next_event, resolve, runs};
 use forge::client::{Client, ClientError};
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
@@ -65,7 +65,7 @@ async fn a_card_moved_to_ready_starts_its_bot_once() {
         (Some(card.number), "#1")
     );
     assert_eq!(summary.authorization, "you_confirmed");
-    assert_eq!(summary.project.as_deref(), Some("app"));
+    assert_eq!(summary.project, MAIN);
 
     // Its first command asks, so the run stays live while you move the
     // card back and forth: no second run.
@@ -310,7 +310,7 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_run_fenced() {
         .write(0, move |tx| {
             let dev = Who::Bot(forge_core::Slug::new("developer").expect("a bot id"));
             let new = forge_store::cards::NewCard {
-                project: None,
+                project: MAIN,
                 column: Column::Backlog,
                 column_id: None,
                 title: "Flaky checkout test",
@@ -364,7 +364,8 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_run_fenced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_cant_start_here_says_why() {
     let mut d = Daemon::start([]).await;
-    // Cards from when `legacy` was linked, and one for a bot since gone.
+    d.project_elsewhere("legacy").await;
+    // Cards of `legacy`, and one for a bot since gone.
     d.stop().await;
     d.store()
         .write(0, |tx| {
@@ -384,9 +385,9 @@ async fn a_card_that_cant_start_here_says_why() {
                 run: None,
             };
             for new in [
-                card(Some("legacy"), Column::Review, "Old blocker", None, &[]),
-                card(Some("legacy"), Column::Ready, "Old work", Some(&dev), &[1]),
-                card(None, Column::Backlog, "Ghost work", Some(&ghost), &[]),
+                card("legacy", Column::Review, "Old blocker", None, &[]),
+                card("legacy", Column::Ready, "Old work", Some(&dev), &[1]),
+                card(MAIN, Column::Backlog, "Ghost work", Some(&ghost), &[]),
             ] {
                 forge_store::cards::create(tx, &new, &Who::You)?;
             }

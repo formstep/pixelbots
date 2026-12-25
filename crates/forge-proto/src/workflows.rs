@@ -12,8 +12,7 @@ pub struct WorkflowStartParams {
     pub factory: Option<String>,
     /// Its id: its file's name in `workflows/`.
     pub workflow: String,
-    /// The linked project it works on; one that works in a branch needs
-    /// one.
+    /// The project it works on; its card's if none, else the main one.
     #[serde(default)]
     pub project: Option<String>,
     /// The commit its branch starts from; the project's newest if none.
@@ -72,7 +71,7 @@ pub struct WorkflowRunInfo {
     /// Why it's paused or failed.
     pub error: Option<String>,
     pub channel: String,
-    pub project: Option<String>,
+    pub project: String,
     pub card: Option<u64>,
     /// Its branch, for one that works in a branch.
     pub branch: Option<String>,
@@ -171,7 +170,7 @@ mod tests {
             status: WorkflowStatus::WaitingGate,
             error: None,
             channel: "dev".into(),
-            project: Some("shop".into()),
+            project: "shop".into(),
             card: Some(62),
             branch: Some("forge/ship-3".into()),
             base_sha: None,

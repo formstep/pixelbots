@@ -1,41 +1,62 @@
-//! `forge project list`, `forge project link <id> <folder>`, `forge project
-//! default <id>` and `forge project unlink <id>`.
+//! `forge project list`, `new` and `change`: what the factory works on.
+//! Where a project's folder is on this Mac is `forge folder`'s.
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 use forge::Client;
+use forge::cards::list;
 use forge::text::clean;
-use forge_proto::{
-    FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, ProjectUnlinkParams,
-    method,
-};
-use serde::Serialize;
+use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewParams, Set, method};
 
-#[derive(Subcommand)]
+#[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum ProjectCommand {
-    /// List the factory's projects and their folders on this Mac.
+    /// List the factory's projects: the folder each works in and its bots.
     List,
-    /// Say where a project's checkout is on this Mac; bots work there.
-    Link {
-        /// A short name for the project, like `shop`.
-        project: String,
-        /// The folder with the project's code (`.` for this one). Not the
-        /// factory's folder: bots never change files there.
-        folder: String,
+    /// Make a project, with a board of its own.
+    New {
+        /// Lowercase letters, digits and `-`, like `csv-export`; not a
+        /// bot's name, nor `all`.
+        name: String,
+        #[command(flatten)]
+        is: ProjectArgs,
     },
-    /// Make a linked project the default on this Mac: the board shows its
-    /// cards, and new work that names no project goes to it. Runs already
-    /// started and cards already made keep their project.
-    Default {
-        /// The project, by the name you linked it under.
-        project: String,
+    /// Change a project; what you leave out stays as it is.
+    Change {
+        name: String,
+        #[command(flatten)]
+        to: ProjectArgs,
     },
-    /// Forget where a project is on this Mac: its board is no longer shown,
-    /// and bots no longer work there. Its folder, cards and runs stay, and
-    /// linking it again brings the board back.
-    Unlink {
-        /// The project, by the name you linked it under.
-        project: String,
-    },
+}
+
+/// What you say a project is.
+#[derive(Debug, PartialEq, Eq, Args)]
+pub struct ProjectArgs {
+    /// What it's about, in a sentence or a few.
+    #[arg(long)]
+    about: Option<String>,
+    /// Its bots, comma-separated, e.g. `developer,qa`; `none` for none.
+    #[arg(long)]
+    bots: Option<String>,
+    /// The folder its bots work in, by the name `forge folder link` gave
+    /// it. Several projects may work in one. With `none`, or if it never
+    /// had one, its bots work without files.
+    #[arg(long)]
+    folder: Option<String>,
+    /// Its board's own columns, all of them on one line, left to right:
+    /// `Name=acts-as`, or `Name=acts-as:id`.
+    ///
+    /// A column acts as `backlog`, `ready`, `in_progress`, `review` or
+    /// `done`. A board needs one `ready`, and at least one `backlog`,
+    /// `in_progress` and `done`. Its id is its name in lowercase with `-`,
+    /// unless you give another; cards stay in a column by its id. Write
+    /// `\` before a `,`, `=`, `:` or `\` in a name.
+    ///
+    /// For example: `--columns 'Found=backlog,Draft
+    /// it=ready,Sent=in_progress,Won=done,Lost=done:closed'`
+    ///
+    /// The five that a board has without: `--columns
+    /// 'Backlog=backlog,Ready=ready,In progress=in_progress,Review=review,Done=done'`
+    #[arg(long)]
+    columns: Option<String>,
 }
 
 pub async fn project(
@@ -43,188 +64,205 @@ pub async fn project(
     factory: Option<String>,
     command: ProjectCommand,
 ) -> anyhow::Result<()> {
-    match command {
+    let project: ProjectInfo = match command {
         ProjectCommand::List => {
             let projects: Vec<ProjectInfo> = client
                 .call(method::PROJECT_LIST, FactoryParams { factory })
                 .await?;
-            if projects.is_empty() {
-                println!("no projects yet; link one with `forge project link <id> <folder>`");
+            for p in &projects {
+                println!("{}", line(p));
             }
-            for p in projects {
-                println!("{}", line(&p));
-            }
+            return Ok(());
         }
-        ProjectCommand::Link { project, folder } => {
-            let path = std::path::absolute(&folder)?;
-            let p: ProjectInfo = client
-                .call(
-                    method::PROJECT_LINK,
-                    ProjectLinkParams {
-                        factory,
-                        project,
-                        path: path.display().to_string(),
-                    },
-                )
-                .await?;
-            println!("✓ {}", line(&p));
+        ProjectCommand::New { name, is } => {
+            let params = new(factory, name, is);
+            client.call(method::PROJECT_NEW, params).await?
         }
-        ProjectCommand::Default { project } => {
-            let p = make_default(client, factory, project).await?;
-            println!("✓ {}", line(&p));
+        ProjectCommand::Change { name, to } => {
+            let params = change(factory, name, to);
+            client.call(method::PROJECT_CHANGE, params).await?
         }
-        ProjectCommand::Unlink { project } => {
-            let p = unlink(client, factory, project).await?;
-            println!("✓ {}", unlinked(&p));
-        }
-    }
+    };
+    println!("✓ {}", line(&project));
     Ok(())
 }
 
-/// Make `project` the default on this Mac, as Settings does too.
-pub async fn make_default(
-    client: &Client,
-    factory: Option<String>,
-    project: String,
-) -> anyhow::Result<ProjectInfo> {
-    let params = ProjectDefaultParams { factory, project };
-    let method = method::PROJECT_DEFAULT;
-    changed(client, method, params, "change the default project").await
-}
-
-/// Forget where `project` is on this Mac.
-async fn unlink(
-    client: &Client,
-    factory: Option<String>,
-    project: String,
-) -> anyhow::Result<ProjectInfo> {
-    let params = ProjectUnlinkParams { factory, project };
-    changed(client, method::PROJECT_UNLINK, params, "unlink a project").await
-}
-
-/// What a request that came after the first forged answers. One from before
-/// it `can`not, and runs on until it's restarted with the forge installed:
-/// it's said to be one, with how to replace it.
-async fn changed(
-    client: &Client,
-    method: &str,
-    params: impl Serialize,
-    can: &str,
-) -> anyhow::Result<ProjectInfo> {
-    match client.call(method, params).await {
-        Err(forge::ClientError::Rpc(e)) if e.code == forge_proto::code::METHOD_NOT_FOUND => {
-            anyhow::bail!("this forged can't {can} yet; restart it with `forge daemon restart`")
-        }
-        reply => Ok(reply?),
+fn new(factory: Option<String>, name: String, is: ProjectArgs) -> ProjectNewParams {
+    ProjectNewParams {
+        factory,
+        name,
+        about: is.about.unwrap_or_default(),
+        bots: is.bots.map(|b| list(&b)).unwrap_or_default(),
+        folder: is.folder.filter(|f| f != "none"),
+        columns: is.columns,
     }
 }
 
-fn line(p: &ProjectInfo) -> String {
-    let default = if p.default { " (default)" } else { "" };
-    format!("{}{default} · {}", clean(&p.id), clean(&p.path))
+fn change(factory: Option<String>, name: String, to: ProjectArgs) -> ProjectChangeParams {
+    ProjectChangeParams {
+        factory,
+        name,
+        about: to.about,
+        bots: to.bots.map(|b| list(&b)),
+        folder: to.folder.map(|f| match f.as_str() {
+            "none" => Set::Clear,
+            _ => Set::To(f),
+        }),
+        columns: to.columns,
+    }
 }
 
-/// What unlinking `p` came to, and what it left.
-fn unlinked(p: &ProjectInfo) -> String {
-    format!(
-        "{} is unlinked; its cards, its runs and {} stay, but not a connection to GitHub",
-        clean(&p.id),
-        clean(&p.path)
-    )
+/// `shop (main) · ~/code/shop · developer, qa · The web shop.`
+fn line(p: &ProjectInfo) -> String {
+    let main = if p.main { " (main)" } else { "" };
+    let mut facts = vec![format!("{}{main}", clean(&p.name)), works_in(p)];
+    if !p.bots.is_empty() {
+        facts.push(clean(&p.bots.join(", ")));
+    }
+    if !p.about.is_empty() {
+        facts.push(clean(&p.about).replace('\n', " "));
+    }
+    if let Some(columns) = &p.columns {
+        facts.push(format!("columns {}", clean(columns)));
+    }
+    facts.join(" · ")
+}
+
+/// Where `p`'s bots work.
+fn works_in(p: &ProjectInfo) -> String {
+    match (&p.folder, &p.path) {
+        (_, Some(path)) => clean(path),
+        (Some(folder), None) => format!("folder {} isn't linked here", clean(folder)),
+        (None, None) => "no folder".into(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cmd::fake_forged;
-    use forge_proto::{Response, RpcError, code, encode};
+    use clap::Parser;
+    use forge_proto::{CardColumn, ColumnInfo};
     use serde_json::json;
 
-    #[tokio::test]
-    async fn the_default_is_asked_for_by_name_and_said_once_made() {
-        let (client, forged) = fake_forged::start(|call| {
-            let made = json!({ "id": "docs", "path": "/code/docs", "default": true });
-            fake_forged::ok(call, made)
-        })
-        .await;
-        let made = make_default(&client, Some("acme".into()), "docs".into())
-            .await
-            .unwrap();
-        assert_eq!(line(&made), "docs (default) · /code/docs");
-        drop(client);
-        let asked = forged.calls().await.pop().expect("a call");
-        assert_eq!(asked.method, method::PROJECT_DEFAULT);
-        assert_eq!(
-            serde_json::to_value(asked.params).unwrap(),
-            json!({ "factory": "acme", "project": "docs" })
-        );
+    #[derive(Parser)]
+    struct Typed {
+        #[command(subcommand)]
+        command: ProjectCommand,
     }
 
-    #[tokio::test]
-    async fn a_project_is_unlinked_by_name_and_what_stays_is_said() {
-        let (client, forged) = fake_forged::start(|call| {
-            let was = json!({ "id": "docs", "path": "/code/docs", "default": false });
-            fake_forged::ok(call, was)
-        })
-        .await;
-        let was = unlink(&client, Some("acme".into()), "docs".into())
-            .await
-            .unwrap();
-        assert_eq!(
-            unlinked(&was),
-            "docs is unlinked; its cards, its runs and /code/docs stay, but not a connection to \
-             GitHub"
-        );
-        drop(client);
-        let asked = forged.calls().await.pop().expect("a call");
-        assert_eq!(asked.method, method::PROJECT_UNLINK);
-        assert_eq!(
-            serde_json::to_value(asked.params).unwrap(),
-            json!({ "factory": "acme", "project": "docs" })
-        );
+    fn typed(words: &[&str]) -> ProjectCommand {
+        let words = [&["project"], words].concat();
+        Typed::try_parse_from(words).expect("a command").command
     }
 
-    /// A folder's name may hold anything.
-    #[test]
-    fn a_project_is_printed_without_escapes() {
-        let p = ProjectInfo {
-            id: "docs\u{1b}[2J".into(),
-            path: "/code/do\u{1b}]0;pwned\u{7}cs".into(),
-            default: true,
-        };
-        assert_eq!(line(&p), "docs (default) · /code/docs");
-        assert_eq!(
-            unlinked(&p),
-            "docs is unlinked; its cards, its runs and /code/docs stay, but not a connection to \
-             GitHub"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_older_forged_is_said_to_be_one_and_a_refusal_is_said_as_it_is() {
-        let refusal = "no project `docs` is linked on this Mac";
-        let older = |cant: &str| {
-            format!("this forged can't {cant} yet; restart it with `forge daemon restart`")
-        };
-        for (refused_as, default_said, unlink_said) in [
-            (
-                code::METHOD_NOT_FOUND,
-                older("change the default project"),
-                older("unlink a project"),
-            ),
-            (code::NOT_FOUND, refusal.into(), refusal.into()),
-        ] {
-            let (client, _forged) = fake_forged::start(move |call| {
-                encode(&Response::err(
-                    Some(call.id),
-                    RpcError::new(refused_as, refusal),
-                ))
-            })
-            .await;
-            let refused = make_default(&client, None, "docs".into()).await;
-            assert_eq!(refused.unwrap_err().to_string(), default_said);
-            let refused = unlink(&client, None, "docs".into()).await;
-            assert_eq!(refused.unwrap_err().to_string(), unlink_said);
+    fn shop() -> ProjectInfo {
+        ProjectInfo {
+            name: "shop".into(),
+            about: String::new(),
+            bots: Vec::new(),
+            folder: None,
+            path: None,
+            columns: None,
+            main: true,
         }
+    }
+
+    /// What `words` ask forged for: the method and its params.
+    async fn asked(words: &[&str]) -> (String, serde_json::Value) {
+        let (client, forged) = fake_forged::start(|call| fake_forged::ok(call, shop())).await;
+        project(&client, Some("acme".into()), typed(words))
+            .await
+            .expect("done");
+        drop(client);
+        let call = forged.calls().await.pop().expect("a call");
+        (call.method, call.params)
+    }
+
+    #[tokio::test]
+    async fn a_new_project_is_what_you_say() {
+        let words = "new csv-export --about Exports --bots developer,qa --folder shop";
+        let words: Vec<&str> = words.split(' ').collect();
+        assert_eq!(
+            asked(&words).await,
+            (
+                method::PROJECT_NEW.to_string(),
+                json!({ "factory": "acme", "name": "csv-export", "about": "Exports",
+                    "bots": ["developer", "qa"], "folder": "shop", "columns": null })
+            )
+        );
+        let (_, bare) = asked(&["new", "faq", "--folder", "none"]).await;
+        assert_eq!(
+            bare,
+            json!({ "factory": "acme", "name": "faq", "about": "", "bots": [],
+                "folder": null, "columns": null })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_change_says_what_you_gave_and_none_takes_away() {
+        let columns = "Found=backlog,Draft it=ready,Sent=in_progress,Won=done";
+        let (asked_for, params) = asked(&["change", "faq", "--columns", columns]).await;
+        assert_eq!(asked_for, method::PROJECT_CHANGE);
+        assert_eq!(
+            params,
+            json!({ "factory": "acme", "name": "faq", "about": null, "bots": null,
+                "folder": null, "columns": columns })
+        );
+        let words = ["change", "faq", "--folder", "none", "--bots", "none"];
+        let (_, params) = asked(&words).await;
+        assert_eq!(params["folder"], "clear");
+        assert_eq!(params["bots"], json!([]));
+    }
+
+    /// The columns' form is said where you look for it, with an example.
+    #[test]
+    fn the_help_says_how_columns_are_written() {
+        let Err(help) = Typed::try_parse_from(["project", "change", "--help"]) else {
+            panic!("no help");
+        };
+        let help = help.to_string();
+        let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        let five: Vec<String> = [
+            CardColumn::Backlog,
+            CardColumn::Ready,
+            CardColumn::InProgress,
+            CardColumn::Review,
+            CardColumn::Done,
+        ]
+        .into_iter()
+        .map(ColumnInfo::from)
+        .map(|c| format!("{}={}", c.name, c.id))
+        .collect();
+        for said in [
+            "Name=acts-as:id",
+            "--columns 'Found=backlog,Draft it=ready",
+            "Lost=done:closed'",
+            &five.join(","),
+        ] {
+            assert!(help.contains(said), "{said}: {help}");
+        }
+    }
+
+    /// What a project is about is yours or a bot's to write, and a folder's
+    /// path may hold anything.
+    #[test]
+    fn a_project_is_printed_on_one_line_without_escapes() {
+        assert_eq!(line(&shop()), "shop (main) · no folder");
+        let csv = ProjectInfo {
+            name: "csv\u{1b}[2J".into(),
+            about: "Exports.\nFast \u{1b}[2Jones.".into(),
+            bots: vec!["developer".into(), "qa".into()],
+            folder: Some("shop\u{1b}[2J".into()),
+            path: Some("/code/sh\u{1b}]0;pwned\u{7}op".into()),
+            columns: Some("Found=backlog".into()),
+            main: false,
+        };
+        assert_eq!(
+            line(&csv),
+            "csv · /code/shop · developer, qa · Exports. Fast ones. · columns Found=backlog"
+        );
+        let elsewhere = ProjectInfo { path: None, ..csv };
+        assert!(line(&elsewhere).starts_with("csv · folder shop isn't linked here · "));
     }
 }

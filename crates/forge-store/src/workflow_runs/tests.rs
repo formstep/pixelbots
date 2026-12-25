@@ -16,7 +16,7 @@ fn new_workflow<'a>(
         config_snapshot: "snap",
         inputs,
         channel: "all",
-        project: Some("shop"),
+        project: "shop",
         card: Some(7),
         worktree: Some(Worktree {
             path: "/w/wf",
@@ -41,7 +41,7 @@ fn step_run<'a>(id: &'a str, workflow: &'a WorkflowRun) -> NewRun<'a> {
         trigger_message: None,
         config_snapshot: "snap",
         budget_tokens: 1000,
-        project: Some("shop"),
+        project: "shop",
         workspace_path: None,
         budget: None,
         card: None,

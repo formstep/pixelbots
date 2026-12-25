@@ -186,7 +186,7 @@ fn message<'a>(id: &'a str, text: &'a str) -> NewMessage<'a> {
 
 fn card(tx: &mut Tx<'_>, title: &str, column: Column, by: &Who) -> Stored<Card> {
     let new = NewCard {
-        project: None,
+        project: FACTORY,
         column,
         column_id: None,
         title,
@@ -235,7 +235,7 @@ fn workflow(tx: &mut Tx<'_>, id: &str, status: Option<WorkflowStatus>) -> Stored
         config_snapshot: "snap",
         inputs: &serde_json::Value::Null,
         channel: "all",
-        project: None,
+        project: FACTORY,
         card: None,
         worktree: None,
         authorization: forge_core::authz::Authorization::YouConfirmed,
@@ -314,9 +314,9 @@ What waits for the person, newest first:
 - ask 1 of developer (mention), made 5 minutes ago
 - run #6 of developer was cut off 5 minutes ago, and goes on once the person resumes it
 - workflow run #1 of `build` was paused 2 hours ago, and goes on once the person resumes it
-In Backlog on the factory's own board, newest first:
+In Backlog on project `test-factory`'s board, newest first:
 - card #1 \"Export orders\"; its bot is developer
-In Review on the factory's own board, newest first:
+In Review on project `test-factory`'s board, newest first:
 - card #2; its bot is developer
 Ended in the last 24 hours, newest first:
 - run #4 of developer completed 1 hour ago
@@ -352,7 +352,7 @@ Changed since your last run ended, 3 hours ago:
 Needs a look:
 ";
     assert!(short.starts_with(begins), "{short}");
-    let counted = "\nOpen cards:\n- the factory's own board: 1 in Backlog, 1 in Review\n";
+    let counted = "\nOpen cards:\n- project `test-factory`'s board: 1 in Backlog, 1 in Review\n";
     assert!(short.contains(counted), "{short}");
 }
 
@@ -382,8 +382,8 @@ async fn a_part_is_told_alone() {
         "Ended in the last 24 hours, newest first:",
     ];
     let board = [
-        "In Backlog on the factory's own board, newest first:",
-        "In Review on the factory's own board, newest first:",
+        "In Backlog on project `test-factory`'s board, newest first:",
+        "In Review on project `test-factory`'s board, newest first:",
     ];
     for (part, headings) in [
         (Part::Board, &board[..]),
@@ -488,15 +488,17 @@ async fn the_boards_are_bounded_too() {
         description: Who::You,
     };
     let on = |n: usize| Card {
-        project: Some(format!("p{n:02}")),
+        project: format!("p{n:02}"),
         ..one.clone()
     };
     let open: Vec<_> = (0..14).map(|n| (on(n), by.clone())).collect();
     let loaded = scene.host.loaded().expect("the factory loads");
+    let projects = scene.host.projects();
     let secrets = Redactor::new([]);
     let told = |shown: Shown| {
         let mut overview = Overview {
             factory: &loaded.factory,
+            projects: &projects,
             here: &scene.daemon.cfg.here,
             shown,
             most: shown.most(),

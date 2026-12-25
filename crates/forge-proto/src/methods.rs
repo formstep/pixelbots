@@ -33,12 +33,17 @@ pub mod method {
     pub const SHELL_RECORD: &str = "shell.record";
     pub const MESSAGE_SHARE: &str = "message.share";
 
+    /// The factory's projects (spec §4.4). Yours alone; a bot's session
+    /// can't call them, nor `folder.*`.
     pub const PROJECT_LIST: &str = "project.list";
-    pub const PROJECT_LINK: &str = "project.link";
-    /// Make a linked project the one runs work in when none is named.
-    pub const PROJECT_DEFAULT: &str = "project.default";
-    /// Forget where a project is on this Mac; its cards and runs stay.
-    pub const PROJECT_UNLINK: &str = "project.unlink";
+    pub const PROJECT_NEW: &str = "project.new";
+    pub const PROJECT_CHANGE: &str = "project.change";
+
+    /// The folders on this Mac that projects may work in (spec §14.4).
+    pub const FOLDER_LIST: &str = "folder.list";
+    pub const FOLDER_LINK: &str = "folder.link";
+    /// Forget where a folder is on this Mac; what's in it stays.
+    pub const FOLDER_UNLINK: &str = "folder.unlink";
 
     /// The Chrome extension's one request (ADR 37): what the last page
     /// said, and which is next.
@@ -175,7 +180,7 @@ pub mod method {
     /// Yours alone, like making one.
     pub const CHANNEL_UPDATE: &str = "channel.update";
 
-    /// Connect a project to its repository on GitHub with your token, kept
+    /// Connect a folder to its repository on GitHub with your token, kept
     /// on this Mac, and forget it again. Yours alone; a bot's session can't
     /// call them.
     pub const GITHUB_CONNECT: &str = "github.connect";
@@ -303,6 +308,11 @@ pub struct InitParams {
     /// Claude Code's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// Your code: the folder its first project works in, and is named
+    /// after. Without one that's named after the factory, and works
+    /// without files.
+    #[serde(default)]
+    pub folder: Option<crate::NewFolder>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -535,8 +545,8 @@ pub struct PlannedRun {
     /// card's workflow, if it has one, else a run. It moves to In progress.
     #[serde(default)]
     pub card: Option<u64>,
-    /// The project it would work on, if that isn't the default one: the
-    /// cards the message names are on it.
+    /// The project it would work on, if that isn't the main one: the
+    /// place's, as a card's is its board's.
     #[serde(default)]
     pub project: Option<String>,
 }
@@ -553,50 +563,6 @@ pub struct PostResult {
     /// @mentions that don't match a bot.
     #[serde(default)]
     pub unknown_mentions: Vec<String>,
-}
-
-// ----------------------------------------------------------------- projects
-
-/// A project and its checkout on this Mac (spec §3, §14.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectInfo {
-    pub id: String,
-    pub path: String,
-    /// Interactive runs work here unless told otherwise.
-    pub default: bool,
-}
-
-/// `project.default`: the project to make the default on this Mac, one
-/// linked here. Answers with it as it is now, a [`ProjectInfo`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectDefaultParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// e.g. `app`
-    pub project: String,
-}
-
-/// `project.unlink`: the project whose folder to forget on this Mac.
-///
-/// Answers with it as it was, a [`ProjectInfo`]. Refused while a run or a
-/// workflow run in it hasn't ended, and for the default one while others
-/// are linked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectUnlinkParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// e.g. `app`
-    pub project: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectLinkParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// e.g. `app`
-    pub project: String,
-    /// The checkout's folder on this Mac.
-    pub path: String,
 }
 
 // --------------------------------------------------------------------- runs
@@ -618,9 +584,8 @@ pub struct RunSummary {
     pub error: Option<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
-    /// The project the run works on, if any.
-    #[serde(default)]
-    pub project: Option<String>,
+    /// The project the run is for.
+    pub project: String,
     /// The card it works on, when a card in Ready started it (spec §10.1).
     #[serde(default)]
     pub card: Option<u64>,

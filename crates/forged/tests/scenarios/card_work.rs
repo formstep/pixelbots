@@ -3,8 +3,8 @@
 //! a chat that names both. What follows a run is in [`crate::card_follows`].
 
 use crate::harness::{
-    Daemon, approval, approvals, board_rules, call, command, event, history, next_ask, permission,
-    post, qa_bot, resolve, run_detail, runs,
+    Daemon, MAIN, approval, approvals, board_rules, call, command, event, history, next_ask,
+    permission, post, qa_bot, resolve, run_detail, runs,
 };
 use crate::move_cards::{for_developer, moving, started_by, yours};
 use crate::routines::project;
@@ -108,8 +108,8 @@ async fn however_a_card_starts_its_bots_run_is_the_same_and_on_the_card() {
             panic!("{way:?}: {all:?}");
         };
         assert_eq!(
-            (&*run.channel, run.card, run.project.as_deref()),
-            ("#1", Some(1), Some("app")),
+            (&*run.channel, run.card, run.project.as_str()),
+            ("#1", Some(1), MAIN),
             "{way:?}"
         );
         assert_eq!(run.authorization, "you_confirmed", "{way:?}");
@@ -187,7 +187,10 @@ async fn a_message_on_a_card_that_names_another_stays_on_it() {
     );
     event(&mut notes, "run.completed", "run:1").await;
     let told = given(&d, 0).join("\n");
-    assert!(told.contains("Card #2 is on project `app`"), "{told}");
+    assert!(
+        told.contains("Card #2 is on project `test-factory`"),
+        "{told}"
+    );
     assert!(run_detail(&client, 1).await.run.tainted, "by what #2 holds");
     assert_eq!(history(&client, "#2").await, []);
 }

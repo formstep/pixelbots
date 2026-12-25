@@ -3,14 +3,15 @@
 //! a week. A workflow run's worktree stays while the run goes on or
 //! waits, however old, and a week after it ends; the run's branch stays.
 //! A folder no run knows of goes a week after it last changed. What the
-//! repository keeps of a worktree goes with it, though its project was
+//! repository keeps of a worktree goes with it, though its folder was
 //! unlinked since.
 
 use crate::gates::at_the_gate;
 use crate::harness::{Daemon, call, eventually, git, worktree};
 use crate::routines::MANY_LOOKS;
+use crate::unlinking::unlink;
 use crate::workflows::until;
-use forge_proto::{ProjectInfo, WorkflowRunParams, WorkflowStatus, method};
+use forge_proto::{WorkflowRunParams, WorkflowStatus, method};
 use serde_json::json;
 use std::path::Path;
 
@@ -95,7 +96,7 @@ async fn a_workflow_runs_worktree_goes_a_week_after_the_run_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unlinked_projects_worktree_goes_from_its_repository_too() {
+async fn an_unlinked_folders_worktree_goes_from_its_repository_too() {
     let turns = vec![forge_llm::FakeTurn::text("Built.")];
     let (mut d, dir, _) = at_the_gate(turns).await;
     let at = worktree(dir.path());
@@ -103,8 +104,7 @@ async fn an_unlinked_projects_worktree_goes_from_its_repository_too() {
     let one = json!({ "number": 1 });
     let _: forge_proto::WorkflowRunInfo = call(&client, method::WORKFLOW_CANCEL, one).await;
     until(&client, 1, WorkflowStatus::Cancelled).await;
-    let app = json!({ "project": "app" });
-    let _: ProjectInfo = call(&client, method::PROJECT_UNLINK, app).await;
+    unlink(&client).await;
     let listed = || git(dir.path(), &["worktree", "list", "--porcelain"]);
     assert!(listed().contains("/worktrees/"), "it stays a week");
 

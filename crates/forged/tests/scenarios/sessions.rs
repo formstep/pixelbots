@@ -4,7 +4,9 @@
 //! makes the run wait; a session that dies while a call waits for you goes
 //! on in a new one once you answer.
 
-use crate::harness::{Daemon, event, events, next_ask, post, resolve, resume_note, run_detail};
+use crate::harness::{
+    Daemon, MAIN, event, events, next_ask, post, resolve, resume_note, run_detail,
+};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
     GrantScope, MessageInfo, RunParams, RunStatus, RunSummary, StepKind, WaitReason, code, method,
@@ -190,13 +192,30 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "repo": "acme/shop", "token": "ghp_theirs_0123456789" }),
         ),
         (method::GITHUB_DISCONNECT, Value::Null),
-        // Where work that names no project goes: one linked, so yours works.
-        (method::PROJECT_DEFAULT, json!({ "project": "app" })),
-        (method::PROJECT_UNLINK, json!({ "project": "app" })),
     ]
     .into_iter()
+    .chain(projects_and_folders())
     .chain(starting_and_installing())
     .collect()
+}
+
+/// The projects, which decide the board and the folder a run may touch, and
+/// where those folders are on this Mac.
+fn projects_and_folders() -> Vec<(&'static str, Value)> {
+    vec![
+        (method::PROJECT_LIST, Value::Null),
+        (method::PROJECT_NEW, json!({ "name": "theirs" })),
+        (
+            method::PROJECT_CHANGE,
+            json!({ "name": MAIN, "folder": "clear" }),
+        ),
+        (method::FOLDER_LIST, Value::Null),
+        (
+            method::FOLDER_LINK,
+            json!({ "folder": { "name": "theirs", "path": "/" } }),
+        ),
+        (method::FOLDER_UNLINK, json!({ "name": "app" })),
+    ]
 }
 
 /// More a bot's session is refused: what starts bots without you,

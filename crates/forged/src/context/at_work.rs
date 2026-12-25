@@ -7,12 +7,12 @@
 
 use super::telling::{Outside, Telling, ended, on, stands, waits_to_be_resumed};
 use crate::host::FactoryHost;
-use crate::runs::linked;
 use forge_core::Slug;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_store::approvals::{self, Approval};
 use forge_store::cards::{self, Authors, Card};
+use forge_store::projects::Projects;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
 
@@ -41,19 +41,14 @@ pub async fn at_work(
     secrets: &Redactor,
 ) -> Result<AtWork, StoreError> {
     let of = bot.clone();
-    let mut known = host.store.read(move |c| Known::of(c, &of)).await?;
-    // The board of a project that's no longer linked isn't shown to you.
-    known.cards.retain(|(card, _)| {
-        let project = card.project.as_deref();
-        project.is_none_or(|id| linked(host, id).is_some())
-    });
+    let known = host.store.read(move |c| Known::of(c, &of)).await?;
     let outside = if factory.team().lead == Some(bot) {
         Outside::LeftOut
     } else {
         Outside::Taints
     };
     let telling = Telling::new(now_ms, secrets, outside);
-    let (text, sources) = known.tell(telling, factory).told();
+    let (text, sources) = known.tell(telling, &host.projects()).told();
     Ok(AtWork { text, sources })
 }
 
@@ -83,18 +78,14 @@ impl Known {
         })
     }
 
-    fn tell<'a>(&self, mut telling: Telling<'a>, factory: &Factory) -> Telling<'a> {
+    fn tell<'a>(&self, mut telling: Telling<'a>, projects: &Projects) -> Telling<'a> {
         let t = &mut telling;
         let shown = self.cards.iter().take(MAX_CARDS);
         let lines = shown.map(|(card, by)| {
             let (name, left_out) = t.card(card, by);
-            let column = factory.columns(card.project.as_deref());
-            let column = &column.shown(&card.spot()).name;
-            let on = match &card.project {
-                Some(project) => format!("on project `{project}`"),
-                None => "on the factory's own board".into(),
-            };
-            format!("{name}, in the column {column} {on}{left_out}")
+            let project = &card.project;
+            let column = &projects.columns(project).shown(&card.spot()).name;
+            format!("{name}, in the column {column} on project `{project}`{left_out}")
         });
         let lines = lines.collect();
         t.newest("Cards that aren't done", lines, self.cards.len());

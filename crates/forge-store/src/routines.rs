@@ -303,41 +303,41 @@ pub fn resume_all(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The row that says a project was looked at, so one without a commit yet
+/// The row that says a folder was looked at, so one without a commit yet
 /// isn't one never seen; git names no ref so.
 const LOOKED_AT: &str = "";
 
-/// The commit each of a project's refs had when they were looked at last;
+/// The commit each of a folder's refs had when they were looked at last;
 /// `None` if they never were.
-pub fn watched_refs(conn: &Connection, project: &str) -> Result<Option<BTreeMap<String, String>>> {
-    let mut st = conn.prepare_cached("SELECT ref, sha FROM watched_refs WHERE project = ?1")?;
-    let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+pub fn watched_refs(conn: &Connection, folder: &str) -> Result<Option<BTreeMap<String, String>>> {
+    let mut st = conn.prepare_cached("SELECT ref, sha FROM watched_refs WHERE folder = ?1")?;
+    let rows = st.query_map([folder], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut refs: BTreeMap<String, String> = rows.collect::<rusqlite::Result<_>>()?;
     Ok(refs.remove(LOOKED_AT).map(|_marker| refs))
 }
 
-/// A project's refs were looked at, and are these.
+/// A folder's refs were looked at, and are these.
 pub fn refs_looked_at(
     tx: &mut Tx<'_>,
-    project: &str,
+    folder: &str,
     refs: &BTreeMap<String, String>,
 ) -> Result<()> {
-    forget_refs(tx, project)?;
+    forget_refs(tx, folder)?;
     let mut st = tx
         .conn()
-        .prepare_cached("INSERT INTO watched_refs (project, ref, sha) VALUES (?1, ?2, ?3)")?;
-    st.execute([project, LOOKED_AT, ""])?;
+        .prepare_cached("INSERT INTO watched_refs (folder, ref, sha) VALUES (?1, ?2, ?3)")?;
+    st.execute([folder, LOOKED_AT, ""])?;
     for (name, sha) in refs {
-        st.execute([project, name, sha])?;
+        st.execute([folder, name, sha])?;
     }
     Ok(())
 }
 
-/// Forget a project's refs, so the next look at them starts anew: it was
+/// Forget a folder's refs, so the next look at them starts anew: it was
 /// just linked, to another repository maybe, or unlinked.
-pub fn forget_refs(tx: &mut Tx<'_>, project: &str) -> Result<()> {
+pub fn forget_refs(tx: &mut Tx<'_>, folder: &str) -> Result<()> {
     tx.conn()
-        .execute("DELETE FROM watched_refs WHERE project = ?1", [project])?;
+        .execute("DELETE FROM watched_refs WHERE folder = ?1", [folder])?;
     Ok(())
 }
 
@@ -541,7 +541,7 @@ mod tests {
                     config_snapshot: "snap",
                     inputs: &inputs,
                     channel: "all",
-                    project: None,
+                    project: "shop",
                     card: None,
                     worktree: None,
                     authorization: forge_core::authz::Authorization::StandingPolicy,
@@ -615,7 +615,7 @@ mod tests {
                     config_snapshot: "snap",
                     inputs: &inputs,
                     channel: "all",
-                    project: None,
+                    project: "shop",
                     card: None,
                     worktree: None,
                     authorization: forge_core::authz::Authorization::StandingPolicy,

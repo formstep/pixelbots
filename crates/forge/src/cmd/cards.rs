@@ -20,7 +20,7 @@ use forge_proto::{
 pub enum CardCommand {
     /// List the board's cards, column by column.
     List {
-        /// The project whose board it is; the default project's without.
+        /// The project whose board it is; the main project's without.
         #[arg(long)]
         project: Option<String>,
     },
@@ -315,11 +315,6 @@ fn line(c: &CardInfo) -> String {
     )
 }
 
-/// A board as it's named: its project, or the factory's own.
-fn board_name(project: Option<&str>) -> String {
-    project.map_or_else(|| "the factory".to_string(), clean)
-}
-
 /// Who a card is for and what it's doing: `developer · ● run #152`.
 fn about(c: &CardInfo) -> String {
     let mut about = assignee(c);
@@ -347,7 +342,7 @@ fn counted(cards: u64) -> String {
 }
 
 fn board_text(board: &BoardInfo) -> String {
-    let name = board_name(board.project.as_deref());
+    let name = clean(&board.project);
     let mut lines = vec![format!(
         "{name} · {}",
         counted(u64::try_from(board.cards.len()).unwrap_or(u64::MAX))
@@ -375,7 +370,7 @@ fn found_text(found: &[CardInfo]) -> String {
         return "no card matches\n".into();
     }
     let rows = found.iter().map(|c| {
-        let board = board_name(c.project.as_deref());
+        let board = clean(&c.project);
         let column = column(&c.place().column);
         row(c, &format!("{board} · {column} · {}", about(c)))
     });
@@ -388,11 +383,7 @@ fn boards_text(boards: &[BoardSummary]) -> String {
         let mut facts = vec![counted(b.total())];
         let count = |c: &ColumnCount| format!("{} {}", column(&c.column), c.cards);
         facts.extend(b.cards.iter().map(count));
-        if !b.linked {
-            facts.push("not linked on this Mac".into());
-        }
-        let name = board_name(b.project.as_deref());
-        format!("{name:<20} {}", facts.join(" · "))
+        format!("{:<20} {}", clean(&b.project), facts.join(" · "))
     });
     lines.collect::<Vec<_>>().join("\n") + "\n"
 }
@@ -495,7 +486,7 @@ mod tests {
     fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
         CardInfo {
             number,
-            project: Some("shop".into()),
+            project: "shop".into(),
             column,
             place: None,
             title: title.into(),
@@ -532,7 +523,7 @@ mod tests {
         let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");
         waiting.waits_for = vec![61];
         let text = board_text(&BoardInfo {
-            project: Some("shop".into()),
+            project: "shop".into(),
             columns: CardColumn::ALL.iter().map(|c| (*c).into()).collect(),
             cards: vec![waiting, started],
         });
@@ -566,7 +557,7 @@ mod tests {
         nobodys.place = Some(draft.clone());
         nobodys.assignee = None;
         let text = board_text(&BoardInfo {
-            project: Some("shop".into()),
+            project: "shop".into(),
             columns: vec![CardColumn::Backlog.into(), draft],
             cards: vec![nobodys.clone()],
         });
@@ -603,7 +594,7 @@ mod tests {
     #[test]
     fn a_search_prints_each_card_with_its_board_and_column() {
         let mut ours = card(64, CardColumn::Review, "Export \u{1b}[2Jbutton");
-        ours.project = None;
+        ours.project = "docs".into();
         ours.assignee = None;
         let mut theirs = card(61, CardColumn::InProgress, "Export endpoint");
         theirs.run = Some(CardRun {
@@ -616,10 +607,7 @@ mod tests {
         let rows: Vec<&str> = text.lines().collect();
         assert_eq!(rows.len(), 2, "{text}");
         assert!(rows[0].starts_with("  #64   Export button"), "{text}");
-        assert!(
-            rows[0].ends_with("the factory · review · unassigned"),
-            "{text}"
-        );
+        assert!(rows[0].ends_with("docs · review · unassigned"), "{text}");
         assert!(rows[1].starts_with("  #61   Export endpoint"), "{text}");
         assert!(
             rows[1].ends_with("shop · in progress · developer · ● run #152"),
@@ -644,10 +632,9 @@ mod tests {
     }
 
     #[test]
-    fn the_boards_print_their_counts_and_which_project_isnt_linked() {
-        let board = |project: Option<&str>, linked, ready, done| BoardSummary {
-            project: project.map(String::from),
-            linked,
+    fn the_boards_print_their_counts() {
+        let board = |project: &str, ready, done| BoardSummary {
+            project: project.into(),
             cards: [0, ready, 0, 0, done]
                 .into_iter()
                 .zip(CardColumn::ALL)
@@ -658,25 +645,13 @@ mod tests {
                 .collect(),
             numbers: Vec::new(),
         };
-        let text = boards_text(&[
-            board(None, true, 0, 0),
-            board(Some("shop"), true, 2, 1),
-            board(Some("old\u{1b}[2Japp"), false, 0, 0),
-        ]);
+        let text = boards_text(&[board("shop", 2, 1), board("old\u{1b}[2Japp", 0, 0)]);
         let rows: Vec<&str> = text.lines().collect();
         assert_eq!(
             rows[0],
-            "the factory          0 cards · backlog 0 · ready 0 · in progress 0 · review 0 · done 0"
-        );
-        assert_eq!(
-            rows[1],
             "shop                 3 cards · backlog 0 · ready 2 · in progress 0 · review 0 · done 1"
         );
-        assert!(rows[2].starts_with("oldapp "), "{text}");
-        assert!(
-            rows[2].ends_with("done 0 · not linked on this Mac"),
-            "{text}"
-        );
-        assert_eq!(rows.len(), 3, "{text}");
+        assert!(rows[1].starts_with("oldapp "), "{text}");
+        assert_eq!(rows.len(), 2, "{text}");
     }
 }

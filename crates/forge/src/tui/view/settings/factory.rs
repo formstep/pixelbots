@@ -1,13 +1,13 @@
 //! The factory's settings that forged reports, as the Settings screen
 //! draws them (spec §17.2), each part with what it is and where it's
-//! changed: the projects and which is the default, and the routines as
-//! they're switched on this Mac, which Settings can change;
+//! changed: the projects, and the routines as they're switched on this
+//! Mac, which Settings can change;
 //! and what it doesn't show (the default model, budgets, each bot's model
 //! and permissions) with the file that holds it. With details on, a
 //! project's folder, a routine's file and the keys inside each file
 //! show; a routine switched off after failing says so either way. What
-//! came of `⏎` on a project or a routine stands last in its row's
-//! value, so scrolling to the row shows it. The secrets and servers are
+//! came of `⏎` on a routine stands last in its row's value, so scrolling
+//! to the row shows it. The secrets and servers are
 //! `view::secrets`'.
 
 use super::{Page, Value};
@@ -21,23 +21,18 @@ use crate::tui::view::text::tilde_home;
 use forge::routines::{RESUME, none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
 
-/// The projects: what one is, which is the default and that another can
-/// be, and with details on, each one's folder on this Mac.
-pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    let about = if app.projects_to_pick().next().is_some() {
-        "The code the bots work on, each in its folder on this Mac. When a message or a card \
-         names no project, bots work in the default, which you can change here."
-    } else {
-        "The code the bots work on, each in its folder on this Mac. When a message or a card \
-         names no project, bots work in the default."
-    };
+/// The projects: what one is, which is the main one, and with details on,
+/// each one's folder on this Mac. A folder that isn't here shows either way:
+/// no bot can work there.
+pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     page.heading(
         t,
         "Projects",
         &[
-            about,
-            "/link-project <folder> links one, named after its folder; `forge project link <id> \
-             <folder>` in a terminal moves it.",
+            "What the bots work on: each project has its board, and a folder on this Mac or \
+             none. When a message or a card names no project, it goes to the main one.",
+            "In a terminal, `forge project` makes and changes them, and `forge folder` says \
+             where their folders are on this Mac.",
         ],
     );
     let list = match &app.settings.projects {
@@ -45,38 +40,23 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         Some(Err(why)) => return page.say(&format!("× can't list them: {}", clean(why)), t.bad),
         Some(Ok(list)) => list,
     };
-    if list.is_empty() {
-        page.say("No project linked yet.", t.muted);
-    }
     let details = app.details.level(Screen::Settings) == Level::Details;
     for p in list {
-        let folder = details.then(|| tilde_home(&p.path));
-        let state = match folder {
-            Some(folder) if p.default => format!("default · {folder}"),
-            None if p.default => "default".into(),
-            folder => folder.unwrap_or_default(),
+        let (folder, style) = match (&p.folder, &p.path) {
+            (Some(folder), None) => {
+                let missing = format!("folder {folder} isn't linked here");
+                (Some(missing), t.accent)
+            }
+            (_, Some(path)) => (details.then(|| tilde_home(path)), t.muted),
+            (None, None) => (details.then(|| "no folder".into()), t.muted),
         };
-        let said = app.settings.default_project.said.as_ref();
-        let value: Vec<Value> = std::iter::once((state, t.muted))
-            .chain(came_of(t, said, &p.id))
+        let facts: Vec<String> = p
+            .main
+            .then(|| "main".into())
+            .into_iter()
+            .chain(folder)
             .collect();
-        if p.default {
-            page.fixed(t, &p.id, &value);
-        } else {
-            page.line(t, &Line::Project(p.id.clone()), &p.id, &value);
-        }
-    }
-    if let Line::Project(_) = line {
-        let mut rows = page.said(
-            "⏎ makes it the default on this Mac: the board shows its cards, and new work that \
-             names no project goes to it.",
-            t.muted,
-        );
-        rows.extend(page.said(
-            "Runs already started and cards already made keep their project.",
-            t.muted,
-        ));
-        page.under(rows);
+        page.fixed(t, &p.name, &[(facts.join(" · "), style)]);
     }
 }
 

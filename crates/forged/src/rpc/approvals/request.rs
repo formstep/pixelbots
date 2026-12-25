@@ -15,14 +15,14 @@ use crate::rpc::wire;
 use crate::runs::{self, Start};
 use forge_core::approval::{Resolution, RunStartAsk, YesNo};
 use forge_core::authz::Authorization;
-use forge_core::chat::Place;
 use forge_core::run::RunMode;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
 use std::sync::Arc;
 
 /// What a run start would start, as a confirm line says it: the model the
-/// bot runs on and the project whose checkout it works in, as they are now.
+/// bot runs on, the project it's for and the folder it works in, as they
+/// are now.
 pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked: &RunStartAsk) {
     let forge_proto::Ask::RunStart(ask) = &mut shown.ask else {
         return;
@@ -32,16 +32,17 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked
     {
         ask.model = crate::context::model(&loaded.factory, bot);
     }
-    let on: Vec<i64> = Place::card_of(&asked.channel).into_iter().collect();
-    let elsewhere = match runs::elsewhere(host, &on).await {
-        Ok(project) => project,
-        Err(e) => {
-            tracing::error!(error = %e, "where a bot's request would work can't be read");
-            None
+    let (places, channel) = (host.workplaces(), asked.channel.clone());
+    let read = move |c: &forge_store::Connection| places.asked_in(c, &channel);
+    match host.store.read(read).await {
+        Ok(project) => {
+            let projects = host.projects();
+            let folder = projects.get(&project).and_then(|p| p.folder.as_ref());
+            ask.folder = folder.map(ToString::to_string);
+            ask.project = project;
         }
-    };
-    let project = elsewhere.or_else(|| host.local.default_project().map(|p| p.id));
-    ask.project = project.map(|id| id.to_string());
+        Err(e) => tracing::error!(error = %e, "a bot's request's project can't be read"),
+    }
 }
 
 pub(super) async fn answer(
@@ -73,14 +74,12 @@ pub(super) async fn answer(
         ));
     }
     place(host, &loaded.factory, &ask.channel).await?;
-    let on: Vec<i64> = Place::card_of(&ask.channel).into_iter().collect();
     let start = Start {
         bot: &ask.bot,
         mode: RunMode::Interactive,
         channel: &ask.channel,
         trigger_message: Some(&ask.message),
         authorization: Authorization::YouApproved,
-        cards: &on,
         approved: Some(id),
     };
     runs::start(daemon, host, start).await?;

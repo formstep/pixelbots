@@ -1,7 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
-use crate::local::Local;
+use crate::local::{Folder, Local};
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
@@ -182,7 +182,7 @@ impl Daemon {
             cfg,
         });
         for reg in daemon.read_registry()?.factories {
-            let host = FactoryHost::open(&daemon, &reg.id, Path::new(&reg.path))
+            let host = FactoryHost::open(&daemon, &reg.id, Path::new(&reg.path), None)
                 .await
                 .with_context(|| format!("can't open factory {}", reg.id))?;
             daemon
@@ -280,18 +280,19 @@ impl Daemon {
             .cloned()
     }
 
-    /// Where bots work or have worked ([`Local::folders`]), in `host` and
+    /// Where bots work or have worked ([`Local::once_worked_in`]), in `host` and
     /// in every other factory registered here: one not open yet, as forged
     /// starts, has them in its file.
     pub fn folders_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<PathBuf>> {
         let open = self.hosts();
-        let mut folders = host.local.folders();
+        let mut folders = host.local.once_worked_in();
         for other in open.iter().filter(|other| other.id != host.id) {
-            folders.extend(other.local.folders());
+            folders.extend(other.local.once_worked_in());
         }
         for reg in self.read_registry()?.factories {
             if reg.id != host.id && !open.iter().any(|other| other.id == reg.id) {
-                folders.extend(Local::open(&self.factory_dir(&reg.id))?.folders());
+                let (local, _) = Local::open(&self.factory_dir(&reg.id))?;
+                folders.extend(local.once_worked_in());
             }
         }
         Ok(folders)
@@ -303,6 +304,16 @@ impl Daemon {
         id: &str,
         path: &Path,
     ) -> anyhow::Result<Arc<FactoryHost>> {
+        self.register_with(id, path, None).await
+    }
+
+    /// Register a factory folder whose first project works in `code`.
+    pub async fn register_with(
+        self: &Arc<Self>,
+        id: &str,
+        path: &Path,
+        code: Option<Folder>,
+    ) -> anyhow::Result<Arc<FactoryHost>> {
         let _one_at_a_time = self.registering.lock().await;
         if let Some(existing) = self.host(id) {
             anyhow::ensure!(
@@ -312,7 +323,7 @@ impl Daemon {
             );
             return Ok(existing);
         }
-        let host = FactoryHost::open(self, id, path).await?;
+        let host = FactoryHost::open(self, id, path, code).await?;
         // Kept first: one served only until forged stops is no factory.
         self.write_registry(&host)?;
         self.factories

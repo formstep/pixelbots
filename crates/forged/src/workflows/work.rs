@@ -101,8 +101,9 @@ pub async fn prepare(
 }
 
 /// Make the worktree `top` of `run`, on `branch` from the commit it was
-/// started from, or its project's newest: the commit the branch starts
-/// from. One a stopped forged made before it was kept is taken as it is:
+/// started from, or the newest in its project's folder: the commit the
+/// branch starts from. One a stopped forged made before it was kept is
+/// taken as it is:
 /// no step has run in it.
 async fn make(
     daemon: &Daemon,
@@ -118,12 +119,11 @@ async fn make(
         worktrees::made(daemon, top).await;
         return Ok(sha);
     }
-    let project = run.project.as_deref().unwrap_or_default();
-    let Some(linked) = crate::runs::linked(host, project) else {
-        return Err(format!("`{project}` isn't linked on this Mac"));
-    };
+    let place = host.workplaces().find(&run.project)?;
+    let why = || format!("the project `{}` has no folder any more", run.project);
+    let folder = place.folder.ok_or_else(why)?;
     let commit = run.inputs.get("commit").and_then(Value::as_str);
-    worktrees::branch(daemon, &linked.path, top, branch, commit).await
+    worktrees::branch(daemon, &folder.path, top, branch, commit).await
 }
 
 /// Record `work` as the move of `step_run`, the step whose work it is: the

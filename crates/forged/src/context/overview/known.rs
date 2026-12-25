@@ -54,8 +54,6 @@ pub(super) struct Wanted {
     pub lead: Slug,
     /// Each routine by its name, with how it's switched at first.
     pub routines: Vec<(Slug, Switch)>,
-    /// The projects linked on this Mac: another's board isn't shown to you.
-    pub linked: Vec<String>,
 }
 
 /// What goes on now.
@@ -104,7 +102,7 @@ pub(super) struct Known {
     pub failed: Few<Run>,
     pub going: Few<Going>,
     pub waits: Few<Waits>,
-    /// The cards that aren't done, on every board you see.
+    /// The cards that aren't done, on every board.
     pub open: Vec<(Card, Authors)>,
     pub done: Few<Ended>,
     /// How each routine is switched now.
@@ -141,20 +139,12 @@ impl Known {
             failed: Few::of(failed, most.failed),
             going: at_work_now(conn, at_work, most.going)?,
             waits: waiting(conn, cut_off, most.waits)?,
-            open: open(conn, wanted)?,
+            open: open(conn)?,
             done: Few::of(done, most.done).try_map(|run| said(conn, run))?,
             switches,
             paused_ms: routines::paused_at(conn)?,
             used_today: routines::all_tokens_since(conn, wanted.today_ms)?,
         })
-    }
-}
-
-impl Wanted {
-    /// Whether `card` is on a board you see.
-    fn shows(&self, card: &Card) -> bool {
-        let project = card.project.as_ref();
-        project.is_none_or(|id| self.linked.contains(id))
     }
 }
 
@@ -167,8 +157,7 @@ impl Since {
         let Some(ended_ms) = runs::last_end_of(conn, wanted.lead.as_str())? else {
             return Ok(None);
         };
-        let mut moved = cards::moved_since(conn, ended_ms)?;
-        moved.retain(|moved| wanted.shows(&moved.card));
+        let moved = cards::moved_since(conn, ended_ms)?;
         let ended = runs::ended_since(conn, ended_ms)?;
         let mut asks = pending(conn)?;
         asks.retain(|ask| ask.created_at_ms > ended_ms);
@@ -243,12 +232,11 @@ fn waiting(conn: &Connection, cut_off: Vec<Run>, most: usize) -> Result<Few<Wait
     Ok(Few::of(waits, most))
 }
 
-fn open(conn: &Connection, wanted: &Wanted) -> Result<Vec<(Card, Authors)>, StoreError> {
+fn open(conn: &Connection) -> Result<Vec<(Card, Authors)>, StoreError> {
     let open = cards::open(conn)?.into_iter();
-    open.filter(|card| wanted.shows(card))
-        .map(|card| {
-            let authors = cards::authors(conn, card.number)?;
-            Ok((card, authors))
-        })
-        .collect()
+    open.map(|card| {
+        let authors = cards::authors(conn, card.number)?;
+        Ok((card, authors))
+    })
+    .collect()
 }

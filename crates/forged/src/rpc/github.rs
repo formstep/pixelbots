@@ -1,14 +1,14 @@
-//! `github.*` (spec §9, §16.2): connect a project to its repository on GitHub
+//! `github.*` (spec §9, §16.2): connect a folder to its repository on GitHub
 //! with your token, and forget it.
 //!
 //! The token comes in and never goes out: no reply says it, and forged sends it
 //! only to the address it was given for.
 
-use super::{Failure, host};
+use super::{Failure, folders, host};
 use crate::daemon::Daemon;
 use crate::github::{Github, GithubError, token};
 use crate::host::FactoryHost;
-use crate::local::Project;
+use crate::local::Folder;
 use forge_core::github::Repo;
 use forge_core::redact::MIN_LITERAL;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
@@ -28,20 +28,17 @@ fn api(daemon: &Daemon) -> Result<&str, Failure> {
         .ok_or_else(|| refused(GithubError::NotSetUp))
 }
 
-/// The project named, else your default one.
-fn project(host: &FactoryHost, named: Option<&str>) -> Result<Project, Failure> {
-    let found = match named {
-        Some(named) => host
-            .local
-            .projects()
-            .into_iter()
-            .find(|p| p.id.as_str() == named),
-        None => host.local.default_project(),
-    };
-    found.ok_or_else(|| {
-        let which = named.map_or("a project".into(), |n| format!("the project `{n}`"));
+/// The folder named, else the main project's.
+fn folder(host: &FactoryHost, named: Option<&str>) -> Result<Folder, Failure> {
+    if let Some(named) = named {
+        return folders::linked(host, named);
+    }
+    let main = host.projects().main().name.clone();
+    let place = host.workplaces().find(main.as_str());
+    place.map_err(Failure::not_found)?.folder.ok_or_else(|| {
         Failure::not_found(format!(
-            "{which} isn't linked on this Mac; link it with `forge project link`"
+            "the project `{main}` has no folder; name one with `--folder`, or give it one with \
+             `forge project change {main} --folder <name>`"
         ))
     })
 }
@@ -49,17 +46,17 @@ fn project(host: &FactoryHost, named: Option<&str>) -> Result<Project, Failure> 
 pub async fn connect(daemon: &Daemon, p: GithubConnectParams) -> Result<GithubConnected, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let api = api(daemon)?;
-    let project = project(&host, p.project.as_deref())?;
+    let folder = folder(&host, p.folder.as_deref())?;
     let repo = if let Some(named) = &p.repo {
         Repo::parse(named).map_err(refused)?
     } else {
-        let env = crate::worktrees::git_env(daemon, &project.path).await;
-        let origin = crate::git::origin(&project.path, &env).await;
+        let env = crate::worktrees::git_env(daemon, &folder.path).await;
+        let origin = crate::git::origin(&folder.path, &env).await;
         origin.as_deref().and_then(Repo::of_remote).ok_or_else(|| {
             refused(format!(
-                "the project `{}` has no `origin` on GitHub; name its repository: \
+                "the folder `{}` has no `origin` on GitHub; name its repository: \
                  `forge github connect owner/name`",
-                project.id
+                folder.name
             ))
         })?
     };
@@ -81,11 +78,11 @@ pub async fn connect(daemon: &Daemon, p: GithubConnectParams) -> Result<GithubCo
             .await?;
     }
     host.local
-        .connect_github(&project.id, repo.clone())
+        .connect_github(&folder.name, repo.clone())
         .map_err(refused)?;
-    tracing::info!(project = %project.id, %repo, "github connected");
+    tracing::info!(folder = %folder.name, %repo, "github connected");
     Ok(GithubConnected {
-        project: project.id.to_string(),
+        folder: folder.name.to_string(),
         repo: repo.to_string(),
         default_branch,
     })

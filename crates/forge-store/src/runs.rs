@@ -51,7 +51,8 @@ pub struct Run {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub finished_at_ms: Option<i64>,
-    pub project: Option<String>,
+    /// The project it's for, whether or not it works in that one's folder.
+    pub project: String,
     /// The folder the run works in, fixed when it is created.
     pub workspace_path: Option<String>,
     /// The budgets in force (spec §7.3); `None` for runs from before
@@ -93,7 +94,7 @@ pub struct NewRun<'a> {
     pub trigger_message: Option<&'a str>,
     pub config_snapshot: &'a str,
     pub budget_tokens: i64,
-    pub project: Option<&'a str>,
+    pub project: &'a str,
     pub workspace_path: Option<&'a str>,
     /// The budgets it starts with.
     pub budget: Option<&'a RunBudget>,
@@ -461,7 +462,7 @@ mod tests {
             trigger_message: None,
             config_snapshot: "snap",
             budget_tokens: 1000,
-            project: None,
+            project: "shop",
             workspace_path: None,
             budget: None,
             card: None,

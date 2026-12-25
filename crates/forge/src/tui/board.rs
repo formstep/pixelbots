@@ -24,7 +24,7 @@ use forge_proto::{
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardCall {
-    /// A project's board; without one, the default project's.
+    /// A project's board; without one, the main project's.
     Load(Option<String>),
     /// The factory's boards, to step through.
     Boards,
@@ -88,7 +88,7 @@ impl Notice {
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
-    /// The project whose board you stepped to; else it's the default's.
+    /// The project whose board you stepped to; else it's the main one's.
     pub picked: Option<String>,
     /// The factory's boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
@@ -146,11 +146,6 @@ impl Board {
             let mut calls = self.reload();
             calls.push(BoardCall::Workflows);
             return calls;
-        }
-        let gone =
-            e.kind == "project.unlinked" && e.data["project"].as_str() == self.picked.as_deref();
-        if gone || e.kind == "project.default_set" {
-            self.follow_default();
         }
         let shown = ["card.", "run.", "workflow.", "project.", "routine."];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
@@ -397,7 +392,7 @@ pub(crate) mod tests {
     pub fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
         CardInfo {
             number,
-            project: Some("shop".into()),
+            project: "shop".into(),
             column,
             place: None,
             title: title.into(),
@@ -455,7 +450,7 @@ pub(crate) mod tests {
         let mut nobodys = card(65, CardColumn::Backlog, "Audit session cookies");
         nobodys.assignee = None;
         BoardInfo {
-            project: Some("shop".into()),
+            project: "shop".into(),
             columns: five(),
             cards: vec![
                 yours,
@@ -518,7 +513,7 @@ pub(crate) mod tests {
         b.step_column(-1);
         b.loaded(only.clone());
         assert_eq!((b.column, b.selected), (READY, None), "loaded again");
-        only.project = Some("web".into());
+        only.project = "web".into();
         b.loaded(only.clone());
         assert_eq!(b.selected, Some(61), "another board");
 
@@ -583,9 +578,9 @@ pub(crate) mod tests {
         );
         assert_eq!(b.heard(&event("workflow.completed")), both);
         assert_eq!(
-            b.heard(&event("project.default_set")),
+            b.heard(&event("project.changed")),
             both,
-            "another project's board"
+            "its columns, or another project's board"
         );
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);

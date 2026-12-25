@@ -110,15 +110,9 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
     let (b, area) = (&app.board, inside(title));
     let mut spans = Vec::new();
-    // The factory's own board has the factory's name.
-    let name = match (b.project(), &app.connection) {
-        (Some(project), _) => Some(clean(project)),
-        (None, Connection::Connected { factory, .. }) => Some(clean(factory)),
-        (None, _) => b.has_others().then(|| "board".into()),
-    };
     let over = b.has_others() || (b.info.is_some() && place(app, title.width).is_none());
-    if let Some(name) = name.filter(|_| over) {
-        let name = Span::styled(name, t.strong);
+    if let Some(name) = b.project().filter(|_| over) {
+        let name = Span::styled(clean(name), t.strong);
         if b.notice.is_none() {
             spans = in_a_row(app, among_others(b, t, &name), area);
         }

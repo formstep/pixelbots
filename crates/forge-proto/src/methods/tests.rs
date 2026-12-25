@@ -177,7 +177,7 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
     for target in [
         json!({ "kind": "card", "project": "app", "title": "Flaky test",
             "description": "One run in five.", "labels": ["tests"], "priority": "high" }),
-        json!({ "kind": "card", "project": null, "title": "Flaky test", "description": "",
+        json!({ "kind": "card", "project": "web", "title": "Flaky test", "description": "",
             "labels": [], "priority": null }),
         json!({ "kind": "card", "project": "app", "title": "Export CSV", "description": "",
             "labels": [], "priority": null,
@@ -374,7 +374,7 @@ fn a_routine_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
         serde_json::from_value::<RoutineStarted>(wire).unwrap(),
         flow
     );
-    let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa",
+    let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa", "project": "shop",
         "status": "queued", "authorization": "standing_policy", "mode": "automated",
         "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
     let started = json!({ "kind": "run", "run": run });
@@ -570,9 +570,16 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
             id: "acme".into(),
             name: "Acme".into(),
             model: None,
+            folder: Some(NewFolder {
+                name: "shop".into(),
+                path: "/code/shop".into(),
+            }),
         },
-        &json!({ "path": "/acme", "id": "acme", "name": "Acme", "model": null }),
+        &json!({ "path": "/acme", "id": "acme", "name": "Acme", "model": null,
+            "folder": { "name": "shop", "path": "/code/shop" } }),
     );
+    let bare: InitParams = read(json!({ "path": "/acme", "id": "acme", "name": "Acme" }));
+    assert_eq!((bare.model, bare.folder), (None, None));
 }
 
 #[test]
@@ -591,7 +598,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         error: None,
         tokens_in: 10,
         tokens_out: 20,
-        project: Some("shop".into()),
+        project: "shop".into(),
         card: Some(62),
         tainted: true,
         taint_sources: vec!["a web page".into()],
@@ -608,15 +615,15 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         "asked": "@developer add the export", "said": "The export is in.",
     });
     on_the_wire(&run, &wire);
-    // The least an older forged says of a run: the rest is none of it.
+    // The least forged says of a run: the rest is none of it.
     let least: RunSummary = read(json!({
         "number": 1, "id": "r", "bot": "qa", "channel": "all", "status": "queued",
         "authorization": "you_confirmed", "mode": "interactive", "created_at_ms": 0,
-        "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0,
+        "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0, "project": "shop",
     }));
     assert_eq!(
-        (least.wait_reason, least.error, least.project, least.card),
-        (None, None, None, None)
+        (least.wait_reason, least.error, least.card),
+        (None, None, None)
     );
     assert!(!least.tainted && least.taint_sources.is_empty());
     assert_eq!((least.routine, least.asked, least.said), (None, None, None));
@@ -742,7 +749,7 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
 }
 
 #[test]
-fn channels_bots_and_projects_are_listed_as_they_always_were() {
+fn channels_and_bots_are_listed_as_they_always_were() {
     on_the_wire(
         &ChannelInfo {
             name: "ops".into(),
@@ -770,36 +777,6 @@ fn channels_bots_and_projects_are_listed_as_they_always_were() {
         "id": "qa", "name": "QA", "description": "Tests.", "status": "idle",
     }));
     assert_eq!((idle.run, idle.notes), (None, 0));
-    on_the_wire(
-        &ProjectInfo {
-            id: "shop".into(),
-            path: "/shop".into(),
-            default: true,
-        },
-        &json!({ "id": "shop", "path": "/shop", "default": true }),
-    );
-    on_the_wire(
-        &ProjectLinkParams {
-            factory: None,
-            project: "shop".into(),
-            path: "/shop".into(),
-        },
-        &json!({ "factory": null, "project": "shop", "path": "/shop" }),
-    );
-    on_the_wire(
-        &ProjectDefaultParams {
-            factory: None,
-            project: "shop".into(),
-        },
-        &json!({ "factory": null, "project": "shop" }),
-    );
-    on_the_wire(
-        &ProjectUnlinkParams {
-            factory: None,
-            project: "shop".into(),
-        },
-        &json!({ "factory": null, "project": "shop" }),
-    );
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
     refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
 }

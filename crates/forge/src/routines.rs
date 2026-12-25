@@ -139,7 +139,7 @@ pub fn came_of(fire: &RoutineFire) -> String {
         (FireOutcome::TooDeep, ..) => {
             "not started: routines started each other too many times".into()
         }
-        (FireOutcome::NoProject, ..) => "not started: its project isn't linked here".into(),
+        (FireOutcome::NoProject, ..) => "not started: its folder isn't linked here".into(),
         (FireOutcome::Refused, ..) => "not started: its workflow couldn't start".into(),
     };
     format!("{} · {came}", fire.event)

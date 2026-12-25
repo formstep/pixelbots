@@ -103,7 +103,8 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "ask_bot"
         ]
     );
-    assert!(requests[0].messages[0].content.contains("project `app`"));
+    let told = &requests[0].messages[0].content;
+    assert!(told.contains("project `test-factory`"), "{told}");
     assert_eq!(tool_results(&requests[1].messages), ["fn broken() {}\n"]);
     assert_eq!(
         tool_results(&requests[2].messages),
@@ -488,14 +489,14 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     assert!(dir.path().join("src/lib.rs").exists());
 }
 
-/// Without a project there's no folder: only the board tools are offered
-/// (a card goes on the factory's board), and a file tool isn't run.
+/// A project without a folder has a board all the same: only the board
+/// tools are offered, and a file tool isn't run.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
+async fn without_a_folder_no_file_or_command_tools_are_offered_or_run() {
     let d = Daemon::start_with(
         [
             FakeTurn::call("", "list_files", &json!({})),
-            FakeTurn::text("No project here."),
+            FakeTurn::text("No folder here."),
         ],
         developer_may_change_files,
     )
@@ -520,7 +521,10 @@ async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
     );
     assert_eq!(
         tool_results(&requests[1].messages),
-        ["This run has no project folder to work in; link one with `forge project link`."]
+        [
+            "This run's project has no folder to work in; the person can link one with `forge \
+             folder link` and give it to the project with `forge project change --folder`."
+        ]
     );
 }
 

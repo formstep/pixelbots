@@ -54,10 +54,10 @@ use std::sync::Arc;
 pub const UNKNOWN_OUTCOME: &str =
     "Forge stopped while this was running; check the state before retrying.";
 
-/// What the model is told about a file or command call in a run without a
-/// project folder.
-const NO_PROJECT: &str =
-    "This run has no project folder to work in; link one with `forge project link`.";
+/// What the model is told about a file or command call in a run whose
+/// project has no folder.
+const NO_FOLDER: &str = "This run's project has no folder to work in; the person can link one \
+     with `forge folder link` and give it to the project with `forge project change --folder`.";
 /// Never told: a bot's own tools aren't decided by rules.
 const NOT_DECIDED: &str = "This tool isn't decided by rules.";
 
@@ -186,8 +186,8 @@ impl Agent {
         if !bot.config.permissions.sandbox.holds(self.run.mode) {
             return Ok(None);
         }
-        let projects = self.host.local.projects().into_iter().map(|p| p.path);
-        ws.sandbox(&projects.collect::<Vec<_>>()).map(Some)
+        let folders = self.host.local.folders().into_iter().map(|f| f.path);
+        ws.sandbox(&folders.collect::<Vec<_>>()).map(Some)
     }
 
     /// The first call in the run's journal that has no result yet, with its
@@ -336,7 +336,7 @@ impl Agent {
             }
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
-            (_, None) => return Outcome::refused(NO_PROJECT),
+            (_, None) => return Outcome::refused(NO_FOLDER),
             (Ready::Browser(call), Some(ws)) => match &call.asked {
                 BrowserLine::Own(command) => self.browse(command, ws).await,
                 BrowserLine::Read(urls) => self.read_pages(urls).await,
@@ -554,7 +554,7 @@ impl Agent {
                         NewFileChange {
                             run_id: &run_id,
                             run_subject: &subject,
-                            project: project.as_deref(),
+                            project: &project,
                             path: &c.path,
                             op: c.op,
                             before_hash: c.before.as_deref(),
@@ -569,10 +569,7 @@ impl Agent {
                 }
                 for snap in &snapshots {
                     let repo = snap.repo.display().to_string();
-                    git_snapshots::record(
-                        tx,
-                        &snap.to_store(&repo, Some(&run_id), project.as_deref()),
-                    )?;
+                    git_snapshots::record(tx, &snap.to_store(&repo, Some(&run_id), &project))?;
                 }
                 journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
@@ -610,14 +607,15 @@ impl Agent {
     }
 
     /// The tools offered: the file and command tools only with a project
-    /// folder, the board tools always (the factory's board has no folder),
+    /// folder, the board tools always (a project may have no folder),
     /// the MCP servers' tools you OK'd, and none the bot may never use.
     pub(super) async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let in_setup = self.in_setup().await?;
-        let columns = self.loaded.factory.columns(self.run.project.as_deref());
+        let projects = self.host.projects();
+        let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {

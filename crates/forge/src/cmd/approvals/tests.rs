@@ -37,7 +37,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         error: None,
         tokens_in: 0,
         tokens_out: 0,
-        project: None,
+        project: "shop".into(),
         card: None,
         tainted: false,
         taint_sources: Vec::new(),
@@ -211,7 +211,7 @@ fn board_ask(target: AskTarget) -> ApprovalInfo {
 #[test]
 fn a_board_ask_is_shown_in_full_and_cleaned() {
     let card = board_ask(AskTarget::Card {
-        project: Some("we\u{1b}]0;title\u{7}b".into()),
+        project: "we\u{1b}]0;title\u{7}b".into(),
         title: "Flaky \u{1b}[2Jcheckout".into(),
         description: "One run in five:\n  keeps:   nothing".into(),
         labels: vec!["tests".into(), "ci".into()],
@@ -243,18 +243,6 @@ fn a_board_ask_is_shown_in_full_and_cleaned() {
             "  comment: Fixed:\n           the retry raced",
         ]
     );
-    let factory = board_ask(AskTarget::Card {
-        project: None,
-        title: "x".into(),
-        description: String::new(),
-        labels: Vec::new(),
-        priority: None,
-        ready: None,
-    });
-    assert_eq!(
-        show(&factory)[2],
-        "  board:   the factory's (in Backlog, as qa)"
-    );
 }
 
 /// A move that starts work shows the card whole and what it starts.
@@ -270,7 +258,7 @@ fn a_move_is_shown_in_full_and_cleaned() {
     let moved = |to: CardColumn, starts| {
         board_ask(AskTarget::Move(Box::new(MoveAsk {
             card: 4,
-            project: Some("web".into()),
+            project: "web".into(),
             from: CardColumn::Review.into(),
             to: to.into(),
             title: "Export\n\u{1b}[2JCSV".into(),
@@ -327,7 +315,7 @@ fn a_move_is_shown_in_full_and_cleaned() {
 fn an_edit_is_shown_in_full_and_cleaned() {
     let edit = board_ask(AskTarget::Edit(Box::new(EditAsk {
         card: 4,
-        project: None,
+        project: "web".into(),
         title: "Export\n\u{1b}[2JCSV".into(),
         new_title: Some("Export\nwas: \u{1b}[8mnothing".into()),
         description: Some(forge_proto::AskedWrite {
@@ -359,7 +347,7 @@ fn an_edit_is_shown_in_full_and_cleaned() {
             "   9  pending   qa (run #3): edit card #4 \"Export␊CSV\": its title, labels, \
              assignee, description",
             "  reason:  found it",
-            "  board:   the factory's (as qa)",
+            "  board:   web (as qa)",
             "  title:   Export was: nothing",
             "    was:   Export CSV",
             "  labels:  none",
@@ -482,17 +470,28 @@ fn what_a_bot_asks_another_is_shown_whole_with_what_would_start() {
         text: text.into(),
         trust: forge_proto::Trust::Bot,
         model: Some("opus".into()),
-        project: Some("shop".into()),
+        project: "csv-export".into(),
+        folder: Some("shop".into()),
         tainted: true,
     });
     assert_eq!(
         show(&asked)[1..],
         [
             says,
-            "  starts:  qa on opus, with your checkout of shop",
+            "  starts:  qa on opus, for csv-export",
+            "  in:      your checkout of shop",
             outside,
             "  answers: once (start it) · deny (start nothing)",
         ]
+    );
+    let Ask::RunStart(start) = &mut asked.ask else {
+        panic!("a request for work");
+    };
+    start.folder = None;
+    let none = show(&asked);
+    assert!(
+        none.contains(&"  in:      no folder: csv-export has none".to_string()),
+        "{none:?}"
     );
     asked.ask = Ask::Mention(forge_proto::MentionAsk {
         bot: "qa".into(),

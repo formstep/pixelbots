@@ -2,46 +2,62 @@
 
 ## Projects
 
-A project is the code bots work on. Its name is shared through the factory; where its checkout
-is belongs to your Mac alone, so each teammate links their own:
+A project is something your bots work on, with a board of its own. It has a name, what it's about,
+its bots, and the folder they work in. Several projects may work in one folder, as when you build
+two features of one app at the same time:
 
 ```sh
-forge project link shop ~/code/shop
+forge project new csv-export --about "Orders as a CSV file" --bots developer,qa --folder shop
+forge project change csv-export --about "Orders and returns as CSV files"
 forge project list
-forge project default shop
 ```
 
-In the app, `/link-project ~/code/shop` does the same, with the folder's name as the project's.
+`change` takes the same options as `new`, and leaves what you don't name as it was. Both take
+`--columns` for [a board with columns of its own](board-and-routines.md#columns-of-your-own).
 
-The first project you link is the default on this Mac: the board shows its cards, and work that
-names no project goes to it. Change it with `forge project default`, or on the Settings screen.
-Runs already started and cards already made keep their project.
-
-When you no longer need a project here, `forge project unlink shop` takes its board off the
-Board screen. Its folder, cards and runs stay, and linking it again under the same name brings the
-board back. Its connection to GitHub goes: make it again with `forge github connect`. Routines
-start only for what's committed after you link a project, the first time or again.
-
-Forge refuses while one of its runs or workflow runs hasn't ended, and unlinks the default project
-only as the last one: make another the default first.
+**The main project** is made with the factory, and named after the folder with your code. What you
+ask in `#all`, or on a bot's own page, is for the main project; work for a card is for the project
+its card is in. Work already started keeps its project.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
-own work first if you want it kept apart. Each project has its own board. Don't link the
-factory's folder: bots never change files there.
+own work first if you want it kept apart. A project without a folder is fine too: its bots work
+without files.
+
+## Folders
+
+Where a folder is belongs to your Mac alone, so each teammate links their own under the same name.
+Link it first, then name it for a project:
+
+```sh
+forge folder link shop ~/code/shop
+forge project change csv-export --folder shop
+forge folder list
+```
+
+Linking `shop` again with another path says that it has moved. Don't link the factory's folder:
+bots never change files there.
+
+`forge folder unlink shop` makes Forge forget the folder and its connection to GitHub. What's in
+it stays. Forge refuses while a project works in it: give each of those another folder first, or
+none (`--folder none`). A project can't get another folder while one of its runs or workflow runs
+hasn't ended.
+
+Routines start only for what's committed after a folder's first project began to work in it. A
+commit there starts a routine once, however many projects share the folder.
 
 ## GitHub
 
-Connect a project to its repository on GitHub with a token that can read it. The token is typed
+Connect a folder to its repository on GitHub with a token that can read it. The token is typed
 hidden and kept on this Mac, one for the factory:
 
 ```sh
-forge github connect acme/shop --project shop
+forge github connect acme/shop --folder shop
 forge github disconnect
 ```
 
-Without `acme/shop`, Forge takes the repository the checkout's `origin` names. `disconnect`
-forgets the token and every project's repository. Forge then looks
-at the repository about once a minute, so routines on `pull_request` start (see
+Without `acme/shop`, Forge takes the repository the checkout's `origin` names; without `--folder`,
+the main project's folder. `disconnect` forgets the token and every folder's repository. Forge
+looks at the repository about once a minute, so routines on `pull_request` start (see
 [board-and-routines.md](board-and-routines.md)). Opening and merging pull requests isn't
 built yet: workflows stop before it.
 

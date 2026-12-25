@@ -200,7 +200,8 @@ async fn only_a_projects_folder_you_name_is_read() {
     };
     let nowhere: StarterSuggestions = client.call(method::STARTER_SUGGEST, nowhere).await.unwrap();
     assert_eq!(nowhere.found, None);
-    assert!(nowhere.unread.unwrap().contains("no project is linked"));
+    let why = nowhere.unread.expect("why it read nothing");
+    assert!(why.contains("the main project has no folder"), "{why}");
 
     let says = |shown: StarterSuggestions| {
         assert_eq!(shown.found, None);

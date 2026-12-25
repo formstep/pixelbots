@@ -96,7 +96,8 @@ cat >"$work/acme/knowledge/adr/0001-one-writer.md" <<'MD'
 Forge keeps a factory's state in one SQLite database, written by one thread.
 Every change goes through it, so two runs never write over each other.
 MD
-"$forge" project link demo "$work/demo" >/dev/null
+"$forge" folder link demo "$work/demo" >/dev/null
+"$forge" project change acme --folder demo >/dev/null
 "$python" "$root/scripts/tui_shots/model.py" "$FORGE_FAKE_MODEL" &
 model=$!
 

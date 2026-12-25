@@ -155,8 +155,8 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 fn came(r: &RunSummary) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
     // A project's own channel has its name.
-    let project = r.project.as_deref().filter(|p| **p != *r.channel);
-    parts.extend(project.map(clean));
+    let project = Some(&r.project).filter(|p| **p != r.channel);
+    parts.extend(project.map(|p| clean(p)));
     parts.extend(r.wait_reason.map(|why| format!("waits: {why}")));
     parts.join(" · ")
 }

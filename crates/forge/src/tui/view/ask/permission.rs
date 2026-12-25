@@ -16,11 +16,8 @@ use forge_proto::{
 };
 
 /// A board as an ask names it.
-fn board(project: Option<&str>) -> String {
-    match project {
-        Some(project) => format!("the {project} board"),
-        None => "the factory's board".to_string(),
-    }
+fn board(project: &str) -> String {
+    format!("the {project} board")
 }
 
 /// What a permission ask is about, in a line, and the facts of where it
@@ -35,7 +32,7 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
             (format!("{bot} wants to {op} a file"), facts)
         }
         AskTarget::Card { project, ready, .. } => {
-            let board = board(project.as_deref());
+            let board = board(project);
             match ready {
                 None => (
                     format!("{bot} wants to create a card"),
@@ -58,7 +55,7 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
         ),
         AskTarget::Move(m) => move_headline(bot, m),
         AskTarget::Edit(e) => {
-            let mut facts = vec![("on", board(e.project.as_deref()))];
+            let mut facts = vec![("on", board(&e.project))];
             let text = e.description.as_ref();
             facts.extend(text.map(|w| ("text", description_words(w))));
             facts.push(("as", bot.into()));
@@ -82,7 +79,7 @@ fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>
     };
     let title = format!("{bot} wants to move card #{}{work}", m.card);
     let way = format!("{} to {}", one_line(&m.from.name), one_line(&m.to.name));
-    let mut facts = vec![("from", way), ("on", board(m.project.as_deref()))];
+    let mut facts = vec![("from", way), ("on", board(&m.project))];
     facts.extend(starts_who(m).map(|who| ("starts", who)));
     facts.push(("as", bot.into()));
     (title, facts)

@@ -10,15 +10,15 @@
 use super::Starter;
 use crate::context::{self, Place, said};
 use crate::host::post_notice;
-use crate::local::Project;
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError};
+use crate::workplaces::Workplace;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::board::{Column, Who};
 use forge_core::chat::{self, Stop, Writer, YOU, answers_on_card, asked, card_refs, stop};
 use forge_core::config::Bot;
-use forge_core::run::{RunMode, WorkspaceKind};
+use forge_core::run::RunMode;
 use forge_core::workflow::{Input, Workflow, Workspace};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
@@ -87,9 +87,9 @@ impl Starter {
         if let Some(why) = cards::not_workable(conn, card)? {
             return Ok(Err(Held::Cannot(why)));
         }
-        let (named, on) = (card.workflow.as_deref(), card.project.as_deref());
-        let placed = self.place(on, bot);
-        let workflow = placed.and_then(|_| self.workflow(named, on));
+        let placed = self.place(&card.project, bot);
+        let named = card.workflow.as_deref();
+        let workflow = placed.and_then(|(_, place)| self.workflow(named, &place));
         Ok(workflow.map(Option::<&Slug>::cloned).map_err(Held::Cannot))
     }
 
@@ -196,17 +196,17 @@ impl Starter {
         bot: &Slug,
         why: Why<'_>,
     ) -> Result<Result<Work, String>, StoreError> {
-        let (named, on) = (card.workflow.as_deref(), card.project.as_deref());
-        let placed = self
-            .place(on, bot)
-            .and_then(|placed| Ok((placed, self.workflow(named, on)?)));
-        let work = match placed {
+        let (config, place) = match self.place(&card.project, bot) {
+            Ok(placed) => placed,
             Err(why) => return Ok(Err(why)),
-            Ok(((_, project), Some(workflow))) => match self.flow(tx, card, project, workflow)? {
+        };
+        let work = match self.workflow(card.workflow.as_deref(), &place) {
+            Err(why) => return Ok(Err(why)),
+            Ok(Some(workflow)) => match self.flow(tx, card, &place, workflow)? {
                 Ok(run) => Work::Workflow(run),
                 Err(why) => return Ok(Err(why)),
             },
-            Ok(((bot, project), None)) => Work::Run(self.run(tx, card, bot, project, why)?),
+            Ok(None) => Work::Run(self.run(tx, card, config, &place, why)?),
         };
         let number = card.number;
         let (what, who, run) = match &work {
@@ -230,7 +230,7 @@ impl Starter {
                 None,
             ),
         };
-        cards::started(tx, card, self.columns(on), what)?;
+        cards::started(tx, card, self.columns(&card.project), what)?;
         let because = match why {
             Why::Ready => format!("card #{number} came into {}", self.ready_name(card)),
             Why::Asked(_) => format!("you asked for card #{number}"),
@@ -254,12 +254,12 @@ impl Starter {
     }
 
     /// The workflow a card starts, if it starts one: the one `named` on it,
-    /// else the one for cards that fits its board (`project`); or why it
-    /// can't start.
+    /// else the one for cards that can work where it is, in `place`; or why
+    /// it can't start.
     pub(super) fn workflow(
         &self,
         named: Option<&str>,
-        project: Option<&str>,
+        place: &Workplace,
     ) -> Result<Option<&Slug>, String> {
         let all = &self.loaded.factory.workflows;
         if let Some(named) = named {
@@ -268,9 +268,9 @@ impl Starter {
                 format!("its workflow `{named}` isn't in workflows/; name another with /workflow")
             });
         }
-        // One that works in a branch needs the card's project: a card on
-        // the factory's own board starts its bot instead.
-        let fits = |w: &&Workflow| project.is_some() || w.workspace != Workspace::Branch;
+        // One that works in a branch needs a folder: a card of a project
+        // without one starts its bot instead.
+        let fits = |w: &&Workflow| place.folder.is_some() || w.workspace != Workspace::Branch;
         let mut for_cards = all.values().filter(|w| w.input == Input::Card).filter(fits);
         match (for_cards.next(), for_cards.next()) {
             (None, _) => Ok(None),
@@ -281,33 +281,20 @@ impl Starter {
         }
     }
 
-    /// The bot a card starts and the linked project it works in (`None`
-    /// for the factory's own board), or why it can't start here.
-    pub(super) fn place(
-        &self,
-        project: Option<&str>,
-        bot: &Slug,
-    ) -> Result<(&Bot, Option<&Project>), String> {
+    /// The bot a card of `project` starts and where it works, or why it
+    /// can't start here.
+    pub(super) fn place(&self, project: &str, bot: &Slug) -> Result<(&Bot, Workplace), String> {
         let Some(found) = self.loaded.factory.bots.get(bot.as_str()) else {
             return Err(format!(
                 "its bot `{bot}` isn't in the factory; assign another"
             ));
         };
-        let Some(id) = project else {
-            return Ok((found, None));
-        };
-        match self.projects.iter().find(|linked| linked.id.as_str() == id) {
-            Some(project) => Ok((found, Some(project))),
-            None => Err(format!(
-                "it's on `{id}`, which isn't linked on this Mac; link it with `forge project \
-                 link {id} <folder>`"
-            )),
-        }
+        Ok((found, self.places.find(project)?))
     }
 
     /// What `card`'s board calls the column that acts as Ready.
     fn ready_name(&self, card: &Card) -> &str {
-        let ready = self.columns(card.project.as_deref()).first(Column::Ready);
+        let ready = self.columns(&card.project).first(Column::Ready);
         ready.map_or(Column::Ready.name(), |column| &column.name)
     }
 
@@ -316,12 +303,12 @@ impl Starter {
         &self,
         tx: &mut Tx<'_>,
         card: &Card,
-        project: Option<&Project>,
+        place: &Workplace,
         workflow: &Slug,
     ) -> Result<Result<WorkflowRun, String>, StoreError> {
         let begin = Begin {
             workflow: workflow.clone(),
-            project: project.map(|p| p.id.clone()),
+            project: place.project.to_string(),
             commit: None,
             channel: place_of(card.number),
             card: Some(card.number),
@@ -338,26 +325,19 @@ impl Starter {
         }
     }
 
-    /// One run of `bot` with `card` as its task, in your checkout of the
-    /// card's project.
+    /// One run of `bot` with `card` as its task, in its project's folder.
     fn run(
         &self,
         tx: &mut Tx<'_>,
         card: &Card,
         bot: &Bot,
-        project: Option<&Project>,
+        place: &Workplace,
         why: Why<'_>,
     ) -> Result<Run, StoreError> {
         let factory = &self.loaded.factory;
         let id = bot.config.bot.id.as_str();
-        let project_id = project.map(|p| p.id.as_str());
-        let workspace = if project.is_some() {
-            WorkspaceKind::Checkout
-        } else {
-            WorkspaceKind::None
-        };
         let mode = RunMode::Interactive;
-        let opening = self.opening(tx.conn(), card, bot, (workspace, project_id), why)?;
+        let opening = self.opening(tx.conn(), card, bot, place, why)?;
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
         let new = NewRun {
             id: &self.ids.new_uuid().to_string(),
@@ -365,15 +345,15 @@ impl Starter {
             channel: &place_of(card.number),
             authorization: Authorization::YouConfirmed,
             mode,
-            workspace,
+            workspace: place.checkout(),
             // A bot's card for your request: in that run's chain.
             parent: self.by.as_ref(),
             trigger_message: why.message().map(|m| m.id.as_str()),
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
-            project: project_id,
-            workspace_path: project.and_then(|p| p.path.to_str()),
+            project: &card.project,
+            workspace_path: place.path(),
             card: Some(card.number),
             routine: None,
             at_commit: None,
@@ -391,12 +371,13 @@ impl Starter {
         conn: &Connection,
         card: &Card,
         bot: &Bot,
-        (workspace, project): (WorkspaceKind, Option<&str>),
+        place: &Workplace,
         why: Why<'_>,
     ) -> Result<Opening, StoreError> {
         let factory = &self.loaded.factory;
         let you = self.you.as_ref().map(Slug::as_str);
-        let seed = context::seed(factory, bot, None, &[], Place::of(workspace, project), you);
+        let place = Place::of(place.checkout(), &card.project);
+        let seed = context::seed(factory, bot, None, &[], place, you);
         let asked = why.message();
         // Its memories are found for the card and what you ask of it.
         let mut request = format!("{}\n{}", card.title, card.description);

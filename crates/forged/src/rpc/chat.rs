@@ -18,11 +18,11 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::stops::Going;
-use crate::runs::{self, Planned, Start};
+use crate::runs::{Planned, Start};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::{
-    Place, Stop, Visibility, Writer, answers_on_card, asked, bot_chat, card_refs, mentions, stop,
+    Place, Stop, Visibility, Writer, answers_on_card, asked, bot_chat, mentions, stop,
 };
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
@@ -139,14 +139,6 @@ fn you_write<'a>(factory: &'a Factory, place: &'a str, card: Option<&Card>) -> W
     })
 }
 
-/// The cards your message `text` is about, in order: the one `place` is,
-/// then those it names.
-fn about(place: &str, text: &str) -> Vec<i64> {
-    let on = Place::card_of(place);
-    let named = card_refs(text).into_iter().filter(|n| on != Some(*n));
-    on.into_iter().chain(named).collect()
-}
-
 /// A message of yours to store.
 #[derive(Clone, Copy)]
 struct Posted<'a> {
@@ -245,11 +237,6 @@ impl Said {
         targets: &[(&str, RunMode)],
     ) -> Result<Self, Failure> {
         let id = daemon.ids.new_uuid().to_string();
-        // Only what you typed names cards; shell output may say `#62` too.
-        let cards = match new.from {
-            Origin::You => about(new.channel, new.text),
-            Origin::Shell(_) => Vec::new(),
-        };
         let runs = targets
             .iter()
             .map(|&(bot, mode)| {
@@ -259,7 +246,6 @@ impl Said {
                     channel: new.channel,
                     trigger_message: Some(&id),
                     authorization: Authorization::YouConfirmed,
-                    cards: &cards,
                     approved: None,
                 };
                 Planned::new(daemon, host, start)
@@ -420,22 +406,25 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
         note: None,
         unknown_mentions: Vec::new(),
     };
-    let about = about(&preview.channel, &p.text);
+    let (places, place) = (host.workplaces(), preview.channel.clone());
+    let main = places.projects().main().name.to_string();
+    let read = move |c: &forge_store::Connection| places.asked_in(c, &place);
+    let project = Some(host.store.read(read).await?).filter(|project| *project != main);
     for (bot, _) in asked.runs() {
-        plan(&host, &starter, (f, bot), &about, &mut preview).await?;
+        plan(&host, &starter, (f, bot), project.as_ref(), &mut preview).await?;
     }
     preview.unknown_mentions = asked.unknown;
     Ok(preview)
 }
 
 /// Add to `preview` what asking `bot` with your message comes to: a run,
-/// with its model, or the work on the card it's written on. The message is
-/// `about` these cards.
+/// with its model, or the work on the card it's written on. `project` is
+/// said if it isn't the main one.
 async fn plan(
     host: &FactoryHost,
     starter: &Arc<Starter>,
     (factory, bot): (&Factory, &str),
-    about: &[i64],
+    project: Option<&String>,
     preview: &mut PostPreview,
 ) -> Result<(), Failure> {
     let mut card = None;
@@ -457,7 +446,7 @@ async fn plan(
         bot: bot.to_string(),
         model: model.and_then(|bot| crate::context::model(factory, bot)),
         card,
-        project: runs::elsewhere(host, about).await?.map(|p| p.to_string()),
+        project: project.cloned(),
     });
     Ok(())
 }
@@ -555,11 +544,5 @@ mod tests {
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         check_channel(&f, "@ghost").unwrap_err();
         check_channel(&f, "incidents").unwrap();
-    }
-
-    #[test]
-    fn a_message_on_a_card_is_about_it_first_and_each_card_once() {
-        assert_eq!(about("#80", "like #7, but #80 is worse"), [80, 7]);
-        assert_eq!(about("all", "like #7, but #80 is worse"), [7, 80]);
     }
 }

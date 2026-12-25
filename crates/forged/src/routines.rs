@@ -2,7 +2,7 @@
 //! bots that starts.
 //!
 //! forged looks every few seconds, and compares what is with what it wrote
-//! down last: the events of its log by their number, a project's branches
+//! down last: the events of its log by their number, a folder's branches
 //! by their commits, a schedule by the clock. It never sets a timer for
 //! the next time: one stops while the Mac sleeps, and the clock doesn't.
 //!
@@ -22,14 +22,14 @@ pub mod watching;
 use crate::daemon::Daemon;
 use crate::git::branches::{self, Branches};
 use crate::host::{FactoryHost, Loaded};
-use crate::local::Project;
+use crate::local::Folder;
 use crate::runs;
 use crate::workflows::Starting;
+use crate::workplaces::Workplaces;
 use crate::worktrees;
 pub(crate) use fire::Started;
 use fire::{Cause, Happened};
 use forge_core::board::Who;
-use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_core::routine::{CardEvent, Event, PullEvent, Routine, Trigger, What};
 use forge_core::run::RunStatus;
@@ -195,10 +195,12 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
     .await
 }
 
-/// A project's branches as they are now, and what's new of them.
+/// A folder's branches as they are now, and what's new of them.
 #[derive(Debug)]
 struct Seen {
-    project: Project,
+    folder: Folder,
+    /// The projects that work in it, the oldest first.
+    projects: Vec<Slug>,
     /// What was written down of the last look, if there was one.
     before: Option<Branches>,
     /// When they were listed.
@@ -213,33 +215,35 @@ impl Seen {
     }
 }
 
-/// The branches of each linked project a routine watches for commits.
-/// One that can't be read now is looked at again next time.
+/// The branches of each folder a routine watches for commits: one with a
+/// project it's for. One that can't be read now is looked at again next
+/// time.
 async fn see_branches(
     daemon: &Daemon,
     host: &FactoryHost,
     loaded: &Loaded,
 ) -> Result<(Vec<Seen>, Listing), StoreError> {
-    let watched = |project: &Project| {
+    let watched = |projects: &[Slug]| {
         loaded.factory.routines.values().any(|a| {
             matches!(a.trigger, Trigger::Commit { .. })
-                && a.project.as_ref().is_none_or(|p| *p == project.id)
+                && a.project.as_ref().is_none_or(|p| projects.contains(p))
         })
     };
+    let places = host.workplaces();
     let mut all = Vec::new();
     let mut listing = Listing::at(daemon.now_ms());
-    for project in host.local.projects().into_iter().filter(watched) {
-        let id = project.id.to_string();
+    for (folder, projects) in places.in_use().filter(|(_, all)| watched(all)) {
+        let name = folder.name.to_string();
         let before = host
             .store
-            .read(move |c| routines::watched_refs(c, &id))
+            .read(move |c| routines::watched_refs(c, &name))
             .await?;
-        let env = worktrees::git_env(daemon, &project.path).await;
+        let env = worktrees::git_env(daemon, &folder.path).await;
         let seen = async {
-            let now = branches::branches(&project.path, &env).await?;
+            let now = branches::branches(&folder.path, &env).await?;
             let moved = match &before {
                 Some(before) if *before != now => {
-                    branches::moved(&project.path, &env, before, &now).await?
+                    branches::moved(&folder.path, &env, before, &now).await?
                 }
                 // Seen for the first time, or as it was.
                 _ => Vec::new(),
@@ -248,14 +252,15 @@ async fn see_branches(
         };
         match seen.await {
             Ok((now, moved)) => all.push(Seen {
-                project,
+                folder: folder.clone(),
+                projects,
                 before,
                 now,
                 moved,
             }),
             Err(e) => {
-                tracing::warn!(project = %project.id, error = %e, "its branches can't be read");
-                listing.unread.push(project.id);
+                tracing::warn!(folder = %folder.name, error = %e, "its branches can't be read");
+                listing.unread.push(folder.name.clone());
             }
         }
     }
@@ -270,9 +275,7 @@ struct Look {
     loaded: Arc<Loaded>,
     /// What starting a workflow run needs.
     starting: Starting,
-    /// The project a schedule's run works in when its file names none.
-    default: Option<Project>,
-    projects: Vec<Project>,
+    places: Workplaces,
     worktrees: PathBuf,
     ids: Arc<dyn IdGen>,
     you: Option<Slug>,
@@ -291,8 +294,7 @@ impl Look {
             host: Arc::clone(host),
             starting: Starting::with(daemon, host, Arc::clone(&loaded)),
             loaded,
-            default: host.local.default_project(),
-            projects: host.local.projects(),
+            places: host.workplaces(),
             worktrees: worktrees::folder(daemon, host),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
@@ -325,8 +327,8 @@ impl Look {
     fn take(&self, tx: &mut Tx<'_>, secrets: &Redactor) -> Result<Vec<Started>, StoreError> {
         let happened = self.happened(tx)?;
         let mut started = Vec::new();
-        for (routine, key, cause) in happened {
-            started.extend(self.fire(tx, routine, &key, &cause, secrets)?);
+        for happened in &happened {
+            started.extend(self.fire(tx, happened, secrets)?);
         }
         Ok(started)
     }
@@ -335,22 +337,22 @@ impl Look {
     fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
         let mut causes = self.logged(tx)?;
         for seen in self.seen.iter().filter(|s| s.is_news()) {
-            let project = &seen.project.id;
-            // You unlinked it since they were listed, or linked it again, to
-            // another folder maybe: the next look is the first there.
-            if !self.host.local.projects().contains(&seen.project)
-                || routines::watched_refs(tx.conn(), project.as_str())? != seen.before
+            let folder = &seen.folder.name;
+            // You unlinked it since they were listed, or said it's elsewhere:
+            // the next look is the first there.
+            if !self.host.local.folders().contains(&seen.folder)
+                || routines::watched_refs(tx.conn(), folder.as_str())? != seen.before
             {
                 continue;
             }
             for moved in &seen.moved {
-                let by = self.movers.of_commit(tx, project, moved)?;
-                causes.push(commit(project, moved, by));
+                let by = self.movers.of_commit(tx, folder, moved)?;
+                causes.push(commit(seen, moved, by));
             }
-            routines::refs_looked_at(tx, project.as_str(), &seen.now)?;
+            routines::refs_looked_at(tx, folder.as_str(), &seen.now)?;
         }
         for pulls in &self.pulls {
-            let project = pulls.project();
+            let folder = pulls.folder();
             for (mut event, cause) in pulls.take(tx)? {
                 // A new head is the push's; a review, merge or close isn't.
                 let by = match &event.what {
@@ -358,7 +360,7 @@ impl Look {
                         head,
                         on: PullEvent::Opened | PullEvent::Updated,
                         ..
-                    } => self.movers.of_pull(tx, project, head)?,
+                    } => self.movers.of_pull(tx, folder, head)?,
                     _ => None,
                 };
                 event.by = bot(by.as_ref());
@@ -370,9 +372,9 @@ impl Look {
         let mut happened = Vec::new();
         for (mut event, cause) in causes {
             event.workflow_of = workflow_of(tx.conn(), cause.by_run())?;
-            let matched: Vec<(&Routine, String)> = all
+            let matched: Vec<(&Routine, String, &Slug)> = all
                 .values()
-                .filter_map(|a| Some((a, a.key(&event)?)))
+                .filter_map(|a| Some((a, a.key(&event)?, a.starts_in(&event)?)))
                 .collect();
             if matched.is_empty() {
                 continue;
@@ -382,8 +384,13 @@ impl Look {
                 Some(number) => cause.with_story(story::of(tx.conn(), number)?),
                 None => cause,
             };
-            for (routine, key) in matched {
-                happened.push((routine, key, cause.clone()));
+            for (routine, key, project) in matched {
+                happened.push(Happened {
+                    routine,
+                    key,
+                    project: project.clone(),
+                    cause: cause.clone(),
+                });
             }
         }
         for routine in self.scheduled() {
@@ -391,8 +398,12 @@ impl Look {
             let state = routines::state(tx.conn(), name, first)?;
             let due = self.due(routine, state);
             if let Some(at) = &due {
-                let key = format!("schedule:{}", at.timestamp());
-                happened.push((routine, key, Cause::due(self.project(routine), at)));
+                happened.push(Happened {
+                    routine,
+                    key: format!("schedule:{}", at.timestamp()),
+                    project: self.project(routine),
+                    cause: Cause::due(at),
+                });
             }
             if due.is_some() || state.looked_until_ms.is_none() {
                 routines::looked(tx, name, self.now.as_millisecond(), first)?;
@@ -413,7 +424,7 @@ impl Look {
         let logged = events::after(tx.conn(), from, EVENTS)?;
         let mut causes = Vec::new();
         for event in &logged {
-            if let Some(cause) = of_card(tx, event, &self.loaded.factory)? {
+            if let Some(cause) = of_card(tx, event, &self.places)? {
                 causes.push(cause);
             } else if let Some(run) = ended(tx, event)? {
                 self.trip(tx, &run)?;
@@ -440,26 +451,29 @@ impl Look {
         schedule.due(after, self.now, &self.here.zone)
     }
 
-    /// The project a schedule's run works in: the one its file names, else
-    /// your default one.
-    fn project(&self, routine: &Routine) -> Option<Slug> {
-        let default = || self.default.as_ref().map(|p| p.id.clone());
-        routine.project.clone().or_else(default)
+    /// The project that what `routine` starts on its schedule, or by hand,
+    /// is in: the one its file names, else the main one.
+    fn project(&self, routine: &Routine) -> Slug {
+        let main = || self.places.projects().main().name.clone();
+        routine.project.clone().unwrap_or_else(main)
     }
 }
 
-/// A branch's new commit; `by` is the run that moved it there, if one did.
-fn commit(project: &Slug, moved: &branches::Moved, by: Option<Run>) -> (Event, Cause) {
+/// A new commit on a branch `seen`; `by` is the run that moved it there, if
+/// one did.
+fn commit(seen: &Seen, moved: &branches::Moved, by: Option<Run>) -> (Event, Cause) {
+    let folder = &seen.folder.name;
     let event = Event {
-        project: Some(project.clone()),
+        projects: seen.projects.clone(),
         by: bot(by.as_ref()),
         workflow_of: None,
         what: What::Commit {
+            folder: folder.clone(),
             branch: moved.branch.clone(),
             sha: moved.sha.clone(),
         },
     };
-    (event, Cause::commit(project, moved, by))
+    (event, Cause::commit(folder, moved, by))
 }
 
 /// The routine that started the workflow run `by` is a step of, or
@@ -483,7 +497,7 @@ fn bot(by: Option<&Run>) -> Option<Who> {
 fn of_card(
     tx: &Tx<'_>,
     event: &Logged,
-    factory: &Factory,
+    places: &Workplaces,
 ) -> Result<Option<(Event, Cause)>, StoreError> {
     let on = match event.kind.as_str() {
         "card.created" => CardEvent::Created,
@@ -497,17 +511,15 @@ fn of_card(
     let Some(card) = cards::get(tx.conn(), number)? else {
         return Ok(None);
     };
-    let project = match card.project.as_deref().map(Slug::new).transpose() {
-        Ok(project) => project,
-        Err(e) => return Err(StoreError::Corrupt(format!("card #{number}: {e}"))),
-    };
+    let project = Slug::new(&card.project)
+        .map_err(|e| StoreError::Corrupt(format!("card #{number}: {e}")))?;
     // Where it came to then; it may have moved on since.
     let place = cards::spot_in(&event.data, "to")
         .or_else(|| cards::spot_in(&event.data, "column"))
         .unwrap_or_else(|| card.spot());
-    let shown = factory.columns(card.project.as_deref()).shown(&place);
+    let shown = places.columns(&card.project).shown(&place);
     let happened = Event {
-        project: project.clone(),
+        projects: vec![project],
         by: event.data["by"].as_str().and_then(Who::parse),
         workflow_of: None,
         what: What::Card {
@@ -524,7 +536,7 @@ fn of_card(
         Some(run) => forge_store::runs::get(tx.conn(), run)?,
         None => None,
     };
-    let cause = Cause::card(project, &card, &authors, on, made_by);
+    let cause = Cause::card(&card, &authors, on, made_by);
     Ok(Some((happened, cause)))
 }
 
@@ -549,14 +561,14 @@ fn ended(tx: &Tx<'_>, event: &Logged) -> Result<Option<Run>, StoreError> {
 /// A run that ended, with what it said last; not one that only answered: a
 /// question's asker goes on from it, and a roll call did no work.
 fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError> {
-    let Ok(bot) = Slug::new(&run.bot) else {
+    let (Ok(bot), Ok(project)) = (Slug::new(&run.bot), Slug::new(&run.project)) else {
         return Ok(None);
     };
     if run.mode.only_answers() {
         return Ok(None);
     }
     let event = Event {
-        project: run.project.as_deref().and_then(|p| Slug::new(p).ok()),
+        projects: vec![project],
         by: Some(Who::Bot(bot.clone())),
         workflow_of: None,
         what: What::RunFinished {
@@ -589,14 +601,15 @@ instruction = "Review it."
         Branches::from([("main".into(), sha.into())])
     }
 
-    /// A look at the project `app` in `/a`, where `main` had `before` and has
+    /// A look at the folder `app` in `/a`, where `main` had `before` and has
     /// a new commit now: how many routines that's for.
     async fn look_at_a(daemon: &Daemon, host: &Arc<FactoryHost>, before: Option<&str>) -> usize {
         let seen = Seen {
-            project: Project {
-                id: Slug::new("app").unwrap(),
+            folder: Folder {
+                name: Slug::new("app").unwrap(),
                 path: "/a".into(),
             },
+            projects: vec![Slug::new("shop").unwrap()],
             before: before.map(refs),
             now: refs("new"),
             moved: vec![branches::Moved {
@@ -617,7 +630,7 @@ instruction = "Review it."
     /// Linked again while a look was under way: what that look saw there
     /// starts nothing, and isn't what the next one compares with.
     #[tokio::test]
-    async fn a_look_from_before_a_project_was_linked_again_is_dropped() {
+    async fn a_look_from_before_a_folder_was_linked_again_is_dropped() {
         let (home, daemon) = forged().await;
         let factory = home.path().join(FACTORY);
         forge_testkit::write_factory(&factory);

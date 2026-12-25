@@ -249,7 +249,7 @@ fn the_form_sends_what_the_command_typed_in_full_would() {
 fn a_form_starts_with_what_you_typed() {
     let first_card = busy().board.info.expect("a board").cards[0].number;
     let on = |at, word: &str| Line::Choice(at, word.to_string());
-    let cases: [(&str, &[&str], Line); 10] = [
+    let cases: [(&str, &[&str], Line); 9] = [
         ("/new-channel", &[], Line::Field(0)),
         ("/new-channel #releases", &["releases"], on(1, "lead")),
         (
@@ -264,7 +264,6 @@ fn a_form_starts_with_what_you_typed() {
         // The lead is in every channel: it's in neither list.
         ("/add-bot ", &[], on(0, "qa")),
         ("/remove-bot", &[], on(0, "developer")),
-        ("/link-project", &[], Line::Field(0)),
     ];
     for (typed, words, at) in cases {
         let app = asked(typed);
@@ -313,7 +312,7 @@ fn every_command_that_needs_words_runs_from_its_form() {
             None => assert!(!effects.is_empty(), "/{name}: nothing came of it"),
         }
     }
-    assert!(forms >= 11, "{forms}");
+    assert!(forms >= 10, "{forms}");
 }
 
 #[test]
@@ -352,8 +351,8 @@ fn a_form_closed_before_the_answer_leaves_it_to_the_chat() {
     app.update(no.clone());
     assert_eq!(last_note(&app), "forge: taken");
     // Another form that waits by then isn't the one it answers.
-    enter(&mut app, "/link-project");
-    type_text(&mut app, "~/code/shop");
+    enter(&mut app, "/instructions");
+    type_text(&mut app, "what ships");
     press(&mut app, KeyCode::Enter);
     assert_eq!(send(&mut app).len(), 1);
     let waits = form(&app).clone();

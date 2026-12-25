@@ -42,7 +42,7 @@ fn normal() -> CardPriority {
     CardPriority::Normal
 }
 
-/// A project's board; the default project's without `project`.
+/// A project's board; the main project's without `project`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoardParams {
@@ -54,8 +54,8 @@ pub struct BoardParams {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardInfo {
-    /// The project whose board it is; `None`: the factory's own.
-    pub project: Option<String>,
+    /// The project whose board it is.
+    pub project: String,
     /// Its columns, left to right.
     pub columns: Vec<BoardColumn>,
     /// Column by column, each in its order.
@@ -65,7 +65,7 @@ pub struct BoardInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardInfo {
     pub number: u64,
-    pub project: Option<String>,
+    pub project: String,
     /// What the column it's in acts as, which says what it does there.
     pub column: CardColumn,
     /// The column of its board it's shown in ([`CardInfo::place`]). `None`:
@@ -161,7 +161,7 @@ pub struct CardDetail {
     pub activity: Vec<EventRecord>,
 }
 
-/// A card to make; on the default project's board without `project`.
+/// A card to make; on the main project's board without `project`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardCreateParams {
@@ -243,12 +243,8 @@ pub struct CardSearchParams {
 /// One board of `board.list`, and the cards it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardSummary {
-    /// The project whose board it is; `None`: the factory's own.
-    #[serde(default)]
-    pub project: Option<String>,
-    /// Whether the project is linked on this Mac (the factory's own board
-    /// always is): a project that isn't keeps its cards.
-    pub linked: bool,
+    /// The project whose board it is.
+    pub project: String,
     /// How many cards each of its columns holds, left to right.
     pub cards: Vec<ColumnCount>,
     /// The numbers of its cards, so one named in a chat is found on
@@ -306,7 +302,7 @@ mod tests {
     #[test]
     fn a_card_from_before_runs_reads_with_none_and_a_run_names_its_status() {
         let card = json!({
-            "number": 61, "project": null, "column": "ready", "title": "x",
+            "number": 61, "project": "shop", "column": "ready", "title": "x",
             "description": "", "priority": "normal", "labels": [], "assignee": null,
             "due": null, "blocked_by": [60], "version": 1, "created_by": "you",
             "created_at_ms": 0, "updated_at_ms": 0,
@@ -390,8 +386,7 @@ mod tests {
             acts_as: CardColumn::Review,
         };
         let board = BoardSummary {
-            project: Some("shop".into()),
-            linked: false,
+            project: "shop".into(),
             cards: vec![count(CardColumn::Ready.into(), 3), count(sent, 2)],
             numbers: vec![4, 7, 8, 9, 12],
         };
@@ -399,7 +394,7 @@ mod tests {
         on_the_wire(
             &board,
             &json!({
-                "project": "shop", "linked": false,
+                "project": "shop",
                 "cards": [
                     { "column": "ready", "cards": 3 },
                     { "column": { "id": "sent", "name": "Sent", "as": "review" }, "cards": 2 },

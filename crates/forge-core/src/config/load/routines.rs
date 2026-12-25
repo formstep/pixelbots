@@ -4,7 +4,7 @@
 
 use super::{Files, Issues, read_toml};
 use crate::board::columns::{ColumnId, Columns};
-use crate::config::{ALL_CHANNEL, Board, Bot, ChannelToml, Team};
+use crate::config::{ALL_CHANNEL, Bot, ChannelToml, Team};
 use crate::ids::Slug;
 use crate::routine::{
     Action, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Routine, ToColumn, Trigger,
@@ -40,8 +40,8 @@ pub struct RoutineSection {
 #[serde(deny_unknown_fields)]
 pub struct TriggerToml {
     pub on: On,
-    /// The project it watches, every linked one if absent; on a schedule,
-    /// the one it works in, your default one if absent.
+    /// The project it watches, every one if absent; on a schedule, the one
+    /// it works in, the main one if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Slug>,
     /// `commit`: branch names, `*` for any text. Every branch if absent.
@@ -160,12 +160,10 @@ fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
     }
 }
 
-/// What a routine may name: the factory's bots, channels, workflows,
-/// and the columns of its boards.
+/// What a routine may name: the factory's bots, channels and workflows.
 pub(super) struct Named<'a> {
     pub(super) team: Team<'a>,
     pub(super) channels: &'a [ChannelToml],
-    pub(super) boards: &'a [Board],
     pub(super) workflows: &'a BTreeMap<Slug, Workflow>,
 }
 
@@ -412,7 +410,7 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
         On::Card => Some(Trigger::Card {
             on: named(events, CardEvent::ALL, CardEvent::parse, wrong)
                 .unwrap_or_else(|| vec![CardEvent::Moved]),
-            to: column.and_then(|id| to_column(id, project.as_ref(), names.boards, wrong)),
+            to: column.and_then(|id| to_column(id, project.as_ref(), wrong)),
         }),
         On::RunFinished => {
             if let Some(bot) = &bot
@@ -434,31 +432,18 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
     }
 }
 
-/// `trigger.column`: one of the five words, or a column that's on the board
-/// of the trigger's project, so one that's renamed away is said and not
-/// waited for.
-fn to_column(
-    id: ColumnId,
-    project: Option<&Slug>,
-    boards: &[Board],
-    wrong: &mut Vec<String>,
-) -> Option<ToColumn> {
+/// `trigger.column`: one of the five words, or a column of the trigger's
+/// project. That its board has it is checked where the projects are known
+/// ([`Factory::waits_nowhere`](crate::config::Factory::waits_nowhere)).
+fn to_column(id: ColumnId, project: Option<&Slug>, wrong: &mut Vec<String>) -> Option<ToColumn> {
     if let Some(column) = id.word() {
         return Some(ToColumn::As(column));
     }
-    let Some(project) = project else {
+    if project.is_none() {
         wrong.push(format!(
             "trigger.column: `{id}` isn't one of {}; to name a board's own column, name its \
              `project` too",
             Columns::five().ids()
-        ));
-        return None;
-    };
-    let columns = Board::columns_of(boards, Some(project.as_str()));
-    if columns.get(id.as_str()).is_none() {
-        wrong.push(format!(
-            "trigger.column: the board of `{project}` has no column `{id}`; it has {}",
-            columns.ids()
         ));
         return None;
     }
