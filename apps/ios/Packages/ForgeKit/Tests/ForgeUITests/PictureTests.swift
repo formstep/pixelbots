@@ -426,6 +426,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
             let isLarge = setting.size.isAccessibilitySize
             let (about, chat) = (heard[0], heard[1])
             #expect(about.label.hasSuffix("Opens its instructions."))
+            // Right under the bar, and `space-s` over the chat.
+            #expect(about.frame.minY == setting.head + Stage.bar - Stage.statusBar, "\(setting.name)")
+            #expect(chat.frame.minY - about.frame.maxY == Space.s, "\(setting.name)")
             #expect(about.frame.height == max(Space.tap, (isLarge ? 1 : 2) * measures.subheadline.line))
             let second = chat.frame.height - 2 * Space.m - measures.line - Space.xs
             let lines = second / measures.subheadline.line

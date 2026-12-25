@@ -296,9 +296,10 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
   taller than its large one, where it scrolls. So a short ask doesn't leave half a screen empty,
   its answers sit near the thumb, and the screen it came from shows above it, dimmed. The height
   follows the content when the content changes (an ask that changed, a larger text size). Built
-  with `presentationDetents` on a measured height. **Unconfirmed:** that a measured height
-  follows a change smoothly on iOS 27. If it doesn't, the sheet takes medium when everything fits
-  in it and large otherwise, and nothing else changes.
+  with `presentationDetents` on a measured height. The height follows a change of
+  text size (seen in the Simulator, card #151). A sheet that isn't at its full height stands in from
+  the screen's sides, and the system draws all of it about 4% smaller: that's iOS's, and nothing to
+  correct.
 - **A menu** is the system's `Menu`. In the factory menu a row's subtitle says "4 wait for you", or
   why the factory isn't loaded, with `exclamationmark`. The chosen one has the check.
   **A confirmation** ("Stop ops's run?") is the system's `confirmationDialog`. The app has no alert
@@ -562,8 +563,8 @@ What a project's page and a card begin with, under the bar.
 
 - **A project:** how its instructions begin, two lines in Subheadline, muted. A tap opens them whole, in a
   sheet, with the project's bots and folder. It's the first thing on the project's page and scrolls with
-  the cards. At the accessibility sizes the words are "About". The project's chat has none: it's one step
-  back.
+  the cards. Nothing stands between it and the bar's room, and `space-s` is under it. At the
+  accessibility sizes the words are "About". The project's chat has none: it's one step back.
 - **A card** (`.place-head.card`): its title in Headline, whole, then one line in Subheadline, muted:
   its column, its bot, what it waits for or what starts after it. It stays under the bar: the messages
   run on under it and fade, and it goes while you write, as the tabs do. A tap goes to the top of the chat,
@@ -666,8 +667,8 @@ from a card, a project or a run. The same parts in both, in this order, `space-l
    spaces, later lines set in by two characters. A bot's words are `.bot-words` in Body. A
    change is `.change`: Footnote monospaced, a removed line in `bad` with "−", an added one in
    `good` with "+". Inside the box, `in` and `reason` are facts (`.facts`).
-4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline, two
-   columns. One column at the accessibility sizes.
+4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline,
+   `space-xs` apart, two columns. One column at the accessibility sizes.
 5. **Answers** (`.answers`): see below.
 6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `bad`
    with `xmark` (`.refused`).

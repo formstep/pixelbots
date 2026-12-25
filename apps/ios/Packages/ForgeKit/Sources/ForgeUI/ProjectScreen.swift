@@ -123,7 +123,7 @@ private struct AboutHead: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding(.vertical, Space.s)
+            .padding(.bottom, Space.s)
             .accessibilityLabel(Text(verbatim: spoken))
         }
     }
