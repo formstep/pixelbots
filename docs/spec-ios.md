@@ -153,7 +153,8 @@ one, the way to it. No picture. Each screen's sentence is in [§5](#5-the-screen
 
 A **reach line** under the bar, on every screen and inside every sheet, when the Mac hasn't been
 reached for 2 seconds. It has a glyph, a line that says what's wrong and a muted line that says
-how old the screen is. Mockups: [projects-mac-away.html](design/ios/projects-mac-away.html),
+how old the screen is. At the accessibility text sizes a chat shows only the first line, and a tap
+opens the rest. Mockups: [projects-mac-away.html](design/ios/projects-mac-away.html),
 [chat-held.html](design/ios/chat-held.html),
 [travis-mac-away.html](design/ios/travis-mac-away.html),
 [card-mac-away.html](design/ios/card-mac-away.html),
