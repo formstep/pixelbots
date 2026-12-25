@@ -65,13 +65,17 @@ pub enum Goes {
     OnTheCard,
     /// After those, from the footer's end.
     Last,
+    /// After all of those: a key you need fast.
+    NextToLast,
+    /// Never while another is there: the way out.
+    Stays,
 }
 
 /// When a narrow footer leaves the hint out.
 pub fn goes(app: &App, hint: &Hint) -> Goes {
     let (key, does) = hint;
-    let beside = matches!(app.focus, Focus::Within | Focus::Reading);
-    let project = beside && app.project_page().is_some();
+    let project = app.project_page().is_some();
+    let beside = project && matches!(app.focus, Focus::Within | Focus::Reading);
     match (key.as_ref(), does.as_ref()) {
         (HIDES, _) => Goes::AtOnce,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
@@ -87,8 +91,11 @@ pub fn goes(app: &App, hint: &Hint) -> Goes {
         ("pgup/pgdn", SCROLL) => Goes::Next,
         // On the page of all projects, which has other ways to both.
         does if [SCREENS, COLUMNS].contains(&does) && app.screen == Screen::Projects => Goes::Next,
-        // Before the way out of a project's list and of a card in it.
-        ("←/→" | "v" | "o" | "b" | "^c" | "space" | "tab", _) if project => Goes::Next,
+        // Forge is off, and there's nothing to stop.
+        ("^c", _) if project && app.connection == Connection::Lost => Goes::Next,
+        ("^c", _) if project => Goes::NextToLast,
+        ("esc", _) if project => Goes::Stays,
+        ("←/→" | "v" | "o" | "b" | "space" | "tab", _) if beside => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
         _ if answers_on_card(app).contains(hint) => Goes::OnTheCard,
         _ => Goes::Last,

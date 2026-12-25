@@ -766,6 +766,10 @@ pub(crate) mod tests {
         ] {
             app.open(chat);
             let text = flat(&screen(&app, 120, 32));
+            assert!(text.contains("loading what was said…"), "{text}");
+            assert!(!text.contains("Nothing here yet."), "{text}");
+            crate::tui::messages::tests::none_said(&mut app, chat);
+            let text = flat(&screen(&app, 120, 32));
             assert!(text.contains("Nothing here yet."), "{text}");
             assert!(!text.contains("every bot"), "{text}");
             assert!(text.contains(asks), "{text}");

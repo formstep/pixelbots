@@ -13,6 +13,7 @@ use crate::tui::board::tests::{card, five, running};
 use crate::tui::first_launch::tests as launch;
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{confirm, ctrl, planned, press, run, type_text};
+use crate::tui::messages::tests::none_said;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
@@ -156,6 +157,9 @@ fn one_project() -> App {
     let mut app = app();
     app.update(listed(vec![open(3, shop(&["developer", "qa"]))]));
     app.update(Msg::Bots(bots(on("developer", BotStatus::Running, 61))));
+    for chat in [LEAD_CHAT, "shop"] {
+        none_said(&mut app, chat);
+    }
     app
 }
 
@@ -209,6 +213,9 @@ pub(super) fn three() -> App {
     let mut bots = bots(on("developer", BotStatus::Waiting, 83));
     bots.push(on("ios-developer", BotStatus::Running, 91));
     app.update(Msg::Bots(bots));
+    for chat in [LEAD_CHAT, "ios-pairing"] {
+        none_said(&mut app, chat);
+    }
     app
 }
 

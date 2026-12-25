@@ -300,6 +300,7 @@ impl App {
                 Vec::new()
             }
             Msg::History { channel, page } => self.history(channel, page),
+            Msg::HistoryUnread { channel, why } => self.history_unread(channel, &why),
             Msg::Older { channel, answer } => self.older_came(channel, answer),
             Msg::Bots(bots) => self.bots_loaded(bots),
             Msg::Runs(runs) => self.runs_listed(runs),
@@ -542,8 +543,11 @@ impl App {
         let writing = message.about.is_none() || self.focus == Focus::Typing;
         let still = writing && self.outgoing().as_ref() == Ok(&message);
         match answer {
-            Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
             Err(why) if still => self.refuse(why),
+            // It's a draft there. Changed since, its next `⏎` asks anew.
+            Err(why) if !self.writes_in(&message.channel) => {
+                self.note_in(message.channel, &format!("forge: {why}"));
+            }
             Ok(preview) if still => {
                 let mentions = preview.mentioned && !preview.runs.is_empty();
                 let card = message.page_card();
@@ -579,12 +583,12 @@ impl App {
 
     /// What came of a message you posted. One from the chat shows there
     /// itself, so only what's wrong is said, and where it is if it went to
-    /// a card.
+    /// a card. One that wasn't posted is yours to send again.
     fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
         match (message.about, answer) {
             (Some(about), answer) => self.posted_from_page(about, message, answer),
             (None, Ok(posted)) => self.posted_from_chat(&message, &posted),
-            (None, Err(why)) => self.note(&format!("forge: {why}")),
+            (None, Err(why)) => self.not_posted(message, why),
         }
         Vec::new()
     }

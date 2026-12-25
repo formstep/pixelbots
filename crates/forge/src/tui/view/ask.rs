@@ -117,6 +117,8 @@ struct Cut {
     from: usize,
     /// Whether all before the answers goes, the rule an answer keeps too.
     before_answers: bool,
+    /// See [`Card::padded`].
+    padded: Option<usize>,
 }
 
 impl Cut {
@@ -124,7 +126,8 @@ impl Cut {
     /// many after it.
     fn shown(&self) -> (usize, usize) {
         let end = (self.rows - self.from).min(self.room.saturating_sub(1));
-        (self.room - end, end)
+        let start = self.room - end;
+        (self.padded.map_or(start, |row| start.min(row)), end)
     }
 }
 
@@ -142,6 +145,10 @@ struct Card<'t> {
     last: Last,
     /// From the first row in the box to the last.
     boxed: Range<usize>,
+    /// The first row of the box that goes on with nothing but blanks. A bot
+    /// can set words apart with them, so that they read as a line of Forge's:
+    /// a card that's cut anyway is cut here at the latest.
+    padded: Option<usize>,
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
@@ -170,6 +177,7 @@ impl<'t> Card<'t> {
             rows: Vec::new(),
             last: Last::Forges,
             boxed: 0..0,
+            padded: None,
             stays: 0,
             extra: None,
             answers: None,
@@ -423,6 +431,9 @@ impl<'t> Card<'t> {
     /// before its words.
     fn inset_row(&mut self, mut spans: Vec<Span<'static>>, goes_on: Option<(Broken, usize)>) {
         let (t, width) = (self.t, self.width);
+        if goes_on.is_some() && spans.iter().all(|span| span.content.trim().is_empty()) {
+            self.padded.get_or_insert(self.rows.len());
+        }
         spans.insert(0, Span::styled(t.edge, t.muted));
         let (broken, set_in) = goes_on.unzip();
         let row = Row::new(0, spans).worded(wide(t.edge) + set_in.unwrap_or(0), broken);
@@ -553,6 +564,7 @@ impl<'t> Card<'t> {
             room,
             from,
             before_answers: before_answers && self.answers.is_some(),
+            padded: self.padded,
         }
     }
 

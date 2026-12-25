@@ -543,7 +543,8 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
     assert_eq!(app.composer.text(), "split it");
     assert_eq!(app.focus, Focus::Within);
 
-    // What you've written meanwhile is not written over.
+    // What you've written meanwhile is not written over, and the chat it was
+    // for has what you wrote before.
     let mut app = written(on_board(), "split it");
     let message = app.outgoing().expect("the lead's");
     send(&mut app);
@@ -555,16 +556,18 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
     });
     assert_eq!(refusal(&app), why);
     assert_eq!(app.composer.text(), "and");
+    app.show(Screen::Chat, Focus::Typing);
+    let last = app.entries().last().expect("a note");
+    assert_eq!(last.text, format!("forge: {why}. You wrote: split it"));
 
-    // In the chat, which has no such row, it's said among the messages.
+    // The prompt of the chat you've gone to is the same place's.
     let mut app = written(on_board(), "split it");
-    press(&mut app, KeyCode::Enter);
+    send(&mut app);
     app.show(Screen::Chat, Focus::Typing);
     app.update(Msg::Posted { message, answer });
-    assert_eq!(app.page_said(), None);
-    let last = app.entries().last().expect("a note");
-    assert_eq!(last.text, format!("forge: {why}"));
+    assert_eq!(refusal(&app), why);
     assert_eq!(app.composer.text(), "split it");
+    assert!(app.entries().is_empty(), "said once");
 }
 
 #[test]

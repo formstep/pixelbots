@@ -10,7 +10,9 @@ use crate::tui::app::{App, Focus, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, running};
 use crate::tui::keys::asks::tests::{ask, settle};
-use crate::tui::keys::tests::{press, type_text};
+use crate::tui::keys::tests::{press, run, type_text};
+use crate::tui::messages::tests::{none_said, unread};
+use crate::tui::project::Lit;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, cards_of, forty, on, resize};
 use crate::tui::theme::Theme;
 use forge_proto::{CardColumn, RunStatus};
@@ -51,6 +53,7 @@ const STATES: &[State] = &[
         let mut app = forty();
         app.go_to_chat("csv-export", Focus::Within);
         cards_of(&mut app, "csv-export", Vec::new());
+        none_said(&mut app, "csv-export");
         app
     }),
     ("Loading", || {
@@ -61,8 +64,21 @@ const STATES: &[State] = &[
     ("Failed", || {
         let mut app = forty();
         app.go_to_chat("csv-export", Focus::Within);
-        let why = "the database is busy".into();
-        app.update(Msg::Board(BoardMsg::Failed(why)));
+        let why = "the database is busy";
+        app.update(Msg::Board(BoardMsg::Failed(why.into())));
+        unread(&mut app, "csv-export", why);
+        app
+    }),
+    ("What was said on a card failed", || {
+        let mut app = forty();
+        app.light(Lit::Card(83));
+        unread(&mut app, "#83", "the database is busy");
+        app
+    }),
+    ("Forge off, a card lit", || {
+        let mut app = forty();
+        on(&mut app, 83);
+        app.update(Msg::Disconnected);
         app
     }),
     ("Forge off", || {
@@ -111,6 +127,7 @@ fn asks() -> App {
     let mut app = four();
     on(&mut app, 61);
     let command = "cargo test --workspace --locked";
+    app.update(Msg::Runs(vec![run(1, "#61", RunStatus::Waiting)]));
     app.update(Msg::Asks(vec![ask(7, "#61", command, &["cargo test …"])]));
     settle(&mut app);
     app
@@ -127,10 +144,12 @@ fn a_projects_page_as_drawn() {
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
                 let of_this = SKETCHES.iter().filter(|sketch| sketch.0 == *name);
-                // Without color the list's edge joins the rule under it.
-                let joined: Vec<String> = shown.iter().map(|row| row.replace('┴', "─")).collect();
+                // Without color the list's edge joins the rule under it, and
+                // an ask's box has an edge.
+                let same = |text: &str| text.replace('┴', "─").replace("│   │ ", "│     ");
+                let shown: Vec<String> = shown.iter().map(|row| same(row)).collect();
                 for (_, _, sketch) in of_this.filter(|sketch| sketch.1 == size.0) {
-                    assert_holds(&joined, sketch, name);
+                    assert_holds(&shown, &same(sketch), name);
                 }
             }
         }
@@ -166,7 +185,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 ────────────────────────────────────────────────────────────
    Write to developer: it reads it when its run ends
 ────────────────────────────────────────────────────────────
-   ↑/↓ card   ⏎ read   tab write   esc projects      ● on",
+   ↑/↓ card   ⏎ read   ^c stop   esc projects        ● on",
     ),
     (
         "Forty cards",
@@ -258,10 +277,21 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "                          │   #61 Export endpoint GET /orders.csv
    csv-export             │   in progress · ✢ developer · then #63 starts
                           │
-   backlog 0              │   ✢ developer 01:00
-                          │   │ I'll start with the writer.
-   ready 1                │
-   #63 Document the … ✢   │     ◆ developer wants to run a command",
+   backlog 0              │   │ I'll start with the writer.
+                          │
+   ready 1                │     ◆ developer wants to run a command
+   #63 Document the … ✢   │     $ cargo test --workspace --locked
+                          │     in       /code/shop
+   in progress 2          │     reason   check the fix
+ › #61 Export endpoi… ✢ ◆ │     as       you, on this Mac
+   #62 Export button  ✺ ◆ │       1  allow once
+                          │       2  allow for this run · recommended
+   review 0               │       3  always allow `cargo test …` for
+                          │          developer, on this Mac
+   done 1                 │       4  always allow, and share with the team
+   #58 Paginate GET … ✢   │          · proposes developer's bot.toml
+                          │       n  deny
+                          │       e  edit the command first",
     ),
     (
         "A card asks",
@@ -303,15 +333,26 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Loading",
         80,
-        " › csv-export             │     Nothing here yet.
+        " › csv-export             │     loading what was said…
    loading…               │",
     ),
     (
         "Failed",
         80,
-        "   × can't read the       │
+        " › csv-export             │     × what was said didn't load: the database is
+   × can't read the       │       busy
      board: the           │
      database is busy     │",
+    ),
+    (
+        "Forge off, a card lit",
+        80,
+        "   ↑/↓ card   ⏎ read   esc projects          × Forge is off · waiting for it…",
+    ),
+    (
+        "Forge off, a card lit",
+        60,
+        "   ↑/↓ card   ⏎ read   tab write   esc projects     × off",
     ),
     (
         "Forge off",

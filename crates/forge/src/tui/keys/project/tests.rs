@@ -126,6 +126,22 @@ fn an_ask_that_comes_as_you_read_waits_before_it_takes_keys() {
     assert_eq!(resolves(&press(&mut app, KeyCode::Char('1'))).len(), 1);
 }
 
+/// Under 64 columns the list hides the ask of the lit card: it's first seen
+/// once you go in, and takes no key until it has been there a while.
+#[test]
+fn an_ask_that_the_list_covers_hasnt_been_seen() {
+    let mut app = on_83("");
+    resize(&mut app, SMALLEST);
+    let asked = ask(7, "#83", "cargo test", &["cargo test"]);
+    app.update(Msg::Asks(vec![asked]));
+    settle(&mut app);
+    press(&mut app, KeyCode::Enter);
+    app.drawn(std::time::Instant::now());
+    assert_eq!(resolves(&press(&mut app, KeyCode::Char('1'))), []);
+    settle(&mut app);
+    assert_eq!(resolves(&press(&mut app, KeyCode::Char('1'))).len(), 1);
+}
+
 /// The project's own chat has its asks too, and its name leads into them.
 #[test]
 fn an_ask_in_the_projects_chat_is_answered_from_its_name() {
@@ -225,6 +241,59 @@ fn the_way_out_stays_in_the_footer_of_every_place() {
         assert!(footer.contains("⏎ show them"), "{footer}");
         assert!(footer.contains("esc projects"), "{footer}");
     }
+}
+
+/// Stop is the key you need fast: in the smallest terminal the others go
+/// before it, and only the way out outlasts it.
+#[test]
+fn stop_stays_in_the_footer_of_every_place_while_a_bot_works() {
+    for (focus, way) in [
+        (Focus::Within, "esc projects"),
+        (Focus::Reading, "esc its cards"),
+        (Focus::Typing, "esc its cards"),
+    ] {
+        let mut app = on_83("");
+        app.focus = focus;
+        for size in [SMALLEST, SMALL] {
+            resize(&mut app, size);
+            let shown = screen(&app, size.0, size.1);
+            let footer = shown.lines().last().expect("a footer");
+            assert!(footer.contains("^c stop"), "{focus:?}: {footer}");
+            assert!(footer.contains(way), "{focus:?}: {footer}");
+        }
+        let footer_of = |app: &App, width| {
+            let shown = screen(app, width, 20);
+            shown.lines().last().expect("a footer").to_string()
+        };
+        for width in 20..60 {
+            let footer = footer_of(&app, width);
+            assert!(
+                !footer.contains("^c") || footer.contains("esc"),
+                "{width}, {focus:?}: {footer}"
+            );
+        }
+    }
+}
+
+/// Forge is off: that's why nothing happens, and there's nothing to stop.
+#[test]
+fn that_forge_is_off_outlasts_the_keys_you_can_do_without() {
+    let mut app = on_83("");
+    app.update(Msg::Disconnected);
+    let footer = |app: &mut App, size| {
+        resize(app, size);
+        let shown = screen(app, size.0, size.1);
+        shown.lines().last().expect("a footer").to_string()
+    };
+    let at_80 = footer(&mut app, SMALL);
+    let says = "× Forge is off · waiting for it…";
+    assert!(at_80.ends_with(says), "{at_80}");
+    let keys = "   ↑/↓ card   ⏎ read   esc projects ";
+    assert!(at_80.starts_with(keys), "{at_80}");
+    let at_60 = footer(&mut app, SMALLEST);
+    assert!(at_60.ends_with("  × off"), "{at_60}");
+    assert!(!at_60.contains("^c"), "{at_60}");
+    assert!(at_60.contains("esc projects"), "{at_60}");
 }
 
 /// With one project there's nowhere out of its list.

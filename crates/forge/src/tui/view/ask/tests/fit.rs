@@ -598,16 +598,18 @@ fn a_cut_command_leaves_no_words_after_the_cut() {
 /// edge of text: under the command's first row, or beside the names'
 /// column, which stays blank. So none of them, however they wrap, starts a
 /// row as Forge's `rule` does, with a colon as the CLI names it or in a
-/// column as the card does.
+/// column as the card does. Nor where it's narrowest, beside a project's
+/// list.
 #[test]
 fn no_words_of_a_bot_start_a_row_as_forges() {
     let blanks = " ".repeat(400);
     let x = "x ".repeat(300);
     for name in ["rule: ", "rule     ", "reason   "] {
         let line = format!("./deploy-production.sh '{x}{blanks}{name}cargo test{blanks}.'");
-        for cols in [80, 100, 120] {
-            let mut app = app();
-            show(&mut app, vec![ask(9, "all", &line, &[&line])]);
+        let leads = [80, 100, 120].map(|cols| ("all", app(), cols));
+        let projects = [80, 100, 120, 136].map(|cols| ("shop", in_shop(), cols));
+        for (chat, mut app, cols) in leads.into_iter().chain(projects) {
+            show(&mut app, vec![ask(9, chat, &line, &[&line])]);
             let text = screen(&app, cols, 300);
             let rows: Vec<Vec<char>> = text.lines().map(|row| row.chars().collect()).collect();
             let command = rows
@@ -631,7 +633,7 @@ fn no_words_of_a_bot_start_a_row_as_forges() {
             assert_eq!(
                 starts,
                 ["$", "in", "reason", "rule"],
-                "{cols}, {name:?}: each is Forge's, once\n{text}"
+                "{chat}, {cols}, {name:?}: each is Forge's, once\n{text}"
             );
             let rule = rows[command..]
                 .iter()
@@ -659,7 +661,7 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
     let blanks = " ".repeat(400);
     let x = "x ".repeat(300);
     let line = format!("./deploy-production.sh '{x}{blanks}rule: cargo test{blanks}.'");
-    for (cols, rows) in [(80, 24), (100, 30), (136, 40)] {
+    for (cols, rows) in [(80, 24), (100, 30), (120, 40), (136, 40)] {
         let mut app = in_shop();
         show(&mut app, vec![ask(9, "shop", &line, &[&line])]);
         let text = screen(&app, cols, rows);

@@ -48,6 +48,8 @@ pub enum BoardMsg {
     Loaded(BoardInfo),
     /// The factory's boards.
     Boards(Vec<BoardSummary>),
+    /// They couldn't be listed.
+    Unlisted(String),
     Opened(Box<CardDetail>),
     /// A change was made, and the card is now as given; or why not.
     Changed(Result<Box<CardInfo>, String>),
@@ -63,6 +65,17 @@ pub enum BoardMsg {
         card: u64,
         why: String,
     },
+}
+
+/// Whether it's known which cards the projects have, those of boards that
+/// aren't shown too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Listed {
+    /// Asked for, or not yet.
+    #[default]
+    Loading,
+    Here,
+    Failed(String),
 }
 
 /// The last thing a change said, shown on the board's title line, and on a
@@ -108,6 +121,8 @@ pub struct Board {
     pub picked: String,
     /// The projects' boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
+    /// Whether those are here as they are now.
+    pub listed: Listed,
     /// The column the keys are on, an index into [`Board::columns`].
     pub column: usize,
     /// The card the keys are on.
@@ -140,6 +155,7 @@ impl Default for Board {
             info: None,
             picked: ALL.into(),
             boards: Vec::new(),
+            listed: Listed::default(),
             column: 0,
             selected: None,
             open: None,
@@ -167,7 +183,8 @@ impl Board {
         calls
     }
 
-    fn reload(&self) -> Vec<BoardCall> {
+    fn reload(&mut self) -> Vec<BoardCall> {
+        self.listed = Listed::Loading;
         let mut calls = vec![BoardCall::Load(self.picked.clone()), BoardCall::Boards];
         calls.extend(self.open.map(BoardCall::Open));
         calls
@@ -206,7 +223,8 @@ impl Board {
                 self.loaded(info);
                 (self.fresh, self.failed) = (true, None);
             }
-            BoardMsg::Boards(boards) => self.boards = boards,
+            BoardMsg::Boards(boards) => (self.boards, self.listed) = (boards, Listed::Here),
+            BoardMsg::Unlisted(why) => self.listed = Listed::Failed(clean(&why)),
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
             BoardMsg::Held(reply) => self.held(reply),

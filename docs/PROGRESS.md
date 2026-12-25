@@ -1136,6 +1136,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     of bots: another bot's chat opens with `tab` from its memory (`/memory qa`). `b` opens the board tab, which
     stays until card #149 has the columns on the page; until then the header at 80 columns has no room for
     the factory's name. Its words are in the spec's §6.1 and §17, in DESIGN.md, PRODUCT.md and the guide.
+    Each place says when what was said there loads or didn't, and a message that wasn't posted is its draft
+    again. An ask that's too tall is cut before words a bot set apart with blanks.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

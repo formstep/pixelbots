@@ -111,15 +111,19 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
+        Request::LoadHistory(channel) => Msg::HistoryUnread {
+            channel: channel.clone(),
+            why,
+        },
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),
             answer: Err(why),
         },
-        Request::Post(message) if message.about.is_some() => Msg::Posted {
+        Request::Post(message) => Msg::Posted {
             message: message.clone(),
             answer: Err(why),
         },
-        Request::Preview(message) if message.about.is_some() => Msg::Preview {
+        Request::Preview(message) => Msg::Preview {
             message: message.clone(),
             answer: Err(why),
         },
@@ -139,7 +143,7 @@ async fn call(
     Ok(Some(match request {
         Request::Post(message) => posts::post(client, factory, message).await,
         Request::Preview(message) => posts::preview(client, factory, message).await,
-        Request::LoadHistory(channel) => history(client, factory, channel).await?,
+        Request::LoadHistory(channel) => history(client, factory, channel).await,
         Request::LoadOlder { channel, before } => older(client, factory, channel, before).await,
         Request::LoadBots => Msg::Bots(
             client
@@ -567,14 +571,15 @@ async fn usage(client: &Client, factory: Option<String>) -> Msg {
     Msg::Usage(asked.await.map_err(|e| e.to_string()))
 }
 
-/// The newest messages of a chat.
-async fn history(
-    client: &Client,
-    factory: Option<String>,
-    channel: String,
-) -> Result<Msg, forge::ClientError> {
-    let page = messages(client, factory, channel.clone(), None).await?;
-    Ok(Msg::History { channel, page })
+/// The newest messages of a chat, which says why when they don't load.
+async fn history(client: &Client, factory: Option<String>, channel: String) -> Msg {
+    match messages(client, factory, channel.clone(), None).await {
+        Ok(page) => Msg::History { channel, page },
+        Err(e) => Msg::HistoryUnread {
+            channel,
+            why: e.to_string(),
+        },
+    }
 }
 
 /// The messages of a chat before the one numbered `before`; the chat
@@ -754,18 +759,30 @@ mod tests {
             unsent(&Request::WhatsMissing(answer.clone()), String::new()),
             Msg::WhatsMissingRefused { answer: kept, .. } if kept == answer
         ));
-        let message = Outgoing {
+        let from_a_page = Outgoing {
             channel: "@lead".into(),
             text: "split it".into(),
             about: Some(About::Files),
         };
+        for message in [from_a_page, Outgoing::in_chat("shop", "split it")] {
+            assert!(matches!(
+                unsent(&Request::Post(message.clone()), String::new()),
+                Msg::Posted { answer: Err(_), message: kept } if kept == message
+            ));
+            assert!(matches!(
+                unsent(&Request::Preview(message), String::new()),
+                Msg::Preview { answer: Err(_), .. }
+            ));
+        }
+        let history = Request::LoadHistory("shop".into());
         assert!(matches!(
-            unsent(&Request::Post(message.clone()), String::new()),
-            Msg::Posted { answer: Err(_), .. }
+            unsent(&history, String::new()),
+            Msg::HistoryUnread { channel, .. } if channel == "shop"
         ));
+        let boards = Request::Board(BoardCall::Boards);
         assert!(matches!(
-            unsent(&Request::Preview(message), String::new()),
-            Msg::Preview { answer: Err(_), .. }
+            unsent(&boards, String::new()),
+            Msg::Board(BoardMsg::Unlisted(_))
         ));
         let open = Request::Board(BoardCall::Open(83));
         assert!(matches!(

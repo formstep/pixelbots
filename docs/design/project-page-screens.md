@@ -138,7 +138,8 @@ As in the main pictures, a message's bar (`│`, `▌`) is a background colour, 
 | `●` | at work | `good` |
 | `◆` | waits for you | accent |
 | `×` | failed | `bad` |
-| `■` | stopped | `bad` |
+| `■` | interrupted or paused | `bad` |
+| `○` | stopped by you | `muted` |
 | `!` | can't start | `bad` |
 
 - A card where nothing goes on has no mark.
@@ -241,9 +242,12 @@ Its columns keep their names and order. What a column acts as decides whether it
 | `ready 0`, and so on | | | |
 
 - **No cards:** each column has its name and `0`, with a blank row between them. The right side says `Nothing here yet.` The prompt says `Ask Travis for a card · @ another bot`.
-- **Loading** is `muted`.
-- **Failed** is `×` and the reason in `bad`, wrapped and never cut, set in by 2 cells.
+- **Loading** is `muted`. The right side says `loading what was said…` until what was said is here, and
+  `Nothing here yet.` only once it's known that nothing was.
+- **Failed** is `×` and the reason in `bad`, wrapped and never cut, set in by 2 cells. The right side
+  says `× what was said didn't load: ‹why›` in the same way, only in the place it's about, until it loads.
 - **Forge off** is `muted` and stands only if no cards had loaded. Cards already there stay. The footer says `× Forge is off · waiting for it…`.
+  At 80 columns the hints for `tab`, `b`, `^c` and `←/→` go before this gets shorter.
 - **Each side fails by itself.** A chat that didn't load says so at the right.
 - **The overview** says the same in its first row: `loading the projects…`, `×` and why, or Forge's sentence with `The projects come back with it.`
 - **One project only:** the tab opens on it, with the keys on its list. `esc` there does nothing, and the footer names neither `esc projects` nor `^j/^k`. Once there's a second one, the overview is there.
@@ -454,7 +458,7 @@ Its columns keep their names and order. What a column acts as decides whether it
 | `tab` | fill in a name | write; in an ask, the next answer | write to what's lit | ask Travis | ask Travis about it |
 | `b` | a letter | columns | columns | columns of all | the list |
 | `home` / `end` | the line's; empty, as in the text | what it asks for / newest | the name / last row | first / last | nothing |
-| `pgup/pgdn` | the right side | the right side | the right side | a page | nothing |
+| `pgup/pgdn` | the right side | the right side | the right side; nothing under 64 columns | a page | nothing |
 | `^c` | the run in this place | its run | its run; on the name, the chat's | nothing | its run |
 | `space`, `o` | letters | its workflow, its run | the same | nothing | the same |
 | `v` | a letter (`/details`) | steps | steps | nothing | details |
@@ -481,7 +485,9 @@ Its columns keep their names and order. What a column acts as decides whether it
 - **Commands:** `/projects` is new. `/board` opens the columns of the project you're in, else of all. `/chat` opens Travis's tab. `/asks` goes.
 - **`projects`** opens on the overview the first time, then where you left it, with the keys on the list. A click on the tab while you're there goes to the overview.
 - **Mouse:** a click on a card lights it, and a second one is `⏎`. A click on the name writes there. A card's number opens it in its project.
-- **When the footer is too narrow,** `v steps`, `o open run` and `←/→ screens` go first, then `b columns`. `esc` stays.
+- **When the footer is too narrow,** `v steps`, `o open run`, `space` and `←/→ screens` go first, then
+  `b columns`, then `tab write`. How to move, `⏎` and `^c stop` stay, and `esc` outlasts them all. With Forge
+  off nothing can be stopped, so `^c stop` goes with the first ones.
 
 **Agreed with designer as it was built** (card #148):
 
@@ -497,6 +503,17 @@ Its columns keep their names and order. What a column acts as decides whether it
   an ask it never answers. One click is enough on the name, on `18 more` and on `↓ 21 more`.
 - **Another bot's own chat** has the whole width, with its name on top. `esc` goes back to where it was opened,
   and the footer says where.
+- **What didn't load stands where it's missing:** over what came by itself, or, once something had loaded, under
+  the last message there when it was read again, with later ones below. On a card it takes the place of
+  `loading what was said…` only if nothing of the card had loaded.
+- **A message that isn't posted** is the draft again of the place it was for. If you're there the prompt's rule
+  says why; else that place does, as `forge: ‹why›`. If another draft is there, that place says
+  `forge: ‹why›. You wrote: ‹text›`, the text whole.
+- **A card that can't be opened** says so in the chat you're in: `the boards are still loading; try again in a
+  moment`, `can't open #97: the boards didn't load: ‹why›`, or, once every board is here, `there's no card #97`.
+  Asked for from what waits, it opens that chat, which has room to say it.
+- **An ask that's cut** is cut at the latest where a bot's words go on with a row of nothing but blanks, so no
+  words behind them stand alone above the answers.
 
 ## 7. Travis as a tab: what waits, and the first launch
 

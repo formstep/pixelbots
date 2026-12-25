@@ -69,14 +69,25 @@ impl App {
     }
 
     /// `text`, sent to `place` and not taken there, is that place's draft
-    /// again, unless you've begun another.
-    pub(super) fn give_back(&mut self, place: &str, text: &str) {
-        if self.drafts.of != place {
-            let kept = self.drafts.kept.entry(place.to_string());
-            kept.or_insert_with(|| text.into());
-        } else if self.composer.is_empty() && matches!(self.composer, Composer::Draft(_)) {
+    /// again, unless you've begun another: whether it is.
+    #[must_use]
+    pub(super) fn give_back(&mut self, place: &str, text: &str) -> bool {
+        let begun = if self.drafts.of == place {
+            !self.composer.is_empty() || !matches!(self.composer, Composer::Draft(_))
+        } else {
+            self.drafts.kept.contains_key(place)
+        };
+        if !begun && self.drafts.of == place {
             self.composer = text.into();
+        } else if !begun {
+            self.drafts.kept.insert(place.to_string(), text.into());
         }
+        !begun
+    }
+
+    /// Whether the prompt that's here writes to `place`.
+    pub(super) fn writes_in(&self, place: &str) -> bool {
+        self.has_prompt() && self.drafts.of == place
     }
 
     /// Where a message you're writing goes, if it's one that `^j` and `^k`

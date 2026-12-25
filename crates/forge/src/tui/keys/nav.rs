@@ -110,6 +110,8 @@ impl App {
         match self.screen {
             Screen::Files => self.read_on(by),
             Screen::Projects => self.page_overview(by),
+            // What it would scroll is out of view, under the list.
+            Screen::Chat if self.list_covers() => {}
             Screen::Factory if self.factory.part.is_list() => {
                 let page = if by > 0 {
                     Reading::next_page
@@ -169,6 +171,31 @@ mod tests {
     use crate::tui::keys::tests::press;
     use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
+
+    /// Under 64 columns the list has the screen, and what the keys would
+    /// scroll is out of view.
+    #[test]
+    fn page_keys_on_a_list_move_only_what_stands_beside_it() {
+        use crate::tui::project::tests::{SMALL, SMALLEST, forty, resize};
+        for (size, moves) in [(SMALL, true), (SMALLEST, false)] {
+            let mut app = forty();
+            resize(&mut app, size);
+            app.update(Msg::History {
+                channel: "shop".into(),
+                page: crate::tui::messages::tests::page("shop", 100, None),
+            });
+            let effects = press(&mut app, KeyCode::PageUp);
+            assert_eq!(app.place != Place::Newest, moves, "{size:?}");
+            assert_eq!(effects, [], "{size:?}: nothing older is asked for");
+            app.go_to(Place::At {
+                spot: None,
+                lines: 3,
+            });
+            let at = app.place.clone();
+            press(&mut app, KeyCode::PageDown);
+            assert_eq!(app.place != at, moves, "{size:?}");
+        }
+    }
 
     #[test]
     fn page_keys_move_the_files_file_on_its_screen_and_the_chat_anywhere_else() {

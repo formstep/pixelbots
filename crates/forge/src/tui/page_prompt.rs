@@ -339,8 +339,7 @@ impl App {
     }
 
     /// What came of a message sent from a page: said over the prompt, or in
-    /// the chat where there's none. One that wasn't posted is yours to send
-    /// again.
+    /// the chat where there's none.
     pub(super) fn posted_from_page(
         &mut self,
         about: About,
@@ -369,14 +368,27 @@ impl App {
                 self.say_on_page(on_card.unwrap_or(Said::Sent { channel, posted }));
             }
             Ok(posted) => self.note_unknown(&posted),
-            Err(why) => {
-                self.give_back(&sent.channel, &sent.text);
-                if self.has_page_prompt() {
-                    self.refuse(why);
-                } else {
-                    self.note(&format!("forge: {why}"));
-                }
+            Err(why) => self.not_posted(sent, why),
+        }
+    }
+
+    /// `sent` wasn't posted, and why. It's the draft again of the place it
+    /// was for, whose prompt says why if you're there. Elsewhere that place
+    /// itself does, and also what you wrote if another draft is there.
+    pub(super) fn not_posted(&mut self, sent: Outgoing, why: String) {
+        let Outgoing { channel, text, .. } = sent;
+        let here = self.writes_in(&channel);
+        if !self.give_back(&channel, &text) {
+            let end = why.trim_end_matches('.');
+            self.note_in(channel, &format!("forge: {end}. You wrote: {text}"));
+            // A page that shows no messages has only its prompt to say it.
+            if here && self.screen != Screen::Chat {
+                self.refuse(why);
             }
+        } else if here {
+            self.refuse(why);
+        } else {
+            self.note_in(channel, &format!("forge: {why}"));
         }
     }
 }

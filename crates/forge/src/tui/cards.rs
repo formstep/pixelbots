@@ -4,7 +4,8 @@
 //! on its project's page. Everything is read from the board the TUI already has;
 //! nothing here calls forged for a card it wasn't asked to open.
 
-use super::app::{App, Effect, Focus};
+use super::app::{App, Effect, Focus, Screen};
+use super::board::Listed;
 use super::completion::{Item, Kind, What};
 use super::project::Lit;
 use forge::cards::{before_a_run_number, card_spans};
@@ -42,11 +43,26 @@ impl App {
     }
 
     /// Show card `number` on its project's page: it's lit in the list there,
-    /// and the keys are on what stands beside it.
+    /// and the keys are on what stands beside it. One that isn't found may be
+    /// on a board that isn't here yet: that there's none is said only once
+    /// they all are.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
         let Some(project) = self.board.project_of(number).map(String::from) else {
-            self.note(&format!("there's no card #{number}"));
-            return Vec::new();
+            let why = match &self.board.listed {
+                Listed::Here => format!("there's no card #{number}"),
+                Listed::Loading => "the boards are still loading; try again in a moment".into(),
+                Listed::Failed(why) => {
+                    format!("can't open #{number}: the boards didn't load: {why}")
+                }
+            };
+            // Waiting and the board have no place for it.
+            let effects = if self.screen == Screen::Chat {
+                Vec::new()
+            } else {
+                self.show(Screen::Chat, Focus::Navigating)
+            };
+            self.note(&why);
+            return effects;
         };
         self.will_light(&project, Lit::Card(number));
         let mut effects = self.go_to_chat(&project, Focus::Reading);
@@ -108,7 +124,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request, Screen};
+    use crate::tui::app::{Msg, Request};
     use crate::tui::board::tests::{arrives, board};
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
@@ -282,6 +298,60 @@ mod tests {
         (web.project, web.cards) = ("web".into(), vec![its]);
         app.update(Msg::Board(BoardMsg::Loaded(web)));
         assert_eq!(app.lit(), &Lit::Card(7));
+    }
+
+    /// A card that isn't known may be on a board that isn't here yet, right
+    /// after the start and after forged was away.
+    #[test]
+    fn theres_no_such_card_only_once_every_board_is_here() {
+        let connected = || Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        };
+        let says = |app: &mut App, number| {
+            assert_eq!(app.open_card(number), []);
+            app.entries().last().expect("a note").text.clone()
+        };
+        let loading = "the boards are still loading; try again in a moment";
+        let mut app = with_bots();
+        app.update(connected());
+        assert_eq!(says(&mut app, 97), loading);
+        app.update(Msg::Board(BoardMsg::Unlisted("the disk is full".into())));
+        let failed = "can't open #97: the boards didn't load: the disk is full";
+        assert_eq!(says(&mut app, 97), failed);
+
+        arrives(&mut app, board());
+        assert_eq!(says(&mut app, 97), "there's no card #97");
+        app.update(Msg::Disconnected);
+        app.update(connected());
+        assert_eq!(says(&mut app, 97), loading, "it may be new");
+        app.open_card(61);
+        assert_eq!(app.card_page(), Some(61), "one that's here opens at once");
+    }
+
+    /// It's asked for from Waiting too, which has no line for it.
+    #[test]
+    fn why_a_card_doesnt_open_is_said_where_you_see_it() {
+        use crate::tui::keys::asks::tests::{ask, settle};
+        use crate::tui::project::tests::{cards_of, forty};
+        use crate::tui::view::tests::{flat, screen};
+        for key in ['o', 'n'] {
+            let mut app = forty();
+            cards_of(&mut app, "shop", Vec::new());
+            let asked = match key {
+                'o' => ask(7, "#80", "cargo test", &["cargo test"]),
+                _ => crate::tui::not_done::tests::done_ask(7),
+            };
+            app.update(Msg::Asks(vec![asked]));
+            app.open_waiting();
+            settle(&mut app);
+            press(&mut app, KeyCode::Char(key));
+            let shown = flat(&screen(&app, 80, 24));
+            assert!(shown.contains("the boards are still loading"), "{shown}");
+            // What you write here next isn't what's missing on that card.
+            assert!(!app.were_whats_missing("/board"), "{key}");
+            assert_ne!(app.focus, Focus::Typing, "{key}");
+        }
     }
 
     #[test]

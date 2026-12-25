@@ -323,10 +323,16 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     };
     let all = without(&[Goes::AtOnce]);
     let unsaid = without(&[Goes::AtOnce, Goes::First]);
+    // That Forge is off is why nothing happens, so more keys go before it's
+    // said in a word.
+    let last = match app.connection {
+        Connection::Lost => without(&[Goes::AtOnce, Goes::First, Goes::Next]),
+        _ => unsaid,
+    };
     let needed = [
         (Words::Full, all),
         (Words::Short, unsaid),
-        (Words::Only, unsaid),
+        (Words::Only, last),
     ];
     let state = needed
         .into_iter()
@@ -456,18 +462,26 @@ fn hints_width(hints: &[&Hint]) -> usize {
 /// The hints that fit in `room` columns, from the left: each key in the
 /// text color, what it does muted. If they don't all fit, the ones said
 /// elsewhere go first, as [`goes`] has it, then an ask's answers, which its
-/// card has, then the last ones.
+/// card has, all at once, then the last ones.
 fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
-    for when in [Goes::AtOnce, Goes::First, Goes::Next] {
+    for when in [
+        Goes::AtOnce,
+        Goes::First,
+        Goes::Next,
+        Goes::OnTheCard,
+        Goes::Last,
+        Goes::NextToLast,
+    ] {
         while hints_width(&kept) > room
             && let Some(spare) = kept.iter().rposition(|hint| goes(app, hint) == when)
         {
-            kept.remove(spare);
+            if when == Goes::OnTheCard {
+                kept.retain(|hint| goes(app, hint) != when);
+            } else {
+                kept.remove(spare);
+            }
         }
-    }
-    if hints_width(&kept) > room {
-        kept.retain(|hint| goes(app, hint) != Goes::OnTheCard);
     }
     let mut spans = Vec::new();
     let mut used = 0;

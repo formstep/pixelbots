@@ -48,6 +48,11 @@ pub enum Msg {
         channel: String,
         page: Page,
     },
+    /// A chat's newest messages can't be read, as this says.
+    HistoryUnread {
+        channel: String,
+        why: String,
+    },
     /// The messages of a chat before the loaded ones, or why they
     /// didn't load.
     Older {

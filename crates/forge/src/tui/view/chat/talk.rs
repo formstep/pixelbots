@@ -11,12 +11,15 @@ use super::runs::{Runs, Stands};
 use super::{HANG, Theme, arrival, card, steps};
 use crate::tui::app::App;
 use crate::tui::folds::Line;
-use crate::tui::messages::{Author, Entry, Older, Spot};
+use crate::tui::messages::{Author, ChatLog, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
 use forge_proto::{EventRecord, RunStatus, RunSummary};
 use std::collections::HashMap;
+
+/// What stands for what was said until it's here.
+const LOADING: &str = "loading what was said…";
 
 /// How long after a bot last said who it is its next message says it again,
 /// so a long run's messages still tell when they came.
@@ -36,10 +39,16 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     if let Some(number) = app.card_page() {
         return on_card(page, number);
     }
-    let entries = app.entries();
-    if entries.is_empty() && app.streams_here().next().is_none() {
+    if app.entries().is_empty() && app.streams_here().next().is_none() {
         return nothing_said(app, t, width);
     }
+    said_here(page)
+}
+
+/// What was said in the place you're in, in the order it came.
+fn said_here(page: Page<'_>) -> Flow {
+    let Page { app, t, width, .. } = page;
+    let entries = app.entries();
     let mut talk = Talk::on(page, Runs::here(app, entries));
     talk.flow.older(app.older(), t, width);
     talk.messages(entries, 0..entries.len(), &[]);
@@ -55,7 +64,11 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     let here = app.board.card(number).filter(|_| app.has_all_of(number));
     let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
     let Some(card) = here else {
-        return alone("loading what was said…");
+        // Why it didn't load, and what came by itself since.
+        if app.on_card(number).is_none() && app.log_here().is_some_and(ChatLog::is_unread) {
+            return said_here(page);
+        }
+        return alone(LOADING);
     };
     let entries = app.entries();
     let order = app.order_on(number);
@@ -93,7 +106,12 @@ fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
         return Flow::of(Vec::new());
     }
     // The prompt says who you can ask.
-    let lines = wrap("Nothing here yet.", width).into_iter();
+    let says = if app.log_here().is_some_and(ChatLog::is_loaded) {
+        "Nothing here yet."
+    } else {
+        LOADING
+    };
+    let lines = wrap(says, width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
 }
 
@@ -136,7 +154,7 @@ enum Last<'a> {
 impl<'a> Last<'a> {
     fn of(e: &'a Entry) -> Self {
         match (e.kind, e.run_id.as_deref()) {
-            (Author::Forge | Author::Local, _) => Self::Notice,
+            (Author::Forge | Author::Local | Author::Unread, _) => Self::Notice,
             (Author::Bot, Some(id)) => Self::Run {
                 id,
                 bot: &e.author,
@@ -255,6 +273,7 @@ impl<'a> Talk<'a> {
                 Author::Forge if e.news.is_some() => self.news(e),
                 Author::Forge if self.runs.says_it(e, &silent) => {}
                 Author::Forge | Author::Local => self.put(e, self.page.notice(i, e)),
+                Author::Unread => self.put(e, self.page.unread(e)),
             }
         }
         for it in next {

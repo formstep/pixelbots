@@ -9,7 +9,7 @@ use super::board::columns::{on_this_card, who_and_state};
 use super::board::{state_now, state_style};
 use super::chrome::{Grip, edge};
 use super::rows::{Row, paint_targets};
-use super::text::{left_out, tail_cut, wrap};
+use super::text::{left_out, tail_cut, wrap_under};
 use super::{MARGIN, PICKED, Theme, avatar, list_room};
 use crate::tui::app::{App, Connection, Focus};
 use crate::tui::project::{Line, Lit, Spacing};
@@ -95,13 +95,8 @@ fn unread(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         ),
         (_, None) => ("", "loading…".into(), t.muted),
     };
-    let under = " ".repeat(wide(mark));
-    let lines = wrap(&says, width.saturating_sub(wide(mark)).max(1));
-    let rows = lines.into_iter().enumerate().map(|(at, line)| {
-        let before = if at == 0 { mark } else { &under };
-        Row::text(MARGIN, format!("{before}{line}"), style)
-    });
-    rows.collect()
+    let lines = wrap_under(mark, &says, width).into_iter();
+    lines.map(|line| Row::text(MARGIN, line, style)).collect()
 }
 
 /// What every row of the list is drawn with.

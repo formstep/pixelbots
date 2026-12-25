@@ -16,7 +16,7 @@ use crate::tui::markup::Reply;
 use crate::tui::messages::Entry;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::text::{clock, wrap, wrap_under};
 use crate::tui::view::words::{Words, mine};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -97,6 +97,14 @@ impl Page<'_> {
             return Vec::new().into();
         };
         self.forge_says(e.ts_ms, &text).into()
+    }
+
+    /// Why what was said here didn't load, whole.
+    pub fn unread(&self, e: &Entry) -> Block {
+        let says = format!("what was said didn't load: {}", one_line(&e.text));
+        let lines = wrap_under("× ", &says, self.width).into_iter();
+        let rows = lines.map(|line| Row::text(HANG, line, self.t.bad));
+        rows.collect::<Vec<_>>().into()
     }
 
     /// What Forge says of a card's work; nothing if `e` isn't that.

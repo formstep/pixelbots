@@ -124,6 +124,7 @@ mod tests {
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::{press, type_text};
+    use crate::tui::messages::tests::none_said;
     use crate::tui::mouse::tests::{at, click_on};
     use crate::tui::projects::tests::{listed, project, shop};
     use crate::tui::view::tests::{app, screen};
@@ -138,6 +139,7 @@ mod tests {
             ..project("wins", &["qa"])
         };
         app.update(listed(vec![wins, shop(&["developer", "qa"])]));
+        none_said(&mut app, "all");
         app.open("wins");
         for n in 1..=60 {
             let said = message(n, "wins", "you", "you", &format!("message {n}"));
