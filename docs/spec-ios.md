@@ -34,8 +34,8 @@ this order of care:
 1. **Answer.** A bot that waits for you is the reason to take the phone out. What it asks is shown
    whole and exactly, and answered with one tap, or one tap and a look at the phone
    ([§6](#6-asks)).
-2. **Talk.** Write to a bot or in a channel, with pictures, and read what comes back as it's
-   written.
+2. **Talk.** Write to the lead, in a project or on a card, with pictures, and read what comes back
+   as it's written.
 3. **See.** The board, and the factory page that says what goes on (ADR 41).
 
 The app shows, and bots make the changes (ADR 38). It has no screen that sets anything up: what
@@ -48,7 +48,7 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 | Payment, speech, other systems than iOS, several people (ADR 42) | The iPhone keyboard's dictation works in the message field |
 | Making or changing a factory, a bot, a routine, a project, a secret, a permission | Ask a bot, or do it on the Mac |
 | An answer that keeps a rule, an edited command, and every ask that changes the factory's files or what bots may do | Shown whole; answered on the Mac ([§6.6](#66-an-ask-answered-on-the-mac)) |
-| Moving, making or editing a card | Ask a bot. A phone may comment (`card.comment`) |
+| Moving, making or editing a card | Ask a bot. A phone may write on a card |
 | Switching a routine, starting one now, resuming or discarding a run | The Mac. A phone may stop a run (`run.cancel`) |
 | Files, git, memory, the event log, connections, slash commands, the `!` shell | The Mac |
 | Searching cards (`card.search`) and the Files list (`artifact.list`, `artifact.get`) | Not used yet, though a phone may call them. The board is one list and short |
@@ -59,40 +59,46 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 
 ```text
 ┌ acme ⌄ ─────────────── ◆ 4 ┐     top left, on a tab's first screen: the factory, a menu
-│                            │     top right, on every screen: what waits, a sheet
+│                            │     top right, on every screen: what waits, in the lead's chat
 │   the tab's screen         │
 │                            │
-│ ( +  Ask lead · @ …     ↑ )│     the prompt, on every screen
-└──── ▣ ───── ▢ ───── ▢ ─────┘     the three tabs: Bots, Board, Factory
+│ ( +  Ask Travis · @ …   ↑ )│     the prompt, on every screen
+└──── ▣ ───── ▢ ───── ▢ ─────┘     the three tabs: Chats, Board, Factory
 ```
 
-- **Three tabs: Bots, Board, Factory,** as three symbols at the foot of every screen, the chosen
-  one marked. Each tab keeps its own place: going to Board and back to Bots leaves the chat you
+- **Three tabs: Chats, Board, Factory,** as three symbols at the foot of every screen, the chosen
+  one marked. Each tab keeps its own place: going to Board and back to Chats leaves the chat you
   were in open. A tap on the chosen tab goes to its first screen, and there to its top. The tabs
   are the app's own and not Apple's tab bar, so that they're quiet under the prompt, also in a
   chat, as in Claude's app (Onur, 2026-12-24). The app gives them what Apple's has: a name for
   VoiceOver, a large label on a long press, and 44 points to tap.
 - **The prompt stands over the tabs,** on every screen: you write from where you are (ADR 38). In
-  a chat it writes there, on a card it comments, and anywhere else it asks lead or the bot you
+  a chat it writes there, and a card is a chat too. Anywhere else it asks the lead or the bot you
   name ([§5.4](#54-the-message-field)). While the keyboard is up the tabs are gone and the prompt
   stands on the keyboard.
 - **A sheet, the first run, the lock and a whole picture** have neither prompt nor tabs.
-- **Channels live on the Bots tab,** under the bots. A bot's own chat and a channel are the same
-  screen ([§5.3](#53-a-chat)).
+- **Chats begins with the lead,** by its spark and name (ADR 50). The projects follow under the
+  label Projects. There are three places to write: the lead's chat, a project, a card (ADR 51). All
+  three are the same screen ([§5.3](#53-a-chat)). The mockups' lead is called Travis: what the app
+  shows is the name the lead has in the factory.
+- **A bot is shown by its id and the lead by its name,** as on the Mac, wherever the app names one.
+  Which bot leads is `answers` of the main project (`project.list`).
 - **What waits is one mark, top right, on every screen:** `◆` and the number of asks that wait in
-  this factory. It isn't there when nothing waits. A tap opens **Waiting**
-  ([§5.6](#56-waiting)) as a sheet, from wherever you are, and closing it leaves you there. What
-  waits is also marked where it stands: on a bot's row, a card, a line of the factory page, a
-  notice in a chat.
+  this factory. It isn't there when nothing waits. A tap opens the lead's chat
+  ([§5.6](#56-what-waits)) on the tab you're on, and the back button returns you. In that chat the
+  mark shows only while what waits is scrolled out of view. What waits is also marked where it
+  stands: on a project's row, a bot's row, a card, a line of the factory page, a notice in a chat.
 - **The factory's name, top left** on each tab's first screen, is a menu: the factories on this
   Mac, and **Settings** ([§5.13](#513-settings), [§5.14](#514-several-factories)). With one
   factory it still shows, as it's the way to Settings.
-- **Each tab's first screen starts with its name:** Bots, Board or Factory. The tabs are symbols
+- **Each tab's first screen starts with its name:** Chats, Board or Factory. The tabs are symbols
   alone, so nothing else says it. It scrolls away with the list. After "Board" stands the
-  project's name.
-- **A pushed screen** has a back button top left, its title in the middle (a bot's spark and name,
-  `# channel`, or nothing where the screen's first line says it), and the Waiting mark.
-- **A sheet** (Waiting, an ask, Settings, a picture) has a close button and no Waiting mark.
+  project's name, or "All".
+- **A pushed screen** has a back button top left, its title in the middle (the lead's spark and name,
+  `# project`, `#61`, a list's name, or nothing where the screen's first line says it), and the
+  Waiting mark.
+- **A sheet** (an ask, a project's instructions, Settings, a picture) has a close button and no
+  Waiting mark.
 
 ## 3. What it leans on
 
@@ -112,13 +118,15 @@ rules to hold (R§14, point 9). Where each is used here:
 | `image.put`, `image.get`, `pictures` on a message (R§8) | [§5.4](#54-the-message-field), [§5.5](#55-a-picture) |
 | `phone.push`, what a notification holds and when one is sent (R§9) | [§11](#11-notifications) |
 
-**The methods the app calls,** all on ADR 42's list: `session.hello`, `session.subscribe`,
-`session.ping`, `factory.list`, `bot.list`, `channel.list`, `channel.history`,
-`channel.preview`, `board.list`, `board.show`, `card.show`, `card.comment_preview`, `run.list`,
-`run.get`, `routine.list`, `routine.history`, `usage.summary`, `approval.list`, `approval.get`,
-`image.get`; and the writes `channel.post`, `card.comment`, `image.put`, `question.answer`,
-`run.cancel`, `approval.resolve`, `phone.push`. A test reads every method name out of the app's
-sources and fails on one that isn't on the ADR's list ([§12.1](#121-what-runs-where)).
+**The methods the app calls,** all on ADR 42's list as ADR 46 changed it: `session.hello`,
+`session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
+`channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
+`routine.history`, `usage.summary`, `approval.list`, `approval.get`, `image.get`; and the writes
+`channel.post`, `image.put`, `question.answer`, `run.cancel`, `approval.resolve`, `phone.push`.
+`channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
+name, a card as `#62`, the lead's chat. A test reads every method name out of the app's sources and
+fails on one that isn't on the list ([§12.1](#121-what-runs-where)). R§5.4 still has the list of
+before ADR 46.
 
 ---
 
@@ -131,23 +139,24 @@ Said here once. [§5](#5-the-screens) names only what a screen does differently.
 A screen draws at once from what the phone kept ([§9.2](#92-your-factorys-content)) and replaces
 it when the answer comes. With nothing kept, the list's place stays empty for 400 ms, then shows
 three muted rows of the list's own shape (no spinner over a blank screen). They never show over
-content. Mockup: [bots-loading.html](design/ios/bots-loading.html).
+content. Mockup: [projects-loading.html](design/ios/projects-loading.html).
 
 ### 4.2 Empty
 
 One muted sentence where the list would be, that says what would be there and, where there is
 one, the way to it. No picture. Each screen's sentence is in [§5](#5-the-screens). Mockups:
-[bots-empty.html](design/ios/bots-empty.html), [chat-empty.html](design/ios/chat-empty.html),
-[board-empty.html](design/ios/board-empty.html), [factory-empty.html](design/ios/factory-empty.html),
-[waiting-empty.html](design/ios/waiting-empty.html).
+[travis-empty.html](design/ios/travis-empty.html),
+[project-empty.html](design/ios/project-empty.html),
+[board-empty.html](design/ios/board-empty.html), [factory-empty.html](design/ios/factory-empty.html).
 
 ### 4.3 Not connected
 
 A **reach line** under the bar, on every screen and inside every sheet, when the Mac hasn't been
 reached for 2 seconds. It has a glyph, a line that says what's wrong and a muted line that says
-how old the screen is. Mockups: [bots-mac-away.html](design/ios/bots-mac-away.html),
+how old the screen is. Mockups: [projects-mac-away.html](design/ios/projects-mac-away.html),
 [chat-held.html](design/ios/chat-held.html),
-[waiting-mac-away.html](design/ios/waiting-mac-away.html),
+[travis-mac-away.html](design/ios/travis-mac-away.html),
+[card-mac-away.html](design/ios/card-mac-away.html),
 [ask-command-away.html](design/ios/ask-command-away.html).
 
 | When ([§10.1](#101-the-connections-life)) | It says |
@@ -174,7 +183,7 @@ says that it's connected: that's the state nobody needs told.
 - **A read that fails** (forged answers with an error, or 15 seconds pass) leaves what's on screen
   and puts one line at the list's top: forged's own message, and "Try again". A screen with
   nothing kept shows that line where the list would be. Mockup:
-  [bots-failed.html](design/ios/bots-failed.html).
+  [projects-failed.html](design/ios/projects-failed.html).
 - **A write that's refused** says forged's message where the thing was written: under the message,
   under the ask's buttons. Never a dialog over the screen, and never an error's code alone.
 - **`NOT_FOUND`** for what a screen was opened on (a card, a run, an ask) replaces the screen
@@ -190,13 +199,13 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 
 - **What you're asked to OK is never cut and never scrolls sideways**
   ([§6.1](#61-what-every-ask-keeps)).
-- **A message, a description, a comment** is shown whole up to 12,000 characters; past that it
+- **A message, a description** is shown whole up to 12,000 characters; past that it
   ends with a row "Show all 48,210 characters", which opens it on a screen of its own. A code
   block longer than 40 lines shows 40 and "Show all 212 lines". Code wraps inside its
   block, and where a line goes on it's set in by two characters. Nothing in a chat scrolls
   sideways but a table wider than the screen.
 - **A row of a list** shows one line for a name and two for text, ending in `…`. A card's title,
-  what's asked in Waiting and a file's path wrap to as many lines as they need.
+  what waits and a file's path wrap to as many lines as they need.
 - **Text can be selected** in messages, cards and asks, and a long press on a message offers Copy.
 
 ### 4.6 Very many items
@@ -205,7 +214,7 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
   ones (`before`: the oldest `seq` on screen) each time you reach the top. forged refuses an
   answer over 6 MiB with "the answer is too long for a phone; ask for less" (R§5.4); the app then
   asks again with half the `limit`, down to 1.
-- **Lists are lazy** (rows are made as they come on screen). Waiting, runs and a routine's history
+- **Lists are lazy** (rows are made as they come on screen). What waits, runs and a routine's history
   ask for 50 (`limit`) and show "Show more" at the end while forged gave as many as were asked
   for; it asks for 50 more than before.
 - **The board** folds a column that acts as done to its newest five cards
@@ -235,7 +244,7 @@ fail:
   Nowhere else, and never in a bar, a button, a notification or a system dialog. The one exception
   is the few words a bot gives an ask for lists (`about`, at most 60 characters), which stand
   after "asks" in Forge's sentence, as on the Mac (R§7.5).
-- **A bot's words are drawn as Markdown only in messages, cards and comments**
+- **A bot's words are drawn as Markdown only in messages and cards**
   ([§8.6](#86-markdown)). In an ask they're shown as they are.
 - **Every text a bot wrote goes through `marked`** ([§8.7](#87-text-that-hides)) before it's
   drawn, so a character that would show as nothing, or turn the text round, shows as its mark.
@@ -275,8 +284,8 @@ over (`10:46`, `yesterday 15:20`, `Tuesday 11:05`, `12 December`).
 
 Each screen: its mockup, its parts, the data behind each part (method and fields), and what it
 does differently from [§4](#4-rules-every-screen-follows). The made-up factory of the mockups is
-`acme` with the project `shop`, at 10:44 on Thursday 24 December. Every request names the shown
-factory in `factory`; it's left out of the tables.
+`acme`, whose lead is Travis and whose main project is `shop`, at 10:44 on Thursday 24 December.
+Every request names the shown factory in `factory`; it's left out of the tables.
 
 ### 5.1 First run
 
@@ -319,7 +328,7 @@ scan again.", "Waiting for your Mac", and **Cancel**. The phone has no yes of it
 
 | What happens | The app |
 |---|---|
-| The hello is answered with `paired` | keeps the pairing ([§9.1](#91-keys)), connects by its own door and shows Bots |
+| The hello is answered with `paired` | keeps the pairing ([§9.1](#91-keys)), connects by its own door and shows Chats |
 | `FORBIDDEN`, "this pairing code is used up or wrong…" | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
 | `FORBIDDEN`, "pairing was refused on the Mac" or "nobody confirmed on the Mac in time" | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
 | `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Scan again** |
@@ -336,48 +345,62 @@ Every way out but the first deletes the two keys just made (R§14, point 9).
 
 **Notifications** are asked for later, when there's a reason ([§11.1](#111-asking)).
 
-### 5.2 Bots
+### 5.2 Chats
 
-Mockups: [bots.html](design/ios/bots.html), [bots-light.html](design/ios/bots-light.html),
-[bots-mac-away.html](design/ios/bots-mac-away.html),
-[bots-empty.html](design/ios/bots-empty.html),
-[bots-loading.html](design/ios/bots-loading.html),
-[bots-failed.html](design/ios/bots-failed.html).
+Mockups: [projects.html](design/ios/projects.html),
+[projects-quiet.html](design/ios/projects-quiet.html),
+[projects-mac-away.html](design/ios/projects-mac-away.html),
+[projects-loading.html](design/ios/projects-loading.html),
+[projects-failed.html](design/ios/projects-failed.html).
+
+First the lead's row: its spark and name, then `◆ asks you` for an ask that arose in its own chat,
+else `● working`, else its `description`. Under the label Projects, the projects from
+`project.list`, the main one first. A row says `◆ asks you` if something in it waits, then how many
+cards are left, or how its instructions begin when none are. A dot means something new. The quiet
+ones are behind the last line, "4 quiet". Every factory has a lead, so the tab is never empty.
 
 | Part | Data |
 |---|---|
-| The bots, in the factory's own order (never sorted by state, so a row stays where you look for it) | `bot.list` → `id`, `name`, `description`, `status`, `run` |
-| A bot's spark | from its `id` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)) |
-| A bot's second line: its state ([§4.9](#49-states)), or its `description` when it's idle | `status`. `● working · 2 min` counts from `created_at_ms` of the run `run` in `run.list` |
-| After `◆ asks you`, ` · ` and what it asks | the pending ask of `approval.list` whose `run` is the bot's: a question's `about`; else "to run a command", "to read a file" (the file's `op`), "to change a card", "to call a tool", "to go on" (a budget), "to start reviewer" (a run's start), "at a gate" |
-| A dot at the row's end: something new in that chat since you last had it open | a `message.` event whose subject is the chat's channel, with a `seq` past the last one read on this phone ([§9.2](#92-your-factorys-content)) |
-| The label "Channels" and the channels | `channel.list` → `name`, `members` (joined with commas; "every bot" when all are in) |
+| The lead | the bot of `bot.list` whose `id` is `answers` of the main project; its spark is worked out from its `id` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)) |
+| `◆ asks you` on its row, with nothing after it, as another bot may have asked there | an ask of `approval.list` whose `channel` is the lead's chat |
+| `● working · 2 min` on its row | its `status`, and `created_at_ms` of the run `run` in `run.list` |
+| The projects, the main one first, then the newest. forged lists them the oldest first | `project.list` → `name`, `about`, `open`, `waits`, `last_at_ms`, `quiet`, `main` |
+| A project's second line | `waits`; "3 cards left" from `open`; else the first line of `about`. With none of them the row is its name alone |
+| "4 quiet", which opens a page of them, the last used first: when that was, and how its instructions begin | `quiet`, `last_at_ms` |
+| A dot at the row's end: something new in that chat since you last had it open | a `message.` event whose subject is that chat, with a `seq` past the last one read on this phone ([§9.2](#92-your-factorys-content)) |
 
-A tap opens the chat: the channel `@<bot id>` for a bot, the channel's name for a channel. A row
-shows no last message and no count: `channel.list` carries neither, and the state line says more.
+A tap opens the chat. There's no row for any other bot: the bots are on the Factory tab
+([§5.9](#59-the-factory)).
 
-- **Empty:** "This factory has no bots yet. Run `forge` on your Mac to set them up." There's no
-  prompt then, as nobody would get what's sent. Without channels, the label isn't shown.
+- **Where the lead's chat is on the wire:** ADR 50 makes `all` and the lead's own chat one place.
+  Until the Mac does, asks and messages of both count as the lead's chat.
+- **A factory without a lead,** which the Mac still allows until then, has no row for one, and its
+  prompt says "Name a bot with @".
 
 ### 5.3 A chat
 
-Mockups: [chat.html](design/ios/chat.html), [chat-light.html](design/ios/chat-light.html),
-[channel.html](design/ios/channel.html), [chat-held.html](design/ios/chat-held.html),
+Mockups: [travis.html](design/ios/travis.html), [chat.html](design/ios/chat.html),
+[project.html](design/ios/project.html), [project-lines.html](design/ios/project-lines.html),
+[project-about.html](design/ios/project-about.html), [chat-held.html](design/ios/chat-held.html),
 [chat-ask.html](design/ios/chat-ask.html) (a fold opened, and an ask's notice),
 [chat-long.html](design/ios/chat-long.html), [chat-failed.html](design/ios/chat-failed.html),
-[chat-empty.html](design/ios/chat-empty.html),
-[channel-pictures.html](design/ios/channel-pictures.html).
+[travis-empty.html](design/ios/travis-empty.html),
+[project-empty.html](design/ios/project-empty.html),
+[project-pictures.html](design/ios/project-pictures.html).
 
-The title is the bot's spark and name, which opens the bot's screen ([§5.10](#510-a-bot)), or
-`# name` for a channel. The chat opens at its newest line and stays there while a reply is
-written. Once you've scrolled up it stays where you are, and a round button brings you back down.
+The lead's chat, a project and a card ([§5.8](#58-a-card)). The title is the lead's spark and name,
+or `# name` for a project. A project's head stands under the bar: how its instructions begin, which
+a tap opens whole, and "Board", which goes to the Board tab with this project picked. What waits
+stands at the end of the lead's chat ([§5.6](#56-what-waits)). The chat opens at its newest line and
+stays there while a reply is written. Once you've scrolled up it stays where you are, and a round
+button brings you back down.
 
 | Part | Data |
 |---|---|
 | The messages, oldest at the top, with a line for each day | `channel.history { channel, before, limit }` → `seq`, `id`, `author`, `author_kind`, `text`, `ts_ms`, `run_id`, `reply`, `approval`, `pictures` (R§8.3) |
 | **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it. No name; the time shows on a long press, with Copy | |
 | **A bot's reply** (`bot`): plain text at full width, drawn as Markdown ([§8.6](#86-markdown)) | |
-| A reply's head. In a bot's own chat: the folded line of what the bot did for it, and the time. In a channel: the bot's spark and name, `#card · time`, and the folded line under them | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command". The card: `card` of that run in `run.list` |
+| A reply's head, in every chat: the bot's spark, name and time, and under them the folded line of what it did | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command" |
 | The fold, opened by a tap: one line for each call, its verb and what it acted on; a failed one starts with `×` | `steps[]`: `tool`, `summary`, `status` |
 | **Forge's own line** (`forge`): muted and small, as `#58 done · developer` | |
 | **Your shell's output** (`shell`): not shown. It's yours on the Mac (`visibility` `humans`) | |
@@ -396,7 +419,7 @@ chat with a going run opens, at the first piece of each reply, when a message of
 posted and when the run ends: that's when the fold can have changed. A phone isn't sent
 `tool.called` (R§5.6), so there's no timer and nothing between.
 
-- **Empty:** "Nothing here yet. Write to ops to start it."
+- **Empty:** "Nothing here yet."
 - **Not connected:** a message written now shows "Not sent yet" under its bubble
   ([§10.2](#102-what-you-send)).
 - **A picture that's gone** (`gone`): a box of its shape that says "no longer kept".
@@ -405,17 +428,17 @@ posted and when the run ends: that's when the fold can have changed. A phone isn
 
 ### 5.4 The message field
 
-Mockups: [channel.html](design/ios/channel.html),
-[channel-mention.html](design/ios/channel-mention.html) (bots' names while you type `@`),
-[channel-pictures.html](design/ios/channel-pictures.html) (a picture being sent).
+Mockups: [project.html](design/ios/project.html),
+[project-mention.html](design/ios/project-mention.html) (bots' names while you type `@`),
+[project-writing.html](design/ios/project-writing.html) (pictures about to be sent).
 
 | Part | What it does |
 |---|---|
 | `+` | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
-| The text | Grows to six lines, then scrolls. The placeholder says where it goes: "Write to ops", "Write in #csv-export". The keyboard's dictation works here |
+| The text | Grows to six lines, then scrolls. The placeholder says who gets it, the lead by its name: "Ask Travis · @ another bot" in the lead's chat and in a project; "Write to developer" on a card. The keyboard's dictation works here |
 | The pictures you added, above the text, each with `×` | At most four (R§8.3). A fifth isn't taken, and a line says "A message carries up to 4 pictures." |
 | The send button | On when there's text or a picture |
-| A line above the field: what sending starts | `channel.preview { channel, text }` → `runs[]` (`bot`, `card`), `unknown_mentions`. "Sending starts designer, on #62"; "Sending starts no bot. Name one with @."; "No bot is called @desinger." Asked 300 ms after you stop typing. In a bot's own chat it shows only when it names a card or an unknown mention, as the rest goes without saying |
+| A line above the field: what sending starts | `channel.preview { channel, text }` → `runs[]` (`bot`, `card`), `unknown_mentions`. "Sending starts designer, on #62"; "Sending starts no bot. Name one with @."; "No bot is called @desinger." Asked 300 ms after you stop typing. In the lead's chat it shows only when you name another bot or one nobody knows, as the rest goes without saying |
 | Bots' names, in a row above the field, while the word you type starts with `@` | `bot.list` |
 
 - **A picture is made ready on the phone** before it's sent, as R§8.2 asks: at most 2,048 on its
@@ -432,28 +455,29 @@ Mockups: [channel.html](design/ios/channel.html),
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
-Mockups of what comes next: [bots-writing.html](design/ios/bots-writing.html),
-[bots-sent.html](design/ios/bots-sent.html).
+Mockups of what comes next: [projects-writing.html](design/ios/projects-writing.html),
+[board-sent.html](design/ios/board-sent.html).
 
 **The prompt on a screen that's no chat and no card** follows the Mac's prompt under a page
 ([spec.md](spec.md) §17):
 
-- **It says** "Ask lead · @ another bot". At the accessibility text sizes, where that would be cut,
-  it says "Ask lead".
-- **Where it goes:** to the chat of the one bot it names with `@`; to lead's if it names none; to
-  `#all` if it names several, or `@all`. In a factory without `lead` it says "Name a bot with @",
-  and a message that names nobody isn't sent: the line above the field says so and the text stays.
+- **It says** "Ask Travis · @ another bot", with the lead's name. At the accessibility text sizes,
+  where that would be cut, it says "Ask Travis". Before the lead's name is known it's "Ask the lead ·
+  @ another bot", and "Ask the lead".
+- **Where it goes:** to the picked project from its board, else to the lead's chat, where the bots
+  it names answer.
 - **What's attached:** its last line says where it's from, as the Mac writes it: `from board`,
   `from factory`, `from factory · run #152`. It has no title and no name, since those are somebody
-  else's words. A message from Bots has none.
-- **Before you send,** the line above the field says what sending starts, as in a channel, from
+  else's words, but the bot's on a bot's page: `from factory · bot qa`. A message from Chats has
+  none.
+- **Before you send,** the line above the field says what sending starts, as in a project, from
   `channel.preview` of the chat it goes to. It always shows here once there's text, since you
   don't see the chat.
-- **After you send,** the same line says "lead is on it · its answer is in lead's chat", and a tap
-  opens that chat. It goes when you write again or leave the screen. You stay where you are. A
-  message that wasn't posted says why there, and its text comes back. While the Mac is away it's
-  held in that chat ([§10.2](#102-what-you-send)), and the line says "Not sent yet · it's in lead's
-  chat".
+- **After you send,** the same line says "Travis is on it · its answer is in Travis's chat", or "in
+  csv-export" from that project's board, and a tap opens that chat. It goes when you write again or
+  leave the screen. You stay where you are. A message that wasn't posted says why there, and its
+  text comes back. While the Mac is away it's held in that chat ([§10.2](#102-what-you-send)), and
+  the line says "Not sent yet · it's in Travis's chat".
 - **What you wrote and didn't send** here is one draft that follows you between these screens. A
   chat's and a card's drafts stay their own.
 
@@ -477,37 +501,35 @@ drawn "Allow" button too, and nothing on this screen answers anything.
 - **Gone, or `NOT_FOUND`:** "This picture is no longer kept."
 - **Not connected** and not kept on the phone: the small one, and the reach line.
 
-### 5.6 Waiting
+### 5.6 What waits
 
-Mockups: [waiting.html](design/ios/waiting.html),
-[waiting-empty.html](design/ios/waiting-empty.html),
-[waiting-mac-away.html](design/ios/waiting-mac-away.html).
+Mockups: [travis.html](design/ios/travis.html), [travis-one.html](design/ios/travis-one.html),
+[travis-long.html](design/ios/travis-long.html),
+[travis-long-end.html](design/ios/travis-long-end.html),
+[travis-writing.html](design/ios/travis-writing.html),
+[travis-mac-away.html](design/ios/travis-mac-away.html).
 
-A sheet titled "Waiting". One row for each ask that waits in this factory: `approval.list` →
-`id`, `requested_by`, `run`, `channel`, `ask`, `created_at_ms`, and `shown` (R§6.2).
+Everything of `approval.list` stands at the end of the lead's chat, the newest first: one item open
+as its ask ([§6](#6-asks)), the rest a row each with Forge's one line (`forge::asks::what`) and when.
+Three rows at most, else two and "12 more". A row opens its item and closes the open one. No row
+answers. If all of it fits, the chat opens at its end, else with the open item's head under the bar.
+While you write it's one row, "4 waiting", until you tap it or come back. A new ask comes in as a row
+and moves nothing. With nothing waiting, nothing stands there.
 
-- **First the asks this phone can answer,** oldest first. Then, under the label **Answered on
-  your Mac**, the ones it can only show, oldest first. Which is which: R§6.1, and
-  [§6.3](#63-a-signed-ask) for what moves a signed ask to the second group.
-- **A row:** the spark of the bot that asks, or a Mac's outline for a row of the second group;
-  what's asked; under it, who asks and when (`designer · 10:20`, `Forge · 10:39`). What's asked
-  wraps, and a command or a path in it is never cut. A tap opens the ask inside the sheet, with a
-  back button to the list.
-- **What's asked** is the Mac's own line for that ask (`forge::asks::what`,
-  [§8.8](#88-what-the-app-works-out-as-the-mac-does)), with what stands between backquotes in the
-  monospaced face: ``run `cargo test --workspace --locked` ``, ``write `docs/_redirects` ``,
-  `reached its tool-call budget (150 calls)`, `asks reviewer for work in #csv-export: …`,
-  `mentioned you in #all: …`, `bots/developer/bot.toml changed outside Forge`. A question's line
-  is the bot's `about` and its card, as on the Mac (R§7.5): `which mock to build for #62`. An ask
-  of a kind the app doesn't know reads "something new".
-- **Empty:** "Nothing waits for you."
+- **Data:** `approval.list` → `id`, `requested_by`, `run`, `channel`, `ask`, `created_at_ms`, and
+  `shown` (R§6.2). An ask the phone can only show says so on its row, "09:41 · answer on your Mac"
+  ([§6.3](#63-a-signed-ask)).
+- **It isn't a message** (ADR 53): each line is Forge's and names who asks, and the lead never retells
+  it. An ask can still be answered where it arose, on its card or in its project.
+- **An ask of a kind the app doesn't know** reads "something new".
 
-The mark in the bar counts every row, both groups: it's what waits, wherever it's answered.
+The mark in the bar counts all of it, wherever it's answered.
 
 ### 5.7 The board
 
 Mockups: [board.html](design/ios/board.html), [board-long.html](design/ios/board-long.html),
-[board-empty.html](design/ios/board-empty.html), [boards.html](design/ios/boards.html).
+[board-empty.html](design/ios/board-empty.html), [board-all.html](design/ios/board-all.html),
+[boards.html](design/ios/boards.html).
 
 One list from top to bottom: each column is a heading with its name and its number of cards, in
 the board's own order (ADR 39), and under it its cards. Columns side by side don't fit a phone's
@@ -515,49 +537,59 @@ width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| After the page's name, the project's: every board is a project's, the main one's first. With more than one board it's a menu of them | `board.list` → `project` |
-| The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
+| After the page's name, the project's. With more than one project it's a menu, which begins with "All", a view of every project's cards, and goes on with the projects in the order of Chats. The quiet ones aren't in it, but one that's open stays, last, while it is | `project.list`; `board.list` → `project` |
+| The columns and their counts | `board.show { project }`, where `all` is every project's → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
 | A card: its bot's spark in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
 
 - **A card's second line:** the assignee's name ("no bot yet" without one), then what
   applies, joined by ` · `: its run's state (`◆ asks you`, `● working`), `waits for #61`
-  (`waits_for`), `urgent` or `high` (`priority`).
+  (`waits_for`), `urgent` or `high` (`priority`), and on "All" its project's name.
+- **What's asked from a project's board** goes to that project, and from "All" to the lead's chat.
 - **A column that acts as done** (the word `done`, or `as` `done`) shows its five newest cards
   (`updated_at_ms`) and a row "Show all 37".
 - **An empty column** keeps its heading, with 0.
 - **Cards can't be moved here.** A phone has no `card.move`, and a bot keeps the board (ADR 29).
-- **Empty board:** "No cards yet. Tell a bot what you want built."
+- **Empty board:** "No cards yet. Tell Travis what you want built.", with the lead's name.
 - **The board last opened** is kept for each factory.
 
 ### 5.8 A card
 
-Mockups: [card.html](design/ios/card.html), [card-gone.html](design/ios/card-gone.html).
+Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-asks.html),
+[card-waiting.html](design/ios/card-waiting.html),
+[card-finished.html](design/ios/card-finished.html),
+[card-not-done.html](design/ios/card-not-done.html),
+[card-failed.html](design/ios/card-failed.html),
+[card-mac-away.html](design/ios/card-mac-away.html),
+[card-loading.html](design/ios/card-loading.html), [card-gone.html](design/ios/card-gone.html).
 
-`card.show { number }` → `card`, `columns`, `comments[]` (`author`, `text`, `trust`,
-`created_at_ms`).
+A card is a chat, written `#61`. Its head has its title, its column, its bot and what it waits for
+or starts. The first message is what it asks for. Then its bot's messages with the steps folded, your
+messages, and an ask's notice where it arose. A finished card asks "done?", which is answered on the
+Mac. Writing on it says what's missing and starts its bot again.
 
 | Part | Data |
 |---|---|
-| `#62` and the title | `card.number`, `card.title` |
-| Its column, and the assignee's spark and name | `card.place` or `card.column`, named by `columns[]`; `card.assignee` |
-| A row while an ask of this card's run waits, which opens the ask | the pending ask in `approval.list` whose `run` is `card.run.number`; its words as in Waiting |
-| The description, as Markdown | `card.description` |
-| Facts, each only if it has something: labels, priority (if not normal), due, blocked by, waits for, workflow, and who made it and when | `labels`, `priority`, `due`, `blocked_by`, `waits_for`, `workflow`, `created_by`, `created_at_ms` |
-| The comments, oldest first: "You" or a bot's spark and name, the time, the text as Markdown. One with `trust` `external` has "from outside" beside the time | `comments[]` |
-| The field "Comment on #62", text only (a comment carries no picture, ADR 42), and above it what commenting starts | `card.comment_preview { number, text }`; `card.comment { number, text, request_id }` |
+| The head | `card.show { number }` → `card`: `number`, `title`, `place` or `column` (named by `columns[]`), `assignee`, `waits_for` |
+| The first message | `card.description` |
+| What's written on it | `channel.history { channel: "#61" }`, as in any chat ([§5.3](#53-a-chat)) |
+| An ask's notice | the pending ask in `approval.list` whose `run` is `card.run.number` |
+| The field: "Write to developer", or "Say what's missing" on a finished one | `channel.preview` and `channel.post` with `channel` `#61` |
 
 The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
 (ADR 27).
 
 ### 5.9 The factory
 
-Mockups: [factory.html](design/ios/factory.html), [factory-end.html](design/ios/factory-end.html)
-(one screen, scrolled), [factory-empty.html](design/ios/factory-empty.html).
+Mockups: [factory.html](design/ios/factory.html),
+[factory-middle.html](design/ios/factory-middle.html) and
+[factory-end.html](design/ios/factory-end.html) (one screen, scrolled),
+[factory-bots.html](design/ios/factory-bots.html) (nine bots, in every state),
+[factory-empty.html](design/ios/factory-empty.html).
 
 What goes on, in ADR 41's groups and by the Mac's own rules
 (`crates/forge/src/tui/factory/overview.rs`, ported: [§8.8](#88-what-the-app-works-out-as-the-mac-does)).
 A group with nothing in it isn't listed, and nothing is listed twice. Data: `run.list { limit: 50 }`,
-`routine.list`, `usage.summary`, and for a card's title `board.show`.
+`routine.list`, `usage.summary`, `bot.list`, and for a card's title `board.show`.
 
 | Group | What's in it | Most |
 |---|---|---|
@@ -566,9 +598,17 @@ A group with nothing in it isn't listed, and nothing is listed twice. Data: `run
 | **Next** | routines a schedule starts next, the first one first (`switch` `on`, `next_ms`); none while `paused_at_ms` is set or `here` is false | 5 |
 | **Done lately** | runs that ended in the last 24 hours, newest first | 8 |
 | No label | **Routines** and how many; **Runs**; **Tokens today**, as `412k of 2M` with a meter | |
+| **Bots** | every bot, in the factory's own order (never sorted by state, so a row stays where you look for it) | all |
 
 A group that leaves some out ends with "12 more", which opens Runs or Routines. What waits for
 your answer isn't under "Needs a look": the Waiting mark has it.
+
+**A bot's row** has its spark, its name and its state ([§4.9](#49-states)), or its `description` when
+it's idle. `● working · 2 min` counts from `created_at_ms` of the run `run` in `run.list`. After
+`◆ asks you` stands what it asks: the pending ask of `approval.list` whose `run` is the bot's: a
+question's `about`; else "to run a command", "to read a file" (the file's `op`), "to change a card",
+"to call a tool", "to go on" (a budget), "to start reviewer" (a run's start), "at a gate". A tap opens
+the bot ([§5.10](#510-a-bot)).
 
 | A line | First line | Second line | Opens |
 |---|---|---|---|
@@ -584,17 +624,28 @@ card; until that's there, the line shows `#62` alone.
 A phone can't read the factory's connections (`mcp.servers` isn't on its list), so the Mac's
 lines about a broken connection aren't here ([§16](#16-what-was-asked-of-adr-42-and-the-relays-spec)).
 
-- **Empty** (no group but Factory): "Nothing is going on. Write to a bot to start something."
+- **Empty** (nothing over Routines): "Nothing is going on. Tell Travis what you want built.", with
+  the lead's name. What's under it stays.
+- **A run that only its chat says something of** reads "from #csv-export", and one of the lead's chat
+  "from Travis's chat".
 
 ### 5.10 A bot
 
-Mockup: [bot.html](design/ios/bot.html). Opened from the title of the bot's chat.
+Mockups: [bot.html](design/ios/bot.html), [bot-writing.html](design/ios/bot-writing.html).
+
+Opened from its row on the Factory tab. Its spark, name and description, what it may do, what it asks
+before, what it never does, today's tokens, its instructions whole, its newest runs, and its old chat,
+to read only. The prompt says "Ask Travis about qa", with the lead's name, and sends to the lead's
+chat with the bot attached. While its instructions load: "loading what it's told…".
 
 | Part | Data |
 |---|---|
 | Spark, name, description | `bot.list` |
 | "today · 164k tokens in 3 runs" | `usage.summary` → `by_bot[]` where `name` is the bot's id: `tokens`, `runs` |
 | **Runs:** what each was for; under it its state and when | `run.list { limit: 50 }`, those whose `bot` it is, newest first |
+| Its old chat | `channel.history { channel: "@qa" }` |
+
+What it may do and its instructions aren't on the wire for a phone yet.
 
 - **No runs among the newest 50:** "No runs lately."
 
@@ -613,11 +664,11 @@ Mac doesn't run this factory's routines. `studio-mac` does."
 |---|---|
 | Its name and its switch | `name`, `switch` |
 | `when` | `when` |
-| `starts` | `action` (the bot or the workflow) and `channel`: "ops, in #incidents" |
+| `starts` | `action` (the bot or the workflow) and `project`: "ops, in shop" |
 | `tells it` | `instruction` |
 | `limit` | `guards`, joined with commas |
 | **History:** each time it fired, newest first: what came of it and when | `routine.history { name, limit: 50 }` → `outcome`, `run.status`, `fired_at_ms`. For `started`, the run's state, and for a run that failed its `error` when `run.list` has that run; else the outcome's words: "over its budget", "too deep", "the factory's budget is used", "no project", "refused" |
-| **Ask lead about it** | opens the chat of the first bot of `bot.list`, with "About the routine `heal-incident`: " in the field |
+| **Ask Travis about it,** with the lead's name | opens the lead's chat, with "About the routine `heal-incident`: " in the field |
 
 There's no switch and no "run now": a phone changes no routine. The last row is the way to change
 one: you tell a bot.
@@ -640,7 +691,7 @@ the bot's spark and name before the state.
 | Its state and, while it hasn't ended, `■ Stop` (as in a chat) | `run.status`, `run.wait_reason`, `run.created_at_ms`; `run.cancel` |
 | A row while an ask of this run waits, which opens it | `approval.list`, by `run` |
 | `asked` | `run.asked` |
-| `in`, a row that opens that chat | `run.channel`: "ops's chat", "#csv-export" |
+| `in`, a row that opens that chat | `run.channel`: "Travis's chat" or "csv-export" |
 | `routine`, `card`, each only if there is one | `run.routine`, `run.card` |
 | `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
 | "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
@@ -736,9 +787,8 @@ Face ID, while the Mac's switch is on; every other kind is shown and answered on
 
 ### 6.1 What every ask keeps
 
-An ask opens as a sheet: from its row in Waiting (then with a back button to the list), from its
-notice in a chat, from a card, from a run, from a notification. Its data is the ask in
-`approval.list`, read again with `approval.get { id }` when the sheet opens.
+An ask opens in place in the lead's chat, and as a sheet from a card, a project or a run. Its data
+is the ask in `approval.list`, read again with `approval.get { id }` when the sheet opens.
 
 **Its parts, in this order:**
 
@@ -815,7 +865,7 @@ permission stands "Keeping a rule or changing the command is done on your Mac.",
 rule is done on your Mac." for what isn't a command.
 
 **The answers aren't offered,** "Answer this on your Mac" stands in their place with one of
-these lines, and the ask is listed under "Answered on your Mac" in Waiting, when:
+these lines, and in the lead's chat its row says "answer on your Mac", when:
 
 | When | The line |
 |---|---|
@@ -870,16 +920,17 @@ the first seven characters of `commit`), so it has no facts; under the answers t
 Mockup: [ask-mention.html](design/ios/ask-mention.html).
 
 A bot wrote `@you` (`MentionAsk`: `bot`, `channel`, `text`, `tainted`). The message as it stands
-in its chat, and under it Forge's line "lead mentioned you in #all". Two answers, in the Mac's
+in its chat, and under it Forge's line "lead mentioned you in csv-export". Two answers, in the Mac's
 words: **Seen** and **Dismiss it** (`approval.resolve { id, answer, request_id }` with `once` or
-`deny`, unsigned). Either clears it and does nothing else. Under them the row **Open #all** opens
+`deny`, unsigned). Either clears it and does nothing else. Under them the row **Open csv-export** opens
 the chat where the message stands (`written`, `channel`).
 
 ### 6.6 An ask answered on the Mac
 
 Mockup: [ask-on-mac.html](design/ios/ask-on-mac.html).
 
-A `trust`, a `proposal`, a `skill_change`, an `mcp_tools`, a `brief`, a `term` or a `decision`.
+A `trust`, a `proposal`, a `skill_change`, an `mcp_tools`, a `brief`, a `term`, a `decision` or a
+`done` ([ask-done.html](design/ios/ask-done.html): "#61 is finished: done?").
 The app shows it as fully as the signed kinds: the head in the Mac's words
 (`bots/developer/bot.toml changed outside Forge`; "developer proposes a rule for the team"), what
 it would change (a `diff` as in a file's write, with "12 more changed lines aren't shown here"
@@ -907,8 +958,9 @@ when `more` is over 0), and the Mac's line on why it matters. In place of answer
    answer", in the app's words and nobody else's.
 3. It sends `approval.resolve { id, answer, request_id, signed: { shown, signature } }`, or the
    unsigned request of [§6.2](#62-a-question) or [§6.5](#65-a-mention).
-4. On the result the sheet goes back to where it was opened from, and that place shows the ask
-   answered: its row is gone from Waiting, its notice in the chat is Forge's line.
+4. On the result a sheet goes back to where it was opened from. The ask is shown answered: its item
+   is gone from the lead's chat, and the next one opens with its answers off for 2 seconds, and its
+   notice in a chat is Forge's line.
 
 | What comes instead | The app |
 |---|---|
@@ -951,17 +1003,18 @@ the SF Symbols are imitated in them.
 | Screen | Mockups | Section |
 |---|---|---|
 | First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
-| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-relay-away](design/ios/bots-relay-away.html), [bots-offline](design/ios/bots-offline.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html), [bots-writing](design/ios/bots-writing.html), [bots-sent](design/ios/bots-sent.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
-| A chat | [chat](design/ios/chat.html), [chat-light](design/ios/chat-light.html), [chat-ask](design/ios/chat-ask.html), [chat-long](design/ios/chat-long.html), [chat-held](design/ios/chat-held.html), [chat-failed](design/ios/chat-failed.html), [chat-empty](design/ios/chat-empty.html) | [§5.3](#53-a-chat), [§10.2](#102-what-you-send) |
-| A channel, the message field | [channel](design/ios/channel.html), [channel-mention](design/ios/channel-mention.html), [channel-pictures](design/ios/channel-pictures.html) | [§5.4](#54-the-message-field) |
+| Chats | [projects](design/ios/projects.html), [projects-quiet](design/ios/projects-quiet.html), [projects-writing](design/ios/projects-writing.html), [projects-mac-away](design/ios/projects-mac-away.html), [projects-loading](design/ios/projects-loading.html), [projects-failed](design/ios/projects-failed.html) | [§5.2](#52-chats), [§4](#4-rules-every-screen-follows) |
+| The lead's chat, what waits | [travis](design/ios/travis.html), [travis-one](design/ios/travis-one.html), [travis-long](design/ios/travis-long.html), [travis-long-end](design/ios/travis-long-end.html), [travis-writing](design/ios/travis-writing.html), [travis-mac-away](design/ios/travis-mac-away.html), [travis-empty](design/ios/travis-empty.html), [chat](design/ios/chat.html) | [§5.3](#53-a-chat), [§5.6](#56-what-waits) |
+| A project, the message field | [project](design/ios/project.html), [project-lines](design/ios/project-lines.html), [project-empty](design/ios/project-empty.html), [project-about](design/ios/project-about.html), [project-mention](design/ios/project-mention.html), [project-writing](design/ios/project-writing.html), [project-pictures](design/ios/project-pictures.html) | [§5.3](#53-a-chat), [§5.4](#54-the-message-field) |
+| What any chat may hold | [chat-held](design/ios/chat-held.html), [chat-ask](design/ios/chat-ask.html), [chat-long](design/ios/chat-long.html), [chat-failed](design/ios/chat-failed.html) | [§5.3](#53-a-chat), [§10.2](#102-what-you-send) |
 | A picture | [picture](design/ios/picture.html), [picture-outside](design/ios/picture-outside.html) | [§5.5](#55-a-picture) |
-| Waiting | [waiting](design/ios/waiting.html), [waiting-empty](design/ios/waiting-empty.html), [waiting-mac-away](design/ios/waiting-mac-away.html) | [§5.6](#56-waiting) |
 | A question | [ask-question](design/ios/ask-question.html), [ask-question-words](design/ios/ask-question-words.html) | [§6.2](#62-a-question) |
 | A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-file-more](design/ios/ask-file-more.html), [ask-card](design/ios/ask-card.html), [ask-tool](design/ios/ask-tool.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
-| The other asks | [ask-mention](design/ios/ask-mention.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
-| The board, a card | [board](design/ios/board.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [boards](design/ios/boards.html), [card](design/ios/card.html), [card-gone](design/ios/card-gone.html) | [§5.7](#57-the-board), [§5.8](#58-a-card) |
-| The factory | [factory](design/ios/factory.html), [factory-end](design/ios/factory-end.html), [factory-empty](design/ios/factory-empty.html) | [§5.9](#59-the-factory) |
-| A bot, routines, runs | [bot](design/ios/bot.html), [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.10](#510-a-bot), [§5.11](#511-routines), [§5.12](#512-runs) |
+| The other asks | [ask-mention](design/ios/ask-mention.html), [ask-done](design/ios/ask-done.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
+| The board | [board](design/ios/board.html), [board-all](design/ios/board-all.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [board-sent](design/ios/board-sent.html), [boards](design/ios/boards.html) | [§5.7](#57-the-board), [§5.4](#54-the-message-field) |
+| A card | [card](design/ios/card.html), [card-asks](design/ios/card-asks.html), [card-waiting](design/ios/card-waiting.html), [card-finished](design/ios/card-finished.html), [card-not-done](design/ios/card-not-done.html), [card-failed](design/ios/card-failed.html), [card-mac-away](design/ios/card-mac-away.html), [card-loading](design/ios/card-loading.html), [card-gone](design/ios/card-gone.html) | [§5.8](#58-a-card) |
+| The factory | [factory](design/ios/factory.html), [factory-middle](design/ios/factory-middle.html), [factory-end](design/ios/factory-end.html), [factory-bots](design/ios/factory-bots.html), [factory-empty](design/ios/factory-empty.html) | [§5.9](#59-the-factory) |
+| A bot, routines, runs | [bot](design/ios/bot.html), [bot-writing](design/ios/bot-writing.html), [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.10](#510-a-bot), [§5.11](#511-routines), [§5.12](#512-runs) |
 | Settings, several factories | [settings](design/ios/settings.html), [settings-forget](design/ios/settings-forget.html), [factories](design/ios/factories.html) | [§5.13](#513-settings), [§5.14](#514-several-factories) |
 | The app lock, not let in, another Mac, an update | [locked](design/ios/locked.html), [not-let-in](design/ios/not-let-in.html), [not-your-mac](design/ios/not-your-mac.html), [update](design/ios/update.html) | [§5.15](#515-the-app-lock), [§5.16](#516-not-let-in), [§10.1](#101-the-connections-life), [§4.7](#47-something-new) |
 | Notifications | [lock-screen](design/ios/lock-screen.html) | [§11](#11-notifications) |
@@ -1044,7 +1097,7 @@ public protocol Link: Sendable {
 ### 8.4 State, and how events change it
 
 - **Stores** are `@Observable` classes on the main actor: `Session` (the pairing, the link's
-  state, the hello), one `FactoryStore` for each factory (bots, channels, runs, asks, boards,
+  state, the hello), one `FactoryStore` for each factory (bots, projects, runs, asks, boards,
   routines, usage, and a `ChatStore` for each chat opened), and the `Outbox`. Views read stores
   and call their methods; no view calls the link.
 - **A screen says what it needs** when it appears (`store.need(.board(project))`), and the store
@@ -1055,11 +1108,11 @@ public protocol Link: Sendable {
 
   | Event's kind starts with | The store asks again for |
   |---|---|
-  | `message.` | the newest page of that channel (`channel.history`), if its chat is open; else it marks the chat as having something new |
+  | `message.` | the newest page of that chat (`channel.history`), if it's open; else it marks the chat as having something new. `project.list`, if it's a quiet project's: it's one no more |
   | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)) |
-  | `approval.` | `approval.list` |
-  | `card.` | `board.show` of that card's board; `card.show` if that card is on screen |
-  | `channel.` | `channel.list` |
+  | `approval.` | `approval.list` and `project.list`, whose `waits` it changes |
+  | `card.` | `board.show` of that card's board and of "All"; `project.list`, whose `open` it changes; `card.show` if that card is on screen |
+  | `project.` | `project.list` and `board.list`. R§5.6 doesn't send a phone these yet: until it does, a new project shows with the next of the others |
   | `routine.` | `routine.list` |
   | `artifact.` | nothing yet |
   | `factory.loaded` | `factory.list`, and everything for that factory |
@@ -1070,7 +1123,7 @@ public protocol Link: Sendable {
   when the run stops running.
 - **On every connection:** the hello; `factory.list`; for each loaded factory
   `session.subscribe { factory, since_seq, deltas }` and `approval.list`; then, for the shown
-  factory, `bot.list`, `channel.list`, `run.list` and what the screen in front needs.
+  factory, `bot.list`, `project.list`, `run.list` and what the screen in front needs.
   `deltas` is true for the shown factory only, and choosing another factory subscribes again.
 - **`since_seq`** is the last `seq` the phone saw of that factory, when it last connected less
   than 7 days ago; else it's left out. The replayed events only mark what's new: the lists were
@@ -1118,7 +1171,7 @@ as one binary message. Lines are JSON-RPC; requests are matched to answers by `i
 
 ### 8.6 Markdown
 
-A message, a card's description and a comment are read by the app's own line reader, a port of
+A message and a card's description are read by the app's own line reader, a port of
 the Mac's (`crates/forge/src/tui/markup.rs` and `markup/`, ADR 28), and never by
 `AttributedString(markdown:)` or another CommonMark reader: the same text must read the same on
 the phone and on the Mac. So lines never join, four spaces of indent stay text, `---` makes no
@@ -1152,7 +1205,7 @@ says, each of these is a port of the Mac's function, checked against fixtures a 
 | `marked` | `forge_core::text` |
 | The Markdown reader, code colors | `crates/forge/src/tui/markup.rs`, `markup/` |
 | A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
-| Waiting's line for an ask | `crates/forge/src/asks.rs` (`what`) |
+| What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
 | The answers' words | `asks.rs` (`answers`) |
 | A state's mark and word | `glyphs.rs`, `tui/view/sidebar.rs`, `tui/view/runs.rs`, `routines.rs` |
@@ -1232,7 +1285,7 @@ looser than "while unlocked, this device only".
 So that a screen draws at once and the reach line has something under it, the app keeps, for
 each factory:
 
-- the lists as they last came: bots, channels, runs, asks, boards, routines, usage;
+- the lists as they last came: bots, projects, runs, asks, boards, routines, usage;
 - the newest 200 messages of each chat opened in the last 30 days;
 - the last `seq` seen, and for each chat the last `seq` you had on screen;
 - what you wrote and didn't send, and the outbox with its pictures
@@ -1323,7 +1376,7 @@ the phone trusts (R§3.6).
 
 ### 10.2 What you send
 
-A message or a comment gets its `request_id` and is written to the outbox on disk before
+A message gets its `request_id` and is written to the outbox on disk before
 anything is sent. Its bubble is in the chat at once. Under the bubble stands how it's doing,
 while that's anything but "sent":
 
@@ -1402,8 +1455,8 @@ unlocked, connected and loaded:
 
 | Kind | Opens |
 |---|---|
-| `needs` | the one ask this phone can answer, if exactly one waits across your factories; else Waiting, in the factory whose newest such ask is the newest. If nothing waits any more (you answered on the Mac), the app opens where it was |
-| `answered` | the chat of the run that a message from this phone started and that has ended since the app was last in front (the app keeps the runs its messages started, `PostResult.runs`). With several, the Bots tab, where the dots say which |
+| `needs` | the one ask this phone can answer, if exactly one waits across your factories: the lead's chat with that ask open. With several, the lead's chat with the newest open, in the factory whose newest such ask is the newest. If nothing waits any more (you answered on the Mac), the app opens where it was |
+| `answered` | the chat of the run that a message from this phone started and that has ended since the app was last in front (the app keeps the runs its messages started, `PostResult.runs`). With several, the Chats tab, where the dots say which |
 
 ### 11.3 The badge, the locked screen, and off
 
@@ -1427,7 +1480,7 @@ unlocked, connected and loaded:
 
 | Where | What | How |
 |---|---|---|
-| **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, Waiting's two groups); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on ADR 42's list; the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
+| **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on ADR 42's list, as ADR 46 changed it; the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: the test starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude`, and a relay from `forge_testkit` | `apps/ios/scripts/test.sh live` |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; the largest text size; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
@@ -1519,13 +1572,13 @@ needs. No time is given.
 
 | | What | Needs | Usable when |
 |---|---|---|---|
-| **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with Bots, the board and the factory page, the prompt over them (sending comes with I2), the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
+| **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with Chats, the board and the factory page, the prompt over them (sending comes with I2), the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
 | **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
-| **I3** | Asks: Waiting, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
+| **I3** | Asks: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
 | **I4** | The other screens: a card, a bot, routines, runs, Settings, several factories; the reach line, empty and error states, driven by `DemoLink` | | Every screen of §5 is reached in the simulator and is beside its mockup in `shots.sh`'s pictures. The UI tests walk them |
 | **I5** | Pictures on the made-up factory: the library, the camera, making one ready, small and whole | | A photo taken on the phone shows in a made-up chat. A test proves a prepared picture holds no place |
 | **I6** | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events | R2, R3, R10; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. `check.sh` has `ios app` |
-| **I7** | Writes: messages, comments, Stop, a question's answer, a mention; the outbox | R5, R6 | A message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once |
+| **I7** | Writes: messages, Stop, a question's answer, a mention; the outbox | R5, R6 | A message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once |
 | **I8** | Pictures for real | R8 | A screenshot sent from the phone is seen by a bot, and a bot's picture shows on the phone |
 | **I9** | Signed answers: `shown`, the answer key, Face ID, the Mac's switch | R9; R7 for the switch | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered |
 | **I10** | What's kept: the files and their protection, the cover, the app lock, Forget, "not let in", a clean start after a new install | R3 | In flight mode the app shows how things stood. Removing the phone on the Mac leads to §5.16 and empties what was kept |
@@ -1631,7 +1684,6 @@ is on every screen.
 | That the code scanner reads the terminal's QR code at arm's length | I6. If not, the code needs larger modules on the Mac (R§4.4) |
 | That iOS still keeps Keychain items when an app is deleted | I10: delete, install, look |
 | That 3 seconds of background time are always given | I7; Apple's pages promise none |
-| `card.comment_preview`'s answer, taken to be `channel.preview`'s | `forge-proto`'s `methods.rs`, at I7 |
 | How long the two steps add to `check.sh` | measure at I1 and I6 |
 | The export-compliance answer for an app with its own TLS | App Store Connect's questions, before the first TestFlight build |
 | Claude's iPhone app, which the look is inspired by: its App Store pictures, and two of Onur's own of a list and a session, in dark. A permission prompt, the light look and the keyboard up weren't seen | a phone with the app, for the designer |
