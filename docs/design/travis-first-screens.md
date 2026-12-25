@@ -1,19 +1,20 @@
 # The screens for Travis first
 
 Status: designer's sketch for card #128 (2026-12-25). Nothing here is built. It draws what
-[travis-first.md](travis-first.md) decides (ADR 50, ADR 51). What isn't named here stays as drawn in
-[project-screens.md](project-screens.md). Sentences for the spec are proposed and wait for Onur's word.
+[travis-first.md](travis-first.md) decides (ADR 50, ADR 51, ADR 53). What isn't named here stays as drawn in
+[project-screens.md](project-screens.md). Part 2b draws ADR 53: what waits stands in Travis's chat. Where
+project-screens.md draws the Waiting screen, its ask is now an item there. Sentences for the spec are
+proposed and wait for Onur's word.
 
 The drawings are made by hand. Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md
 gives a tall terminal. "Travis" is the name in the lead's `bot.toml`: another factory shows its own.
 
 ## 1. The sidebar
 
-At 80 columns, 26 wide. From the left: a new factory; Travis picked; `csv-export` picked while Travis has
-something to ask.
+At 80 columns, 26 wide. From the left: a new factory; Travis picked; `csv-export` picked while Travis himself
+asks something.
 
 ```
-   ◆ waiting              │   ◆ waiting              │   ◆ waiting              │
    ✹ Travis               │   ✹ Travis     working   │   ✹ Travis    asks you   │
                           │                          │                          │
    projects               │   projects               │   projects               │
@@ -31,36 +32,40 @@ something to ask.
 At 120, 30 wide:
 
 ```
-   ◆ waiting                  │
    ✹ Travis         working   │
 ```
 
 ### The rules
 
-- **Travis's row** stands right under `◆ waiting`. His spark is in the column of `◆`, in his hue, and his
-  name is bold as every bot's. At the right edge stands `working` in `good`, or `asks you` in the accent, which
-  comes first. While he's picked, `asks you` isn't there: his chat has the ask.
+- **Travis's row is the first.** His spark is in his hue, and his name is bold as every bot's.
+- **At its right edge** stands `asks you` in the accent, only for an ask that arose in his own chat, as on a
+  project's row. Else `working` in `good`. That other things wait isn't said here: the header counts them. While
+  he's picked, `asks you` isn't there.
 - **He's in no list under it,** neither `bots` nor `its bots`.
 - **While he's picked,** `bots` has every other bot and what each is on. It's cut as part 2 of
   project-screens.md says. With no other bot the heading goes too.
-- **`↑/↓` go through places:** waiting, Travis, the projects, the quiet ones. A bot isn't a place any more, so
+- **`↑/↓` go through places:** Travis, the projects, the quiet ones. `↑` stops at Travis. A bot isn't a place, so
   the arrows pass by. A click on a bot opens its page, and `esc` there comes back. By key, bots are on
   `factory · bots`.
-- **Under 64 columns** there's no sidebar. Over the chat stands `✹ Travis`, bold.
+- **Under 64 columns** there's no sidebar. Over the chat stands `✹ Travis`, bold, while there's a row for it: an
+  open ask takes it.
 - **Without color** a row that's picked is reversed, and the words at the right edge say the rest.
 
 ### What the build does, and which sentences change
 
-The row `# all` becomes the lead's. A bot's row opens the factory page at that bot.
+The rows `◆ waiting` and `# all` go, and the lead's row takes their place. A bot's row opens the factory page at
+that bot.
 
 **DESIGN.md**
-- **Layout, "The sidebar",** at its start: "Under `◆ waiting` stands the lead, by its spark and its name. It's in
-  no list of bots below." At its end: "The arrows go through the places you can write in. A bot's row is
-  opened by a click."
+- **Layout, "The sidebar",** at its start: "First stands the lead, by its spark and its name. It's in no list of
+  bots below, and its row doesn't say what waits: the header does." At its end: "The arrows go through the
+  places you can write in. A bot's row is opened by a click."
 
 **Spec**
-- **§17.2, chat:** "`# all`, the projects" becomes "the lead by its name, the projects".
-- **§17.3:** "`↑`/`↓` change the project or bot" becomes "`↑`/`↓` go to the lead's chat or a project".
+- **§17.2, chat:** "sidebar with ◆ waiting, `# all`, the projects" becomes "sidebar with the lead by its name,
+  the projects".
+- **§17.3:** "`↑`/`↓` change the project or bot, with waiting above them" becomes "`↑`/`↓` go to the lead's chat or
+  a project".
 
 ## 2. Travis's chat
 
@@ -70,33 +75,33 @@ The row `# all` becomes the lead's. A bot's row opens the factory page at that b
 │   Nothing here yet.
 ```
 
-**A conversation that ends in a plan,** 80×24. The plan has the keys:
+**A conversation that ends in a plan,** 80×24, with two older things waiting:
 
 ```
-   forge   chat  board  files  factory  settings           ◆ 2 waiting   acme
+   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
 ───────────━━━━─────────────────────────────────────────────────────────────────
-   ◆ waiting              │   │ I've put it in a plan. Nobody here writes for
-   ✹ Travis               │   │ your customers yet, so docs is new.
-                          │
-   projects               │     ◆ Travis proposes csv-export and a new bot
-   shop          8 left   │     new bot  docs · Writes the documentation
-   ios-pairing asks you   │     may      read your files and their history,
-   12 quiet               │              comment on cards
-                          │     asks     before it changes a file, commits,
-   bots                   │              runs a command or does anything else
-   ·✢· developer on #61   │     never    deletes a file or pushes
-    ❋  qa                 │     is told  You write the documentation of shop,
-    ✽  reviewer           │              for people who run a small shop.
+   ✹ Travis               │   │ I've put it in a plan. Nobody here writes for
+                          │   │ your customers yet, so docs is new.
+   projects               │
+   shop          8 left   │     ◆ Travis proposes csv-export and a    15:20
+   ios-pairing asks you   │       new bot
+   12 quiet               │     new bot  docs · Writes the documentation
+                          │     may      read your files and their history,
+   bots                   │              comment on cards
+   ·✢· developer on #83   │     asks     before it changes a file, commits,
+    ❋  qa         ◆ #82   │              runs a command or does anything else
+    ✽  reviewer           │     never    deletes a file or pushes
+    ✺  designer           │     is told  You write the documentation of shop,
+                          │              for people who run a small shop.
                           │              Show what to press, step by step,
-                          │              and never describe how the code
-                          │              works.
-                          │     … 20 more lines · pgdn: the project, 4 cards
+                          │     … 23 more lines · pgdn: the project, 4 cards
                           │       y  make it · read to its end first
                           │       n  not this · nothing is made
+                          │     ↓ 2 more
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands · ! shell
+   Answer above, or press esc to write to Travis
 ────────────────────────────────────────────────────────────────────────────────
-   pgup/pgdn read   n not this   esc later                      ● Forge is on
+   pgup/pgdn read   tab next   n not this   esc later           ● Forge is on
 ```
 
 **`@` in his chat:**
@@ -118,8 +123,8 @@ The row `# all` becomes the lead's. A bot's row opens the factory page at that b
 - **He isn't in his own chat's list,** as every message without a name is his. In a project he is.
 - **An ask of a bot that has no card and no project** stands here, with that bot's name.
 - **The prompt:** as drawn. While he's the only bot it's `Ask Travis for something · / commands · ! shell`.
-- **A plan here** leaves three rows for the end of the message over it, and takes the rest. `esc` puts it off;
-  it then stays in `◆ waiting`.
+- **A plan here** is an item, as part 2b says. It scrolls, so it can spare rows: three stay for the end of the
+  message over it, and one counts what else waits. `pgup/pgdn` read the plan, the wheel what's under it.
 
 ### What the build does, and which sentences change
 
@@ -134,6 +139,475 @@ The row `# all` becomes the lead's. A bot's row opens the factory page at that b
 **Spec**
 - **§6.1:** "There are four places to write in" becomes "There are three places to write in: the lead's chat, a
   project's chat and a card."
+
+## 2b. What waits for you
+
+What waits stands at the end of Travis's chat, the newest first: one item open, the rest one line each.
+
+**One thing,** 80×24:
+
+```
+   forge   chat  board  files  factory  settings           ◆ 1 waiting   acme
+───────────━━━━─────────────────────────────────────────────────────────────────
+   ✹ Travis               │   ✹ Travis 14:50
+                          │   │ csv-export is halfway: the endpoint works,
+   projects               │   │ and developer is on the button.
+   shop          8 left   │
+   csv-export    3 left   │     ◆ developer wants to run a command    15:02
+   ios-pairing asks you   │     $ cargo test
+   12 quiet               │     in       ~/git/shop
+                          │     reason   check the fix
+   bots                   │     asked on #61 · as you, on this Mac
+   ·✢· developer on #83   │       1  allow once
+    ❋  qa         ◆ #82   │       2  allow for this run · recommended
+    ✽  reviewer           │       3  always allow `cargo test …` for
+    ✺  designer           │          developer, on this Mac
+                          │       4  always allow, and share with the team
+                          │          · proposes developer's bot.toml
+                          │       n  deny
+                          │       e  edit the command first
+                          │
+────────────────────────────────────────────────────────────────────────────────
+   Answer above, or press esc to write to Travis
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   1–4 allow   n deny   e edit command   esc later   ● Forge is on
+```
+
+**Three:**
+
+```
+   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
+───────────━━━━─────────────────────────────────────────────────────────────────
+   ✹ Travis               │   │ csv-export is halfway: the endpoint works,
+                          │   │ and developer is on the button.
+   projects               │
+   shop          8 left   │     ◆ developer wants to run a command    15:02
+   csv-export    3 left   │     $ cargo test
+   ios-pairing asks you   │     in       ~/git/shop
+   12 quiet               │     reason   check the fix
+                          │     asked on #61 · as you, on this Mac
+   bots                   │       1  allow once
+   ·✢· developer on #83   │       2  allow for this run · recommended
+    ❋  qa         ◆ #82   │       3  always allow `cargo test …` for
+    ✽  reviewer           │          developer, on this Mac
+    ✺  designer           │       4  always allow, and share with the team
+                          │          · proposes developer's bot.toml
+                          │       n  deny
+                          │       e  edit the command first
+                          │     ◆ qa asks developer for work on #82   14:40
+                          │     ◆ developer · #80 is finished: done?  13:34
+────────────────────────────────────────────────────────────────────────────────
+   Answer above, or press esc to write to Travis
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   tab next   o its card   esc later                 ● Forge is on
+```
+
+**Fifteen.** The same, but for the last two rows:
+
+```
+│       n  deny
+│       e  edit the command first
+│     ◆ qa asks developer for work on #82   14:40
+│     ↓ 13 more
+```
+
+**The next one,** after `tab`:
+
+```
+   forge   chat  board  files  factory  settings          ◆ 15 waiting   acme
+───────────━━━━─────────────────────────────────────────────────────────────────
+   ✹ Travis               │   ▌ how far is the export?
+                          │
+   projects               │   ✹ Travis 14:50
+   shop          8 left   │   │ csv-export is halfway: the endpoint works,
+   csv-export    3 left   │   │ and developer is on the button.
+   ios-pairing asks you   │     · 6 reads
+   12 quiet               │
+                          │     ◆ developer · run `cargo test`        15:02
+   bots                   │     ◆ qa asks developer for work on #82   14:40
+   ·✢· developer on #83   │     The total is wrong when an order has two
+    ❋  qa         ◆ #82   │     currencies. Can you look?
+    ✽  reviewer           │     starts developer on sonnet on #82, for
+    ✺  designer           │     shop · in your checkout of shop · reads it
+                          │     as qa's words, not yours
+                          │       y  start it
+                          │       n  start nothing
+                          │     ◆ developer · #80 is finished: done?  13:34
+                          │     ↓ 12 more
+────────────────────────────────────────────────────────────────────────────────
+   Answer above, or press esc to write to Travis
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   tab next   y start it   n start nothing   esc later        ● on
+```
+
+**Writing to Travis,** after `esc`. Nothing is open, and the conversation has the rows:
+
+```
+   forge   chat  board  files  factory  settings          ◆ 15 waiting   acme
+───────────━━━━─────────────────────────────────────────────────────────────────
+   ✹ Travis               │   ▌ you 14:49
+                          │   ▌ how far is the export?
+   projects               │
+   shop          8 left   │   ✹ Travis 14:50
+   csv-export    3 left   │   │ csv-export is halfway: the endpoint works,
+   ios-pairing asks you   │   │ and developer is on the button.
+   12 quiet               │     · 6 reads
+                          │
+   bots                   │
+   ·✢· developer on #83   │
+    ❋  qa         ◆ #82   │
+    ✽  reviewer           │
+    ✺  designer           │
+                          │
+                          │     ◆ developer · run `cargo test`        15:02
+                          │     ◆ qa asks developer for work on #82   14:40
+                          │     ↓ 13 more
+                          │
+────────────────────────────────────────────────────────────────────────────────
+   is the test on #61 safe to run?
+────────────────────────────────────────────────────────────────────────────────
+   ⏎ send   esc screens, projects   tab what waits              ● Forge is on
+```
+
+**Three, at 120×40.** With one, the two lines under it are blank rows of the conversation instead:
+
+```
+   forge   chat  board  files  factory  settings                                                   ◆ 3 waiting   acme
+───────────━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+   ✹ Travis                   │   ▌ you 14:49
+                              │   ▌ how far is the export?
+   projects                   │
+   shop              8 left   │   ✹ Travis 14:50
+   csv-export        3 left   │   │ csv-export is halfway: the endpoint works, and developer is on the button.
+   ios-pairing     asks you   │     · 6 reads
+   12 quiet                   │
+                              │
+   bots                       │
+   ·✢· developer     on #83   │     ◆ developer wants to run a command                                        15:02
+    ❋  qa             ◆ #82   │
+    ✽  reviewer               │
+    ✺  designer               │     $ cargo test
+                              │
+                              │     in       ~/git/shop
+                              │     reason   check the fix
+                              │
+                              │
+                              │     asked    on #61, for shop
+                              │     as       you, on this Mac
+                              │
+                              │       1  allow once
+                              │       2  allow for this run · recommended
+                              │       3  always allow `cargo test …` for developer, on this Mac
+                              │       4  always allow, and share with the team · proposes developer's bot.toml
+                              │       n  deny
+                              │       e  edit the command first
+                              │
+                              │     ◆ qa asks developer for work on #82                                       14:40
+                              │     ◆ developer · #80 is finished: done?                                      13:34
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   Answer above, or press esc to write to Travis
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   tab next   1–4 allow   y allow for this run   n deny   e edit command   esc later         ● Forge is on
+```
+
+**Fifteen, at 120×40.** Under the ask:
+
+```
+│       n  deny
+│       e  edit the command first
+│
+│     ◆ qa asks developer for work on #82                                       14:40
+│     ◆ developer · #80 is finished: done?                                      13:34
+│     ◆ designer mentioned you on #58                                           11:20
+│     ◆ ops · run `gh run list --limit 5`                                       09:12
+│     ↓ 10 more
+│
+```
+
+**60×20.** The ask is whole, and one row counts the rest:
+
+```
+   forge   chat board files factory settings  ◆ 3 waiting
+───────────━━━━─────────────────────────────────────────────
+     ◆ developer wants to run a command           15:02
+     $ cargo test
+     in       ~/git/shop
+     reason   check the fix
+     asked on #61 · as you, on this Mac
+       1  allow once
+       2  allow for this run · recommended
+       3  always allow `cargo test …` for developer, on
+          this Mac
+       4  always allow, and share with the team
+          · proposes developer's bot.toml
+       n  deny
+       e  edit the command first
+     ↓ 2 more
+────────────────────────────────────────────────────────────
+   Answer above, or press esc to write to Travis
+────────────────────────────────────────────────────────────
+   ↑/↓ pick   tab next   esc later                   ● on
+```
+
+### An item with a bot's message
+
+A finished card, the third of fifteen, 80×24:
+
+```
+│   ✹ Travis 14:50
+│   │ csv-export is halfway: the endpoint works,
+│   │ and developer is on the button.
+│
+│     ↑ 2 more
+│     ◆ #80 is finished: done?              13:34
+│   ✢ developer
+│   │ Dates follow the shop's country now, and so
+│   │ do decimal commas. The tests cover four
+│   │ countries. `cargo test -p export` passes.
+│
+│     edited   crates/export/src/csv.rs  +84 -3
+│              crates/export/src/date.rs  +31 -0
+│       y  done · starts developer on #83
+│       n  not done · say what's missing, and
+│          developer works on
+│     ◆ designer mentioned you on #58       11:20
+│     ↓ 11 more
+```
+
+A mention with a long message:
+
+```
+│     ◆ designer mentioned you on #58       11:20
+│   ✺ designer
+│   │ Two ways to show an empty export. Which one?
+│   │
+│   │ 1. The table's head, and one sentence.
+│     ⋯ 6 more lines: o opens card #58
+│
+│       y  seen
+│       n  dismiss it
+```
+
+The finished card without color. The blank row keeps the message's `│` apart from the box's:
+
+```
+│     ◆ #80 is finished: done?              13:34
+│   ✢ developer
+│   │ Dates follow the shop's country now, and so
+│   │ do decimal commas. The tests cover four
+│   │ countries. `cargo test -p export` passes.
+│
+│   │ edited   crates/export/src/csv.rs  +84 -3
+│   │          crates/export/src/date.rs  +31 -0
+│       y  done · starts developer on #83
+│       n  not done · say what's missing, and
+│          developer works on
+```
+
+### The rules: the list
+
+- **Newest first,** by when it was asked. There are no groups by kind. Old asks sink by themselves, so they never
+  push a new one out of view. They stay in the count until you answer them.
+- **An item's line:** `◆` in the accent, what's asked in `text`, and when in `muted` at the right edge: `15:02`
+  today, `24 dec` before. What's asked gives way with `…`, never the time.
+- **The open item** is the ask card, in place of its line, on its panel. Its title is bold and has the same time at
+  the right edge. The title wraps short of the time. The lines have no panel.
+- **How many lines show:** under 30 rows, one over the open ask and two under it. From 30 rows, two and five.
+  If more are left out, the row farthest from the ask counts them: `↑ 2 more`, `↓ 13 more`.
+- **With nothing open** the first two show and a row counts the rest. From 30 rows, the first five.
+- **A new one comes in over the open one,** so the ask and what's under it stay on their rows.
+- **One blank row** stands between the conversation and the first item. With nothing open there's one under the
+  lines too.
+- **Nothing waits:** nothing stands there, and no word says so.
+
+### The rules: a long ask
+
+- **What gives way, in this order:** the ask card's blank rows; the conversation, down to nothing; the lines, down
+  to one row that counts them (`↑ 2 more · ↓ 12 more`); then the ask itself, cut with the row that says what's left
+  out, as today. The row that counts never goes.
+- **A plan and new instructions** scroll, so they leave three rows to the end of the conversation if they were
+  asked here.
+- **A bot's message** in an item is cut from its end before its ask is, and a row says how much is left and
+  what `o` does.
+- **The conversation scrolls over it all** by the wheel, and by `pgup/pgdn` unless a plan has them. The items stay
+  where they are.
+
+### The rules: keys
+
+- **Coming to the chat opens the newest,** however you come. From a card you opened with `o`, `esc` comes back to the
+  item you left.
+- **`tab` opens the next one,** `⇧tab` the one before, around the ends: `⇧tab` from the newest is the oldest. The
+  one you leave is a line again. That's putting one off: it keeps its place.
+- **A click on a line** opens it, and on `↓ 13 more` the first one it counts. No click answers.
+- **`↑/↓`, `⏎` and the answers' keys** are the card's, as everywhere. `e` edits a command here too. If the prompt
+  holds a draft, `e` says so and the draft stays.
+- **`o`** opens where it arose: its card, or its project's chat. There's no `o` for what arose here.
+- **`esc`** makes the open one a line, and the prompt has the keys. `tab` opens it again, from a draft too, which
+  stays in the prompt. A second `esc` goes to the screens, as now.
+- **While you're in the chat,** only an ask that arises there opens by itself, such as Travis's plan, and never while
+  you write. Any other comes in as a line.
+- **After an answer** the line says `answering…` until Forge has it. The next one under it opens, or the last one
+  over it. It takes no key until it has been in view for a moment, as now.
+- **An answer that's refused:** its item opens again, with `×` and why under its title, in `bad`.
+- **The prompt,** while an item is open: `Answer above, or press esc to write to Travis`, or the first row of your
+  draft.
+
+### The rules: the header's count
+
+On every page but Travis's chat its key stands beside it, `muted`:
+
+```
+   forge   chat  board  files  factory  settings     ◆ 3 waiting ^o   csv-export
+```
+
+- **`^o` or a click** on the count goes to Travis's chat with the newest open, from every page, a card's too, and
+  from the middle of a draft. The draft stays in the prompt, and the ask has the keys.
+- **`^o` there goes back** to the page as you left it: the same card, the same row, the same place in the text. The
+  footer says where to:
+
+```
+────────────────────────────────────────────────────────────────────────────────
+   Answer above, or press esc to write to Travis
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   tab next   esc later   ^o back to #83             ● Forge is on
+```
+
+- **It names** the card (`#83`), the project, or the page (`back to files`). Going anywhere else by yourself
+  forgets it. After the last answer nothing moves: you stay, and `^o` still goes back.
+- **If you came by yourself,** `^o` in Travis's chat does nothing, and no key is named.
+- **`◆ 0 waiting`** has no key beside it. A click goes to his chat.
+- **Too narrow:** the key goes before any part of the factory's or project's name does. `^o` still works.
+- **In the footer** `^o back to #83` stays when the answers go.
+- **An open warning or form** keeps its keys, and `^o` waits.
+
+### The rules: the same ask in two places
+
+- **On its card and in its project** it stands as now, under the bot's own message. Nothing there changes: no time on
+  its title, no `asked`, and `esc` puts it off there.
+- **Each place is by itself.** Put off on the card, it still waits with Travis. Made a line with Travis, it's still
+  open on the card.
+- **What you do with it is shared:** an edited command, and your answer.
+- **Answered in Travis's chat:** it's gone from the card. Where Forge writes a notice today, it stands there:
+  `you allowed cargo test once`. `asks you` and `◆ #82` in the sidebar go. Travis's chat keeps no trace, unless the
+  ask arose there.
+- **Answered on the card, or on the iPhone:** its line goes from Travis's chat. If it was the open one, the next
+  opens, and the prompt's rule says so until your next key:
+
+```
+── developer's ask on #61 was answered elsewhere ───────────────────────────────
+```
+
+- **It doesn't say where:** Forge keeps every answer as yours, not from which app.
+- **In its own place** the notice of an ask you put off says `waits for you · ^o shows it`, where it says `/asks`
+  today.
+
+### The rules: whose words are whose
+
+- **An item is Forge's.** It starts with `◆`. A message starts with a spark and a name, and each of its rows with
+  `│`. So nothing Travis writes can look like an item, and no item has his spark and time over it.
+- **It names who asks,** first of all. Travis's own asks do too: `Travis proposes csv-export`. What Forge itself asks
+  starts with `forge ·` on its line.
+- **A line holds Forge's words,** and names that identify the thing: a command, a path, a title. Those stand in
+  backticks or quotes, one of them at most, and last. How a mention or a request begins isn't on the line, as
+  a bot's sentence there would read as Forge's.
+- **In the open item** a bot's words stand in the box, or as its message under its own spark and name, right under
+  the title. Its head has no time, as the title has it.
+- **You answer only what's open.** No key and no click on a line answers.
+- **Travis's word on an item is a message.** It changes nothing in it.
+
+### Each kind of ask
+
+| What waits | Its line | What changes in the open item |
+|---|---|---|
+| A finished card | `developer · #80 is finished: done?` | The bot's message goes under the title. `n` opens the card's prompt, as from Waiting |
+| A command | ``developer · run `cargo test` `` | `asked` |
+| A file | ``developer · write `src/retry.rs` `` | `asked` |
+| A new card | `lead · create the card "Export"`, or `lead · create a card for qa, which starts work: "Export"` | `asked` |
+| A comment, a move, an edit | `qa · comment on #61`, `lead · move #61 to Ready, which starts work`, `lead · edit #61` | `asked`, if it's from another card or a project |
+| A tool | ``ops · call `create_issue` of github`` | `asked` |
+| A budget | `developer · reached its time limit` | `asked` |
+| Work for a bot | `qa asks developer for work on #82` | Nothing |
+| A gate | ``forge · feature on #61 waits at `approve` `` | Nothing: its title says where |
+| A mention | `designer mentioned you on #58` | The message goes under the title. The note that says where it is goes |
+| A file changed outside Forge | `forge · bots/qa/bot.toml changed` | Nothing |
+| A server's tools | `forge · 3 new tools of github` | Nothing |
+| A rule, skill, brief, term, decision | `qa proposes a change to the skill test-design`, and so on, without its path | `asked` |
+| A plan | `Travis proposes csv-export and a new bot` | Nothing |
+| New instructions | `Travis proposes new instructions for qa` | Nothing |
+| May he read | `forge · may Travis read your code?` | Nothing |
+| A run that doesn't start | `qa · Claude Code doesn't start on #82` | New title and answer, below |
+| An interrupted run | `developer was interrupted on #61` | New title and answers, below |
+
+- **`!`** stands after `◆` on a line, in `bad`, if the run had read something from outside, as in Waiting's list.
+- **`asked`** is a fact of Forge's, the first under the box: `on #61, for shop`, or `in csv-export`. In a tight card
+  it's `asked on #61`, in one line with the others. It's left out where the title says it, and for what arose here.
+- **A mention of you in Travis's own chat** isn't written twice: its message stands in the conversation, and the item
+  has today's note, `Its message of 13:34 is above · o shows it`.
+- **Runs get a title and answers** as asks have. `d` still asks once more:
+
+```
+│     ◆ developer was interrupted on #61    09:12
+│     Forge stopped while it worked. A step that
+│     may have run is marked unknown.
+│       r  go on from its last finished step
+│       d  end it · asks once more
+```
+
+  One that doesn't start says what Waiting says today, then `^c  stop it`.
+
+### What the build does, and which sentences change
+
+The Waiting screen, its row, its keys and the kinds' names go. Its card, its way to show a bot's message and its
+hold on the item you picked stay, at the foot of the lead's chat.
+
+**DESIGN.md**
+- **Layout:** "Waiting's list is as wide as the card under it. The first item of a kind […] as a form's does."
+  becomes "**What waits** stands at the end of the lead's chat, the newest first: one item open as its ask card, the
+  rest one line each, with when at the right edge. One line stands over the open one and two under it, two and five
+  from 30 rows up, and the last row counts the rest. An ask's words come before the conversation, and the
+  conversation before the lines, but one row always counts them."
+- **Layout, "A list's selected row":** "(the ask card, Waiting's list)" becomes "(the ask card)".
+- **Header:** after "**◆ N waiting**" add ", with `^o` beside it where that goes there".
+- **Footer:** at its end: "In the lead's chat `^o back to #83` says where you came from."
+- **Prompt:** "Waiting and a bot's memory have none" becomes "A bot's memory has none".
+- **Ask card,** at its end: "In the lead's chat its title has the time at the right edge, and the fact `asked` says
+  on which card or in which project it arose."
+- **Mention card:** "and in Waiting drawn the same way above the card" becomes "and in the lead's chat under the
+  item's title, without the note".
+- **Done card:** "The bot's last message stands once, above it" becomes "The bot's last message stands once: above it
+  on the card, under its title in the lead's chat".
+- **Mouse:** after "a folded line" add ", a line of what waits, which opens it".
+
+**PRODUCT.md**
+- **What each screen is for:** "**Waiting** is everything that waits on the person, on every screen as **◆ N
+  waiting**" becomes "**What waits on the person** stands at the end of the lead's chat, and is counted on every
+  screen as **◆ N waiting**, which goes there".
+
+**Spec**
+- **§2, "Waiting item":** "Listed under **◆ waiting**" becomes "Listed at the end of the lead's chat, and counted as
+  **◆ N waiting**".
+- **§6.1, forge's posts:** "or on the Waiting screen" becomes "or in the lead's chat".
+- **§10.4:** its name becomes "The factory page and what waits". "**Waiting** lists everything that needs you,
+  grouped by kind" becomes "**What waits** stands at the end of the lead's chat, the newest first".
+- **§17.2:** the point "waiting" becomes "**what waits:** everything waiting on you, at the end of the lead's chat,
+  the newest first: one item open with its keys, the rest one line each. Each is also where it arose, and answered in
+  either place it goes from both. An item is Forge's: it names the bot that asks and shows exactly what it asks for,
+  and the lead never retells it. `tab` and `⇧tab` open the next and the one before, `esc` closes the open one and
+  gives the prompt the keys, `o` opens where it arose. The open item is held, so one answered elsewhere never moves a
+  key onto another, and the next settles before it takes a key."
+- **§17.3, the prompt:** "every screen but Waiting and a bot's memory" becomes "every screen but a bot's memory".
+- **§17.3, the mouse:** "an item in Waiting" becomes "an item in the lead's chat", and "in Waiting the wheel steps the
+  list only over the list, so it never changes the ask you're reading" becomes "it never changes which ask is open".
+- **§17.3, the keys:** new: "go to what waits, and back: `^o`".
+- **Elsewhere** (§5, §6.2, §8.4, §10.1, §16): "goes to Waiting" and "is in Waiting" become "waits for you".
+
+**Decided, and Onur may want otherwise**
+- **Newest first,** also before a card that's finished. Waiting had those first, as they hold up the most.
+- **`esc` closes the open one and opens no other,** so one key is enough to write to Travis.
 
 ## 3. The plan, with a new bot
 
@@ -245,10 +719,11 @@ After `pgdn`, at its end, right of the sidebar at 80×24:
   the rest of what's in view is left, it's `… 5 more lines · pgdn`.
 - **The title, a `!` line and the answers stay.** `y` is taken once the last line was in view. The footer names
   `y` from then on.
-- **After `y`** the project is picked. One notice in Travis's chat says what's new on disk:
+- **After `y`** you stay in Travis's chat, as more may wait there, and the new project is in the sidebar. One
+  notice says what's new on disk:
   `docs is new in bots/docs: commit it to share it with your team.`
 - **After `n`** nothing is made. To leave out one bot, tell him, and he proposes again.
-- **In Waiting** its kind is `plan`, and it says `csv-export, a new bot`.
+- **As a line** among what waits it's its title: `Travis proposes csv-export and a new bot`.
 - **60×20:** the same. The title may take two rows, and at least five rows are left to read in.
 
 ### What the build does, and which sentences change
@@ -275,26 +750,26 @@ three permission rows, for this ask and for a bot's page. A test holds every rul
 ```
    forge   chat  board  files  factory  settings           ◆ 1 waiting   acme
 ───────────━━━━─────────────────────────────────────────────────────────────────
-   ◆ waiting              │   ▌ you 15:31
-   ✹ Travis               │   ▌ qa should always test with an empty file
-                          │   ▌ from factory · bot qa
-   projects               │
-   shop          8 left   │   ✹ Travis 15:32
-   csv-export    3 left   │   │ I'd add it where qa reads which files to use.
-                          │     · 1 read
-   bots                   │
-   ·✢· developer on #83   │     ◆ Travis proposes new instructions for qa
-    ❋  qa                 │        1   Run the tests of what a card changed,
-    ✽  reviewer           │            and write the ones that are missing.
-    ✺  docs               │        3 - Use the files in tests/fixtures.
+   ✹ Travis               │   ▌ you 15:31
+                          │   ▌ qa should always test with an empty file
+   projects               │   ▌ from factory · bot qa
+   shop          8 left   │
+   csv-export    3 left   │   ✹ Travis 15:32
+                          │   │ I'd add it where qa reads which files to use.
+   bots                   │     · 1 read
+   ·✢· developer on #83   │
+    ❋  qa                 │     ◆ Travis proposes new instructions    15:32
+    ✽  reviewer           │       for qa
+    ✺  docs               │        1   Run the tests of what a card changed,
+                          │            and write the ones that are missing.
+                          │        3 - Use the files in tests/fixtures.
                           │        3 + Use the files in tests/fixtures, and
                           │            always one that is empty.
                           │          ⋯ 6 unchanged lines
                           │       y  change them · from qa's next run
                           │       n  leave them as they are
-                          │
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands · ! shell
+   Answer above, or press esc to write to Travis
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ pick   y change them   n leave them   esc later          ● Forge is on
 ```
@@ -311,7 +786,7 @@ At 120×40 the rows are the same, with the ask card's blank rows between its par
 - **If they've changed since,** you're asked anew with `! qa's instructions changed since. This is how they are
   now.` under the title, in `bad`.
 - **After `y`** a notice says `qa's instructions are changed: commit bots/qa to share them.`
-- **In Waiting** its kind is `instructions`, and it says `for qa`.
+- **As a line** among what waits it's its title: `Travis proposes new instructions for qa`.
 
 ### What the build does, and which sentences change
 
@@ -321,15 +796,12 @@ A new kind of ask with the diff that's built, and the plan's part that scrolls.
 - **Components, new after "Plan card":** "**Instructions change:** `Travis proposes new instructions for qa`, then
   the diff, whole, then `y` and `n`. A long one is read as a plan is."
 
-**Spec**
-- **§17.2, waiting:** the kinds get "instructions" after "plan".
-
 ## 5. A bot's page
 
 `factory · bots`, with qa open, 80×24:
 
 ```
-   forge   chat  board  files  factory  settings           ◆ 1 waiting   acme
+   forge   chat  board  files  factory  settings        ◆ 1 waiting ^o   acme
 ───────────────────────────────━━━━━━━──────────────────────────────────────────
    factory · bots
     ❋  qa
@@ -358,7 +830,7 @@ A new kind of ask with the diff that's built, and the plan's part that scrolls.
 120×40, beside the list, which has its job. The rows left out are blank to the prompt:
 
 ```
-   forge   chat  board  files  factory  settings                                                   ◆ 1 waiting   acme
+   forge   chat  board  files  factory  settings                                                ◆ 1 waiting ^o   acme
 ───────────────────────────────━━━━━━━──────────────────────────────────────────────────────────────────────────────────
 
    factory · bots
@@ -449,11 +921,11 @@ Travis's chat opens.
 ```
    forge   chat  board  files  factory  settings           ◆ 1 waiting   shop
 ───────────━━━━─────────────────────────────────────────────────────────────────
-   ◆ waiting              │   Travis leads the work. Tell him what you want,
-   ✹ Travis               │   and he proposes the work and the bots for it.
-                          │
-   projects               │     ◆ May Travis read your code?
-   shop                   │     in       ~/git/shop
+   ✹ Travis               │   Travis leads the work. Tell him what you want,
+                          │   and he proposes the work and the bots for it.
+   projects               │
+   shop                   │     ◆ May Travis read your code?          14:01
+                          │     in       ~/git/shop
                           │     He changes nothing by it. What he reads goes
                           │     to Claude, as what any bot reads does.
                           │       y  yes · the code of later projects too
@@ -468,7 +940,7 @@ Travis's chat opens.
                           │
                           │
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · / commands · ! shell
+   Answer above, or press esc to write to Travis
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ pick   y yes   n not now   esc later                     ● Forge is on
 ```
@@ -522,7 +994,7 @@ Travis's chat opens.
   nothing is written in his name. The lines go with his first message.
 - **Either answer starts him.** He asks one thing at a time, and at most what he needs for a plan.
 - **`n` isn't for good:** he asks again when he needs to read, as any bot does.
-- **`esc`** leaves the ask in `◆ waiting`. You can write to him at once, and he answers without the code.
+- **`esc`** makes the ask a line. You can write to him at once, and he answers without the code.
 - **No folder chosen:** there's nothing to ask. The two muted lines stand alone, the prompt under them is the
   one step there is, and your first message starts him.
 - **The plan is part 3's.** He proposes only bots he has work for.
@@ -612,7 +1084,7 @@ The cards and columns stay as drawn in part 5 of project-screens.md, at both siz
 `all` is. 80×24, its top and its prompt:
 
 ```
-   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
+   forge   chat  board  files  factory  settings        ◆ 3 waiting ^o   acme
 ─────────────────━━━━━──────────────────────────────────────────────────────────
    all   shop 8   csv-export 3   ios-pairing 4
    ‹ ready 3                  in progress 4              review 0 ›
@@ -628,7 +1100,7 @@ The cards and columns stay as drawn in part 5 of project-screens.md, at both siz
 120×40, its top:
 
 ```
-   forge   chat  board  files  factory  settings                                                   ◆ 3 waiting   acme
+   forge   chat  board  files  factory  settings                                                ◆ 3 waiting ^o   acme
 ─────────────────━━━━━──────────────────────────────────────────────────────────────────────────────────────────────────
 
    all   shop 8   csv-export 3   ios-pairing 4
@@ -664,3 +1136,8 @@ The board keeps what it shows by itself. A pick in the sidebar sets it.
 - **The changed words marked inside a paragraph.** Nothing in Forge compares by word yet, and the ask reads
   without it. A card of its own if whole paragraphs turn out hard to compare.
 - **A tour of the first launch.** Travis answers questions about Forge as he answers all others.
+- **The kinds as names or groups.** Each line says what it is.
+- **Folding or ending old asks by themselves.** An ask is yours to answer, and the oldest is one `⇧tab` away.
+- **Sending an item along with a question to Travis.** He can read what waits, so naming the card is enough. A card
+  of its own if that turns out not to be so.
+- **`/asks`** can go: `^o` does the same from everywhere.
