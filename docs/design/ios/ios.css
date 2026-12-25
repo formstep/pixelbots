@@ -785,3 +785,22 @@ html[data-device="se"] { --keyboard: 260px; }
 .dock .suggest { margin: 0; }
 [data-size^="ax"] .chip { height: auto; min-height: var(--tap); padding: var(--space-xs) var(--space-l); border-radius: calc((1lh + 2 * var(--space-xs)) / 2); }
 .text-button.off { opacity: 0.4; }
+
+/* ---------- what waits, at the end of Travis's chat */
+
+/* One item open, as its ask, on a panel that reaches 12 out so its text keeps the screen's left
+   edge. The rest are rows whose text starts where the open one's head does. */
+.waits { display: flex; flex-direction: column; }
+.waits > .ask { margin: 0 calc(0px - var(--space-m)); padding: var(--space-l) var(--space-m); border-radius: var(--r-bubble); background: var(--panel); }
+.waits > .ask + .row, .waits > .row + .ask { margin-top: var(--space-xs); }
+.waits .row-lead { width: auto; font: 400 var(--title3) var(--sans); }
+.waits .row-lead .sym { font-size: 0.55em; color: var(--accent-fill); }
+.waits .show-more.in-list { padding-left: 0; gap: var(--space-m); }
+.waits .show-more.in-list::before { content: ""; flex: none; width: 0.55em; font: 400 var(--title3) var(--sans); }
+
+/* The chat as it opens: at its end if all that waits fits, else with the open item's head on top. */
+.content.with-waits { display: flex; flex-direction: column; }
+.content.with-waits > * { flex: none; }
+.content.with-waits > .chat { flex: 0 1 auto; min-height: 0; margin-top: auto; overflow: hidden; justify-content: flex-end; }
+.content.with-waits > .chat > * { flex: none; }
+.content.with-waits > .waits { margin-top: var(--space-2xl); }

@@ -24,8 +24,8 @@ they installed nothing but the app.
 
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
-2. **Talk.** They write to a bot or in a channel, with pictures, and read the reply as it's
-   written.
+2. **Talk.** They write to Travis, who leads the work, in a project or on a card, with pictures, and
+   read the reply as it's written.
 3. **See.** The board, and what goes on in the factory.
 
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
@@ -33,7 +33,10 @@ answer in a moment, and let me put the phone away."
 
 ## What the app must do
 
-- Have three tabs at the bottom: **Bots**, **Board**, **Factory**.
+- Have three tabs at the bottom: **Chats**, **Board**, **Factory**. Chats begins with Travis, and the
+  projects follow him.
+- Show everything that waits for the person at the end of Travis's chat, in Forge's words, one tap
+  away from every screen. Travis never puts an ask in his own words.
 - Be simple and polished, and at home on an iPhone. Onur named the Claude app as the example:
   quiet screens, your own words in a bubble, a bot's words as plain text, few controls.
 - Show an ask as carefully as the terminal does: the exact command, where it runs, what the answer

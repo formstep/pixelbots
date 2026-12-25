@@ -11,10 +11,12 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
   tabs under it are the app's own.
 - **Every page shows the same made-up factory:** acme, its project shop, six bots, at 10:44.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.
-- **Still in the old look, in the new colors, until their milestone:** every page under First run,
-  Outside the app, and Waiting and asks; under A chat all but `chat`; `project-writing`,
-  `project-pictures`, `bot`,
+- **Still in the old look, in the new colors, until their milestone:** every page under First run and
+  Outside the app; every ask but `ask-done`, whose sheets still stand over the old first tab;
+  `chat-ask`, `chat-long`, `chat-held`, `chat-failed`, `project-writing`, `project-pictures`,
   `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
+- **The factory is for one product, the shop, and each project is a feature of it:** csv-export,
+  order-search, refunds. The project shop is the main one, for what belongs to no feature.
 
 | File | What it is |
 |---|---|
@@ -67,18 +69,29 @@ How to write a page is in the designer's skill,
 | [not-let-in](not-let-in.html) | The Mac no longer lets this phone in |
 | [not-your-mac](not-your-mac.html) | The Mac that answered isn't the paired one |
 
-### Projects
+### Chats, the first tab
 
 | Page | Shows |
 |---|---|
-| [projects](projects.html) | The Projects tab |
+| [projects](projects.html) | The tab: Travis, then the projects |
 | [projects-quiet](projects-quiet.html) | The quiet projects, opened |
 | [projects-writing](projects-writing.html) | Writing to Travis from the tab, with the keyboard up |
 | [projects-mac-away](projects-mac-away.html) | The reach line over a list: the Mac isn't connected |
 | [projects-loading](projects-loading.html) | First load |
-| [projects-empty](projects-empty.html) | A factory without bots |
 | [projects-failed](projects-failed.html) | The list couldn't be read again |
 | [factories](factories.html) | The factory menu, with Settings |
+
+### Travis
+
+| Page | Shows |
+|---|---|
+| [travis](travis.html) | Four things wait: the newest open, the rest a row each |
+| [travis-one](travis-one.html) | One thing waits, under the conversation |
+| [travis-long](travis-long.html), [travis-long-end](travis-long-end.html) | A long command, from its start and at its end, with fourteen more |
+| [travis-writing](travis-writing.html) | Writing to him: what waits is one row |
+| [chat](chat.html) | A reply being written, by a bot you named |
+| [travis-mac-away](travis-mac-away.html) | The Mac is away: answers off |
+| [travis-empty](travis-empty.html) | A chat with nothing in it |
 
 ### A project
 
@@ -87,31 +100,26 @@ How to write a page is in the designer's skill,
 | [project](project.html) | A project's chat |
 | [project-lines](project-lines.html) | Every line Forge writes about a card |
 | [project-empty](project-empty.html) | A chat with nothing in it |
-| [project-about](project-about.html) | What it's about, and its bots, a sheet |
+| [project-about](project-about.html) | Its instructions whole, and its bots, a sheet |
 | [project-mention](project-mention.html) | Naming a bot with @ |
 | [project-writing](project-writing.html) | A message with pictures about to be sent |
 | [project-pictures](project-pictures.html) | Pictures: a bot's, one from outside, one no longer kept, one loading |
 
-### A chat
+### What any chat may hold
 
 | Page | Shows |
 |---|---|
-| [chat](chat.html), [chat-light](chat-light.html) | A bot's chat with a reply being written |
 | [chat-held](chat-held.html) | A stopped run, and a message held while the Mac is away |
-| [chat-empty](chat-empty.html) | A chat with nothing in it |
-| [chat-ask](chat-ask.html) | An ask's notice where it arose, and an open fold |
+| [chat-ask](chat-ask.html) | On a card: an ask's notice where it arose, and an open fold |
 | [chat-long](chat-long.html) | Markdown, a table, a long block and a long message |
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
 | [picture](picture.html) | A picture, whole |
 | [picture-outside](picture-outside.html) | A picture made after reading content from outside |
 
-### Waiting and asks
+### Asks, as sheets
 
 | Page | Shows |
 |---|---|
-| [waiting](waiting.html) | Everything that waits |
-| [waiting-empty](waiting-empty.html) | Nothing waits |
-| [waiting-mac-away](waiting-mac-away.html) | Waiting while the Mac is away |
 | [ask-question](ask-question.html) | A bot's question with choices |
 | [ask-question-words](ask-question-words.html) | Answering in words, with the warning about content from outside |
 | [ask-command](ask-command.html), [ask-command-light](ask-command-light.html) | A command to allow once or deny |
@@ -160,7 +168,7 @@ How to write a page is in the designer's skill,
 | [factory-middle](factory-middle.html) | The middle of the page |
 | [factory-bots](factory-bots.html) | Nine bots, in every state |
 | [factory-empty](factory-empty.html) | Nothing going on |
-| [bot](bot.html) | A bot |
+| [bot](bot.html), [bot-writing](bot-writing.html) | A bot, and writing to Travis about it |
 | [routines](routines.html) | The routines |
 | [routine](routine.html) | A routine |
 | [runs](runs.html) | The runs |
