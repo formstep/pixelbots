@@ -60,9 +60,10 @@ async fn a_projects_open_cards_are_counted_after_each_change_with_one_event() {
         assert_eq!(is.last_at_ms == told.ts_ms, used, "{what}");
         assert_eq!(listed(&client, MAIN).await.open, 0, "{what}: not its card");
         at = newest(&client).await;
-        // The next one's time is another.
         d.clock.sleep(std::time::Duration::from_secs(1));
     };
+    // Each change is at a time of its own.
+    d.clock.sleep(std::time::Duration::from_secs(1));
     make("backlog").await;
     told(0, false, "card.created", "an idea").await;
     make("ready").await;
