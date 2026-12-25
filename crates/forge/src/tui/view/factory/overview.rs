@@ -3,7 +3,7 @@
 //! came of the work that's done. Which lines there are is the page's own
 //! `overview`'s to say.
 
-use super::{Line, Lines, setup, usage, work};
+use super::{Line, Lines, limits, setup, usage, work};
 use crate::tui::factory::{Group, Grouped, Item, is_spent};
 use crate::tui::markup::gist;
 use crate::tui::view::text::{cell, lasted, tail_cut};
@@ -222,7 +222,8 @@ pub(super) fn came_of(run: &RunSummary) -> Option<String> {
     gist(&said).map(|gist| flowing(&gist.words))
 }
 
-/// A line that opens a list, or what the day used.
+/// A line that opens a list, or what the day used and whether a limit of
+/// yours is all but.
 fn part(lines: &Lines<'_>, item: Item, now: i64) -> Line {
     let t = lines.t;
     if item != Item::Usage {
@@ -238,7 +239,16 @@ fn part(lines: &Lines<'_>, item: Item, now: i64) -> Line {
         .factory
         .used()
         .is_some_and(|used| is_spent(used, now));
-    let line = Line::new(item, vec![Span::styled(words, style)]);
+    // A limit that's all but used is said whole, in the columns the tokens
+    // leave or give up.
+    let warns = limits::warning(lines.app, now);
+    let after = warns.map_or(0, |warns| wide(SEP) + wide(warns));
+    let words = tail_cut(&words, lines.room().saturating_sub(after));
+    let mut said = vec![Span::styled(words, style)];
+    if let Some(warns) = warns {
+        said.extend([Span::styled(SEP, t.muted), Span::styled(warns, t.accent)]);
+    }
+    let line = Line::new(item, said);
     if spent {
         line.marked("!", t.accent)
     } else {

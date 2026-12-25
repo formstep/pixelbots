@@ -17,7 +17,7 @@ use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, Check, EventRecord, MemoryList, PostPreview, ProjectInfo, RunDelta,
-    RunDetail, RunSummary, UsageSummary,
+    RunDetail, RunSummary, UsageLimits, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -69,6 +69,9 @@ pub enum Msg {
     },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
+    /// How much of your subscriptions' limits is used, or why forged
+    /// couldn't say.
+    Limits(Result<UsageLimits, String>),
     /// The factory's projects, or why forged couldn't list them.
     Projects(Result<Vec<ProjectInfo>, String>),
     /// The folder your `!` commands run in.

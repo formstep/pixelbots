@@ -42,6 +42,7 @@ fn opening_the_page_asks_for_all_it_lists() {
         asked(RoutineCall::Load),
         Effect::Request(Request::LoadUsage),
         Effect::Request(Request::Secrets(SecretCall::Load)),
+        Effect::Request(Request::LoadLimits),
     ];
     assert_eq!(app.show(Screen::Factory, Focus::Within), asks);
     assert_eq!(

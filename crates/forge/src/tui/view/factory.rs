@@ -24,6 +24,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
+mod limits;
 mod overview;
 mod picked;
 mod run;
