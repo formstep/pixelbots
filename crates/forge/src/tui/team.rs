@@ -4,6 +4,7 @@
 //! prompt, the lists and the titles say of it before.
 
 use super::app::App;
+use forge::text::clean;
 
 impl App {
     /// The factory's lead, if it has one: the bot that answers what names
@@ -25,17 +26,30 @@ impl App {
         name == "you" || self.handle.as_deref() == Some(name)
     }
 
-    /// The bots in the open chat, the lead after those it lists; `None`
-    /// when every bot is, as in `#all`, and under a page, from where a
-    /// message goes to whoever it names.
+    /// Bot `id` as it's shown: the lead by its name, every other by its id.
+    pub fn shown_as(&self, id: &str) -> String {
+        let bot = self.bots.iter().find(|bot| bot.id == id);
+        let lead = bot.filter(|_| self.lead() == Some(id));
+        clean(lead.map_or(id, |bot| &bot.name))
+    }
+
+    /// The bots where a message from here goes, the lead after those a
+    /// project lists; `None` when every bot is there, as in `#all`, and on a
+    /// card, which any bot can be asked on.
     pub(super) fn members_here(&self) -> Option<Vec<String>> {
-        if self.has_page_prompt() {
-            return None;
+        if let Some(about) = self.page_about() {
+            return self.members_of(&self.page_place(about));
         }
         if let Some(bot) = self.current.strip_prefix('@') {
             return Some(vec![bot.to_string()]);
         }
-        let mut members = self.projects.named(&self.current)?.bots.clone();
+        self.members_of(&self.current)
+    }
+
+    /// The bots in project `name`, the lead after those it lists; `None`
+    /// where that's no project.
+    pub(super) fn members_of(&self, name: &str) -> Option<Vec<String>> {
+        let mut members = self.projects.named(name)?.bots.clone();
         let lead = self.lead().map(ToString::to_string);
         members.extend(lead.filter(|lead| !members.contains(lead)));
         Some(members)
@@ -75,6 +89,15 @@ mod tests {
             app.open("@developer");
             assert_eq!(app.members_here(), Some(vec!["developer".into()]));
         }
+    }
+
+    #[test]
+    fn the_lead_is_shown_by_its_name_and_every_other_bot_by_its_id() {
+        let mut app = app(Some("lead"), &["developer"]);
+        app.bots[0].name = "Travis\u{1b}[2J".into();
+        app.bots[1].name = "Dee".into();
+        let shown = ["lead", "developer", "ghost"].map(|id| app.shown_as(id));
+        assert_eq!(shown, ["Travis", "developer", "ghost"]);
     }
 
     #[test]

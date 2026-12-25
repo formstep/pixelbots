@@ -12,11 +12,15 @@ use forge::cards::ended;
 use forge_proto::RunSummary;
 use std::collections::HashSet;
 
-/// The runs you opened, and those that ended as you looked, by their id.
+/// The runs you opened, and those that ended as you looked, by their id;
+/// and the text at the open chat's top.
 #[derive(Debug, Default)]
 pub struct Folds {
     opened: HashSet<String>,
     followed: HashSet<String>,
+    /// Whether a click showed the text at the top whole, or folded it;
+    /// none since you came or the details changed.
+    about: Option<bool>,
 }
 
 /// The line that counts what a run did, by what it stands under: a run that
@@ -51,6 +55,21 @@ impl Folds {
     /// You left the place: what ended there needn't stand as it stood.
     pub fn left(&mut self) {
         self.followed.clear();
+        self.about = None;
+    }
+
+    /// Whether your last click showed the text at the top `whole`.
+    pub fn about_clicked(&self) -> Option<bool> {
+        self.about
+    }
+
+    pub fn click_about(&mut self, whole: bool) {
+        self.about = Some(whole);
+    }
+
+    /// The chat's details changed: they decide what's whole.
+    pub fn details_switched(&mut self) {
+        self.about = None;
     }
 }
 

@@ -44,7 +44,7 @@ impl App {
         listed: Result<Vec<ProjectInfo>, String>,
     ) -> Vec<Effect> {
         self.keep_line_shown(|app| app.projects.take(listed));
-        Vec::new()
+        self.quiet_listed()
     }
 }
 
@@ -66,6 +66,7 @@ pub(crate) mod tests {
             open: 0,
             waits: false,
             last_at_ms: 0,
+            quiet: false,
             folder: Some(name.into()),
             path: Some(format!("/code/{name}")),
             columns: None,
@@ -107,11 +108,24 @@ pub(crate) mod tests {
         assert!(matches!(&app.projects.asked, Some(Err(why)) if why.contains("acme")));
     }
 
-    /// Who's in a project and what it's about show as they are now, and
-    /// each change asks for the list once.
+    fn asked_for(effects: &[Effect]) -> usize {
+        let load = Effect::Request(Request::LoadProjects);
+        effects.iter().filter(|effect| **effect == load).count()
+    }
+
+    /// Who's in a project, what it's about, how many of its cards are left
+    /// and whether it asks you show as they are now, and each change asks
+    /// for the list once.
     #[test]
-    fn a_project_made_or_changed_anywhere_brings_the_list_once() {
-        for kind in ["project.made", "project.changed", "factory.loaded"] {
+    fn whatever_changes_what_a_project_says_brings_the_list_once() {
+        for kind in [
+            "project.made",
+            "project.changed",
+            "factory.loaded",
+            "card.moved",
+            "approval.requested",
+            "approval.allowed",
+        ] {
             let mut app = with_bots();
             let effects = app.update(Msg::Event(EventRecord {
                 seq: 1,
@@ -121,9 +135,22 @@ pub(crate) mod tests {
                 subject: "project:shop".into(),
                 data: serde_json::json!({}),
             }));
-            let load = Effect::Request(Request::LoadProjects);
-            let asked = effects.iter().filter(|e| **e == load).count();
-            assert_eq!(asked, 1, "{kind}: {effects:?}");
+            assert_eq!(asked_for(&effects), 1, "{kind}: {effects:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_wakes_a_quiet_project_and_asks_for_nothing_in_the_others() {
+        use crate::tui::app::tests::{message, posted};
+        let mut app = with_bots();
+        let old = ProjectInfo {
+            quiet: true,
+            ..project("old", &[])
+        };
+        app.update(listed(vec![old, shop(&[])]));
+        for (channel, asked) in [("old", 1), ("shop", 0), ("all", 0)] {
+            let effects = app.update(posted(1, &message(1, channel, "you", "you", "hi")));
+            assert_eq!(asked_for(&effects), asked, "{channel}");
         }
     }
 }

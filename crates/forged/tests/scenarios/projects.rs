@@ -8,8 +8,8 @@ use crate::harness::{
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    BoardInfo, BoardSummary, CardInfo, FactorySummary, FolderInfo, GrantScope, ProjectInfo,
-    RunStatus, code, method,
+    BoardColumn, BoardInfo, BoardSummary, CardColumn, CardInfo, FactorySummary, FolderInfo,
+    GrantScope, ProjectInfo, RunStatus, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -158,6 +158,27 @@ async fn two_projects_in_one_folder_each_have_their_board() {
         let titles: Vec<&str> = shown.cards.iter().map(|c| c.title.as_str()).collect();
         assert_eq!((titles, shown.columns.len()), (vec![title], columns));
     }
+
+    // Both on one board, each in the one of the five its own column acts as.
+    let all: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "project": "all" })).await;
+    let five: Vec<BoardColumn> = CardColumn::ALL.iter().map(|c| (*c).into()).collect();
+    assert_eq!((all.project.as_str(), &all.columns), ("all", &five));
+    let each = |b: &BoardInfo| {
+        let cards = b.cards.iter();
+        let is = |c: &CardInfo| (c.number, c.project.clone(), c.column_id().to_string());
+        cards.map(is).collect::<Vec<_>>()
+    };
+    let there = |n, project: &str, column: &str| (n, project.to_string(), column.to_string());
+    let shown = [there(1, MAIN, "backlog"), there(2, "csv-export", "ready")];
+    assert_eq!(each(&all), shown);
+    // One moved there is in its own project's column.
+    let to = json!({ "number": 2, "version": 1, "column": "to-send" });
+    let _: CardInfo = call(&client, method::CARD_MOVE, to).await;
+    let all: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "project": "all" })).await;
+    assert_eq!(each(&all)[1], there(2, "csv-export", "in_progress"));
+    let own = json!({ "project": "csv-export" });
+    let own: BoardInfo = call(&client, method::BOARD_SHOW, own).await;
+    assert_eq!(each(&own), [there(2, "csv-export", "to-send")]);
 
     let unlink = json!({ "name": "app" });
     let (code, why) = refusal(&client, method::FOLDER_UNLINK, unlink.clone()).await;

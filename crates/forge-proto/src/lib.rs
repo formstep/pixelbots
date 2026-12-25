@@ -36,7 +36,7 @@ pub use approvals::{
     ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use board::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
+    ALL, Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
     CardWorkflowRun, CardWorks, ColumnCount, Set,
 };
@@ -105,9 +105,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 25;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 25: `project.list` says which projects are `quiet`, which an older client
+/// can't read, and `board.show` takes `all` for one board with every
+/// project's cards, which an older forged knows no project by.
 /// 24: a project has the chat, and channels are gone (ADR 46), so
 /// `channel.list`, `.create` and `.update` are too. `project.list` says of
 /// each project who answers there, how many cards are open, whether
@@ -187,7 +190,7 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 24;
+pub const MIN_PROTOCOL_VERSION: u32 = 25;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

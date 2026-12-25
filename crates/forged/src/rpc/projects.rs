@@ -18,9 +18,10 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<ProjectInfo>,
     let host = host(daemon, p.factory.as_deref())?;
     let read = |c: &Connection| Ok((projects::all(c)?, projects::standings(c)?));
     let (all, standings) = host.store.read(read).await?;
+    let now_ms = daemon.now_ms();
     let each = all.iter().filter_map(|project| {
         let standing = standings.get(&project.name)?;
-        Some(info(&host, project, standing))
+        Some(info(&host, project, standing, now_ms))
     });
     Ok(each.collect())
 }
@@ -53,7 +54,7 @@ pub async fn new(daemon: &Daemon, p: ProjectNewParams) -> Result<ProjectInfo, Fa
     });
     let (made, stands) = made.await?;
     look_again(daemon, &host).await;
-    Ok(info(&host, &made, &stands))
+    Ok(info(&host, &made, &stands, daemon.now_ms()))
 }
 
 /// Load a factory that can't be used once more: what its projects are now
@@ -112,7 +113,7 @@ pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectIn
     });
     let (changed, stands) = changed.await?;
     look_again(daemon, &host).await;
-    Ok(info(&host, &changed, &stands))
+    Ok(info(&host, &changed, &stands, daemon.now_ms()))
 }
 
 pub(super) fn missing(named: &str) -> Failure {
@@ -172,7 +173,7 @@ fn columns(
     Ok(Some(columns))
 }
 
-fn info(host: &FactoryHost, project: &Project, stands: &Standing) -> ProjectInfo {
+fn info(host: &FactoryHost, project: &Project, stands: &Standing, now_ms: i64) -> ProjectInfo {
     let loaded = host.loaded().ok();
     let answers = loaded.as_ref().and_then(|l| {
         let team = l.factory.team();
@@ -188,6 +189,7 @@ fn info(host: &FactoryHost, project: &Project, stands: &Standing) -> ProjectInfo
         open: stands.open,
         waits: stands.waits,
         last_at_ms: stands.last_at_ms,
+        quiet: !project.main && stands.quiet(now_ms),
         folder: folder.map(ToString::to_string),
         path: linked.map(|f| f.path.display().to_string()),
         columns: project.own_columns.as_ref().map(ToString::to_string),

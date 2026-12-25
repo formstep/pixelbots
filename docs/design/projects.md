@@ -310,7 +310,7 @@ Each step works by itself, and Forge's own bots build it.
 | 0 | Under way: Travis (#95), his overview (#96), one quiet line for `@all` (#106) | You write without naming anyone, and Travis answers with facts |
 | 1 | A place of his own for Travis | Three bots are busy, and he still answers at once |
 | 2 | A card is a place: its run, asks and messages are on it, and its bot reads them. Comments go | You start a card and follow it on its page. Bot chats stay quiet |
-| 3 | Projects take the place of channels, `boards.toml` and linked projects: the table, the sidebar, the board, Forge's lines. The dogfood is moved (built: a project is one thing in the database and has the chat, spec §4.4 and §6.1; not yet: the new screens and Forge's lines) | You make a project with one shell command and see its cards end in its chat |
+| 3 | Projects take the place of channels, `boards.toml` and linked projects: the table, the sidebar, the board, Forge's lines. The dogfood is moved (built: a project is one thing in the database and has the chat, spec §4.4 and §6.1, and the terminal's sidebar, chat and board, §17.2; not yet: Forge's lines and the marks after a card's number) | You make a project with one shell command and see its cards end in its chat |
 | 4 | "Done?" for a finished card (built: spec §10.1) | A row of waiting cards runs to its end on your yeses |
 | 5 | Travis proposes and changes projects; the old commands go | The day above works, from step 1 to step 6 |
 | 6 | Travis's message when a project is done | The last card is done, and he says what came of it |

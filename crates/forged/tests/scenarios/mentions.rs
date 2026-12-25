@@ -126,6 +126,7 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         description: String::new(),
         status: forge_proto::BotStatus::Idle,
         run: None,
+        card: None,
         notes: 0,
     });
     for (word, calls) in [

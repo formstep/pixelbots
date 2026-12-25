@@ -175,6 +175,7 @@ mod tests {
             open: 0,
             waits: false,
             last_at_ms: 0,
+            quiet: false,
             folder: None,
             path: None,
             columns: None,

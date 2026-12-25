@@ -13,6 +13,7 @@ mod runs;
 mod shell;
 mod steps;
 mod talk;
+mod top;
 
 use super::ask::{Room, Start, card_in_chat};
 use super::field::{At, Shown};
@@ -21,7 +22,6 @@ use super::install;
 use super::links::note_links;
 use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
-use super::text::{tail_cut, wrap};
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
@@ -32,14 +32,13 @@ use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
-use forge::columns::wide;
-use forge::text::clean;
 pub(in crate::tui) use laid::Laid;
 pub(super) use message::written;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use talk::message_rows;
+use top::{Beside, top};
 
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
@@ -253,7 +252,7 @@ struct Parts {
     under: Rect,
     messages: Rect,
     card_area: Rect,
-    /// A blank row where there's room, its name, and what it's for.
+    /// A blank row where there's room, and what stands at its top.
     head: Vec<Row>,
     /// Why the open card's details aren't here ([`card::unopened`]).
     unopened: Vec<Row>,
@@ -292,12 +291,20 @@ impl Parts {
         };
         let mut head = vec![Row::blank(); usize::from(pad)];
         let width = usize::from(inner.width);
+        let measure = usize::from(body.width + HANG);
         if let Some(card) = app.card_page() {
             head.extend(card::head(app, t, card, width));
         } else {
-            head.push(title_of(app, t, width));
-            head.extend(about(app, t, width));
+            let beside = if main.x > 0 {
+                Beside::Sidebar
+            } else {
+                Beside::Nothing
+            };
+            let left = usize::from(inner.height.saturating_sub(pad));
+            head.extend(top(app, t, beside, width.min(measure), left));
         }
+        // Messages stand apart from what's over them, if anything is.
+        let apart = u16::from(head.len() > usize::from(pad));
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
@@ -325,12 +332,11 @@ impl Parts {
         let spare = room_asked.saturating_sub(asked.len());
         let spare = u16::try_from(spare).unwrap_or(u16::MAX);
         let open = app.card_page();
-        let measure = usize::from(body.width + HANG);
         let unopened = open.map_or_else(Vec::new, |card| card::unopened(app, t, card, measure));
         // It stays, so it stands over no message, nor over the row that says
         // what's above them.
         let tall = u16::try_from(unopened.len()).unwrap_or(u16::MAX);
-        let under = spare.min(tall.saturating_add(1));
+        let under = spare.min(tall.saturating_add(apart));
         let (above, below) = if card_height == 0 {
             (0, pad)
         } else {
@@ -436,57 +442,6 @@ fn messages(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     if let Some(at) = cursor {
         at.put(frame, card_area);
     }
-}
-
-/// What the open chat is: its name and which bots are in it, or what
-/// the bot does. How to ask one is the composer's to say.
-fn title_of(app: &App, t: &Theme, width: usize) -> Row {
-    let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
-        let bot = app.bots.iter().find(|b| b.id == id);
-        let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
-        (id.to_string(), about)
-    } else {
-        let about = match app.members_here() {
-            Some(bots) => format!("with {}", clean(&bots.join(", "))),
-            None if app.current == "all" => "every bot is in it".to_string(),
-            // A channel's messages from before there were projects.
-            None => String::new(),
-        };
-        (format!("# {}", app.current), about)
-    };
-    let name = tail_cut(&name, width);
-    let room = width.saturating_sub(wide(&name) + 3);
-    let about = tail_cut(&about.replace('\n', " "), room);
-    let line = Line::from(vec![
-        Span::styled(name, t.strong),
-        Span::raw("   "),
-        Span::styled(if room >= 12 { about } else { String::new() }, t.muted),
-    ]);
-    Row::line(line)
-}
-
-/// The most lines what a project is about takes at its chat's top.
-const ABOUT_LINES: usize = 2;
-
-/// What the open project is about (spec §6.1), under its name: on two
-/// lines at most, cut with `…` if it's longer.
-fn about(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let project = app.projects.named(&app.current);
-    let Some(project) = project.filter(|project| !project.about.is_empty()) else {
-        return Vec::new();
-    };
-    let mut lines = wrap(&clean(&project.about), width.max(10));
-    if lines.len() > ABOUT_LINES {
-        lines.truncate(ABOUT_LINES);
-        if let Some(last) = lines.last_mut() {
-            // A character too many, so the cut shows.
-            *last = tail_cut(&format!("{last}  "), wide(last));
-        }
-    }
-    lines
-        .into_iter()
-        .map(|line| Row::text(0, line, t.text))
-        .collect()
 }
 
 #[cfg(test)]
@@ -785,45 +740,5 @@ mod tests {
                 .unwrap();
             assert!(widest <= 110, "{width}: a line of {widest} columns");
         }
-    }
-
-    #[test]
-    fn a_project_says_at_its_top_what_it_is_about_and_which_bots_are_in_it() {
-        use crate::tui::projects::tests::{listed, project, shop};
-        use forge_proto::ProjectInfo;
-        let mut app = app();
-        let long = "Once a week every bot reports what it finished. ".repeat(8);
-        let about = |name: &str, about: &str| ProjectInfo {
-            about: about.into(),
-            ..project(name, &["developer", "qa"])
-        };
-        app.update(listed(vec![
-            shop(&["developer", "qa"]),
-            about("wins", "Three lines, no plans.\u{1b}[2J"),
-            about("long", long.trim()),
-        ]));
-        let bare = screen(&app, 120, 24);
-        assert!(bare.contains("# all   every bot is in it"), "{bare}");
-        app.open("shop");
-        let bare = screen(&app, 120, 24);
-        assert!(bare.contains("# shop   with developer, qa"), "{bare}");
-        app.open("wins");
-        let text = screen(&app, 120, 24);
-        let rows: Vec<&str> = text.lines().collect();
-        let title = rows.iter().position(|r| r.contains("# wins")).unwrap();
-        assert!(
-            rows[title + 1].contains("Three lines, no plans."),
-            "under its name: {text}"
-        );
-        assert!(!text.contains('\u{1b}'), "cleaned: {text:?}");
-        app.open("long");
-        let text = screen(&app, 120, 24);
-        let shown = text.lines().filter(|r| r.contains("it finished.")).count();
-        assert_eq!(shown, 2, "two lines: {text}");
-        assert!(
-            text.lines()
-                .any(|r| r.contains("Once a week") && r.trim_end().ends_with('…')),
-            "and cut: {text}"
-        );
     }
 }

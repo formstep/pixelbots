@@ -82,9 +82,13 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         description: String::new(),
         status,
         run: None,
+        card: None,
         notes: 0,
     }
 }
+
+/// The project the sketch's cards are in.
+const PROJECT: &str = "csv-export";
 
 /// The page of the first of `cards` in a terminal of 80×24, all of it
 /// loaded: its runs and what was `said` on it.
@@ -107,7 +111,13 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
     ]));
     app.update(listed(vec![shop(&["developer", "qa"])]));
     app.update(Msg::Runs(runs));
+    let its = |card| CardInfo {
+        project: PROJECT.into(),
+        ..card
+    };
+    let cards: Vec<_> = cards.into_iter().map(its).collect();
     let opens = cards[0].clone();
+    app.open(PROJECT);
     on_the_board(&mut app, cards);
     app.show(Screen::Board, Focus::Within);
     resize(&mut app, SMALL);
@@ -123,7 +133,7 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
 
 fn on_the_board(app: &mut App, cards: Vec<CardInfo>) {
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: "csv-export".into(),
+        project: PROJECT.into(),
         columns: five(),
         cards,
     })));

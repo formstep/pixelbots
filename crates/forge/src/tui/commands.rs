@@ -604,7 +604,7 @@ mod tests {
         let mut app = crate::tui::keys::board::tests::on_board();
         let bots = ["/workflow 64 none", "/cancel 1", "/discard 1"];
         for (seq, text) in (1..).zip(bots) {
-            let said = message(seq, "all", "developer", "bot", text);
+            let said = message(seq, "shop", "developer", "bot", text);
             assert_eq!(app.update(posted(seq, &said)), [], "{text}");
             let shown = app.entries().last().map(|e| e.text.as_str());
             assert_eq!(shown, Some(text), "shown as it was said");

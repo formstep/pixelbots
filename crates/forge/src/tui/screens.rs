@@ -17,6 +17,8 @@ pub enum Screen {
     /// Everything waiting on you: not in the header's order, but opened
     /// from the chat's sidebar (spec §17.2).
     Waiting,
+    /// The quiet projects, opened from the sidebar as Waiting is.
+    Quiet,
     /// A bot's memories: its page's Memory tab, opened from its chat.
     Memory,
 }
@@ -40,12 +42,13 @@ impl Screen {
             Self::Factory => "factory",
             Self::Settings => "settings",
             Self::Waiting => "waiting",
+            Self::Quiet => "quiet projects",
             Self::Memory => "memory",
         }
     }
 
-    /// Its place in [`Screen::ALL`]; Waiting's and Memory's are the
-    /// chat's, which they open from.
+    /// Its place in [`Screen::ALL`]; that of the ones that aren't there is
+    /// the chat's, which they open from.
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
@@ -59,6 +62,7 @@ impl Screen {
                 | Self::Factory
                 | Self::Settings
                 | Self::Waiting
+                | Self::Quiet
                 | Self::Memory
         )
     }
@@ -71,11 +75,11 @@ impl Screen {
 
     /// The focus this screen can have that is nearest to `wanted`: the
     /// chat has no list of its own, Memory is only a list, and nothing is
-    /// written under Waiting.
+    /// written under Waiting or the quiet projects.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Memory, _) | (Self::Waiting, Focus::Typing) => Focus::Within,
+            (Self::Memory, _) | (Self::Waiting | Self::Quiet, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
