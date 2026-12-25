@@ -350,6 +350,7 @@ impl App {
         self.sidebar_from = None;
         (self.sought, self.place) = (None, Place::Newest);
         self.composer.unconfirm();
+        self.unsay();
         if self.logs.get(channel).is_some_and(|l| l.loaded) {
             Vec::new()
         } else {

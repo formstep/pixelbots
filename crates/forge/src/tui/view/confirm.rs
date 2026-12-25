@@ -2,12 +2,14 @@
 //! (spec §6.2): `starts developer · ⏎ start · esc edit`. With the chat's
 //! details on (spec §17.1) it also gives each bot's model and marks a bot
 //! that isn't in the open channel. The bots that `@all` alone asks are
-//! counted, not listed, as none of them does any work. Under a page it says when a run would be
-//! the card's own, as the page, and not you, named the card. It doesn't
-//! decide which runs start: forged's preview does.
+//! counted, not listed, as none of them does any work. A message that goes
+//! to a card says that first: `goes to #80, and starts developer`. It
+//! doesn't decide which runs start, nor where a message goes: forged's
+//! preview does.
 
 use super::Theme;
 use crate::tui::app::App;
+use crate::tui::to_card::{Does, Plan};
 use crate::tui::view::text::tail_cut;
 use forge::columns::wide;
 use forge::text::clean;
@@ -23,7 +25,7 @@ enum Detail {
     Full,
     /// The same without the why.
     NoWhy,
-    /// The outsiders' marks, and the card a run would be the own run of.
+    /// The outsiders' marks.
     Marked,
     /// Its id, and the project its run would work in where that isn't the
     /// default one: it reads and changes the files there.
@@ -73,13 +75,29 @@ const FOLDED: [Rung; 2] = [
     rung(Detail::Id, Asks::Whole, false),
 ];
 
-/// Under a page with details off. The keys go before the card does: the
-/// footer has them too, and a run that's the card's own moves the card.
+/// Under a page with details off. The keys go before the project does: the
+/// footer has them too.
 const UNDER_A_PAGE: [Rung; 3] = [
-    rung(Detail::Marked, Asks::Whole, true),
-    rung(Detail::Marked, Asks::Whole, false),
+    rung(Detail::Project, Asks::Whole, true),
+    rung(Detail::Project, Asks::Whole, false),
     rung(Detail::Id, Asks::Whole, false),
 ];
+
+/// How much the line says of a message that goes to a card, from the most
+/// to the least. The card's number is never cut.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Told {
+    /// Its bot's model too.
+    Model,
+    /// The keys that act on the line.
+    Keys,
+    /// The project it works in, or until when it waits.
+    Whole,
+    /// What comes of it there.
+    Short,
+    /// Where it goes alone.
+    Card,
+}
 
 /// With bots that `@all` alone asks, where the line says `most` of those
 /// you named. That the others only read outlasts the keys, which the footer
@@ -123,15 +141,83 @@ fn asks(asked: &[&PlannedRun], alone: bool, says: Asks, t: &Theme) -> Vec<Span<'
     ]
 }
 
-/// The runs a message with @mentions would start, to confirm, dropping
-/// detail to fit `width` columns (see [`SHOWN`], [`FOLDED`] and
-/// [`with_a_roll_call`]); only when even the least doesn't fit are the
-/// names cut, ending with `…`.
+/// The keys that act on the line, where `⏎` `does` that.
+fn keys(does: &str, t: &Theme) -> [Span<'static>; 5] {
+    [
+        Span::styled(" · ", t.muted),
+        Span::styled("⏎", t.strong),
+        Span::styled(format!(" {does} · "), t.muted),
+        Span::styled("esc", t.strong),
+        Span::styled(" edit", t.muted),
+    ]
+}
+
+/// What a message that goes to a card does there, after the card's number.
+fn there(plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
+    let muted = |text: String| Span::styled(text, t.muted);
+    let run = plan.runs.first();
+    let project = run.and_then(|run| run.project.as_deref());
+    let project = project.filter(|_| told <= Told::Whole);
+    let project = project.map(|project| muted(format!(" in {}", clean(project))));
+    let mut spans = match plan.does() {
+        Does::Starts(bot) => {
+            let model = run.and_then(|run| run.model.as_deref());
+            let model = model.filter(|_| told == Told::Model);
+            let mut spans = vec![
+                muted(", and starts ".into()),
+                Span::styled(clean(&bot), t.accent),
+            ];
+            spans.extend(model.map(|model| muted(format!(" ({})", clean(model)))));
+            spans
+        }
+        Does::Workflow(_) => vec![muted(", and starts its workflow".into())],
+        Does::Waits(_) if told <= Told::Whole => {
+            vec![muted(", and waits there until its work ends".into())]
+        }
+        Does::Waits(_) => vec![muted(", and waits there".into())],
+        Does::Another(_) => Vec::new(),
+    };
+    spans.extend(project);
+    spans
+}
+
+/// Where a message goes that goes to `card`, and what it does there, as
+/// much of it as fits `width` columns.
+fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static>> {
+    let plan = app.composer.plan()?;
+    let line = |told: Told| {
+        let mut spans = vec![
+            Span::styled("goes to ", t.muted),
+            Span::styled(format!("#{card}"), t.accent),
+        ];
+        if told < Told::Card {
+            spans.extend(there(plan, told, t));
+        }
+        if told <= Told::Keys {
+            let does = if plan.only_waits() { "send" } else { "start" };
+            spans.extend(keys(does, t));
+        }
+        Line::from(spans)
+    };
+    let model = app.details.shows(app.screen).then_some(Told::Model);
+    let less = [Told::Keys, Told::Whole, Told::Short];
+    let mut ways = model.into_iter().chain(less).map(line);
+    let fits = ways.find(|line| line.width() <= width);
+    Some(fits.unwrap_or_else(|| line(Told::Card)))
+}
+
+/// What a message would do, to confirm: the runs one with @mentions would
+/// start, dropping detail to fit `width` columns (see [`SHOWN`], [`FOLDED`]
+/// and [`with_a_roll_call`]), or where it goes if that's a card. Only when
+/// even the least doesn't fit are the names cut, ending with `…`.
 pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
     let message = app.composer.confirming()?;
-    let (asked, runs): (Vec<&PlannedRun>, Vec<&PlannedRun>) = app
-        .composer
-        .runs()?
+    let plan = app.composer.plan()?;
+    if let Some(card) = plan.card {
+        return goes_to(app, t, card, width);
+    }
+    let (asked, runs): (Vec<&PlannedRun>, Vec<&PlannedRun>) = plan
+        .runs
         .iter()
         .partition(|run| message.only_calls_the_roll_of(&run.bot, |name| app.called(name)));
     let here = app.members_here();
@@ -160,9 +246,6 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
-                if let Some(card) = r.card.filter(|_| from_page && d <= Detail::Marked) {
-                    who = format!("{who} on #{card} as its run");
-                }
                 match r.project.as_ref().filter(|_| d <= Detail::Project) {
                     Some(project) => format!("{who} in {}", clean(project)),
                     None => who,
@@ -171,13 +254,6 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
             .collect();
         named.join(", ")
     };
-    let keys = [
-        Span::styled(" · ", t.muted),
-        Span::styled("⏎", t.strong),
-        Span::styled(" start · ", t.muted),
-        Span::styled("esc", t.strong),
-        Span::styled(" edit", t.muted),
-    ];
     let alone = runs.is_empty();
     let starts = (!alone).then(|| Span::styled("starts ", t.muted));
     let ladder: &[Rung] = if app.details.shows(app.screen) {
@@ -197,7 +273,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
     // What stands after the names, which have the rest of the room.
     let after = |rung: &Rung| {
         let mut after = asks(&asked, alone, rung.asks, t);
-        after.extend(rung.keys.then(|| keys.clone()).into_iter().flatten());
+        after.extend(rung.keys.then(|| keys("start", t)).into_iter().flatten());
         after
     };
     let columns = |spans: &[Span<'_>]| -> usize { spans.iter().map(|s| wide(&s.content)).sum() };
@@ -228,8 +304,9 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
 mod tests {
     use crate::tui::app::{App, Msg};
     use crate::tui::composer::Outgoing;
-    use crate::tui::keys::tests::{confirm, planned};
+    use crate::tui::keys::tests::{confirm, planned, starts};
     use crate::tui::theme::Theme;
+    use crate::tui::to_card::tests::{Comes, enter, in_chat, preview};
     use crate::tui::view::tests::{app, screen};
     use forge_proto::{ChannelInfo, PlannedRun};
 
@@ -460,7 +537,7 @@ mod tests {
             ..planned("developer")
         };
         app.composer.unconfirm();
-        app.composer.confirm(message, vec![run]);
+        app.composer.confirm(message, starts(vec![run]));
         assert_eq!(
             line_of(&app, 80),
             "starts developer in shop · ⏎ start · esc edit"
@@ -512,5 +589,47 @@ mod tests {
             "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit",
             "/details shows them"
         );
+    }
+
+    /// The number's never cut: the keys go first, then what more is known.
+    #[test]
+    fn a_narrow_rule_gives_up_everything_before_the_number() {
+        let confirming = |comes, details: bool| {
+            let mut app = in_chat("all", "@developer take #61");
+            if details {
+                app.switch_details();
+            }
+            let mut goes = preview(comes, 61);
+            if let Some(run) = goes.runs.first_mut() {
+                run.project = Some("shop".into());
+            }
+            enter(&mut app, goes);
+            app
+        };
+        let keys = |key: &str| format!(" · ⏎ {key} · esc edit");
+        let line = |app: &App, width: usize| {
+            let line = super::line(app, &Theme::color(), width);
+            line.expect("a confirm line").to_string()
+        };
+        let starts = "goes to #61, and starts developer";
+        let run = confirming(Comes::Run, true);
+        let whole = format!("{starts} (sonnet) in shop{}", keys("start"));
+        assert_eq!(line(&run, 90), whole);
+        let run = confirming(Comes::Run, false);
+        let whole = format!("{starts} in shop");
+        assert_eq!(line(&run, 90), format!("{whole}{}", keys("start")));
+        assert_eq!(line(&run, 45), whole);
+        assert_eq!(line(&run, 35), starts);
+        for width in [20, 11, 4] {
+            assert_eq!(line(&run, width), "goes to #61");
+        }
+        let waits = confirming(Comes::Waits, false);
+        let whole = "goes to #61, and waits there until its work ends";
+        assert_eq!(line(&waits, 80), format!("{whole}{}", keys("send")));
+        assert_eq!(line(&waits, 50), whole);
+        assert_eq!(line(&waits, 35), "goes to #61, and waits there");
+        let workflow = confirming(Comes::Workflow, false);
+        let whole = "goes to #61, and starts its workflow in shop";
+        assert_eq!(line(&workflow, 50), whole);
     }
 }

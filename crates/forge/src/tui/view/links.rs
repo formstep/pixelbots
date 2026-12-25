@@ -9,7 +9,7 @@ use crate::tui::app::App;
 use crate::tui::spots::Target;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 
 /// How a card's number is drawn where it can be opened.
 pub(super) fn link(t: &Theme) -> Style {
@@ -49,18 +49,23 @@ pub(super) fn linked_in(
 /// on one opens its card.
 pub(super) fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
     for (y, row) in (area.y..area.bottom()).zip(shown) {
-        let mut x = area.x;
-        for span in &row.line.spans {
-            let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
-            let card = span.content.strip_prefix('#').map(str::parse);
-            if let Some(Ok(card)) = card
-                && span.style == link(t)
-            {
-                app.spots
-                    .note(Rect::new(x, y, width, 1), Target::Link(card));
-            }
-            x = x.saturating_add(width);
+        note_links_in(app, t, Rect { y, ..area }, &row.line);
+    }
+}
+
+/// The same for one `line` on the first row of `area`.
+pub(super) fn note_links_in(app: &App, t: &Theme, area: Rect, line: &Line<'_>) {
+    let mut x = area.x;
+    for span in &line.spans {
+        let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
+        let card = span.content.strip_prefix('#').map(str::parse);
+        if let Some(Ok(card)) = card
+            && span.style == link(t)
+        {
+            app.spots
+                .note(Rect::new(x, area.y, width, 1), Target::Link(card));
         }
+        x = x.saturating_add(width);
     }
 }
 

@@ -209,7 +209,10 @@ column, so nothing a bot wrote starts a row where a name does.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in lead's chat`, or `×` and why
-  it wasn't sent. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
+  it wasn't sent. A message that goes to a card names it first: `goes to #80, and starts developer`,
+  `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
+  rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
+  before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
   read, and answer if they have something to say`, and once sent from a page `asked all 13 · any
   answers are in #all`. One alone is named. While you confirm, the wording, the keys and the named
   bots' details give way before the count, which is never cut. At the right, in bold, is the number

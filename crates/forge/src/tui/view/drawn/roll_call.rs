@@ -49,7 +49,7 @@ fn asked_from_the_board(bots: &[&str]) -> App {
     let posted = Posted {
         bots: ids(bots),
         asked: ids(&TEAM[bots.len()..]),
-        unknown: Vec::new(),
+        ..Posted::default()
     };
     sent_as(page, "@all how is it going?", Ok(posted))
 }

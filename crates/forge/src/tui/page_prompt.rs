@@ -7,7 +7,9 @@
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, ComposerMode, Outgoing, Posted};
+use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
+use forge::text::card_of;
 use std::fmt;
 
 /// Everyone's channel, by its name; `@all` in a message names them too.
@@ -74,6 +76,8 @@ impl fmt::Display for About {
 pub enum Said {
     /// It was posted in `channel`.
     Sent { channel: String, posted: Posted },
+    /// It stands on `card`, and you're elsewhere.
+    OnCard { card: u64, does: Does },
     /// It stands on the card whose page this is, and named somebody who
     /// can't be asked there.
     Wrong(String),
@@ -81,8 +85,7 @@ pub enum Said {
     Refused(String),
 }
 
-/// What the prompt under a page keeps besides what you write, which is the
-/// composer's.
+/// What the prompt keeps besides what you write, which is the composer's.
 #[derive(Debug, Default)]
 pub struct PagePrompt {
     /// What you're writing about, from when the keys came to the prompt: a
@@ -91,6 +94,9 @@ pub struct PagePrompt {
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
+    /// The message you confirmed last and what it was to do, until forged
+    /// says what it did.
+    confirmed: Option<(Outgoing, Plan)>,
 }
 
 impl App {
@@ -149,7 +155,7 @@ impl App {
     pub(super) fn hide_prompt(&mut self) {
         self.keep_line_shown(|app| {
             app.prompt_off = true;
-            app.page_prompt.said = None;
+            app.unsay();
             app.composer.unconfirm();
             if app.focus == Focus::Typing {
                 app.focus = app.screen.focus(Focus::Within);
@@ -205,7 +211,7 @@ impl App {
         self.composer.unconfirm();
         self.page_prompt = PagePrompt {
             about: Some(about),
-            said: None,
+            ..PagePrompt::default()
         };
         self.focus = Focus::Typing;
     }
@@ -226,7 +232,39 @@ impl App {
             .as_ref()
             .is_some_and(|(_, over)| over != text)
         {
-            self.page_prompt.said = None;
+            self.unsay();
+        }
+    }
+
+    /// Say nothing more of the last `⏎`.
+    pub(super) fn unsay(&mut self) {
+        self.page_prompt.said = None;
+    }
+
+    /// Keep what `message` was confirmed to do, if it was, until forged says
+    /// what it did.
+    pub(super) fn keep_plan(&mut self, message: &Outgoing) {
+        let plan = self.composer.plan().cloned();
+        self.page_prompt.confirmed = plan.map(|plan| (message.clone(), plan));
+    }
+
+    /// Where `sent` stands and what came of it there, if forged put it on a
+    /// card.
+    fn on_a_card(&mut self, sent: &Outgoing, posted: &Posted) -> Option<Said> {
+        let kept = &mut self.page_prompt.confirmed;
+        let planned = kept.take_if(|(message, _)| message == sent);
+        let card = card_of(&posted.channel)?;
+        let does = to_card::came(posted, planned.as_ref().map(|(_, plan)| plan));
+        Some(Said::OnCard { card, does })
+    }
+
+    /// What came of a message sent from the chat: what's wrong with it, and
+    /// where it is if it isn't among the messages, while you're still there.
+    pub(super) fn posted_from_chat(&mut self, sent: &Outgoing, posted: &Posted) {
+        self.note_unknown(posted);
+        let here = self.screen == Screen::Chat && self.current == sent.channel;
+        if let Some(said) = self.on_a_card(sent, posted).filter(|_| here) {
+            self.say_on_page(said);
         }
     }
 
@@ -295,8 +333,9 @@ impl App {
                 }
             }
             Ok(posted) if waits => {
+                let on_card = self.on_a_card(&sent, &posted);
                 let channel = sent.channel;
-                self.say_on_page(Said::Sent { channel, posted });
+                self.say_on_page(on_card.unwrap_or(Said::Sent { channel, posted }));
             }
             Ok(posted) => self.note_unknown(&posted),
             Err(why) => {

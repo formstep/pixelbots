@@ -14,6 +14,7 @@ use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
+use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
 use forge_proto::{Ask, GrantScope, RoutineSwitch, RunStatus};
@@ -235,7 +236,11 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     };
     match mode {
         ComposerMode::Shell => fixed(&[("⏎", "run in your shell"), ("esc", out), ("^u", "clear")]),
-        ComposerMode::Confirm => fixed(&[("⏎", "start"), ("esc", "edit")]),
+        ComposerMode::Confirm => {
+            let waits = app.composer.plan().is_some_and(Plan::only_waits);
+            let enter = if waits { "send" } else { "start" };
+            fixed(&[("⏎", enter), ("esc", "edit")])
+        }
         _ => {
             // How to move comes second: a narrow footer keeps it.
             let enter = match app.card_alone(app.composer.text()) {

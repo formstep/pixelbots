@@ -31,6 +31,7 @@ use super::secrets::SecretsPage;
 use super::selection::Selection;
 use super::settings::Settings;
 use super::spots::Spots;
+use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
@@ -508,9 +509,10 @@ impl App {
     }
 
     /// The daemon said what `message` would start: confirm @mentions first,
-    /// and a run that would work the card a page named as its own, which
-    /// moves the card; send anything else now. Ignored if you edited it or
-    /// went to another chat or page meanwhile.
+    /// what goes to a card from elsewhere, and a run that would work the
+    /// card a page named as its own, which moves the card; send anything
+    /// else now. Ignored if you edited it or went to another chat or page
+    /// meanwhile.
     fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
         let writing = message.about.is_none() || self.focus == Focus::Typing;
         let still = writing && self.outgoing().as_ref() == Ok(&message);
@@ -521,10 +523,11 @@ impl App {
                 let mentions = preview.mentioned && !preview.runs.is_empty();
                 let card = message.page_card();
                 let works = card.is_some() && preview.runs.iter().any(|run| run.card == card);
-                if !mentions && !works {
+                let plan = Plan::of(&message, preview);
+                if !mentions && !works && plan.card.is_none() {
                     return self.post(message);
                 }
-                self.composer.confirm(message, preview.runs);
+                self.composer.confirm(message, plan);
             }
             Ok(_) | Err(_) => {}
         }
@@ -534,6 +537,7 @@ impl App {
     /// Post `message`, which is what the composer holds. Under a page the
     /// keys are the page's again.
     pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
+        self.keep_plan(&message);
         self.composer.take();
         if message.about.is_some() {
             self.focus = Focus::Within;
@@ -545,11 +549,12 @@ impl App {
     }
 
     /// What came of a message you posted. One from the chat shows there
-    /// itself, so only what's wrong is said.
+    /// itself, so only what's wrong is said, and where it is if it went to
+    /// a card.
     fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
         match (message.about, answer) {
             (Some(about), answer) => self.posted_from_page(about, message, answer),
-            (None, Ok(posted)) => self.note_unknown(&posted),
+            (None, Ok(posted)) => self.posted_from_chat(&message, &posted),
             (None, Err(why)) => self.note(&format!("forge: {why}")),
         }
         Vec::new()

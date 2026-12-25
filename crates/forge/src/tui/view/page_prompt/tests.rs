@@ -5,7 +5,7 @@ use super::*;
 use crate::tui::app::{Msg, Screen};
 use crate::tui::composer::Posted;
 use crate::tui::keys::board::tests::on_board;
-use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
+use crate::tui::keys::tests::{confirm, hint_line, planned, press, starts, type_text};
 use crate::tui::mouse::tests::click;
 use crate::tui::page_prompt::tests::{self as pages, PAGES, send, started, written};
 use crate::tui::view::tests::{buffer, composer_area, screen};
@@ -199,22 +199,22 @@ fn a_draft_is_one_row_until_you_write_on() {
 fn the_runs_a_message_starts_are_named_where_you_confirm_it() {
     let shown = |app: &App, size| words(&prompt(app, &Theme::color(), size)[0]);
     let app = sized(pages::confirming(), SMALL);
-    let starts = "starts developer · ⏎ start · esc edit";
-    assert_eq!(shown(&app, SMALL), [starts, "#64"]);
+    let line = "starts developer · ⏎ start · esc edit";
+    assert_eq!(shown(&app, SMALL), [line, "#64"]);
 
-    // The page named the card, so the line says that its bot starts on it.
+    // The page named the card, so the line says that it goes there.
     let mut own = written(on_board(), "@developer split it");
     let message = own.outgoing().expect("developer's");
-    let mut run = planned("developer");
-    run.card = Some(64);
-    own.composer.confirm(message, vec![run]);
+    let mut plan = starts(vec![planned("developer")]);
+    plan.card = Some(64);
+    own.composer.confirm(message, plan);
     let own = sized(own, SMALL);
-    let line = "starts developer on #64 as its run";
+    let line = "goes to #64, and starts developer";
     let whole = format!("{line} · ⏎ start · esc edit");
     assert_eq!(shown(&own, SMALL), [&whole, "#64"]);
-    // The keys go first, then what the run is, and never the number.
+    // The keys go first, then what it does there, and never the number.
     assert_eq!(shown(&own, (60, 20)), [line, "#64"]);
-    assert_eq!(shown(&own, (36, 24)), ["starts developer", "#64"]);
+    assert_eq!(shown(&own, (36, 24)), ["goes to #64", "#64"]);
 }
 
 /// A run about a card works on that card's project: said where that isn't
@@ -225,7 +225,7 @@ fn a_run_on_another_project_than_the_default_names_it_where_you_confirm_it() {
     let message = app.outgoing().expect("lead's");
     let mut run = planned("lead");
     run.project = Some("shop".into());
-    app.composer.confirm(message, vec![run]);
+    app.composer.confirm(message, starts(vec![run]));
     let app = sized(app, SMALL);
     let shown = words(&prompt(&app, &Theme::color(), SMALL)[0]);
     assert_eq!(shown, ["starts lead in shop · ⏎ start · esc edit", "#64"]);
@@ -366,7 +366,7 @@ fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
         let posted = Posted {
             bots,
             asked,
-            unknown: Vec::new(),
+            ..Posted::default()
         };
         app.update(Msg::Posted {
             message,

@@ -46,6 +46,7 @@ mod shell;
 mod spots;
 mod team;
 mod theme;
+mod to_card;
 mod view;
 mod waiting;
 mod wheel;

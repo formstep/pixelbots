@@ -12,7 +12,7 @@ pub(super) mod stops;
 mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
-use super::commands;
+use super::{cards, commands};
 use forge_proto::RunStatus;
 pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -330,9 +330,13 @@ impl App {
                 return Vec::new();
             }
         };
-        // It may @mention bots, or the page names a card for you that a run
-        // would take as its own: let the daemon say which runs it starts.
-        let asks = message.text.contains('@') || message.page_card().is_some();
+        // It may @mention bots, name a card of the bot whose chat it's in,
+        // or be from a page that names a card for you: let the daemon say
+        // where it goes and which runs it starts.
+        let to_a_bot = message.channel.starts_with('@');
+        let asks = message.text.contains('@')
+            || message.page_card().is_some()
+            || (to_a_bot && !cards::named(&message.text).is_empty());
         if self.composer.confirming() == Some(&message) || !asks {
             return self.post(message);
         }
@@ -373,6 +377,7 @@ pub(crate) mod tests {
     use crate::tui::app::{Msg, Part};
     use crate::tui::composer::Outgoing;
     use crate::tui::factory::Item;
+    use crate::tui::to_card::Plan;
     use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
@@ -472,7 +477,15 @@ pub(crate) mod tests {
     pub(crate) fn confirm(app: &mut App, bots: &[&str]) {
         let message = app.outgoing().expect("a message to send");
         let runs = bots.iter().copied().map(planned).collect();
-        app.composer.confirm(message, runs);
+        app.composer.confirm(message, starts(runs));
+    }
+
+    /// A plan of `runs` alone, where the message is written.
+    pub(crate) fn starts(runs: Vec<PlannedRun>) -> Plan {
+        Plan {
+            runs,
+            ..Plan::default()
+        }
     }
 
     pub(crate) fn planned(bot: &str) -> PlannedRun {
@@ -501,12 +514,13 @@ pub(crate) mod tests {
                 unknown_mentions: Vec::new(),
             }),
         });
-        assert_eq!(app.composer.runs(), Some(&[planned("developer")][..]));
+        let plan = starts(vec![planned("developer")]);
+        assert_eq!(app.composer.plan(), Some(&plan));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Post(fix))]
         );
-        assert!(app.composer.is_empty() && app.composer.runs().is_none());
+        assert!(app.composer.is_empty() && app.composer.plan().is_none());
     }
 
     #[test]
@@ -515,7 +529,7 @@ pub(crate) mod tests {
         type_text(&mut app, "@developer x");
         confirm(&mut app, &["developer"]);
         press(&mut app, KeyCode::Esc);
-        assert!(app.composer.runs().is_none());
+        assert!(app.composer.plan().is_none());
         assert_eq!(app.focus, Focus::Typing);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Navigating);
@@ -566,7 +580,7 @@ pub(crate) mod tests {
                     unknown_mentions: Vec::new(),
                 }),
             });
-            assert!(effects.is_empty() && app.composer.runs().is_none());
+            assert!(effects.is_empty() && app.composer.plan().is_none());
         }
     }
 

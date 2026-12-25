@@ -471,12 +471,12 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
 fn a_message_you_no_longer_confirm_there_is_a_draft() {
     let mut app = confirming();
     press(&mut app, KeyCode::Esc);
-    assert!(app.composer.runs().is_none(), "esc edits it");
+    assert!(app.composer.plan().is_none(), "esc edits it");
     assert_eq!(app.focus, Focus::Typing);
 
     let mut app = confirming();
     app.show(Screen::Chat, Focus::Typing);
-    assert!(app.composer.runs().is_none(), "the chat posts it elsewhere");
+    assert!(app.composer.plan().is_none(), "the chat posts it elsewhere");
     assert_eq!(app.composer.text(), "@developer split it");
 
     // Who it starts, said once you've left, is about a message that isn't.
@@ -494,7 +494,7 @@ fn a_message_you_no_longer_confirm_there_is_a_draft() {
             unknown_mentions: Vec::new(),
         }),
     });
-    assert!(app.composer.runs().is_none());
+    assert!(app.composer.plan().is_none());
 }
 
 #[test]

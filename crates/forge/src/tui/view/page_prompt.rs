@@ -9,11 +9,13 @@
 use super::chrome::hrule;
 use super::routines::failure;
 use super::text::tail_cut;
-use super::{Theme, avatar, chat, compose, confirm, inside, palette};
+use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
 use crate::tui::app::{App, Focus};
 use crate::tui::card_page::Stage;
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
+use crate::tui::to_card::Does;
+use forge::columns::wide;
 use forge::text::clean;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -114,7 +116,7 @@ pub(super) fn over(
     let right = match &about {
         Some(about) => about.chars().count(),
         // Its words have a blank each side already.
-        None if app.composer.runs().is_some() || app.card_page().is_some() => {
+        None if says_something(app) => {
             chat::newer(app, t, parts.page).map_or(0, |words| words.width().saturating_sub(1))
         }
         None => 0,
@@ -123,12 +125,15 @@ pub(super) fn over(
         0 => width,
         right => width.saturating_sub(right + APART),
     };
-    if let Some(said) = said(app, t, writing, room) {
-        say(frame, parts.rule, 0, said);
+    if let Some(said) = said(app, t, writing, room).map(set_in) {
+        let at = place(parts.rule, 0, &said);
+        links::note_links_in(app, t, at, &said);
+        frame.render_widget(said, at);
     }
     if let Some(about) = about {
         let from = width.saturating_sub(about.chars().count());
-        say(frame, parts.rule, from, Line::styled(about, t.strong));
+        let about = set_in(Line::styled(about, t.strong));
+        frame.render_widget(&about, place(parts.rule, from, &about));
     }
     compose::compose(frame, app, t, inside(parts.composer), parts.pad);
 }
@@ -168,19 +173,28 @@ fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'stati
     starts.or_else(came).or_else(does)
 }
 
-/// `words` set into the `rule`, `from` columns after the edge of the
-/// composer's text, with a blank each side.
-fn say(frame: &mut Frame<'_>, rule: Rect, from: usize, mut words: Line<'static>) {
-    let from = u16::try_from(from).unwrap_or(u16::MAX);
+/// Whether the rule may have words at its left, beside those at its right.
+fn says_something(app: &App) -> bool {
+    app.composer.plan().is_some() || app.page_said().is_some() || app.card_page().is_some()
+}
+
+/// `words` with the blank each side that sets them into the rule.
+fn set_in(mut words: Line<'static>) -> Line<'static> {
     words.spans.insert(0, Span::raw(" "));
     words.spans.push(Span::raw(" "));
-    let x = inside(rule).x.saturating_add(from).saturating_sub(1);
+    words
+}
+
+/// Where `words`, [`set_in`] the `rule`, stand: their text `from` columns
+/// after the edge of the composer's.
+fn place(rule: Rect, from: usize, words: &Line<'_>) -> Rect {
+    let from = u16::try_from(from).unwrap_or(u16::MAX);
     let at = Rect {
-        x,
+        x: inside(rule).x.saturating_add(from).saturating_sub(1),
         width: u16::try_from(words.width()).unwrap_or(u16::MAX),
         ..rule
     };
-    frame.render_widget(words, at.intersection(rule));
+    at.intersection(rule)
 }
 
 /// What came of the last message sent from here.
@@ -191,6 +205,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             return Line::styled(tail_cut(&why, width), style);
         }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
+        Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),
         Said::Sent { channel, posted } => (channel, posted),
     };
     let place = match channel.strip_prefix('@') {
@@ -202,9 +217,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         if i > 0 {
             spans.push(Span::styled(", ", t.muted));
         }
-        let name = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
-        spans.push(avatar::mark(app, t, bot));
-        spans.push(Span::styled(format!(" {}", clean(bot)), name));
+        spans.extend(name(app, t, bot));
     }
     // Whom it only called the roll of may have nothing to say.
     let mut rest = match (posted.bots.as_slice(), posted.asked.as_slice()) {
@@ -231,6 +244,44 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         t.muted,
     ));
     Line::from(spans)
+}
+
+/// A bot's spark and its name, in its hue.
+fn name(app: &App, t: &Theme, bot: &str) -> [Span<'static>; 2] {
+    let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
+    [
+        avatar::mark(app, t, bot),
+        Span::styled(format!(" {}", clean(bot)), bold),
+    ]
+}
+
+/// What came of a message that stands on `card`, whose number opens it: the
+/// first way to say it that fits `width` columns, and at least where it is.
+fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Line<'static> {
+    let here = format!("It's on #{card}");
+    let (bot, ways) = match does {
+        Does::Starts(bot) => {
+            let whole = format!(" is on it · its answer is on #{card}");
+            (Some(bot), vec![whole, format!(" is on #{card}")])
+        }
+        Does::Workflow(note) => (
+            None,
+            vec![clean(note), format!("a workflow works on #{card}")],
+        ),
+        Does::Waits(_) => {
+            let whole = format!("It waits on #{card} until its work ends");
+            (None, vec![whole, format!("It waits on #{card}")])
+        }
+        Does::Another(note) => (None, note.iter().map(|note| clean(note)).collect()),
+    };
+    let line = |bot: Option<&String>, says: &str| {
+        let mut spans = Vec::from_iter(bot.map(|bot| name(app, t, bot))).concat();
+        spans.extend(links::linked_in(app, (says, t.muted), t, wide(says)));
+        Line::from(spans)
+    };
+    let mut ways = ways.iter().map(|says| line(bot, says));
+    let fits = ways.find(|line| line.width() <= width);
+    fits.unwrap_or_else(|| line(None, &here))
 }
 
 /// What you could write under a page, while nothing is: on a board with no

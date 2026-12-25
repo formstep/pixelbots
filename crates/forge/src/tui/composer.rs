@@ -5,8 +5,8 @@
 mod writing;
 
 use super::page_prompt::{ALL, About};
+use super::to_card::Plan;
 use forge::mentions::mentions;
-use forge_proto::PlannedRun;
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
 
@@ -80,6 +80,10 @@ pub struct Posted {
     pub asked: Vec<String>,
     /// The names after `@` that are nobody's.
     pub unknown: Vec<String>,
+    /// Where it stands: where it was written, or on the card it names.
+    pub channel: String,
+    /// What came of it that no run says, in forged's words.
+    pub note: Option<String>,
 }
 
 impl Posted {
@@ -99,7 +103,7 @@ pub enum Composer {
         text: Writing,
         /// What that Enter posts, as it was previewed.
         message: Outgoing,
-        runs: Vec<PlannedRun>,
+        plan: Plan,
     },
     /// The command of the ask you are editing (spec §8.4).
     AskEdit { id: u64, text: Writing },
@@ -159,10 +163,10 @@ impl Composer {
         }
     }
 
-    /// The runs a message would start, while you confirm it.
-    pub fn runs(&self) -> Option<&[PlannedRun]> {
+    /// What a message would do, while you confirm it.
+    pub fn plan(&self) -> Option<&Plan> {
         match self {
-            Self::Confirm { runs, .. } => Some(runs),
+            Self::Confirm { plan, .. } => Some(plan),
             Self::Draft(_) | Self::AskEdit { .. } => None,
         }
     }
@@ -175,14 +179,14 @@ impl Composer {
         }
     }
 
-    /// Show the runs `message`, made of the draft, would start and wait for
-    /// a second Enter.
-    pub fn confirm(&mut self, message: Outgoing, runs: Vec<PlannedRun>) {
+    /// Show what `message`, made of the draft, would do and wait for a
+    /// second Enter.
+    pub fn confirm(&mut self, message: Outgoing, plan: Plan) {
         if let Self::Draft(text) = self {
             *self = Self::Confirm {
                 text: std::mem::take(text),
                 message,
-                runs,
+                plan,
             };
         }
     }
@@ -289,7 +293,7 @@ mod tests {
         assert_eq!(c.mode(), ComposerMode::Shell, "` !ls` runs `ls`");
         let mut c = Composer::from("hi @developer");
         assert_eq!(c.mode(), ComposerMode::Message);
-        c.confirm(Outgoing::in_chat("all", "hi @developer"), Vec::new());
+        c.confirm(Outgoing::in_chat("all", "hi @developer"), Plan::default());
         assert_eq!(c.mode(), ComposerMode::Confirm);
         c.push('!');
         assert_eq!(

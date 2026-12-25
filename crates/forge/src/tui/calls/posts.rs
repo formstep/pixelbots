@@ -45,6 +45,8 @@ fn posted(result: PostResult) -> Posted {
         bots: ids(bots),
         asked: ids(asked),
         unknown: result.unknown_mentions,
+        channel: result.message.channel,
+        note: result.note,
     }
 }
 
@@ -64,19 +66,21 @@ mod tests {
             ..run(number, "all", RunStatus::Queued)
         };
         let result = PostResult {
-            message: message(1, "all", "you", "you", "@all @developer look"),
+            message: message(1, "#80", "you", "you", "@all @developer look"),
             runs: vec![
                 of(1, "developer", "interactive"),
                 of(2, "lead", "roll_call"),
                 of(3, "qa", "roll_call"),
             ],
-            note: None,
+            note: Some("it waits on #80".into()),
             unknown_mentions: vec!["ghost".into()],
         };
         let posted = posted(result);
         assert_eq!(posted.bots, ["developer"]);
         assert_eq!(posted.asked, ["lead", "qa"]);
         assert_eq!(posted.unknown, ["ghost"]);
+        assert_eq!(posted.channel, "#80", "where forged put it");
+        assert_eq!(posted.note.as_deref(), Some("it waits on #80"));
     }
 
     /// `params` makes both calls, so what forged was asked about is what
