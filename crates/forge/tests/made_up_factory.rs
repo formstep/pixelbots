@@ -3,8 +3,8 @@
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
 use forge_proto::{
-    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, ProjectInfo, RoutineList,
-    RunSummary, UsageSummary,
+    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MessageInfo, ProjectInfo,
+    RoutineList, RunSummary, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -70,6 +70,13 @@ fn the_made_up_factory_is_in_the_wires_shape() {
         check("board.show", is_wire::<BoardInfo>);
         check("routine.list", is_wire::<RoutineList>);
         check("usage.summary", is_wire::<UsageSummary>);
-        assert_eq!(factory.as_object().expect("an object").len(), 8, "{file}");
+        // The app asks for one chat at a time; the file has them by name.
+        let chats = factory["channel.history"].as_object().expect("chats");
+        for (channel, messages) in chats {
+            is_wire::<Vec<MessageInfo>>(&format!("{file} {channel}"), messages);
+            let messages = messages.as_array().expect("messages");
+            assert!(messages.iter().all(|m| m["channel"] == **channel));
+        }
+        assert_eq!(factory.as_object().expect("an object").len(), 9, "{file}");
     }
 }

@@ -1,6 +1,7 @@
 import ForgeWire
 
-/// A board as one list: each column with its cards (docs/spec-ios.md §5.7).
+/// A project's cards as one list: each column with its own (docs/spec-ios.md
+/// §5.7).
 public struct BoardList: Hashable, Sendable {
     public struct Column: Hashable, Sendable, Identifiable {
         public var id: String
@@ -8,13 +9,16 @@ public struct BoardList: Hashable, Sendable {
         /// All its cards, in the board's order; of one that acts as done,
         /// the newest first.
         public var cards: [CardInfo]
-        /// How many show before "Show all 37" is tapped.
-        public var folded: Int
+        /// Those that show before "Show all 37" is tapped. One that asks you
+        /// is always among them.
+        public var folded: [CardInfo]
     }
 
     public var columns: [Column]
 
-    static let newestDone = 5
+    /// How many of a column show where what's in it isn't going on: of the
+    /// backlog the first, of what's done the newest.
+    static let most = 5
 
     public init(_ board: BoardInfo) {
         let named = board.columns.map(\.column)
@@ -24,14 +28,16 @@ public struct BoardList: Hashable, Sendable {
             infos.append(card.shownIn)
         }
         columns = infos.map { info in
-            let cards = board.cards.filter { $0.shownIn.id == info.id }
-            let isDone = info.actsAs == .known(.done)
+            var cards = board.cards.filter { $0.shownIn.id == info.id }
+            if info.actsAs == .known(.done) {
+                cards.sort { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
+            }
+            let folds = [.known(.backlog), .known(.done)].contains(info.actsAs)
+            let first = folds ? cards.prefix(Self.most) : cards[...]
+            let behind = cards.dropFirst(first.count)
             return Column(
-                id: info.id, name: inALine(info.name),
-                cards: isDone
-                    ? cards.sorted { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
-                    : cards,
-                folded: isDone ? min(cards.count, Self.newestDone) : cards.count)
+                id: info.id, name: inALine(info.name), cards: cards,
+                folded: first + behind.filter { $0.standing == .asksYou })
         }
     }
 }

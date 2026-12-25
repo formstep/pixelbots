@@ -49,6 +49,12 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels.contains { Self.isNear($0, hex) }
     }
 
+    /// The same of an area.
+    func has(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
+        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        return pixels(area).contains { Self.isNear($0, hex) }
+    }
+
     /// Whether an area is of one color and nothing shows in it.
     func isOnly(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
         let hex = scheme == .dark ? paint.values.dark : paint.values.light

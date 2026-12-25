@@ -2,9 +2,9 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// A list on a tab: under the bar the reach line, then the page's name if it
-/// says it itself, what went wrong, and the rows. It says what it needs when it comes and
-/// each minute it stays, and draws its times anew as they pass.
+/// A list on a tab: under the bar the reach line, then the page's name or
+/// head, what went wrong, and the rows. It says what it needs when it comes
+/// and each minute it stays, and draws its times anew as they pass.
 struct Page<Name: View, Content: View>: View {
     let session: Session
     let store: FactoryStore
@@ -15,7 +15,8 @@ struct Page<Name: View, Content: View>: View {
     /// Whether the list can be drawn. Until then rows without words stand
     /// for it, unless something says why there's none.
     let isRead: Bool
-    @ViewBuilder let name: Name
+    /// What stands over a failure: the page's name, or a project's head.
+    @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
     private static var minute: Duration { .seconds(60) }
@@ -29,25 +30,26 @@ struct Page<Name: View, Content: View>: View {
 
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
-        problems: [String?], isRead: Bool, @ViewBuilder name: () -> Name,
+        problems: [String?], isRead: Bool, @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
         (self.session, self.store, self.tab, self.needs) = (session, store, tab, needs)
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
-        self.name = name()
+        self.name = name
         self.content = content
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { _ in
+            let seen = Seen(store, at: moment, isAway: session.reach != nil)
             Scrolling(session: session, tab: tab, hint: Hint(store.leader, bots: store.bots.value)) {
-                name
+                name(seen)
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
                 }
                 if isRead {
-                    content(Seen(store, at: moment, isAway: session.reach != nil))
+                    content(seen)
                 } else if problem == nil, session.reach == nil {
                     Skeleton()
                 }

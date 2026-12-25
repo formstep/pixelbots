@@ -29,8 +29,8 @@ struct FactoryScreen: View {
     }
 
     var body: some View {
-        Page(session, store, .factory, needs: needs, problems: problems, isRead: isRead) {
-            PageName(tab: .factory)
+        Page(session, store, .factory, needs: needs, problems: problems, isRead: isRead) { _ in
+            PageName(.factory)
         } content: { seen in
             groups(seen)
         }

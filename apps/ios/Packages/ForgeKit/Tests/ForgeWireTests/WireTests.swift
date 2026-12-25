@@ -34,12 +34,32 @@ private let run = """
     #expect(
         read
             == ProjectInfo(
-                name: "shop", about: "The web shop.", answers: "lead", open: 8, waits: true,
-                lastAtMs: 5, quiet: false, main: true))
+                name: "shop", about: "The web shop.", bots: ["developer"], answers: "lead",
+                open: 8, waits: true, lastAtMs: 5, quiet: false, folder: "shop", main: true))
     // Where a folder is on the Mac is nothing this app needs.
-    let less = shop.replacing("\"/code/shop\"", with: "null")
+    let less = shop.replacing("\"folder\": \"shop\"", with: "\"folder\": null")
+        .replacing("\"/code/shop\"", with: "null")
         .replacing("\"lead\"", with: "null")
-    #expect(try Wire.decode(ProjectInfo.self, from: Data(less.utf8)).answers == nil)
+    let without = try Wire.decode(ProjectInfo.self, from: Data(less.utf8))
+    #expect(without.answers == nil && without.folder == nil)
+}
+
+/// As crates/forge-proto/src/channels.rs has it.
+@Test func aMessageReadsAsForgedSendsIt() throws {
+    let message = { (kind: String, approval: String) in
+        try read(
+            MessageInfo.self,
+            """
+            {"seq": 7, "id": "m", "channel": "shop", "author": "qa", "author_kind": "\(kind)",
+             "text": "Done.", "ts_ms": 1, "run_id": null, "reply": null, "visibility": "all",
+             "approval": \(approval), "news": null}
+            """)
+    }
+    let said = try message("bot", "null")
+    #expect(said == MessageInfo(author: "qa", authorKind: .known(.bot), text: "Done."))
+    #expect(try message("robot", "null").authorKind == .other("robot"))
+    #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval == .asks)
+    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == .other)
 }
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {

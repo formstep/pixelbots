@@ -6,8 +6,6 @@ public struct BoardSummary: Decodable, Hashable, Sendable {
 }
 
 public struct BoardInfo: Decodable, Hashable, Sendable {
-    /// The project whose board it is, or `BoardParams.all`.
-    public var project: String
     public var columns: [BoardColumn]
     public var cards: [CardInfo]
 }
@@ -58,7 +56,6 @@ extension ColumnInfo: Decodable {
 
 public struct CardInfo: Decodable, Hashable, Sendable {
     public var number: Int
-    public var project: String
     /// What the column it's in acts as.
     public var column: Word<CardColumn>
     /// The column it's shown in; none is the one of the five `column` is.

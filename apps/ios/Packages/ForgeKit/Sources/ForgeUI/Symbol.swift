@@ -4,10 +4,10 @@ import SwiftUI
 
 /// The SF Symbols of apps/ios/DESIGN.md these screens use.
 enum Symbol: String, CaseIterable {
-    case chats = "bubble.left.and.bubble.right"
-    case chatsChosen = "bubble.left.and.bubble.right.fill"
-    case board = "rectangle.split.3x1"
-    case boardChosen = "rectangle.split.3x1.fill"
+    case chat = "bubble.left.and.bubble.right"
+    case chatChosen = "bubble.left.and.bubble.right.fill"
+    case projects = "rectangle.split.3x1"
+    case projectsChosen = "rectangle.split.3x1.fill"
     case factory = "building.2"
     case factoryChosen = "building.2.fill"
     case asks = "diamond.fill"
@@ -65,6 +65,15 @@ enum Symbol: String, CaseIterable {
 
     /// As it's drawn beside words of that style.
     func font(beside face: Typeface, _ measures: Measures) -> Font {
+        scaled(share, face, measures)
+    }
+
+    /// As the mark of a state is drawn, before its word.
+    func font(marking face: Typeface, _ measures: Measures) -> Font {
+        scaled(markShare, face, measures)
+    }
+
+    private func scaled(_ share: CGFloat, _ face: Typeface, _ measures: Measures) -> Font {
         let font = measures.font(face).scaled(by: share)
         return weight.map(font.weight) ?? font
     }
@@ -74,7 +83,6 @@ enum Symbol: String, CaseIterable {
     private var share: CGFloat {
         switch self {
         case .failed, .done: 0.74
-        case .opens: 0.6
         case .menu: 0.48
         case .goes: 0.43
         case .stopped: 0.5
@@ -82,13 +90,18 @@ enum Symbol: String, CaseIterable {
         }
     }
 
-    /// How far a small mark is raised to stand in the middle of the words,
-    /// against the text.
-    var rise: CGFloat {
-        switch self {
-        case .goes, .stopped: 0.13
-        case .menu: 0.09
-        default: 0
-        }
+    private var markShare: CGFloat {
+        self == .asks ? 0.72 : share
     }
+
+    /// How far the mark of a state is raised, against the text, to have its
+    /// middle in the middle of the small letters beside it. The system puts
+    /// a symbol's in the middle of its own capitals.
+    var rise: CGFloat {
+        Self.smallMiddle - Self.capitalMiddle * markShare
+    }
+
+    /// Half of how high a small letter and a capital are, against the text.
+    private static let smallMiddle: CGFloat = 0.255
+    private static let capitalMiddle: CGFloat = 0.352
 }

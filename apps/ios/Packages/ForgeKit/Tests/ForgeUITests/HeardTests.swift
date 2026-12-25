@@ -1,4 +1,5 @@
 import ForgeText
+import ForgeWire
 import SwiftUI
 import Testing
 
@@ -8,12 +9,22 @@ import Testing
 /// What VoiceOver stops at and reads.
 @MainActor
 @Suite(.serialized) struct Heard {
-    private func heard(_ tab: Tabs) async throws -> [Stage.Heard] {
-        let session = try await Demo().session
+    private func heard(
+        _ tab: Tabs, _ project: String? = nil, _ change: (FactoryStore) -> Void = { _ in }
+    ) async throws -> [Stage.Heard] {
+        let demo = try await Demo(project: project)
+        change(demo.store)
         let whereabouts = Whereabouts()
-        if tab != .chats { whereabouts.tap(tab) }
+        if tab != whereabouts.tab { whereabouts.tap(tab) }
+        guard let project else {
+            return try await Stage(
+                FirstScreen(session: demo.session, tab: tab), of: demo.session, .dark, whereabouts
+            ).heard()
+        }
+        let place = Place.project(project)
         return try await Stage(
-            FirstScreen(session: session, tab: tab), of: session, .dark, whereabouts
+            PushedScreen(session: demo.session, place: place, tab: tab), of: demo.session, .dark,
+            whereabouts, at: place
         ).heard()
     }
 
@@ -22,27 +33,38 @@ import Testing
     }
 
     @Test func aRowIsOneButtonThatReadsWhole() async throws {
-        let chats = try await heard(.chats)
-        // Nothing else is heard: not a spark, not the dot, not the hint
-        // twice.
+        let projects = try await heard(.projects)
+        // Nothing else is heard: not the dot, not the hint twice.
         #expect(
-            chats.map(\.label) == [
-                "Chats", "Travis, Plans the work and writes the cards", "Projects",
-                "shop, 2 cards left", "csv-export, asks you, 3 cards left, new messages",
+            projects.map(\.label) == [
+                "Projects", "shop, 2 cards left",
+                "csv-export, asks you, 3 cards left, new messages",
                 "order-search, Find an order by its customer", "4 quiet projects",
-                "Add a picture", "Send", "Ask Travis, or another bot with @", "", "Chats", "Board",
-                "Factory",
+                "Add a picture", "Send", "Ask Travis, or another bot with @", "", "Travis",
+                "Projects", "Factory",
             ])
-        #expect(labels(chats, "AXHeading") == ["Chats", "Projects"])
-        #expect(labels(chats, "AXTextField") == ["Ask Travis, or another bot with @"])
-        #expect(labels(chats, "AXButton").count == 10)
+        #expect(labels(projects, "AXHeading") == ["Projects"])
+        #expect(labels(projects, "AXTextField") == ["Ask Travis, or another bot with @"])
+        #expect(labels(projects, "AXButton").count == 9)
 
-        let board = try await heard(.board)
+        let project = try await heard(.projects, "csv-export")
         #expect(
-            labels(board, "AXHeading")
-                == ["Board", "Backlog 2", "Ready 1", "In progress 0", "Review 1", "Done 0"])
-        #expect(labels(board, "AXButton").contains("#65 Audit session cookies, no bot yet"))
-        #expect(labels(board, "AXButton").contains("#64 Rotate JWT signing keys, Travis"))
+            project.prefix(2).map(\.label) == [
+                "Customers can export their orders as CSV, so that their bookkeeping opens them "
+                    + "without work by hand. Semicolons, not commas. Opens its instructions.",
+                "Chat, Travis: I put it on #61. #62 and #63 aren't touched by it., new messages",
+            ])
+        #expect(project.prefix(2).allSatisfy { $0.role == "AXButton" })
+        #expect(
+            labels(project, "AXHeading")
+                == ["Backlog 0", "Ready 1", "In progress 2", "Review 0", "Done 1"])
+        #expect(
+            labels(project, "AXButton").contains(
+                "#63 Document the CSV columns, developer, waits for #61"))
+
+        let shop = labels(try await heard(.projects, "shop"), "AXButton")
+        #expect(shop.contains("#65 Audit session cookies, no bot yet"))
+        #expect(shop.contains("#64 Rotate JWT signing keys, Travis"))
 
         let factory = try await heard(.factory)
         #expect(
@@ -57,9 +79,24 @@ import Testing
             let heard = try await heard(tab)
             let bar = try #require(heard.first { $0.role == "AXTabGroup" })
             let tabs = heard.filter { $0.role == "AXButton" && bar.frame.contains($0.frame) }
-            #expect(tabs.map(\.label) == ["Chats", "Board", "Factory"])
+            #expect(tabs.map(\.label) == ["Travis", "Projects", "Factory"])
             #expect(tabs.map(\.isSelected) == Tabs.allCases.map { $0 == tab })
             #expect(tabs.allSatisfy { $0.frame.size == CGSize(width: 64, height: 44) })
+        }
+    }
+
+    /// The dot says something new in the lead's chat, which is in view while
+    /// its tab is in front.
+    @Test(arguments: ["all", "@lead"])
+    func theLeadsTabSaysWhatIsNew(place: String) async throws {
+        let news = { @MainActor (store: FactoryStore) in
+            let event = EventRecord(
+                seq: 9_000, factory: "acme", kind: "message.posted", subject: "channel:\(place)")
+            store.take(event, isShown: true)
+        }
+        for tab in Tabs.allCases {
+            let says = try await heard(tab, nil, news).contains { $0.label == "Travis, new messages" }
+            #expect(says == (tab != .lead), "\(tab)")
         }
     }
 
@@ -79,10 +116,17 @@ import Testing
     /// stands in it: a taller one pushed its line down and made the space
     /// between rows uneven.
     @Test func everyRowIsAsHighAsTheNext() async throws {
-        for one in try await heard(.chats) where one.role == "AXButton" && one.frame.minX == 20 {
+        for one in try await heard(.projects) where one.role == "AXButton" && one.frame.minX == 20 {
             let isMore = one.label == "4 quiet projects"
             #expect(one.frame.height == (isMore ? 44 : 70), "\(one.label)")
         }
+        // The head of a project is two lines in a tap's height, 8 over the
+        // chat's row, and the cards are rows like any other.
+        let page = try await heard(.projects, "csv-export")
+            .filter { $0.role == "AXButton" && $0.frame.minX == 20 }
+        #expect(page[0].frame.height == Space.tap)
+        #expect(page[1].frame.minY - page[0].frame.maxY == Space.s)
+        #expect(page[1...].allSatisfy { $0.frame.height == 70 }, "\(page.map(\.frame.height))")
         let measure = { (lead: Lead) in
             let row = Row {
                 LeadView(lead: lead)

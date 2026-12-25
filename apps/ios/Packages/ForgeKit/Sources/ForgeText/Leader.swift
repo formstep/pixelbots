@@ -68,4 +68,17 @@ extension ProjectInfo {
     public var start: String? {
         ForgeText.start(of: about)
     }
+
+    /// Its instructions whole, a paragraph each, with what hides marked.
+    public var paragraphs: [String] {
+        let lines = about.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let blocks = lines.split { $0.allSatisfy(\.isWhitespace) }
+        return blocks.map { marked($0.joined(separator: "\n"), .many) }
+    }
+
+    /// The bots that work in it, the lead first, by what they're called.
+    public func team(_ leader: Leader) -> [String] {
+        let lead: [String] = if case .bot(let lead) = leader { [lead.id] } else { [] }
+        return (lead + bots.filter { !lead.contains($0) }).map(leader.shown)
+    }
 }

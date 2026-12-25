@@ -3,84 +3,24 @@ import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
 
-/// A page's name, first on each tab's first screen. After "Board" stands
-/// whose it is, as a menu when there are several to choose from.
+/// A page's name, first on the first screens of Projects and Factory: their
+/// tabs have no words.
 struct PageName: View {
-    struct Choice {
-        let name: String
-        let isChosen: Bool
-        let choose: () -> Void
-    }
-
     let tab: Tabs
-    var of: String?
-    var choices: [Choice] = []
 
-    @Environment(\.measures) private var measures
+    init(_ tab: Tabs) {
+        self.tab = tab
+    }
 
     var body: some View {
-        // On one line where they fit, else under each other.
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) { parts }
-            VStack(alignment: .leading, spacing: 0) { parts }
-        }
-        .padding(.top, Space.m)
-        .padding(.bottom, Space.s)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private var parts: some View {
-        Text(verbatim: tab.rawValue)
+        // The lead's tab has its name in the bar.
+        Text(verbatim: tab.name(LeadTab()))
             .type(.title2)
             .foregroundStyle(Paint.text)
             .accessibilityAddTraits(.isHeader)
-        if !choices.isEmpty {
-            menu
-        } else if let of {
-            name(of)
-        }
-    }
-
-    private func name(_ of: String) -> some View {
-        Text(verbatim: of)
-            .type(.title2Regular)
-            .foregroundStyle(Paint.muted)
-    }
-
-    private var menu: some View {
-        Menu {
-            ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
-                Toggle(isOn: Binding(get: { choice.isChosen }, set: { _ in choice.choose() })) {
-                    Text(verbatim: choice.name)
-                }
-            }
-        } label: {
-            ProjectButton(name: of ?? choices.first { $0.isChosen }?.name ?? "")
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: "\(of ?? ""). Boards"))
-    }
-}
-
-/// The project after "Board" when it opens the menu of boards: 44 to tap, in
-/// the room of its line.
-struct ProjectButton: View {
-    let name: String
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        let line = measures.title2.line
-        let rise = measures.title2.size * Symbol.menu.rise
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Text(verbatim: name)
-                .type(.title2Regular)
-            Symbol.menu.image
-                .font(Symbol.menu.font(beside: .title2Regular, measures))
-                .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + rise }
-        }
-        .foregroundStyle(Paint.muted)
-        .contentShape(.rect.inset(by: min(0, (line - Space.tap) / 2)))
+            .padding(.top, Space.m)
+            .padding(.bottom, Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -216,4 +156,6 @@ enum Motion {
     /// The keyboard's own, for what changes with it. The system has no name
     /// for it: this is what a film of iOS 27.3 measures.
     static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
+    /// How long a measured height must stand still before it counts.
+    static let layout = Duration.milliseconds(100)
 }
