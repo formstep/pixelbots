@@ -1,4 +1,4 @@
-import ForgeText
+@testable import ForgeText
 import ForgeWire
 import SwiftUI
 import Testing
@@ -30,6 +30,25 @@ import Testing
 
     private func labels(_ heard: [Stage.Heard], _ role: String) -> [String] {
         heard.filter { $0.role == role }.map(\.label)
+    }
+
+/// An icon is a character of a font, in Unicode's private use, and has
+    /// no name: nothing that's read may have one in it.
+    @Test func noIconIsReadAsACharacter() async throws {
+        var all: [Stage.Heard] = []
+        for tab in [Tabs.lead, .projects, .factory] {
+            all += try await heard(tab)
+        }
+        all += try await heard(.projects, "csv-export")
+        try #require(all.count > 40)
+        let isPrivate = { (text: String) in
+            text.unicodeScalars.contains { (0xE000...0xF8FF).contains($0.value) }
+        }
+        for one in all {
+            #expect(!isPrivate(one.label) && !isPrivate(one.value ?? ""), "\(one.label)")
+        }
+        let line = SecondLine(.words("ops"), .status(Standing(.failed, "failed", .bad)))
+        #expect(line.spoken == "ops, failed")
     }
 
     @Test func aRowIsOneButtonThatReadsWhole() async throws {

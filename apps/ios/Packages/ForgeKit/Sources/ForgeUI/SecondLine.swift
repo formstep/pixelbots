@@ -35,6 +35,9 @@ struct SecondLineView: View {
         text
             .type(.subheadline)
             .foregroundStyle(Paint.muted)
+            // A mark is a character of the icons' font, which has no name
+            // to read: the line is read by its words.
+            .accessibilityLabel(Text(verbatim: line.spoken))
     }
 
     private var text: Text {

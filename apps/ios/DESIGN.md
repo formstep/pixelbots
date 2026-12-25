@@ -367,7 +367,7 @@ old ones; the table says what the app draws.
 | Quiet | `circle` |
 | Done, "answered" | `check` |
 | Failed, refused, not sent, a read that failed | `warning-circle` |
-| Taking a picture off a message, closing a picture | `x` |
+| Taking a picture off a message | `x` |
 | Stopped, interrupted, paused, the Stop button | `stop-fill` |
 | A warning in an ask, the day's tokens used up | `exclamation-mark` |
 | A row that opens something | `caret-right` |
@@ -391,7 +391,7 @@ old ones; the table says what the app draws.
 | The system's own | SF Symbol |
 |---|---|
 | Back | `chevron.left` |
-| Closing a sheet | `xmark` |
+| Closing a sheet or a picture shown whole | `xmark` |
 | A menu: Settings, a factory with a problem, the chosen factory | `gearshape`, `exclamationmark`, `checkmark` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
