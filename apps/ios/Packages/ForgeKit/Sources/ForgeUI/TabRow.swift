@@ -98,7 +98,7 @@ struct TabRow: View {
                 Label {
                     Text(verbatim: name)
                 } icon: {
-                    tab.symbol(isChosen: isChosen).image
+                    tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
                 }
             }
         }
@@ -114,8 +114,8 @@ struct TabRow: View {
                 .fixedSize()
                 .offset(y: -Fixed.tabSparkRise)
         } else {
-            tab.symbol(isChosen: isChosen).image
-                .font(.system(size: Fixed.tabSymbol, weight: .medium))
+            tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
+                .fixedSize()
         }
     }
 }

@@ -67,8 +67,7 @@ struct Opens: View {
 
     var body: some View {
         if !size.isAccessibilitySize {
-            Symbol.opens.image
-                .font(Symbol.opens.font(beside: .subheadline, measures))
+            Symbol.opens.drawn(beside: .subheadline, measures)
                 .foregroundStyle(Paint.muted)
                 .opacity(0.6)
                 .accessibilityHidden(true)
@@ -81,17 +80,12 @@ struct LeadSymbol: View {
     let symbol: Symbol
     var paint = Paint.muted
 
-    /// Against a spark's character. The mockups' 0.66 is a box with room
-    /// around the drawing; a symbol's own size has none.
-    private static let share: CGFloat = 0.5
-
     @Environment(\.measures) private var measures
 
     var body: some View {
-        symbol.image
-            // They share a column with bold sparks.
-            .font(.system(size: measures.leadSize * Self.share, weight: .semibold))
+        symbol.drawn(measures.leadSize * symbol.leadShare)
             .foregroundStyle(paint)
+            .fixedSize()
             .frame(width: measures.lead, height: measures.line)
             .accessibilityHidden(true)
     }

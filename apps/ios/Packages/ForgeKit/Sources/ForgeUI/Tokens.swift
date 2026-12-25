@@ -84,14 +84,14 @@ enum Fixed {
     static let promptWords: CGFloat = 11
     /// The disc of a button in the prompt, and the symbol on it.
     static let disc: CGFloat = 36
-    static let discSymbol: CGFloat = 17
+    static let discSymbol: CGFloat = 20
     /// How wide a tab is, and the size of its symbol.
     static let tab: CGFloat = 64
-    static let tabSymbol: CGFloat = 17
+    static let tabSymbol: CGFloat = 26
     /// The lead's spark in its tab, and how far it's raised: Menlo draws it
     /// under the middle of its line.
-    static let tabSpark: CGFloat = 30
-    static let tabSparkRise: CGFloat = 2
+    static let tabSpark: CGFloat = 44
+    static let tabSparkRise: CGFloat = 3
     /// Where the dot stands in the lead's tab, from its top leading corner.
     static let tabDot = CGSize(width: 44, height: 8)
     /// What the system's bar puts between a button's edge and its label, and
@@ -180,9 +180,18 @@ struct Measures {
             : .custom(name, fixedSize: scale(face).size)
     }
 
+    /// The icons' font beside words of a style, an icon's square `share` of
+    /// their size. It grows as they do.
+    func icon(_ name: String, _ face: Typeface, share: CGFloat) -> Font {
+        Faces.register()
+        return isPhone
+            ? .custom(name, size: Measures(.large).scale(face).size * share, relativeTo: face.style)
+            : .custom(name, fixedSize: scale(face).size * share)
+    }
+
     /// The face of a spark, in the terminal's cell.
-    func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
-        isBold ? Self.spark(leadSize * share) : .custom("Menlo-Regular", fixedSize: leadSize * share)
+    func spark() -> Font {
+        Self.spark(leadSize)
     }
 
     /// A spark beside a name in running text: Menlo draws them small.

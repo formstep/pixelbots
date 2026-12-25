@@ -109,9 +109,14 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)
 }
 
+/// The icons are DESIGN.md's by name (IconTests has what each is in its
+/// font), and what the system draws is this system's own.
 @Test func theSymbolsAreDesignMdsAndThisSystemsOwn() throws {
     let design = try Repository.text("apps/ios/DESIGN.md")
     for symbol in Symbol.allCases {
+        #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
+    }
+    for symbol in SystemSymbol.allCases {
         #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
         #expect(NSImage(systemSymbolName: symbol.rawValue, accessibilityDescription: nil) != nil)
     }

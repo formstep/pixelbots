@@ -42,7 +42,8 @@ struct EmptyLine: View {
 }
 
 /// A read that failed: forged's own words, and another try. What was there
-/// stays under it.
+/// stays under it. Its mark is grey: nothing is lost, and it often passes by
+/// itself, which a run that failed doesn't.
 struct FailureLine: View {
     let words: String
     let retry: () -> Void
@@ -53,7 +54,7 @@ struct FailureLine: View {
     var body: some View {
         let line = measures.subheadline.line
         HStack(alignment: .top, spacing: Space.m) {
-            LeadSymbol(symbol: .failed, paint: .bad)
+            LeadSymbol(symbol: .failed, paint: .muted)
                 .frame(height: line)
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {

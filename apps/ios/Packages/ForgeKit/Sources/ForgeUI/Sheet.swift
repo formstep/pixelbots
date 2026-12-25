@@ -43,7 +43,7 @@ struct Sheet<Content: View>: View {
                     Button {
                         dismiss()
                     } label: {
-                        Symbol.failed.image
+                        SystemSymbol.close.image
                     }
                     .accessibilityLabel("Close")
                 }

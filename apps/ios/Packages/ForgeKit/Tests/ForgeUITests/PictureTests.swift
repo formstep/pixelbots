@@ -38,7 +38,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test(arguments: [
         (Scene.lead, [Paint.botSky]), (.projects, []), (.shop, [.botSky, .botLime]),
         (.csvExport, [.botLime, .botViolet]),
-        (.factory, [.bad, .good, .botLime, .botViolet, .botRose]),
+        (.factory, [.badSoft, .good, .botLime, .botViolet, .botRose]),
     ] as [(Scene, [Paint])])
     func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint]) async throws {
         let session = try await Demo(project: scene.project).session
@@ -328,7 +328,13 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 }
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, scene)
-                #expect(drawn.has(.bad, setting.scheme))
+                // Its mark is grey before the words, and no red: it isn't
+                // a run that failed.
+                let mark = CGRect(
+                    x: Space.margin, y: said.frame.minY, width: Measures(setting.size).lead,
+                    height: Measures(setting.size).subheadline.line)
+                #expect(drawn.has(.muted, in: mark, setting.scheme), "\(scene), \(setting.name)")
+                #expect(!drawn.has(.bad, in: mark, setting.scheme), "\(scene), \(setting.name)")
                 #expect(heard.contains { $0.label == stays } || setting.size != .large, "\(scene)")
                 try drawn.keep("\(scene.name)-failed-\(setting.name)")
             }

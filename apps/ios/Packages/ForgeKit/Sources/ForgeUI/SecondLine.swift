@@ -61,9 +61,7 @@ extension Text {
         let word = Text(verbatim: said).foregroundStyle(Paint(wordOf: standing.tone))
         guard let mark = standing.mark else { return word }
         let symbol = Symbol(mark)
-        let image = Text(symbol.image)
-            .font(symbol.font(marking: .subheadline, measures))
-            .baselineOffset(measures.subheadline.size * symbol.rise)
+        let image = symbol.drawn(marking: .subheadline, measures)
             .foregroundStyle(Paint(markOf: standing.tone))
         return Text("\(image)\u{A0}\(word)")
     }

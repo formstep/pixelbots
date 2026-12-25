@@ -23,7 +23,7 @@ struct WaitingMark: View {
             Label {
                 Text(verbatim: waitForYou(count))
             } icon: {
-                Symbol.asks.image
+                Symbol.asks.drawn(beside: .headline, Measures(.large))
             }
         }
     }
@@ -36,8 +36,7 @@ struct WaitingLabel: View {
 
     var body: some View {
         HStack(spacing: Space.xs) {
-            Symbol.asks.image
-                .font(Symbol.asks.font(beside: .headline, measures))
+            Symbol.asks.drawn(beside: .headline, measures)
                 .foregroundStyle(Paint.accentFill)
             Text(verbatim: "\(count)")
                 .font(measures.font(.headline))
@@ -156,8 +155,7 @@ private struct Parts: View {
                     .font(measures.spark(beside: .headline))
                     .foregroundStyle(spark.paint)
             case .project:
-                Symbol.project.image
-                    .font(Symbol.project.font(beside: .headline, measures))
+                Symbol.project.drawn(beside: .headline, measures)
                     .foregroundStyle(Paint.muted)
             case .words: EmptyView()
             }
@@ -189,7 +187,7 @@ struct FactoryMenu: View {
                     Label {
                         Text("Settings")
                     } icon: {
-                        Symbol.settings.image
+                        SystemSymbol.settings.image
                     }
                 }
             } label: {
@@ -215,7 +213,7 @@ struct FactoryMenu: View {
                 Text(verbatim: under)
             }
             if factory.standing?.mark == .warns {
-                Symbol.warns.image
+                SystemSymbol.warns.image
             }
         }
     }
@@ -253,8 +251,7 @@ struct FactoryLabel: View {
                     .rotationEffect(.degrees(45))
                     .padding(.horizontal, Fixed.elsewhereRoom)
             }
-            Symbol.menu.image
-                .font(Symbol.menu.font(beside: .headline, measures))
+            Symbol.menu.drawn(beside: .headline, measures)
                 .foregroundStyle(Paint.muted)
         }
     }

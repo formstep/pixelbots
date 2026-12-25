@@ -296,8 +296,7 @@ private struct Disc: View {
     var body: some View {
         Button {
         } label: {
-            symbol.image
-                .font(.system(size: Fixed.discSymbol, weight: .semibold))
+            symbol.drawn(Fixed.discSymbol)
                 .foregroundStyle(Paint.muted)
                 .frame(width: Fixed.disc, height: Fixed.disc)
                 .background(Paint.raised, in: .circle)

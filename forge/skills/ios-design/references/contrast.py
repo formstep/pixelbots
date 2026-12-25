@@ -15,7 +15,7 @@ def lum(c):
     return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
 def ratio(a, b):
     x, y = sorted((lum(a), lum(b)), reverse=True); return (x + 0.05) / (y + 0.05)
-TEXT = ["text", "muted", "accent", "good", "bad", "bot-sky", "bot-violet", "bot-teal", "bot-rose", "bot-lime",
+TEXT = ["text", "muted", "accent", "good", "bad", "bad-soft", "bot-sky", "bot-violet", "bot-teal", "bot-rose", "bot-lime",
         "bot-orchid", "mark-heading", "mark-code", "mark-link", "code-keyword", "code-name", "code-string", "code-number"]
 for name, t in (("dark", dark), ("light", light)):
     canvas = rgb(t["canvas"])

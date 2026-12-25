@@ -34,6 +34,7 @@
   --on-accent: #181818;
   --good: #86C79A;
   --bad: #E39187;
+  --bad-soft: #C79A94;
   --bot-sky: #7FB4E0;
   --bot-violet: #B79BE8;
   --bot-teal: #6FC7C1;
@@ -122,6 +123,7 @@
   --on-accent: #1A1A1A;
   --good: #1B6E3F;
   --bad: #AD3527;
+  --bad-soft: #854F49;
   --bot-sky: #1B659F;
   --bot-violet: #6646BC;
   --bot-teal: #15716A;
@@ -243,7 +245,7 @@ b, strong { font-weight: 600; }
 /* The system's tab bar. */
 .tabbar { position: absolute; left: 21px; right: 21px; bottom: var(--foot); height: 62px; z-index: 25; padding: 4px; border-radius: 31px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--glass); border: var(--hair) solid var(--glass-edge); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: var(--shadow); }
 .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 27px; color: var(--muted); font: 500 10px/12px var(--sans); }
-.tab .sym { font-size: 24px; }
+.tab .sym { font-size: 26px; }
 .tab.on { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
 
 /* Where content runs under a floating bar it fades: the system's scroll edge effect. */
@@ -253,6 +255,8 @@ b, strong { font-weight: 600; }
 
 /* ---------- symbols: masks, colored by the text around them. Each stands for an SF Symbol. */
 
+/* The app draws Phosphor's icons (Bold and Fill, apps/ios/DESIGN.md, Symbols); these masks are the
+   mockups' older drawings, after SF Symbols, and keep their names. */
 .sym { display: inline-block; flex: none; width: 1em; height: 1em; background: currentColor; -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; vertical-align: -0.14em; }
 
 .sym-chevron-left { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 5l-7 7 7 7'/%3E%3C/svg%3E"); }
@@ -640,7 +644,7 @@ b, strong { font-weight: 600; }
 [data-size^="ax"] .row-tail { overflow-wrap: anywhere; min-width: 0; }
 [data-size^="ax"] .alone .lede { max-width: 100%; overflow-wrap: anywhere; }
 
-.row-lead.bad { color: var(--bad); }
+.row-lead.bad { color: var(--bad-soft); }   /* what failed: red halfway to grey */
 
 .status.asks .sym { color: var(--accent-fill); }
 
@@ -668,7 +672,7 @@ b, strong { font-weight: 600; }
 /* Three symbols, no bar. Each is a tap of 64 by 44; the chosen one is filled, on a capsule. */
 .tabs { display: flex; justify-content: center; gap: var(--space-l); height: var(--tap); }
 .tabs .tab { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 0; width: 64px; height: var(--tap); border-radius: 22px; color: var(--muted); background: transparent; }
-.tabs .tab .sym { font-size: 24px; }
+.tabs .tab .sym { font-size: 26px; }
 .tabs .tab.on { color: var(--text); background: var(--raised); }
 
 /* The page's name, in the page. */
@@ -726,7 +730,7 @@ html[data-device="se"] { --keyboard: 260px; }
 [data-theme="light"] .keyboard { background: var(--raised); }
 [data-theme="light"] .keys i { background: var(--field); }
 
-.failure > .sym { color: var(--bad); font-size: 0.9em; margin-top: 0.2em; }
+.failure > .sym { color: var(--muted); font-size: 0.9em; margin-top: 0.2em; }
 
 /* A failure in a list: "Try again" is 44 high to tap and takes the room of one line. */
 .failure .row-lead { height: 1lh; }
@@ -819,7 +823,7 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* The lead's tab is its spark, in the tabs' greys. The dot says it wrote something new. */
 .tabs .tab { position: relative; }
-.tabs .tab .spark { font-size: 30px; translate: 0 -2px; }   /* Menlo draws it 2 under the middle of its line */
+.tabs .tab .spark { font-size: 44px; translate: 0 -3px; }   /* as heavy as the icons beside it; Menlo draws it 3 under the middle of its line */
 .tabs .tab .unread { position: absolute; left: 44px; top: 8px; }
 
 /* The lead's chat is a tab's first screen: the factory's name gives way to the title in the middle. */

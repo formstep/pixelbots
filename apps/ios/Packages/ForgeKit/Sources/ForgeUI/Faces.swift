@@ -3,7 +3,8 @@ import SwiftUI
 
 // The typefaces of apps/ios/DESIGN.md. The sans is a file in this package,
 // under the SIL Open Font License, which lies beside it; the serif and the
-// monospaced face are the system's.
+// monospaced face are the system's. The icons are Phosphor's own two fonts,
+// under the MIT License, which lies beside them.
 
 /// The face of everything Forge or a person says.
 enum Faces {
@@ -22,9 +23,23 @@ enum Faces {
         return "\(sans)-\(cut)"
     }
 
+    /// The icons' two cuts, as their files call them: lines of one
+    /// weight, and the same shapes filled.
+    static let icons = "Phosphor-Bold"
+    static let filledIcons = "Phosphor-Fill"
+    static let iconsFolder = "Phosphor"
+
     /// The files of the faces, in this package.
     static var files: [URL] {
-        Bundle.module.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts/\(sans)") ?? []
+        files(in: sans)
+    }
+
+    static var iconFiles: [URL] {
+        files(in: iconsFolder)
+    }
+
+    private static func files(in folder: String) -> [URL] {
+        Bundle.module.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts/\(folder)") ?? []
     }
 
     /// Makes the faces known to this process, once. A face that isn't known
@@ -34,8 +49,8 @@ enum Faces {
     }
 
     static let isRegistered: Bool = {
-        let urls = files
-        return !urls.isEmpty
+        let urls = files + iconFiles
+        return !files.isEmpty && !iconFiles.isEmpty
             && urls.allSatisfy { CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil) }
     }()
 }
