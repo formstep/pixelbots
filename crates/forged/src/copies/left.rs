@@ -256,7 +256,7 @@ async fn commit(
         bot: run.map_or("forge", |run| run.bot.as_str()),
         message: &message,
     };
-    Ok(match step::commit(top, &env, branch, said).await {
+    Ok(match step::commit(top, &env, branch, said, None).await {
         Ok(Some(work)) => Left::Written(Unlanded {
             sha: work.sha,
             parent: work.parent,

@@ -22,6 +22,11 @@ use tokio::time::timeout;
 
 pub mod branches;
 pub mod copying;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "a card's work comes in with it next (card #124)")
+)]
+pub mod merging;
 mod refs;
 mod restore;
 mod settings;
@@ -140,12 +145,7 @@ pub async fn repo_settings(
         "--get-regexp",
         pattern,
     ];
-    let mut cmd = command(cwd, env, &args, Fed::Stdin);
-    cmd.stdin(Stdio::null());
-    let out = timeout(GIT_TIMEOUT, process::output(&mut cmd))
-        .await
-        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
-        .map_err(|e| format!("git can't be started: {e}"))?;
+    let out = output(cwd, env, &args).await?;
     // Nothing matched: git says so by its status, 1, and writes nothing.
     if out.status.code() == Some(1) && out.stdout.is_empty() {
         return Ok(Vec::new());
@@ -305,13 +305,31 @@ async fn git_with(
     args: &[&str],
     stdin: Stdio,
 ) -> Result<Vec<u8>, String> {
+    finished(args, ended(cwd, env, args, stdin).await?)
+}
+
+/// Run one of Forge's own git commands whose status says more than whether
+/// it failed: all it wrote, and how it ended.
+async fn output(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+) -> Result<std::process::Output, String> {
+    ended(cwd, env, args, Stdio::null()).await
+}
+
+async fn ended(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    stdin: Stdio,
+) -> Result<std::process::Output, String> {
     let mut cmd = command(cwd, env, args, Fed::Stdin);
     cmd.stdin(stdin);
-    let out = timeout(GIT_TIMEOUT, process::output(&mut cmd))
+    timeout(GIT_TIMEOUT, process::output(&mut cmd))
         .await
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
-        .map_err(|e| format!("git can't be started: {e}"))?;
-    finished(args, out)
+        .map_err(|e| format!("git can't be started: {e}"))
 }
 
 /// Run one of Forge's own git commands; its stdout, or `None` if it writes
@@ -529,10 +547,15 @@ fn finished(args: &[&str], out: std::process::Output) -> Result<Vec<u8>, String>
     if out.status.success() {
         Ok(out.stdout)
     } else {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let first = said(err.lines().next().unwrap_or(""));
-        Err(format!("`git {}` failed: {first}", args.join(" ")))
+        Err(failed(args, &out))
     }
+}
+
+/// Why a git command that ended as `out` failed, in its first words.
+fn failed(args: &[&str], out: &std::process::Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    let first = said(err.lines().next().unwrap_or(""));
+    format!("`git {}` failed: {first}", args.join(" "))
 }
 
 /// The most of a line of git's that Forge says.
