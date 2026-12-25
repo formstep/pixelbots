@@ -114,7 +114,7 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
 | Part | Refused |
 |---|---|
 | **A new bot, or new instructions for one** (a new kind of ask, behind a rule in `bot.toml` that only the lead has) | From any run but one your own typed message started. From a run that read something from outside. An answer that's kept: you say yes each time |
-| **What it may do** | Anything but what a bot that Forge ships may do. Any change to an existing bot's permissions, the lead's included |
+| **What it may do** | Anything but what a bot that Forge ships may do. What the shipped lead may do, as that includes proposing bots. Any change to an existing bot's permissions, the lead's included |
 | **Its files** | The bot never writes them. Forge does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
 | **Its name** | One that's taken, by a bot, a project or `all` |
 | **From the iPhone** | "Answer this on the Mac" |
