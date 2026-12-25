@@ -3,7 +3,7 @@
 //! its bot; never beside a workflow run it started that still goes, and
 //! with the card's text, fenced where a bot wrote it, as every step's task.
 
-use crate::harness::{Daemon, asked, call, history, refusal, run_to_end};
+use crate::harness::{self, Daemon, call, history, post, refusal};
 use crate::routines::project;
 use crate::workflows::{get, tried, until, workflow};
 use forge::client::Client;
@@ -88,27 +88,33 @@ async fn a_card_in_ready_starts_its_workflow() {
     assert!(task.contains("It works on card #1."), "{task}");
     assert!(task.contains("Export orders as CSV"), "{task}");
     assert!(task.contains("GET /orders.csv with a header row"), "{task}");
-    let all = history(&client, "all").await;
-    assert!(
-        all.iter().any(|m| m.text.contains(
-            "card #1 came into Ready: workflow `feature` works on it as workflow run #1."
-        )),
-        "{all:?}"
+    let on = history(&client, "#1").await;
+    let lines: Vec<&str> = on.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        lines[0],
+        "card #1 came into Ready: workflow `feature` works on it as workflow run #1."
     );
+    assert!(lines.contains(&"Built."), "its step too: {lines:?}");
+    assert_eq!(
+        lines.last(),
+        Some(&"workflow `feature` #1 is done."),
+        "{lines:?}"
+    );
+    assert_eq!(history(&client, "all").await, [], "nothing elsewhere");
     let shown = show(&client, card.number).await;
     let run = shown.workflow_run.expect("still shown");
     assert_eq!(run.status, forge_proto::WorkflowStatus::Completed);
 }
 
 /// A card whose workflow run still goes doesn't start another when it
-/// comes into Ready again, and you can't make its bot's run its own.
+/// comes into Ready again, nor a run of its bot when you ask for one: your
+/// message waits on the card.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_never_starts_beside_its_workflow_run() {
-    let read = [FakeTurn::text("Read.")];
-    let d = Daemon::start_with(read, |f| workflow(f, "waits", WAITS)).await;
+    let d = Daemon::start_with([], |f| workflow(f, "waits", WAITS)).await;
     let dir = project();
     d.link(dir.path()).await;
-    let (client, mut notes) = d.watcher().await;
+    let client = d.client().await;
     let card = card(&client, "Export orders as CSV").await;
     let started = move_to(&client, &card, "ready").await;
     until(&client, 1, WorkflowStatus::Paused).await;
@@ -120,11 +126,14 @@ async fn a_card_never_starts_beside_its_workflow_run() {
         call(&client, method::WORKFLOW_RUNS, json!({ "limit": 10 })).await;
     assert_eq!(runs.len(), 1);
 
-    // Named to its bot, it's only there to read.
-    run_to_end(&client, &mut notes, "@developer work on #1", "completed").await;
-    let given = asked(&d, 0);
-    assert!(given.contains("Card #1 is on project `app`"), "{given}");
-    assert!(given.contains("It's here to read"), "{given}");
+    let asked = post(&client, "all", "@developer work on #1").await;
+    assert_eq!(
+        (asked.message.channel.as_str(), &*asked.runs),
+        ("#1", &[][..])
+    );
+    let note = asked.note.expect("it's said what came of it");
+    assert!(note.starts_with("it waits on #1: "), "{note}");
+    assert_eq!(harness::runs(&client).await, []);
     let still = show(&client, card.number).await;
     assert_eq!((still.column, still.run), (CardColumn::Ready, None));
 }

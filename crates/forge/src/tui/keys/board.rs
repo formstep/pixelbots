@@ -415,6 +415,8 @@ pub(crate) mod tests {
             text: "esc? no: q".into(),
             preview: PostPreview {
                 mentioned: false,
+                channel: String::new(),
+                note: None,
                 runs: Vec::new(),
                 unknown_mentions: Vec::new(),
             },
@@ -451,6 +453,8 @@ pub(crate) mod tests {
             text: "quote them".into(),
             preview: PostPreview {
                 mentioned: false,
+                channel: String::new(),
+                note: None,
                 runs: vec![planned("developer")],
                 unknown_mentions: Vec::new(),
             },
@@ -477,6 +481,8 @@ pub(crate) mod tests {
                 text: "@qa check @ghost".into(),
                 preview: PostPreview {
                     mentioned: true,
+                    channel: String::new(),
+                    note: None,
                     runs: vec![planned("qa")],
                     unknown_mentions: vec!["ghost".into()],
                 },

@@ -701,13 +701,17 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
         &PostResult {
             message,
             runs: Vec::new(),
+            note: Some("it waits on #80".into()),
             unknown_mentions: vec!["qq".into()],
         },
-        &json!({ "message": message_wire, "runs": [], "unknown_mentions": ["qq"] }),
+        &json!({ "message": message_wire, "runs": [], "note": "it waits on #80",
+            "unknown_mentions": ["qq"] }),
     );
     on_the_wire(
         &PostPreview {
             mentioned: true,
+            channel: "#80".into(),
+            note: None,
             runs: vec![PlannedRun {
                 bot: "qa".into(),
                 model: Some("sonnet".into()),
@@ -717,12 +721,16 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
             unknown_mentions: Vec::new(),
         },
         &json!({
-            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null,
+            "mentioned": true, "channel": "#80", "note": null, "runs": [{ "bot": "qa", "model": "sonnet", "card": null,
                 "project": "shop" }],
             "unknown_mentions": [],
         }),
     );
     let planned: PostPreview = read(json!({ "mentioned": false, "runs": [{ "bot": "qa" }] }));
+    assert_eq!(
+        (planned.channel.as_str(), planned.note.as_deref()),
+        ("", None)
+    );
     assert_eq!(
         (
             planned.runs[0].model.as_deref(),

@@ -25,7 +25,7 @@ fn what_a_bot_said_is_fenced_and_a_long_message_cut() {
         "{fenced}"
     );
     assert_eq!(fenced.matches("</untrusted>").count(), 1, "{fenced}");
-    let yours = |text: &str| written("you", "you", text);
+    let yours = |text: &str| written("you", "you", &cut(text, MESSAGE_CHARS));
     assert_eq!(yours("Ship it."), "Written by you:\nShip it.");
     let long = yours(&"a".repeat(MESSAGE_CHARS + 5));
     assert!(long.ends_with(&format!("{} […]", "a".repeat(10))), "cut");

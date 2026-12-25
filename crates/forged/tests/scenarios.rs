@@ -24,8 +24,12 @@ mod browser;
 mod budgets;
 #[path = "scenarios/build_feature.rs"]
 mod build_feature;
+#[path = "scenarios/card_follows.rs"]
+mod card_follows;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
+#[path = "scenarios/card_work.rs"]
+mod card_work;
 #[path = "scenarios/card_workflows.rs"]
 mod card_workflows;
 #[path = "scenarios/change_cards.rs"]

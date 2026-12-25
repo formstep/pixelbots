@@ -424,7 +424,7 @@ async fn finish_setup_changes_nothing_outside_its_setup() {
         n += 2;
     }
 
-    // A card's work for it, in its chat, isn't part of it either.
+    // A card's work for it isn't part of it either.
     d.fake.push(finish());
     let new = json!({ "title": "Fix it", "assignee": { "bot": "developer" } });
     let card: forge_proto::CardInfo = client.call(method::CARD_CREATE, new).await.expect("made");
@@ -435,7 +435,7 @@ async fn finish_setup_changes_nothing_outside_its_setup() {
         .iter()
         .find(|r| r.card == Some(card.number))
         .expect("its run");
-    assert_eq!(work.channel, "@developer");
+    assert_eq!(work.channel, "#1");
     event(&mut notes, "run.completed", &format!("run:{}", work.number)).await;
     assert!(!offered_finish(&d, n));
     assert!(!told(&d, n).contains("Your setup"));

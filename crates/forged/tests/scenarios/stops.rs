@@ -126,46 +126,52 @@ async fn a_stop_ends_the_named_bots_runs_there_and_no_others() {
     let lead = number(&post(&client, "all", "@lead look").await);
     let here = number(&post(&client, "all", "@developer look").await);
     let take = format!("take #{}", card.number);
-    let chat = number(&post(&client, "@developer", &take).await);
+    let of_card = number(&post(&client, "@developer", &take).await);
+    let at_work = "developer is still at work on #1.";
     for _ in 0..3 {
         next_ask(&mut notes).await;
     }
     assert_eq!(
-        run_detail(&client, chat).await.run.card,
+        run_detail(&client, of_card).await.run.card,
         Some(card.number),
         "it's the card's own run"
     );
 
     post(&client, "all", "@developer stop").await;
-    let now = [lead, here, chat].map(|run| status(&client, run));
-    let [lead_now, here_now, chat_now] = now;
+    let now = [lead, here, of_card].map(|run| status(&client, run));
+    let [lead_now, here_now, card_now] = now;
     assert_eq!(lead_now.await, RunStatus::Waiting);
     assert_eq!(here_now.await, RunStatus::Cancelled);
-    assert_eq!(chat_now.await, RunStatus::Waiting);
+    assert_eq!(card_now.await, RunStatus::Waiting);
     let mut open: Vec<_> = approvals(&client).await.iter().map(|a| a.run).collect();
     open.sort_unstable();
-    assert_eq!(open, [Some(lead), Some(chat)], "its ask is withdrawn");
+    assert_eq!(open, [Some(lead), Some(of_card)], "its ask is withdrawn");
     let withdrawn = all_approvals(&client).await;
     let withdrawn = withdrawn.iter().find(|a| a.run == Some(here));
     assert_eq!(withdrawn.expect("its ask").status, ApprovalStatus::Expired);
 
     post(&client, "all", "@developer stop").await;
     post(&client, "all", "stop, everyone").await;
+    post(&client, "@developer", "Stop").await;
     assert_eq!(status(&client, lead).await, RunStatus::Cancelled);
-    assert_eq!(status(&client, chat).await, RunStatus::Waiting);
+    assert_eq!(status(&client, of_card).await, RunStatus::Waiting);
     assert_eq!(
         forge_said(&client, "all").await,
         [
-            format!("Stopped 1 run: developer #{here}."),
-            format!("Nothing is running here. developer's #{chat} is waiting in its own chat."),
-            format!("Stopped 1 run: lead #{lead}."),
+            format!("Stopped 1 run: developer #{here}. {at_work}"),
+            format!("Nothing is running here. {at_work}"),
+            format!("Stopped 1 run: lead #{lead}. {at_work}"),
         ]
     );
+    assert_eq!(
+        forge_said(&client, "@developer").await,
+        [format!("Nothing is running here. {at_work}")]
+    );
 
-    post(&client, "@developer", "Stop").await;
+    post(&client, "#1", "Stop").await;
     all_stopped(&client, 3).await;
-    let line = format!("Stopped 1 run: developer #{chat}.");
-    assert_eq!(forge_said(&client, "@developer").await, [line]);
+    let line = format!("Stopped 1 run: developer #{of_card}.");
+    assert_eq!(forge_said(&client, "#1").await.last(), Some(&line));
     assert_eq!(approvals(&client).await, []);
 }
 

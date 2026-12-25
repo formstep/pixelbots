@@ -70,6 +70,7 @@ mod tests {
                 of(2, "lead", "roll_call"),
                 of(3, "qa", "roll_call"),
             ],
+            note: None,
             unknown_mentions: vec!["ghost".into()],
         };
         let posted = posted(result);

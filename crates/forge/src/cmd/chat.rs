@@ -21,9 +21,10 @@ enum Forged {
     Left,
 }
 
-/// Post one message, print the replies, return when every run it started
-/// ends or waits for your answer, once the notice of what it asks (and how
-/// to answer) is printed.
+/// Post one message, print the replies from where it went (one that starts
+/// or continues a card's work goes to the card), return when every run it
+/// started ends or waits for your answer, once the notice of what it asks
+/// (and how to answer) is printed.
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
@@ -32,13 +33,13 @@ pub async fn say(
     text: String,
 ) -> anyhow::Result<()> {
     let mut notes = subscribed(&mut client, factory.clone()).await?;
-    let mut printer = Printer::for_channel(&channel);
-    printer.posted(&text);
     let result: PostResult = client
         .call(method::CHANNEL_POST, post(factory, &channel, &text))
         .await?;
+    let mut printer = Printer::for_channel(&result.message.channel);
+    printer.posted(&text);
     let started = result.runs.iter().map(|r| r.id.clone());
-    let said = match report_unknown(&result, &mut printer) {
+    let said = match report(&result, &channel, &mut printer) {
         Ok(()) => replies(&mut printer, &mut notes, started).await,
         Err(e) => Err(e),
     };
@@ -178,7 +179,11 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
     }
 }
 
-fn report_unknown(result: &PostResult, printer: &mut Printer<impl Write>) -> io::Result<()> {
+/// Print what came of a message written in `channel` besides its runs.
+fn report(result: &PostResult, channel: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
+    if result.message.channel != channel {
+        printer.note(&format!("forge: sent to {}", result.message.channel))?;
+    }
     // Only on a card is `@all` nobody's name.
     let (all, unknown): (Vec<&String>, Vec<&String>) =
         result.unknown_mentions.iter().partition(|m| *m == "all");
@@ -189,7 +194,9 @@ fn report_unknown(result: &PostResult, printer: &mut Printer<impl Write>) -> io:
     if !all.is_empty() {
         printer.note("forge: @all asks nobody on a card")?;
     }
-    if result.runs.is_empty() {
+    if let Some(note) = &result.note {
+        printer.note(&format!("forge: {note}"))?;
+    } else if result.runs.is_empty() {
         printer.note("forge: nobody was asked; mention a bot with @")?;
     }
     Ok(())
@@ -315,6 +322,33 @@ mod tests {
         assert_eq!(said(provider).await, (String::new(), Forged::Left));
         let ended = vec![run("waiting", Some("provider")), run("completed", None)];
         assert_eq!(said(ended).await, (String::new(), Forged::Stayed));
+    }
+
+    #[test]
+    fn say_tells_where_a_message_went_and_what_no_run_says_of_it() {
+        let told = |to: &str, note: Option<&str>| {
+            let message = MessageInfo {
+                channel: to.into(),
+                ..reply("run-1", None, "take #80")
+            };
+            let result = PostResult {
+                message,
+                runs: Vec::new(),
+                note: note.map(String::from),
+                unknown_mentions: Vec::new(),
+            };
+            let mut out = Vec::new();
+            report(&result, "all", &mut Printer::to(&mut out)).expect("printed");
+            String::from_utf8(out).expect("text")
+        };
+        assert_eq!(
+            told("#80", Some("workflow `build` works on #80")),
+            "forge: sent to #80\nforge: workflow `build` works on #80\n"
+        );
+        assert_eq!(
+            told("all", None),
+            "forge: nobody was asked; mention a bot with @\n"
+        );
     }
 
     #[tokio::test]

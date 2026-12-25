@@ -33,8 +33,8 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked
         ask.model = crate::context::model(&loaded.factory, bot);
     }
     let on: Vec<i64> = Place::card_of(&asked.channel).into_iter().collect();
-    let elsewhere = match runs::would_work(host, &asked.bot, RunMode::Interactive, &on).await {
-        Ok(would) => would.project,
+    let elsewhere = match runs::elsewhere(host, &on).await {
+        Ok(project) => project,
         Err(e) => {
             tracing::error!(error = %e, "where a bot's request would work can't be read");
             None

@@ -534,6 +534,8 @@ pub(crate) mod tests {
                 text: "@qa check".into(),
                 preview: forge_proto::PostPreview {
                     mentioned: true,
+                    channel: String::new(),
+                    note: None,
                     runs: vec![crate::tui::keys::tests::planned("qa")],
                     unknown_mentions: Vec::new(),
                 },

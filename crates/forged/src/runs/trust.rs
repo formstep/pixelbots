@@ -9,6 +9,7 @@
 //! own files and command output aren't labelled external: they come from
 //! your project, as a bot works on it.
 
+use crate::context::whereabouts;
 use forge_core::chat::Place;
 use forge_store::cards::Card;
 use forge_store::messages::Message;
@@ -28,7 +29,7 @@ pub fn of_messages<'m>(messages: impl IntoIterator<Item = &'m Message>) -> Vec<S
         let source = if m.author_kind == "forge" {
             continue;
         } else if m.trust == EXTERNAL {
-            format!("shell output {}", place(&m.channel))
+            format!("shell output {}", whereabouts(&m.channel))
         } else if m.tainted {
             // On a card it's named by its card: a run may be given another's.
             let on = match Place::read(&m.channel) {
@@ -79,16 +80,6 @@ pub fn taint(tx: &mut Tx<'_>, run_id: &str, sources: &[String]) -> Result<(), St
         runs::taint(tx, run_id, source)?;
     }
     Ok(())
-}
-
-/// Where that is, as a person reads it: `in #all`, `in developer chat` or
-/// `on card #80`.
-fn place(name: &str) -> String {
-    match Place::read(name) {
-        Some(Place::Bot(bot)) => format!("in {bot} chat"),
-        Some(Place::Card(card)) => format!("on card #{card}"),
-        Some(Place::Channel(_)) | None => format!("in #{name}"),
-    }
 }
 
 #[cfg(test)]

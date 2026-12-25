@@ -227,7 +227,7 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     yours(&client, "Ask Bo", theirs).await;
     move_to(&client, 2, "draft-it").await;
     let started = started_by(&client, 2).await;
-    let said = harness::history(&client, "@developer").await;
+    let said = harness::history(&client, "#2").await;
     let told = "card #2 came into Draft it: developer works on it";
     assert!(said.iter().any(|m| m.text.contains(told)), "{said:?}");
     assert_eq!(run_detail(&client, started).await.run.bot, "developer");
