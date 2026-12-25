@@ -257,7 +257,7 @@ async fn a_conflict_names_its_files_and_is_left_marked_the_other_way() {
     assert_eq!(found, Ok(Merged::Conflicts(vec!["a.txt".into()])));
 
     repo.git(&["checkout", "-q", "card"]);
-    assert_eq!(marked(&repo.at, &env).await, Ok(vec![]));
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]));
     begin(&repo.at, &env, &main).await.expect("begun");
     assert_eq!(repo.sha("card"), card, "nothing is committed");
     assert_eq!(under_way(&repo.at, &env).await, Some(main.clone()));
@@ -266,14 +266,39 @@ async fn a_conflict_names_its_files_and_is_left_marked_the_other_way() {
         both.contains("the card's\n") && both.contains("main's\n"),
         "{both}"
     );
-    let left = Ok(vec!["a.txt".to_string()]);
-    assert_eq!(marked(&repo.at, &env).await, left);
+    let left = |why| {
+        Ok(vec![Unsolved {
+            path: "a.txt".into(),
+            why,
+        }])
+    };
+    assert_eq!(unsolved(&repo.at, &env).await, left(Unsure::Marked));
     // Saying it's solved doesn't take the marks out.
     repo.git(&["add", "-A"]);
-    assert_eq!(marked(&repo.at, &env).await, left);
+    assert_eq!(unsolved(&repo.at, &env).await, left(Unsure::Marked));
+
+    // Nor does what keeps Forge from seeing them: too much before them, or
+    // a file it may not read.
+    let most = usize::try_from(MOST_READ).expect("a length");
+    repo.write("a.txt", &format!("{}\n{both}", "x".repeat(most)));
+    assert_eq!(unsolved(&repo.at, &env).await, left(Unsure::TooLong));
+    repo.write("a.txt", &both);
+    let may = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(repo.at.join("a.txt"), mode).expect("its mode");
+    };
+    may(0o000);
+    let denied = Unsure::Unreadable(std::io::ErrorKind::PermissionDenied);
+    assert_eq!(unsolved(&repo.at, &env).await, left(denied));
+    may(0o644);
+    // As long as is looked through is still looked through whole.
+    repo.write("a.txt", &"x".repeat(most));
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]));
+    std::fs::remove_file(repo.at.join("a.txt")).expect("removed");
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]), "gone is solved");
 
     repo.write("a.txt", "both\n");
-    assert_eq!(marked(&repo.at, &env).await, Ok(vec![]));
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]));
     let said = step::Said {
         bot: "developer",
         message: "Solved",

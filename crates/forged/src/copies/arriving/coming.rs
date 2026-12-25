@@ -10,7 +10,7 @@ use super::super::{self as copies, Works, left, outlook};
 use super::checking::{self, Broken};
 use crate::board::{self, Again, Starter};
 use crate::daemon::Daemon;
-use crate::git::merging::{self, Merged, Move, NotIn};
+use crate::git::merging::{self, Merged, Move, NotIn, Unsolved, Unsure};
 use crate::git::{copying, step};
 use crate::host::FactoryHost;
 use crate::local::Folder;
@@ -426,7 +426,8 @@ impl Coming<'_> {
     }
 
     /// A merge that Forge began in `copy` and that nobody touched goes: you
-    /// said to try again, so it's merged anew.
+    /// said to try again, so it's merged anew. Where Forge can't tell, it
+    /// stays, and the card says why.
     async fn drop_unsolved(&self, copy: &Copy) -> Result<(), String> {
         let top = Path::new(&copy.path);
         let missed = self.arrival.missed.as_ref();
@@ -437,10 +438,12 @@ impl Coming<'_> {
         if merging::under_way(top, &env).await.as_ref() != Some(with) {
             return Ok(());
         }
-        let marked = merging::marked(top, &env).await?;
+        let unsolved = merging::unsolved(top, &env).await?;
         let mut files = files.clone();
         files.sort();
-        if marked != files {
+        let untouched =
+            |(file, left): (&String, &Unsolved)| left.why == Unsure::Marked && left.path == *file;
+        if files.len() != unsolved.len() || !files.iter().zip(&unsolved).all(untouched) {
             return Ok(());
         }
         step::restore(top, &env, &copy.tip).await

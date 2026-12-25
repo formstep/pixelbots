@@ -1,7 +1,7 @@
 //! How a card's branch comes into the branch it goes back to (spec §7.1):
 //! the merge, made as objects alone so that no file and no branch changes
 //! ([`merged`], [`write`]); the merge the other way, whose conflicts a bot
-//! solves in the card's copy ([`begin`], [`marked`], [`quit`]); and the one
+//! solves in the card's copy ([`begin`], [`unsolved`], [`quit`]); and the one
 //! move of your branch, with your checkout's files ([`bring_in`]).
 //!
 //! No force, no hook, no filter and no merge driver: `env` must come from
@@ -106,12 +106,31 @@ pub async fn quit(top: &Path, env: &[(String, String)]) -> Result<(), String> {
     git(top, env, &["merge", "--quit"]).await.map(drop)
 }
 
-/// The most of a file that's looked through for marks.
-const MOST_READ: u64 = 16 << 20;
+/// The most of a file that's looked through for marks, in MiB.
+pub const MOST_READ_MIB: u64 = 16;
+const MOST_READ: u64 = MOST_READ_MIB << 20;
 
-/// The files of the merge under way in `top` that still have both sides
-/// marked in them: a commit of those would keep the marks.
-pub async fn marked(top: &Path, env: &[(String, String)]) -> Result<Vec<String>, String> {
+/// A file of a merge that doesn't count as solved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsolved {
+    pub path: String,
+    pub why: Unsure,
+}
+
+/// Why a commit of a file could keep the marks of a conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsure {
+    /// Both sides are marked in it.
+    Marked,
+    /// It's longer than [`MOST_READ_MIB`], with no marks up to there.
+    TooLong,
+    /// It can't be read, for this reason.
+    Unreadable(std::io::ErrorKind),
+}
+
+/// The files of the merge under way in `top` that aren't solved, as far as
+/// Forge can tell: a commit of those could keep the marks.
+pub async fn unsolved(top: &Path, env: &[(String, String)]) -> Result<Vec<Unsolved>, String> {
     // Those the merge left unmerged; `resolve-undo` has them once added.
     let mut files = HashSet::new();
     for args in [
@@ -127,34 +146,47 @@ pub async fn marked(top: &Path, env: &[(String, String)]) -> Result<Vec<String>,
     }
     let top = top.to_path_buf();
     let look = move || {
-        let mut marked: Vec<String> = files
-            .into_iter()
-            .filter(|path| has_marks(&top.join(path)))
-            .collect();
-        marked.sort();
-        marked
+        let looked = files.into_iter().filter_map(|path| {
+            let why = unsure(&top.join(&path))?;
+            Some(Unsolved { path, why })
+        });
+        let mut unsolved: Vec<Unsolved> = looked.collect();
+        unsolved.sort_by(|a, b| a.path.cmp(&b.path));
+        unsolved
     };
     let looked = tokio::task::spawn_blocking(look).await;
     looked.map_err(|e| format!("its files can't be looked through: {e}"))
 }
 
-/// Whether the file at `path` has a line that begins a side of a conflict
-/// and one that ends it. One that's a link isn't followed.
-fn has_marks(path: &Path) -> bool {
+/// Why the file at `path` may have the marks of a conflict in it, if it may:
+/// a line that begins a side and one that ends it. What's gone or no file
+/// any more has none, and a link isn't followed.
+fn unsure(path: &Path) -> Option<Unsure> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
     use std::io::Read;
-    let is_file = path.symlink_metadata().is_ok_and(|m| m.is_file());
-    let Some(file) = is_file.then(|| std::fs::File::open(path).ok()).flatten() else {
-        return false;
+    let read = || -> std::io::Result<Option<Vec<u8>>> {
+        if !path.symlink_metadata()?.is_file() {
+            return Ok(None);
+        }
+        let mut text = Vec::new();
+        // One more than is looked through, which says that there's more.
+        let file = std::fs::File::open(path)?;
+        file.take(MOST_READ + 1).read_to_end(&mut text)?;
+        Ok(Some(text))
     };
-    let mut text = Vec::new();
-    if file.take(MOST_READ).read_to_end(&mut text).is_err() {
-        return false;
-    }
+    let text = match read() {
+        Ok(text) => text?,
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => return None,
+        Err(e) => return Some(Unsure::Unreadable(e.kind())),
+    };
     let has = |mark: &[u8]| {
         text.split(|b| *b == b'\n')
             .any(|line| line.starts_with(mark))
     };
-    has(b"<<<<<<< ") && has(b">>>>>>> ")
+    if has(b"<<<<<<< ") && has(b">>>>>>> ") {
+        return Some(Unsure::Marked);
+    }
+    (text.len() as u64 > MOST_READ).then_some(Unsure::TooLong)
 }
 
 /// One move of a branch: from the commit it was merged at to the merge.
@@ -198,10 +230,10 @@ pub async fn bring_in(
     let at = found.map_err(refused)?.ok_or(NotIn::Gone)?.tip;
     let to_there = [step.from, step.to];
     if at == step.to {
-        return match on_it {
-            Some(files) => along(files, env, to_there).await.map_err(refused),
-            None => Ok(()),
+        let Some(files) = on_it else {
+            return Ok(());
         };
+        return along(files, env, to_there).await.map_err(refused);
     }
     if at != step.from {
         return Err(NotIn::Moved);

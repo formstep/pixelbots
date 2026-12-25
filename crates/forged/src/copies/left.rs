@@ -6,7 +6,8 @@
 
 use super::said;
 use crate::daemon::Daemon;
-use crate::git::{copying, merging, step};
+use crate::git::merging::{self, Unsolved, Unsure};
+use crate::git::{copying, step};
 use crate::host::{FactoryHost, post_notice};
 use crate::worktrees;
 use forge_core::arrival::Cause;
@@ -327,12 +328,36 @@ async fn solved(
     if yes.and_then(began) != Some(with.as_str()) {
         return Err("a merge in its copy isn't finished".into());
     }
-    let marked = merging::marked(top, env).await?;
-    if marked.is_empty() {
+    let unsolved = merging::unsolved(top, env).await?;
+    if unsolved.is_empty() {
         return Ok(Some(with));
     }
-    let marked = in_a_line(&marked.join(", "));
-    Err(format!("both sides are still marked in {marked}"))
+    Err(not_solved(&unsolved))
+}
+
+/// Why a merge with these files isn't committed: `both sides are still
+/// marked in a.rs, b.rs`, and of each that Forge couldn't look through why.
+fn not_solved(unsolved: &[Unsolved]) -> String {
+    let mut marked = Vec::new();
+    let mut unknown = Vec::new();
+    for Unsolved { path, why } in unsolved {
+        let path = in_a_line(path);
+        let why = match why {
+            Unsure::Marked => {
+                marked.push(path);
+                continue;
+            }
+            Unsure::TooLong => format!("is longer than {} MiB", merging::MOST_READ_MIB),
+            Unsure::Unreadable(why) => format!("can't be read ({why})"),
+        };
+        unknown.push(format!(
+            "{path} {why}, so Forge can't tell whether it's solved"
+        ));
+    }
+    let marked = (!marked.is_empty())
+        .then(|| format!("both sides are still marked in {}", marked.join(", ")));
+    let all: Vec<String> = marked.into_iter().chain(unknown).collect();
+    all.join("; ")
 }
 
 /// The commit whose merge Forge began in the copy of the card of `yes`.
@@ -439,6 +464,27 @@ fn full(branch: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_merge_that_isnt_solved_says_what_is_true_of_each_file() {
+        let of = |path: &str, why| Unsolved {
+            path: path.into(),
+            why,
+        };
+        let denied = Unsure::Unreadable(std::io::ErrorKind::PermissionDenied);
+        let says = not_solved(&[
+            of("a.rs", Unsure::Marked),
+            of("big.sql", Unsure::TooLong),
+            of("c.rs", Unsure::Marked),
+            of("d.rs", denied),
+        ]);
+        assert_eq!(
+            says,
+            "both sides are still marked in a.rs, c.rs; \
+             big.sql is longer than 16 MiB, so Forge can't tell whether it's solved; \
+             d.rs can't be read (permission denied), so Forge can't tell whether it's solved"
+        );
+    }
 
     /// A title is one line of the commit, whatever a bot put in it: no
     /// trailer of its own.

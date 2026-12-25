@@ -107,6 +107,40 @@ async fn marks_left_in_a_file_are_never_committed() {
     assert_eq!(approvals(&shop.client).await, []);
 }
 
+/// Marks that Forge can't look for, in a file it can't read or one that's
+/// too long, are never committed either, and the card says which it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_forge_cant_look_through_is_never_committed() {
+    for (does, why) in [
+        ("chmod 000 src/lib.rs", "can't be read (permission denied)"),
+        (
+            "{ head -c 17000000 /dev/zero | tr '\\0' x; echo; cat src/lib.rs; } > long && \
+             mv long src/lib.rs",
+            "is longer than 16 MiB",
+        ),
+    ] {
+        let mut turns = changes("fn card() {}\n", "Renamed.");
+        turns.extend([
+            crate::harness::command("./solve.sh"),
+            FakeTurn::text("Solved."),
+        ]);
+        let mut shop = Shop::new(turns).await;
+        program(shop.at(), "solve.sh", does);
+        let asked = shop.finished().await;
+        commit(shop.at(), "src/lib.rs", "fn yours() {}\n");
+        let tip = git(shop.at(), &["rev-parse", "forge/card-1"]);
+        shop.yes(&asked).await;
+        let said = eventually("the card says why", async || {
+            copy_of(&shop.client, 1).await.not_committed
+        })
+        .await;
+        let says = format!("src/lib.rs {why}, so Forge can't tell whether it's solved");
+        assert_eq!(said, says);
+        assert_eq!(git(shop.at(), &["rev-parse", "forge/card-1"]), tip);
+        assert_eq!(approvals(&shop.client).await, [], "there's no \"done?\"");
+    }
+}
+
 /// A check that fails goes to the bot once, with what it printed. The same
 /// check again waits for you, and your words begin the count anew.
 #[tokio::test(flavor = "multi_thread")]
