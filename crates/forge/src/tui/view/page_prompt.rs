@@ -2,9 +2,10 @@
 //! foot of every screen, the chat's too, between a rule of its own and the
 //! footer's. Set into its rule (`on_rule`) are who a message would start or
 //! what came of the last one, at the left, and at the right the card or run
-//! a message from this page is about, or that the chat goes on below. A screen is as much shorter as the prompt is
-//! tall, and what's read of its layout is read of that shorter screen.
-//! Hidden (`App::prompt_shown`), the screen has all of the body.
+//! a message from this page is about, or that the chat goes on below. A
+//! screen is as much shorter as the prompt is tall, and what's read of its
+//! layout is read of that shorter screen. Hidden (`App::prompt_shown`), the
+//! screen has all of the body.
 
 use super::chrome::hrule;
 use super::on_rule::{self, AtRight};

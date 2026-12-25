@@ -48,7 +48,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 if app.focus != Focus::Navigating {
                     keys.extend(giving(app, card.id));
                 }
-                keys.extend(answers(&card.ask));
+                keys.extend(answers(app, &card.ask));
                 keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
             // Beside a project's list it isn't put off: it stays there.
@@ -600,7 +600,6 @@ fn waiting_item(app: &App) -> Vec<Hint> {
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
-        // A command is edited where it was asked, not here.
         (Some(Item::Ask(_)), Some(card)) => {
             // Nothing else here names it until you've picked an answer,
             // which the card then marks.
@@ -610,9 +609,7 @@ fn waiting_item(app: &App) -> Vec<Hint> {
             };
             keys.push(Hint::new("tab", "pick").going(goes));
             keys.extend(giving(app, card.id));
-            let command = matches!(card.ask, Ask::Permission(_));
-            let answers = answers(&card.ask).into_iter();
-            keys.extend(answers.filter(|hint| !(command && hint.key == "e")));
+            keys.extend(answers(app, &card.ask));
         }
         _ => {}
     }
@@ -658,14 +655,15 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
     }
 }
 
-/// The answers an ask takes (see [`forge::asks::answers`]), each by its
-/// key. A footer has room for one hint for a permission ask's allows when
-/// some keep a rule: `1–4 allow`, then `y` for the one recommended, for
-/// this run; the card says each.
+/// The answers an ask's card shows where you are, each by its key. A footer
+/// has room for one hint for a permission ask's allows when some keep a
+/// rule: `1–4 allow`, then `y` for the one recommended, for this run; the
+/// card says each.
 ///
 /// Whether a card is done is said in short too: its card names every bot and
 /// card a yes starts.
-fn answers(ask: &Ask) -> Vec<Hint> {
+fn answers(app: &App, ask: &Ask) -> Vec<Hint> {
+    let offered = app.answers_shown(ask);
     let on_the_card = |key: String, does| Hint::new(key, does).going(Goes::OnTheCard);
     if let Ask::Done(done) = ask {
         let again = done.missed.as_ref().is_some_and(|missed| missed.again);
@@ -678,12 +676,8 @@ fn answers(ask: &Ask) -> Vec<Hint> {
             Act::SayWhatsMissing => on_the_card("n".into(), no.into()),
             _ => on_the_card("y".into(), yes.into()),
         };
-        return forge::asks::answers(ask).into_iter().map(short).collect();
+        return offered.into_iter().map(short).collect();
     }
-    let offered: Vec<Answer> = forge::asks::answers(ask)
-        .into_iter()
-        .filter(Answer::offered)
-        .collect();
     let keeps = offered
         .iter()
         .any(|a| a.act == Act::Answer(GrantScope::Run));
