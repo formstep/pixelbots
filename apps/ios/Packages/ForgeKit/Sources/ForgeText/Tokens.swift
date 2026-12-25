@@ -17,6 +17,13 @@ public struct TokensToday: Hashable, Sendable {
     }
 }
 
+extension UsageSummary.BotUse {
+    /// `164k tokens in 3 runs`
+    public var words: String {
+        "\(shortCount(tokens)) tokens in \(runs) \(runs == 1 ? "run" : "runs")"
+    }
+}
+
 /// A count in few digits, as the terminal says it: `96`, `2.4k`, `31k`,
 /// `1.2M`.
 func shortCount(_ count: Int) -> String {

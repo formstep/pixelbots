@@ -19,6 +19,15 @@ extension Ask {
     }
 }
 
+extension ApprovalInfo {
+    /// What its notice says where it arose, as far as a list tells:
+    /// `developer asks to run a command`.
+    public func notice(_ leader: Leader) -> String {
+        let who = requestedBy == "forge" ? "Forge" : leader.shown(requestedBy)
+        return "\(who) asks \(ask.inAFewWords(card: nil, leader) ?? "you something")"
+    }
+}
+
 /// What the Waiting mark says aloud: `4 wait for you`.
 public func waitForYou(_ count: Int) -> String {
     count == 1 ? "1 waits for you" : "\(count) wait for you"

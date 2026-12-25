@@ -93,6 +93,36 @@ enum Fixed {
     static let barMark: CGFloat = 80
     /// How wide the column of the facts' names is, in ems.
     static let factName: CGFloat = 4.6
+    /// Over and under the words in your bubble, and how much of the screen's
+    /// width it takes at most.
+    static let bubbleWords: CGFloat = 10
+    static let bubbleShare: CGFloat = 0.8
+    /// What a line of a chat is higher than one of a list.
+    static let chatLeading: CGFloat = 2
+    /// Code in a line, against the text around it, and what a step acted on.
+    static let codeShare: CGFloat = 0.9
+    static let stepShare: CGFloat = 0.92
+    /// How far a line of code that goes on is set in, two characters, in ems.
+    static let codeHang: CGFloat = 1.2
+    /// Over and under a table's cell.
+    static let cell: CGFloat = 2
+    /// The caret, in ems, the room before it, and how far it hangs under the
+    /// line.
+    static let caret = CGSize(width: 0.45, height: 1)
+    static let caretRoom: CGFloat = 3
+    static let caretCorner: CGFloat = 2
+    static let caretDrop: CGFloat = 0.16
+    /// How far a spark in running text hangs under the line, in ems.
+    static let sparkDrop: CGFloat = 0.12
+    /// A chip's sides, and from a mark to its words.
+    static let chipSides: CGFloat = 14
+    static let markRoom: CGFloat = 6
+    /// The spark over a bot's page.
+    static let bigSpark: CGFloat = 64
+    /// How high its line is, in ems.
+    static let bigSparkLine: CGFloat = 0.8
+    /// How faint the arrow is on what opens something.
+    static let opens: Double = 0.6
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
@@ -152,6 +182,11 @@ struct Measures {
         return font.weight(face.weight)
     }
 
+    /// Text that lines up, as code and what a step acted on.
+    func mono(_ face: Typeface, share: CGFloat = 1) -> Font {
+        font(face).scaled(by: share).monospaced()
+    }
+
     /// The face of a spark, in the terminal's cell.
     func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
         isBold ? Self.spark(leadSize * share) : .custom("Menlo-Regular", fixedSize: leadSize * share)
@@ -159,7 +194,14 @@ struct Measures {
 
     /// A spark beside a name in running text: Menlo draws them small.
     func spark(beside face: Typeface) -> Font {
-        Self.spark(scale(face).size * 1.4)
+        Self.spark(scale(face).size * Self.beside)
+    }
+
+    private static let beside: CGFloat = 1.4
+
+    /// The same font, for its characters' shapes.
+    static func menlo(beside size: CGFloat) -> CTFont {
+        CTFontCreateWithName("Menlo-Bold" as CFString, size * beside, nil)
     }
 
     /// A spark of a size that doesn't grow.
@@ -176,12 +218,13 @@ extension EnvironmentValues {
 
 private struct SetIn: ViewModifier {
     let face: Typeface
+    var more: CGFloat = 0
     @Environment(\.measures) private var measures
 
     func body(content: Content) -> some View {
         content
             .font(measures.font(face))
-            .lineHeight(.exact(points: measures.scale(face).line))
+            .lineHeight(.exact(points: measures.scale(face).line + more))
     }
 }
 
@@ -189,5 +232,11 @@ extension View {
     /// Sets text in a style, each line as high as DESIGN.md says.
     func type(_ face: Typeface) -> some View {
         modifier(SetIn(face: face))
+    }
+
+    /// Text that's read rather than looked through, as a chat's is: its
+    /// lines stand a little further apart.
+    func reads() -> some View {
+        modifier(SetIn(face: .body, more: Fixed.chatLeading))
     }
 }

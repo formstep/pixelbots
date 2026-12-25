@@ -1,3 +1,4 @@
+import CoreText
 import ForgeText
 import SwiftUI
 
@@ -27,6 +28,39 @@ struct Spark: Hashable {
 
     var paint: Paint {
         look.map { Paint($0.hue) } ?? .muted
+    }
+}
+
+extension Text {
+    /// A bot's spark in running text. It stands still. It's a picture as high
+    /// as the words: Menlo's own line would push the lines apart.
+    @MainActor
+    static func spark(_ look: Look?, _ measures: Measures, in face: Typeface) -> Text {
+        let spark = Spark(look: look)
+        let size = measures.scale(face).size
+        let shape = outline(of: spark.shown(at: .now, isStill: true), Measures.menlo(beside: size))
+        let middle = CGAffineTransform(
+            translationX: size / 2 - shape.boundingRect.midX,
+            y: size / 2 - shape.boundingRect.midY)
+        let image = Image(size: CGSize(width: size, height: size)) { context in
+            context.fill(shape.applying(middle), with: .foreground)
+        }
+        .renderingMode(.template)
+        return Text(image)
+            .baselineOffset(-size * Fixed.sparkDrop)
+            .foregroundStyle(spark.paint)
+    }
+
+    /// The shape of a character, whichever font has it.
+    private static func outline(of character: Character, _ font: CTFont) -> Path {
+        let words = String(character) as CFString
+        let its = CTFontCreateForString(font, words, CFRange(location: 0, length: 1))
+        var units = Array(String(character).utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: units.count)
+        CTFontGetGlyphsForCharacters(its, &units, &glyphs, units.count)
+        // A font's y goes up.
+        var turned = CGAffineTransform(scaleX: 1, y: -1)
+        return CTFontCreatePathForGlyph(its, glyphs[0], &turned).map(Path.init) ?? Path()
     }
 }
 

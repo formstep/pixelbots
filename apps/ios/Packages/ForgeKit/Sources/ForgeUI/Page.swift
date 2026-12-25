@@ -10,6 +10,8 @@ struct Page<Name: View, Content: View>: View {
     let store: FactoryStore
     let tab: Tabs
     let needs: Set<Need>
+    /// Where the prompt's words go.
+    let writer: Writer
     /// What forged said of the first read that failed.
     let problem: String?
     /// Whether the list can be drawn. Until then rows without words stand
@@ -19,21 +21,13 @@ struct Page<Name: View, Content: View>: View {
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
-    private static var minute: Duration { .seconds(60) }
-    /// Often enough that "2 min" isn't late by much.
-    private static var tick: TimeInterval { 10 }
-
-    private struct Asks: Hashable {
-        let factory: String
-        let needs: Set<Need>
-    }
-
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
-        problems: [String?], isRead: Bool, @ViewBuilder name: @escaping (Seen) -> Name,
+        writer: Writer? = nil, problems: [String?], isRead: Bool, @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
         (self.session, self.store, self.tab, self.needs) = (session, store, tab, needs)
+        self.writer = writer ?? Writer(store, on: tab)
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         self.name = name
@@ -41,9 +35,9 @@ struct Page<Name: View, Content: View>: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: Self.tick)) { _ in
+        TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
-            Scrolling(session: session, tab: tab, hint: Hint(store.leader, bots: store.bots.value)) {
+            Scrolling(session: session, tab: tab, hint: hint, writer: writer) {
                 name(seen)
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
@@ -57,16 +51,43 @@ struct Page<Name: View, Content: View>: View {
             .animation(Motion.fade, value: isRead)
         }
         .refreshable { await session.pull(needs) }
-        .task(id: Asks(factory: store.id, needs: needs)) {
+        .modifier(KeptUp(store: store, needs: needs))
+    }
+
+    private var hint: Hint? {
+        let hint = Hint(store.leader, bots: store.bots.value)
+        if case .aboutBot(let bot) = writer.place, case .ask(let lead)? = hint {
+            return .about(lead, store.leader.shown(bot))
+        }
+        return hint
+    }
+
+    private var moment: Moment {
+        Moment(session.clock.now(), calendar: session.clock.calendar)
+    }
+}
+
+/// Says what a screen needs when it comes and each minute it stays.
+struct KeptUp: ViewModifier {
+    let store: FactoryStore
+    let needs: Set<Need>
+
+    private static let minute: Duration = .seconds(60)
+    /// Often enough that "2 min" isn't late by much.
+    static let tick: TimeInterval = 10
+
+    private struct Asks: Hashable {
+        let factory: String
+        let needs: Set<Need>
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: Asks(factory: store.id, needs: needs)) {
             while !Task.isCancelled {
                 store.show(needs)
                 try? await Task.sleep(for: Self.minute)
             }
         }
-    }
-
-    private var moment: Moment {
-        Moment(session.clock.now(), calendar: session.clock.calendar)
     }
 }
 
@@ -77,6 +98,7 @@ struct Scrolling<Content: View>: View {
     let tab: Tabs
     /// None where there's no prompt.
     let hint: Hint?
+    var writer: Writer?
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
@@ -111,7 +133,7 @@ struct Scrolling<Content: View>: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
         }
-        .docked(hint, under: head)
+        .docked(hint, writer, under: head)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {

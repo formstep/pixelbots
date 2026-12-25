@@ -27,6 +27,7 @@ enum Symbol: String, CaseIterable {
     case settings = "gearshape"
     case add = "plus"
     case send = "arrow.up"
+    case newest = "arrow.down"
 
     init(_ mark: Standing.Mark) {
         self =

@@ -69,6 +69,28 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(chat.replies.count == 1)
     }
 
+    /// Nothing moves under your eyes, whatever comes in between.
+    @Test func aReplyStaysWhereItBegan() {
+        let order = { (chat: ChatStore) in
+            chatLines(
+                chat.words, runs: [], waiting: [], foldsRuns: false,
+                at: Moment(.init(timeIntervalSince1970: 0), calendar: .init(identifier: .gregorian))
+            ).map(\.id).filter { !$0.hasPrefix("day") }
+        }
+        let chat = ChatStore(.lead)
+        // It began before anything was read: after all that is.
+        _ = chat.take(piece("One "))
+        chat.take(newest: [message(1), message(2)], of: "all", limit: 50)
+        #expect(order(chat) == ["m1", "m2", "r/0"])
+        chat.take(newest: [message(1), message(2), message(3)], of: "all", limit: 50)
+        #expect(order(chat) == ["m1", "m2", "r/0", "m3"])
+        _ = chat.take(piece("Next", run: "s"))
+        #expect(order(chat) == ["m1", "m2", "r/0", "m3", "s/0"])
+        let all = [message(1), message(2), message(3), message(4, run: "r", reply: 0)]
+        chat.take(newest: all, of: "all", limit: 50)
+        #expect(order(chat) == ["m1", "m2", "r/0", "m3", "s/0"], "a message now, in its place")
+    }
+
     @Test func whatAStoppedRunHadWrittenStaysAndTheRestGoes() {
         for (status, left) in [(RunStatus.completed, 0), (.cancelled, 1)] {
             let chat = ChatStore(.lead)

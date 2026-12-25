@@ -111,6 +111,21 @@ struct Seen {
         return spark(bot, works: card.run?.status == .known(.running))
     }
 
+    // MARK: A bot's page
+
+    /// One of a bot's runs: what it was for or what came of it, and how it
+    /// stands.
+    func told(ofBot run: RunSummary) -> Told {
+        let time = run.isActive ? lasted(since: run.createdAtMs) : moment.when(run.updatedAtMs)
+        var told = told(
+            run, works: false,
+            SecondLine(.status(run.standing), time.map(SecondLine.Part.words)))
+        told.lead = .none
+        let error = run.status == .known(.failed) ? run.error.map(flowing) : nil
+        if let outcome = error ?? run.outcome { (told.number, told.title) = (nil, outcome) }
+        return told
+    }
+
     // MARK: The factory's page
 
     /// A line of the factory's page.
@@ -238,6 +253,10 @@ enum Place: Hashable {
     case card(Int)
     /// By its id.
     case bot(String)
+    /// And its old chat.
+    case old(String)
+    /// One message whole, by its id, that's too long for its chat.
+    case message(Talk, String)
     case run(Int)
     case routine(String)
     case routines

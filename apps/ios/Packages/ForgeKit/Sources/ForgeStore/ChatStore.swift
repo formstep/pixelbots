@@ -122,6 +122,8 @@ public final class ChatStore {
     /// The replies whose message is there: a piece that comes late is
     /// dropped.
     @ObservationIgnored private var whole: Set<String> = []
+    /// Where the replies stand that were seen as they were written.
+    private var spots: [String: Spot] = [:]
     /// What's sent last: the next waits for it.
     @ObservationIgnored var sending: Task<Sent, Never>?
 
@@ -132,12 +134,21 @@ public final class ChatStore {
     /// Whether the first read is over, however it went.
     public var isSettled: Bool { !pages.isEmpty || problem != nil }
 
+    /// The oldest message of the first read, by its number. Those before it
+    /// come as you scroll up.
+    public private(set) var opensAt = 0
+
     /// What's written here, the oldest first. Where one place's older
     /// messages aren't read yet, the other's from before those wait too, or
     /// there'd be a hole nobody sees.
     public var messages: [MessageInfo] {
         let from = pages.values.filter(\.hasOlder).compactMap { $0.messages.first?.seq }.max() ?? 0
         return pages.values.flatMap(\.messages).filter { $0.seq >= from }.sorted { $0.seq < $1.seq }
+    }
+
+    /// Them and the replies being written, in the order they're shown.
+    public var words: ChatWords {
+        ChatWords(messages, writing: replies.map { ($0.id, $0.runId) }, spots: spots)
     }
 
     public var hasOlder: Bool { pages.values.contains(where: \.hasOlder) }
@@ -155,6 +166,7 @@ public final class ChatStore {
     /// The newest messages of a place. Where they don't reach what was
     /// there, that goes: what's between isn't known.
     func take(newest messages: [MessageInfo], of place: String, limit: Int) {
+        let isFirst = pages[place] == nil
         let had = pages[place] ?? Page()
         let isWhole = messages.count < limit
         let first = messages.first?.seq ?? 0
@@ -166,6 +178,7 @@ public final class ChatStore {
             pages[place] = Page(
                 messages: kept + messages, hasOlder: kept.isEmpty || had.hasOlder)
         }
+        if isFirst || !meets { opensAt = self.messages.first?.seq ?? 0 }
         came(messages)
     }
 
@@ -190,6 +203,9 @@ public final class ChatStore {
     }
 
     private func came(_ messages: [MessageInfo]) {
+        if let last = messages.last?.seq {
+            for (id, spot) in spots where spot.isOpen { spots[id] = spot.closed(after: last) }
+        }
         for message in messages {
             if let run = message.runId, let reply = message.reply {
                 whole.insert(Reply.id(run, reply))
@@ -206,6 +222,8 @@ public final class ChatStore {
             replies[at].text += delta.text
             return false
         }
+        // One that began before anything was read stands after all that was.
+        spots[id] = Spot(after: messages.last?.seq ?? .max, place: spots.count + 1)
         replies.append(
             Reply(
                 run: delta.run, runId: delta.runId, number: delta.reply, bot: delta.bot,

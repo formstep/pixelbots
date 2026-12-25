@@ -72,9 +72,8 @@ public struct RootView: View {
                             Narrowed(width: room.mostTitle) { BarTitleView(title: shown) }
                         }
                     }
-                    // In the lead's chat it's for what's out of view. What
-                    // waits comes into it with the chat (card #145).
-                    waiting
+                    // In the lead's chat it's for what's out of view.
+                    if tab != .lead || !whereabouts.seesWaiting { waiting }
                 }
                 .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { place in
@@ -111,7 +110,7 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .lead: LeadScreen(session: session, store: store)
+            case .lead: ChatScreen(session: session, store: store, talk: .lead, tab: tab)
             case .projects: ProjectsScreen(session: session, store: store)
             case .factory: FactoryScreen(session: session, store: store)
             }
@@ -132,26 +131,17 @@ struct PushedScreen: View {
         case (.quiet, let store?): QuietScreen(session: session, store: store, tab: tab)
         case (.project(let name), let store?):
             ProjectScreen(session: session, store: store, name: name, tab: tab)
+        case (.chat(let name), let store?):
+            ChatScreen(session: session, store: store, talk: .project(name), tab: tab)
+        case (.card(let number), let store?):
+            ChatScreen(session: session, store: store, talk: .card(number), tab: tab)
+        case (.bot(let bot), let store?):
+            BotScreen(session: session, store: store, bot: bot, tab: tab)
+        case (.old(let bot), let store?):
+            ChatScreen(session: session, store: store, talk: .bot(bot), tab: tab)
+        case (.message(let talk, let id), let store?):
+            MessageScreen(store: store, talk: talk, id: id)
         default: NotBuilt()
-        }
-    }
-}
-
-/// Stands for the lead's chat and what waits at its end (docs/spec-ios.md
-/// §5.3, §5.6), which card #145 builds. Its tab, its bar and its prompt are
-/// there.
-private struct LeadScreen: View {
-    let session: Session
-    let store: FactoryStore
-
-    var body: some View {
-        Page(
-            session, store, .lead, needs: [.bots, .projects, .asks],
-            problems: [store.projects.problem, store.bots.problem, store.asks.problem],
-            isRead: true
-        ) { _ in
-        } content: { _ in
-            EmptyLine("This screen isn't built yet.")
         }
     }
 }

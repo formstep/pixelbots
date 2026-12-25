@@ -161,6 +161,21 @@ func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
     #expect(ask.inAFewWords(card: nil, .unknown) == said)
 }
 
+@Test func aNoticeSaysWhoAsks() {
+    let notice = { (by: String, ask: Ask) in
+        ApprovalInfo(id: 1, requestedBy: by, ask: ask, createdAtMs: 0).notice(.bot(travis))
+    }
+    #expect(notice("developer", .permission(.command)) == "developer asks to run a command")
+    #expect(notice("lead", .budget) == "Travis asks to go on")
+    #expect(notice("forge", .other("oracle")) == "Forge asks you something")
+}
+
+@Test func whatABotUsedIsSaidShort() {
+    let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
+    #expect(used(164_200, 3) == "164k tokens in 3 runs")
+    #expect(used(96, 1) == "96 tokens in 1 run")
+}
+
 @Test func aQuestionNamesItsCard() {
     let ask = Ask.question(about: "which mock to build")
     #expect(ask.inAFewWords(card: 62, .unknown) == "which mock to build for #62")

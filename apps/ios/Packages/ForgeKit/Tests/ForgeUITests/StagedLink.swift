@@ -21,10 +21,20 @@ final class StagedLink: Link {
     private let held: Set<Method>
     private let refused = Mutex<[Method: String]>([:])
 
-    /// `answers` are JSON as it is on the wire.
-    init(answers: [Method: String] = [:], held: Set<Method> = []) {
+    /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
+    /// at a reply.
+    init(answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true) {
         (states, state) = AsyncStream.makeStream()
-        notes = demo.notes
+        let (all, some) = (demo.notes, AsyncStream<Note>.makeStream())
+        notes = isWriting ? all : some.stream
+        if !isWriting {
+            Task {
+                for await note in all {
+                    if case .delta = note { continue }
+                    some.continuation.yield(note)
+                }
+            }
+        }
         (self.answers, self.held) = (answers, held)
     }
 

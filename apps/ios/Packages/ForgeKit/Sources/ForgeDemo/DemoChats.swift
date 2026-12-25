@@ -154,6 +154,44 @@ struct DemoChats: Sendable {
                 Int(number).map { ($0, steps) }
             })
         (self.bots, self.lead, self.seq) = (bots, lead, seq)
+        if bots.contains("qa") { messages["@qa"] = Self.old("qa") }
+    }
+
+    /// A bot's chat from before the lead had one for everyone, longer than
+    /// one page of it.
+    private static func old(_ bot: String) -> [DemoMessage] {
+        let rows = (1...60).map { "    assert_eq!(total(\($0)), \($0 * 19));" }
+        let last = """
+            All of them pass. What each one checks:
+
+            | Test | What it checks | Orders | How long it takes |
+            |---|---|---:|---:|
+            | `total_of_one` | One order, with its tax | 1 | 4 ms |
+            | `total_of_many` | The sum of a whole month | 12,000 | 380 ms |
+
+            ```rust
+            #[test]
+            fn totals() {
+            \(rows.joined(separator: "\n"))
+            }
+            ```
+            """
+        let long = (1...400).map { "Order \($0) has its tax and its total, to the cent." }
+        return (1...130).map { number in
+            let isYours = !number.isMultiple(of: 2)
+            let says =
+                switch number {
+                case 130: last
+                case 120: long.joined(separator: " ")
+                default:
+                    isYours ? "Run test \(number) again." : "Test \(number - 1) passes, twice in a row."
+                }
+            return DemoMessage(
+                seq: number, id: "old-\(number)", channel: "@\(bot)", author: isYours ? "you" : bot,
+                authorKind: isYours ? "you" : "bot", text: says,
+                // From the 1st of December, some each day.
+                tsMs: 1_796_112_000_000 + number * 5_400_000)
+        }
     }
 
     func history(_ channel: String, before: Int?, limit: Int) -> [DemoMessage] {

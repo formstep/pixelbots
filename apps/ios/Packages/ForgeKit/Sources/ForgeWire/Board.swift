@@ -67,6 +67,7 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public var project: String?
     public var priority: Word<CardPriority>
     public var assignee: Actor?
+    public var createdAtMs: Int?
     public var updatedAtMs: Int
     /// The newest run it started.
     public var run: CardRun?

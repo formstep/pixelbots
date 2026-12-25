@@ -70,7 +70,7 @@ struct Opens: View {
             Symbol.opens.image
                 .font(Symbol.opens.font(beside: .subheadline, measures))
                 .foregroundStyle(Paint.muted)
-                .opacity(0.6)
+                .opacity(Fixed.opens)
                 .accessibilityHidden(true)
         }
     }

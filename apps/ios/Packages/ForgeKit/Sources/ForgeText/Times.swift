@@ -10,6 +10,14 @@ public func lasted(ms: Int) -> String {
     }
 }
 
+/// The same to be read aloud: `40 seconds`.
+public func aloud(lasted: String) -> String {
+    let parts = lasted.split(separator: " ")
+    guard parts.count == 2, let unit = ["s": "second", "min": "minute", "h": "hour"][parts[1]]
+    else { return lasted }
+    return "\(parts[0]) \(unit)\(parts[0] == "1" ? "" : "s")"
+}
+
 /// Times in words as seen from one moment (docs/spec-ios.md §4.9).
 public struct Moment: Sendable {
     public var ms: Int
@@ -50,6 +58,10 @@ public struct Moment: Sendable {
 
     func isSameDay(_ aMs: Int, _ bMs: Int) -> Bool {
         calendar.isDate(date(aMs), inSameDayAs: date(bMs))
+    }
+
+    func isYesterday(_ atMs: Int) -> Bool {
+        days(to: date(atMs)) == -1
     }
 
     private func date(_ ms: Int) -> Date {
