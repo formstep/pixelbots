@@ -441,6 +441,78 @@ mod tests {
         assert_eq!(on_branch(at, env).await, None);
     }
 
+    async fn tip_of(repo: &Repo, name: &str) -> Option<String> {
+        let found = branch(repo.at(), &repo.env, name).await.expect("read");
+        found.map(|branch| branch.tip)
+    }
+
+    #[tokio::test]
+    async fn a_branch_goes_once_the_one_it_goes_back_to_has_all_of_it() {
+        let repo = Repo::new().await;
+        let (at, env) = (repo.at(), &*repo.env);
+        sh(at, &["checkout", "-q", "-b", "forge/card-80"]);
+        repo.write("a.txt", "the card's\n");
+        repo.commit();
+        sh(at, &["checkout", "-q", "main"]);
+        let tip = tip_of(&repo, "forge/card-80").await;
+        // `main` hasn't its commit, `gone` isn't there, and `forge` is only
+        // where the card's own branch is, which has all of itself.
+        for onto in ["main", "gone", "forge"] {
+            let kept = drop_merged(at, env, "forge/card-80", onto).await;
+            assert_eq!(kept, Ok(()), "{onto}");
+            assert_eq!(tip_of(&repo, "forge/card-80").await, tip, "{onto}");
+        }
+        sh(at, &["merge", "-q", "--no-ff", "-m", "in", "forge/card-80"]);
+        // The second time there's none.
+        for _ in 0..2 {
+            let gone = drop_merged(at, env, "forge/card-80", "main").await;
+            assert_eq!(gone, Ok(()));
+            assert_eq!(tip_of(&repo, "forge/card-80").await, None);
+        }
+    }
+
+    /// In your checkout, or in another worktree.
+    #[tokio::test]
+    async fn a_branch_thats_checked_out_stays() {
+        let repo = Repo::new().await;
+        let (at, env) = (repo.at(), &*repo.env);
+        let other = tempfile::tempdir().expect("a folder");
+        let path = other.path().join("copy");
+        let path = path.to_str().expect("a path");
+        sh(at, &["worktree", "add", "-q", "-b", "there", path]);
+        sh(at, &["checkout", "-q", "-b", "here"]);
+        for name in ["here", "there"] {
+            assert_eq!(drop_merged(at, env, name, "main").await, Ok(()));
+            assert!(tip_of(&repo, name).await.is_some(), "{name}");
+        }
+        sh(at, &["checkout", "-q", "main"]);
+        sh(at, &["worktree", "remove", path]);
+        for name in ["here", "there"] {
+            assert_eq!(drop_merged(at, env, name, "main").await, Ok(()));
+            assert_eq!(tip_of(&repo, name).await, None, "{name}");
+        }
+    }
+
+    /// Somebody commits on it between the look and the end of it.
+    #[tokio::test]
+    async fn a_branch_that_moved_since_it_was_looked_at_stays() {
+        let repo = Repo::new().await;
+        let at = repo.at();
+        sh(at, &["branch", "card"]);
+        sh(at, &["checkout", "-q", "-b", "newer"]);
+        repo.write("a.txt", "newer\n");
+        repo.commit();
+        sh(at, &["checkout", "-q", "main"]);
+        let newer = tip_of(&repo, "newer").await.expect("there");
+        let moves = format!("/usr/bin/git update-ref refs/heads/card {newer}");
+        let git = forge_testkit::git::Racing::new(" update-ref ", &moves);
+        let env = git.env(repo.env.clone());
+        let kept = drop_merged(at, &env, "card", "main").await;
+        assert!(git.happened(), "nothing changed in between");
+        assert!(kept.is_err(), "it's said: {kept:?}");
+        assert_eq!(tip_of(&repo, "card").await, Some(newer));
+    }
+
     /// Read from the file, it says what git says, in a worktree too.
     #[tokio::test]
     async fn a_checkout_on_no_branch_is_told_without_git() {

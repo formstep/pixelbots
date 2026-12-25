@@ -7,8 +7,11 @@
 //! `file`. They would reach every git a test starts and make it fail only
 //! there. What each test sets for its git itself is left to it.
 
-use std::path::Path;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use tempfile::TempDir;
 
 /// `git`, with every `GIT_*` variable the test inherited removed.
 /// Set any it needs (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`) after.
@@ -45,6 +48,56 @@ pub fn run(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// A `git` that has something change just before one of its commands runs,
+/// once: what may happen between a look and what's done after it.
+#[derive(Debug)]
+pub struct Racing {
+    bin: TempDir,
+}
+
+impl Racing {
+    /// Before the first command whose words have `before`, the shell runs
+    /// `does`, which has to name git as `/usr/bin/git`.
+    ///
+    /// # Panics
+    ///
+    /// If it can't be written.
+    pub fn new(before: &str, does: &str) -> Self {
+        // Forge starts no `git` out of a temporary folder.
+        let built = std::env::current_exe().expect("this test");
+        let beside = built.parent().expect("its folder");
+        let racing = Self {
+            bin: tempfile::tempdir_in(beside).expect("a folder"),
+        };
+        let script = format!(
+            "#!/bin/sh\ncase \" $* \" in *\"{before}\"*)\n\
+             [ -e '{once}' ] || {{ : > '{once}'; {does}; }};; esac\nexec /usr/bin/git \"$@\"\n",
+            once = racing.once().display()
+        );
+        let git = racing.bin.path().join("git");
+        std::fs::write(&git, script).expect("a git");
+        std::fs::set_permissions(&git, Permissions::from_mode(0o755)).expect("it may run");
+        racing
+    }
+
+    /// `env`, in which `git` is this one.
+    pub fn env(&self, mut env: Vec<(String, String)>) -> Vec<(String, String)> {
+        env.retain(|(name, _)| name != "PATH");
+        let path = format!("{}:/usr/bin:/bin", self.bin.path().display());
+        env.push(("PATH".into(), path));
+        env
+    }
+
+    /// Whether the change was made.
+    pub fn happened(&self) -> bool {
+        self.once().exists()
+    }
+
+    fn once(&self) -> PathBuf {
+        self.bin.path().join("done")
+    }
 }
 
 #[cfg(test)]

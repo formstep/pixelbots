@@ -245,6 +245,51 @@ async fn a_yes_brings_the_work_in_and_then_the_card_is_done() {
     assert_eq!((copy.is_in, copy.merged), (true, came.merge));
 }
 
+/// A card that came in once goes on, and then you put it in Done yourself:
+/// your yes was to what came in, so its branch keeps what's new.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_after_your_yes_stays_on_the_branch_if_you_move_the_card_to_done() {
+    let mut shop = Shop::new([
+        writes("src/csv.rs", "csv\n"),
+        FakeTurn::text("Exported."),
+        writes("src/dates.rs", "dates\n"),
+        FakeTurn::text("With dates."),
+        FakeTurn::text("Nothing more to do."),
+    ])
+    .await;
+    let asked = shop.finished().await;
+    shop.yes(&asked).await;
+    shop.in_now(1).await;
+    let branch = async || git(shop.at(), &["branch", "--list", "forge/card-1"]);
+    eventually("the branch goes", async || {
+        branch().await.is_empty().then_some(())
+    })
+    .await;
+
+    let done = card(&shop.client, 1).await;
+    ready(&shop.client, &done).await;
+    shop.asks().await;
+    let goes_on = card(&shop.client, 1).await;
+    let to = json!({ "number": 1, "version": goes_on.version, "column": "done" });
+    let _: forge_proto::CardInfo = call(&shop.client, method::CARD_MOVE, to).await;
+    eventually("its copy goes", async || {
+        let copy = copy_of(&shop.client, 1).await;
+        copy.folder.is_none().then_some(())
+    })
+    .await;
+    // The next run's copy is made once the last one and its branch are dealt
+    // with, and from that branch.
+    let done = card(&shop.client, 1).await;
+    ready(&shop.client, &done).await;
+    event(&mut shop.notes, "run.completed", "run:3").await;
+    let files = git(
+        shop.at(),
+        &["ls-tree", "-r", "--name-only", "forge/card-1", "src/"],
+    );
+    assert_eq!(files, "src/csv.rs\nsrc/dates.rs\nsrc/lib.rs");
+    assert!(!shop.has("src/dates.rs"), "you never said yes to it");
+}
+
 /// A card that changed no file, and one of a folder without a check.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_with_nothing_to_bring_in_is_done_at_once_and_one_without_a_check_untested() {

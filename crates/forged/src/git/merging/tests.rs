@@ -137,29 +137,15 @@ async fn a_branch_that_moved_or_is_gone_isnt_moved() {
 #[tokio::test]
 async fn what_changes_in_the_last_moment_is_kept() {
     let racing = async |repo: &Repo, before: &str, does: &str, (from, to): (&str, &str)| {
-        // Forge starts no `git` out of a temporary folder.
-        let built = std::env::current_exe().expect("this test");
-        let bin = tempfile::tempdir_in(built.parent().expect("its folder")).expect("a folder");
-        let bin = bin.path();
-        let git = bin.join("git");
-        let once = bin.join("done");
-        let script = format!(
-            "#!/bin/sh\ncase \" $* \" in *\"{before}\"*)\n\
-             [ -e {once} ] || {{ : > {once}; {does}; }};; esac\nexec /usr/bin/git \"$@\"\n",
-            once = once.display()
-        );
-        std::fs::write(&git, script).expect("a git");
-        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).expect("runs");
-        let mut env = repo.env().await;
-        env.retain(|(key, _)| key != "PATH");
-        env.push(("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())));
+        let git = forge_testkit::git::Racing::new(before, does);
+        let env = git.env(repo.env().await);
         let step = Move {
             branch: "main",
             from,
             to,
         };
         let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
-        assert!(once.exists(), "nothing changed in between");
+        assert!(git.happened(), "nothing changed in between");
         came
     };
 
