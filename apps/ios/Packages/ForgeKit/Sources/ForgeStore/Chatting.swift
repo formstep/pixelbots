@@ -142,7 +142,8 @@ extension FactoryStore {
     }
 
     private func post(_ message: Outgoing, in chat: ChatStore) async -> Sent {
-        guard let place = chat.talk.place else { return .deleted }
+        // Only a bot's old chat has none, and it has no prompt.
+        guard let place = chat.talk.place else { return .held }
         let params = PostParams(
             factory: id, channel: place, text: message.text, requestId: message.id.uuidString)
         do {

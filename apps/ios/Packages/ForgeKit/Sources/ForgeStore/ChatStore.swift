@@ -86,8 +86,6 @@ public enum Sent: Hashable, Sendable {
     case held
     case unconfirmed
     case refused(String)
-    /// It was deleted before its turn.
-    case deleted
 }
 
 /// One chat of a factory: what's written in it, what's being written, and

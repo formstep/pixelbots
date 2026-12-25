@@ -74,7 +74,6 @@ struct Landed: Equatable {
         case .unconfirmed:
             guard writer.isPage else { return nil }
             self.init(starts: Starts(.words("Not confirmed · it's in \(writer.chat)")), talk: writer.talk)
-        case .deleted: return nil
         }
     }
 
