@@ -66,11 +66,48 @@ instructions, and what it may do.
 **A new factory starts with Travis and nobody else.** He reads your code, if you let him, asks what you
 want help with, and proposes the first bots. The form with bots to tick goes.
 
+## What waits for you
+
+What waits stands at the end of Travis's chat
+([ADR 53](../../forge/knowledge/adr/0053-what-waits-stands-in-the-leads-chat.md)): the first item open, the
+rest one line each, gone once answered. The Waiting screen and its row go. `◆ 3 waiting` in the header opens
+Travis. Each item is written by Forge, names the bot that asks and shows exactly what it asks for. Travis
+answers questions about it, and never retells it.
+
+## What bots share between projects
+
+Onur, 2026-12-25: "I want the projects to be like for each feature in that repo. […] when I start a new
+project, I want the bots to have fresh context, but they can still have the memory and other stuff from
+the other bots in the different projects. […] Travis should be like the one that is orchestrating if one of
+the bots finds a nice thing."
+
+A factory is for one product, and its projects are that product's features. Another product has a factory
+of its own.
+
+| | |
+|---|---|
+| **Fresh in each project** | The session, the chat, the cards. Each run starts a new session already (built), and a bot is given only its own project's chat |
+| **Shared by all projects** | The bots and what each remembers, the glossary, the decisions (ADRs), skills (built) |
+| **New: a memory says where it's from** | "from csv-export", so that a choice made for one feature isn't taken for a rule in another |
+| **New: findings go through Travis** | Below |
+
+**A finding.** A bot that learns something others should know leaves it for Travis, as a note. When its
+card's run has ended, Travis reads the notes in one short run and does one of three things:
+
+- passes it on, as a note, to the bots it concerns, who read it when they next start;
+- proposes a decision (ADR) or a term, if it should hold for everyone, and you say yes;
+- leaves it.
+
+He says so in the project's chat only if you should know. Passing on starts no bot and changes no rule. A
+finding from a run that read something from outside keeps its mark on every note that carries it, and
+can't become a decision without that being said in the ask.
+
 ## What goes
 
 | Today | After |
 |---|---|
 | `#all`, and the lead's own chat | Travis |
+| The Waiting screen, and its row in the sidebar | The end of Travis's chat |
 | A chat with each bot | A page that shows the bot |
 | Each bot's setup interview, `/setup`, and the state it keeps | Travis asks |
 | First launch's own interview and form | Travis's first conversation |
@@ -86,16 +123,14 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
 | Part | Refused |
 |---|---|
 | **A new bot, or new instructions for one** (a new kind of ask, behind a rule in `bot.toml` that only the lead has) | From any run but one your own typed message started. From a run that read something from outside. An answer that's kept: you say yes each time |
-| **What it may do** | Anything but what a bot that Forge ships may do. Any change to an existing bot's permissions, the lead's included |
+| **What it may do** | Anything but what a bot that Forge ships may do. What the shipped lead may do, as that includes proposing bots. Any change to an existing bot's permissions, the lead's included |
 | **Its files** | The bot never writes them. Forge does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
 | **Its name** | One that's taken, by a bot, a project or `all` |
 | **From the iPhone** | "Answer this on the Mac" |
 
 ## Decided here, not asked
 
-- **One team.** Bots stay in the factory, and a project picks its own from them. A developer for each
-  project would mean the same instructions and permissions in many places, and it would start every
-  project having learned nothing. In a project you only see and talk to its bots.
+- **One team.** See [What bots share](#what-bots-share-between-projects).
 - **The main project stays.** It's an ordinary project, named after your code, where small things go.
 
 ## What Onur decided
@@ -113,4 +148,6 @@ After step 3c is in, each on its own card:
 | 5 | Travis proposes projects, as planned, with instructions |
 | 5b | Travis proposes bots. Setup interviews and the bots' forms go |
 | 5c | Chats with single bots go |
+| 3c++ | What waits stands in Travis's chat, and the Waiting screen goes |
+| 5d | Findings go through Travis, and a memory says which project it's from |
 | 8 | First launch is Travis's first conversation |
