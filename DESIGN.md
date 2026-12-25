@@ -131,7 +131,8 @@ Space is counted in cells across and rows down.
   a line in the accent. Without color it's a line always.
 - **The sidebar** has two lists, the projects and the bots of what's picked, and each is cut by itself
   and counts its rest in its last row. What a row says of its name stands at the right edge. The name
-  gives way to a count or a card's number.
+  gives way to a count or a card's number. While Waiting, the quiet ones or a bot's own chat is open,
+  the name of what's picked is bold.
 - **The chat** has a margin of 3 cells on each side. At its top stands what its project is about, or
   what its bot does, on two rows at most: a longer text ends in `… more`, and a click shows it whole.
   Its name is there only where no row of the sidebar has it. One blank row stands between blocks: a message

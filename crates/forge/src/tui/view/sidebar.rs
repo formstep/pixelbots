@@ -209,11 +209,11 @@ fn chat_row(app: &App, t: &Theme, name: &str, spans: Vec<Span<'static>>, across:
     row.fill(0, across, t.picked)
 }
 
-/// How what's picked is written, `#all` or a project: bold while a bot's
-/// chat is open over it, as its row isn't lit then.
+/// How the name of `#all` or a project is written: bold if it's picked and
+/// Waiting, the quiet ones or a bot's chat is open over it, as its row
+/// isn't lit then.
 fn place_style(app: &App, t: &Theme, name: &str) -> Style {
-    let over = matches!(app.side_row(), SideRow::Chat(open) if open.starts_with('@'));
-    if over && app.picked() == name {
+    if app.picked() == name && !is_open(app, &SideRow::Chat(name.into())) {
         t.strong
     } else {
         t.text

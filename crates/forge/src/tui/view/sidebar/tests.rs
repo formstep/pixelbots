@@ -118,6 +118,55 @@ fn it_says_of_each_project_whats_left_and_of_each_bot_what_its_on() {
     assert_eq!([6, 7, 8].map(is_bold), [false, false, true]);
 }
 
+/// The bots listed are those of what's picked, so its name says so when
+/// its own row isn't the lit one.
+#[test]
+fn whats_picked_is_bold_while_another_row_is_lit() {
+    let old = ProjectInfo {
+        quiet: true,
+        ..project("old", &[])
+    };
+    for t in [Theme::color(), Theme::plain()] {
+        for picked in ["all", "csv-export"] {
+            let mut app = app();
+            app.update(listed(vec![
+                old.clone(),
+                with_cards("csv-export", 3),
+                shop(&["developer"]),
+            ]));
+            app.update(Msg::Resized {
+                width: 80,
+                height: 24,
+            });
+            app.open(picked);
+            let bold = |app: &App| -> Vec<&str> {
+                let drawn = side(app, 80, 24);
+                let cells = buffer(app, &t, 80, 24);
+                let is_bold = |name: &&str| {
+                    let y = drawn.iter().position(|row| row.contains(*name));
+                    let y = u16::try_from(y.expect("its row")).expect("a row") + 2;
+                    // A letter of each name, past the `# ` of `all`.
+                    let cell = &cells[(6, y)];
+                    cell.modifier.contains(ratatui::style::Modifier::BOLD)
+                };
+                let names = ["all", "shop", "csv-export"];
+                names.into_iter().filter(is_bold).collect()
+            };
+            assert!(bold(&app).is_empty(), "{picked}: its own row is lit");
+            app.open_waiting();
+            assert_eq!(app.screen, Screen::Waiting);
+            assert_eq!(bold(&app), [picked], "under Waiting");
+            app.open(picked);
+            screen(&app, 80, 24);
+            click_on(&mut app, "1 quiet");
+            assert_eq!(app.screen, Screen::Quiet);
+            assert_eq!(bold(&app), [picked], "under the quiet ones");
+            app.open("@developer");
+            assert_eq!(bold(&app), [picked], "under a bot's chat");
+        }
+    }
+}
+
 #[test]
 fn a_factory_without_projects_or_before_theyre_loaded() {
     let mut app = app();

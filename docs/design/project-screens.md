@@ -479,6 +479,7 @@ There's nothing to fold up again.
 - A project where something waits for you is never quiet.
 - **A bot's own chat** opens over what's picked, which stays picked: its name turns bold, and its row says
   `asks you` if something waits there.
+- **Waiting and the quiet ones** open over what's picked too, and its name is bold there as well.
 - **Cut on both sides with one that asks,** the counts are written in short, `↑ 5 · ↓ 6   asks you`. In less
   room the counts go, `asks you` never. The bots' count never ends in it.
 - **A bot's notes** (`working · 1 note`) go whole before its word gives way, and aren't said beside a card's
