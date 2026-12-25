@@ -4,7 +4,7 @@
 //!
 //! One card, and changing it, is the parent module's.
 
-use super::{COLUMNS, Card, from_row};
+use super::{COLUMNS, Card, by_column, from_row};
 use crate::{Result, messages, named, named_if_any};
 use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
@@ -33,6 +33,16 @@ pub fn numbers(conn: &Connection) -> Result<Vec<(String, i64)>> {
     let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
     let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(all.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The cards of every board as one, by what their column acts as; those of
+/// one board stand in its order.
+pub fn on_every_board(conn: &Connection) -> Result<Vec<Card>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM cards ORDER BY rank, number"
+    ))?;
+    let all = st.query_map([], from_row)?;
+    Ok(by_column(all.collect::<rusqlite::Result<_>>()?))
 }
 
 /// The cards on any board that aren't done, newest (the highest number)
@@ -325,6 +335,34 @@ mod tests {
         let numbers = |cards: &[Card]| cards.iter().map(|c| c.number).collect::<Vec<_>>();
         assert_eq!(numbers(&open.0), [2, 1]);
         assert_eq!(numbers(&open.1), [6, 5, 4, 2, 1], "everyone's");
+    }
+
+    #[tokio::test]
+    async fn the_cards_of_every_board_stand_together_by_what_their_column_acts_as() {
+        let (_dir, store) = store().await;
+        let (all, _) = store
+            .write(1, |tx| {
+                let draft = ColumnId::new("draft-it").unwrap();
+                for (project, column, column_id) in [
+                    ("shop", Column::Review, None),
+                    ("web", Column::Ready, Some(&draft)),
+                    ("shop", Column::Backlog, None),
+                    ("shop", Column::Ready, None),
+                    ("web", Column::Ready, None),
+                ] {
+                    let new = NewCard {
+                        column,
+                        column_id,
+                        ..card(project, "Export", &[])
+                    };
+                    make(tx, &new)?;
+                }
+                on_every_board(tx.conn())
+            })
+            .await
+            .unwrap();
+        let numbers: Vec<i64> = all.iter().map(|c| c.number).collect();
+        assert_eq!(numbers, [3, 2, 4, 5, 1]);
     }
 
     #[tokio::test]

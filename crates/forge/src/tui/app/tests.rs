@@ -383,6 +383,7 @@ fn frames_pass_only_while_something_moves() {
         description: String::new(),
         status,
         run: None,
+        card: None,
         notes: 0,
     };
     for (status, moves) in [

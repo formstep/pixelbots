@@ -308,6 +308,7 @@ pub(crate) mod tests {
             description: String::new(),
             status,
             run: Some(run),
+            card: None,
             notes: 0,
         };
         app.update(Msg::Bots(vec![

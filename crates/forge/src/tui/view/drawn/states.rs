@@ -227,6 +227,7 @@ fn many() -> App {
             _ => BotStatus::Idle,
         },
         run: matches!(n, 9 | 21 | 22).then_some(n),
+        card: None,
         notes: 0,
     };
     app.update(Msg::Bots((1..=30).map(bot).collect()));

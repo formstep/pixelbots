@@ -173,6 +173,7 @@ mod tests {
             description: String::new(),
             status: BotStatus::Idle,
             run: None,
+            card: None,
             notes: 0,
         });
         app.update(Msg::Bots(bots.collect()));

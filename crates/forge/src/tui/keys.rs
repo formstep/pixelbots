@@ -426,6 +426,7 @@ pub(crate) mod tests {
                 description: String::new(),
                 status: BotStatus::Idle,
                 run: None,
+                card: None,
                 notes: 0,
             })
             .collect();
@@ -445,6 +446,7 @@ pub(crate) mod tests {
             description: String::new(),
             status: BotStatus::Idle,
             run: None,
+            card: None,
             notes: 0,
         };
         app.update(Msg::Bots((1..=30).map(bot).collect()));

@@ -215,6 +215,18 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     assert_eq!(starts[1..4], [[Starts::ItsBot].as_slice(), &[], &lead]);
     let place = card(&client, 1).await.place();
     assert_eq!((place.starts.as_slice(), place.off.len()), (&lead[..], 0));
+    // The board of every project says it only while it's so in each: not
+    // of this one's second column in progress, nor beside another project.
+    let every = async || {
+        let all: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "project": "all" })).await;
+        let starts = all.columns.iter().map(|c| c.starts.clone());
+        (starts.collect::<Vec<_>>(), all.cards[0].place())
+    };
+    let its_bot = [vec![], vec![Starts::ItsBot], vec![], vec![], vec![]];
+    let (starts, of_the_card) = every().await;
+    assert_eq!(starts, its_bot);
+    assert_eq!(of_the_card.column, CardColumn::InProgress.into());
+    assert_eq!(of_the_card.starts, lead, "what its own column starts");
 
     // Off, it starts nothing and is named; paused with the rest, neither.
     let sender = json!({ "name": "sender" });

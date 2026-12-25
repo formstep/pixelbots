@@ -23,7 +23,7 @@ use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCopy,
+    ALL, Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCopy,
     CardCreateParams, CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams,
     CardPriority, CardRun, CardSearchParams, CardWorkflowRun, CardWorks, FactoryParams, Set,
 };
@@ -54,6 +54,9 @@ const RUN_ENDINGS: [&str; 5] = [
 
 pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
+    if p.project.as_deref() == Some(ALL) {
+        return every(daemon, &host).await;
+    }
     let project = project(&host, p.project.as_deref())?;
     let (on, boards) = (project.clone(), Boards::of(daemon, &host));
     let (columns, cards) = host
@@ -65,6 +68,24 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
         .await?;
     Ok(BoardInfo {
         project,
+        columns,
+        cards,
+    })
+}
+
+/// One board with every project's cards, in the five columns.
+async fn every(daemon: &Daemon, host: &FactoryHost) -> Result<BoardInfo, Failure> {
+    let boards = Boards::of(daemon, host);
+    let read = move |c: &Connection| {
+        let mut shown = infos(c, &boards, &cards::on_every_board(c)?)?;
+        for card in &mut shown {
+            card.place = card.place.as_ref().map(columns::of_five);
+        }
+        Ok((boards.every(c)?, shown))
+    };
+    let (columns, cards) = host.store.read(read).await?;
+    Ok(BoardInfo {
+        project: ALL.into(),
         columns,
         cards,
     })

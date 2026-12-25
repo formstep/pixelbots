@@ -20,6 +20,18 @@ pub struct Standing {
     pub last_at_ms: i64,
 }
 
+/// How long nothing happens in a project before it's quiet.
+const QUIET_AFTER_MS: i64 = 3 * 24 * 60 * 60 * 1000;
+
+impl Standing {
+    /// Whether a project that stands so, and isn't the main one, is quiet
+    /// at `now_ms`: no card is open, nothing waits for you, and it's three
+    /// days since it was last used.
+    pub fn quiet(&self, now_ms: i64) -> bool {
+        self.open == 0 && !self.waits && now_ms - self.last_at_ms >= QUIET_AFTER_MS
+    }
+}
+
 /// How each project stands, by its name.
 pub fn standings(conn: &Connection) -> Result<BTreeMap<Slug, Standing>> {
     let mut st = conn.prepare_cached(
@@ -136,6 +148,24 @@ mod tests {
             .await
             .expect("made");
         (dir, store)
+    }
+
+    #[test]
+    fn a_project_is_quiet_three_days_after_it_was_used_unless_it_holds_something() {
+        let idle = Standing {
+            open: 0,
+            waits: false,
+            last_at_ms: 5,
+        };
+        let then = 5 + QUIET_AFTER_MS;
+        assert!(!idle.quiet(then - 1), "a moment too soon");
+        assert!(idle.quiet(then));
+        assert!(!Standing { open: 1, ..idle }.quiet(then), "a card is open");
+        let asks = Standing {
+            waits: true,
+            ..idle
+        };
+        assert!(!asks.quiet(then), "it asks you");
     }
 
     #[tokio::test]

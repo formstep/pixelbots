@@ -66,6 +66,7 @@ pub(crate) mod tests {
             open: 0,
             waits: false,
             last_at_ms: 0,
+            quiet: false,
             folder: Some(name.into()),
             path: Some(format!("/code/{name}")),
             columns: None,

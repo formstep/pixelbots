@@ -82,6 +82,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         description: String::new(),
         status,
         run: None,
+        card: None,
         notes: 0,
     }
 }

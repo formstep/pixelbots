@@ -440,6 +440,7 @@ pub(crate) mod tests {
             description: "writes and fixes the code".into(),
             status,
             run,
+            card: None,
             notes: 0,
         }
     }
