@@ -483,7 +483,7 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
     let state = state(c).filter(|s| !matches!(s, State::ComesIn { .. }));
     lines.extend(state.map(|s| format!("  {}", s.words())));
     if let Some(coming) = &c.coming {
-        let (state, rest) = arrivals::coming(coming);
+        let (state, rest) = arrivals::coming(coming, clean);
         lines.push(format!("  {state}{rest}"));
         lines.push(format!("    {}", arrivals::untouched(coming)));
     }

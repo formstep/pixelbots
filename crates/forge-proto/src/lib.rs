@@ -41,7 +41,7 @@ pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
 };
 pub use board::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
+    ALL, Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
     CardWorkflowRun, CardWorks, ColumnCount, CopyToCome, Set,
 };
@@ -110,9 +110,18 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 26;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 26: your yes to a finished card brings its work in, which an older client
+/// can't read: a card says how far that got (`coming`) or that your checkout
+/// is on no branch (`on_no_branch`), `card.show` which copy a card gets
+/// (`gets_copy`), a message what came of it (`news`), and the ask what a yes
+/// would do now. `card.take_back` and a folder's `checks` are new, which an
+/// older forged doesn't know.
+/// 25: `project.list` says which projects are `quiet`, which an older client
+/// can't read, and `board.show` takes `all` for one board with every
+/// project's cards, which an older forged knows no project by.
 /// 24: a project has the chat, and channels are gone (ADR 46), so
 /// `channel.list`, `.create` and `.update` are too. `project.list` says of
 /// each project who answers there, how many cards are open, whether
@@ -122,10 +131,8 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// factory's summary counts none (`channels`), and a template brings none.
 /// A card works in a copy of its own too. `folder.change` is new, which an
 /// older forged doesn't serve, and a folder says how copies of it are made
-/// (`copies`, `bring`) and checked (`checks`), and a `done` ask the `branch` the work is on, which
-/// an older client can't read. Your yes brings that in: a card says how far
-/// that got (`coming`), a message what came of it (`news`), the ask what a
-/// yes would do now, and `card.take_back` is new.
+/// (`copies`, `bring`) and a `done` ask the `branch` the work is on, which
+/// an older client can't read.
 /// 23: a project is one thing (ADR 46), made and changed with
 /// `project.new` and `project.change`; the folders it may work in are
 /// `folder.*`'s, and `project.link`, `.default` and `.unlink` are gone.
@@ -194,7 +201,7 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 24;
+pub const MIN_PROTOCOL_VERSION: u32 = 26;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

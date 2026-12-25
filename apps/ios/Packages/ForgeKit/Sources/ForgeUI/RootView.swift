@@ -8,11 +8,12 @@ enum Tabs: String, CaseIterable {
     case board = "Board"
     case factory = "Factory"
 
-    var symbol: Symbol {
+    /// Filled when it's the one in front.
+    func symbol(isChosen: Bool) -> Symbol {
         switch self {
-        case .bots: .bots
-        case .board: .board
-        case .factory: .factory
+        case .bots: isChosen ? .botsChosen : .bots
+        case .board: isChosen ? .boardChosen : .board
+        case .factory: isChosen ? .factoryChosen : .factory
         }
     }
 }
@@ -30,32 +31,35 @@ public struct RootView: View {
     }
 
     public var body: some View {
-        TabView(selection: $whereabouts.tab) {
+        // It keeps each tab as it was left. Its own bar never shows: the
+        // dock on each screen has the tabs.
+        let tab = Binding(get: { whereabouts.tab }, set: { whereabouts.tap($0) })
+        TabView(selection: tab) {
             ForEach(Tabs.allCases, id: \.self) { tab in
-                Tab(value: tab) {
-                    stack(tab)
-                } label: {
-                    Label {
-                        Text(verbatim: tab.rawValue)
-                    } icon: {
-                        tab.symbol.image
-                    }
-                }
+                Tab(value: tab) { stack(tab) }
             }
         }
         .monospacedDigit()
         .tint(Paint.text)
         .sheet(item: $sheet) { SheetView(session: session, kind: $0) }
         .environment(whereabouts)
-        .onChange(of: session.shown?.id) { whereabouts.startOver() }
+        .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
+        .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
+    }
+
+    /// The reach line is read when it comes.
+    private func say(_ reach: Reach?) {
+        guard let reach else { return }
+        let words = [reach.head, reach.words(in: session.clock.calendar)]
+        AccessibilityNotification.Announcement(words.joined(separator: ". ")).post()
     }
 
     private func stack(_ tab: Tabs) -> some View {
         let path = Binding(
             get: { whereabouts.open[tab] ?? [] }, set: { whereabouts.open[tab] = $0 })
         return NavigationStack(path: path) {
-            first(tab)
+            FirstScreen(session: session, tab: tab)
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
@@ -63,25 +67,13 @@ public struct RootView: View {
                     }
                     waiting
                 }
+                .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { _ in
                     NotBuilt()
                         .toolbarTitleDisplayMode(.inline)
                         .toolbar { waiting }
-                        .hidesTabs()
+                        .hidesSystemTabs()
                 }
-        }
-    }
-
-    @ViewBuilder
-    private func first(_ tab: Tabs) -> some View {
-        if let store = session.shown {
-            switch tab {
-            case .bots: BotsScreen(session: session, store: store)
-            case .board: BoardScreen(session: session, store: store)
-            case .factory: FactoryScreen(session: session, store: store)
-            }
-        } else {
-            BeforeFactories(session: session)
         }
     }
 
@@ -94,40 +86,57 @@ public struct RootView: View {
     }
 }
 
+/// What a tab shows before anything is opened on it.
+struct FirstScreen: View {
+    let session: Session
+    let tab: Tabs
+
+    var body: some View {
+        if let store = session.shown {
+            switch tab {
+            case .bots: BotsScreen(session: session, store: store)
+            case .board: BoardScreen(session: session, store: store)
+            case .factory: FactoryScreen(session: session, store: store)
+            }
+        } else {
+            BeforeFactories(session: session, tab: tab)
+        }
+    }
+}
+
 /// What a tab shows until the Mac first says which factories it has.
 private struct BeforeFactories: View {
     let session: Session
+    let tab: Tabs
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let reach = session.reach {
-                    ReachLine(reach: reach, calendar: session.clock.calendar)
-                }
-                if let problem = session.factories.problem {
-                    FailureLine(words: flowing(problem)) { session.retry([]) }
-                } else if session.factories.value != nil {
-                    EmptyLine(
-                        "No factory yet. Run \(Text("forge").monospaced()) on your Mac to make one."
-                    )
-                } else if session.reach == nil {
-                    Skeleton()
-                }
+        // Once it's known that there's no factory, nobody would get it.
+        let hint: Hint? = session.factories.value == nil ? .askLead : nil
+        Scrolling(session: session, tab: tab, hint: hint) {
+            PageName(tab: tab)
+            if let problem = session.factories.problem {
+                FailureLine(words: flowing(problem)) { session.retry([]) }
+            } else if session.factories.value != nil {
+                EmptyLine(
+                    "No factory yet. Run \(Text("forge").monospaced()) on your Mac to make one."
+                )
+            } else if session.reach == nil {
+                Skeleton()
             }
-            .padding(.horizontal, Space.margin)
         }
-        .background(Paint.canvas)
         .refreshable { await session.pull([]) }
     }
 }
 
-/// Stands for each screen a later milestone builds.
+/// Stands for each screen a later milestone builds. Each brings its own
+/// prompt.
 private struct NotBuilt: View {
     var body: some View {
         ScrollView {
             EmptyLine("This screen isn't built yet.")
                 .padding(.horizontal, Space.margin)
         }
+        .docked(nil)
         .background(Paint.canvas)
     }
 }

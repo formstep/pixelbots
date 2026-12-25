@@ -44,7 +44,12 @@ fn normal() -> CardPriority {
     CardPriority::Normal
 }
 
-/// A project's board; the main project's without `project`.
+/// What names every project at once, where one could be named: no project
+/// is called so. It's everyone's chat too.
+pub const ALL: &str = "all";
+
+/// A project's board; the main project's without `project`. [`ALL`] is one
+/// board with every project's cards.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoardParams {
@@ -56,11 +61,14 @@ pub struct BoardParams {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardInfo {
-    /// The project whose board it is.
+    /// The project whose board it is, or [`ALL`].
     pub project: String,
-    /// Its columns, left to right.
+    /// Its columns, left to right; the five for [`ALL`], each with what it
+    /// starts in every project.
     pub columns: Vec<BoardColumn>,
-    /// Column by column, each in its order.
+    /// Column by column, each in its order. On the board of [`ALL`] a
+    /// card's `place` is the one of the five that its own column acts as,
+    /// with what its own starts.
     pub cards: Vec<CardInfo>,
 }
 

@@ -24,7 +24,7 @@ mod held;
 mod moved;
 mod ready;
 
-pub use boards::{Count, Scope, counts, numbers, open, open_of, search};
+pub use boards::{Count, Scope, counts, numbers, on_every_board, open, open_of, search};
 pub use bots::{By, InRun, move_as_you};
 pub use held::{held, hold, is_held, let_go};
 pub use moved::{Moved, moved_since};
@@ -308,11 +308,15 @@ pub fn on_board(conn: &Connection, project: &str) -> Result<Vec<Card>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM cards WHERE project = ?1 ORDER BY rank, number"
     ))?;
-    let mut cards = stmt
-        .query_map([project], from_row)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let cards = stmt.query_map([project], from_row)?;
+    Ok(by_column(cards.collect::<rusqlite::Result<_>>()?))
+}
+
+/// `cards` by what their column acts as, left to right, in the order they
+/// come in otherwise.
+fn by_column(mut cards: Vec<Card>) -> Vec<Card> {
     cards.sort_by_key(|c| Column::ALL.iter().position(|col| *col == c.column));
-    Ok(cards)
+    cards
 }
 
 impl Card {

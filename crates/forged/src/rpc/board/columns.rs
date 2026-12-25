@@ -71,6 +71,27 @@ impl Boards {
         Ok(Shown(self.columns(project).iter().map(column).collect()))
     }
 
+    /// The five columns of the one board with every project's cards. Each
+    /// starts what a card that comes into any project's column that acts as
+    /// it starts; what only some projects' do is said on their own boards.
+    pub fn every(&self, conn: &Connection) -> Result<Vec<forge_proto::BoardColumn>, StoreError> {
+        let mut own = Vec::new();
+        for project in self.places.projects().iter() {
+            own.extend(self.starting(conn, project.name.as_str())?.0);
+        }
+        let column = |acts_as: &Column| {
+            let acts_as = card_column(*acts_as);
+            let mut same = own.iter().filter(|c| c.column.acts_as == acts_as);
+            let mut shown = same.next().map_or_else(|| acts_as.into(), of_five);
+            for other in same {
+                shown.starts.retain(|starts| other.starts.contains(starts));
+                shown.off.retain(|off| other.off.contains(off));
+            }
+            shown
+        };
+        Ok(Column::ALL.iter().map(column).collect())
+    }
+
     /// The column `card` is shown in.
     pub fn place(
         &self,
@@ -113,6 +134,15 @@ impl Boards {
             cards: held(column),
         };
         columns.iter().map(count).collect()
+    }
+}
+
+/// `own`, a column of a project's board, as the one of the five it acts as:
+/// what it starts is still its own.
+pub(super) fn of_five(own: &forge_proto::BoardColumn) -> forge_proto::BoardColumn {
+    forge_proto::BoardColumn {
+        column: own.column.acts_as.into(),
+        ..own.clone()
     }
 }
 

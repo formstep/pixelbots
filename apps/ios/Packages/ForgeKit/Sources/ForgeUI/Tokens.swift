@@ -1,21 +1,36 @@
 import SwiftUI
 
 // The text styles, spaces and shapes of apps/ios/DESIGN.md, by its names. A
-// view takes a number from here and never has one of its own.
+// view takes a number from here and never has one of its own. Tests hold them
+// to that file's tables and to the mockups' stylesheet.
 
 /// The system's text styles in DESIGN.md's weights.
-enum Typeface {
-    static let title3 = Font.title3.weight(.semibold)
-    static let headline = Font.headline
-    static let body = Font.body
-    static let subheadline = Font.subheadline
-    static let footnote = Font.footnote
+enum Typeface: CaseIterable {
+    /// A page's name.
+    case title2
+    /// Whose page it is, after its name.
+    case title2Regular
+    case headline
+    case body
+    case subheadline
     /// A text button's.
-    static let textButton = Font.subheadline.weight(.semibold)
+    case subheadlineSemibold
 
-    /// The face of a spark, in the terminal's cell.
-    static func spark(_ size: CGFloat, bold: Bool = true) -> Font {
-        .custom(bold ? "Menlo-Bold" : "Menlo-Regular", fixedSize: size)
+    fileprivate var style: Font.TextStyle {
+        switch self {
+        case .title2, .title2Regular: .title2
+        case .headline: .headline
+        case .body: .body
+        case .subheadline, .subheadlineSemibold: .subheadline
+        }
+    }
+
+    fileprivate var weight: Font.Weight {
+        switch self {
+        case .title2: .bold
+        case .headline, .subheadlineSemibold: .semibold
+        case .title2Regular, .body, .subheadline: .regular
+        }
     }
 }
 
@@ -33,23 +48,55 @@ enum Space {
     static let tap: CGFloat = 44
     /// The least height of a button and of a choice.
     static let control: CGFloat = 50
-    /// The least height of a row with two lines.
-    static let row: CGFloat = 60
     static let hair: CGFloat = 0.5
+}
+
+/// How round a thing's corners are.
+enum Corner {
+    static let box: CGFloat = 12
+    static let picture: CGFloat = 14
+    static let bubble: CGFloat = 20
+    static let field: CGFloat = 28
+}
+
+/// What has a size of its own and doesn't grow with the text.
+enum Fixed {
+    /// Something new in a chat.
+    static let unread: CGFloat = 8
+    /// Asks wait in a factory that isn't shown.
+    static let elsewhere: CGFloat = 6
+    static let meter: CGFloat = 6
+    /// The prompt's height with one line.
+    static let prompt: CGFloat = 56
+    /// Over and under the prompt's words.
+    static let promptWords: CGFloat = 11
+    /// The disc of a button in the prompt, and the symbol on it.
+    static let disc: CGFloat = 36
+    static let discSymbol: CGFloat = 17
+    /// How wide a tab is, and the size of its symbol.
+    static let tab: CGFloat = 64
+    static let tabSymbol: CGFloat = 17
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
 /// AX3 and AX5; a size between two of them is between their numbers.
 struct Measures {
-    /// The column of a row's avatar or symbol.
+    /// A text style's size and the height of its line.
+    struct Scale: Equatable {
+        let size: CGFloat
+        let line: CGFloat
+    }
+
+    /// The column of a row's spark or symbol.
     let lead: CGFloat
-    /// The character of an avatar.
+    /// The character of a spark.
     let leadSize: CGFloat
+    let title2: Scale
+    let body: Scale
+    let subheadline: Scale
+
     /// The height of a line of Body, which a row's lead is centered on.
-    let line: CGFloat
-    /// The size and the line of Subheadline, for a spark within one.
-    let subSize: CGFloat
-    let subLine: CGFloat
+    var line: CGFloat { body.line }
 
     init(_ size: DynamicTypeSize) {
         let sizes = DynamicTypeSize.allCases
@@ -62,16 +109,55 @@ struct Measures {
             let share = CGFloat(at - places[next - 1]) / CGFloat(places[next] - places[next - 1])
             return (numbers[next - 1] + share * (numbers[next] - numbers[next - 1])).rounded()
         }
-        lead = between([48, 52, 64, 74])
-        leadSize = between([40, 43, 53, 61])
-        line = between([22, 29, 48, 62])
-        subSize = between([15, 21, 36, 49])
-        subLine = between([20, 28, 43, 58])
+        lead = between([20, 24, 32, 38])
+        leadSize = between([30, 36, 48, 56])
+        title2 = Scale(size: between([22, 28, 44, 56]), line: between([28, 34, 52, 66]))
+        body = Scale(size: between([17, 23, 40, 53]), line: between([22, 29, 48, 62]))
+        subheadline = Scale(size: between([15, 21, 36, 49]), line: between([20, 28, 43, 58]))
+    }
+
+    func scale(_ face: Typeface) -> Scale {
+        switch face {
+        case .title2, .title2Regular: title2
+        case .headline, .body: body
+        case .subheadline, .subheadlineSemibold: subheadline
+        }
+    }
+
+    /// On a phone the system's own text style. A Mac's are smaller and
+    /// don't grow, so there, where only tests run, it's drawn at the size a
+    /// phone has.
+    func font(_ face: Typeface) -> Font {
+        let font = isPhone ? Font.system(face.style) : .system(size: scale(face).size)
+        return font.weight(face.weight)
+    }
+
+    /// The face of a spark, in the terminal's cell.
+    func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
+        .custom(isBold ? "Menlo-Bold" : "Menlo-Regular", fixedSize: leadSize * share)
     }
 }
 
 extension EnvironmentValues {
     var measures: Measures {
         Measures(dynamicTypeSize)
+    }
+}
+
+private struct SetIn: ViewModifier {
+    let face: Typeface
+    @Environment(\.measures) private var measures
+
+    func body(content: Content) -> some View {
+        content
+            .font(measures.font(face))
+            .lineHeight(.exact(points: measures.scale(face).line))
+    }
+}
+
+extension View {
+    /// Sets text in a style, each line as high as DESIGN.md says.
+    func type(_ face: Typeface) -> some View {
+        modifier(SetIn(face: face))
     }
 }

@@ -524,7 +524,8 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
                 status: bot_status(status),
-                run: current.and_then(|r| u64::try_from(r.number).ok()),
+                run: current.map(|r| wire(r.number)),
+                card: current.and_then(|r| r.card).map(wire),
                 notes: notes
                     .iter()
                     .find_map(|(to, n)| (to == id).then_some(*n))

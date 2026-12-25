@@ -571,15 +571,14 @@ fn why_nothing_is_added_stays_in_sight() {
 /// The composer says the form has the keys, and no second prompt waits.
 #[test]
 fn the_composer_points_at_the_form() {
-    for (app, want) in [
-        (asking(), "Answer Forge above: y or n"),
-        (answering(), "Write your answer above"),
-        (picking(), "Pick the bots above"),
-    ] {
-        let shown = screen(&app, 120, 40);
+    let says = |app: &App, want: &str| {
+        let shown = screen(app, 120, 40);
         assert!(shown.contains(want), "{want}:\n{shown}");
         assert!(!shown.contains("Ask for something"), "{shown}");
-    }
+    };
+    says(&asking(), "Answer Forge above: y or n");
+    says(&answering(), "Write your answer above");
+    says(&picking(), "Pick the bots above");
 }
 
 /// A folder forged wouldn't read isn't asked about: Forge says why, and

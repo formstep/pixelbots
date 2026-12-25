@@ -1,76 +1,80 @@
 import ForgeText
 import SwiftUI
 
-/// The lead of a bot's row: its spark with a cell either side, whose shape
-/// says what the bot does. VoiceOver passes over it: the row says it.
-struct AvatarView: View {
-    let avatar: Avatar
+/// A bot's spark in a list: the terminal's character in one cell. It says
+/// who; what the bot does is the second line's to say.
+struct Spark: Hashable {
+    /// None for a bot the factory no longer has.
+    var look: Look?
+    /// Whether its bot is known to work now.
+    var works = false
 
-    @Environment(\.measures) private var measures
-    @Environment(\.accessibilityReduceMotion) private var isStill
-
-    /// One frame of the spin, as in the terminal.
+    private static let gone: Character = "·"
+    /// How long each frame of the spin stands, as in the terminal.
     static let frame: TimeInterval = 0.22
 
-    var body: some View {
-        HStack(spacing: 0) {
-            side(avatar.before)
-            if avatar.spins && !isStill {
-                TimelineView(.periodic(from: .now, by: Self.frame)) { timeline in
-                    center(Self.spinning(at: timeline.date))
-                }
-            } else {
-                center(avatar.center)
-            }
-            side(avatar.after)
-        }
-        .frame(width: measures.lead, height: measures.line)
-        .accessibilityHidden(true)
+    /// Whether it spins: a turning spark says "now", so it stands still for
+    /// a bot that doesn't work, and with Reduce Motion.
+    func spins(isStill: Bool) -> Bool {
+        works && look != nil && !isStill
     }
 
-    static func spinning(at date: Date) -> Character {
-        let frames = Int(date.timeIntervalSinceReferenceDate / frame)
+    func shown(at date: Date, isStill: Bool) -> Character {
+        guard spins(isStill: isStill) else { return look?.center ?? Self.gone }
+        let frames = Int(date.timeIntervalSinceReferenceDate / Self.frame)
         return Sparks.spin[frames % Sparks.spin.count]
     }
 
-    private var hue: Paint {
-        avatar.hue.map(Paint.init) ?? .muted
-    }
-
-    private func center(_ character: Character) -> some View {
-        cell(character, Typeface.spark(measures.leadSize), hue, share: 26)
-    }
-
-    private func side(_ side: Avatar.Side) -> some View {
-        let (size, bold, paint): (CGFloat, Bool, Paint) =
-            switch side {
-            case .empty, .dot: (0.75, false, hue)
-            case .queued: (0.42, false, .muted)
-            case .interrupted: (0.32, false, .bad)
-            }
-        let font = Typeface.spark(measures.leadSize * size, bold: bold)
-        return cell(side.shown, font, paint, share: 11)
-    }
-
-    /// A cell keeps its width whatever is in it, so names line up.
-    private func cell(
-        _ character: Character, _ font: Font, _ paint: Paint, share: CGFloat
-    ) -> some View {
-        Text(verbatim: String(character))
-            .font(font)
-            .foregroundStyle(paint)
-            .fixedSize()
-            .frame(width: measures.lead * share / 48, height: measures.line)
+    var paint: Paint {
+        look.map { Paint($0.hue) } ?? .muted
     }
 }
 
-extension Text {
-    /// A bot's spark before its name in a line of Subheadline: 1.4 times
-    /// the text, as Menlo draws it small in its cell.
-    static func spark(_ look: Look?, _ measures: Measures) -> Text {
-        let spark = Text(verbatim: String(look?.center ?? "·"))
-            .font(Typeface.spark(measures.subSize * 1.4))
-            .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
-        return Text("\(spark) ")
+/// VoiceOver passes over it: the row says who.
+struct SparkView: View {
+    let spark: Spark
+
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        if spark.spins(isStill: isStill) {
+            TimelineView(.periodic(from: .now, by: Spark.frame)) { timeline in
+                cell(at: timeline.date)
+            }
+        } else {
+            cell(at: .now)
+        }
+    }
+
+    private func cell(at date: Date) -> some View {
+        Cell(character: spark.shown(at: date, isStill: isStill), paint: spark.paint)
+    }
+}
+
+/// A channel's lead: `#` in the sparks' face, smaller and not bold.
+struct ChannelLead: View {
+    private static let share: CGFloat = 0.6
+
+    var body: some View {
+        Cell(character: "#", paint: .muted, share: Self.share, isBold: false)
+    }
+}
+
+/// One character, as wide as every other whatever it is, so names line up.
+private struct Cell: View {
+    let character: Character
+    let paint: Paint
+    var share: CGFloat = 1
+    var isBold = true
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        Text(verbatim: String(character))
+            .font(measures.spark(share, isBold: isBold))
+            .foregroundStyle(paint)
+            .fixedSize()
+            .frame(width: measures.lead, height: measures.line)
+            .accessibilityHidden(true)
     }
 }

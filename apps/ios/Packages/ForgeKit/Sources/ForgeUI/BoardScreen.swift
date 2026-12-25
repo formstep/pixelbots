@@ -11,89 +11,75 @@ struct BoardScreen: View {
     /// The columns shown whole, once "Show all 37" was tapped.
     @State private var whole: Set<String> = []
 
-    private var needs: Set<Need> {
-        [.bots, .boards, .board(project: store.openBoard)]
-    }
-
     var body: some View {
-        page
-            .navigationTitle(Text(verbatim: title))
-            .toolbarTitleMenu { menu }
-            .onChange(of: store.openBoard) { whole = [] }
-    }
-
-    var page: Page<some View> {
         let board = store[board: store.openBoard]
         let problems = [board.problem, store.boards.problem, store.bots.problem]
-        return Page(session, store, needs: needs, problems: problems) { seen in
+        Page(
+            session, store, .board, needs: [.bots, .boards, .board(project: store.openBoard)],
+            problems: problems, isRead: board.value != nil
+        ) {
+            PageName(tab: .board, of: project, choices: choices)
+        } content: { seen in
             if let board = board.value {
                 if board.cards.isEmpty {
                     EmptyLine("No cards yet. Tell a bot what you want built.")
                 } else {
                     let columns = BoardList(board).columns
+                    let isFirst = problems.allSatisfy { $0 == nil }
                     ForEach(columns) { column in
-                        self.column(column, seen, isFirst: column.id == columns.first?.id)
+                        self.column(column, seen, isFirst: isFirst && column.id == columns[0].id)
                     }
                 }
-            } else if board.problem == nil, session.reach == nil {
-                Skeleton(hasLead: false)
             }
         }
+        .onChange(of: store.openBoard) { whole = [] }
     }
 
-    /// The board's name, once it's known which one forged shows.
-    var title: String {
-        let isKnown = store.openBoard != nil || store[board: nil].value != nil
-        return isKnown ? boardName(store.openBoard) : ""
+    /// The project whose board it is. None until that's known.
+    var project: String? {
+        store.openBoard.map(inALine)
     }
 
-    @ViewBuilder private var menu: some View {
-        let boards = store.openableBoards
-        if boards.count > 1 {
-            ForEach(boards, id: \.self) { project in
-                let isOpen = Binding(
-                    get: { project == store.openBoard },
-                    set: { _ in store.open(board: project) })
-                Toggle(isOn: isOpen) { Text(verbatim: boardName(project)) }
-            }
+    /// The boards to choose from, when there's more than one.
+    var choices: [PageName.Choice] {
+        let projects = store.openableBoards.compactMap(\.self)
+        guard projects.count > 1 else { return [] }
+        return projects.map { project in
+            PageName.Choice(
+                name: inALine(project), isChosen: project == store.openBoard,
+                choose: { store.open(board: project) })
         }
     }
 
     @ViewBuilder
     private func column(_ column: BoardList.Column, _ seen: Seen, isFirst: Bool) -> some View {
-        Heading(name: column.name, count: column.cards.count)
-            .padding(.top, isFirst ? Space.s : Space.xxxl)
-            .padding(.bottom, Space.xs)
+        SectionLabel(name: "\(column.name) \(column.cards.count)", isFirst: isFirst)
         let cards =
             whole.contains(column.id) ? column.cards[...] : column.cards.prefix(column.folded)
         ForEach(cards, id: \.number) { card in
-            row(card, seen, isLast: card.number == cards.last?.number)
+            row(card, seen)
         }
         if cards.count < column.cards.count {
-            let words = "Show all \(column.cards.count)"
             Button {
                 whole.insert(column.id)
             } label: {
-                ShowMore(words: words)
+                ShowMore(words: "Show all \(column.cards.count)")
             }
             .buttonStyle(.plain)
         }
     }
 
-    private func row(_ card: CardInfo, _ seen: Seen, isLast: Bool) -> some View {
+    private func row(_ card: CardInfo, _ seen: Seen) -> some View {
         let second = seen.second(of: card)
         let title = inALine(card.title)
         return Opening(
             place: .card(card.number), spoken: "#\(card.number) \(title), \(second.spoken)"
         ) {
-            Row(hasLead: false, isLast: isLast) {
+            Row {
+                LeadView(lead: seen.lead(of: card))
             } main: {
-                Text.numbered(card.number, title)
-                    .font(Typeface.body)
-                    .foregroundStyle(Paint.text)
-                SecondLineView(line: second)
+                RowText(title: .numbered(card.number, title), second: second)
             } tail: {
-                Opens()
             }
         }
     }
@@ -102,7 +88,7 @@ struct BoardScreen: View {
 extension Text {
     /// `#62 Export button`, its number muted.
     static func numbered(_ number: Int?, _ title: String) -> Text {
-        let title = Text(verbatim: title)
+        let title = Text(verbatim: held(title))
         guard let number else { return title }
         return Text("\(Text(verbatim: "#\(number)").foregroundStyle(Paint.muted)) \(title)")
     }

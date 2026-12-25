@@ -17,16 +17,17 @@ use crate::tui::app::{Focus, Screen};
 use crate::tui::messages::Place;
 use forge::text::{clean, one_line};
 use forge_proto::{
-    BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
+    ALL, BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
     EventRecord, WorkflowInfo, WorkflowStatus,
 };
 
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardCall {
-    /// A project's board; without one, the main project's.
-    Load(Option<String>),
-    /// The factory's boards, to step through.
+    /// A project's board, or with `all` the one of every project's cards.
+    Load(String),
+    /// Which cards each project has, for those that aren't on the board
+    /// shown.
     Boards,
     /// Load a card with its activity; what's written on it loads as a
     /// chat's messages do.
@@ -91,13 +92,13 @@ impl Notice {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
-    /// The project whose board you stepped to; else it's the main one's.
-    pub picked: Option<String>,
-    /// The factory's boards, as loaded with the board.
+    /// Whose board it is: the picked project's, or `all`.
+    pub picked: String,
+    /// The projects' boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
     /// The column the keys are on, an index into [`Board::columns`].
     pub column: usize,
@@ -125,6 +126,27 @@ pub struct Board {
     pub visited: bool,
     /// The factory's workflows, as loaded with the board.
     pub workflows: Vec<WorkflowInfo>,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self {
+            info: None,
+            picked: ALL.into(),
+            boards: Vec::new(),
+            column: 0,
+            selected: None,
+            open: None,
+            detail: None,
+            unopened: None,
+            back_to: None,
+            place: None,
+            awaiting: false,
+            notice: None,
+            visited: false,
+            workflows: Vec::new(),
+        }
+    }
 }
 
 impl Board {
@@ -218,11 +240,16 @@ impl Board {
         ready.map_or_else(|| "Ready".into(), |c| one_line(&c.column.name))
     }
 
+    /// Card `number`: one on the shown board, or the open one if that board
+    /// isn't its project's. One the board should have and hasn't is gone.
     pub fn card(&self, number: u64) -> Option<&CardInfo> {
-        self.info
-            .iter()
-            .flat_map(|b| &b.cards)
-            .find(|c| c.number == number)
+        let has = |card: &CardInfo| {
+            let shown = self.info.as_ref().map(|board| board.project.as_str());
+            shown.is_some_and(|project| project == ALL || project == card.project)
+        };
+        let open = || self.detail.as_ref().map(|detail| &detail.card);
+        let elsewhere = || open().filter(|card| card.number == number && !has(card));
+        self.among_shown(number).or_else(elsewhere)
     }
 
     /// Card `number` as the board saw it, whose version a change to it
@@ -286,7 +313,8 @@ impl Board {
 
     /// Take the keys to card `number`, if it's on the board.
     pub fn pick(&mut self, number: u64) {
-        if let Some(column) = self.card(number).and_then(|c| self.column_of(c)) {
+        let card = self.among_shown(number);
+        if let Some(column) = card.and_then(|c| self.column_of(c)) {
             self.column = column;
             self.selected = Some(number);
         }
@@ -325,16 +353,20 @@ impl Board {
     pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
         self.awaiting = false;
         match reply {
-            Ok(card) => {
-                self.selected = Some(card.number);
-                self.column = self.column_of(&card).unwrap_or(self.column);
-                let shown = self.open == Some(card.number);
-                self.notice = (!shown).then(|| Notice::news(said(&card)));
+            Ok(mut card) => {
+                let (number, open) = (card.number, self.open == Some(card.number));
+                self.notice = (!open).then(|| Notice::news(said(&card)));
+                // It stands in one of the five there, whatever its own
+                // project calls its column.
+                if self.picked == ALL {
+                    card.place = None;
+                }
                 // Shown at once; the events that follow load the rest.
                 let mut cards = self.info.iter_mut().flat_map(|b| &mut b.cards);
-                if let Some(shown) = cards.find(|c| c.number == card.number) {
+                if let Some(shown) = cards.find(|c| c.number == number) {
                     *shown = *card;
                 }
+                self.pick(number);
             }
             Err(why) => {
                 self.notice = Some(Notice::refusal(clean(&why)));
@@ -461,8 +493,16 @@ pub(crate) mod tests {
         CardColumn::ALL.iter().map(|c| (*c).into()).collect()
     }
 
-    /// A board like the canvas's: two in backlog, one waiting in ready,
-    /// one at work, one done.
+    /// [`board`], as the board of `shop`.
+    pub fn shop_board() -> BoardInfo {
+        BoardInfo {
+            project: "shop".into(),
+            ..board()
+        }
+    }
+
+    /// The board with `#all` picked, like the canvas's: two in backlog, one
+    /// waiting in ready, one at work, one done, all of them `shop`'s.
     pub fn board() -> BoardInfo {
         let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");
         waiting.blocked_by = vec![61];
@@ -472,7 +512,7 @@ pub(crate) mod tests {
         let mut nobodys = card(65, CardColumn::Backlog, "Audit session cookies");
         nobodys.assignee = None;
         BoardInfo {
-            project: "shop".into(),
+            project: ALL.into(),
             columns: five(),
             cards: vec![
                 yours,
@@ -585,7 +625,7 @@ pub(crate) mod tests {
         };
         let mut b = Board::default();
         assert_eq!(b.heard(&event("card.moved")), [], "never visited");
-        let load = || BoardCall::Load(None);
+        let load = || BoardCall::Load(ALL.into());
         let first = [load(), BoardCall::Boards, BoardCall::Workflows];
         assert_eq!(b.visit(), first);
         b.open = Some(61);

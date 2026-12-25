@@ -11,35 +11,40 @@ struct BotsScreen: View {
     static let needs: Set<Need> = [.bots, .channels, .runs, .asks]
 
     var body: some View {
-        page
-    }
-
-    var page: Page<some View> {
         let problems = [
             store.bots.problem, store.channels.problem, store.runs.problem, store.asks.problem,
         ]
-        return Page(session, store, needs: Self.needs, problems: problems) { seen in
-            if let bots = store.bots.value {
-                if bots.isEmpty {
-                    EmptyLine(
-                        "This factory has no bots yet. Run \(Text("forge").monospaced()) on your Mac to set them up."
-                    )
-                }
-                ForEach(bots, id: \.id) { bot in
-                    row(bot, seen, isLast: bot.id == bots.last?.id)
-                }
-                channels(store.channels.value ?? [], bots)
-            } else if store.bots.problem == nil, session.reach == nil {
-                Skeleton()
+        Page(
+            session, store, .bots, needs: Self.needs, problems: problems,
+            isRead: store.bots.value != nil
+        ) {
+            PageName(tab: .bots)
+        } content: { seen in
+            let bots = store.bots.value ?? []
+            if bots.isEmpty {
+                EmptyLine(
+                    "This factory has no bots yet. Run \(Text("forge").monospaced()) on your Mac to set them up."
+                )
             }
+            ForEach(bots, id: \.id) { bot in
+                row(bot, seen)
+            }
+            channels(store.channels.value ?? [], bots)
         }
     }
 
-    private func row(_ bot: BotInfo, _ seen: Seen, isLast: Bool) -> some View {
-        let chat = "@\(bot.id)"
+    private func row(_ bot: BotInfo, _ seen: Seen) -> some View {
+        let (chat, name) = ("@\(bot.id)", inALine(bot.name))
         let second = seen.second(of: bot)
-        return row(inALine(bot.name), second, chat: chat, isLast: isLast) {
-            AvatarView(avatar: Avatar(seen.sparks[bot.id], bot.status))
+        return Opening(place: .chat(chat), spoken: spoken(name, second.spoken, chat: chat)) {
+            Row {
+                LeadView(lead: seen.lead(of: bot))
+            } main: {
+                RowText(
+                    title: Text(verbatim: name), second: second, titleLines: 1, secondLines: 1)
+            } tail: {
+                if store.hasNews(in: chat) { Unread() }
+            }
         }
     }
 
@@ -48,56 +53,53 @@ struct BotsScreen: View {
         if !channels.isEmpty {
             SectionLabel(name: "Channels")
             ForEach(channels, id: \.name) { channel in
-                let who = SecondLine(.words(channel.who(among: bots)))
-                let isLast = channel.name == channels.last?.name
-                row(inALine(channel.name), who, chat: channel.name, isLast: isLast) {
-                    LeadSymbol(symbol: .channel)
+                let name = inALine(channel.name)
+                let who = channel.who(among: bots)
+                Opening(place: .chat(channel.name), spoken: spoken(name, who, chat: channel.name)) {
+                    Row {
+                        ChannelLead()
+                    } main: {
+                        ChannelText(name: name, who: who)
+                    } tail: {
+                        if store.hasNews(in: channel.name) { Unread() }
+                    }
                 }
             }
         }
     }
 
-    private func row(
-        _ name: String, _ second: SecondLine, chat: String, isLast: Bool,
-        @ViewBuilder lead: () -> some View
-    ) -> some View {
-        let isNew = store.hasNews(in: chat)
-        let spoken = "\(name), \(second.spoken)" + (isNew ? ", new messages" : "")
-        return Opening(place: .chat(chat), spoken: spoken) {
-            Row(isLast: isLast, lead: lead) {
-                NameAndLine(name: name, second: second)
-            } tail: {
-                if isNew { Unread() }
-            }
-        }
+    /// What VoiceOver reads of a row.
+    func spoken(_ name: String, _ second: String, chat: String) -> String {
+        "\(name), \(second)" + (store.hasNews(in: chat) ? ", new messages" : "")
     }
 }
 
-/// A name over its second line, each on one line until the text is large.
-private struct NameAndLine: View {
+/// A channel's name, and who is in it on the same line until the text is
+/// large.
+private struct ChannelText: View {
     let name: String
-    let second: SecondLine
+    let who: String
 
+    @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        Group {
-            Text(verbatim: name)
-                .font(Typeface.headline)
-                .foregroundStyle(Paint.text)
-            SecondLineView(line: second)
+        if size.isAccessibilitySize {
+            RowText(title: Text(verbatim: name), second: SecondLine(.words(who)))
+        } else {
+            let aside = Text(verbatim: who)
+                .font(measures.font(.subheadline))
+                .foregroundStyle(Paint.muted)
+            RowText(title: Text("\(Text(verbatim: name))  \(aside)"), titleLines: 1)
         }
-        .lineLimit(size.isAccessibilitySize ? nil : 1)
     }
 }
 
 /// Something new in a chat. It isn't amber: it doesn't wait for you.
 private struct Unread: View {
-    private static let size: CGFloat = 9
-
     var body: some View {
         Circle()
             .fill(Paint.text)
-            .frame(width: Self.size, height: Self.size)
+            .frame(width: Fixed.unread, height: Fixed.unread)
     }
 }

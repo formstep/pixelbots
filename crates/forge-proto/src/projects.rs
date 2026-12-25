@@ -24,6 +24,9 @@ pub struct ProjectInfo {
     /// When it was last written in or had a card in Ready; when it was
     /// made, if neither has been.
     pub last_at_ms: i64,
+    /// Whether nothing goes on there: no card open, nothing that waits for
+    /// you, and three days since it was last used. The main one never is.
+    pub quiet: bool,
     /// The folder its bots work in, by its name; without one they work
     /// without files.
     pub folder: Option<String>,
@@ -169,6 +172,7 @@ mod tests {
             open: 8,
             waits: true,
             last_at_ms: 5,
+            quiet: false,
             folder: Some("shop".into()),
             path: Some("/code/shop".into()),
             columns: Some("Found=backlog,Go=ready,Work=in_progress,Sold=done".into()),
@@ -179,6 +183,7 @@ mod tests {
             &json!({
                 "name": "shop", "about": "The web shop.", "bots": ["developer"],
                 "answers": "lead", "open": 8, "waits": true, "last_at_ms": 5,
+                "quiet": false,
                 "folder": "shop", "path": "/code/shop",
                 "columns": "Found=backlog,Go=ready,Work=in_progress,Sold=done", "main": true,
             }),

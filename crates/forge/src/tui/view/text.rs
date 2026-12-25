@@ -46,6 +46,27 @@ pub(super) fn tail_cut(text: &str, width: usize) -> String {
     out
 }
 
+/// The first `most` of `lines`, `width` columns wide; the last of them ends
+/// in `…` if there are more.
+pub(super) fn first_lines(mut lines: Vec<String>, most: usize, width: usize) -> Vec<String> {
+    if lines.len() > most {
+        lines.truncate(most);
+        if let Some(last) = lines.last_mut() {
+            // A character too many, so the cut shows.
+            *last = tail_cut(&format!("{last}  "), wide(last).clamp(1, width));
+        }
+    }
+    lines
+}
+
+/// How many of a list are out of view: `↑ 2 more · ↓ 8 more`.
+pub(super) fn left_out(above: usize, below: usize) -> String {
+    let counts = [("↑", above), ("↓", below)].into_iter();
+    let counts = counts.filter(|(_, n)| *n > 0);
+    let counts: Vec<String> = counts.map(|(way, n)| format!("{way} {n} more")).collect();
+    counts.join(" · ")
+}
+
 pub(super) fn clock_seconds(ts_ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ts_ms)
         .map(|t| {

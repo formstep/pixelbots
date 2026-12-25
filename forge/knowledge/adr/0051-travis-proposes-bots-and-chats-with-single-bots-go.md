@@ -1,0 +1,31 @@
+# 51. The lead proposes bots, and chats with single bots go
+
+Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Not built. Changes ADR 46, points 3 and 6. The
+whole of it is in [docs/design/travis-first.md](../../../docs/design/travis-first.md).
+
+## Context
+
+Onur, 2026-12-25: "I am leaning towards using the project concept from Claude. […] But I want the bots or
+team of bots to work inside a project and let the Travis be like my main person that I will talk with to
+set up projects and bots." Shown the design with both changes below, Onur chose it.
+
+## Decision
+
+1. There are three places to write: the lead's chat, a project, a card. A bot's page shows the bot. A
+   message under it goes to the lead with the bot attached. `@qa` works in the lead's chat and in projects.
+2. The lead proposes a new bot, or new instructions for one, and a person says yes to each. Forge writes
+   the files, from exactly the text that was shown.
+3. A proposed bot may do what one of the bots Forge ships may do, and nothing more. The lead can't change
+   any bot's permissions.
+4. What a project is about is its instructions: every bot that works in it is given them.
+5. Bots stay one team in the factory, and a project picks its own from them.
+6. The setup interview of each bot goes, with the forms that make and edit bots. A new factory has only
+   the lead, who proposes the first bots.
+
+## Consequences
+
+- A bot can bring about another bot. That is code that limits bots: a test for each refusal, Onur's
+  review, and never merged by itself.
+- Nothing that a bot asks may come up on its page any more: a bot without a project asks in the lead's
+  chat.
+- Messages in old bot chats stay readable from the bot's page.

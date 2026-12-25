@@ -16,7 +16,7 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::clean;
+use forge::text::{clean, place as chat_name};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
@@ -208,10 +208,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let place = match channel.strip_prefix('@') {
-        Some(bot) => format!("{}'s chat", clean(bot)),
-        None => format!("#{}", clean(channel)),
-    };
+    let place = chat_name(channel);
     let mut spans = Vec::new();
     for (i, bot) in posted.bots.iter().enumerate() {
         if i > 0 {
@@ -224,7 +221,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         ([], []) => format!("It's in {place}, and starts no bot"),
         ([_], []) => format!(" is on it · its answer is in {place}"),
         (_, []) => format!(" are on it · their answers are in {place}"),
-        ([], [bot]) => format!("asked {} · any answer is in {place}", clean(bot)),
+        ([], [bot]) => format!("asked {} · any answer is in {place}", app.shown_as(bot)),
         ([], all) => format!("asked all {} · any answers are in {place}", all.len()),
         ([_], more) => format!(
             " is on it · asked {} more · any answers are in {place}",
@@ -251,7 +248,7 @@ fn name(app: &App, t: &Theme, bot: &str) -> [Span<'static>; 2] {
     let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
     [
         avatar::mark(app, t, bot),
-        Span::styled(format!(" {}", clean(bot)), bold),
+        Span::styled(format!(" {}", app.shown_as(bot)), bold),
     ]
 }
 
@@ -291,14 +288,14 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         return "What's missing?".into();
     }
     if let About::Card(card) = about {
-        return on_card(app.stage(card));
+        return on_card(app, app.stage(card));
     }
     let card = if app.on_bare_board() {
         " for a card"
     } else {
         ""
     };
-    let Some(lead) = app.lead().map(clean) else {
+    let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
         return format!("@ a bot to ask it{card}");
     };
     let picked = about.picked().map(|picked| format!(" about {picked}"));
@@ -307,26 +304,27 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
 }
 
 /// What a message on a card does that's at `stage`.
-fn on_card(stage: Option<Stage>) -> String {
+fn on_card(app: &App, stage: Option<Stage>) -> String {
+    let bot = |id: &str| app.shown_as(id);
     match stage {
-        Some(Stage::Before(bot)) => {
-            let bot = bot.map_or_else(|| "its bot".into(), |bot| clean(&bot));
+        Some(Stage::Before(id)) => {
+            let bot = id.map_or_else(|| "its bot".into(), |id| bot(&id));
             format!("Leave a note: {bot} reads it once the card starts · @ a bot to ask it")
         }
-        Some(Stage::ComesIn(bot)) => {
-            let bot = bot.map_or_else(|| "its bot".into(), |bot| clean(&bot));
+        Some(Stage::ComesIn(id)) => {
+            let bot = id.map_or_else(|| "its bot".into(), |id| bot(&id));
             format!("Leave a note: {bot} reads it if it comes back · @ a bot to ask it")
         }
         Some(Stage::Done) => "Leave a note: it starts nobody · @ a bot to ask it".into(),
-        Some(Stage::Begun(bot)) => {
-            format!("Write to {}, and it works on · @ another bot", clean(&bot))
+        Some(Stage::Begun(id)) => {
+            format!("Write to {}, and it works on · @ another bot", bot(&id))
         }
-        Some(Stage::AtWork(bot, when)) => {
-            let bot = clean(&bot);
+        Some(Stage::AtWork(id, when)) => {
+            let bot = bot(&id);
             format!("Write to {bot}: it reads it {when} · @ another bot")
         }
-        Some(Stage::Answers(bot, _)) => {
-            format!("Write to {}, and it answers · @ another bot", clean(&bot))
+        Some(Stage::Answers(id, _)) => {
+            format!("Write to {}, and it answers · @ another bot", bot(&id))
         }
         Some(Stage::Nobody) | None => "@ a bot to ask it".into(),
     }

@@ -20,14 +20,18 @@ pub const CANT_START: &str = "! can't start";
 /// What to do about a file of yours in the way.
 pub const COMMIT_OR_STASH: &str = "Until you commit or stash them, `y` brings nothing in.";
 
-/// What Forge does with a card's work now: its state, and the rest.
+/// What Forge does with a card's work now: its state, and the rest, with
+/// each bot as it's `shown_as` there.
 ///
 /// ``● comes in…`` and `` · `cargo test` runs on it and main together``.
-pub fn coming(coming: &CardComing) -> (&'static str, String) {
+pub fn coming(coming: &CardComing, shown_as: impl Fn(&str) -> String) -> (&'static str, String) {
     let onto = one_line(&coming.onto);
     let doing = match &coming.now {
         ComingNow::After(card) => return ("● comes in", format!(" after #{card}")),
-        ComingNow::Once { bots, asks } => return ("● comes in", once(bots, *asks)),
+        ComingNow::Once { bots, asks } => {
+            let names: Vec<String> = bots.iter().map(|bot| one_line(&shown_as(bot))).collect();
+            return ("● comes in", once(&names, *asks));
+        }
         ComingNow::Merging { again: false } => format!("merging it with {onto}"),
         ComingNow::Merging { again: true } => format!("{onto} moved on, merging it again"),
         ComingNow::Checking(command) => {
@@ -38,9 +42,8 @@ pub fn coming(coming: &CardComing) -> (&'static str, String) {
 }
 
 /// What it waits for in the card's copy.
-fn once(bots: &[String], asks: bool) -> String {
-    let names: Vec<String> = bots.iter().map(|bot| one_line(bot)).collect();
-    let bots = all_of(&names);
+fn once(names: &[String], asks: bool) -> String {
+    let bots = all_of(names);
     match (asks, names.len()) {
         (true, _) => format!(" once you've answered {bots}"),
         (false, 0 | 1) => format!(" once {bots} is through · it works in the card's copy"),
@@ -295,7 +298,7 @@ mod tests {
             ),
             (once(&["qa"], true), "● comes in once you've answered qa"),
         ] {
-            let (state, rest) = coming(&at(now, YourFiles::Along));
+            let (state, rest) = coming(&at(now, YourFiles::Along), one_line);
             assert_eq!(format!("{state}{rest}"), says);
         }
         let here = |files| untouched(&at(ComingNow::After(80), files));

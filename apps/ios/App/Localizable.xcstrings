@@ -1,12 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Channels": {},
+    "Add a picture": {},
     "Close": {},
-    "Loading": {},
     "No cards yet. Tell a bot what you want built.": {},
     "No factory yet. Run %@ on your Mac to make one.": {},
     "Nothing is going on. Write to a bot to start something.": {},
+    "Send": {},
     "Settings": {},
     "This factory has no bots yet. Run %@ on your Mac to set them up.": {},
     "This screen isn't built yet.": {},

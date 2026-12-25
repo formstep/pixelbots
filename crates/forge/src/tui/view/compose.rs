@@ -118,10 +118,13 @@ fn placeholder(app: &App) -> String {
         return page_prompt::placeholder(app, about);
     }
     match (app.chat_bot(), app.lead()) {
-        (Some(bot), _) => format!("Ask {} for something · / commands · ! shell", clean(bot)),
+        (Some(bot), _) => format!(
+            "Ask {} for something · / commands · ! shell",
+            app.shown_as(bot)
+        ),
         (None, Some(bot)) => format!(
             "Ask {} for something · @ another bot · / commands · ! shell",
-            clean(bot)
+            app.shown_as(bot)
         ),
         (None, None) => "Ask for something · @ a bot · / commands · ! shell".to_string(),
     }

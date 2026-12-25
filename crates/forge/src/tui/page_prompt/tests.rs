@@ -4,7 +4,7 @@
 use super::*;
 use crate::tui::app::{Effect, Msg, Request};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{board as cards, card};
+use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
 use crate::tui::keys::board::tests::on_board;
@@ -226,37 +226,45 @@ fn a_page_with_nobody_to_ask_has_no_prompt() {
     assert_eq!(app.focus, Focus::Within, "no prompt to write in");
 }
 
-#[test]
-fn a_message_goes_to_the_one_bot_it_names_to_the_lead_or_to_all() {
-    let mut app = on_board();
-    app.handle = Some("onur".into());
-    for (text, goes) in [
-        ("split it", Ok("@lead")),
-        ("@developer split it", Ok("@developer")),
-        (
-            "split it, @developer: @developer knows it",
-            Ok("@developer"),
-        ),
-        ("@lead and @developer, talk", Ok("#all")),
-        ("@all look at it", Ok("#all")),
-        ("@developer tell @all", Ok("#all")),
-        ("@you asked for it", Ok("@lead")),
-        ("@onur asked for it", Ok("@lead")),
-        ("@developer, @ghost wrote it", Ok("@developer")),
-        ("@ghost split it", Err("No bot is called @ghost.")),
-        ("mail erik@developer.example", Ok("@lead")),
-    ] {
-        let chat = app.page_chat(text);
-        let shown = chat.as_ref().map(|chat| match chat.as_str() {
-            "all" => "#all",
-            chat => chat,
-        });
-        assert_eq!(shown.map_err(String::as_str), goes, "{text}");
-    }
+/// Where `text` goes from `page`, or why nowhere.
+fn goes(page: App, text: &str) -> Result<String, String> {
+    written(page, text).outgoing().map(|sent| sent.channel)
 }
 
-/// Whoever leads, its id is forged's to say: the prompt, what it asks and
-/// a name you call a bot by.
+/// Whom it names doesn't change where it goes.
+#[test]
+fn a_message_goes_to_whats_picked_from_the_board_and_to_all_from_the_whole_factorys_pages() {
+    for (text, sent) in [
+        ("split it", true),
+        ("@developer split it", true),
+        ("@lead and @developer, talk", true),
+        ("@all look at it", true),
+        ("@you asked for it", true),
+        ("@onur asked for it", true),
+        ("@developer, @ghost wrote it", true),
+        ("@ghost split it", false),
+        ("mail erik@developer.example", true),
+    ] {
+        for (name, page, _) in PAGES {
+            let place = if name == "the board" { "shop" } else { "all" };
+            let mut app = page();
+            app.handle = Some("onur".into());
+            let wanted = if sent {
+                Ok(place.to_string())
+            } else {
+                Err("No bot is called @ghost.".into())
+            };
+            assert_eq!(goes(app, text), wanted, "{text}, from {name}");
+        }
+        let card = goes(on_an_open_card(), text);
+        assert_eq!(card.as_deref(), Ok("#64"), "{text}: the card says it");
+    }
+    let mut app = on_board();
+    app.open("all");
+    assert_eq!(goes(app, "split it").as_deref(), Ok("all"));
+}
+
+/// Whoever leads, its id is forged's to say, and the prompt has its name.
 #[test]
 fn a_lead_of_another_id_is_whom_the_prompt_asks() {
     let mut app = on_board();
@@ -267,18 +275,11 @@ fn a_lead_of_another_id_is_whom_the_prompt_asks() {
         answers: Some("developer".into()),
         ..shop(&["developer"])
     }]));
-    for (text, goes) in [
-        ("split it", "@developer"),
-        ("@you asked for it", "@developer"),
-        ("@travis split it", "@developer"),
-        ("@Travis and @developer, split it", "@developer"),
-        ("@TRAVIS and @lead, talk", "all"),
-        ("@lead split it", "@lead"),
-    ] {
-        assert_eq!(app.page_chat(text).as_deref(), Ok(goes), "{text}");
+    for text in ["split it", "@you asked for it", "@travis split it"] {
+        assert_eq!(app.reads_it(text), Ok(()), "{text}");
     }
     let shown = crate::tui::view::tests::screen(&app, 100, 24);
-    let says = "Ask developer about #64 · @ another bot";
+    let says = "Ask Travis about #64 · @ another bot";
     assert!(shown.contains(says), "{shown}");
 }
 
@@ -287,7 +288,7 @@ fn a_lead_of_another_id_is_whom_the_prompt_asks() {
 fn a_lead_that_isnt_known_yet_isnt_said_to_be_missing() {
     let mut app = on_board();
     app.projects.list.clear();
-    let why = app.page_chat("split it").expect_err("no lead yet");
+    let why = app.reads_it("split it").expect_err("no lead yet");
     assert_eq!(why, "Name a bot with @: who leads isn't loaded yet.");
 }
 
@@ -311,9 +312,10 @@ fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
 fn what_is_posted_ends_with_the_page_and_the_number_of_what_is_picked() {
     for (name, page, about) in PAGES {
         let mut app = written(page(), "look at it");
+        let place = if name == "the board" { "shop" } else { "all" };
         assert_eq!(
             asked(&press(&mut app, KeyCode::Enter)),
-            ("@lead", format!("look at it\n{about}")),
+            (place, format!("look at it\n{about}")),
             "{name}"
         );
     }
@@ -354,17 +356,16 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
     odd.error = Some(named.into());
     ran.update(Msg::Runs(vec![odd]));
     ran.open_part(Part::Runs);
-    for (page, says) in [
-        (board, "look\nfrom board · #61"),
-        (files, "look\nfrom files"),
-        (ran, "look\nfrom factory · run #152"),
-    ] {
+    let sends = |page: App, place: &str, says: &str| {
         let mut app = written(page, "look");
         let effects = press(&mut app, KeyCode::Enter);
         let (channel, whole) = asked(&effects);
-        assert_eq!((channel, whole.as_str()), ("@lead", says));
+        assert_eq!((channel, whole.as_str()), (place, says));
         assert_eq!(mentions(&whole), [], "it names nobody");
-    }
+    };
+    sends(board, "shop", "look\nfrom board · #61");
+    sends(files, "all", "look\nfrom files");
+    sends(ran, "all", "look\nfrom factory · run #152");
 }
 
 #[test]
@@ -436,13 +437,13 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
 #[test]
 fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
     let mut app = on_board();
-    app.current = "reviews".into();
+    app.open("@lead");
     let mut app = written(app, "@developer split it");
     let effects = press(&mut app, KeyCode::Enter);
     let [Effect::Request(Request::Preview(message))] = &*effects else {
         panic!("it isn't asked first: {effects:?}");
     };
-    assert_eq!(message.channel, "@developer");
+    assert_eq!(message.channel, "shop");
     assert_eq!(message.whole(), "@developer split it\nfrom board · #64");
     let preview = PostPreview {
         mentioned: true,
@@ -461,7 +462,7 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         press(&mut app, KeyCode::Enter),
         [Effect::Request(Request::Post(message.clone()))]
     );
-    assert_eq!(app.current, "reviews", "the chat behind stays open");
+    assert_eq!(app.current, "@lead", "the chat behind stays open");
     assert!(app.composer.is_empty());
     assert_eq!(app.focus, Focus::Within, "the keys are the page's again");
 }
@@ -499,7 +500,7 @@ fn a_message_you_no_longer_confirm_there_is_a_draft() {
 #[test]
 fn what_came_of_a_message_is_said_until_you_write_or_leave() {
     let sent_to_lead = Said::Sent {
-        channel: "@lead".into(),
+        channel: "shop".into(),
         posted: started(&["lead"]),
     };
     let mut app = sent();
@@ -573,7 +574,7 @@ fn a_draft_follows_you_between_the_screens() {
     assert_eq!(message.whole(), "split it, please\nfrom files");
     app.show(Screen::Chat, Focus::Typing);
     let message = app.outgoing().expect("the open chat's");
-    assert_eq!(message, Outgoing::in_chat("all", "split it, please"));
+    assert_eq!(message, Outgoing::in_chat("shop", "split it, please"));
 }
 
 #[test]
@@ -581,7 +582,8 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
     let mut app = with_bots();
     app.update(listed(vec![shop(&["developer"]), project("reviews", &[])]));
     app.open("reviews");
-    app.update(Msg::Board(BoardMsg::Loaded(cards())));
+    app.open("all");
+    app.update(Msg::Board(BoardMsg::Loaded(all_cards())));
     app.show(Screen::Board, Focus::Within);
     let mut app = written(app, "@");
     let list = app.completion().expect("the bots");
@@ -593,7 +595,7 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
     assert!(offered.contains(&("@all", "every bot, in #all")));
     assert!(
         !offered.iter().any(|(_, about)| about.contains("not in")),
-        "who is in the chat behind doesn't count: {offered:?}"
+        "every bot is there: {offered:?}"
     );
     type_text(&mut app, "dev");
     press(&mut app, KeyCode::Tab);

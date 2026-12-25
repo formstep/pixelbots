@@ -1114,10 +1114,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     glossary's words for it wait for your yes: `#all`, Project, Main project, Project's chat, In (a
     chat) and About (a project), which take the place of Channel, Member, Default bot, Channel
     instructions and Channel change.
+  - **Step 3c, the terminal's sidebar, a project's chat and its board** (card #123; protocol 25: a project
+    says it's quiet, a bot the card it's on, and `board.show` takes `all`). Nothing changes in what bots may
+    do. Its words are in the spec's §17 and DESIGN.md as designer proposed them. Forge's lines about cards
+    and the marks after a card's number are the next card.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.
-  - **Step 7b, your "done" brings a card's work in** (card #124; protocol 24, database 45). It changes what
+  - **Step 7b, your "done" brings a card's work in** (card #124; protocol 26, database 45). It changes what
     limits bots and what writes in your checkout: only your yes to a card at a commit starts it, Forge's
     git moves that one branch and your files with it, and a folder's checks run what a bot wrote. Moving
     a card to Done, by you or by a bot for you, merges nothing. The iPhone app doesn't know what the

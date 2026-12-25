@@ -42,7 +42,7 @@ impl Shop {
         setup: impl FnOnce(&Path),
     ) -> Self {
         let d = Daemon::start_with(turns, |f| {
-            developer_runs(&["./…", "true"])(f);
+            developer_runs(&["./…", "./solve.sh", "true"])(f);
             setup(f);
         })
         .await;
@@ -383,6 +383,34 @@ async fn a_checkout_thats_elsewhere_stays_as_it_is() {
         let there = git(shop.at(), &["show", "main:src/csv.rs"]);
         assert_eq!(there, "csv");
     }
+}
+
+/// While it comes in, the board of its project and the one of all say the
+/// same of your files: that they stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_board_says_what_becomes_of_your_files() {
+    let mut shop = Shop::new([writes("src/csv.rs", "csv\n"), FakeTurn::text("Exported.")]).await;
+    let gate = shop.d.home.path().join("gate");
+    let lines = format!("while [ ! -e {} ]; do sleep 0.05; done", gate.display());
+    program(shop.at(), "check.sh", &lines);
+    shop.checks(&["./check.sh"]).await;
+    let asked = shop.finished().await;
+    git(shop.at(), &["checkout", "-q", "-b", "fix-login"]);
+    shop.yes(&asked).await;
+    let checks = ComingNow::Checking("./check.sh".into());
+    eventually("it's checked", async || {
+        (coming(&shop.client, 1).await == Some(checks.clone())).then_some(())
+    })
+    .await;
+    for project in [json!({}), json!({ "project": "all" })] {
+        let shown = call(&shop.client, method::BOARD_SHOW, project.clone()).await;
+        let shown: forge_proto::BoardInfo = shown;
+        let coming = shown.cards[0].coming.as_ref().expect("it comes in");
+        let stays = YourFiles::OnBranch("fix-login".into());
+        assert_eq!(coming.files, stays, "{project}");
+    }
+    std::fs::write(&gate, "").expect("open");
+    shop.in_now(1).await;
 }
 
 /// What you changed and it doesn't stays changed, staged or not.

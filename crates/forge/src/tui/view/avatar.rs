@@ -149,6 +149,7 @@ mod tests {
             description: String::new(),
             status,
             run: None,
+            card: None,
             notes: 0,
         }
     }

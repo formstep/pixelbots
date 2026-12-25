@@ -302,6 +302,7 @@ fn on_the_board() -> App {
     let mut held = card(84, CardColumn::Ready, "Export button");
     held.on_no_branch = Some("~/git/shop".into());
     let mut shown = board();
+    shown.project = app.board.picked.clone();
     shown.cards = vec![
         held,
         card(80, CardColumn::InProgress, "Export endpoint"),
@@ -396,11 +397,11 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "Twice in a row, in Waiting",
-        "   # all                  │     ! didn't come in 14:12 ·
-                          │       `cargo test` failed again ·
-   projects               │       nothing of yours has changed
-   # shop                 │     ⋯ the rest: o opens card #80
-                          │",
+        "                          │     ! didn't come in 14:12 ·
+   projects               │       `cargo test` failed again ·
+   shop                   │       nothing of yours has changed
+                          │     ⋯ the rest: o opens card #80
+   its bots               │",
     ),
     (
         "Not tested",

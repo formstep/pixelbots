@@ -107,7 +107,7 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
-            Effect::Request(Request::Board(BoardCall::Load(None))),
+            Effect::Request(Request::Board(BoardCall::Load("all".into()))),
             Effect::Request(Request::Board(BoardCall::Boards)),
             Effect::Request(Request::Board(BoardCall::Workflows))
         ]
@@ -384,6 +384,7 @@ fn frames_pass_only_while_something_moves() {
         description: String::new(),
         status,
         run: None,
+        card: None,
         notes: 0,
     };
     for (status, moves) in [

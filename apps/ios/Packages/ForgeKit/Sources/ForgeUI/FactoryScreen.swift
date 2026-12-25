@@ -19,20 +19,15 @@ struct FactoryScreen: View {
             && store.bots.isSettled
     }
 
-    var body: some View {
-        page
+    private var problems: [String?] {
+        [store.runs.problem, store.routines.problem, store.usage.problem, store.bots.problem]
     }
 
-    var page: Page<some View> {
-        let problems = [
-            store.runs.problem, store.routines.problem, store.usage.problem, store.bots.problem,
-        ]
-        return Page(session, store, needs: needs, problems: problems) { seen in
-            if isRead {
-                groups(seen)
-            } else if session.reach == nil {
-                Skeleton()
-            }
+    var body: some View {
+        Page(session, store, .factory, needs: needs, problems: problems, isRead: isRead) {
+            PageName(tab: .factory)
+        } content: { seen in
+            groups(seen)
         }
     }
 
@@ -44,8 +39,11 @@ struct FactoryScreen: View {
         if overview.groups.isEmpty, store.runs.value != nil {
             EmptyLine("Nothing is going on. Write to a bot to start something.")
         }
+        let isFirst = problems.allSatisfy { $0 == nil }
         ForEach(overview.groups, id: \.kind) { group in
-            heading(group.kind.rawValue, isFirst: group.kind == overview.groups.first?.kind)
+            SectionLabel(
+                name: group.kind.rawValue,
+                isFirst: isFirst && group.kind == overview.groups[0].kind)
             ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
                 item(seen.told(line))
             }
@@ -54,29 +52,20 @@ struct FactoryScreen: View {
             }
         }
         if store.routines.value != nil || store.usage.value != nil {
-            factory(isFirst: false)
+            factory.padding(.top, Space.xxxl)
         }
     }
 
-    private func heading(_ name: String, isFirst: Bool) -> some View {
-        Heading(name: name)
-            .padding(.top, isFirst ? Space.s : Space.xxxl)
-            .padding(.bottom, Space.xs)
-    }
-
     private func item(_ told: Seen.Told) -> some View {
-        let name = told.number.map { "#\($0) \(told.title)" } ?? told.title
-        let spoken = [name, told.second?.spoken, told.when].compactMap(\.self)
+        let spoken = [told.name, told.second?.spoken].compactMap(\.self)
         return Opening(place: told.opens, spoken: spoken.joined(separator: ", ")) {
-            Item(
-                title: .numbered(told.number, told.title), second: told.second, when: told.when,
-                lines: told.isWhole ? nil : 2
-            ) {
-                switch told.lead {
-                case .symbol(let symbol): LeadSymbol(symbol: symbol, paint: .bad, place: .item)
-                case .avatar(let avatar): AvatarView(avatar: avatar)
-                case .none: Color.clear
-                }
+            Row {
+                LeadView(lead: told.lead)
+            } main: {
+                RowText(
+                    title: .numbered(told.number, told.title), second: told.second,
+                    titleLines: told.isWhole ? nil : 2)
+            } tail: {
             }
         }
     }
@@ -89,46 +78,40 @@ struct FactoryScreen: View {
             place: isRoutines ? .routines : .runs,
             spoken: "\(words), opens \(isRoutines ? "Routines" : "Runs")"
         ) {
-            UnderText { ShowMore(words: words) }
+            ShowMore(words: words)
         }
     }
 
     // MARK: The last group
 
-    @ViewBuilder
-    private func factory(isFirst: Bool) -> some View {
-        heading("Factory", isFirst: isFirst)
-        let routines = store.routines.value.map { "\($0.routines.count)" }
-        link("Routines", count: routines, .routines)
-        link("Runs", count: nil, .runs)
-        if let usage = store.usage.value {
-            tokens(TokensToday(usage))
+    /// It has no label: the page's name says whose these are.
+    private var factory: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            link("Routines", count: store.routines.value.map { "\($0.routines.count)" }, .routines)
+            link("Runs", count: nil, .runs)
+            if let usage = store.usage.value {
+                tokens(TokensToday(usage))
+            }
         }
     }
 
     private func link(_ name: String, count: String?, _ place: Place) -> some View {
         let spoken = [name, count].compactMap(\.self).joined(separator: ", ")
         return Opening(place: place, spoken: spoken) {
-            Row(hasLead: false, height: Space.tap) {
+            Row(hasLead: false) {
             } main: {
-                Text(verbatim: name)
-                    .font(Typeface.body)
-                    .foregroundStyle(Paint.text)
+                RowText(title: Text(verbatim: name))
             } tail: {
-                HStack(spacing: Space.s) {
-                    if let count { TailText(words: count) }
-                    Opens()
-                }
+                if let count { TailText(words: count) }
+                Opens()
             }
         }
     }
 
     private func tokens(_ today: TokensToday) -> some View {
-        Row(hasLead: false, isLast: true) {
+        Row(hasLead: false) {
         } main: {
-            Text("Tokens today")
-                .font(Typeface.body)
-                .foregroundStyle(Paint.text)
+            RowText(title: Text("Tokens today"))
             Meter(share: today.share)
         } tail: {
             TailText(words: today.words)
@@ -144,37 +127,27 @@ private struct TailText: View {
 
     var body: some View {
         Text(verbatim: words)
-            .font(Typeface.subheadline)
+            .type(.subheadline)
             .foregroundStyle(Paint.muted)
-    }
-}
-
-/// Puts something where a row's text starts.
-private struct UnderText<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        content.padding(.leading, measures.lead + Space.m)
     }
 }
 
 private struct Meter: View {
     let share: Double
-    private static let height: CGFloat = 6
 
     var body: some View {
         Capsule()
             .fill(Paint.raised)
             .overlay {
                 GeometryReader { space in
-                    Rectangle()
+                    Capsule()
                         .fill(Paint.muted)
                         .frame(width: space.size.width * share)
                 }
             }
             .clipShape(.capsule)
-            .frame(height: Self.height)
-            .padding(.top, Space.s)
+            .frame(height: Fixed.meter)
+            // Beside the room a row leaves between its lines, 8 in all.
+            .padding(.top, Space.s - Space.xs)
     }
 }

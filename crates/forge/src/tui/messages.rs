@@ -6,7 +6,7 @@
 //! How rows are laid out, and so where a scroll ends up, is the chat
 //! view's.
 
-use super::app::{App, Effect, Request, Screen};
+use super::app::{App, Effect, Request, Screen, board};
 use super::folds::Line;
 use super::keys::KeyMode;
 use super::{notices, view};
@@ -331,7 +331,13 @@ impl App {
 
     /// A line from the TUI itself in the place you're in.
     pub fn note(&mut self, text: &str) {
-        let log = self.logs.entry(self.here().into_owned()).or_default();
+        let here = self.here().into_owned();
+        self.note_in(here, text);
+    }
+
+    /// A line from the TUI itself in the place `channel`.
+    pub(super) fn note_in(&mut self, channel: String, text: &str) {
+        let log = self.logs.entry(channel).or_default();
         log.entries.push(Entry {
             id: None,
             seq: None,
@@ -348,19 +354,24 @@ impl App {
     }
 
     /// Open a chat at its newest message, loading its
-    /// history the first time.
+    /// history the first time. A project's or `#all`'s picks it for the
+    /// board too; a bot's leaves what's picked.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.folds.left();
         self.current = channel.to_string();
-        self.sidebar_from = None;
+        self.turned = super::side::Turned::default();
         (self.sought, self.place) = (None, Place::Newest);
         self.composer.unconfirm();
         self.unsay();
-        if self.logs.get(channel).is_some_and(|l| l.loaded) {
+        let mut effects = if channel.starts_with('@') {
             Vec::new()
         } else {
-            vec![Effect::Request(Request::LoadHistory(channel.to_string()))]
+            board(self.board.show(channel))
+        };
+        if !self.logs.get(channel).is_some_and(|l| l.loaded) {
+            effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
+        effects
     }
 
     /// Ask for the newest messages on card `number`: from then on what's

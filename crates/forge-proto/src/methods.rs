@@ -364,6 +364,9 @@ pub struct BotInfo {
     pub status: BotStatus,
     #[serde(default)]
     pub run: Option<u64>,
+    /// The card that run works on, if it's one's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<u64>,
     /// How many notes from other bots wait for its next run (spec §5.5).
     #[serde(default)]
     pub notes: u32,

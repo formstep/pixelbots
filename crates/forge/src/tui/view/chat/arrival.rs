@@ -31,9 +31,9 @@ pub(in crate::tui::view) fn shows_whole(app: &App, number: u64) -> (Level, Strin
 
 /// What Forge does with a card's work now, and that nothing of yours has
 /// changed meanwhile, in rows `width` wide after the marks' columns.
-pub(super) fn coming(coming: &CardComing, t: &Theme, width: usize) -> Vec<Row> {
+pub(super) fn coming(app: &App, coming: &CardComing, t: &Theme, width: usize) -> Vec<Row> {
     let room = set_in(width);
-    let (state, rest) = arrivals::coming(coming);
+    let (state, rest) = arrivals::coming(coming, |bot| app.shown_as(bot));
     let lines = wrap_styled(&[(state, t.good), (&rest, t.muted)], room);
     let mut rows: Vec<Row> = lines
         .into_iter()
@@ -179,7 +179,7 @@ mod tests {
             files: YourFiles::Along,
             now: ComingNow::Checking("cargo test".into()),
         };
-        let rows = coming(&on_its_way, &t, 72);
+        let rows = coming(&App::default(), &on_its_way, &t, 72);
         assert_eq!(
             words(&rows),
             [

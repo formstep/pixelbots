@@ -687,17 +687,18 @@ fn bots_are_listed_as_they_always_were() {
             description: "Tests.".into(),
             status: BotStatus::Waiting,
             run: Some(4),
+            card: Some(83),
             notes: 2,
         },
         &json!({
             "id": "qa", "name": "QA", "description": "Tests.", "status": "waiting", "run": 4,
-            "notes": 2,
+            "card": 83, "notes": 2,
         }),
     );
     let idle: BotInfo = read(json!({
         "id": "qa", "name": "QA", "description": "Tests.", "status": "idle",
     }));
-    assert_eq!((idle.run, idle.notes), (None, 0));
+    assert_eq!((idle.run, idle.card, idle.notes), (None, None, 0));
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
     refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
 }
