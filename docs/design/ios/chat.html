@@ -3,34 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: a chat with a bot</title>
+<title>Forge for iPhone: a reply being written in Travis's chat, over what waits</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title"><span class="spark bot-rose" aria-hidden="true">✷</span>ops</span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title"><span class="spark bot-sky" aria-hidden="true">✹</span>Travis</span><span class="bar-gap"></span></div>
   <div class="edge-top"></div>
   <div class="content newest under-bar above-dock">
     <div class="chat">
       <div class="mine">
         <div class="pictures"><span class="picture"><svg viewBox="0 0 132 96" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A browser showing a page that isn't there"><rect width="132" height="96" fill="#F2F3F5"/><rect width="132" height="16" fill="#DCDEE4"/><circle cx="9" cy="8" r="2.5" fill="#B9BCC4"/><circle cx="17" cy="8" r="2.5" fill="#B9BCC4"/><rect x="30" y="4" width="72" height="8" rx="4" fill="#F6F6F8"/><text x="66" y="52" text-anchor="middle" font-family="-apple-system, Helvetica" font-weight="700" font-size="24" fill="#1B1D22">404</text><rect x="38" y="62" width="56" height="5" rx="2.5" fill="#B9BCC4"/><rect x="48" y="72" width="36" height="5" rx="2.5" fill="#DCDEE4"/></svg></span></div>
-        <div class="bubble">The docs site shows a 404 on /export. Find out why.</div>
+        <div class="bubble"><span class="mention">@ops</span> the docs site shows a 404 on /export. Find out why.</div>
       </div>
       <div class="says">
-        <div class="fold" role="button"><i class="sym sym-chevron-right"></i>read 3 files, ran 1 command<span class="at">10:42</span></div>
+        <div class="who"><span class="spark bot-rose" aria-hidden="true">✷</span><span class="bot-rose">ops</span> <span class="muted">10:42</span></div>
+        <div class="fold" role="button"><i class="sym sym-chevron-right"></i>read 3 files, ran 1 command</div>
         <p>The page is built as <code>export/index.html</code>, but the menu links to <code>/export.html</code>, which isn't there.</p>
         <p><b>A redirect</b> keeps the links that are already out there:</p>
         <div class="code-block"><span class="lang">toml</span><span class="l"><span class="k">[[redirects]]</span></span><span class="l"><span class="n">from</span>   = <span class="s w">"/export.html"</span></span><span class="l"><span class="n">to</span>     = <span class="s w">"/export/"</span></span><span class="l"><span class="n">status</span> = <span class="d">301</span></span></div>
         <p>I'm building the site again to check both<span class="caret"></span></p>
       </div>
       <div class="live"><span><span class="status works"><i class="sym sym-circle-fill"></i>working</span> · 2 min</span><span class="text-button stop" role="button"><i class="sym sym-stop-fill"></i>Stop</span></div>
+    <div class="waits">
+      <div class="row" role="button"><span class="row-lead"><i class="sym sym-diamond-fill"></i></span><span class="row-main"><span class="row-title wrap">4 waiting</span></span></div>
+    </div>
     </div>
   </div>
   <div class="dock">
-    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to ops">Write to ops</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
-    <nav class="tabs" aria-label="Tabs"><span class="tab on" role="button" aria-label="Bots" aria-current="page"><i class="sym sym-bubble-left-and-bubble-right-fill"></i></span><span class="tab" role="button" aria-label="Board"><i class="sym sym-rectangle-split-3x1"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask Travis, or another bot with @">Ask Travis<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab on" role="button" aria-label="Chats" aria-current="page"><i class="sym sym-bubble-left-and-bubble-right-fill"></i></span><span class="tab" role="button" aria-label="Board"><i class="sym sym-rectangle-split-3x1"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
   </div>
   <div class="home"></div>
 </div>
