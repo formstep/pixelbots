@@ -146,7 +146,7 @@ impl Page<'_> {
         [
             avatar::mark(self.app, self.t, bot),
             Span::raw(" "),
-            Span::styled(bot.to_string(), self.name(bot)),
+            Span::styled(self.app.shown_as(bot), self.name(bot)),
             Span::styled(format!(" {}", clock(ts_ms)), self.t.muted),
         ]
     }
@@ -249,7 +249,7 @@ impl Page<'_> {
         let mut head = vec![
             avatar::mark_writing(self.app, self.t, bot),
             Span::raw(" "),
-            Span::styled(bot.to_string(), self.name(bot)),
+            Span::styled(self.app.shown_as(bot), self.name(bot)),
         ];
         if let Some(doing) = doing {
             head.push(Span::styled(format!("  ● {doing}"), self.t.good));

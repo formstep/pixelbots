@@ -167,9 +167,7 @@ fn one_named() -> App {
     app
 }
 
-const ASKED: &str = "     # all   every bot is in it
-
-     ▌ you 01:00
+const ASKED: &str = "     ▌ you 01:00
      ▌ @all anything new?
 ";
 const TWO_ANSWERED: &str = "
@@ -183,19 +181,17 @@ const TWO_ANSWERED: &str = "
        · 3 reads
 ";
 
-/// The chat's own rows at `size`, from its title to its last words, two
-/// columns in from the edge that a sidebar has.
-fn chat_rows(app: &App, t: &Theme, size: (u16, u16)) -> String {
-    let drawn = rows(&buffer(app, t, size.0, size.1));
+/// The chat's own rows at 80×24, from its first message to its last words,
+/// two columns in from the sidebar's edge.
+fn chat_rows(app: &App, t: &Theme) -> String {
+    let drawn = rows(&buffer(app, t, 80, 24));
     let edge = drawn[2].chars().position(|c| c == '│');
     let from = edge.map_or(0, |edge| edge + 1);
-    let title = drawn.iter().position(|row| row.contains("# all   every"));
-    let title = title.expect("the chat's name");
     let end = drawn.iter().rposition(|row| row.starts_with("───"));
     let above = drawn[..end.expect("the footer's rule")]
         .iter()
         .rposition(|row| row.starts_with("───"));
-    let own = drawn[title..above.expect("the prompt's rule")].iter();
+    let own = drawn[2..above.expect("the prompt's rule")].iter();
     let own = own.map(|row| row.chars().skip(from).collect::<String>());
     let own: Vec<String> = own.map(|row| format!("  {row}")).collect();
     let text: Vec<&str> = own.iter().map(|row| row.trim_end()).collect();
@@ -211,9 +207,7 @@ fn a_roll_call_as_drawn() {
     let reads_on = "^c stop reading";
     let quiet = "\n       forge 01:00 · Nobody had anything to add.";
     let failed = "\n       forge 01:00 · retro-bot couldn't answer:\n         run #209 says why.";
-    let named = "     # all   every bot is in it
-
-     ▌ you 01:00
+    let named = "     ▌ you 01:00
      ▌ @all @developer fix the export test
 
      ✶ developer
@@ -281,7 +275,7 @@ fn a_roll_call_as_drawn() {
                 };
                 assert!(footer.ends_with(state), "{at}: {footer}");
             }
-            let drawn = chat_rows(&app, &t, (80, 24));
+            let drawn = chat_rows(&app, &t);
             assert_eq!(
                 drawn, chat,
                 "{name}, {colors}:\n{drawn}\nthe sketch:\n{chat}"
@@ -292,7 +286,7 @@ fn a_roll_call_as_drawn() {
 
 /// The chat's last words in `app`.
 fn last_row(app: &App) -> String {
-    let rows = chat_rows(app, &Theme::color(), (80, 24));
+    let rows = chat_rows(app, &Theme::color());
     rows.lines().last().expect("a row").trim().to_string()
 }
 

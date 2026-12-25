@@ -4,7 +4,7 @@
 use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
-use forge_proto::RunStatus;
+use forge_proto::{ALL, BotStatus, RunStatus};
 
 /// What `^c` stops now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,11 +17,53 @@ pub(in crate::tui) enum Stops {
 impl App {
     /// ^c: stop what [`App::to_stop`] names.
     pub(super) fn stop(&mut self) -> Vec<Effect> {
-        let request = self.to_stop().map(|stops| match stops {
+        let stops = self.to_stop();
+        if let (Screen::Chat, Some(Stops::Run(number))) = (self.screen, &stops) {
+            self.stopping = Some((*number, self.current.clone()));
+        }
+        let request = stops.map(|stops| match stops {
             Stops::Run(number) => Request::Cancel(number),
             Stops::RollCall(runs) => Request::StopRollCall(runs),
         });
         request.map(Effect::Request).into_iter().collect()
+    }
+
+    /// Once the run you stopped from a chat has: which bots are still at
+    /// work on a card there, as `^c` stops none of those. Nothing if none
+    /// is, or if it ended by itself before the stop came.
+    pub(super) fn say_who_goes_on(&mut self) {
+        let Some((number, chat)) = self.stopping.take() else {
+            return;
+        };
+        let run = self.runs.iter().find(|run| run.number == number);
+        let status = run.map(|run| run.status);
+        if status.is_some_and(RunStatus::is_active) {
+            self.stopping = Some((number, chat));
+            return;
+        }
+        let working = self.working_in(&chat);
+        if status == Some(RunStatus::Cancelled) && !working.is_empty() {
+            self.note_in(chat, &format!("Stopped here. {working}."));
+        }
+    }
+
+    /// The bots at work on a card of the project `chat`, or with `#all` on
+    /// any, or in a bot's chat that bot: `developer is still on #83, qa on
+    /// #84`.
+    fn working_in(&self, chat: &str) -> String {
+        let bots = self.bots.iter().filter_map(|bot| {
+            let card = bot.card.filter(|_| bot.status == BotStatus::Running)?;
+            let here = match chat.strip_prefix('@') {
+                Some(id) => bot.id == id,
+                None => chat == ALL || self.board.project_of(card) == Some(chat),
+            };
+            here.then(|| (self.shown_as(&bot.id), card))
+        });
+        let said = bots.enumerate().map(|(at, (bot, card))| match at {
+            0 => format!("{bot} is still on #{card}"),
+            _ => format!("{bot} on #{card}"),
+        });
+        said.collect::<Vec<_>>().join(", ")
     }
 
     /// What ^c stops: the selected run on the factory page, the selected
@@ -76,6 +118,60 @@ mod tests {
         let mut app = App::default();
         app.update(Msg::Runs(vec![run(4, "all", RunStatus::Running)]));
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(4))]);
+    }
+
+    /// It stops the run in the chat, and says who goes on with a card of the
+    /// project once it has.
+    #[test]
+    fn a_stop_in_a_project_says_who_is_still_on_its_cards() {
+        use crate::tui::board::tests::{board, card};
+        use crate::tui::board::{BoardMsg, shown_tests};
+        use BotStatus::{Queued, Running, Waiting};
+        let stopped = |chat: &str, bots: &[(&str, BotStatus, u64)], ends| {
+            let mut app = with_bots();
+            app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+            let mut all = board();
+            let mut other = card(90, forge_proto::CardColumn::InProgress, "Another's");
+            other.project = "web".into();
+            all.cards.push(other);
+            app.update(Msg::Board(BoardMsg::Loaded(all)));
+            let bot = app.bots[1].clone();
+            let bots = bots.iter().map(|(id, status, card)| forge_proto::BotInfo {
+                id: (*id).into(),
+                status: *status,
+                card: Some(*card),
+                ..bot.clone()
+            });
+            app.update(Msg::Bots(bots.collect()));
+            // As with #all picked, whose board has them all.
+            app.current = chat.into();
+            app.update(Msg::Runs(vec![run(4, chat, RunStatus::Running)]));
+            ctrl(&mut app, 'c');
+            app.update(Msg::Runs(vec![run(4, chat, RunStatus::Running)]));
+            assert!(app.entries().is_empty(), "not yet");
+            app.update(Msg::Runs(vec![run(4, chat, ends)]));
+            let said = app.entries().iter().map(|e| e.text.clone());
+            said.collect::<Vec<_>>()
+        };
+        let bots = [
+            ("developer", Running, 61),
+            ("qa", Running, 90),
+            ("ops", Waiting, 63),
+            ("docs", Queued, 64),
+        ];
+        let ended = RunStatus::Cancelled;
+        let one = ["Stopped here. developer is still on #61."];
+        assert_eq!(stopped("shop", &bots, ended), one);
+        assert_eq!(stopped("@developer", &bots, ended), one);
+        let all = ["Stopped here. developer is still on #61, qa on #90."];
+        assert_eq!(stopped("all", &bots, ended), all);
+        let none: [&str; 0] = [];
+        assert_eq!(
+            stopped("docs", &bots, ended),
+            none,
+            "nobody is on its cards"
+        );
+        assert_eq!(stopped("shop", &bots, RunStatus::Completed), none);
     }
 
     #[test]

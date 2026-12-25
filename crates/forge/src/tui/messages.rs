@@ -327,7 +327,13 @@ impl App {
 
     /// A line from the TUI itself in the place you're in.
     pub fn note(&mut self, text: &str) {
-        let log = self.logs.entry(self.here().into_owned()).or_default();
+        let here = self.here().into_owned();
+        self.note_in(here, text);
+    }
+
+    /// A line from the TUI itself in the place `channel`.
+    pub(super) fn note_in(&mut self, channel: String, text: &str) {
+        let log = self.logs.entry(channel).or_default();
         log.entries.push(Entry {
             id: None,
             seq: None,

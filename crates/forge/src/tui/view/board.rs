@@ -216,7 +216,7 @@ fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: R
     let mut facts = Vec::new();
     if !whole.who {
         let who = match &card.assignee {
-            Some(Actor::Bot(id)) => clean(id),
+            Some(Actor::Bot(id)) => app.shown_as(id),
             Some(Actor::You) => "you".into(),
             Some(Actor::Forge) => "forge".into(),
             None => "unassigned".into(),
@@ -267,8 +267,8 @@ fn run_row(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Option<Row> {
         status: run.status,
     };
     let own = card.assignee == Some(Actor::Bot(run.bot.clone()));
-    let whose = (!own).then_some(run.bot.as_str());
-    let mut said = state_of(app, &state, whose, t, room);
+    let whose = (!own).then(|| app.shown_as(&run.bot));
+    let mut said = state_of(app, &state, whose.as_deref(), t, room);
     if card.column == CardColumn::Done && run.status == RunStatus::Completed {
         // Once you've said the card is done, nothing waits for you.
         let glyph = forge::glyphs::run(run.status).glyph;

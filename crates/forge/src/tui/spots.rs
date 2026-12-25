@@ -40,6 +40,8 @@ pub enum Target {
     Newest,
     /// What the card asks for, from below it on its page.
     Text,
+    /// What the project is about, at the chat's top, where it's long.
+    About,
     /// What's out of view here: the wheel turned this many notches brings
     /// it in.
     More(isize),

@@ -63,6 +63,7 @@ impl App {
             Target::Steps(line) => self.open_steps(&line),
             Target::Newest => self.show_newest(),
             Target::Text => self.show_the_text(),
+            Target::About => self.switch_about(),
             Target::More(notches) => return self.wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Chat(name) if self.sidebar_rows().contains(&name) => {

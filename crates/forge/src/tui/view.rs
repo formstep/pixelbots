@@ -551,7 +551,7 @@ pub(crate) mod tests {
             rows[1]
         );
         assert!(text.contains("  # all"), "{text}");
-        assert!(text.contains("# all   every bot is in it"), "{text}");
+        assert_eq!(text.matches("# all").count(), 1, "its row says it: {text}");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
@@ -705,10 +705,7 @@ pub(crate) mod tests {
         app.open("@developer");
         app.focus = Focus::Navigating;
         let text = screen(&app, 120, 32);
-        assert!(
-            text.contains("developer   writes and fixes the code"),
-            "{text}"
-        );
+        assert!(text.contains("│   writes and fixes the code"), "{text}");
         assert!(
             text.contains("› ·✢· developer"),
             "the cursor's row is marked: {text}"
@@ -723,10 +720,17 @@ pub(crate) mod tests {
         let says = "Nothing here yet. @all asks every bot.";
         assert!(text.contains(says), "{text}");
         assert!(text.contains("Ask for something · @ a bot"), "{text}");
-        app.open("@developer");
-        let text = flat(&screen(&app, 120, 32));
-        assert!(text.contains("Nothing here yet."), "{text}");
-        assert!(text.contains("Ask developer for something"), "{text}");
+        // `@all` asks the project's own bots there.
+        for (chat, asks) in [
+            ("shop", "Ask for something"),
+            ("@developer", "Ask developer"),
+        ] {
+            app.open(chat);
+            let text = flat(&screen(&app, 120, 32));
+            assert!(text.contains("Nothing here yet."), "{text}");
+            assert!(!text.contains("every bot"), "{text}");
+            assert!(text.contains(asks), "{text}");
+        }
     }
 
     #[test]

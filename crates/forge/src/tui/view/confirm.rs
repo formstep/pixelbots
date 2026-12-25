@@ -8,7 +8,7 @@
 //! preview does.
 
 use super::Theme;
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::composer::Outgoing;
 use crate::tui::page_prompt::About;
 use crate::tui::to_card::{Does, Plan};
@@ -154,11 +154,18 @@ fn keys(does: &str, t: &Theme) -> [Span<'static>; 5] {
     ]
 }
 
+/// The project `run` works in, unless that's the one whose chat you're in.
+fn elsewhere<'a>(app: &App, run: &'a PlannedRun) -> Option<&'a str> {
+    let here = (app.screen == Screen::Chat).then_some(app.current.as_str());
+    let project = run.project.as_deref();
+    project.filter(|project| Some(*project) != here)
+}
+
 /// What a message that goes to a card does there, after the card's number.
-fn there(plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
+fn there(app: &App, plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
     let muted = |text: String| Span::styled(text, t.muted);
     let run = plan.runs.first();
-    let project = run.and_then(|run| run.project.as_deref());
+    let project = run.and_then(|run| elsewhere(app, run));
     let project = project.filter(|_| told <= Told::Whole);
     let project = project.map(|project| muted(format!(" in {}", clean(project))));
     let mut spans = match plan.does() {
@@ -167,7 +174,7 @@ fn there(plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
             let model = model.filter(|_| told == Told::Model);
             let mut spans = vec![
                 muted(", and starts ".into()),
-                Span::styled(clean(&bot), t.accent),
+                Span::styled(app.shown_as(&bot), t.accent),
             ];
             spans.extend(model.map(|model| muted(format!(" ({})", clean(model)))));
             spans
@@ -193,7 +200,7 @@ fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static
             Span::styled(format!("#{card}"), t.accent),
         ];
         if told < Told::Card {
-            spans.extend(there(plan, told, t));
+            spans.extend(there(app, plan, told, t));
         }
         if told <= Told::Keys {
             let does = if plan.only_waits() { "send" } else { "start" };
@@ -254,11 +261,11 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                         format!("not in {place}")
                     });
                 }
-                let mut who = r.bot.clone();
+                let mut who = app.shown_as(&r.bot);
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
-                match r.project.as_ref().filter(|_| d <= Detail::Project) {
+                match elsewhere(app, r).filter(|_| d <= Detail::Project) {
                     Some(project) => format!("{who} in {}", clean(project)),
                     None => who,
                 }
@@ -548,6 +555,12 @@ mod tests {
             line_of(&app, 80),
             "starts developer (sonnet) in shop · ⏎ start · esc edit"
         );
+        // In that project's own chat it goes without saying.
+        app.switch_details();
+        app.current = "shop".into();
+        assert_eq!(line_of(&app, 80), "starts developer · ⏎ start · esc edit");
+        app.current = "docs".into();
+        assert!(line_of(&app, 80).contains(" in shop"));
     }
 
     #[test]

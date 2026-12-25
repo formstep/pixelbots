@@ -194,8 +194,6 @@ fn in_a_small_chat_then_its_message() {
     press(&mut app, KeyCode::Char('o'));
     let shown = drawn("a mention, after o", &app, SMALL_SIZE);
     let start = "\
-│   # all   every bot is in it
-│
 │   ✢ developer 01:00
 │   │ Two ways to fix #61
 │   │ The retry races the timer. I see two fixes:
@@ -206,7 +204,9 @@ fn in_a_small_chat_then_its_message() {
 │   │ 2. Retry on a fixed schedule. Smaller, but
 │   │    the test still waits a second each run.
 │   │
-│   │ fix       files  test time";
+│   │ fix       files  test time
+│   │ ────────  ─────  ─────────
+│   │ clock         4       2 ms";
     let card = in_view(CARD);
     assert_holds(&shown, &format!("{start}\n{card}"), "its message on top");
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));

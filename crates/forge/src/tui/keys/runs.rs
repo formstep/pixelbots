@@ -48,6 +48,7 @@ impl App {
         let selected = selected.map(|r| r.number);
         self.follow_ends(&runs);
         self.runs = runs;
+        self.say_who_goes_on();
         let at = self.runs.iter().position(|r| Some(r.number) == selected);
         let last = self.runs.len().saturating_sub(1);
         self.run_cursor = at.unwrap_or(self.run_cursor.min(last));

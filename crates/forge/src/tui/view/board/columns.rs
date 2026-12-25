@@ -358,7 +358,7 @@ fn who_and_state(
         Some(Actor::Bot(id)) => {
             spans.extend(spark(app, t, id, card));
             room = room.saturating_sub(avatar::WIDTH);
-            clean(id)
+            app.shown_as(id)
         }
         Some(Actor::You) => "you".into(),
         Some(Actor::Forge) => "forge".into(),

@@ -88,6 +88,9 @@ impl App {
     /// Show or hide `screen`'s details.
     pub(in crate::tui) fn switch_details_of(&mut self, screen: Screen) {
         self.details.switch(screen);
+        if screen == Screen::Chat {
+            self.folds.details_switched();
+        }
     }
 }
 
@@ -96,7 +99,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Ran {
     if !args.is_empty() {
         return Err(Refusal::Words);
     }
-    app.details.switch(Screen::Chat);
+    app.switch_details_of(Screen::Chat);
     app.note(if app.details.shows(Screen::Chat) {
         "the chat shows its details · /details hides them"
     } else {

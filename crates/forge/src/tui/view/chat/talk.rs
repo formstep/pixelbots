@@ -15,7 +15,7 @@ use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
-use forge_proto::{EventRecord, RunStatus, RunSummary};
+use forge_proto::{ALL, EventRecord, RunStatus, RunSummary};
 use std::collections::HashMap;
 
 /// How long after a bot last said who it is its next message says it again,
@@ -85,14 +85,15 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
 
 /// What stands in the messages' place while there are none.
 fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
-    // The form says what to do here.
-    if app.launch_form().is_some() {
+    // A form says what to do here.
+    if app.launch_form().is_some() || app.install_form().is_some() {
         return Flow::of(Vec::new());
     }
     // The prompt says who you can ask, but for them all at once.
-    let empty = match app.chat_bot() {
-        Some(_) => "Nothing here yet.",
-        None => "Nothing here yet. @all asks every bot.",
+    let empty = if app.current == ALL {
+        "Nothing here yet. @all asks every bot."
+    } else {
+        "Nothing here yet."
     };
     let lines = wrap(empty, width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
@@ -482,14 +483,14 @@ mod tests {
         app.update(posted(seq, &said));
     }
 
-    /// The chat's own rows, from under its name to the composer.
+    /// The chat's own rows, from its first message to the composer.
     pub fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");
         let above = text.lines().take(usize::from(composer.y));
         let rows = above.filter_map(|row| row.split_once('│'));
         let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
-        let mut rows: Vec<String> = rows.skip(2).collect();
+        let mut rows: Vec<String> = rows.collect();
         while rows.last().is_some_and(String::is_empty) {
             rows.pop();
         }

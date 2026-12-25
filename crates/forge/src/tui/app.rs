@@ -105,6 +105,8 @@ pub struct App {
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
     pub detail: Option<RunDetail>,
+    /// The run you stopped from a chat, and which chat, until it has.
+    pub(super) stopping: Option<(u64, String)>,
     /// The run whose steps couldn't be read, and why.
     unread: Option<(u64, String)>,
     /// The first of the selected run's steps shown, once pgup scrolled
@@ -196,6 +198,7 @@ impl Default for App {
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
+            stopping: None,
             unread: None,
             steps_from: None,
             activity: Activity::default(),
