@@ -1,0 +1,115 @@
+# Travis first: a simpler Forge
+
+Status: proposed, 2026-12-25. Waits for Onur. Only one part is decided: Travis's chat takes the place of
+`#all` ([ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md)). It builds on
+[projects.md](projects.md), which stands where this says nothing else.
+
+Onur, 2026-12-25: "Try to see if we can simplify stuff. And I am leaning towards using the project concept
+from Claude. […] But I want the bots or team of bots to work inside a project and let the Travis be like
+my main person that I will talk with to set up projects and bots."
+
+## What Claude's projects are
+
+Read on 2026-12-25 in Anthropic's help pages and Cowork's documentation. The beta's own page didn't open,
+so what's said of the beta comes from two help articles.
+
+| | Classic | Cowork | The new version (beta) |
+|---|---|---|---|
+| It holds | Instructions, files, a memory, many chats | Instructions, folders, links, a memory | Instructions, files, a memory, scheduled tasks |
+| Conversations | Many. They share nothing but files, instructions and memory | Many sessions | **One.** Claude starts a thread for each piece of work |
+| You hear | Each chat's answer | Each session's answer | What's done and what waits on you |
+| Several agents | Not mentioned | Not mentioned | Not mentioned |
+
+The beta is close to what we already accepted: one conversation for each project, the work in threads of
+its own, and only "done" and "needs you" coming back. Its threads are our cards. What Forge adds is the
+team (bots with a job and permissions of their own), the board, and one person over all projects: Travis.
+
+## What to take from Claude
+
+1. **Instructions.** "What it's about" becomes what every bot in the project follows, not only a
+   description. "Semicolons, not commas" goes there when it holds for the whole project. Travis keeps it
+   up to date when you tell him to.
+2. **Nothing else for now.** A project's files are its folder. A memory for each project would be a
+   second place for the same thing: what the project must remember stands in its instructions, and what a
+   bot learned about its job is in the bot's memory, as now.
+
+## How it would be
+
+```text
+   ◆ waiting              │   ▌ you 14:02
+   ✹ Travis               │   ▌ Customers should be able to export their orders.
+                          │
+   projects               │   ✹ Travis 14:03
+   shop           8 left  │   │ I'd make a project of it, and we have nobody who
+   csv-export     2 left  │   │ writes documentation. Is the file for Excel?
+   ios-pairing  asks you  │
+```
+
+**Three places to write instead of four:** Travis, a project, a card. A bot's page shows the bot, and
+a message under it goes to Travis with the bot attached: "qa should always test with an empty file". To
+speak to qa itself, write `@qa` to Travis or in a project. In the dogfood you wrote 17 messages in bots'
+chats against 1,909 from bots and Forge.
+
+**Travis sets up the work.** He asks what he needs to know, then proposes one plan: the project, its
+instructions, its bots, its first cards. One ask, one yes.
+
+**Travis sets up bots.** When a job has nobody, the plan has a new bot in it: its name, its job, its
+instructions, and what it may do.
+
+- What a new bot may do is one of the ready-made sets that Forge ships (reads only; changes code and runs
+  tests; and so on). The ask shows the set in plain words. For more than that you change the bot's
+  permissions yourself.
+- The separate setup interview of each bot goes. Travis asks those questions before he proposes it.
+- He changes a bot's instructions the same way: he proposes, you see the difference and say yes.
+
+**A new factory starts with Travis and nobody else.** He reads your code, if you let him, asks what you
+want help with, and proposes the first bots. The form with bots to tick goes.
+
+## What goes
+
+| Today | After |
+|---|---|
+| `#all`, and the lead's own chat | Travis |
+| A chat with each bot | A page that shows the bot |
+| Each bot's setup interview, `/setup`, and the state it keeps | Travis asks |
+| First launch's own interview and form | Travis's first conversation |
+| `/new-bot`, `/edit-bot` and their forms | You ask Travis |
+| "What it's about", beside instructions a channel used to have | Instructions |
+
+`forge` in a shell still does all of it.
+
+## What bots may not do
+
+A bot that proposes bots is code that limits bots. Each refusal gets a test, and Onur reviews it.
+
+| Part | Refused |
+|---|---|
+| **A new bot, or new instructions for one** (a new kind of ask, behind a rule in `bot.toml` that only the lead has) | From any run but one your own typed message started. From a run that read something from outside. An answer that's kept: you say yes each time |
+| **What it may do** | Anything but a ready-made set. Any change to an existing bot's permissions, the lead's included |
+| **Its files** | The bot never writes them. Forge does, after your yes, from exactly the text you were shown. If the files changed meanwhile, you're asked again |
+| **Its name** | One that's taken, by a bot, a project or `all` |
+| **From the iPhone** | "Answer this on the Mac" |
+
+## Decided here, not asked
+
+- **One team.** Bots stay in the factory, and a project picks its own from them. A developer for each
+  project would mean the same instructions and permissions in many places, and it would start every
+  project having learned nothing. In a project you only see and talk to its bots.
+- **The main project stays.** It's an ordinary project, named after your code, where small things go.
+
+## For Onur
+
+1. May Travis propose new bots, as above?
+2. Do the chats with single bots go, so that Travis, projects and cards are the only places to write?
+
+## Order of work
+
+After step 3c is in, each on its own card:
+
+| | |
+|---|---|
+| 3c+ | Travis's chat takes the place of `#all` (decided) |
+| 5 | Travis proposes projects, as planned, with instructions |
+| 5b | Travis proposes bots. Setup interviews and the bots' forms go |
+| 5c | Chats with single bots go |
+| 8 | First launch is Travis's first conversation |

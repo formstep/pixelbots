@@ -8,6 +8,11 @@ each step below brings its own change to it, and where the two differ, this is w
 Onur, 2026-12-25: "If possible make the code simpler and we will migrate birddog etc later". So nothing
 here keeps an older factory working by itself, and where two things could be one, they are.
 
+**Changed since:** Travis's chat takes the place of `#all`
+([ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md), Onur, 2026-12-25). Where
+this says `#all`, read Travis's chat, but for what no project asked for: that goes to the main project.
+What else could get simpler is proposed in [travis-first.md](travis-first.md).
+
 ## In short
 
 - **Channels become projects.** A project has a chat, bots and a board of its own. "CSV export" is one.
