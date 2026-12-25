@@ -53,7 +53,6 @@ private func columns(_ words: CardColumn...) -> [BoardColumn] {
     #expect(card(1, .ready, priority: .known(.urgent)).notes == ["urgent"])
     #expect(card(1, .ready, priority: .known(.low)).notes == [])
     #expect(card(1, .ready, priority: .other("someday")).notes == ["someday"])
-    #expect(boardName(nil) == "Board")
 }
 
 @Test func aChannelSaysWhosInIt() {

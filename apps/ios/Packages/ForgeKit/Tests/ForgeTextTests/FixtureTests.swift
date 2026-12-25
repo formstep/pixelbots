@@ -27,13 +27,8 @@ private struct SparksFixture: Decodable {
         var bot, center: String
         var hue: Int
     }
-    struct Shown: Decodable {
-        var status, shown: String
-    }
     var teams: [[Bot]]
     var spin: [String]
-    var avatars: [Shown]
-    var gone: String
 
     static func read() throws -> SparksFixture {
         try Repository.json(SparksFixture.self, "crates/forge/tests/phone/sparks.json")
@@ -53,21 +48,4 @@ private struct SparksFixture: Decodable {
         #expect(sparks["ghost"] == nil)
     }
     #expect(Sparks.spin.map { String($0) } == fixture.spin)
-}
-
-@Test func anAvatarsShapeSaysWhatTheBotDoesAsOnTheMac() throws {
-    let fixture = try SparksFixture.read()
-    let look = Sparks(bots: ["developer"])["developer"]
-    let shown = { (avatar: Avatar) in
-        String([avatar.before.shown, avatar.center, avatar.after.shown])
-    }
-    #expect(fixture.avatars.map(\.status) == BotStatus.allCases.map(\.rawValue))
-    for given in fixture.avatars {
-        let avatar = Avatar(look, Word(given.status))
-        // The first frame of the spin is developer's own spark.
-        #expect(shown(avatar) == given.shown, "\(given.status)")
-        #expect(avatar.spins == (given.status == "running"))
-    }
-    #expect(shown(Avatar(nil, .known(.running))) == fixture.gone)
-    #expect(shown(Avatar(look, .other("dreaming"))) == " ✢ ")
 }

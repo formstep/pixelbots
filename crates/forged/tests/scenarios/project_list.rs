@@ -8,7 +8,7 @@ use crate::harness::{
 };
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{ApprovalKind, CardDetail, CardInfo, GrantScope, ProjectInfo, method};
+use forge_proto::{ApprovalKind, BotInfo, CardDetail, CardInfo, GrantScope, ProjectInfo, method};
 use serde_json::{Value, json};
 
 /// What a client that shows the list watches for.
@@ -81,6 +81,38 @@ async fn a_projects_open_cards_are_counted_after_each_change_with_one_event() {
     }
 }
 
+/// Nobody says a project is quiet, nor that it's not any more: the list
+/// does, by the clock when it's asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_unused_for_three_days_is_quiet_until_its_used() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    incidents(&client).await;
+    let day = std::time::Duration::from_hours(24);
+    let days = |n: u32| d.clock.sleep(day * n);
+    let quiet = async || {
+        let all = projects(&client).await;
+        let quiet = all.into_iter().filter(|p| p.quiet).map(|p| p.name);
+        quiet.collect::<Vec<_>>()
+    };
+    days(2);
+    assert_eq!(quiet().await, [] as [&str; 0]);
+    let card = json!({ "title": "x", "project": "incidents" });
+    let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
+    days(1);
+    assert_eq!(quiet().await, ["incidents"], "never the main one");
+    post(&client, "incidents", "@you: on call is Sam").await;
+    assert_eq!(quiet().await, [] as [&str; 0], "a message");
+    days(3);
+    assert_eq!(quiet().await, ["incidents"]);
+    move_card(&client, 1, "ready").await;
+    assert_eq!(quiet().await, [] as [&str; 0], "a card in Ready");
+    days(9);
+    assert_eq!(quiet().await, [] as [&str; 0], "while it's open");
+    move_card(&client, 1, "done").await;
+    assert_eq!(quiet().await, ["incidents"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_waits_while_something_in_it_waits_for_you() {
     let turns = [
@@ -108,6 +140,9 @@ async fn a_project_waits_while_something_in_it_waits_for_you() {
         let ask = next_ask(&mut notes).await;
         assert!(waits("incidents").await, "on the card: {on_the_card}");
         assert!(!waits(MAIN).await, "it isn't the main one's");
+        let bots: Vec<BotInfo> = call(&client, method::BOT_LIST, json!({})).await;
+        let developer = bots.iter().find(|b| b.id == "developer").expect("it");
+        assert_eq!(developer.card, on_the_card.then_some(1), "what it's on");
         let told = told_after(&client, at).await;
         assert_eq!(asked(told, "approval.requested"), 1);
 

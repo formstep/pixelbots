@@ -27,7 +27,25 @@ pub enum State {
     NoBot,
 }
 
+/// Before a card whose work ended by itself: it waits for your word that
+/// it's done, as an ask waits for your answer.
+const FINISHED: &str = "◆";
+
 impl State {
+    /// Whether the work ended by itself.
+    fn finished(&self) -> bool {
+        matches!(
+            self,
+            Self::Run {
+                status: RunStatus::Completed,
+                ..
+            } | Self::Workflow {
+                status: RunStatus::Completed,
+                ..
+            }
+        )
+    }
+
     /// A glyph and words (spec §17.1): `● run #152`, `waits for #61`.
     pub fn words(&self) -> String {
         match self {
@@ -36,6 +54,7 @@ impl State {
                 match status {
                     RunStatus::Running => format!("{glyph} run #{number}"),
                     RunStatus::Waiting => format!("{glyph} run #{number} asks you"),
+                    RunStatus::Completed => format!("{FINISHED} run #{number} finished"),
                     _ => format!("{glyph} run #{number} {status}"),
                 }
             }
@@ -45,6 +64,9 @@ impl State {
                     RunStatus::Running => format!("{glyph} workflow run #{number}"),
                     RunStatus::Waiting => format!("{glyph} workflow run #{number} asks you"),
                     RunStatus::Suspended => format!("{glyph} workflow run #{number} paused"),
+                    RunStatus::Completed => {
+                        format!("{FINISHED} workflow run #{number} finished")
+                    }
                     _ => format!("{glyph} workflow run #{number} {status}"),
                 }
             }
@@ -64,18 +86,21 @@ impl State {
         let said = |status: RunStatus| match status {
             RunStatus::Running => "working".to_string(),
             RunStatus::Waiting => "asks you".to_string(),
+            RunStatus::Completed => "finished".to_string(),
             other => other.to_string(),
         };
+        let glyph = |status: RunStatus| match status {
+            RunStatus::Completed => FINISHED,
+            other => glyphs::run(other).glyph,
+        };
         match self {
-            Self::Run { status, .. } => {
-                format!("{} {}", glyphs::run(*status).glyph, said(*status))
-            }
+            Self::Run { status, .. } => format!("{} {}", glyph(*status), said(*status)),
             Self::Workflow { status, .. } => {
                 let words = match status {
                     RunStatus::Suspended => "paused".to_string(),
                     other => said(*other),
                 };
-                format!("{} workflow {words}", glyphs::run(*status).glyph)
+                format!("{} workflow {words}", glyph(*status))
             }
             Self::WaitsFor(_) | Self::NoBot => self.words(),
         }
@@ -95,7 +120,8 @@ pub fn shown(status: RunStatus, wait: Option<WaitReason>) -> RunStatus {
 ///
 /// In Ready it's a run that still goes, else what it waits for, else that
 /// it has no bot, unless a routine starts one there; elsewhere its
-/// newest run, and what a card not yet started waits for.
+/// newest run, and what a card not yet started waits for. A done card says
+/// nothing of work that went well: its column does.
 pub fn state(card: &CardInfo) -> Option<State> {
     let run = card.run.as_ref().map(|r| State::Run {
         number: r.number,
@@ -123,7 +149,8 @@ pub fn state(card: &CardInfo) -> Option<State> {
             }
         }),
         CardColumn::Backlog => waits.or(run),
-        CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
+        CardColumn::InProgress | CardColumn::Review => run,
+        CardColumn::Done => run.filter(|state| !state.finished()),
     }
 }
 
@@ -509,7 +536,11 @@ mod tests {
             "a bot waiting for another's answer is at work"
         );
         let ended = with_run(card(CardColumn::Ready, dev.clone()), RunStatus::Completed);
-        assert_eq!(words(&ended).as_deref(), Some("✓ run #152 completed"));
+        assert_eq!(words(&ended).as_deref(), Some("◆ run #152 finished"));
+        let done = |status| with_run(card(CardColumn::Done, None), status);
+        assert_eq!(state(&done(RunStatus::Completed)), None, "done says it");
+        let failed = done(RunStatus::Failed);
+        assert_eq!(words(&failed).as_deref(), Some("× run #152 failed"));
         let running = with_run(card(CardColumn::InProgress, dev), RunStatus::Running);
         assert_eq!(words(&running).as_deref(), Some("● run #152"));
         assert_eq!(state(&card(CardColumn::Done, None)), None);
@@ -547,7 +578,7 @@ mod tests {
                 "● workflow working",
                 "◆ workflow asks you",
                 "■ workflow paused",
-                "✓ workflow completed",
+                "◆ workflow finished",
                 "waits for #61",
                 "assign a bot to start it",
             ]
@@ -587,7 +618,7 @@ mod tests {
             "at a gate"
         );
         card.workflow_run.as_mut().expect("it").status = WorkflowStatus::Completed;
-        assert_eq!(said(&card).as_deref(), Some("✓ workflow run #3 completed"));
+        assert_eq!(said(&card).as_deref(), Some("◆ workflow run #3 finished"));
         // A run of its own that goes, once the workflow run is over.
         let card = with_run(card, RunStatus::Running);
         assert_eq!(said(&card).as_deref(), Some("● run #152"));

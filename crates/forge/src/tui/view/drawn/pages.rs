@@ -89,6 +89,7 @@ fn talked() -> App {
 /// `app` on a board that names its own columns.
 fn with_own_columns(mut app: App) -> App {
     let prospects = crate::tui::view::board::tests::prospects();
+    app.open("shop");
     app.update(Msg::Board(BoardMsg::Loaded(prospects)));
     app
 }

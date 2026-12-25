@@ -133,7 +133,7 @@ fn who(app: &App, card: &CardInfo, t: &Theme) -> Fact {
     match &card.assignee {
         Some(Actor::Bot(id)) => vec![
             avatar::mark(app, t, id),
-            Span::styled(format!(" {}", clean(id)), avatar::hue(app, t, id)),
+            Span::styled(format!(" {}", app.shown_as(id)), avatar::hue(app, t, id)),
         ],
         Some(who) => vec![Span::styled(clean(who.name()), t.muted)],
         None => vec![Span::styled("no bot", t.muted)],

@@ -36,11 +36,6 @@ public struct BoardList: Hashable, Sendable {
     }
 }
 
-/// A board's name: its project's, or "Board" for the factory's own.
-public func boardName(_ project: String?) -> String {
-    project.map(inALine) ?? "Board"
-}
-
 extension CardInfo {
     /// How the run it started stands. None once that's done: the column says
     /// where the work is.

@@ -2,15 +2,20 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// A tab's first screen: under the bar the reach line, then what went wrong,
-/// then the list. It says what it needs when it comes and each minute it
-/// stays, and draws its times anew as they pass.
-struct Page<Content: View>: View {
+/// A tab's first screen: under the bar the reach line, then the page's name,
+/// what went wrong, and the list. It says what it needs when it comes and
+/// each minute it stays, and draws its times anew as they pass.
+struct Page<Name: View, Content: View>: View {
     let session: Session
     let store: FactoryStore
+    let tab: Tabs
     let needs: Set<Need>
     /// What forged said of the first read that failed.
     let problem: String?
+    /// Whether the list can be drawn. Until then rows without words stand
+    /// for it, unless something says why there's none.
+    let isRead: Bool
+    @ViewBuilder let name: Name
     @ViewBuilder let content: (Seen) -> Content
 
     private static var minute: Duration { .seconds(60) }
@@ -22,13 +27,33 @@ struct Page<Content: View>: View {
         let needs: Set<Need>
     }
 
+    init(
+        _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
+        problems: [String?], isRead: Bool, @ViewBuilder name: () -> Name,
+        @ViewBuilder content: @escaping (Seen) -> Content
+    ) {
+        (self.session, self.store, self.tab, self.needs) = (session, store, tab, needs)
+        problem = problems.compactMap(\.self).first.map(flowing)
+        self.isRead = isRead
+        self.name = name()
+        self.content = content
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { _ in
-            ScrollView {
-                list(at: Moment(session.clock.now(), calendar: session.clock.calendar))
+            Scrolling(session: session, tab: tab, hint: Hint(bots: store.bots.value)) {
+                name
+                if let problem {
+                    FailureLine(words: problem) { session.retry(needs) }
+                }
+                if isRead {
+                    content(Seen(store, at: moment, isAway: session.reach != nil))
+                } else if problem == nil, session.reach == nil {
+                    Skeleton()
+                }
             }
+            .animation(Motion.fade, value: isRead)
         }
-        .background(Paint.canvas)
         .refreshable { await session.pull(needs) }
         .task(id: Asks(factory: store.id, needs: needs)) {
             while !Task.isCancelled {
@@ -38,46 +63,61 @@ struct Page<Content: View>: View {
         }
     }
 
-    /// The list without its scrolling, which a picture is drawn of.
-    func list(at moment: Moment) -> some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            if let reach = session.reach {
-                ReachLine(reach: reach, calendar: session.clock.calendar)
+    private var moment: Moment {
+        Moment(session.clock.now(), calendar: session.clock.calendar)
+    }
+}
+
+/// What scrolls on a tab's first screen, between the bar and the dock, with
+/// the reach line over it.
+struct Scrolling<Content: View>: View {
+    let session: Session
+    let tab: Tabs
+    /// None where there's no prompt.
+    let hint: Hint?
+    @ViewBuilder let content: Content
+
+    @State private var position = ScrollPosition()
+    /// How much of the list's top the reach line takes.
+    @State private var head: CGFloat = 0
+
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        // At the accessibility sizes the reach line would take half the
+        // screen, so there it scrolls with the list.
+        let isPinned = !size.isAccessibilitySize
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !isPinned { reach }
+                content
             }
-            if let problem {
-                FailureLine(words: problem) { session.retry(needs) }
-            }
-            content(Seen(store, at: moment, isAway: session.reach != nil))
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, Space.xxl)
         }
-        .padding(.horizontal, Space.margin)
-    }
-}
-
-extension Page {
-    init(
-        _ session: Session, _ store: FactoryStore, needs: Set<Need>, problems: [String?],
-        @ViewBuilder content: @escaping (Seen) -> Content
-    ) {
-        self.init(
-            session: session, store: store, needs: needs,
-            problem: problems.compactMap(\.self).first.map(flowing), content: content)
-    }
-}
-
-/// Where the person is: the tab in front, and what's open on each. Each
-/// tab keeps its own place.
-@MainActor @Observable
-final class Whereabouts {
-    var tab = Tabs.bots
-    var open: [Tabs: [Place]] = [:]
-
-    func push(_ place: Place) {
-        open[tab, default: []].append(place)
+        .scrollPosition($position)
+        .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        .safeAreaInset(edge: .top, spacing: 0) {
+            TopEdge {
+                if isPinned { reach.padding(.horizontal, Space.margin) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
+        }
+        .docked(hint, under: head)
+        .background(Paint.canvas)
+        .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
+        .onChange(of: whereabouts.toTop[tab]) {
+            withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .top) }
+        }
     }
 
-    /// Another factory: each tab is at its first screen.
-    func startOver() {
-        open = [:]
+    @ViewBuilder private var reach: some View {
+        if let reach = session.reach {
+            ReachLine(reach: reach, calendar: session.clock.calendar)
+        }
     }
 }
 
@@ -88,13 +128,12 @@ struct Opening<Label: View>: View {
     let spoken: String
     @ViewBuilder let label: Label
 
-    /// None only in a picture of a list.
-    @Environment(Whereabouts.self) private var whereabouts: Whereabouts?
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         if let place {
             Button {
-                whereabouts?.push(place)
+                whereabouts.push(place)
             } label: {
                 label
             }

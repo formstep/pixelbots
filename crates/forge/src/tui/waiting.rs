@@ -148,7 +148,7 @@ impl App {
         }
         match key.code {
             KeyCode::Up => Vec::new(),
-            KeyCode::Down => self.go_to_the_first_chat(),
+            KeyCode::Down => self.step_side(1),
             KeyCode::Esc => self.show(Screen::Chat, Focus::Navigating),
             KeyCode::Enter => {
                 if self.waiting() > 0 {

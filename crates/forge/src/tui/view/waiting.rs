@@ -13,7 +13,7 @@ use super::chat::panes;
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
-use super::text::{cell, clock, tail_cut, wrap};
+use super::text::{cell, clock, left_out, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::App;
 use crate::tui::not_done::whether_done;
@@ -127,14 +127,12 @@ fn said(text: &str, style: Style, width: u16) -> Vec<Row> {
 /// How many items are above and below the ones `shown`; a click goes on to
 /// the next one down, or up from the end.
 fn rest(items: &[(Group, Item)], shown: Range<usize>, t: &Theme) -> Row {
-    let counts = [("↑", shown.start), ("↓", items.len() - shown.end)];
-    let counts = counts.into_iter().filter(|(_, n)| *n > 0);
-    let counts: Vec<String> = counts.map(|(way, n)| format!("{way} {n} more")).collect();
+    let counts = left_out(shown.start, items.len() - shown.end);
     let indent = PAD + u16::try_from(MARK).unwrap_or(0);
     let next = items
         .get(shown.end)
         .unwrap_or(&items[shown.start.saturating_sub(1)]);
-    Row::text(indent, counts.join(" · "), t.muted).on(Listed::Item(next.1))
+    Row::text(indent, counts, t.muted).on(Listed::Item(next.1))
 }
 
 /// One item of the list: its `kind`, unless the one above says it, what it

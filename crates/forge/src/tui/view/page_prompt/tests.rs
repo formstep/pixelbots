@@ -329,7 +329,7 @@ fn said_of(answer: Result<Posted, String>, size: (u16, u16)) -> String {
 #[test]
 fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
     let one = Ok(started(&["lead"]));
-    let says = "✹ lead is on it · its answer is in lead's chat";
+    let says = "✹ lead is on it · its answer is in #shop";
     assert_eq!(said_of(one, SMALL), says);
 
     let mut several = written(on_board(), "@lead @developer split it");
@@ -345,11 +345,11 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
     let [rule, _] = prompt(&sized(several, BIG), &Theme::color(), BIG);
     assert_eq!(
         words(&rule),
-        ["✹ lead, ✢ developer are on it · their answers are in #all · no bot called @ghost"]
+        ["✹ lead, ✢ developer are on it · their answers are in #shop · no bot called @ghost"]
     );
 
     let nobody = said_of(Ok(started(&[])), SMALL);
-    assert_eq!(nobody, "It's in lead's chat, and starts no bot");
+    assert_eq!(nobody, "It's in #shop, and starts no bot");
 }
 
 /// A bot that only had its roll called may say nothing, so no answer is
@@ -358,7 +358,9 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
 fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
     let ids = |bots: &[&str]| bots.iter().map(ToString::to_string).collect::<Vec<_>>();
     let said = |bots: &[&str], asked: &[&str]| {
-        let mut app = written(on_board(), "@all @developer look");
+        let mut page = on_board();
+        page.open("all");
+        let mut app = written(page, "@all @developer look");
         confirm(&mut app, &["developer", "lead"]);
         let message = app.outgoing().expect("everyone's");
         press(&mut app, KeyCode::Enter);

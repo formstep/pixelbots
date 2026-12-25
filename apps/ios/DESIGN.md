@@ -171,6 +171,8 @@ Sizes are Apple's, read from
 - **Numbers line up:** tabular figures everywhere (`monospacedDigit()`).
 - **Lines aren't cut to fit** where they're content. A row's first line may end in "…" at the
   default sizes only when the row opens the whole thing; at the accessibility sizes it wraps.
+- **A word longer than the line** breaks at the line's end with nothing added: no hyphen, in any
+  text that shows the Mac's, a bot's or the person's words.
 - **Text under 11 points is never used.**
 
 ## Space and shape
@@ -266,6 +268,10 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
 - **With the keyboard up the tabs are gone** and the prompt stands `space-s` over the keyboard.
 - **The symbols don't grow with the text,** as a tab bar's don't. The prompt does.
 - **The chosen tab changes at once:** the capsule doesn't slide.
+- **The tabs stand on the system's safe area,** or `space-s` over the screen's edge on a phone
+  without one.
+- **A tap on the chosen tab** from a pushed screen goes to the first screen where you left it; the
+  next tap goes to its top.
 
 **What comes over a screen:**
 
@@ -278,26 +284,33 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
   with `presentationDetents` on a measured height. **Unconfirmed:** that a measured height
   follows a change smoothly on iOS 27. If it doesn't, the sheet takes medium when everything fits
   in it and large otherwise, and nothing else changes.
-- **A menu** is the system's `Menu`. **A confirmation** ("Stop ops's run?") is the system's
-  `confirmationDialog`. The app has no alert for an error: an error stands where it happened.
+- **A menu** is the system's `Menu`. In the factory menu a row's subtitle says "4 wait for you", or
+  why the factory isn't loaded, with `exclamationmark`. The chosen one has the check.
+  **A confirmation** ("Stop ops's run?") is the system's `confirmationDialog`. The app has no alert
+  for an error: an error stands where it happened.
 
 **Where content scrolls under the top bar and the dock** it fades into the canvas. What the fades
-must do; their height and curve are iOS's (the system's scroll edge effect, where it does this):
+must do; on the tabs' first screens the app draws them and the system's scroll edge effect is off.
+At the top: solid to the lower edge of the bar, or of the reach line under it, and clear `space-l`
+below. Over the dock: solid `space-s` above it, clear at `space-2xl`:
 
 - **At the top,** nothing shows through behind the bar's title or between its buttons. What
   scrolls away is gone by the bar's lower edge.
 - **Over the dock,** what scrolls is gone before the prompt begins, however tall the prompt has
   grown and also with a line over it. No part of a line stands at the prompt's edge, and nothing
   shows beside or under the prompt and the tabs.
+- **When the prompt has grown so tall** that less than one `line` is left clear between the two
+  fades (the free height less `space-l` and `space-2xl`), nothing of the list shows there: it's
+  plain canvas. A drag on it still closes the keyboard.
 - **A list's last line** can be scrolled `space-2xl` clear of the dock.
 - **With Reduce Transparency** both are solid.
 
 ## Symbols
 
-SF Symbols by name, in the text's weight and size (`Image(systemName:)` with the text style's
-font), never a picture file. Each name was found in the SF Symbols list of this Mac's system on
-2026-12-24. A mockup draws each as a mask in a class named after it: `.sym-chevron-left` stands
-for `chevron.left`.
+SF Symbols by name, sized by the text beside them (`Image(systemName:)`), never a picture file.
+The tabs and the prompt's discs have a fixed size. Each name was found in the SF Symbols list of
+this Mac's system on 2026-12-24. A mockup draws each as a mask in a class named after it:
+`.sym-chevron-left` stands for `chevron.left`.
 
 | Use | Symbol |
 |---|---|
@@ -334,12 +347,16 @@ for `chevron.left`.
 | Settings | `gearshape` |
 | Try again | `arrow.clockwise` |
 
+- **Weight:** semibold for a symbol in a row's lead, a chevron, `plus` and `arrow.up` on the
+  prompt's discs, and `xmark` and `checkmark` in a line of text. Medium for the tabs, chosen or
+  not. Any other symbol has the weight of the text beside it. At regular, SF Symbols look thinner
+  than the sparks and words around them.
 - **A tab is filled when it's chosen** and an outline when it isn't, in the same shape. Elsewhere
   the plain form, except the marks of a state, which are filled so they read at a small size.
 - **Factory has buildings, not gears:** without a word under them, gears read as Settings.
 - **A symbol never stands alone** where it carries meaning: a word is beside it. The exceptions
-  are the tabs, whose page says its name, the dashed ring, whose row says "no bot yet", and the
-  system's own (back, close, share, send, add). Each has a VoiceOver label.
+  are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
+  yet", and the system's own (back, close, share, send, add). Each has a VoiceOver label.
 
 ### Sparks
 
@@ -383,6 +400,9 @@ or a `Button` in a `LazyVStack`.
 - **Parts:** lead (`.row-lead`, `lead` wide and centered on the first line: a spark, a channel's
   `#`, or a symbol at 0.66 of `--lead-size`), main (`.row-title` in Body over `.row-sub` in
   Subheadline, muted, `space-xs` between), tail (`.row-tail`: an unread dot, a count).
+- **A lead without a bot:** a card for you, for Forge or for a word the app doesn't know has
+  `circle.dashed`, and its second line says who. A line of the Factory tab that starts a workflow,
+  or has no bot, has an empty lead; its text stays where every row's is.
 - **Size:** `space-m` above and below: 70 high with two lines, 46 with one.
 - **A row is one button.** The whole row is tapped, and it has one job. A row never holds a
   second control.
@@ -397,8 +417,8 @@ or a `Button` in a `LazyVStack`.
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
 - **States:** pressed is the system's highlight. Not connected changes nothing in a row but the
   minutes, which go, and a working spark, which stops.
-- **Largest sizes:** the tail goes under the text, a channel's members go under its name, and
-  every line wraps.
+- **Largest sizes:** the tail goes under the text, `space-xs` below it, a channel's members go
+  under its name, and every line wraps.
 
 ### Page name (`.page-name`) and section label (`.section-label`)
 
@@ -432,7 +452,10 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 
 What follows a state on the same line is joined with " · " in muted: "asks you · to run a
 command", "working · 2 min". A round or square mark is set out by the room its symbol has inside,
-so that it starts where text would.
+so that it starts where text would. The mark never parts from the first word of its state: where
+they don't fit on a line, both go to the next. "asks you" is held whole with its mark. A longer
+state may wrap between its later words ("Claude Code" / "doesn't start"), never inside a word, and
+is never shortened.
 
 ### Reach line (`.reach`)
 
@@ -457,7 +480,8 @@ slides.
 - **Failure:** `xmark` in `bad` in the lead's column, the Mac's words in Subheadline `text`, and
   "Try again" as a text button at the trailing edge when trying again can help. It stands where
   the thing would be: on a tab, under the page's name and over the rows that are still shown.
-  Never a dialog.
+  Never a dialog. At the accessibility sizes "Try again" goes under the words, `space-m` below
+  them.
 - **Skeleton:** three still rows in `raised`, of the list's own shape and height, shown only when
   a first load takes over 400 ms. No shimmer.
 
@@ -512,6 +536,10 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   whose tap area is `tap` by `tap`.
 - **It grows** to six lines, or until its top is `space-s` under the top bar, then scrolls inside.
   At the accessibility sizes the text stands over the two buttons once you write.
+- **At rest at the accessibility sizes,** while you aren't writing, it shows at most the first two
+  lines of your draft, ending in "…" when there's more, over the two buttons. So the list stays
+  in reach on every tab. A tap on the words brings back the keyboard, the full height and the
+  cursor where it was. VoiceOver reads the whole draft. At the other sizes it keeps its height.
 
 **While you write** the tabs are gone and the prompt stands on the keyboard. Over it stands what
 sending does (`.starts`): the bot's spark, then "Sending starts" in muted and the bot's name in
@@ -521,7 +549,9 @@ sending does (`.starts`): the bot's spark, then "Sending starts" in muted and th
   it goes to. In a channel it's there too. In a bot's own chat only when it names a card or a bot
   nobody knows.
 - **After "@"** the bots that can be named stand over the prompt as chips (`.chip`, `tap` high).
-- **Dragging the list down** closes the keyboard. Your words stay in the prompt.
+- **Dragging the list down** closes the keyboard, and so does a downward drag on the prompt that
+  starts outside its words and its two buttons. Your words stay in the prompt. A drag on the words
+  scrolls or selects them.
 
 **After sending from a tab** the keyboard goes, the tabs are back, and the same line says "lead
 is on it · its answer is in lead's chat" with `chevron.right` (`.starts.sent`). The whole line is
@@ -631,7 +661,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 |---|---|
 | Push, pop, sheet, menu, keyboard | The system's, untouched |
 | A change of tab | At once: the page and the capsule change with no move |
-| The keyboard rising and going | The prompt moves with it, in its own time and curve. The tabs fade out as it rises and in as it goes |
+| The keyboard rising and going | The prompt moves with it, in its own time and curve, and so does its height where it rests at two lines. The tabs fade out as it rises and in as it goes |
 | The line over the prompt | Fade, 0.2 s. The prompt doesn't move for it |
 | A reply being written | Text appears as it comes. The view stays at the bottom unless you've scrolled up. No typing dots |
 | A working bot's spark | It spins: eight frames, one every 220 ms ([Sparks](#sparks)) |
@@ -722,7 +752,8 @@ Draw and build each for every screen. A screen isn't done without them.
 **At the accessibility sizes** what stood side by side stacks: a row's tail and a time go
 under its text, the facts' names go over their values, "Stop" goes under the status. A first-run
 screen drops its mark and scrolls, with its buttons after the words and no longer pinned. A
-command breaks inside a word when a word is longer than the line; nothing is cut.
+command breaks inside a word when a word is longer than the line; nothing is cut but your own
+draft while the prompt rests.
 
 ## Do's and don'ts
 
@@ -764,9 +795,7 @@ command breaks inside a word when a word is longer than the line; nothing is cut
 | The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
-| The fades' height and curve | What they must do is under [Bars and materials](#bars-and-materials) | `ios-developer` builds, the designer checks in the Simulator |
 | The chats, asks, Waiting, a card, a bot, routines, runs, settings and first run in the new look | Their mockups have the new colors and the old layout. This file holds where they differ | The designer, with their milestones |
-| Whether iOS 27 runs on a 375 wide phone | The spec says yes (its §8.1). The mockups hold at 375 either way | |
 
 ## The screens
 

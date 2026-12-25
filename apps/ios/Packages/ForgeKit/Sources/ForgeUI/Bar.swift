@@ -3,6 +3,9 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
+// The top bar's two controls. The bar is the system's, and like its own
+// buttons they don't grow with the text: a long press shows them large.
+
 /// `◆ 4`, top right: what waits for you in this factory. Its place is empty
 /// when nothing does.
 struct WaitingMark: View {
@@ -11,15 +14,34 @@ struct WaitingMark: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: Space.xs) {
-                Symbol.asks.image
-                    .font(Typeface.headline.scaled(by: Symbol.asks.share))
-                Text(verbatim: "\(count)")
-                    .font(Typeface.headline)
-            }
-            .foregroundStyle(Paint.accent)
+            WaitingLabel(count: count)
+                .dynamicTypeSize(.large)
         }
         .accessibilityLabel(Text(verbatim: waitForYou(count)))
+        .accessibilityShowsLargeContentViewer {
+            Label {
+                Text(verbatim: waitForYou(count))
+            } icon: {
+                Symbol.asks.image
+            }
+        }
+    }
+}
+
+struct WaitingLabel: View {
+    let count: Int
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Symbol.asks.image
+                .font(Symbol.asks.font(beside: .headline, measures))
+                .foregroundStyle(Paint.accentFill)
+            Text(verbatim: "\(count)")
+                .font(measures.font(.headline))
+                .foregroundStyle(Paint.text)
+        }
     }
 }
 
@@ -31,6 +53,7 @@ struct FactoryMenu: View {
 
     var body: some View {
         if let shown = session.shownFactory {
+            let name = inALine(shown.name)
             Menu {
                 ForEach(session.factories.value ?? [], id: \.id) { factory in
                     row(factory, isShown: factory.id == shown.id)
@@ -44,9 +67,15 @@ struct FactoryMenu: View {
                     }
                 }
             } label: {
-                name(shown)
+                FactoryLabel(name: name, waitsElsewhere: session.waitsElsewhere)
+                    .dynamicTypeSize(.large)
             }
-            .accessibilityLabel(Text(verbatim: spoken(shown)))
+            .accessibilityLabel(
+                Text(verbatim: Self.spoken(name, waitsElsewhere: session.waitsElsewhere))
+            )
+            .accessibilityShowsLargeContentViewer {
+                Text(verbatim: name)
+            }
         }
     }
 
@@ -69,27 +98,35 @@ struct FactoryMenu: View {
         factory.standing?.word ?? (waiting > 0 ? waitForYou(waiting) : nil)
     }
 
-    private func name(_ shown: FactorySummary) -> some View {
+    static func spoken(_ name: String, waitsElsewhere: Bool) -> String {
+        let elsewhere = waitsElsewhere ? ", asks wait in another factory" : ""
+        return "Factory \(name)\(elsewhere). Factories and settings"
+    }
+}
+
+struct FactoryLabel: View {
+    let name: String
+    /// A dot, and not the Waiting mark's diamond, which counts this
+    /// factory's.
+    let waitsElsewhere: Bool
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
         HStack(spacing: Space.xs) {
-            Text(verbatim: inALine(shown.name))
-                .font(Typeface.headline)
+            Text(verbatim: name)
+                .font(measures.font(.body))
                 .foregroundStyle(Paint.text)
                 .lineLimit(1)
-            if session.waitsElsewhere {
-                Symbol.asks.image
-                    .font(Typeface.headline.scaled(by: Symbol.asks.share))
-                    .foregroundStyle(Paint.accent)
+            if waitsElsewhere {
+                Circle()
+                    .fill(Paint.text)
+                    .frame(width: Fixed.elsewhere, height: Fixed.elsewhere)
             }
             Symbol.menu.image
-                .font(Typeface.headline.scaled(by: Symbol.menu.share))
+                .font(Symbol.menu.font(beside: .headline, measures))
                 .foregroundStyle(Paint.muted)
         }
-    }
-
-    private func spoken(_ shown: FactorySummary) -> String {
-        let name = "Factory \(inALine(shown.name))"
-        let elsewhere = session.waitsElsewhere ? ", asks wait in another factory" : ""
-        return "\(name)\(elsewhere). Factories and settings"
     }
 }
 

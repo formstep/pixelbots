@@ -24,6 +24,7 @@ mod new_factory;
 mod page_prompt;
 mod palette;
 mod panes;
+mod quiet;
 mod reading;
 mod routines;
 mod rows;
@@ -342,6 +343,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
         Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
+        Screen::Quiet => quiet::quiet(frame, app, t, page),
         Screen::Memory => memory::memory(frame, app, t, page),
         Screen::Settings => settings::settings(frame, app, t, page),
     });
@@ -440,6 +442,7 @@ pub(crate) mod tests {
             description: "writes and fixes the code".into(),
             status,
             run,
+            card: None,
             notes: 0,
         }
     }
@@ -541,23 +544,19 @@ pub(crate) mod tests {
             "{}",
             rows[0]
         );
-        assert!(
-            rows[0].ends_with("◆ 0 waiting   acme / shop"),
-            "{}",
-            rows[0]
-        );
+        assert!(rows[0].ends_with("◆ 0 waiting   acme"), "{}", rows[0]);
         assert!(
             rows[1].starts_with("───────────━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
         assert!(text.contains("  # all"), "{text}");
-        assert!(text.contains("# all   every bot is in it"), "{text}");
+        assert_eq!(text.matches("# all").count(), 1, "its row says it: {text}");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
         );
-        assert!(text.contains("      working"), "{text}");
+        assert!(text.contains("developer worki…"), "{text}");
         assert!(text.contains("   ❋  qa"), "idle, without: {text}");
         assert!(!text.contains("idle"), "a still spark says idle: {text}");
         assert!(text.contains("fix the build"));
@@ -584,7 +583,7 @@ pub(crate) mod tests {
         );
         app.switch_details();
         let text = screen(&app, 80, 24);
-        assert!(text.contains("      run #3"), "{text}");
+        assert!(text.contains("developer run #3"), "{text}");
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
     }
 
@@ -706,10 +705,7 @@ pub(crate) mod tests {
         app.open("@developer");
         app.focus = Focus::Navigating;
         let text = screen(&app, 120, 32);
-        assert!(
-            text.contains("developer   writes and fixes the code"),
-            "{text}"
-        );
+        assert!(text.contains("│   writes and fixes the code"), "{text}");
         assert!(
             text.contains("› ·✢· developer"),
             "the cursor's row is marked: {text}"
@@ -724,10 +720,17 @@ pub(crate) mod tests {
         let says = "Nothing here yet. @all asks every bot.";
         assert!(text.contains(says), "{text}");
         assert!(text.contains("Ask for something · @ a bot"), "{text}");
-        app.open("@developer");
-        let text = flat(&screen(&app, 120, 32));
-        assert!(text.contains("Nothing here yet."), "{text}");
-        assert!(text.contains("Ask developer for something"), "{text}");
+        // `@all` asks the project's own bots there.
+        for (chat, asks) in [
+            ("shop", "Ask for something"),
+            ("@developer", "Ask developer"),
+        ] {
+            app.open(chat);
+            let text = flat(&screen(&app, 120, 32));
+            assert!(text.contains("Nothing here yet."), "{text}");
+            assert!(!text.contains("every bot"), "{text}");
+            assert!(text.contains(asks), "{text}");
+        }
     }
 
     #[test]

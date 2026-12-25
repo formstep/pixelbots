@@ -1,7 +1,6 @@
-import ForgeWire
-
-// A port of crates/forge/src/tui/view/avatar.rs. Its fixture,
-// crates/forge/tests/phone/sparks.json, keeps the two the same.
+// A port of what crates/forge/src/tui/view/avatar.rs gives each bot. Its
+// fixture, crates/forge/tests/phone/sparks.json, keeps the two the same. The
+// cells either side, which say on the Mac what a bot does, aren't used here.
 
 /// The colors bots have between them, in the terminal's order.
 public enum Hue: Int, CaseIterable, Sendable {
@@ -59,52 +58,5 @@ public struct Sparks: Hashable, Sendable {
     private static func free(from start: Int, of count: Int, taken: [Int]) -> Int {
         let places = (0..<count).lazy.map { (start + $0) % count }
         return places.first { !taken.contains($0) } ?? start % count
-    }
-}
-
-/// A bot's avatar: three cells whose shape says what the bot does.
-public struct Avatar: Hashable, Sendable {
-    public enum Side: Hashable, Sendable {
-        case empty
-        /// `·`, in the bot's hue: it works.
-        case dot
-        /// `…`, muted: it's queued.
-        case queued
-        /// `■`: it was interrupted.
-        case interrupted
-
-        public var shown: Character {
-            switch self {
-            case .empty: " "
-            case .dot: "·"
-            case .queued: "…"
-            case .interrupted: "■"
-            }
-        }
-    }
-
-    public var before: Side = .empty
-    public var after: Side = .empty
-    public var center: Character
-    /// None is muted: the factory no longer has the bot.
-    public var hue: Hue?
-
-    public init(_ look: Look?, _ status: Word<BotStatus>) {
-        guard let look else {
-            center = "·"
-            return
-        }
-        center = look.center
-        hue = look.hue
-        switch status {
-        case .known(.running): (before, after) = (.dot, .dot)
-        case .known(.queued): after = .queued
-        case .known(.interrupted): after = .interrupted
-        case .known(.idle), .known(.waiting), .other: break
-        }
-    }
-
-    public var spins: Bool {
-        before == .dot
     }
 }

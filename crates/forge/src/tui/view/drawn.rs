@@ -11,6 +11,7 @@
 //! cargo test -p forge --locked --bin forge no_room_for_its_message_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
 
@@ -41,6 +42,7 @@ mod forms;
 mod mentions;
 mod pages;
 mod pointer;
+mod projects;
 mod prompts;
 mod requests;
 mod roll_call;
@@ -257,7 +259,7 @@ const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │       1  allow once";
 
-/// Details off, the same size: a short chat's two spare rows stand above
+/// Details off, the same size: a short chat's four spare rows stand above
 /// the ask's blank row and the top of its panel.
 const FOLDED: &str = r"│   ▌ you 01:00
 │   ▌ Fix the flaky checkout test, see #61
@@ -268,6 +270,8 @@ const FOLD: &str = r"│   │ │ }
 │     · 1 command · 4 reads · 2 other steps
 │
 │     forge 01:00 · run #1 ended
+│
+│
 │
 │
 │
@@ -396,7 +400,7 @@ mod the_chat_screens_as_drawn {
                 let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
                 assert!(said("   ◆ waiting"), "{size:?}");
                 assert!(said(" ›  ✶  bot-14 "), "{size:?}");
-                assert!(said("   ↓ "), "{size:?}");
+                assert!(drawn.iter().any(|row| row.contains("↓ ")), "{size:?}");
             }
         }
         for drawn in print_whole("no sidebar", &app, (60, 20)) {
@@ -417,11 +421,11 @@ mod the_chat_screens_as_drawn {
     }
 
     /// Card #55: what the top of a chat says of its older messages. The
-    /// chat's pane starts on the screen's row 4 at 80×24, 5 at 108×50.
+    /// chat's pane starts on the screen's row 2 at 80×24, 3 at 108×50.
     #[test]
     fn older_messages() {
         use crate::tui::messages::tests::{older, opened, page, to_the_top};
-        for (size, top) in [(SMALL_SIZE, 4), (BIG, 5)] {
+        for (size, top) in [(SMALL_SIZE, 2), (BIG, 3)] {
             let above = |name: &str, app: &App, held: [&str; 3]| {
                 for drawn in print(name, app, size) {
                     let rows = held.map(|row| format!("│{row}").trim_end().to_string());
@@ -467,36 +471,8 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #120: the sidebar with one project, with more than fit, and
-    /// before they're listed.
-    #[test]
-    fn the_sidebars_projects() {
-        let sizes = [SMALL_SIZE, (120, 40)];
-        let one = ["◆ waiting", "# all", "projects", "# shop", "bots", "qa"];
-        for size in sizes {
-            for drawn in print_whole("one project", &app(), size) {
-                assert_in_order(&drawn, &one);
-            }
-        }
-        for size in sizes {
-            for drawn in print_whole("more than fit", &crowded(), size) {
-                assert_in_order(&drawn, &["# all", "projects", "# shop", "# team-10"]);
-                assert!(drawn.iter().any(|row| row.starts_with("   ↓ ")));
-            }
-        }
-        let mut app = app();
-        app.projects = crate::tui::projects::Projects::default();
-        for size in sizes {
-            for drawn in print_whole("before they're listed", &app, size) {
-                assert_in_order(&drawn, &["# all", "bots", "qa"]);
-                assert!(!drawn.iter().any(|row| row.starts_with("   projects")));
-            }
-        }
-    }
-
     /// Card #95: who answers a message without `@`, in the empty prompt of a
-    /// project and of the board; the lead, last in a title that doesn't list
-    /// it; and a bot by its name in the `@` list.
+    /// project and of the board, and a bot by its name in the `@` list.
     #[test]
     fn the_lead_screens() {
         use crate::tui::projects::tests::{listed, project, shop};
@@ -516,17 +492,13 @@ mod the_chat_screens_as_drawn {
             app
         };
         let shell = "· @ another bot · / commands · ! shell";
-        let asks = "Ask lead for something";
-        for (open, title) in [
-            ("all", "every bot is in it"),
-            ("incidents", "with developer, qa, lead"),
-            ("night", "with qa, lead"),
-        ] {
+        let asks = "Ask Travis for something";
+        for open in ["all", "incidents", "night"] {
             let mut app = with_a_lead();
             app.open(open);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print_whole(&format!("#{open}, nothing written"), &app, size) {
-                    assert_in_order(&drawn, &[title, &format!("{asks} {shell}")]);
+                    assert_in_order(&drawn, &[" Travis ", &format!("{asks} {shell}")]);
                 }
             }
         }
