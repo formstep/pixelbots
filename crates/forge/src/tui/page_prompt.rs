@@ -70,7 +70,13 @@ impl fmt::Display for About {
         match self {
             Self::Runs(None) => f.write_str(" · runs"),
             Self::Log => f.write_str(" · log"),
-            _ => match self.picked() {
+            Self::Projects
+            | Self::Board(_)
+            | Self::Card(_)
+            | Self::Files
+            | Self::Factory
+            | Self::Runs(Some(_))
+            | Self::Settings => match self.picked() {
                 Some(picked) => write!(f, " · {picked}"),
                 None => Ok(()),
             },
@@ -319,7 +325,13 @@ impl App {
             About::Card(card) => format!("#{card}"),
             About::Board(_) if !self.has_other_boards() => self.picked().into(),
             About::Board(_) if self.board.picked != ALL => self.board.picked.clone(),
-            _ => LEAD_CHAT.into(),
+            About::Projects
+            | About::Board(_)
+            | About::Files
+            | About::Factory
+            | About::Runs(_)
+            | About::Log
+            | About::Settings => LEAD_CHAT.into(),
         }
     }
 
@@ -360,7 +372,13 @@ impl App {
         // Else you've gone on to something else, or write already.
         let there = match about {
             About::Card(card) => self.card_page() == Some(card),
-            _ => self.screen == about.screen(),
+            About::Projects
+            | About::Board(_)
+            | About::Files
+            | About::Factory
+            | About::Runs(_)
+            | About::Log
+            | About::Settings => self.screen == about.screen(),
         };
         let waits = there && self.focus != Focus::Typing;
         match answer {
