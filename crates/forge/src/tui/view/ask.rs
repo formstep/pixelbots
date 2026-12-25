@@ -466,9 +466,9 @@ impl<'t> Card<'t> {
         Self::new(self.t, self.width, self.room)
     }
 
-    /// What's put on the card from here on stays on screen.
+    /// What's put on the card from here on stays on screen, though it may
+    /// go on in the box.
     fn stay(&mut self) {
-        self.close();
         self.stays = self.rows.len();
     }
 

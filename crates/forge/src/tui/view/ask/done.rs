@@ -37,10 +37,11 @@ pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk) {
         let shows = format!("⋯ {more} more file{s}: `forge approval show {id}` shows them");
         card.text(&[(&shows, t.accent)]);
     }
+    // You merge it before you say yes: files are cut first.
+    card.stay();
     if let Some(branch) = &d.branch {
         card.said("branch", &branch_words(branch));
     }
-    card.stay();
     card.gap();
     card.answers = Some(card.rows.len());
     for answer in &std::mem::take(&mut card.takes) {

@@ -176,12 +176,13 @@ column, so nothing a bot wrote starts a row where a name does.
   pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all at
   once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
-- **A card's page:** its title and one line of facts stay at the top. What it asks for is the first
-  message under them, and all that was said and done on it follows, drawn as in the chat. It opens
-  at the newest message, or at its top while no run has started. Where its details don't load, all
-  else is there: its text is headed `· someone`, and why (`× who wrote its text didn't load: can't
-  reach forged`) stays under the facts in rows of its own until they do, over the row that's blank
-  or says what's above. What a key came to takes the reason's place until the next key.
+- **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
+  own, where its work is. What it asks for is the first message under them, and all that was said and
+  done on it follows, drawn as in the chat. It opens at the newest message, or at its top while no
+  run has started. Where its details don't load, all else is there: its text is headed `· someone`,
+  and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
+  its own until they do, over the row that's blank or says what's above. What a key came to takes the
+  reason's place until the next key.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   spark and no time. It goes when the last has finished.
@@ -242,9 +243,10 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
-- **Done card:** `#80 is finished: done?`, the files its run edited in the box, then `y` with every card
-  and bot it starts, and `n`, which hands the keys to the card's prompt. The bot's last message stands
-  once, above it.
+- **Done card:** `#80 is finished: done?`, the files its run edited in the box, then the branch with
+  its work and that you merge it first, which stay when a small window cuts the files, then `y` with
+  every card and bot it starts, and `n`, which hands the keys to the card's prompt. The bot's last
+  message stands once, above it.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2
