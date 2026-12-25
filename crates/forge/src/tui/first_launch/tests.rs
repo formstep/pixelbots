@@ -514,6 +514,28 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
     assert!(!shown.contains("] lead"), "he's no pick:\n{shown}");
 }
 
+/// Every row of it starts on the text's edge, and the lead's name has a
+/// line of its own.
+#[test]
+fn the_welcome_is_set_flush() {
+    let shown = screen(&asking(), 80, 24);
+    let rows = shown.lines().filter_map(|row| row.split_once('│'));
+    let rows: Vec<&str> = rows.map(|(_, chat)| chat.trim_end()).collect();
+    let at = rows
+        .iter()
+        .position(|row| row.ends_with("Welcome to Forge"));
+    let at = at.unwrap_or_else(|| panic!("no welcome:\n{shown}"));
+    let edge = rows[at].strip_suffix("Welcome to Forge").expect("its edge");
+    let welcome = [
+        "A team of AI bots that builds, tests, reviews",
+        "and repairs your software.",
+        "Travis leads it, and is here already.",
+        "Answer two questions, and I suggest others.",
+    ];
+    let welcome = welcome.map(|row| format!("{edge}{row}"));
+    assert_eq!(rows[at + 1..=at + welcome.len()], welcome, "{shown}");
+}
+
 /// `/install` is offered beside the form: what you type for it is the
 /// composer's, never the form's keys, and a template installed closes it.
 #[test]

@@ -15,6 +15,7 @@ use super::rows::{Row, paint_targets};
 use super::text::{left_out, tail_cut};
 use super::{MARGIN, PICKED, Theme, avatar};
 use crate::tui::app::{App, Focus, Screen};
+use crate::tui::roll_call;
 use crate::tui::side::{Row as SideRow, Side};
 use crate::tui::spots::{self, Pane, Target};
 use crate::tui::wheel;
@@ -230,9 +231,11 @@ fn lead(app: &App, t: &Theme, across: u16) -> Row {
     };
     let lead = app.lead();
     let bot = app.bots.iter().find(|bot| Some(bot.id.as_str()) == lead);
+    // That it reads for your `@all` isn't said here.
     let runs = |bot: &BotInfo| {
-        let mut runs = app.runs.iter().filter(|run| run.bot == bot.id);
-        bot.status == BotStatus::Running || runs.any(|run| run.status == RunStatus::Running)
+        let own = app.runs.iter().filter(|run| run.bot == bot.id);
+        let mut own = own.filter(|run| !roll_call::is_of_one(run));
+        bot.status == BotStatus::Running || own.any(|run| run.status == RunStatus::Running)
     };
     let works = bot.is_some_and(runs);
     let said = if !open && asks() {

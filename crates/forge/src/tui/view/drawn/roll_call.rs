@@ -366,6 +366,35 @@ fn the_footer_counts_who_reads_only_while_the_line_is_out_of_view() {
     assert!(said.ends_with(counted), "in another chat: {said}");
 }
 
+/// What the sidebar's row of the lead says at 80×24 and 120×40.
+fn leads_rows(app: &App) -> [String; 2] {
+    [(80, 24), (120, 40)].map(|(width, height)| {
+        let drawn = rows(&buffer(app, &Theme::color(), width, height));
+        let mut side = drawn.iter().skip(2).filter_map(|row| row.split('│').next());
+        let row = side.find(|row| row.contains("✹ lead"));
+        row.expect("the lead's row").trim().to_string()
+    })
+}
+
+/// The sidebar says nothing of a roll call, of the lead as of the others.
+#[test]
+fn the_leads_row_says_it_works_only_when_it_does_more_than_read() {
+    let mut app = just_sent();
+    assert_eq!(leads_rows(&app), ["✹ lead", "✹ lead"]);
+    let mut runs = app.runs.clone();
+    runs.push(RunSummary {
+        bot: "lead".into(),
+        ..run(150, "shop", RunStatus::Running)
+    });
+    app.update(Msg::Runs(runs));
+    for row in leads_rows(&app) {
+        assert!(
+            row.starts_with("✹ lead  ") && row.ends_with("  working"),
+            "{row}"
+        );
+    }
+}
+
 /// developer was on a card in its own chat as you asked everyone.
 #[test]
 fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {

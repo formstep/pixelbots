@@ -128,15 +128,15 @@ fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
 fn asked(form: &LaunchForm, out: &mut Page, t: &Theme) {
     if let Some(lead) = &form.alone {
         out.say("Welcome to Forge", t.strong);
-        out.say(
-            &format!(
-                "A team of AI bots that builds, tests, reviews and repairs your software. \
-                 {} leads it, and is here already: answer two questions, and I suggest \
-                 others.",
-                said(lead)
-            ),
+        out.tell(
+            "A team of AI bots that builds, tests, reviews and repairs your software.",
             t.muted,
         );
+        out.say(
+            &format!("{} leads it, and is here already.", said(lead)),
+            t.muted,
+        );
+        out.tell("Answer two questions, and I suggest others.", t.muted);
     } else {
         out.say("Forge's starter bots, for this factory.", t.strong);
     }
