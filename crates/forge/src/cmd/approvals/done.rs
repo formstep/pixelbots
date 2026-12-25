@@ -5,7 +5,8 @@
 use super::{OUTSIDE, SET_IN, set_in};
 use forge::arrivals::{Beside, COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
 use forge::asks::{ahead_words, both_words, changed_words, edited_words, since_words, stays_words};
-use forge::text::{clock, one_line};
+use forge::text::one_line;
+use forge::when::clock;
 use forge_proto::{DidntComeIn, DoneAsk, DoneBranch};
 
 /// What the ask says of the card: what its bot said last, every file its

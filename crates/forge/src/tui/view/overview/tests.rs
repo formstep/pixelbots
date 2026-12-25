@@ -45,6 +45,7 @@ fn noon(ago: i64) -> i64 {
 /// is idle and has no card.
 fn factory() -> App {
     let mut app = with_bots();
+    app.now_ms = noon(0);
     let about = |about: &str, last, project| ProjectInfo {
         about: about.into(),
         last_at_ms: last,

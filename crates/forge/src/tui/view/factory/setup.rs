@@ -130,8 +130,8 @@ fn routines(lines: &mut Lines<'_>) {
              starts which bot.",
         );
     }
-    let now = jiff::Timestamp::now().as_millisecond();
-    let columns = told::Columns::of(tab, lines.room(), told::State::At(now));
+    let state = told::State::At(lines.app.now_ms);
+    let columns = told::Columns::of(tab, lines.room(), state);
     for a in shown {
         let line = routine_line(lines, a, columns.said(a, lines.t));
         lines.line(line);

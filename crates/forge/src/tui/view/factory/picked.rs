@@ -12,10 +12,10 @@ use crate::tui::view::panes::Shown;
 use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
 use crate::tui::view::runs::time_of;
-use crate::tui::view::text::{cell, clock_seconds, tail_cut, wrap};
+use crate::tui::view::text::{cell, tail_cut, wrap};
 use crate::tui::view::{Theme, avatar, routines};
-use forge::routines::near;
 use forge::text::{clean, flowing};
+use forge::when::{clock_seconds, near};
 use forge_proto::{BotInfo, McpConnect, McpServerInfo, RunSummary};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -86,7 +86,7 @@ enum Whose {
 /// Your limits, and what the day's work used. The day's total stands low, so
 /// where `height` rows cut it, it goes under its title.
 fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
-    let mut rows = limits::rows(app, t, width, jiff::Timestamp::now().as_millisecond());
+    let mut rows = limits::rows(app, t, width);
     rows.push(Row::blank());
     let title = rows.len();
     let (today, total) = usage::rows(app, t, width, shown);
@@ -162,7 +162,6 @@ fn recent_runs<'a>(
 ) -> Vec<Row> {
     /// More than any terminal is tall.
     const MOST: usize = 200;
-    let now = jiff::Timestamp::now().as_millisecond();
     let heading = match whose {
         Whose::ItsBots => "recent",
         Whose::Anyones => "earlier",
@@ -184,7 +183,7 @@ fn recent_runs<'a>(
         Row::new(
             0,
             vec![
-                Span::styled(cell(&near(time_of(run), now), WHEN), t.muted),
+                Span::styled(cell(&near(time_of(run), app.now_ms), WHEN), t.muted),
                 Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
                 Span::styled(tail_cut(&words, width.saturating_sub(WHEN + 2)), t.text),
             ],

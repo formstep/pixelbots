@@ -3,6 +3,7 @@
 
 use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::board::BoardCall;
+use crate::tui::project::Right;
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
 use forge_proto::{BotStatus, LEAD_CHAT, RunStatus};
@@ -24,11 +25,12 @@ impl App {
         let Some(stops) = self.to_stop() else {
             return Vec::new();
         };
-        // On a card what goes on is in view.
-        if self.screen == Screen::Chat
-            && self.card_page().is_none()
-            && let Stops::Run(number) = &stops
-        {
+        let in_a_chat = match self.right() {
+            // What goes on with it is in view.
+            Some(Right::Card(_)) => false,
+            Some(Right::Chat) | None => self.screen == Screen::Chat,
+        };
+        if in_a_chat && let Stops::Run(number) = &stops {
             self.stopping = Some((*number, self.current.clone()));
         }
         let request = match stops {
@@ -92,13 +94,14 @@ impl App {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())?.number
             }
-            Screen::Chat if self.card_page().is_none() => return self.to_stop_here(),
-            Screen::Chat | Screen::Board => match (self.board.coming(), self.board.live_run()) {
-                (Some(card), _) => return Some(Stops::ComingIn(card)),
-                (None, Some(number)) => number,
-                (None, None) if self.card_page().is_some() => return self.to_stop_here(),
-                (None, None) => return None,
-            },
+            Screen::Chat => {
+                let on_card = match self.right() {
+                    Some(Right::Card(_)) => self.to_stop_on_card(),
+                    Some(Right::Chat) | None => None,
+                };
+                return on_card.or_else(|| self.to_stop_here());
+            }
+            Screen::Board => return self.to_stop_on_card(),
             Screen::Waiting => match self.waiting_selected()? {
                 Item::Starting(number) => number,
                 _ => return None,
@@ -106,6 +109,13 @@ impl App {
             Screen::Projects | Screen::Files | Screen::Settings | Screen::Memory => return None,
         };
         Some(Stops::Run(run))
+    }
+
+    /// What `^c` stops of the lit or selected card's work: its way in comes
+    /// before its run.
+    fn to_stop_on_card(&self) -> Option<Stops> {
+        let coming = self.board.coming().map(Stops::ComingIn);
+        coming.or_else(|| self.board.live_run().map(Stops::Run))
     }
 
     fn to_stop_here(&self) -> Option<Stops> {

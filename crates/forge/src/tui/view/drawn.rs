@@ -20,7 +20,6 @@
 //! ```
 
 use super::tests::{app, buffer, in_shop};
-use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
@@ -31,6 +30,7 @@ use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::theme::Theme;
+use forge::when::clock;
 use forge_proto::{
     ApprovalInfo, ArtifactKind, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep,
     RunStatus,

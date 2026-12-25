@@ -62,17 +62,6 @@ pub fn short(hash: &str) -> &str {
     hash.get(..12).unwrap_or(hash)
 }
 
-/// A time of day where you are: `14:12`.
-pub fn clock(ts_ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ts_ms)
-        .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%H:%M")
-                .to_string()
-        })
-        .unwrap_or_default()
-}
-
 /// `path` with your home folder as `~`.
 fn tilde(path: &str, home: Option<&str>) -> String {
     let home = home.map(|h| h.trim_end_matches('/')).unwrap_or_default();

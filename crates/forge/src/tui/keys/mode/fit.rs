@@ -193,12 +193,12 @@ fn moves(app: &App, footer: &str) -> Vec<KeyEvent> {
     let navigating = matches!(app.key_mode(), KeyMode::Navigating(_));
     hints::hints(app)
         .into_iter()
-        .filter(|(key, label)| {
-            MOVES.contains(&key.as_ref())
-                && footer.contains(&format!("{key} {label}"))
-                && !(navigating && key == "←/→")
+        .filter(|hint| {
+            MOVES.contains(&hint.key.as_ref())
+                && footer.contains(&format!("{} {}", hint.key, hint.does))
+                && !(navigating && hint.key == "←/→")
         })
-        .flat_map(|(key, _)| keys(&key).0)
+        .flat_map(|hint| keys(&hint.key).0)
         .collect()
 }
 

@@ -7,13 +7,14 @@
 use super::chrome::{TAB_GAP, part, tabs};
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{clock, tail_cut, wrap};
+use super::text::{tail_cut, wrap};
 use super::{MARGIN, PICKED, ROOMY, Theme, inside};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::columns::wide;
 use forge::text::clean;
+use forge::when::clock;
 use forge_proto::MemoryInfo;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};

@@ -171,7 +171,8 @@ mod tests {
     /// next arrow on the list brings what's lit back into view.
     #[test]
     fn over_a_projects_list_it_turns_the_page_only_while_the_keys_are_there() {
-        use crate::tui::project::{Lit, tests::forty, tests::on};
+        use crate::tui::project::Lit;
+        use crate::tui::project::tests::{column, forty, on};
         let mut app = sized(forty(), 80, 24);
         let list = |app: &App| -> Vec<String> {
             let shot = screen(app, 80, 24);
@@ -184,7 +185,7 @@ mod tests {
         assert_eq!(app.lit(), &Lit::Card(84));
 
         press(&mut app, KeyCode::Enter);
-        app.open_rest("done");
+        app.open_rest(column("done"));
         app.light(Lit::Card(84));
         let place = app.place.clone();
         turn(&mut app, (5, 12), 9);

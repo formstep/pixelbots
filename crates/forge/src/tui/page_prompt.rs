@@ -7,6 +7,7 @@
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
+use super::project::Right;
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
@@ -193,7 +194,10 @@ impl App {
             return None;
         }
         match self.screen {
-            Screen::Chat => self.card_page().map(About::Card),
+            Screen::Chat => match self.right()? {
+                Right::Chat => None,
+                Right::Card(card) => Some(About::Card(card)),
+            },
             Screen::Waiting | Screen::Memory => None,
             Screen::Projects => Some(About::Projects),
             Screen::Board => {

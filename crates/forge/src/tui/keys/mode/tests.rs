@@ -14,6 +14,7 @@ use crate::tui::keys::asks::tests::{
     ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_in,
 };
 use crate::tui::keys::board::tests::on_board;
+use crate::tui::keys::hint::Hint;
 use crate::tui::keys::hints;
 use crate::tui::keys::tests::{press, run, type_text, with_bots};
 use crate::tui::memory::tests::{listed, memory};
@@ -650,7 +651,7 @@ const SAID_AHEAD: &[(&str, &str)] = &[
 fn every_key_the_footer_names_does_something() {
     let mut idle = Vec::new();
     for (name, fixture) in FIXTURES {
-        for (key, label) in hints::hints(&fixture()) {
+        for Hint { key, does, .. } in hints::hints(&fixture()) {
             if SAID_AHEAD.contains(&(*name, key.as_ref())) {
                 continue;
             }
@@ -662,7 +663,7 @@ fn every_key_the_footer_names_does_something() {
                 acted.iter().any(|a| *a)
             };
             if !ok {
-                idle.push(format!("{name}: {key} {label}"));
+                idle.push(format!("{name}: {key} {does}"));
             }
         }
     }
@@ -680,7 +681,7 @@ fn every_key_the_footer_names_does_something() {
 fn shift_tab_hides_the_prompt_only_where_the_footer_says_so() {
     for (name, fixture) in FIXTURES {
         let mut app = fixture();
-        let says = hints::hints(&app).iter().any(|(key, _)| key == "⇧tab");
+        let says = hints::hints(&app).iter().any(|hint| hint.key == "⇧tab");
         let through = matches!(
             app.key_mode(),
             KeyMode::Card { settled: false, .. }
@@ -752,7 +753,7 @@ fn every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off() {
         app.update(posted(90, &message(90, "all", "developer", "bot", long)));
         let footer: Vec<String> = hints::hints(&app)
             .iter()
-            .map(|(key, label)| format!("{key} {label}"))
+            .map(|hint| format!("{} {}", hint.key, hint.does))
             .collect();
         for (theme, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
             let drawn = buffer(&app, &theme, width, height);
