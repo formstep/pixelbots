@@ -18,10 +18,14 @@ forge card show 41
 
 **A card in Ready starts its bot.** When a card assigned to a bot comes into Ready and every
 card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it once and moves it
-to In progress. Its run is told the card's title and description. When the run ends, the card
-stays in In progress and shows how the run ended; moving it on is yours, or a bot's you ask.
+to In progress. Its run is told the card's title and description, and what was said on the card.
+It talks on the card: what it says and asks you is there, not in the bot's chat. When the run
+ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
+bot's you ask.
 
-Writing `#41` in a message gives each bot you ask that card to read.
+Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
+its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
+on it there.
 
 **You can write on a card,** with `c` in the TUI or from a shell:
 
@@ -31,8 +35,11 @@ forge say --card 41 "@qa does the export cope with an empty order?"
 
 qa reads the card and what was said on it, and answers there. If you name nobody, the card's bot
 answers while the card is in progress or in review (lead, if it has none); on any other card your
-words are a note and start nobody. `@all` asks nobody on a card, and `stop` ends the runs that
-answer there. `forge card show 41` prints it all.
+words are a note and start nobody. `@all` asks nobody on a card, and `stop` ends the work on it.
+`forge card show 41` prints it all.
+
+Write to the card's bot while it works, and your message waits: when the run ends by itself, one
+more run starts and reads all you wrote. After a stop or a failure none starts until you ask.
 
 ### Ask a bot to change a card
 
