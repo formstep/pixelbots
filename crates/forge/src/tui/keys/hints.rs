@@ -43,6 +43,8 @@ const ITS_CARD: &str = "its card";
 const PICK: &str = "pick";
 /// The way out of Waiting.
 const BACK: (&str, &str) = ("esc", "back to the chat");
+/// The way out of a list, to going around.
+const OUT: (&str, &str) = ("esc", "screens");
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +145,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Settings => settings(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
+            Screen::Quiet => fixed(&[("↑/↓", "project"), ("⏎", "open its chat"), OUT]),
             Screen::Chat => Vec::new(),
         },
     };
@@ -286,6 +289,9 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
         Screen::Waiting => return passing_waiting(app),
+        Screen::Quiet => {
+            keys.extend([("↑/↓", "projects, bots"), ("⏎", "quiet projects"), BACK]);
+        }
         Screen::Memory => {}
     }
     if screen == Screen::Chat && app.chat_bot().is_some() {

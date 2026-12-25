@@ -172,7 +172,7 @@ impl App {
             return None;
         }
         match self.screen {
-            Screen::Chat | Screen::Waiting | Screen::Memory => None,
+            Screen::Chat | Screen::Waiting | Screen::Quiet | Screen::Memory => None,
             Screen::Board => Some(match self.board.open {
                 Some(card) => About::Card(card),
                 None => About::Board(self.board.current().map(|card| card.number)),

@@ -386,9 +386,9 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     app.update(Msg::Bots(bots));
     assert!(app.animating(), "its spark spins");
     let drawn = rows(&buffer(&app, &Theme::color(), WIDE.0, WIDE.1));
-    let row = drawn.iter().position(|row| row.contains("·✢· developer"));
-    let under = &drawn[row.expect("developer, at work") + 1];
-    assert!(under.starts_with("       working  "), "{under}");
+    let row = drawn.iter().find(|row| row.contains("·✢· developer"));
+    let row = row.expect("developer, at work");
+    assert!(row.contains("  working "), "{row}");
     let all_said = drawn.last().expect("a footer");
     assert!(all_said.ends_with("● Forge is on"), "{all_said}");
     assert_eq!(last_row(&app), "9 bots haven't finished reading");

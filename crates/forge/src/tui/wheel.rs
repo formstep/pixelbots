@@ -65,10 +65,10 @@ impl App {
             _ => {}
         }
         let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
-        if pane == Some(Pane::Sidebar) {
+        if let Some(Pane::Sidebar(side)) = pane {
             // The chat that's open stays open.
-            let top = self.spots.last_top(List::Sidebar);
-            self.sidebar_from = Some(top.saturating_add_signed(by * NOTCH));
+            let top = self.spots.last_top(List::Sidebar(side));
+            self.turned.to(side, top.saturating_add_signed(by * NOTCH));
             return Vec::new();
         }
         match self.screen {
@@ -83,8 +83,9 @@ impl App {
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
             Screen::Files => return self.step_file(by),
             Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
+            Screen::Quiet if pane == Some(Pane::List) => self.pick_quiet(by),
             // The item in full, which its keys act on, stays.
-            Screen::Waiting => {}
+            Screen::Waiting | Screen::Quiet => {}
             Screen::Memory => self.pick_memory(by),
             Screen::Settings => self.wheel_settings(by),
         }
@@ -159,10 +160,9 @@ mod tests {
         assert_eq!(app.place, Place::Newest);
     }
 
-    /// Over the sidebar it's the projects and the bots that move, and the
-    /// chat stays: the one that's open, and where you read in it. A click on
-    /// a count of those out of view goes on to them, and opening one goes
-    /// back to following it.
+    /// Over the bots it's they that move, and the chat stays: the one that's
+    /// open, and where you read in it. A click on a count of those out of
+    /// view goes on to them, and opening a chat goes back to following it.
     #[test]
     fn over_the_sidebar_it_brings_more_bots_and_leaves_the_chat() {
         use crate::tui::mouse::tests::click_on;
@@ -179,30 +179,22 @@ mod tests {
         app.update(Msg::Bots(bots.collect()));
         let here = (app.current.clone(), app.place.clone());
         let mut app = sized(app, 120, 24);
-        assert!(turn(&mut app, (5, 10), 4).is_empty());
+        assert!(turn(&mut app, (5, 12), 4).is_empty());
         let shown = screen(&app, 120, 24);
-        assert!(shown.contains("↑ 8 more"), "{shown}");
-        // The chat's title beside it says `# all` too.
-        let mut listed = shown.lines().filter_map(|row| row.split('│').next());
-        assert!(listed.all(|row| !row.contains("# all")), "{shown}");
+        assert!(shown.contains("↑ 12 more"), "{shown}");
+        assert!(!shown.contains("  bot-1 "), "{shown}");
         click_on(&mut app, "↓ ");
         let on = screen(&app, 120, 24);
-        assert!(!on.contains("↑ 8 more") && on.contains("↑ "), "{on}");
-        turn(&mut app, (5, 10), 90);
+        assert!(!on.contains("↑ 12 more") && on.contains("↑ "), "{on}");
+        turn(&mut app, (5, 12), 90);
         let shown = screen(&app, 120, 24);
         assert!(shown.contains("bot-40") && !shown.contains('↓'), "{shown}");
-        turn(&mut app, (5, 10), -1);
+        turn(&mut app, (5, 12), -1);
         assert!(screen(&app, 120, 24).contains("↓ "), "back from the end");
         assert_eq!((app.current.clone(), app.place.clone()), here);
 
         app.open("all");
-        assert!(screen(&app, 120, 24).contains("# all"));
-        // So does going to one with the keys.
-        turn(&mut app, (5, 10), 90);
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "shop");
-        assert!(screen(&app, 120, 24).contains("   projects"));
+        assert!(screen(&app, 120, 24).contains("  bot-1 "));
     }
 
     /// The files' list moves on, the file beside it is read on.

@@ -65,7 +65,11 @@ impl App {
             Target::Text => self.show_the_text(),
             Target::More(notches) => return self.wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),
-            Target::Edge | Target::Covered => {}
+            Target::Chat(name) if self.sidebar_rows().contains(&name) => {
+                return self.go_to_chat(&name, Focus::Typing);
+            }
+            // A chat may go between the press and the button up.
+            Target::Edge | Target::Covered | Target::Chat(_) => {}
             // An open card is over the board you clicked.
             Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
             // Its name leads back to its list from the pages that opens.
@@ -76,7 +80,7 @@ impl App {
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
             Target::Waiting => return self.go_to_waiting(),
-            Target::Chat(name) => return self.go_to_chat(&name),
+            Target::Quiet => return self.go_to_quiet(),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 if matches!(
@@ -122,21 +126,13 @@ impl App {
             Listed::Run(run) => return self.pick_run(run),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
+            Listed::Quiet(name) => return self.click_quiet(&name, was),
             Listed::Setting(line) => {
                 self.settings.read = Some(view::settings_top_for(self, &line, y));
                 self.settings.selected = line;
             }
         }
         Vec::new()
-    }
-
-    /// The chat `name` of the sidebar, ready to write in.
-    fn go_to_chat(&mut self, name: &str) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Chat, Focus::Typing);
-        if name != self.current && self.sidebar_rows().iter().any(|row| row == name) {
-            effects.extend(self.open(name));
-        }
-        effects
     }
 
     /// Write on from where you clicked, in the composer whose text stands
@@ -535,7 +531,11 @@ pub(crate) mod tests {
         let y = (0..40).find(|y| app.spots.at(Position::new(5, *y)) == bot);
         let y = y.expect("developer in the sidebar");
         app.mouse(at(DOWN, 5, y));
-        app.bots.reverse();
+        let new = forge_proto::BotInfo {
+            id: "designer".into(),
+            ..app.bots[1].clone()
+        };
+        app.bots.insert(1, new);
         screen(&app, 120, 40);
         assert_ne!(app.spots.at(Position::new(5, y)), bot, "another is there");
         app.mouse(at(UP, 5, y));

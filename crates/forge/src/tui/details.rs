@@ -75,7 +75,7 @@ impl Details {
 pub fn switched_by_v(screen: Screen) -> bool {
     match screen {
         Screen::Board | Screen::Settings | Screen::Files | Screen::Memory => true,
-        Screen::Chat | Screen::Factory | Screen::Waiting => false,
+        Screen::Chat | Screen::Factory | Screen::Waiting | Screen::Quiet => false,
     }
 }
 

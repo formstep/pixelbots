@@ -1,11 +1,11 @@
 //! Moving around the TUI (spec §17.3). Esc steps out to navigating, from
 //! the composer or from a screen's own list. While navigating, ←/→ change
-//! the screen in the header's order and, in the chat, ↑/↓ change the
-//! project or bot, Waiting above them; Enter or typing goes back to the
-//! composer, and ↓ or Enter steps into the list of a screen that has one. Arrows alone do it
-//! all: no letter is needed to move. From a page's list or its header, tab
-//! writes in the prompt under it (`page_prompt`), and esc there goes back
-//! to the list.
+//! the screen in the header's order and, in the chat, ↑/↓ go through the
+//! sidebar's rows (`side`); Enter or typing goes back to the composer, and
+//! ↓ or Enter steps into the list of a screen that has one. Arrows alone
+//! do it all: no letter is needed to move. From a page's list or its
+//! header, tab writes in the prompt under it (`page_prompt`), and esc there
+//! goes back to the list.
 
 use crate::tui::app::{App, Effect, Focus, Screen, board};
 use crate::tui::view::Reading;
@@ -26,7 +26,7 @@ impl App {
             }
             Screen::Files => vec![Self::load_files()],
             Screen::Settings => self.load_settings(),
-            Screen::Chat | Screen::Waiting | Screen::Memory => Vec::new(),
+            Screen::Chat | Screen::Waiting | Screen::Quiet | Screen::Memory => Vec::new(),
         }
     }
 
@@ -56,8 +56,8 @@ impl App {
             _ => {}
         }
         match (self.screen, key.code) {
-            (Screen::Chat, KeyCode::Up) => return self.move_chat(-1),
-            (Screen::Chat, KeyCode::Down) => return self.move_chat(1),
+            (Screen::Chat, KeyCode::Up) => return self.step_side(-1),
+            (Screen::Chat, KeyCode::Down) => return self.step_side(1),
             (Screen::Chat, KeyCode::Enter | KeyCode::Backspace) => self.focus = Focus::Typing,
             // A bot's chat is its page's first tab; its memory the next.
             (Screen::Chat, KeyCode::Tab) => {
@@ -71,6 +71,7 @@ impl App {
                 self.composer.push(c);
             }
             (Screen::Waiting, _) => return self.waiting_passed(key),
+            (Screen::Quiet, _) => return self.quiet_passed(key),
             (screen, KeyCode::Down | KeyCode::Enter) if screen.has_list() => {
                 self.focus = Focus::Within;
             }
@@ -130,46 +131,6 @@ impl App {
         } else {
             self.note("the composer holds a draft; ^u clears it");
         }
-        effects
-    }
-
-    /// The chat above (`-1`) or below (`1`) the open one in the sidebar,
-    /// opened; above the first is Waiting, and none past the end.
-    fn move_chat(&mut self, by: isize) -> Vec<Effect> {
-        let rows = self.sidebar_rows();
-        let here = rows.iter().position(|r| *r == self.current).unwrap_or(0);
-        if here == 0 && by < 0 {
-            return self.go_to_waiting();
-        }
-        match rows.get(here.saturating_add_signed(by)) {
-            Some(row) if *row != self.current => self.open(row),
-            _ => Vec::new(),
-        }
-    }
-
-    /// `↓` from Waiting: the sidebar's next row is its first chat.
-    pub(in crate::tui) fn go_to_the_first_chat(&mut self) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Chat, Focus::Navigating);
-        if let Some(first) = self.sidebar_rows().first()
-            && *first != self.current
-        {
-            effects.extend(self.open(first));
-        }
-        effects
-    }
-
-    /// `^j`/`^k`: the sidebar's next or previous chat from any screen,
-    /// around the ends.
-    pub(super) fn step_chat(&mut self, by: isize) -> Vec<Effect> {
-        let rows = self.sidebar_rows();
-        let Some(here) = rows.iter().position(|r| *r == self.current) else {
-            return Vec::new();
-        };
-        let len = isize::try_from(rows.len()).unwrap_or(1);
-        let here = isize::try_from(here).unwrap_or(0);
-        let next = usize::try_from((here + by).rem_euclid(len)).unwrap_or(0);
-        let mut effects = self.show(Screen::Chat, self.focus);
-        effects.extend(self.open(&rows[next]));
         effects
     }
 }

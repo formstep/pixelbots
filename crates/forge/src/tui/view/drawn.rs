@@ -396,7 +396,7 @@ mod the_chat_screens_as_drawn {
                 let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
                 assert!(said("   ◆ waiting"), "{size:?}");
                 assert!(said(" ›  ✶  bot-14 "), "{size:?}");
-                assert!(said("   ↓ "), "{size:?}");
+                assert!(drawn.iter().any(|row| row.contains("↓ ")), "{size:?}");
             }
         }
         for drawn in print_whole("no sidebar", &app, (60, 20)) {
@@ -463,33 +463,6 @@ mod the_chat_screens_as_drawn {
                     assert_eq!(shown, drawn.iter().any(of), "{typed} at {size:?}");
                     assert!(shown || typed == "/", "{typed} at {size:?}");
                 }
-            }
-        }
-    }
-
-    /// Card #120: the sidebar with one project, with more than fit, and
-    /// before they're listed.
-    #[test]
-    fn the_sidebars_projects() {
-        let sizes = [SMALL_SIZE, (120, 40)];
-        let one = ["◆ waiting", "# all", "projects", "# shop", "bots", "qa"];
-        for size in sizes {
-            for drawn in print_whole("one project", &app(), size) {
-                assert_in_order(&drawn, &one);
-            }
-        }
-        for size in sizes {
-            for drawn in print_whole("more than fit", &crowded(), size) {
-                assert_in_order(&drawn, &["# all", "projects", "# shop", "# team-10"]);
-                assert!(drawn.iter().any(|row| row.starts_with("   ↓ ")));
-            }
-        }
-        let mut app = app();
-        app.projects = crate::tui::projects::Projects::default();
-        for size in sizes {
-            for drawn in print_whole("before they're listed", &app, size) {
-                assert_in_order(&drawn, &["# all", "bots", "qa"]);
-                assert!(!drawn.iter().any(|row| row.starts_with("   projects")));
             }
         }
     }

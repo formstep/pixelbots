@@ -87,9 +87,10 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
-    /// The first of the sidebar's chats' and bots' rows in view, once you
-    /// turned the wheel over them; until then they follow the open chat.
-    pub(super) sidebar_from: Option<usize>,
+    /// Where the sidebar's lists were turned to.
+    pub(super) turned: super::side::Turned,
+    /// The page of the quiet projects.
+    pub(super) quiet: super::quiet::Quiet,
     /// Which runs stand whole in a chat, and which show their steps.
     pub(super) folds: Folds,
     pub connection: Connection,
@@ -183,7 +184,8 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
-            sidebar_from: None,
+            turned: super::side::Turned::default(),
+            quiet: super::quiet::Quiet::default(),
             folds: Folds::default(),
             connection: Connection::Connecting,
             projects: Projects::default(),
@@ -453,6 +455,7 @@ impl App {
         let card = self.card().or_else(|| self.saying_whats_missing());
         let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
+        self.quiet_drawn(at);
         // The form settles as a card does, from when it's first drawn
         // with its preview; hidden, it starts again.
         let shown = room && self.install_form().is_some();
@@ -568,7 +571,13 @@ impl App {
                 _ => Vec::new(),
             },
             "message.posted" => {
+                let mut effects = Vec::new();
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
+                    // Written in, a quiet project is one no more.
+                    let project = self.projects.named(&m.channel);
+                    if project.is_some_and(|project| project.quiet) {
+                        effects.push(Effect::Request(Request::LoadProjects));
+                    }
                     // A stored reply isn't being written anymore.
                     if let Some(run) = &m.run_id
                         && m.author_kind == "bot"
@@ -578,7 +587,7 @@ impl App {
                     let log = self.logs.entry(m.channel.clone()).or_default();
                     log.posted(m);
                 }
-                Vec::new()
+                effects
             }
             "message.shared" => {
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data)
@@ -604,7 +613,13 @@ impl App {
                 Effect::Request(Request::LoadShellFolder),
                 Effect::Request(Request::LoadAsks),
             ],
-            kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
+            // The sidebar says of each project how many of its cards are left
+            // and whether it asks you.
+            kind if kind.starts_with("card.") => vec![Effect::Request(Request::LoadProjects)],
+            kind if kind.starts_with("approval.") => vec![
+                Effect::Request(Request::LoadAsks),
+                Effect::Request(Request::LoadProjects),
+            ],
             // The sidebar counts each bot's waiting notes.
             "note.sent" | "note.delivered" | "note.returned" => {
                 vec![Effect::Request(Request::LoadBots)]
@@ -642,18 +657,10 @@ impl App {
             | Screen::Board
             | Screen::Factory
             | Screen::Waiting
+            | Screen::Quiet
             | Screen::Files
             | Screen::Memory => Vec::new(),
         }
-    }
-
-    /// Sidebar rows: `all`, the projects, then each bot's chat (`@id`).
-    pub fn sidebar_rows(&self) -> Vec<String> {
-        let projects = self.projects.list.iter().map(|p| p.name.clone());
-        std::iter::once("all".into())
-            .chain(projects)
-            .chain(self.bots.iter().map(|b| format!("@{}", b.id)))
-            .collect()
     }
 
     /// The replies being written in the place you're in.

@@ -115,9 +115,12 @@ impl App {
         match self.screen {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
             Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
-            Screen::Chat | Screen::Board | Screen::Waiting | Screen::Files | Screen::Memory => {
-                false
-            }
+            Screen::Chat
+            | Screen::Board
+            | Screen::Waiting
+            | Screen::Quiet
+            | Screen::Files
+            | Screen::Memory => false,
         }
     }
 }
@@ -690,6 +693,11 @@ pub(crate) mod tests {
             app.go_to_waiting();
             app
         }),
+        (
+            "the quiet projects, passing",
+            crate::tui::quiet::tests::passing,
+        ),
+        ("in the quiet projects", crate::tui::quiet::tests::within),
         ("waiting, a run selected", || {
             let mut app = with_bots();
             app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
@@ -971,7 +979,9 @@ pub(crate) mod tests {
             assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
         }
         assert!(modes.contains(&KeyMode::Navigating(Screen::Waiting)));
+        assert!(modes.contains(&KeyMode::Navigating(Screen::Quiet)));
         for screen in [
+            Screen::Quiet,
             Screen::Board,
             Screen::Files,
             Screen::Factory,

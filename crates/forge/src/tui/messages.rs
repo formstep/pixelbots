@@ -348,7 +348,7 @@ impl App {
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.folds.left();
         self.current = channel.to_string();
-        self.sidebar_from = None;
+        self.turned = super::side::Turned::default();
         (self.sought, self.place) = (None, Place::Newest);
         self.composer.unconfirm();
         self.unsay();

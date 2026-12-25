@@ -222,6 +222,7 @@ impl App {
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
                 Screen::Waiting => self.waiting_key(key),
+                Screen::Quiet => self.quiet_key(key),
                 // No other screen has a list to be in.
                 Screen::Chat => {
                     self.step_out();

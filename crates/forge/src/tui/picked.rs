@@ -19,14 +19,14 @@ impl App {
 
     /// Whether the sidebar lists `project`, and not only the page of the
     /// quiet ones.
-    fn listed(&self, project: &ProjectInfo) -> bool {
+    pub(super) fn lists(&self, project: &ProjectInfo) -> bool {
         !project.quiet || project.name == self.picked()
     }
 
     /// The projects the sidebar lists, in its order.
     pub fn listed_projects(&self) -> impl Iterator<Item = &ProjectInfo> {
         let projects = self.projects.list.iter();
-        projects.filter(|project| self.listed(project))
+        projects.filter(|project| self.lists(project))
     }
 
     /// Everything there is to pick, in the sidebar's order: `all`, then the

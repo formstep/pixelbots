@@ -24,6 +24,7 @@ mod new_factory;
 mod page_prompt;
 mod palette;
 mod panes;
+mod quiet;
 mod reading;
 mod routines;
 mod rows;
@@ -342,6 +343,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
         Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
+        Screen::Quiet => quiet::quiet(frame, app, t, page),
         Screen::Memory => memory::memory(frame, app, t, page),
         Screen::Settings => settings::settings(frame, app, t, page),
     });
@@ -554,7 +556,7 @@ pub(crate) mod tests {
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
         );
-        assert!(text.contains("      working"), "{text}");
+        assert!(text.contains("developer worki…"), "{text}");
         assert!(text.contains("   ❋  qa"), "idle, without: {text}");
         assert!(!text.contains("idle"), "a still spark says idle: {text}");
         assert!(text.contains("fix the build"));
@@ -581,7 +583,7 @@ pub(crate) mod tests {
         );
         app.switch_details();
         let text = screen(&app, 80, 24);
-        assert!(text.contains("      run #3"), "{text}");
+        assert!(text.contains("developer run #3"), "{text}");
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
     }
 

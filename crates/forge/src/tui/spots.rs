@@ -9,6 +9,7 @@ use super::dialog::form::Line as FormLine;
 use super::factory;
 use super::folds;
 use super::settings::lines::Line;
+use super::side::Side;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
 use std::cell::{Cell, Ref, RefCell};
@@ -23,6 +24,8 @@ pub enum Target {
     Screen(Screen),
     /// What waits on you: the count in the header, its row in the sidebar.
     Waiting,
+    /// The sidebar's row that opens the page of the quiet projects.
+    Quiet,
     /// A chat in the sidebar: `all`, a project's or `@bot`.
     Chat(String),
     /// A card named somewhere, by its number: it opens.
@@ -73,6 +76,8 @@ pub enum Listed {
     /// An event in the log, by its sequence number.
     Event(i64),
     Memory(i64),
+    /// A quiet project, by its name.
+    Quiet(String),
     Setting(Line),
 }
 
@@ -86,8 +91,8 @@ impl From<Listed> for Target {
 /// stays in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    /// The projects and the bots, beside the chat.
-    Sidebar,
+    /// The projects or the bots, beside the chat.
+    Sidebar(Side),
     /// A screen's list, where it stands beside or above [`Pane::Text`].
     List,
     /// What the list's selected line is, in full.
@@ -114,8 +119,9 @@ pub enum List {
     Form,
     Log,
     Memories,
+    Quiet,
     Runs,
-    Sidebar,
+    Sidebar(Side),
     Waiting,
 }
 
