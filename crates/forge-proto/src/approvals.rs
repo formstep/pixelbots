@@ -26,26 +26,10 @@ pub struct ApprovalInfo {
     pub channel: Option<String>,
     /// What is asked.
     pub ask: Ask,
-    /// Where the words a mention is about stand. `None` for any other ask,
-    /// for a mention stored before protocol 18 and from an older forged.
-    /// It's here, not in [`MentionAsk`], which an older client refuses to
-    /// read with a field more.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub written: Option<Written>,
     /// The answer given, once answered.
     #[serde(default)]
     pub answer: Option<GrantScope>,
     pub created_at_ms: i64,
-}
-
-/// Where a bot's words stand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Written {
-    /// As the message with this id, in the ask's channel.
-    Message { id: String },
-    /// As a comment on the card with this number.
-    Card { number: u64 },
 }
 
 /// What an approval asks, tagged with its kind.
@@ -294,10 +278,15 @@ pub struct ProposalEditParams {
 #[serde(deny_unknown_fields)]
 pub struct MentionAsk {
     pub bot: String,
+    /// Where it said it: a channel, a bot's chat, or a card as `#62`.
     pub channel: String,
+    /// The message it said it in, by id; `None` for a mention stored before
+    /// this was kept.
+    #[serde(default)]
+    pub message: Option<String>,
     /// The run that said it, by number.
     pub run: i64,
-    /// What it said, whole: a comment on a card starts by naming the card.
+    /// What it said, whole.
     pub text: String,
     /// The run had read untrusted content when it said it: shown as `!`.
     #[serde(default)]

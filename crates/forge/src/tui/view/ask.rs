@@ -16,7 +16,7 @@ use crate::tui::mentions::Stands;
 use crate::tui::spots::Broken;
 use forge::asks::{Act, Answer, Proposed, ProposedKind, trust_words, whole_text};
 use forge::columns::{cut, wide};
-use forge::text::{clean, closed_up, place};
+use forge::text::{at_place, clean, closed_up};
 use forge_proto::{ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, TrustAsk};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -575,12 +575,12 @@ fn built<'t>(
                 (_, Start::OutOfView) => Some("shows it"),
                 (_, Start::InView) => None,
             };
-            mention::mention(&mut card, m, Stands::of(a, m), a.created_at_ms, does);
+            mention::mention(&mut card, m, Stands::of(m), a.created_at_ms, does);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
-            let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
-            let channel = place(&r.channel);
+            let place = at_place(&r.channel);
+            let title = format!("{by} asks {bot} for work {place}");
             let on = match r.model.as_deref() {
                 Some(model) => format!(" on {}", clean(model)),
                 None => String::new(),
@@ -590,7 +590,7 @@ fn built<'t>(
                 None => "no project's folder".to_string(),
             };
             let facts = [
-                ("starts", format!("{bot}{on} in {channel}")),
+                ("starts", format!("{bot}{on} {place}")),
                 ("in", folder),
                 ("reads it", format!("as {by}'s words, not yours")),
             ];

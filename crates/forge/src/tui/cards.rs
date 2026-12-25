@@ -79,7 +79,8 @@ impl App {
             _ => self.board.back_to,
         };
         // Arriving at the board loads it and the open card with it.
-        let effects = self.show(Screen::Board, Focus::Within);
+        let mut effects = self.show(Screen::Board, Focus::Within);
+        effects.push(Self::read_card(number));
         self.board.back_to = back_to;
         effects
     }

@@ -182,7 +182,6 @@ pub(crate) mod tests {
                     forge_proto::Keep::Rules(rules.iter().map(ToString::to_string).collect())
                 },
             }),
-            written: None,
             answer: None,
             created_at_ms: 0,
         }
@@ -432,6 +431,7 @@ pub(crate) mod tests {
                 tainted: false,
                 bot: "developer".into(),
                 channel: "all".into(),
+                message: None,
                 run: 3,
                 text: "@you which format?\nCSV or \u{1b}[2JExcel".into(),
             }),
@@ -439,12 +439,17 @@ pub(crate) mod tests {
         }
     }
 
-    /// `ask` by a forged that says where its words stand.
-    pub(crate) fn written_as(ask: ApprovalInfo, written: forge_proto::Written) -> ApprovalInfo {
-        ApprovalInfo {
-            written: Some(written),
-            ..ask
+    /// `ask`, a mention, whose words stand in `channel` as `message`.
+    pub(crate) fn written_in(
+        mut ask: ApprovalInfo,
+        channel: &str,
+        message: Option<&str>,
+    ) -> ApprovalInfo {
+        if let Ask::Mention(m) = &mut ask.ask {
+            m.channel = channel.into();
+            m.message = message.map(String::from);
         }
+        ask
     }
 
     #[test]

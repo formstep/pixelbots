@@ -9,7 +9,7 @@
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
-use forge_core::chat::{Stop, bot_of_chat};
+use forge_core::chat::{Place, Stop};
 use forge_core::run::RunStatus;
 use forge_core::text::listed;
 use forge_core::workflow::WorkflowStatus;
@@ -219,12 +219,13 @@ fn goes_on(workflow: &WorkflowRun, runs: &[Run]) -> String {
 }
 
 fn is_elsewhere(run: &Run) -> String {
-    let place = match bot_of_chat(&run.channel) {
-        Some(bot) if bot == run.bot => "its own chat".into(),
-        Some(bot) => format!("{bot}'s chat"),
-        None => format!("#{}", run.channel),
+    let place = match Place::read(&run.channel) {
+        Some(Place::Bot(bot)) if bot == run.bot => "in its own chat".into(),
+        Some(Place::Bot(bot)) => format!("in {bot}'s chat"),
+        Some(Place::Card(card)) => format!("on card #{card}"),
+        Some(Place::Channel(_)) | None => format!("in #{}", run.channel),
     };
-    format!("{} is {} in {place}.", its(run), run.status)
+    format!("{} is {} {place}.", its(run), run.status)
 }
 
 #[cfg(test)]
@@ -385,6 +386,7 @@ mod tests {
             ("a", "developer", "@developer"),
             ("b", "developer", "incidents"),
             ("c", "lead", "@developer"),
+            ("d", "developer", "#80"),
         ];
         queued(&host, new).await;
         let lead = going(&host, "all", Stop::Bots(vec!["lead".into()])).await;
@@ -397,7 +399,7 @@ mod tests {
                 "Nothing is running here. lead's #3 is queued in developer's chat.",
                 "Nothing is running here. developer's #1 is queued in its own chat. \
                  developer's #2 is queued in #incidents. lead's #3 is queued in developer's \
-                 chat.",
+                 chat. developer's #4 is queued on card #80.",
             ]
         );
         for id in ["a", "b", "c"] {

@@ -15,7 +15,11 @@ impl App {
     /// it is a notice: its text, shortened, or `None` for nothing, when a
     /// card on screen or the answer below says it already.
     pub fn notice(&self, index: usize) -> Option<String> {
-        let entries = self.entries();
+        self.notice_in(self.entries(), index)
+    }
+
+    /// The same for the entry at `index` of `entries`, those of any place.
+    pub fn notice_in(&self, entries: &[Entry], index: usize) -> Option<String> {
         let entry = entries.get(index)?;
         match &entry.approval {
             None => Some(entry.text.clone()),

@@ -327,6 +327,18 @@ impl App {
         }
     }
 
+    /// Ask for the newest messages on card `number`: from then on what's
+    /// posted there comes as it does in a chat.
+    pub(super) fn read_card(number: u64) -> Effect {
+        Effect::Request(Request::LoadHistory(format!("#{number}")))
+    }
+
+    /// What's written on card `number`, once its newest page is here.
+    pub fn on_card(&self, number: u64) -> Option<&ChannelLog> {
+        let log = self.logs.get(&format!("#{number}"));
+        log.filter(|log| log.is_loaded())
+    }
+
     pub fn entries(&self) -> &[Entry] {
         self.logs.get(&self.current).map_or(&[], |l| &l.entries)
     }

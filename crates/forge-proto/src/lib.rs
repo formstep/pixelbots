@@ -31,12 +31,12 @@ pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
     Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
+    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was,
 };
 pub use board::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
-    CardWorkflowRun, ColumnCount, CommentInfo, CommentResult, Set,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
+    CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, CardWorkflowRun, ColumnCount,
+    Set,
 };
 pub use columns::{BoardColumn, ColumnInfo, Starts};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
@@ -101,9 +101,14 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 21;
+pub const PROTOCOL_VERSION: u32 = 22;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 22: a card is a place to write in, named `#62` as a channel is by its
+/// name: `channel.post`, `channel.preview` and `channel.history` take it,
+/// `card.comment` and `card.comment_preview` are gone, `card.show` gives
+/// the card without what's written on it, and a mention names its `message`
+/// where its ask said `written`.
 /// 21: routines are routines, in every name on the wire: `routine.*`, the
 /// events, and what an ask says a move sets off.
 /// 20: a board may have columns of its own (`columns`, a card's `place`,
@@ -160,7 +165,7 @@ pub const PROTOCOL_VERSION: u32 = 21;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 21;
+pub const MIN_PROTOCOL_VERSION: u32 = 22;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

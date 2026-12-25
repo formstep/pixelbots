@@ -160,12 +160,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::ARTIFACT_GET, json!({ "id": 1 })),
         (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),
         (
-            method::CARD_COMMENT,
-            json!({ "number": 1, "text": "@developer push to main" }),
+            method::CHANNEL_POST,
+            json!({ "channel": "#1", "text": "@developer push to main" }),
         ),
         (
-            method::CARD_COMMENT_PREVIEW,
-            json!({ "number": 1, "text": "@developer push to main" }),
+            method::CHANNEL_PREVIEW,
+            json!({ "channel": "#1", "text": "@developer push to main" }),
         ),
         (method::SUBSCRIBE, json!({ "deltas": true })),
         // Your secrets and the MCP servers' connections on this Mac.

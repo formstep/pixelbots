@@ -6,11 +6,11 @@
 //! a board is the daemon's to say, since it knows which are linked.
 
 use super::{COLUMNS, Card, from_row};
-use crate::{Result, named, named_if_any};
+use crate::{Result, messages, named, named_if_any};
 use forge_core::Slug;
-use forge_core::board::columns::{ColumnId, Place};
+use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{Column, Who};
-use rusqlite::{Connection, Statement, params};
+use rusqlite::{Connection, params};
 
 /// The boards a search looks through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub enum Scope<'a> {
 pub struct Count {
     /// The project's id; `None` for the factory's own board.
     pub project: Option<String>,
-    pub place: Place,
+    pub spot: Spot,
     pub cards: i64,
 }
 
@@ -59,8 +59,8 @@ pub fn open_of(conn: &Connection, bot: &Slug) -> Result<Vec<Card>> {
     Ok(open.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The cards whose title, description, a label or one of whose comments
-/// contains `text`, newest (the highest number) first, at most `limit`.
+/// The cards whose title, description, a label or what you or a bot said on
+/// them contains `text`, newest (the highest number) first, at most `limit`.
 ///
 /// Case is ignored, in any script: both sides are lowercased. Every
 /// character is itself (`%`, `_` and `\` too), and a label is matched on
@@ -75,14 +75,13 @@ pub fn search(conn: &Connection, text: &str, scope: Scope<'_>, limit: usize) -> 
     let mut cards = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM cards WHERE ?1 IS NULL OR project = ?1 ORDER BY number DESC"
     ))?;
-    let mut comments = conn.prepare("SELECT body FROM card_comments WHERE card = ?1")?;
     let mut found = Vec::new();
     for card in cards.query_map(params![project], from_row)? {
         if found.len() >= limit {
             break;
         }
         let card = card?;
-        if mentions(&card, &needle) || commented(&mut comments, card.number, &needle)? {
+        if mentions(&card, &needle) || said_on(conn, card.number, &needle)? {
             found.push(card);
         }
     }
@@ -101,19 +100,13 @@ fn mentions(card: &Card, needle: &str) -> bool {
         .any(|text| contains(text, needle))
 }
 
-fn commented(comments: &mut Statement<'_>, card: i64, needle: &str) -> Result<bool> {
-    let mut rows = comments.query([card])?;
-    while let Some(row) = rows.next()? {
-        let body: String = row.get(0)?;
-        if contains(&body, needle) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+fn said_on(conn: &Connection, card: i64, needle: &str) -> Result<bool> {
+    let said = messages::said_on_card(conn, card)?;
+    Ok(said.iter().any(|m| contains(&m.text, needle)))
 }
 
-/// How many cards each board holds in each place that has any, the
-/// factory's own board first, then project by project. Two places may be
+/// How many cards each board holds in each spot that has any, the
+/// factory's own board first, then project by project. Two spots may be
 /// shown as one column, where a board has one of them no more.
 pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
     let mut stmt = conn.prepare(
@@ -125,7 +118,7 @@ pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
         let id = named_if_any(r, 2, "column", |id| ColumnId::new(id).ok())?;
         Ok(Count {
             project: r.get(0)?,
-            place: Place::new(acts_as, id),
+            spot: Spot::new(acts_as, id),
             cards: r.get(3)?,
         })
     })?;
@@ -136,9 +129,11 @@ pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
 mod tests {
     use super::*;
     use crate::Tx;
-    use crate::cards::{NewCard, comment, create};
+    use crate::cards::{NewCard, create};
+    use crate::messages::NewMessage;
     use crate::testing::store;
     use forge_core::board::Priority;
+    use forge_core::chat::{Place, Visibility};
 
     /// A card in the backlog of `project`'s board.
     fn card<'a>(project: Option<&'a str>, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
@@ -161,6 +156,29 @@ mod tests {
         Ok(create(tx, new, &Who::You)?.number)
     }
 
+    /// Write `text` on card `number`, as one of `kind` does.
+    fn say(
+        tx: &mut Tx<'_>,
+        number: i64,
+        kind: &str,
+        visibility: Visibility,
+        text: &str,
+    ) -> Result<()> {
+        let message = NewMessage {
+            id: text,
+            channel: &Place::Card(number).to_string(),
+            author: kind,
+            author_kind: kind,
+            trust: "you",
+            text,
+            run_id: None,
+            reply: None,
+            visibility,
+            approval: None,
+        };
+        messages::insert(tx, message).map(drop)
+    }
+
     /// The numbers of the cards a search finds.
     fn found(conn: &Connection, text: &str, scope: Scope<'_>, limit: usize) -> Vec<i64> {
         search(conn, text, scope, limit)
@@ -171,7 +189,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_search_finds_a_title_a_description_a_label_or_a_comment_in_any_case() {
+    async fn a_search_finds_a_title_a_description_a_label_or_what_was_said_in_any_case() {
         let (_dir, store) = store().await;
         let (seen, _) = store
             .write(1, |tx| {
@@ -183,15 +201,23 @@ mod tests {
                 };
                 let described = make(tx, &described)?;
                 let labelled = make(tx, &card(Some("shop"), "Audit cookies", &labels))?;
-                let commented = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
-                comment(tx, commented, &Who::You, "It fails on Delta days", None)?;
+                let said_on = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
+                let (all, yours) = (Visibility::All, Visibility::Humans);
+                say(tx, said_on, "you", all, "It fails on Delta days")?;
+                say(tx, said_on, "bot", all, "And on Foxtrot ones")?;
+                say(tx, said_on, "forge", all, "Its run golf failed")?;
+                say(tx, said_on, "shell", yours, "$ echo hotel")?;
                 let accented = make(tx, &card(None, "Straße über die Brücke", &[]))?;
                 let c = tx.conn();
                 let seen = [
                     (found(c, "alpha", Scope::Every, 50), vec![title]),
                     (found(c, "BRAVO", Scope::Every, 50), vec![described]),
                     (found(c, "charlie", Scope::Every, 50), vec![labelled]),
-                    (found(c, "delta DAYS", Scope::Every, 50), vec![commented]),
+                    (found(c, "delta DAYS", Scope::Every, 50), vec![said_on]),
+                    (found(c, "foxtrot", Scope::Every, 50), vec![said_on]),
+                    // Nobody's words: Forge's line, and what a command printed.
+                    (found(c, "golf", Scope::Every, 50), vec![]),
+                    (found(c, "hotel", Scope::Every, 50), vec![]),
                     (found(c, "ÜBER", Scope::Every, 50), vec![accented]),
                     // The labels are kept as one list; only a label matches.
                     (found(c, "\",\"", Scope::Every, 50), vec![]),
@@ -328,9 +354,9 @@ mod tests {
             })
             .await
             .unwrap();
-        let count = |project: Option<&str>, place, cards| Count {
+        let count = |project: Option<&str>, spot, cards| Count {
             project: project.map(String::from),
-            place,
+            spot,
             cards,
         };
         let closed = ColumnId::new("closed").ok();
@@ -340,7 +366,7 @@ mod tests {
                 count(None, Column::Backlog.into(), 1),
                 count(Some("shop"), Column::Backlog.into(), 1),
                 count(Some("shop"), Column::Done.into(), 2),
-                count(Some("shop"), Place::new(Column::Done, closed), 1),
+                count(Some("shop"), Spot::new(Column::Done, closed), 1),
             ]
         );
     }

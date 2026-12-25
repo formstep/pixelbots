@@ -20,7 +20,7 @@ use forge_core::board::{self, Change, Column, Priority, Who};
 use forge_core::diff;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, By, Card, Edit, InRun, Set};
-use forge_store::{Connection, StoreError, Tx};
+use forge_store::{Connection, StoreError, Tx, messages};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -196,7 +196,7 @@ pub fn would_move(
             columns.ids()
         )));
     };
-    let from = columns.shown(&card.place());
+    let from = columns.shown(&card.spot());
     // A card whose own column is gone is shown in one that may act as
     // something else: then moving it there is a change.
     if from.id == column.id && card.column == column.acts_as {
@@ -215,12 +215,12 @@ pub fn would_move(
         Err((start, why)) => return Ok(Ok(Would::Stuck(start, why))),
     };
     let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
-    // What a routine starts reads the card's comments too.
+    // What a routine starts reads what's said on the card too.
     let tainted = card.tainted
         || (!sets_off.is_empty()
-            && cards::comments(conn, card.number)?
+            && messages::said_on_card(conn, card.number)?
                 .iter()
-                .any(|c| c.tainted));
+                .any(|m| m.tainted));
     Ok(Ok(Would::Move(Box::new(MoveAsk {
         from: from.clone(),
         to: column.clone(),
@@ -564,7 +564,7 @@ mod tests {
     use forge_core::ids::UuidV7;
     use forge_store::approvals::{self, NewApproval};
     use forge_store::cards::NewCard;
-    use forge_store::{messages, runs};
+    use forge_store::runs;
     use std::sync::Arc;
 
     fn slug(id: &str) -> Slug {

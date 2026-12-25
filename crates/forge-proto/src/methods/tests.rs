@@ -5,42 +5,19 @@ use crate::testing::{on_the_wire, read, refused};
 use crate::*;
 use serde_json::json;
 
-/// What a mention says beside the ask itself, so a client on protocol 17,
-/// which refuses a field it doesn't know in the ask, still reads it.
 #[test]
-fn a_mention_says_where_its_words_stand_beside_the_ask() {
-    let of_17 = json!({
-        "id": 7, "status": "pending", "run": null, "requested_by": "developer",
-        "channel": "all", "answer": null, "created_at_ms": 0,
-        "ask": {
-            "kind": "mention", "bot": "developer", "channel": "all", "run": 3,
-            "text": "@you which one?", "tainted": false,
-        },
+fn a_mention_says_where_its_words_stand() {
+    let on_card = Ask::Mention(MentionAsk {
+        bot: "developer".into(),
+        channel: "#62".into(),
+        message: Some("m1".into()),
+        run: 3,
+        text: "@you which one?".into(),
+        tainted: false,
     });
-    let read = |v: &serde_json::Value| serde_json::from_value::<ApprovalInfo>(v.clone());
-    let old = read(&of_17).expect("from forged on 17");
-    assert_eq!(old.written, None);
-    assert_eq!(serde_json::to_value(&old).unwrap(), of_17, "nothing added");
-
-    for (written, wire) in [
-        (
-            Written::Message { id: "m1".into() },
-            json!({ "kind": "message", "id": "m1" }),
-        ),
-        (
-            Written::Card { number: 62 },
-            json!({ "kind": "card", "number": 62 }),
-        ),
-    ] {
-        let new = ApprovalInfo {
-            written: Some(written),
-            ..old.clone()
-        };
-        let sent = serde_json::to_value(&new).unwrap();
-        assert_eq!(sent["written"], wire);
-        assert_eq!(sent["ask"], of_17["ask"], "the ask is as 17 knows it");
-        assert_eq!(read(&sent).unwrap(), new);
-    }
+    let wire = json!({ "kind": "mention", "bot": "developer", "channel": "#62",
+        "message": "m1", "run": 3, "text": "@you which one?", "tainted": false });
+    on_the_wire(&on_card, &wire);
 }
 
 #[test]

@@ -475,7 +475,7 @@ async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::slots::{self, Slots};
+    use crate::runs::slots::{self, Line, Slots};
 
     /// The places `host`'s runs could take now.
     async fn free(daemon: &Daemon, host: &FactoryHost) -> Vec<Slots> {
@@ -484,7 +484,7 @@ mod tests {
         loop {
             let slot = tokio::select! {
                 biased;
-                slot = slots::acquire(daemon, host, &control) => slot,
+                slot = slots::acquire(daemon, host, Line::Ordinary, &control) => slot,
                 () = std::future::ready(()) => None,
             };
             match slot {

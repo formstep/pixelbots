@@ -1,13 +1,15 @@
+mod comments;
+
 use super::super::tests::{app, buffer, flat, screen};
 use super::*;
 use crate::tui::app::{Focus, Msg};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{board as cards, card};
+use crate::tui::board::tests::{board as cards, card, written_on};
 use crate::tui::board::{Notice, shown_tests};
 use crate::tui::keys::tests::press;
 use forge_proto::{
-    BoardColumn, BoardInfo, BotStatus, CardColumn, CardDetail, ColumnInfo, CommentInfo,
-    EventRecord, RunStatus, Starts, Trust,
+    BoardColumn, BoardInfo, BotStatus, CardColumn, CardDetail, ColumnInfo, EventRecord, RunStatus,
+    Starts,
 };
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
@@ -626,13 +628,6 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
         columns: Vec::new(),
         description_by: open.created_by.clone(),
         card: open,
-        comments: vec![CommentInfo {
-            id: 1,
-            author: forge_proto::Actor::Bot("qa".into()),
-            text: "Needs a header row.".into(),
-            trust: Trust::Bot,
-            created_at_ms: 0,
-        }],
         activity: vec![
             event(
                 1,
@@ -646,6 +641,8 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
             ),
         ],
     }))));
+    assert!(screen(&app, 164, 40).contains("loading comments…"));
+    written_on(&mut app, 61, &[("qa", "bot", "Needs a header row.")]);
     for (w, h) in [(164, 40), (90, 26)] {
         let folded = screen(&app, w, h);
         assert!(
@@ -775,27 +772,17 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
         columns: crate::tui::board::tests::five(),
         cards: vec![open.clone()],
     })));
-    let said = |id, author, text: &str| CommentInfo {
-        id,
-        author,
-        text: text.into(),
-        trust: Trust::Bot,
-        created_at_ms: 0,
-    };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         columns: Vec::new(),
         description_by: open.created_by.clone(),
         card: open,
-        comments: vec![
-            said(
-                1,
-                forge_proto::Actor::Bot("qa".into()),
-                "**Needs** a header row.",
-            ),
-            said(2, forge_proto::Actor::You, "**Add** one."),
-        ],
         activity: Vec::new(),
     }))));
+    let said = [
+        ("qa", "bot", "**Needs** a header row."),
+        ("you", "you", "**Add** one."),
+    ];
+    written_on(app, 61, &said);
 }
 
 /// What a bot wrote in a card has its edge on every row and its marks
@@ -854,7 +841,6 @@ fn a_description_a_bot_changed_isnt_drawn_as_yours() {
             columns: Vec::new(),
             card: open.clone(),
             description_by: by,
-            comments: Vec::new(),
             activity: Vec::new(),
         })))
     };
@@ -899,7 +885,6 @@ fn a_cards_activity_shows_what_a_bot_wrote_over() {
         columns: Vec::new(),
         description_by: open.created_by.clone(),
         card: open,
-        comments: Vec::new(),
         activity: vec![changed],
     }))));
     let folded = screen(&app, 164, 40);

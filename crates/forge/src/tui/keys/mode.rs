@@ -142,7 +142,7 @@ pub(crate) mod tests {
     use crate::tui::first_launch::tests::{answering, asking, picking};
     use crate::tui::install::tests::{preview, shown};
     use crate::tui::keys::asks::tests::{
-        ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_as,
+        ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_in,
     };
     use crate::tui::keys::board::tests::on_board;
     use crate::tui::keys::hints;
@@ -348,7 +348,6 @@ pub(crate) mod tests {
                 columns: Vec::new(),
                 card: card.clone(),
                 description_by: card.created_by.clone(),
-                comments: Vec::new(),
                 activity: vec![event(1, "card.created"), event(2, "card.started")],
             },
         ))));
@@ -374,8 +373,7 @@ pub(crate) mod tests {
             daemon: "0.1.0".into(),
             factory: "acme".into(),
         });
-        let written = forge_proto::Written::Message { id: id.into() };
-        show(&mut app, vec![written_as(mention_ask(8), written)]);
+        show(&mut app, vec![written_in(mention_ask(8), "all", Some(id))]);
         app
     }
 
@@ -635,8 +633,7 @@ pub(crate) mod tests {
         ("a mention under a long chat", || mentioned(40, "m2")),
         ("a mention whose message isn't there", || mentioned(3, "m0")),
         ("a mention in a comment", || {
-            let written = forge_proto::Written::Card { number: 61 };
-            card(vec![written_as(mention_ask(8), written)])
+            card(vec![written_in(mention_ask(8), "#61", Some("m1"))])
         }),
         ("a mention from before", || card(vec![mention_ask(8)])),
         ("waiting, a mention selected", || {
@@ -646,8 +643,7 @@ pub(crate) mod tests {
             app
         }),
         ("waiting, a mention in a comment selected", || {
-            let written = forge_proto::Written::Card { number: 61 };
-            let mut app = card(vec![written_as(mention_ask(8), written)]);
+            let mut app = card(vec![written_in(mention_ask(8), "#61", Some("m1"))]);
             app.open_waiting();
             settle(&mut app);
             app

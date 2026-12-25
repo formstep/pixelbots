@@ -7,7 +7,8 @@ use super::app::{App, Effect, Focus, Screen};
 use super::messages::{Older, Place};
 use super::view;
 use forge::mentions::mentions;
-use forge_proto::{ApprovalInfo, Ask, MentionAsk, Written};
+use forge::text::card_of;
+use forge_proto::{ApprovalInfo, Ask, MentionAsk};
 use std::ops::Range;
 
 /// What every bot may write to mention you.
@@ -18,24 +19,20 @@ const YOU: &str = "you";
 pub enum Stands<'a> {
     /// In its channel, as the message with this id.
     Message(&'a str),
-    /// In a comment on this card.
+    /// On this card.
     OnCard(u64),
     /// In its channel, but not as which message: forged told of the mention
     /// before it kept that.
     InChannel,
-    /// It read as a comment does when it's passed on, and forged didn't say:
-    /// it may stand on a card or in the channel.
-    Unknown,
 }
 
 impl<'a> Stands<'a> {
-    /// Where the words of `mention`, which `ask` is, stand.
-    pub fn of(ask: &'a ApprovalInfo, mention: &MentionAsk) -> Self {
-        match &ask.written {
-            Some(Written::Message { id }) => Self::Message(id),
-            Some(Written::Card { number }) => Self::OnCard(*number),
-            None if passed_on(&mention.text) => Self::Unknown,
-            None => Self::InChannel,
+    /// Where the words of `mention` stand.
+    pub fn of(mention: &'a MentionAsk) -> Self {
+        match (card_of(&mention.channel), &mention.message) {
+            (Some(card), _) => Self::OnCard(card),
+            (None, Some(id)) => Self::Message(id),
+            (None, None) => Self::InChannel,
         }
     }
 }
@@ -44,28 +41,8 @@ impl<'a> Stands<'a> {
 /// ask.
 pub fn mention(ask: &ApprovalInfo) -> Option<(&MentionAsk, Stands<'_>)> {
     match &ask.ask {
-        Ask::Mention(mention) => Some((mention, Stands::of(ask, mention))),
+        Ask::Mention(mention) => Some((mention, Stands::of(mention))),
         _ => None,
-    }
-}
-
-/// Whether `text` starts as forged passes a comment on: `On card #62: `.
-fn passed_on(text: &str) -> bool {
-    let number = text.strip_prefix("On card #");
-    number.is_some_and(|rest| {
-        let digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-        digits.len() < rest.len() && digits.starts_with(": ")
-    })
-}
-
-/// What a mention says, without the words forged puts before a comment.
-pub fn said<'a>(mention: &'a MentionAsk, stands: Stands<'_>) -> &'a str {
-    let text = mention.text.as_str();
-    match stands {
-        Stands::OnCard(card) => text
-            .strip_prefix(&format!("On card #{card}: "))
-            .unwrap_or(text),
-        _ => text,
     }
 }
 
@@ -112,7 +89,7 @@ impl App {
                 self.screen != Screen::Chat || !view::message_starts_in_view(self, id)
             }
             Stands::OnCard(_) => true,
-            Stands::InChannel | Stands::Unknown => false,
+            Stands::InChannel => false,
         }
     }
 
@@ -135,7 +112,7 @@ impl App {
                 missing: false,
             },
             Stands::OnCard(card) => return self.open_card(card),
-            Stands::InChannel | Stands::Unknown => return Vec::new(),
+            Stands::InChannel => return Vec::new(),
         };
         let mut effects = Vec::new();
         if self.screen != Screen::Chat {
@@ -209,7 +186,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::{Msg, Request};
-    use crate::tui::keys::asks::tests::{mention_ask, settle, show, written_as};
+    use crate::tui::keys::asks::tests::{mention_ask, settle, show, written_in};
     use crate::tui::keys::tests::{hint_line, press};
     use crate::tui::messages::tests::{SIZES, older, opened, page};
     use crate::tui::mouse::tests::at;
@@ -225,7 +202,7 @@ mod tests {
     /// developer's mention in message `seq` of #all.
     fn mention_in(seq: i64) -> ApprovalInfo {
         let id = format!("m{seq}");
-        written_as(mention_ask(8), Written::Message { id })
+        written_in(mention_ask(8), "all", Some(&id))
     }
 
     /// `#all` of 450 messages, the newest 200 loaded, with the card of a
@@ -462,7 +439,7 @@ mod tests {
 
     #[test]
     fn o_opens_the_card_a_comment_is_on_and_nothing_where_forged_didnt_say() {
-        let on_card = written_as(mention_ask(8), Written::Card { number: 61 });
+        let on_card = written_in(mention_ask(8), "#61", Some("m1"));
         for place in [Screen::Chat, Screen::Waiting] {
             let mut app = opened(300, SMALL);
             show(&mut app, vec![on_card.clone()]);
@@ -480,31 +457,6 @@ mod tests {
             assert_eq!(press(&mut app, KeyCode::Char('o')), []);
             assert_eq!((app.screen, &app.place), (place, &Place::Newest));
             assert!(app.card().is_some());
-        }
-    }
-
-    #[test]
-    fn only_words_put_there_by_forged_are_dropped() {
-        let says = |text: &str, written| {
-            let mut ask = mention_ask(8);
-            ask.written = written;
-            if let Ask::Mention(m) = &mut ask.ask {
-                m.text = text.into();
-            }
-            let (m, stands) = mention(&ask).expect("a mention");
-            said(m, stands).to_string()
-        };
-        let on = |number| Some(Written::Card { number });
-        assert_eq!(says("On card #61: @you", on(61)), "@you");
-        assert_eq!(says("On card #62: @you", on(61)), "On card #62: @you");
-        assert_eq!(says("On card #61: @you", None), "On card #61: @you");
-        for (text, passed) in [
-            ("On card #61: @you", true),
-            ("On card #: @you", false),
-            ("On card #61 @you", false),
-            ("on card #61: @you", false),
-        ] {
-            assert_eq!(passed_on(text), passed, "{text}");
         }
     }
 }

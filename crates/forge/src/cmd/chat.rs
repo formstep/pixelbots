@@ -27,6 +27,7 @@ enum Forged {
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
+    // A channel, a bot's chat as `@qa`, or a card as `#80`.
     channel: String,
     text: String,
 ) -> anyhow::Result<()> {
@@ -178,16 +179,15 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
 }
 
 fn report_unknown(result: &PostResult, printer: &mut Printer<impl Write>) -> io::Result<()> {
-    if !result.unknown_mentions.is_empty() {
-        printer.note(&format!(
-            "forge: no bot called {}",
-            result
-                .unknown_mentions
-                .iter()
-                .map(|m| format!("@{m}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))?;
+    // Only on a card is `@all` nobody's name.
+    let (all, unknown): (Vec<&String>, Vec<&String>) =
+        result.unknown_mentions.iter().partition(|m| *m == "all");
+    if !unknown.is_empty() {
+        let names: Vec<String> = unknown.iter().map(|m| format!("@{m}")).collect();
+        printer.note(&format!("forge: no bot called {}", names.join(", ")))?;
+    }
+    if !all.is_empty() {
+        printer.note("forge: @all asks nobody on a card")?;
     }
     if result.runs.is_empty() {
         printer.note("forge: nobody was asked; mention a bot with @")?;

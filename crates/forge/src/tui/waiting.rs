@@ -16,6 +16,7 @@
 
 use super::keys::held;
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use forge::text::card_of;
 use forge_proto::{ApprovalInfo, Ask};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -192,7 +193,15 @@ impl App {
             (KeyCode::Char('e'), Some(Item::Ask(_)))
                 if matches!(self.card().map(|a| &a.ask), Some(Ask::Permission(_))) =>
             {
-                self.note("open it where it was asked (o) to edit its command");
+                // A card's page has no asks to answer.
+                let on_a_card = self.waiting_selected().and_then(|item| self.arose_in(item));
+                let note = match on_a_card.and_then(card_of) {
+                    Some(_) => {
+                        "a command asked on a card can't be edited: deny it and say what to run"
+                    }
+                    None => "open it where it was asked (o) to edit its command",
+                };
+                self.note(note);
                 Vec::new()
             }
             (_, Some(Item::Ask(_))) => match self.live_card() {
@@ -232,27 +241,33 @@ impl App {
         }
     }
 
-    /// `o`: a mention's message, or the channel anything else arose in, in
-    /// the chat.
+    /// `o`: a mention's message, or where anything else arose: its card on
+    /// the board, or its channel in the chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         if let Item::Ask(id) = item
             && matches!(self.asks.get(id).map(|a| &a.ask), Some(Ask::Mention(_)))
         {
             return self.show_mention(id);
         }
-        let channel = match item {
-            Item::Ask(id) => self.asks.get(id).and_then(|a| a.channel.clone()),
-            Item::Run(n) | Item::Starting(n) => self
-                .runs
-                .iter()
-                .find(|r| r.number == n)
-                .map(|r| r.channel.clone()),
-        };
+        let channel = self.arose_in(item).map(String::from);
+        if let Some(card) = channel.as_deref().and_then(card_of) {
+            return self.open_card(card);
+        }
         let mut effects = self.show(Screen::Chat, Focus::Navigating);
         if let Some(channel) = channel {
             effects.extend(self.open(&channel));
         }
         effects
+    }
+
+    /// Where `item` arose, if it's still known.
+    pub(super) fn arose_in(&self, item: Item) -> Option<&str> {
+        match item {
+            Item::Ask(id) => self.asks.get(id)?.channel.as_deref(),
+            Item::Run(n) | Item::Starting(n) => {
+                Some(self.runs.iter().find(|r| r.number == n)?.channel.as_str())
+            }
+        }
     }
 }
 
@@ -286,7 +301,6 @@ mod tests {
                 model: Some("sonnet".into()),
                 project: Some("shop".into()),
             }),
-            written: None,
             answer: None,
             created_at_ms: at,
         }
@@ -298,6 +312,7 @@ mod tests {
                 tainted: false,
                 bot: "developer".into(),
                 channel: "all".into(),
+                message: None,
                 run: 1,
                 text: "@you which format?".into(),
             }),
@@ -566,6 +581,24 @@ mod tests {
             (app.screen, app.current.as_str()),
             (Screen::Chat, "@developer")
         );
+    }
+
+    /// What arose on a card is seen on the card: a card has no chat.
+    #[test]
+    fn o_opens_the_card_an_ask_or_a_run_is_on() {
+        let on_a_card = |app: &mut App| {
+            press(app, KeyCode::Up);
+            assert!(hint_line(app).contains("o its card"), "{}", hint_line(app));
+            press(app, KeyCode::Char('o'));
+            assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+        };
+        on_a_card(&mut waiting_on(
+            vec![ask(3, "#61", "cargo test", &["cargo test"])],
+            &[],
+        ));
+        let mut app = waiting_on(Vec::new(), &[]);
+        app.update(Msg::Runs(vec![run(8, "#61", RunStatus::Interrupted)]));
+        on_a_card(&mut app);
     }
 
     #[test]

@@ -30,8 +30,8 @@ pub struct CardAsked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<Who>,
     /// Written, at least in part, by a run that had read untrusted content
-    /// (spec §16.1), its comments too where what starts reads them: a run it
-    /// starts counts as having read it too.
+    /// (spec §16.1), what's said on it too where what starts reads that: a
+    /// run it starts counts as having read it too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tainted: bool,
 }

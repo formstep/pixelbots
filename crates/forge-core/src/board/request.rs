@@ -19,10 +19,10 @@ pub enum Cause {
     WorkflowStep,
     /// Another run led to it: a question, or a card that run made.
     Run,
-    /// A card started it, or names it: a card in Ready, or your comment
-    /// on one.
+    /// It's a card's own run: a card in Ready started it, or your message
+    /// to the card's bot did.
     Card,
-    /// A message you typed in chat.
+    /// A message you typed, in chat or on a card.
     YourMessage,
     /// Anything else: shell output, an approval of a bot's mention.
     NotYourMessage,

@@ -1,12 +1,12 @@
 //! `board.show`, `board.list` and `card.*`: the board (spec §10.1).
 //!
 //! Everything that comes through here is yours: the client is you, so every
-//! change is made as you and every comment is trusted as yours. Bots make
-//! cards and comment through their own tools, as themselves
-//! (`tools::board`), within the same limits ([`board::title`] and the
-//! rest). The store applies the rule that only you put a card in Ready;
-//! each change starts, in its own transaction, the cards it brings into
-//! Ready ([`crate::board`]).
+//! change is made as you. Bots make cards through their own tools, as
+//! themselves (`tools::board`), within the same limits ([`board::title`]
+//! and the rest). The store applies the rule that only you put a card in
+//! Ready; each change starts, in its own transaction, the cards it brings
+//! into Ready ([`crate::board`]). What's written on a card is
+//! [`super::chat`]'s.
 
 pub(super) mod columns;
 
@@ -17,15 +17,15 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use columns::Boards;
-use forge_core::board::columns::Place;
+use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
     Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
     CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
-    CardSearchParams, CardWorkflowRun, CommentInfo, FactoryParams, Set,
+    CardSearchParams, CardWorkflowRun, FactoryParams, Set,
 };
-use forge_store::cards::{self, By, Card, Comment, Edit, NewCard, Scope};
+use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
@@ -151,17 +151,15 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
                 return Ok(None);
             };
             let authors = cards::authors(c, n)?;
-            let comments = cards::comments(c, n)?;
-            Ok(Some((card, authors, comments, activity(c, n)?)))
+            Ok(Some((card, authors, activity(c, n)?)))
         })
         .await?;
-    let (card, authors, comments, activity) = found.ok_or_else(|| missing(p.number))?;
+    let (card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
     let columns = boards.columns(card.project.as_deref());
     Ok(CardDetail {
         columns: columns.iter().map(columns::info).collect(),
         card,
         description_by: actor(&authors.description),
-        comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
             .map(|e| crate::rpc::event_record(&host, e))
@@ -207,7 +205,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
             .columns(project.as_deref())
             .first(Column::Backlog),
     };
-    let column = column.map_or(Column::Backlog.into(), Place::from);
+    let column = column.map_or(Column::Backlog.into(), Spot::from);
     let priority = priority(p.priority);
     let description = p.description;
     started_by(daemon, &host, move |tx| {
@@ -268,7 +266,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
     // A card never changes boards, so it's this one's columns it moves by.
     let card = host.store.read(move |c| cards::get(c, n)).await?;
     let project = card.ok_or_else(|| missing(p.number))?.project;
-    let to = Place::from(columns::named(
+    let to = Spot::from(columns::named(
         &factory.factory,
         project.as_deref(),
         &p.column,
@@ -367,7 +365,7 @@ pub(super) fn missing(number: u64) -> Failure {
 }
 
 /// What a card would say doesn't fit: the request is refused.
-pub(super) fn unfit(why: board::Unfit) -> Failure {
+fn unfit(why: board::Unfit) -> Failure {
     Failure::invalid(why.to_string())
 }
 
@@ -520,15 +518,5 @@ fn card_info(
             you_paused: w.status == forge_core::workflow::WorkflowStatus::Paused
                 && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED),
         }),
-    }
-}
-
-pub(super) fn comment_info(c: &Comment) -> CommentInfo {
-    CommentInfo {
-        id: wire(c.id),
-        author: actor(&c.author),
-        text: c.body.clone(),
-        trust: super::trust_label(c.trust),
-        created_at_ms: c.created_at,
     }
 }

@@ -1,8 +1,8 @@
 //! Which cards moved since a moment, on any board.
 
-use super::{Card, get, place_in};
+use super::{Card, get, spot_in};
 use crate::Result;
-use forge_core::board::columns::Place;
+use forge_core::board::columns::Spot;
 use rusqlite::Connection;
 
 /// A card that moved.
@@ -11,7 +11,7 @@ pub struct Moved {
     /// As it is now.
     pub card: Card,
     /// Where its last move took it from; `None` if that doesn't read.
-    pub from: Option<Place>,
+    pub from: Option<Spot>,
     pub at_ms: i64,
 }
 
@@ -31,7 +31,7 @@ pub fn moved_since(conn: &Connection, since_ms: i64) -> Result<Vec<Moved>> {
         if let Some(card) = get(conn, number)? {
             moved.push(Moved {
                 card,
-                from: place_in(&data, "from"),
+                from: spot_in(&data, "from"),
                 at_ms: row.get(0)?,
             });
         }

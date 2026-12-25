@@ -2,7 +2,7 @@
 //! every event, read with `event.query` and kept current from the
 //! subscription.
 
-use forge::text::{clean, place};
+use forge::text::{at_place, clean, place};
 use forge_proto::{EventRecord, ToolCalled};
 use serde_json::Value;
 
@@ -127,7 +127,7 @@ pub fn describe(e: &EventRecord) -> String {
                 .as_str()
                 .map(|w| format!(" · waits: {w}"))
                 .unwrap_or_default();
-            format!("{} in {}{waits}{error}", s("bot"), place(s("channel")))
+            format!("{} {}{waits}{error}", s("bot"), at_place(s("channel")))
         }
         "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
         "approval.edited" => format!("you edited {}'s {}", s("requested_by"), s("kind")),

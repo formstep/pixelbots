@@ -7,7 +7,7 @@
 use super::{By, COLUMNS, Card, found, from_row, get, move_to, subject};
 use crate::{Result, StoreError, Tx, runs, workflow_runs};
 use forge_core::Slug;
-use forge_core::board::columns::{Columns, Place};
+use forge_core::board::columns::{Columns, Spot};
 use forge_core::board::{self, Column, Who};
 use rusqlite::Connection;
 use serde_json::json;
@@ -142,7 +142,7 @@ pub enum Started<'a> {
 pub fn started(tx: &mut Tx<'_>, card: &Card, columns: &Columns, what: Started<'_>) -> Result<Card> {
     let to = columns
         .first(Column::InProgress)
-        .map_or(Column::InProgress.into(), Place::from);
+        .map_or(Column::InProgress.into(), Spot::from);
     let moved = move_to(tx, card.number, card.version, to, By::Forge)?;
     let data = match what {
         Started::Run { number, bot } => json!({
@@ -338,12 +338,12 @@ mod tests {
                     number: 1,
                     bot: &dev,
                 };
-                Ok(started(tx, &card, &columns, what)?.place())
+                Ok(started(tx, &card, &columns, what)?.spot())
             })
             .await
             .unwrap();
         let drafting = ColumnId::new("drafting").ok();
-        assert_eq!(place, Place::new(Column::InProgress, drafting));
+        assert_eq!(place, Spot::new(Column::InProgress, drafting));
     }
 
     /// With every board's changes in the log, a card's are found by the

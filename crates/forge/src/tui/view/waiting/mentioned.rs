@@ -4,7 +4,7 @@
 
 use super::PAD;
 use crate::tui::app::App;
-use crate::tui::mentions::{Stands, said};
+use crate::tui::mentions::Stands;
 use crate::tui::view::Theme;
 use crate::tui::view::ask::{Room, card};
 use crate::tui::view::chat::{MEASURE, written};
@@ -25,7 +25,7 @@ pub(super) fn mentioned(
 ) -> Vec<Row> {
     let asked = card(app, a, t, width, room, most);
     let text = width.saturating_sub(PAD).clamp(10, MEASURE);
-    let words = clean(said(m, stands));
+    let words = clean(&m.text);
     let by = (clean(&m.bot), a.created_at_ms);
     let whole = written(app, t, (&by.0, by.1), words.trim_end(), text.into());
     let left = most.saturating_sub(asked.len() + 1);
@@ -74,9 +74,5 @@ fn left_out(a: &ApprovalInfo, m: &MentionAsk, stands: Stands<'_>, rows: usize) -
             let at = clock(a.created_at_ms);
             format!("⋯ {rows} more lines, in {place} at {at}")
         }
-        Stands::Unknown => format!(
-            "⋯ {rows} more lines of this request: `forge approval show {}` shows them",
-            a.id
-        ),
     }
 }

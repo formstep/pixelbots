@@ -2,7 +2,7 @@
 //! something by a fixed list of words: nothing guesses what you meant. What
 //! a stop ends is the daemon's.
 
-use super::{EVERYONE, bot_of_chat, mention_spans};
+use super::{EVERYONE, Place, mention_spans};
 use crate::config::Factory;
 
 /// The words that may stand beside `stop` without asking for anything.
@@ -59,16 +59,16 @@ pub fn stop(
     {
         return None;
     }
-    Some(match bot_of_chat(channel) {
+    Some(match Place::read(channel) {
         _ if !bots.is_empty() && !everyone => Stop::Bots(bots),
         // Everyone in a bot's chat is its bot, and those you name there.
-        Some(own) => {
+        Some(Place::Bot(own)) => {
             if !bots.iter().any(|bot| bot == own) {
                 bots.push(own.to_string());
             }
             Stop::Bots(bots)
         }
-        None => Stop::Everyone,
+        Some(Place::Channel(_) | Place::Card(_)) | None => Stop::Everyone,
     })
 }
 
@@ -143,6 +143,7 @@ mod tests {
             "@all @developer stop",
         ] {
             assert_eq!(told("all", text), Some(Stop::Everyone), "{text:?}");
+            assert_eq!(told("#80", text), Some(Stop::Everyone), "{text:?} on #80");
         }
     }
 

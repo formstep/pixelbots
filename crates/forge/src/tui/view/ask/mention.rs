@@ -23,10 +23,10 @@ pub(super) fn mention(
     let t = card.t;
     let bot = clean(&m.bot);
     let place = place(&m.channel);
-    // Words on a card weren't said in the run's channel.
+    // On a card the note says which, as a link to it.
     card.title(&match stands {
         Stands::Message(_) | Stands::InChannel => format!("{bot} mentioned you in {place}"),
-        Stands::OnCard(_) | Stands::Unknown => format!("{bot} mentioned you"),
+        Stands::OnCard(_) => format!("{bot} mentioned you"),
     });
     if m.tainted {
         let why = format!("! {bot} had read content from outside");
@@ -59,10 +59,7 @@ pub(super) fn mention(
             says = format!("Its message of {at} is in {place}");
             &[(&says, muted)]
         }
-        Stands::Unknown => &[],
     };
-    if !note.is_empty() {
-        card.text(note);
-    }
+    card.text(note);
     yes_no(card, &[]);
 }

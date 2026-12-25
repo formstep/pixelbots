@@ -81,7 +81,7 @@ its board's **columns** (the usual five unless you give it its own).
 - **Backlog holds ideas.** A card counts as open once it's in Ready, and until it's in Done. `4 left` in the
   sidebar counts the open ones.
 - **It leaves the sidebar by itself** when none of its cards is open and nothing was written there for
-  three days. A new message, or a card in Ready, brings it back. The list's last line, `12 finished`,
+  three days. A new message, or a card in Ready, brings it back. The list's last line, `12 quiet`,
   opens the others. The main project always stays. Nothing is stored for this, and nothing has to be
   closed.
 - **You change one by asking Travis:** "add qa to csv-export".
@@ -117,6 +117,9 @@ command that makes each project. The dogfood is moved that way in step 3, Birddo
 
 ## What you see
 
+designer drew each screen in [project-screens.md](project-screens.md); where the two differ in how something
+looks, that one holds.
+
 **The sidebar** has `#all`, then the projects, then the bots of what's picked and what each is doing. A
 click on a bot opens its page.
 
@@ -128,7 +131,7 @@ click on a bot opens its page.
    shop           8 left  │
    csv-export     2 left  │   ✹ Travis 14:02
    ios-pairing  asks you  │   │ Put on #82 and #83. #80 isn't touched by it.
-   12 finished            │
+   12 quiet               │
                           │     ✓ #80 done · ✢ developer: Exports 200k rows in 3 s.
    in csv-export          │     ◆ #82 finished · ❋ qa: The header row is missing.
     ✢ developer    on #83 │
@@ -201,11 +204,10 @@ Everything else you get by asking him. A weekly summary is a routine, if you wan
   card. That starts nobody. A bot already at work there reads it when its run ends, and works on.
 - **He is never kept waiting by the others.**
 
-**A place of his own.** A factory runs a few bots at once: 4 unless you change it, 3 in the dogfood, and 6
-on the whole Mac. The spec says that runs you ask for go first (§14.1). The code doesn't do that: all
-wait in one line, so Travis could answer an hour late. His answers to you get one place outside both
-limits, and a bot he asks something answers in that place too. Several messages to him wait for each
-other there. Nothing else changes, and the spec's sentence goes.
+**A place of his own.** Built (card #108, spec §14.1). A factory runs a few bots at once: 4 unless you
+change it, 3 in the dogfood, and 6 on the whole Mac. All waited in one line, so Travis could answer an
+hour late. His answers to you have one place outside both limits, and a bot he asks something answers in
+that place too. Several messages to him wait for each other there. Nothing else changes.
 
 What only Travis may do hangs on rules in his `bot.toml`, as every bot's powers do, and not on his name.
 

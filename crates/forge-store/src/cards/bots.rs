@@ -7,7 +7,7 @@
 use super::{Card, current, moved};
 use crate::{Result, StoreError, Tx};
 use forge_core::Slug;
-use forge_core::board::columns::Place;
+use forge_core::board::columns::Spot;
 use forge_core::board::request::YourRequest;
 use forge_core::board::{Column, Who};
 use forge_core::redact::Redactor;
@@ -60,7 +60,7 @@ pub fn move_starting(
     tx: &mut Tx<'_>,
     number: i64,
     version: i64,
-    to: impl Into<Place>,
+    to: impl Into<Spot>,
     by: InRun<'_>,
     _: YourRequest,
 ) -> Result<Card> {

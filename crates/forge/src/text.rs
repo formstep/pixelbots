@@ -4,14 +4,29 @@
 //! characters, so they can't move the cursor, rewrite the screen, set the
 //! window title or hide links.
 
-/// A channel as you'd write it, cleaned: `#all`, or a bot's chat as
-/// `@developer`.
+/// Where something is written as you'd write it, cleaned: `#all`, a bot's
+/// chat as `@developer`, or a card as `#61`.
 pub fn place(channel: &str) -> String {
-    if channel.starts_with('@') {
+    if channel.starts_with(['@', '#']) {
         clean(channel)
     } else {
         format!("#{}", clean(channel))
     }
+}
+
+/// The same with the word a sentence has before it: `in #all`, `on #61`.
+pub fn at_place(channel: &str) -> String {
+    let word = if card_of(channel).is_some() {
+        "on"
+    } else {
+        "in"
+    };
+    format!("{word} {}", place(channel))
+}
+
+/// The card a place is, if it's one: `#61`, as forged names it.
+pub fn card_of(channel: &str) -> Option<u64> {
+    channel.strip_prefix('#')?.parse().ok()
 }
 
 /// Remove ANSI/OSC escape sequences and control characters, keeping
@@ -256,6 +271,20 @@ pub fn quoted(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_place_is_named_as_you_write_it() {
+        for (channel, said, card) in [
+            ("all", "in #all", None),
+            ("@qa", "in @qa", None),
+            ("#61", "on #61", Some(61)),
+            // A channel's name is digits too, if somebody wants it so.
+            ("61", "in #61", None),
+        ] {
+            assert_eq!(super::at_place(channel), said);
+            assert_eq!(super::card_of(channel), card, "{channel}");
+        }
+    }
+
     #[test]
     fn a_number_is_read_with_its_hash_or_without() {
         assert_eq!(super::number("7"), Some(7));

@@ -1,6 +1,6 @@
 //! The board tools (spec §8.1, §10.1): a bot makes a card, moves or edits
-//! one, or comments on it, as itself, on its run's board: its project's, or
-//! the factory's own when the run has none.
+//! one, or writes on it (its comment), as itself, on its run's board: its
+//! project's, or the factory's own when the run has none.
 //!
 //! A bot's card is made in Backlog with nobody assigned, so it starts
 //! nothing. Work starts one way (§9.3, ADR 15): with its own `ready_card`
@@ -17,14 +17,14 @@
 pub mod changes;
 
 use crate::board::Starter;
-use crate::requests::{self, Said};
+use crate::requests;
 use changes::{Against, EditArgs, MoveArgs};
 use forge_core::Slug;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, EditAsk, MoveAsk};
 use forge_core::board::columns::Columns;
 use forge_core::board::request::{Cause, NotYours, Requester, Start, YourRequest};
 use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
-use forge_core::chat::Asked;
+use forge_core::chat::{Asked, Place, Trust, Visibility};
 use forge_core::ids::IdGen;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, Card, NewCard};
@@ -67,7 +67,7 @@ pub struct ReadyArgs {
     pub reason: Option<String>,
 }
 
-/// `comment_on_card`: a comment on a card, by its number.
+/// `comment_on_card`: a message on a card, by its number.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommentArgs {
@@ -479,7 +479,7 @@ pub fn your_request(
 
 /// What about `run` decides whether its bot starts work on a card, as it
 /// is now.
-fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
+pub fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
     let trigger = match run.trigger_message.as_deref() {
         Some(id) => messages::get(conn, id)?,
         None => None,
@@ -598,13 +598,25 @@ pub fn apply(
             })
         }
         Write::Comment { card, text } => {
-            let written = refused(cards::comment(tx, card, &by, &text, Some(&w.run_id)))?;
-            if written.is_ok()
-                && let Some(run) = runs::get(tx.conn(), &w.run_id)?
-            {
-                requests::ask(tx, ids, &run, &w.asks, &text, Said::OnCard(card))?;
+            // The bot's own words, whatever they say: nothing here can make
+            // them yours. Its run gives them its taint (spec §16.1).
+            let message = messages::NewMessage {
+                id: &ids.new_uuid().to_string(),
+                channel: &Place::Card(card).to_string(),
+                author: w.by.as_str(),
+                author_kind: "bot",
+                trust: Trust::Bot.as_str(),
+                text: &text,
+                run_id: Some(&w.run_id),
+                reply: None,
+                visibility: Visibility::All,
+                approval: None,
+            };
+            let said = messages::insert(tx, message)?;
+            if let Some(run) = runs::get(tx.conn(), &w.run_id)? {
+                requests::ask(tx, ids, &run, &w.asks, &said)?;
             }
-            written.map(|_| format!("Commented on card #{card}."))
+            Ok(format!("Commented on card #{card}."))
         }
     };
     Ok(match written {

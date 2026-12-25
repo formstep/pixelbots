@@ -20,8 +20,8 @@ use forge_proto::{
     EventRecord, PlannedRun, PostPreview, WorkflowInfo, WorkflowStatus,
 };
 
-/// A comment made: on which card, the runs its `@bot`s started, by bot,
-/// and the mentions that asked nobody.
+/// A comment made, which is a message on its card: which card, the runs it
+/// started, by bot, and the mentions that asked nobody.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commented {
     pub number: u64,
@@ -29,7 +29,7 @@ pub struct Commented {
     pub unknown: Vec<String>,
 }
 
-/// What a comment's `@bot`s would start (spec §6.2), to confirm.
+/// What a comment would start (spec §6.2), to confirm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
     pub runs: Vec<PlannedRun>,
@@ -44,11 +44,12 @@ pub enum BoardCall {
     Load(Option<String>),
     /// The factory's boards, to step through.
     Boards,
-    /// Load a card with its comments and activity.
+    /// Load a card with its activity; what's written on it loads as a
+    /// chat's messages do.
     Open(u64),
     /// A change to a card's fields; the runtime names the factory.
     Edit(CardEditParams),
-    /// Which runs a comment's `@bot`s would start, to confirm them.
+    /// Which runs a comment would start, to confirm them.
     CommentPreview {
         number: u64,
         text: String,
@@ -96,8 +97,8 @@ pub enum BoardMsg {
 pub struct Prompt {
     pub number: u64,
     pub text: String,
-    /// What its `@bot`s would start, once forged said: `⏎` then comments
-    /// and starts them, `esc` goes back to writing.
+    /// What it would start, once forged said: `⏎` then comments and starts
+    /// them, `esc` goes back to writing.
     pub confirm: Option<Confirm>,
 }
 
@@ -415,8 +416,9 @@ impl Board {
         }
     }
 
-    /// forged said what the comment you're writing would start: with an
-    /// `@` in it, it waits for you to confirm; else it's sent.
+    /// forged said what the comment you're writing would start: one that
+    /// starts a bot, or has an `@` in it, waits for you to confirm, since
+    /// nothing else here says that a comment may; else it's sent.
     pub fn previewed(&mut self, number: u64, text: String, preview: PostPreview) -> Vec<BoardCall> {
         // One you changed meanwhile is yours to send again.
         let asked = |prompt: &&mut Prompt| prompt.number == number && prompt.text.trim() == text;
@@ -424,7 +426,7 @@ impl Board {
             self.awaiting = None;
             return Vec::new();
         };
-        if !preview.mentioned {
+        if !preview.mentioned && preview.runs.is_empty() {
             return vec![BoardCall::Comment { number, text }];
         }
         self.awaiting = None;
@@ -501,6 +503,8 @@ fn said(card: &CardInfo) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::tui::app::{App, Msg};
+    use crate::tui::messages::Page;
     use forge_proto::{Actor, CardPriority, CardRun, RunStatus};
 
     /// Where the five stand on a board that doesn't name its own.
@@ -553,6 +557,17 @@ pub(crate) mod tests {
             wait_reason: None,
         });
         card
+    }
+
+    /// What's written on card `number` came: by whom, of what kind, and
+    /// what, in order.
+    pub fn written_on(app: &mut App, number: u64, said: &[(&str, &str, &str)]) {
+        let channel = format!("#{number}");
+        let messages = (1..).zip(said).map(|(seq, (author, kind, text))| {
+            crate::tui::app::tests::message(seq, &channel, author, kind, text)
+        });
+        let page = Page::new(messages.collect());
+        app.update(Msg::History { channel, page });
     }
 
     /// The columns of a board that doesn't name its own.
@@ -700,7 +715,7 @@ pub(crate) mod tests {
         assert_eq!(b.visit(), first);
         b.open = Some(61);
         let both = [load(), BoardCall::Boards, BoardCall::Open(61)];
-        assert_eq!(b.heard(&event("card.commented")), both);
+        assert_eq!(b.heard(&event("card.changed")), both);
         assert_eq!(b.heard(&event("run.completed")), both, "a card's run ended");
         assert_eq!(b.heard(&event("run.running")), both, "queued no more");
         assert_eq!(

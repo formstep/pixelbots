@@ -1,5 +1,5 @@
 //! The board (spec §10.1): cards in columns, each with the one
-//! responsible for it, comments and an activity trail.
+//! responsible for it, what's written on it and an activity trail.
 //!
 //! A board may name its own columns ([`columns`]). Each acts as one of the
 //! five in [`Column`], which is all that the rules here read.
@@ -9,8 +9,7 @@
 //! [`check_change`] is that rule, [`arrives`] and [`finishes`] say which
 //! changes may start a card, and [`starts`] says whether a card in Ready
 //! starts. The one way a bot does is for your own request
-//! ([`request::YourRequest`]). Only you write what is trusted as yours
-//! ([`check_comment`]).
+//! ([`request::YourRequest`]).
 //!
 //! What a card says fits the same limits whoever writes it, you or a bot:
 //! [`title`], [`check_text`], [`labels`] and [`comment`].
@@ -19,7 +18,6 @@ pub mod columns;
 pub mod request;
 
 use crate::Slug;
-use crate::chat::Trust;
 use crate::text::{Lines, unseen};
 use serde::{Deserialize, Serialize};
 
@@ -249,7 +247,7 @@ pub fn labels(labels: Vec<String>) -> Result<Vec<String>, Unfit> {
     Ok(kept)
 }
 
-/// A comment as kept: trimmed, not empty, at most [`MAX_TEXT`] characters.
+/// What a bot writes on a card, as kept: trimmed, not empty, at most [`MAX_TEXT`] characters.
 pub fn comment(text: &str) -> Result<String, Unfit> {
     let body = text.trim();
     if body.is_empty() {
@@ -308,19 +306,6 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
             defines_work: true,
         } => Err(Refusal::OnlyYouChangeReadyCards),
         Change::Create(_) | Change::Move { .. } | Change::Edit { .. } => Ok(()),
-    }
-}
-
-/// How far a comment is trusted, by who wrote it (spec §16.1).
-///
-/// Only yours is trusted as yours, a bot's as a bot's, Forge's as the
-/// factory's. It follows from the author, so no caller can pass a bot's
-/// comment off as anyone else's.
-pub fn comment_trust(author: &Who) -> Trust {
-    match author {
-        Who::You => Trust::You,
-        Who::Bot(_) => Trust::Bot,
-        Who::Forge => Trust::Factory,
     }
 }
 
@@ -456,19 +441,6 @@ mod tests {
         assert_eq!(
             comment(&"c".repeat(MAX_TEXT + 1)),
             Err(Unfit::TooLong("the comment"))
-        );
-    }
-
-    #[test]
-    fn only_you_write_what_is_trusted_as_yours() {
-        assert_eq!(comment_trust(&Who::You), Trust::You);
-        for by in [bot("qa"), Who::Forge] {
-            assert_ne!(comment_trust(&by), Trust::You, "{by:?}");
-        }
-        assert_eq!(
-            comment_trust(&bot("qa")),
-            Trust::Bot,
-            "nor as the factory's"
         );
     }
 

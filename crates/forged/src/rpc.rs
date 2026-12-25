@@ -8,7 +8,6 @@ mod artifacts;
 mod board;
 mod channels;
 mod chat;
-mod comments;
 mod daemon;
 mod factory;
 mod factory_edit;
@@ -171,8 +170,6 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::CARD_CREATE => ok(board::create(daemon, params(p)?).await?),
         method::CARD_EDIT => ok(board::edit(daemon, params(p)?).await?),
         method::CARD_MOVE => ok(board::move_card(daemon, params(p)?).await?),
-        method::CARD_COMMENT => ok(comments::comment(daemon, params(p)?).await?),
-        method::CARD_COMMENT_PREVIEW => ok(comments::preview(daemon, &params(p)?).await?),
         method::CARD_SEARCH => ok(board::search(daemon, params(p)?).await?),
         method::GIT_SNAPSHOTS => ok(git::snapshots(daemon, params(p)?).await?),
         method::GIT_RESTORE => ok(git::restore(daemon, params(p)?).await?),

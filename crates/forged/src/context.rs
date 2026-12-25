@@ -19,7 +19,7 @@ pub use asked::{
     setup_again,
 };
 pub use at_work::at_work;
-pub use cards::{card_given, card_task, cards_named};
+pub use cards::{card_given, card_task, cards_given};
 pub use recalled::{Recalled, notes_given, recalled};
 
 use forge_core::config::{Bot, Factory};

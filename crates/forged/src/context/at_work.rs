@@ -89,7 +89,7 @@ impl Known {
         let lines = shown.map(|(card, by)| {
             let (name, left_out) = t.card(card, by);
             let column = factory.columns(card.project.as_deref());
-            let column = &column.shown(&card.place()).name;
+            let column = &column.shown(&card.spot()).name;
             let on = match &card.project {
                 Some(project) => format!("on project `{project}`"),
                 None => "on the factory's own board".into(),

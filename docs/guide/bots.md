@@ -176,6 +176,9 @@ tool_timeout = "10m"
 daily_tokens = 3000000
 ```
 
+With `max_concurrent_runs` at work, the next waits for one to end. The lead's answer to you doesn't:
+it has a place of its own beside them, one message at a time.
+
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,
 no stops it. Tokens are what the model reads for the first time and what it writes; what it reads

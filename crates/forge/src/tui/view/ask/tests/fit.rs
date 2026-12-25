@@ -217,28 +217,24 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
 /// Mentions that say `text`, one for each place its words may stand. Their
 /// cards never hold the text, so none of them grows with it.
 fn mentions(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
-    let asked = |text: String, written| ApprovalInfo {
+    let asked = |channel: &str, message: Option<&str>| ApprovalInfo {
         ask: Ask::Mention(forge_proto::MentionAsk {
             bot: "qa".into(),
-            channel: "all".into(),
+            channel: channel.into(),
+            message: message.map(String::from),
             run: 1,
-            text,
+            text: text.into(),
             tainted: true,
         }),
-        written,
         ..board_ask(AskTarget::Comment {
             card: 4,
             text: String::new(),
         })
     };
-    let message = forge_proto::Written::Message { id: "m1".into() };
-    let card = forge_proto::Written::Card { number: 61 };
-    let on_card = format!("On card #61: {text}");
     vec![
-        ("a mention", asked(text.into(), Some(message))),
-        ("a mention in a comment", asked(on_card.clone(), Some(card))),
-        ("an old mention", asked(text.into(), None)),
-        ("an old mention in a comment", asked(on_card, None)),
+        ("a mention", asked("all", Some("m1"))),
+        ("a mention on a card", asked("#61", Some("m1"))),
+        ("an old mention", asked("all", None)),
     ]
 }
 

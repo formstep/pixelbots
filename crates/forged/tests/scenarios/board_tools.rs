@@ -3,14 +3,14 @@
 //! like a file action; what can't be written is refused before any ask.
 
 use crate::harness::{
-    Daemon, all_approvals, approval, approvals, board_rules, call, event, events, last_results,
-    next_ask, permission, post, resolve, run_to_end, stored_asks,
+    Daemon, all_approvals, approval, approvals, board_rules, call, event, events, history,
+    last_results, next_ask, permission, post, resolve, run_to_end, stored_asks,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     Actor, ApprovalKind, ApprovalNotice, AskTarget, BoardInfo, CardColumn, CardDetail, CardInfo,
-    CardPriority, GrantScope, Keep, MessageInfo, Trust, code, method,
+    CardPriority, GrantScope, Keep, MessageInfo, code, method,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -74,14 +74,10 @@ async fn card(client: &Client, n: u64) -> CardDetail {
     call(client, method::CARD_SHOW, json!({ "number": n })).await
 }
 
-/// Card `n`'s comments: who wrote each, what, and how far it's trusted.
-async fn comments(client: &Client, n: u64) -> Vec<(Actor, String, Trust)> {
-    card(client, n)
-        .await
-        .comments
-        .into_iter()
-        .map(|c| (c.author, c.text, c.trust))
-        .collect()
+/// What's written on card `n`: who wrote each, as you or a bot, and what.
+async fn comments(client: &Client, n: u64) -> Vec<(String, String, String)> {
+    let said = history(client, &format!("#{n}")).await.into_iter();
+    said.map(|m| (m.author, m.author_kind, m.text)).collect()
 }
 
 /// The cards on the default board, by number and who made them.
@@ -214,15 +210,24 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
     );
     assert_eq!(
         comments(&client, 1).await,
-        [(developer(), "Seen it fail twice.".into(), Trust::Bot)]
+        [(
+            "developer".into(),
+            "bot".into(),
+            "Seen it fail twice.".into()
+        )]
     );
+    let stored = d
+        .store()
+        .read(|c| forge_store::messages::said_on_card(c, 1))
+        .await
+        .expect("the card's messages");
+    assert_eq!(stored[0].trust, "bot", "never as yours");
     let all = events(&client).await;
     let by = |kind: &str, subject: &str| {
         let e = all.iter().find(|e| e.kind == kind && e.subject == subject);
         e.map(|e| e.data["by"].clone())
     };
     assert_eq!(by("card.created", "card:2"), Some(json!("bot:developer")));
-    assert_eq!(by("card.commented", "card:1"), Some(json!("bot:developer")));
     let tools = offered(&d, 0);
     assert!(
         tools.contains(&"create_card".into()) && tools.contains(&"comment_on_card".into()),
@@ -507,7 +512,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let written: Vec<String> = comments(&client, 1)
         .await
         .into_iter()
-        .map(|c| c.1)
+        .map(|c| c.2)
         .collect();
     assert_eq!(
         written,

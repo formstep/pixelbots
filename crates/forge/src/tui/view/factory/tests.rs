@@ -609,7 +609,6 @@ fn asked_about(server: &str) -> ApprovalInfo {
             known: false,
             tools: Vec::new(),
         }),
-        written: None,
         answer: None,
         created_at_ms: 0,
     }

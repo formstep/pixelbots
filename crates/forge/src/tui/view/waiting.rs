@@ -19,7 +19,7 @@ use crate::tui::mentions::mention;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
-use forge::text::{clean, place};
+use forge::text::{at_place, clean, place};
 use mentioned::mentioned;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -232,9 +232,9 @@ fn detail(
                 return Vec::new();
             };
             let held = format!(
-                "{}'s run #{n} in {} has started Claude Code, which says nothing.",
+                "{}'s run #{n} {} has started Claude Code, which says nothing.",
                 clean(&run.bot),
-                place(&run.channel)
+                at_place(&run.channel)
             );
             let mut rows = said(&held, t.strong, width);
             rows.extend(said(forge::runs::DOESNT_START, t.muted, width));
@@ -245,9 +245,9 @@ fn detail(
                 return Vec::new();
             };
             let stopped = format!(
-                "{}'s run #{n} in {} stopped when Forge did.",
+                "{}'s run #{n} {} stopped when Forge did.",
                 clean(&run.bot),
-                place(&run.channel)
+                at_place(&run.channel)
             );
             let resuming = "Resuming goes on from its last finished step; a step that may have \
                             run shows as unknown on the factory's runs. Discarding ends it.";
@@ -285,7 +285,6 @@ mod tests {
                 model: Some("sonnet".into()),
                 project: Some("shop".into()),
             }),
-            written: None,
             answer: None,
             created_at_ms: 0,
         }

@@ -37,7 +37,7 @@ use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx, approvals, cards, file_changes, messages, runs, steps};
-use slots::Slots;
+use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -50,8 +50,10 @@ pub struct Start<'a> {
     pub channel: &'a str,
     pub trigger_message: Option<&'a str>,
     pub authorization: Authorization,
-    /// The cards your message names as `#62` (spec §6.2), in order: the
-    /// first whose bot this is becomes the run's card if it can.
+    /// The cards it's about (spec §6.2), in order: the one it's asked on,
+    /// then those your message names as `#62`. The run works on their
+    /// project. The first whose bot this is becomes the run's card if it
+    /// can, but only for your own words, not for a request you approve.
     pub cards: &'a [i64],
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
@@ -96,8 +98,8 @@ pub async fn start(
 }
 
 /// A run to start, with all it needs from outside the store decided first,
-/// so it's made in the transaction that makes what starts it (a message, a
-/// comment, an answer): all of it happens, or none. Drive the run with
+/// so it's made in the transaction that makes what starts it (a message, an
+/// answer): all of it happens, or none. Drive the run with
 /// [`spawn`] once that transaction commits.
 pub struct Planned {
     id: String,
@@ -110,7 +112,7 @@ pub struct Planned {
     budget: Option<RunBudget>,
     budget_tokens: i64,
     /// Interactive runs work in your checkout of the default project (spec
-    /// §7.1), unless the cards your message names are on another.
+    /// §7.1), unless the cards it's about are on another.
     default: Option<Project>,
     linked: Vec<Project>,
     named: Vec<i64>,
@@ -150,7 +152,11 @@ impl Planned {
         }
         // Decided with the run, so two messages naming the card at once
         // give it one run.
-        let work = card_to_work(tx.conn(), &self.named, bot, self.mode, &self.linked)?;
+        let work = match self.approved {
+            // A bot's words give no bot a card to work.
+            Some(_) => None,
+            None => card_to_work(tx.conn(), &self.named, bot, self.mode, &self.linked)?,
+        };
         let card = match &work {
             Some(CardWork::Works(card, _)) => Some(card.number),
             Some(CardWork::Cannot(..)) | None => None,
@@ -462,7 +468,8 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
-    let Some(slots) = slots::acquire(&daemon, &host, &control).await else {
+    let line = Line::of(&host, &run).await?;
+    let Some(slots) = slots::acquire(&daemon, &host, line, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
     // Read again: a run handed over by your answer may have been cancelled
@@ -474,7 +481,7 @@ async fn drive(
     if run.status.is_terminal() {
         return Ok(());
     }
-    let agent = match prepare(&daemon, &host, &run, &control, slots).await? {
+    let agent = match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
         Ok(agent) => agent,
         Err(why) => return fail(&daemon, &host, &run, None, &why).await,
     };
@@ -519,7 +526,7 @@ async fn prepare(
     host: &Arc<FactoryHost>,
     run: &Run,
     control: &Arc<RunControl>,
-    slots: Slots,
+    (line, slots): (Line, Slots),
 ) -> Result<Result<Agent, String>, StoreError> {
     let loaded = match host.loaded() {
         Ok(l) => l,
@@ -582,6 +589,7 @@ async fn prepare(
         tokens_used: u64::try_from(run.tokens_in + run.tokens_out).unwrap_or_default(),
         asked_tokens: u64::try_from(asked_tokens).unwrap_or_default(),
         asking: false,
+        line,
         slots: Some(slots),
         held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,

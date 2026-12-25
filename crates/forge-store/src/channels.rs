@@ -1,7 +1,9 @@
-//! Channels that have a history in this database. Definitions live in the
-//! factory's `channels.toml`; this table only records that a channel exists.
+//! The places that have a history in this database: channels, bot chats and
+//! cards. A channel's definition lives in the factory's `channels.toml`;
+//! this table only records that the place exists.
 
 use crate::{Result, Tx};
+use forge_core::chat::Place;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -29,18 +31,21 @@ pub fn ensure_in(tx: &mut Tx<'_>, name: &str, source: &str, loaded: Option<&str>
     Ok(inserted == 1)
 }
 
+/// Card `number` is a place to write in, from when it's made. No event says
+/// so: the card's own does, and a card is no channel in anyone's list.
+pub(crate) fn of_card(tx: &Tx<'_>, number: i64) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO channels (name, source, created_at) VALUES (?1, 'card', ?2)",
+        params![Place::Card(number).to_string(), tx.now_ms()],
+    )?;
+    Ok(())
+}
+
 pub fn exists(conn: &Connection, name: &str) -> Result<bool> {
     let found = conn
         .query_row("SELECT 1 FROM channels WHERE name = ?1", [name], |_| Ok(()))
         .optional()?;
     Ok(found.is_some())
-}
-
-/// Every channel, oldest first.
-pub fn names(conn: &Connection) -> Result<Vec<String>> {
-    let mut st = conn.prepare_cached("SELECT name FROM channels ORDER BY created_at, name")?;
-    let rows = st.query_map([], |r| r.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]

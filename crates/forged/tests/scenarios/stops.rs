@@ -13,8 +13,7 @@ use crate::workflows::{TWO, begin, get, start, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalStatus, CardInfo, CommentResult, PostPreview, PostResult, RunStatus, WorkflowStatus,
-    method,
+    ApprovalStatus, CardInfo, PostPreview, PostResult, RunStatus, WorkflowStatus, method,
 };
 use serde_json::json;
 
@@ -187,7 +186,8 @@ async fn a_queued_run_never_starts_after_a_stop() {
     let client = d.client().await;
     let first = post(&client, "all", "@developer look").await;
     held(&d, &first).await;
-    let second = number(&post(&client, "all", "@lead look").await);
+    // Not the lead's, which has a place of its own (`leads_place.rs`).
+    let second = number(&post(&client, "all", "@developer look here too").await);
     assert_eq!(status(&client, second).await, RunStatus::Queued);
 
     post(&client, "all", "stop").await;
@@ -257,9 +257,36 @@ async fn a_workflows_step_goes_on_and_the_line_says_how_to_stop_it() {
     );
 }
 
-/// A bot's words, a comment of yours and what `!` printed stop nothing.
+/// On a card it ends the runs that talk there, and no other.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_your_message_in_a_chat_stops_runs() {
+async fn a_stop_on_a_card_ends_the_runs_there() {
+    let (d, _project) = asking().await;
+    let (client, mut notes) = d.watcher().await;
+    let _: CardInfo = call(&client, method::CARD_CREATE, json!({ "title": "Export" })).await;
+    let elsewhere = number(&post(&client, "all", "@developer look at #1").await);
+    let there = number(&post(&client, "#1", "@lead look").await);
+    for _ in 0..2 {
+        next_ask(&mut notes).await;
+    }
+
+    let stop = json!({ "channel": "#1", "text": "stop" });
+    let would: PostPreview = call(&client, method::CHANNEL_PREVIEW, stop).await;
+    assert!(!would.mentioned && would.runs.is_empty(), "{would:?}");
+    assert_eq!(post(&client, "#1", "stop").await.runs, []);
+    assert_eq!(status(&client, there).await, RunStatus::Cancelled);
+    assert_eq!(status(&client, elsewhere).await, RunStatus::Waiting);
+    post(&client, "all", "@lead stop").await;
+    let line = format!("Stopped 1 run: lead #{there}.");
+    assert_eq!(forge_said(&client, "#1").await, [line]);
+    assert_eq!(
+        forge_said(&client, "all").await,
+        ["Nothing is running here."]
+    );
+}
+
+/// A bot's words and what `!` printed stop nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_your_message_stops_runs() {
     let (d, _project) = asking().await;
     let (client, mut notes) = d.watcher().await;
     let going = number(&post(&client, "all", "@developer look").await);
@@ -278,13 +305,6 @@ async fn only_your_message_in_a_chat_stops_runs() {
         let recorded: PostResult = call(&client, method::SHELL_RECORD, ran).await;
         assert_eq!(recorded.runs.len(), usize::from(channel == "@qa"));
     }
-
-    // A comment asks the bot it names, as any comment does.
-    let card: CardInfo = call(&client, method::CARD_CREATE, json!({ "title": "Export" })).await;
-    d.fake.push_for("qa", [FakeTurn::text("Fine.")]);
-    let comment = json!({ "number": card.number, "text": "@qa stop" });
-    let commented: CommentResult = call(&client, method::CARD_COMMENT, comment).await;
-    assert_eq!(commented.runs.len(), 1);
 
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(status(&client, going).await, RunStatus::Waiting);

@@ -184,10 +184,7 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
     let said = history(&client, "all").await;
     let asked = approval(&client, *id).await;
     let message = said.iter().find(|m| m.text == ask.text).expect("said");
-    let written = forge_proto::Written::Message {
-        id: message.id.clone(),
-    };
-    assert_eq!(asked.written, Some(written));
+    assert_eq!(ask.message.as_ref(), Some(&message.id));
     assert_eq!(asked.created_at_ms, message.ts_ms);
 
     // Its notice is about no run, so a client following the run reads on.

@@ -133,6 +133,8 @@ pub struct Agent {
     /// Whether its session's call is held for a question's answer: if
     /// the session ends meanwhile, the run waits on without it.
     pub asking: bool,
+    /// Where it waits for its slots, each time it takes them.
+    pub line: super::slots::Line,
     /// The run's slots, given back while it waits for you.
     pub slots: Option<super::slots::Slots>,
     /// Time this drive spent waiting for you, which isn't running time.

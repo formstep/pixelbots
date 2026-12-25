@@ -438,6 +438,7 @@ impl App {
         // The chat names cards (`#62`) and completes them, so the board
         // is loaded with everything else and kept current from then on.
         effects.extend(board(self.board.visit()));
+        effects.extend(self.board.open.map(Self::read_card));
         effects.extend(self.factory_reconnected());
         effects
     }

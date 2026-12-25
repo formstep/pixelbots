@@ -1,21 +1,24 @@
-//! `channel.*` and `bot.list`: reading and posting in channels and bot chats.
+//! `channel.*` and `bot.list`: reading and posting in channels, in bot chats
+//! and on cards.
 //!
-//! Posting is where runs begin in M0: your message starts one run per
-//! @mentioned bot and a roll call of the channel's other bots for `@all`.
-//! When nobody is mentioned, the channel's default bot answers, or the
-//! factory's lead where it has none, and in a bot chat the bot itself (spec
-//! §6.2). Mentions written by bots never start runs. A message that's only a
-//! stop ends runs instead (`runs::stops`).
+//! Your message starts one run per @mentioned bot and a roll call of the
+//! channel's other bots for `@all`. When nobody is mentioned, the channel's
+//! default bot answers, or the factory's lead where it has none, in a bot
+//! chat the bot itself, and on a card its bot, once its work has begun
+//! ([`answers_on_card`]; spec §6.2). Mentions written by bots never start
+//! runs. A message that's only a stop ends runs instead (`runs::stops`).
 
-use super::{Failure, admitting, host, message_info, run_summary};
+use super::board::missing;
+use super::{Failure, admitting, host, message_info, run_summary, wire};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::stops::Going;
 use crate::runs::{self, Planned, Start};
+use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::{
-    Stop, Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions, stop,
+    Place, Stop, Visibility, Writer, answers_on_card, asked, bot_chat, card_refs, mentions, stop,
 };
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
@@ -23,6 +26,7 @@ use forge_proto::{
     BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
     PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams,
 };
+use forge_store::cards::{self, Card};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx};
@@ -71,7 +75,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     if text.chars().count() > MAX_MESSAGE {
         return Err(Failure::invalid("the message is too long"));
     }
-    check_channel(&loaded.factory, &p.channel)?;
+    let card = place(&host, &loaded.factory, &p.channel).await?;
     let new = Posted {
         channel: &p.channel,
         text: &text,
@@ -85,7 +89,8 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
             unknown_mentions: Vec::new(),
         });
     }
-    let asked = asked(&loaded.factory, &text, Writer::YouIn(&p.channel), you);
+    let by = you_write(&loaded.factory, &p.channel, card.as_ref());
+    let asked = asked(&loaded.factory, &text, by, you);
     let targets: Vec<_> = asked.runs().collect();
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
@@ -93,6 +98,38 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         runs,
         unknown_mentions: asked.unknown,
     })
+}
+
+/// Refuse a name that's no place to write in, and give the card if it's a
+/// card's: whether there is such a card is the board's to say, and a
+/// channel or a bot's chat the factory's.
+pub(super) async fn place(
+    host: &FactoryHost,
+    factory: &Factory,
+    name: &str,
+) -> Result<Option<Card>, Failure> {
+    let Some(number) = Place::card_of(name) else {
+        check_channel(factory, name)?;
+        return Ok(None);
+    };
+    let card = host.store.read(move |c| cards::get(c, number)).await?;
+    card.map(Some).ok_or_else(|| missing(wire(number)))
+}
+
+/// You, writing in `place`, which is `card` if it's one.
+fn you_write<'a>(factory: &'a Factory, place: &'a str, card: Option<&Card>) -> Writer<'a> {
+    card.map_or(Writer::YouIn(place), |card| {
+        let answers = answers_on_card(factory, card.column, card.assignee.as_ref());
+        Writer::YouOnCard(answers.map(Slug::as_str))
+    })
+}
+
+/// The cards your message `text` is about, in order: the one `place` is,
+/// then those it names.
+fn about(place: &str, text: &str) -> Vec<i64> {
+    let on = Place::card_of(place);
+    let named = card_refs(text).into_iter().filter(|n| on != Some(*n));
+    on.into_iter().chain(named).collect()
 }
 
 /// A message of yours to store.
@@ -173,7 +210,7 @@ async fn stop_runs(
 
 /// A message of yours with the runs it starts, ready to be made in one
 /// transaction: the message and its runs are kept, or none of them.
-pub(super) struct Said {
+struct Said {
     id: String,
     channel: String,
     text: String,
@@ -191,7 +228,7 @@ impl Said {
         let id = daemon.ids.new_uuid().to_string();
         // Only what you typed names cards; shell output may say `#62` too.
         let cards = match new.from {
-            Origin::You => card_refs(new.text),
+            Origin::You => about(new.channel, new.text),
             Origin::Shell(_) => Vec::new(),
         };
         let runs = targets
@@ -218,30 +255,9 @@ impl Said {
         })
     }
 
-    /// Your comment asking `bot` (spec §6.2): `said`, the comment naming its
-    /// card, goes to the bot's chat as your message and starts the bot there
-    /// as your message would, as the card's own run if it's the card's bot.
-    pub(super) fn in_chat_of(
-        daemon: &Daemon,
-        host: &FactoryHost,
-        said: &str,
-        bot: &str,
-    ) -> Result<Self, Failure> {
-        let channel = bot_chat(bot);
-        let new = Posted {
-            channel: &channel,
-            text: said,
-            from: Origin::You,
-        };
-        Self::new(daemon, host, new, &[(bot, RunMode::Interactive)])
-    }
-
     /// Make the message and its runs in `tx`; [`drive`] the runs once it
     /// commits.
-    pub(super) fn write(
-        &self,
-        tx: &mut Tx<'_>,
-    ) -> Result<(messages::Message, Vec<Run>), StoreError> {
+    fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Vec<Run>), StoreError> {
         let message = messages::insert(
             tx,
             NewMessage {
@@ -267,7 +283,7 @@ impl Said {
 }
 
 /// Drive the runs a committed transaction made, and say how each started.
-pub(super) fn drive(
+fn drive(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     made: Vec<Run>,
@@ -286,8 +302,9 @@ const SHELL_HEAD: usize = 48 * 1024;
 const SHELL_TAIL: usize = 16 * 1024;
 
 /// Record a command you ran with `!` (spec §6.5). In a bot's chat the bot
-/// sees it and starts a run to react; anywhere else it's hidden from bots
-/// until you share it. Secrets are removed from it first (spec §16.2).
+/// sees it and starts a run to react; in a channel it's hidden from bots
+/// until you share it. A card takes none: what's on it is what somebody
+/// said of it. Secrets are removed from it first (spec §16.2).
 pub async fn shell_record(
     daemon: &Arc<Daemon>,
     p: ShellRecordParams,
@@ -311,10 +328,9 @@ pub async fn shell_record(
     };
     let secrets = redaction::redactor(daemon, Some(Path::new(&p.cwd))).await;
     let text = secrets.redact(&text).into_owned();
-    let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
-    let (visibility, targets) = match bot {
-        Some(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
-        None => (Visibility::Humans, Vec::new()),
+    let (visibility, targets) = match Place::read(&p.channel) {
+        Some(Place::Bot(bot)) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
+        _ => (Visibility::Humans, Vec::new()),
     };
     let new = Posted {
         channel: &p.channel,
@@ -368,7 +384,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
-    check_channel(f, &p.channel)?;
+    let card = place(&host, f, &p.channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
     if stop(f, &p.channel, &p.text, you).is_some() {
@@ -378,7 +394,8 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
             unknown_mentions: Vec::new(),
         });
     }
-    let asked = asked(f, &p.text, Writer::YouIn(&p.channel), you);
+    let by = you_write(f, &p.channel, card.as_ref());
+    let asked = asked(f, &p.text, by, you);
     // A message that mentions only you is one with no mention: nothing to
     // confirm.
     let mentioned = mentions(&p.text)
@@ -387,22 +404,22 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let targets: Vec<_> = asked.runs().collect();
     Ok(PostPreview {
         mentioned,
-        runs: planned(&host, f, &targets, &card_refs(&p.text)).await?,
+        runs: planned(&host, f, &targets, &about(&p.channel, &p.text)).await?,
         unknown_mentions: asked.unknown,
     })
 }
 
 /// The runs `targets` would be, as you confirm them (spec §6.2): each
-/// bot's model, and the card of those `named` it would work.
-pub(super) async fn planned(
+/// bot's model, and the card of those it's `about` it would work.
+async fn planned(
     host: &FactoryHost,
     factory: &Factory,
     targets: &[(&str, RunMode)],
-    named: &[i64],
+    about: &[i64],
 ) -> Result<Vec<PlannedRun>, Failure> {
     let mut planned = Vec::with_capacity(targets.len());
     for &(id, mode) in targets {
-        let would = runs::would_work(host, id, mode, named).await?;
+        let would = runs::would_work(host, id, mode, about).await?;
         planned.push(PlannedRun {
             bot: id.to_string(),
             model: factory
@@ -484,10 +501,11 @@ fn bot_status(run: Option<RunStatus>) -> BotStatus {
     }
 }
 
-pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
-    let exists = match bot_of_chat(channel) {
-        Some(bot) => factory.bots.contains_key(bot),
-        None => factory.channel(channel).is_some(),
+fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
+    let exists = match Place::read(channel) {
+        Some(Place::Bot(bot)) => factory.bots.contains_key(bot),
+        Some(Place::Channel(name)) => factory.channel(name).is_some(),
+        Some(Place::Card(_)) | None => false,
     };
     if exists {
         Ok(())
@@ -508,5 +526,11 @@ mod tests {
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         check_channel(&f, "@ghost").unwrap_err();
         check_channel(&f, "incidents").unwrap();
+    }
+
+    #[test]
+    fn a_message_on_a_card_is_about_it_first_and_each_card_once() {
+        assert_eq!(about("#80", "like #7, but #80 is worse"), [80, 7]);
+        assert_eq!(about("all", "like #7, but #80 is worse"), [7, 80]);
     }
 }

@@ -94,9 +94,10 @@ The loop, per card:
    any command that names `impeccable`.
 3. A card about a screen goes as two: `designer` sketches (it never edits files; it works from
    the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root), `developer` builds,
-   designer checks. A card's run isn't given its comments, so put the sketch in the build card's
+   designer checks. A run that Ready starts isn't given what's written on its card, so put the sketch in the build card's
    text. The two ask each other questions without an ask; developer's `@designer` for the check
-   waits in Waiting. In a card comment, write a bot's name without `@`: your mention starts it.
+   waits in Waiting. On a card, write a bot's name without `@`: your mention starts it. On a card in
+   progress or in review any comment starts the card's bot.
 4. Judge the work by the clone's diff, not the bot's last words. Read it whole, break each
    check it adds and see a test fail, then run the gate: `scripts/check.sh` on the exact commit
    in the `.claude/worktrees/check` worktree.

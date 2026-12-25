@@ -1,6 +1,6 @@
 use super::*;
 use crate::testing::{FACTORY, config, new_run};
-use forge_core::approval::{Ask, MentionAsk, Written};
+use forge_core::approval::{Ask, MentionAsk};
 use forge_core::board::Priority;
 use forge_core::chat::Visibility;
 use forge_core::run::{RunStatus, StepKind};
@@ -207,8 +207,14 @@ fn bot(id: &str) -> Who {
 
 fn mention(tx: &mut Tx<'_>, run: &str, text: &str) -> Stored<()> {
     let number = runs::get(tx.conn(), run)?.expect("the run").number;
-    let written = Written::Message("m".into());
-    let ask = Ask::Mention(MentionAsk::new("developer", "all", number, text, written));
+    let ask = Ask::Mention(MentionAsk {
+        bot: "developer".into(),
+        channel: "all".into(),
+        message: Some("m".into()),
+        run: number,
+        text: text.into(),
+        tainted: false,
+    });
     let new = approvals::NewApproval {
         ask: &ask,
         run_id: Some(run),

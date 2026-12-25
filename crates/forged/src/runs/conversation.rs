@@ -2,23 +2,24 @@
 //! or, for a run a message in a channel started, made on its first start
 //! from what its bot reads there (spec §6.2).
 //!
-//! What it reads is decided here: in its channel, the recent messages; asked
-//! there without being in it, only the one that asked it; the cards your
-//! message names; a bot's request you approved, fenced as the bot's words;
-//! in a roll call, what Forge knows of its bot's work; and for the
-//! factory's lead, how the whole factory is ([`overview`]).
+//! What it reads is decided here: in its channel or on the card it's asked
+//! on, the recent messages; asked in a channel it isn't in, only the one that
+//! asked it; the card it's asked on and those your message names; a bot's
+//! request you approved, fenced as the bot's words; in a roll call, what
+//! Forge knows of its bot's work; and for the factory's lead, how the whole
+//! factory is ([`overview`]).
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its seed ([`super::queue`]) has a journal from the start.
 
 use super::opening::Opening;
 use super::{journal, trust};
-use crate::context::{self, Place, overview};
+use crate::context::{self, overview};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::chat::Visibility;
+use forge_core::chat::{Place, Visibility, card_refs};
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
@@ -97,9 +98,9 @@ struct Read {
     trigger: Option<Message>,
     /// What it reads of its channel.
     history: Vec<Message>,
-    /// The cards the message that started it names, each with who wrote
-    /// its title and description.
-    named: Vec<(Card, Authors)>,
+    /// The card it's asked on and those the message that started it names,
+    /// each with who wrote its title and description.
+    cards: Vec<(Card, Authors)>,
     /// Whether it goes on with its bot's open setup (ADR 23).
     in_setup: bool,
 }
@@ -130,7 +131,7 @@ impl Read {
         let in_setup =
             run.authorization == Authorization::YouConfirmed && crate::setups::open_for(conn, run)?;
         Ok(Self {
-            named: named_cards(conn, trigger.as_ref())?,
+            cards: cards_about(conn, &run.channel, trigger.as_ref())?,
             trigger,
             history,
             in_setup,
@@ -143,7 +144,7 @@ impl Read {
         let Self {
             trigger,
             mut history,
-            named,
+            cards,
             in_setup,
         } = self;
         // A bot's request you approved is given fenced (below), and only
@@ -157,19 +158,20 @@ impl Read {
             bot,
             Some(&run.channel),
             &history,
-            Place::of(run.workspace, run.project.as_deref()),
+            context::Place::of(run.workspace, run.project.as_deref()),
             you.map(Slug::as_str),
         );
-        // After what it reads: the cards your message names, as they are
-        // now, journaled with the rest, so a resumed run reads what it
-        // started from.
+        // After what it reads: the card it's asked on and those your message
+        // names, as they are now, journaled with the rest, so a resumed run
+        // reads what it started from.
         let mut after = Vec::new();
-        if let Some(text) = context::cards_named(&named, run.card, |p| factory.columns(p)) {
+        let on = Place::card_of(&run.channel);
+        if let Some(text) = context::cards_given(&cards, on, run.card, |p| factory.columns(p)) {
             after.push(ChatMessage::user(text));
         }
         // What it reads that taints it (spec §16.1), marked as it's given.
         let mut sources = trust::of_messages(&history);
-        sources.extend(trust::of_cards(named.iter().map(|(card, _)| card)));
+        sources.extend(trust::of_cards(cards.iter().map(|(card, _)| card)));
         // A bot's request you approved (spec §5.5): what it asks, fenced as
         // a bot's words.
         if let Some(m) = trigger
@@ -237,23 +239,26 @@ impl First {
     }
 }
 
-/// The cards the message that started a run names as `#62`, each with
-/// who wrote its title and description: only a message you typed for bots
+/// The cards a run in `channel` is about, each with who wrote its title and
+/// description: the one `channel` is, whoever asks there, then those the
+/// message that started it names as `#62`. Only a message you typed for bots
 /// to read names cards (spec §6.2), not shell output or a bot's words.
-fn named_cards(
+fn cards_about(
     conn: &Connection,
+    channel: &str,
     trigger: Option<&Message>,
 ) -> Result<Vec<(Card, Authors)>, StoreError> {
-    let Some(message) = trigger.filter(|m| names_cards(m)) else {
-        return Ok(Vec::new());
-    };
-    let mut named = Vec::new();
-    for number in forge_core::chat::card_refs(&message.text) {
+    let on = Place::card_of(channel);
+    let named = trigger.filter(|m| names_cards(m)).map(|m| &m.text);
+    let named = named.map_or_else(Vec::new, |text| card_refs(text));
+    let named = named.into_iter().filter(|number| on != Some(*number));
+    let mut about = Vec::new();
+    for number in on.into_iter().chain(named) {
         if let Some(card) = cards::get(conn, number)? {
-            named.push((card, cards::authors(conn, number)?));
+            about.push((card, cards::authors(conn, number)?));
         }
     }
-    Ok(named)
+    Ok(about)
 }
 
 /// Whether the `#62`s in `message` name cards: you typed it, for bots to

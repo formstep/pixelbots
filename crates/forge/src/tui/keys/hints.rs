@@ -632,8 +632,11 @@ fn waiting_item(app: &App) -> Vec<Hint> {
     };
     match mention {
         Some((_, stands)) => keys.extend(showing(app, stands)),
-        None if selected.is_some() => keys.extend(fixed(&[("o", "open where it arose")])),
-        None => {}
+        None => keys.extend(selected.map(|item| {
+            let card = app.arose_in(item).and_then(forge::text::card_of);
+            let shows = card.map_or("open where it arose", |_| ITS_CARD);
+            ("o".into(), shows.into())
+        })),
     }
     keys
 }

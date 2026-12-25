@@ -2,7 +2,7 @@
 
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
-use forge_core::chat::{Visibility, card_refs};
+use forge_core::chat::{Place, Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -74,10 +74,10 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
 
 pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     if !channels::exists(tx.conn(), m.channel)? {
-        return Err(StoreError::NotFound(format!(
-            "there's no #{} channel",
-            m.channel
-        )));
+        return Err(StoreError::NotFound(match Place::read(m.channel) {
+            Some(Place::Card(number)) => format!("no card #{number}"),
+            _ => format!("there's no #{} channel", m.channel),
+        }));
     }
     let approval = m
         .approval
@@ -133,7 +133,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
 
 /// The cards a message refers to as `#62` (spec §6.2) are told of it: an
 /// event on each that names the message, so a card lists where it was
-/// talked about. Only what you or a bot wrote for bots to read counts:
+/// talked about, but not what's written on it, which stands there already.
+/// Only what you or a bot wrote for bots to read counts:
 /// not forge's notices, which name cards all the time, nor shell output.
 /// The event carries ids, never the text.
 fn mentioned_cards(tx: &mut Tx<'_>, message: &Message) -> Result<()> {
@@ -145,8 +146,9 @@ fn mentioned_cards(tx: &mut Tx<'_>, message: &Message) -> Result<()> {
     if message.visibility != Visibility::All {
         return Ok(());
     }
+    let on = Place::read(&message.channel);
     for number in card_refs(&message.text) {
-        if crate::cards::get(tx.conn(), number)?.is_none() {
+        if on == Some(Place::Card(number)) || crate::cards::get(tx.conn(), number)?.is_none() {
             continue;
         }
         tx.event(
@@ -204,6 +206,18 @@ pub fn for_bots_up_to(
     let mut out: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
     out.reverse();
     Ok(out)
+}
+
+/// What you and bots said on card `number`, oldest first: not Forge's lines
+/// there, nor what's hidden from bots.
+pub fn said_on_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM messages
+         WHERE channel = ?1 AND visibility = ?2 AND author_kind IN ('you', 'bot') ORDER BY seq"
+    ))?;
+    let place = Place::Card(number).to_string();
+    let rows = st.query_map(params![place, Visibility::All.as_str()], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Share a message that was hidden from bots with the channel's bots.
@@ -373,6 +387,7 @@ mod tests {
                         },
                     )?;
                 }
+                insert(tx, post("f", &format!("#{n}"), &said))?;
                 crate::events::about(tx.conn(), &cards::subject(n), 50)
             })
             .await
@@ -390,7 +405,7 @@ mod tests {
         assert_eq!(
             said,
             [("a", "you"), ("b", "bot:developer")],
-            "not forge's notice, not what bots can't read"
+            "not forge's notice, not what bots can't read, not what's on the card itself"
         );
         assert_eq!(mentions[0]["channel"], "all");
         assert!(mentions[0].get("text").is_none(), "ids, never the text");
@@ -638,6 +653,52 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, StoreError::NotFound(_)), "{err}");
+        for not_a_card in ["#0", "#1", "#1x", "#01"] {
+            let sent = store.write(1, |tx| insert(tx, post("x", not_a_card, "hi")));
+            assert!(matches!(sent.await, Err(StoreError::NotFound(_))));
+        }
+    }
+
+    /// Whether a message is a bot's word or a run's that read untrusted
+    /// content is kept with it on a card as in a channel, and making the
+    /// card tells nobody of a channel.
+    #[tokio::test]
+    async fn a_card_is_written_on_from_when_it_is_made() {
+        use crate::cards::testing::make;
+        use forge_core::board::Column;
+        let (_dir, store) = store().await;
+        let (said, events) = store
+            .write(1, |tx| {
+                let n = make(tx, "Export CSV", Column::Backlog)?;
+                let on = format!("#{n}");
+                crate::testing::insert_run(tx, "r")?;
+                crate::runs::taint(tx, "r", "a web page")?;
+                insert(tx, post("a", &on, "Test it."))?;
+                let by_run = NewMessage {
+                    author: "qa",
+                    author_kind: "bot",
+                    trust: "bot",
+                    run_id: Some("r"),
+                    ..post("b", &on, "Read it.")
+                };
+                insert(tx, by_run)?;
+                let forges = NewMessage {
+                    author_kind: "forge",
+                    ..post("c", &on, "Its run failed.")
+                };
+                insert(tx, forges)?;
+                let yours = NewMessage {
+                    visibility: Visibility::Humans,
+                    ..post("d", &on, "$ ls")
+                };
+                insert(tx, yours)?;
+                said_on_card(tx.conn(), n)
+            })
+            .await
+            .unwrap();
+        let said: Vec<_> = said.iter().map(|m| (m.id.as_str(), m.tainted)).collect();
+        assert_eq!(said, [("a", false), ("b", true)]);
+        assert!(events.iter().all(|e| e.kind != "channel.created"));
     }
 
     #[tokio::test]

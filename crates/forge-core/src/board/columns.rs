@@ -2,7 +2,7 @@
 //! of the five [`Column`]s it acts as.
 //!
 //! Every rule reads only what a column acts as; a name or an id decides
-//! nothing. [`Place`] is where a card is, and [`Columns::shown`] the column
+//! nothing. [`Spot`] is where a card is, and [`Columns::shown`] the column
 //! of its board it's then shown in. Reading `boards.toml` is `config`'s.
 
 use super::Column;
@@ -212,12 +212,12 @@ impl TryFrom<Written> for BoardColumn {
 /// so a card in one of them has no [`id`](Self::id): one from before its
 /// board had columns of its own reads the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
+pub struct Spot {
     acts_as: Column,
     id: Option<ColumnId>,
 }
 
-impl Place {
+impl Spot {
     pub fn new(acts_as: Column, id: Option<ColumnId>) -> Self {
         Self {
             acts_as,
@@ -241,13 +241,13 @@ impl Place {
     }
 }
 
-impl From<Column> for Place {
+impl From<Column> for Spot {
     fn from(column: Column) -> Self {
         Self::new(column, None)
     }
 }
 
-impl From<&BoardColumn> for Place {
+impl From<&BoardColumn> for Spot {
     fn from(column: &BoardColumn) -> Self {
         Self::new(column.acts_as, Some(column.id.clone()))
     }
@@ -324,7 +324,7 @@ impl Columns {
     /// has it no more, or it now acts as something else, the first one that
     /// acts as its own did. With no `review` left, the first `in_progress`
     /// one. The card stays as it is, so it's back when its column is.
-    pub fn shown(&self, place: &Place) -> &BoardColumn {
+    pub fn shown(&self, place: &Spot) -> &BoardColumn {
         self.get(place.named())
             .filter(|c| c.acts_as == place.acts_as)
             .or_else(|| self.first(place.acts_as))
@@ -541,7 +541,7 @@ mod tests {
         let customer = column("Customer", Column::Done);
         let columns = Columns::new(prospects(customer)).expect("a board");
         let shown = |acts_as, id: Option<&str>| {
-            let place = Place::new(acts_as, id.map(|id| ColumnId::new(id).expect(id)));
+            let place = Spot::new(acts_as, id.map(|id| ColumnId::new(id).expect(id)));
             columns.shown(&place).id.as_str().to_string()
         };
         assert_eq!(shown(Column::Done, Some("closed")), "closed");
@@ -558,7 +558,7 @@ mod tests {
         for &column in Column::ALL {
             assert_eq!(five.shown(&column.into()).id, column.into());
             // Its board named its own columns once, and no longer does.
-            let once = Place::new(column, Some(id("once")));
+            let once = Spot::new(column, Some(id("once")));
             assert_eq!(five.shown(&once).acts_as, column);
         }
     }
@@ -572,24 +572,24 @@ mod tests {
             let columns = Columns::new(columns).expect("a board");
             for &acts_as in Column::ALL {
                 for id in ["draft-it", "customer", "sent", "gone", "ready", "done"] {
-                    let place = Place::new(acts_as, Some(ColumnId::new(id).expect(id)));
+                    let place = Spot::new(acts_as, Some(ColumnId::new(id).expect(id)));
                     let shown = columns.shown(&place).acts_as;
                     let moved_on = acts_as == Column::Review && shown == Column::InProgress;
                     assert!(shown == acts_as || moved_on, "{acts_as} {id}: {shown}");
                 }
             }
         }
-        let five = Columns::five().shown(&Place::new(Column::Review, None));
+        let five = Columns::five().shown(&Spot::new(Column::Review, None));
         assert_eq!(five.acts_as, Column::Review);
     }
 
     #[test]
     fn one_of_the_five_words_is_no_id_of_its_own() {
         assert_eq!(
-            Place::new(Column::Done, Some(Column::Done.into())),
+            Spot::new(Column::Done, Some(Column::Done.into())),
             Column::Done.into()
         );
-        let sent = Place::from(&column("Sent", Column::Review));
+        let sent = Spot::from(&column("Sent", Column::Review));
         assert_eq!(sent.id().map(ColumnId::as_str), Some("sent"));
         assert_ne!(sent, Column::Review.into());
     }

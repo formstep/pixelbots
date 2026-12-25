@@ -21,8 +21,18 @@ card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it on
 to In progress. Its run is told the card's title and description. When the run ends, the card
 stays in In progress and shows how the run ended; moving it on is yours, or a bot's you ask.
 
-Writing `#41` in a message gives each bot you ask that card to read. Commenting `@qa` on a card
-asks qa in its chat, like a message would.
+Writing `#41` in a message gives each bot you ask that card to read.
+
+**You can write on a card,** with `c` in the TUI or from a shell:
+
+```sh
+forge say --card 41 "@qa does the export cope with an empty order?"
+```
+
+qa reads the card and what was said on it, and answers there. If you name nobody, the card's bot
+answers while the card is in progress or in review (lead, if it has none); on any other card your
+words are a note and start nobody. `@all` asks nobody on a card, and `stop` ends the runs that
+answer there. `forge card show 41` prints it all.
 
 ### Ask a bot to change a card
 
@@ -30,7 +40,7 @@ Tell a bot what should happen, naming the card:
 
 > @lead move #41 to review, and give #43 to qa with high priority
 
-It can make cards in Backlog, comment, move cards, and change a card's title, description,
+It can make cards in Backlog, write on a card (`comment`), move cards, and change a card's title, description,
 labels, priority and assignee, on the board of the project it works on. Each is a rule of its
 own in the bot's `bot.toml`, and asks you where the rule is left out:
 

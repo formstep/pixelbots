@@ -299,7 +299,7 @@ impl Overview<'_> {
     fn moved(&mut self, (moved, by): &(Moved, Authors)) -> String {
         let (name, left_out) = self.telling.card(&moved.card, by);
         let columns = self.factory.columns(moved.card.project.as_deref());
-        let to = &columns.shown(&moved.card.place()).name;
+        let to = &columns.shown(&moved.card.spot()).name;
         let from = moved.from.as_ref().map(|from| &columns.shown(from).name);
         let from = from.map_or_else(String::new, |from| format!(" from {from}"));
         let when = self.telling.ago(moved.at_ms);
@@ -446,7 +446,7 @@ impl Overview<'_> {
         let columns = self.factory.columns(board);
         let in_column = |id: &str| {
             let here = |(card, _): &&(Card, Authors)| {
-                card.project.as_deref() == board && columns.shown(&card.place()).id.as_str() == id
+                card.project.as_deref() == board && columns.shown(&card.spot()).id.as_str() == id
             };
             open.iter().filter(here).collect::<Vec<_>>()
         };

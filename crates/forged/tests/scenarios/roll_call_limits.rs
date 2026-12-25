@@ -152,7 +152,7 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
     let shown: CardDetail = call(&client, method::CARD_SHOW, json!({ "number": 1 })).await;
     let is = (shown.card.title.as_str(), shown.card.column);
     assert_eq!(is, ("Export", CardColumn::Backlog));
-    assert_eq!(shown.comments.len(), 0);
+    assert_eq!(crate::harness::history(&client, "#1").await, []);
     let made = d.store().read(|c| forge_store::cards::get(c, 2)).await;
     assert_eq!(made.expect("the store reads"), None, "no second card");
     assert_eq!(approvals(&client).await, [], "nothing waits for you");

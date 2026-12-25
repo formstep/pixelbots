@@ -16,7 +16,7 @@ mod starting;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use super::{StopKind, roll_calls};
-use crate::requests::{self, Said};
+use crate::requests;
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
 use forge_core::chat::{Asked, Writer, asked};
@@ -518,7 +518,8 @@ impl Agent {
 
     /// Go on after your answer: take a slot again, and run.
     async fn go_on(&mut self) -> Result<Option<End>, StoreError> {
-        let Some(slots) = super::slots::acquire(&self.daemon, &self.host, &self.control).await
+        let (daemon, host) = (&self.daemon, &self.host);
+        let Some(slots) = super::slots::acquire(daemon, host, self.line, &self.control).await
         else {
             return Ok(Some(self.stopped(None)));
         };
@@ -820,11 +821,8 @@ impl Agent {
         self.host
             .write(self.daemon.now_ms(), move |tx| {
                 super::journal::append(tx, &run.id, &stored)?;
-                messages::insert(tx, reply_of(&run, &message_id, &said, reply))?;
-                let here = Said::InChannel {
-                    message: &message_id,
-                };
-                requests::ask(tx, ids.as_ref(), &run, &asks, &said, here)
+                let said = messages::insert(tx, reply_of(&run, &message_id, &said, reply))?;
+                requests::ask(tx, ids.as_ref(), &run, &asks, &said)
             })
             .await?;
         self.conversation.push(message);

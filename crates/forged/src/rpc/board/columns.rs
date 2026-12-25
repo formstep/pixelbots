@@ -72,7 +72,7 @@ impl Boards {
         card: &Card,
     ) -> Result<forge_proto::BoardColumn, StoreError> {
         let project = card.project.as_deref();
-        let column = self.columns(project).shown(&card.place());
+        let column = self.columns(project).shown(&card.spot());
         Ok(self.starting(conn, project)?.holding(column))
     }
 
@@ -90,7 +90,7 @@ impl Boards {
                 Entry::Occupied(known) => known.into_mut(),
                 Entry::Vacant(new) => new.insert(self.starting(conn, project)?),
             };
-            places.push(board.holding(self.columns(project).shown(&card.place())));
+            places.push(board.holding(self.columns(project).shown(&card.spot())));
         }
         Ok(places)
     }
@@ -100,7 +100,7 @@ impl Boards {
         let columns = self.columns(project);
         let held = |column: &BoardColumn| {
             let here = cards.iter().filter(|n| n.project.as_deref() == project);
-            here.filter(|n| columns.shown(&n.place).id == column.id)
+            here.filter(|n| columns.shown(&n.spot).id == column.id)
                 .fold(0, |sum: u64, n| sum.saturating_add(wire(n.cards)))
         };
         let count = |column: &BoardColumn| ColumnCount {

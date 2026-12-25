@@ -1,5 +1,6 @@
-//! `forge card <list|show|create|edit|move|comment|search|boards>`: the
-//! board (spec §10.1) from a script. A card moved into Ready starts its bot.
+//! `forge card <list|show|create|edit|move|search|boards>`: the board (spec
+//! §10.1) from a script. A card moved into Ready starts its bot; `forge say
+//! --card 80` writes on one.
 //!
 //! A change names the version it was made from; without `--version` it's
 //! the card's version as read just before, so only a change made in
@@ -10,9 +11,9 @@ use forge::Client;
 use forge::cards::{activity, assignee, column, list, numbers, off, replaced, starts, state};
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams,
-    ColumnCount, CommentResult, FactoryParams, Set, method,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
+    CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams, ColumnCount,
+    FactoryParams, HistoryParams, MessageInfo, Set, method,
 };
 
 #[derive(Subcommand)]
@@ -23,7 +24,7 @@ pub enum CardCommand {
         #[arg(long)]
         project: Option<String>,
     },
-    /// Show a card with its comments and activity.
+    /// Show a card with what's written on it and its activity.
     Show { number: u64 },
     /// Make a card; in Ready with a bot, it starts that bot.
     Create(CreateArgs),
@@ -39,13 +40,8 @@ pub enum CardCommand {
         #[arg(long)]
         version: Option<u64>,
     },
-    /// Comment on a card.
-    Comment {
-        number: u64,
-        #[arg(required = true, num_args = 1..)]
-        text: Vec<String>,
-    },
-    /// Find cards by what they say: title, description, labels or comments.
+    /// Find cards by what they say: title, description, labels, or what you
+    /// and bots wrote on them.
     ///
     /// Every board, or one project's; newest first, at most 50.
     Search {
@@ -150,18 +146,9 @@ pub async fn card(
             return Ok(());
         }
         CardCommand::Show { number } => {
-            let detail = show(client, factory, number).await?;
-            print!("{}", detail_text(&detail));
-            return Ok(());
-        }
-        CardCommand::Comment { number, text } => {
-            let params = CardCommentParams {
-                factory,
-                number,
-                text: text.join(" "),
-            };
-            let done: CommentResult = client.call(method::CARD_COMMENT, params).await?;
-            print!("{}", commented_text(number, &done));
+            let detail = show(client, factory.clone(), number).await?;
+            let written = written(client, factory, number).await?;
+            print!("{}", detail_text(&detail, &written));
             return Ok(());
         }
         CardCommand::Search { text, project } => {
@@ -218,6 +205,31 @@ pub async fn show(
     Ok(client
         .call(method::CARD_SHOW, CardParams { factory, number })
         .await?)
+}
+
+/// The most messages forged gives in one answer.
+const PAGE: u32 = 500;
+
+/// All that's written on card `number`, oldest first.
+async fn written(
+    client: &Client,
+    factory: Option<String>,
+    number: u64,
+) -> anyhow::Result<Vec<MessageInfo>> {
+    let mut all: Vec<MessageInfo> = Vec::new();
+    loop {
+        let params = HistoryParams {
+            factory: factory.clone(),
+            channel: format!("#{number}"),
+            before: all.first().map(|m| m.seq),
+            limit: PAGE,
+        };
+        let page: Vec<MessageInfo> = client.call(method::CHANNEL_HISTORY, params).await?;
+        if page.is_empty() {
+            return Ok(all);
+        }
+        all.splice(..0, page);
+    }
 }
 
 /// The version a change is made from: the one given, else the card's now.
@@ -357,34 +369,6 @@ fn board_text(board: &BoardInfo) -> String {
     lines.join("\n") + "\n"
 }
 
-/// A comment made: on which card, the runs its `@bot`s started, each in
-/// its bot's chat, and the mentions that asked nobody.
-fn commented_text(number: u64, done: &CommentResult) -> String {
-    let mut lines = vec![format!(
-        "✓ commented on card #{number} ({})",
-        done.comment.id
-    )];
-    for r in &done.runs {
-        lines.push(format!(
-            "  started {} as run #{}, in its chat",
-            clean(&r.bot),
-            r.number
-        ));
-    }
-    if !done.unknown_mentions.is_empty() {
-        let names: Vec<String> = done
-            .unknown_mentions
-            .iter()
-            .map(|m| format!("@{}", clean(m)))
-            .collect();
-        lines.push(format!(
-            "  asked nobody for {} (a comment asks bots by name; @all needs a channel)",
-            names.join(", ")
-        ));
-    }
-    lines.join("\n") + "\n"
-}
-
 /// The cards a search found, one row each with its board and column.
 fn found_text(found: &[CardInfo]) -> String {
     if found.is_empty() {
@@ -413,7 +397,7 @@ fn boards_text(boards: &[BoardSummary]) -> String {
     lines.collect::<Vec<_>>().join("\n") + "\n"
 }
 
-fn detail_text(d: &CardDetail) -> String {
+fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
     let c = &d.card;
     let mut facts = vec![
         column(&c.place().column),
@@ -440,11 +424,11 @@ fn detail_text(d: &CardDetail) -> String {
         lines.push(String::new());
         lines.extend(clean(&c.description).lines().map(|l| format!("  {l}")));
     }
-    if !d.comments.is_empty() {
+    if !written.is_empty() {
         lines.push(String::new());
         lines.push("comments".into());
-        for m in &d.comments {
-            lines.push(format!("  {} · {}", clean(m.author.name()), clean(&m.text)));
+        for m in written {
+            lines.push(format!("  {} · {}", clean(&m.author), clean(&m.text)));
         }
     }
     lines.push(String::new());
@@ -592,6 +576,28 @@ mod tests {
         assert!(text.contains(head), "{text}");
         assert!(text.ends_with(" unassigned\n"), "{text}");
         assert_eq!(line(&nobodys), "card #61 Ask Ada · Draft it · unassigned");
+    }
+
+    #[test]
+    fn a_card_is_shown_with_what_is_written_on_it_in_order() {
+        let detail = CardDetail {
+            columns: Vec::new(),
+            card: card(61, CardColumn::Review, "Export endpoint"),
+            description_by: Actor::You,
+            activity: Vec::new(),
+        };
+        let said = |author: &str, text: &str| MessageInfo {
+            author: author.into(),
+            ..crate::replies::tests::reply("run-1", None, text)
+        };
+        let written = [
+            said("you", "Add a header \u{1b}[2Jrow."),
+            said("forge", "qa asks lead for work"),
+        ];
+        let text = detail_text(&detail, &written);
+        let block = "\ncomments\n  you · Add a header row.\n  forge · qa asks lead for work\n\n";
+        assert!(text.contains(block), "{text}");
+        assert!(!detail_text(&detail, &[]).contains("comments"));
     }
 
     #[test]
