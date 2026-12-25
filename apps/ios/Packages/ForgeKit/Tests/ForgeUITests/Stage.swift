@@ -202,6 +202,21 @@ final class Stage {
         return clip.bounds.minY - start
     }
 
+    /// Drags the list up by so many points, as a finger does: the list is
+    /// told that somebody moves it.
+    func scrollUp(by points: CGFloat) async throws {
+        let list = try #require(views(NSScrollView.self).first)
+        let clip = list.contentView
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+        let last = max(-list.contentInsets.top, clip.bounds.minY - points)
+        clip.scroll(to: CGPoint(x: 0, y: last))
+        list.reflectScrolledClipView(clip)
+        center.post(name: NSScrollView.didLiveScrollNotification, object: list)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        try await settle()
+    }
+
     /// Taps the prompt.
     func write() async throws {
         window.makeKey()

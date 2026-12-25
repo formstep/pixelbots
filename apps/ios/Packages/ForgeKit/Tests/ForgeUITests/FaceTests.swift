@@ -101,8 +101,8 @@ private func width(_ text: String, _ font: CTFont) -> CGFloat {
     }
 }
 
-/// What a machine reads is in the system's monospaced face, in the sans's
-/// place too: that has none, and would be drawn as it is.
+/// What a machine reads is in the system's monospaced face, whatever stands
+/// around it.
 @MainActor @Test func whatAMachineReadsLinesUp() {
     let measures = Measures(.large)
     let width = { (text: String, font: Font) in

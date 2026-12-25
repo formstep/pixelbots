@@ -133,7 +133,100 @@ import Testing
         #expect(heard.contains { $0.label == "Show all \(count) characters" }, "\(heard.map { $0.label.prefix(60) })")
     }
 
+    /// One that fits starts under the bar, whether a bot is at work on it or
+    /// nothing has started, and what waits stands right after its last word.
+    @Test func aShortChatStartsAtTheTop() async throws {
+        let demo = try await Demo()
+        for setting in [Setting.dark, .light] {
+            for (card, head, first) in [(62, "Export button", "Travis, "), (63, "Document", "Travis, ")] {
+                let heard = try await stage(.card(card), demo.session, setting).heard()
+                let head = try #require(heard.first { $0.label.hasPrefix(head) })
+                let who = try #require(heard.first { $0.label.hasPrefix(first) })
+                #expect(abs(who.frame.minY - head.frame.maxY - Space.s) <= 4, "#\(card): \(who.frame)")
+            }
+        }
+        let link = StagedLink(answers: [
+            .channelHistory: """
+            [{"seq": 1, "id": "m", "channel": "all", "ts_ms": 1798109000000, "author": "lead",
+              "author_kind": "bot", "approval": null, "text": "One line."}]
+            """, .runList: "[]",
+        ], isWriting: false)
+        let heard = try await stage(nil, Demo(link: link).session).heard()
+        #expect(heard.first?.label == "Today")
+        #expect(heard.first.map { $0.frame.minY < Stage.bar + Space.xxl } == true)
+        // It's there from each of the two places this chat is read from.
+        let last = try #require(heard.last { $0.label == "One line." })
+        let waits = try #require(heard.first { $0.label == "4 wait for you" })
+        // The room between two messages, and the row's own.
+        let between = waits.frame.minY - last.frame.maxY
+        #expect(between > 0 && between <= Space.xxl + 2 * Space.m, "\(between)")
+    }
+
+    /// Messages far higher than the screen: a list that guesses their height
+    /// opened on nothing, or before its end. The last line is drawn right
+    /// over the dock, and the way back down ends there too. With one long one
+    /// among short ones the guess was the furthest off.
+    @Test(arguments: [false, true])
+    func aChatOfLongMessagesOpensAtItsLastLine(hasOneLong: Bool) async throws {
+        let words = "Twelve words that go on and on until the message is long. "
+        let messages = (1...16).map { at in
+            let some = at.isMultiple(of: 3) ? 1 : 15 * (at % 7 + 1)
+            let text = String(repeating: words, count: hasOneLong ? (at == 12 ? 200 : 1) : some)
+            return """
+                {"seq": \(at), "id": "m\(at)", "channel": "@qa", "ts_ms": 1798109000000,
+                 "author": "qa", "author_kind": "bot", "approval": null,
+                 "text": "\(text)\(at == 16 ? "\\n\\nThe very last line." : "")"}
+                """
+        }
+        let link = StagedLink(answers: [
+            .channelHistory: "[\(messages.joined(separator: ","))]", .approvalList: "[]",
+            .runList: "[]",
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        for setting in [Setting.dark, .narrow, .largest] {
+            let stage = try await stage(.old("qa"), demo.session, setting)
+            try await expectAtEnd(stage, setting, "opened")
+            for points in [900, 40_000] as [CGFloat] {
+                try await stage.scrollUp(by: points)
+                let heard = try await stage.heard()
+                let isGone = !heard.contains {
+                    $0.label == "The very last line." && $0.frame.minY < setting.screen.height
+                }
+                #expect(isGone, "\(setting.name)")
+                let newest = try #require(heard.first { $0.label == "To the newest message" })
+                newest.press()
+                try await expectAtEnd(stage, setting, "back from \(points)")
+            }
+        }
+    }
+
+    private func expectAtEnd(_ stage: Stage, _ setting: Setting, _ when: String) async throws {
+        let heard = try await stage.heard()
+        let last = try #require(
+            heard.first { $0.label == "The very last line." }, "\(setting.name), \(when)")
+        let dock = try #require(heard.first { $0.role == "AXTabGroup" }).frame.minY
+        let over = dock - last.frame.maxY
+        #expect(over >= Space.xxl && over < Space.xxl + Space.tap, "\(setting.name), \(when): \(over)")
+        let drawn = try stage.picture()
+        #expect(drawn.has(.text, in: last.frame, setting.scheme), "\(setting.name), \(when)")
+        #expect(!heard.contains { $0.label == "To the newest message" }, "\(setting.name), \(when)")
+    }
+
     // MARK: Writing
+
+    /// A tap on a bot that's offered writes its name whole.
+    @Test func aTapOnABotWritesItsName() async throws {
+        let demo = try await Demo()
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.projects)
+        whereabouts.draft = "Look at the header row @de"
+        let stage = try await stage(.project("csv-export"), demo.session, .dark, whereabouts)
+        try #require(try await stage.heard().first { $0.label == "developer" }).press()
+        let heard = try await stage.heard()
+        let prompt = heard.first { $0.role == "AXTextField" }
+        #expect(prompt?.value == "Look at the header row @developer ")
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "developer" })
+    }
 
     @Test func whatIsntSentStaysAndSaysWhy() async throws {
         let link = StagedLink()

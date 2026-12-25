@@ -123,7 +123,9 @@ struct ChatScreen: View {
             .padding(.bottom, Space.xxl)
         }
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
-        // HERE
+        // One that fits starts under the bar, with the room at its foot. The
+        // rows without words stand where the lead's newest message will.
+        .defaultScrollAnchor(talk == .lead && !chat.isSettled ? .bottom : .top, for: .alignment)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
