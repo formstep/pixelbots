@@ -16,6 +16,8 @@ mod starting;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use super::{StopKind, roll_calls};
+use crate::board::{Ended as CardWork, Starter};
+use crate::redaction;
 use crate::requests;
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
@@ -860,15 +862,41 @@ impl Agent {
             _ => None,
         };
         let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
-        self.host
+        let starter = self.starts_what_follows().await;
+        let follows = self
+            .host
             .write(self.daemon.now_ms(), move |tx| {
                 if let Some(text) = &answer {
                     let id = ids.new_uuid().to_string();
                     messages::insert(tx, reply_of(&run, &id, text, 0))?;
                 }
-                roll_calls::end(tx, ids.as_ref(), &run.id, RunStatus::Completed, None).map(drop)
+                let run = roll_calls::end(tx, ids.as_ref(), &run.id, RunStatus::Completed, None)?;
+                match (starter, run.card) {
+                    (Some(starter), Some(card)) => starter.follow(tx, card, CardWork::Run(&run)),
+                    _ => Ok(Vec::new()),
+                }
             })
-            .await
+            .await?;
+        if !follows.is_empty() {
+            crate::board::drive(&self.daemon, &self.host, follows);
+        }
+        Ok(())
+    }
+
+    /// What starts the run that follows this one, if it's a card's own: a
+    /// workflow's step isn't, as its workflow run ends when it does.
+    async fn starts_what_follows(&self) -> Option<Starter> {
+        if self.run.card.is_none() || self.run.workflow_run.is_some() {
+            return None;
+        }
+        let secrets = redaction::for_factory(&self.daemon, &self.host).await;
+        match Starter::new(&self.daemon, &self.host, secrets) {
+            Ok(starter) => Some(starter),
+            Err(why) => {
+                tracing::error!(run = self.run.number, %why, "nothing can follow a card's run");
+                None
+            }
+        }
     }
 
     /// The tools the session is offered.

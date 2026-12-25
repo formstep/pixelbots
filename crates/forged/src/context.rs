@@ -12,6 +12,7 @@ mod first_sentence;
 mod leading;
 pub mod overview;
 mod recalled;
+pub mod said;
 mod telling;
 
 pub use asked::{
@@ -19,7 +20,7 @@ pub use asked::{
     setup_again,
 };
 pub use at_work::at_work;
-pub use cards::{card_given, card_task, cards_given};
+pub use cards::{card_given, card_task, cards_about, cards_given};
 pub use recalled::{Recalled, notes_given, recalled};
 
 use forge_core::config::{Bot, Factory};
@@ -63,9 +64,20 @@ impl<'a> Place<'a> {
     }
 }
 
+/// Where `channel` is, as a person reads it: `in #all`, `in developer chat`
+/// or `on card #80`.
+pub fn whereabouts(channel: &str) -> String {
+    use forge_core::chat::Place;
+    match Place::read(channel) {
+        Some(Place::Bot(bot)) => format!("in {bot} chat"),
+        Some(Place::Card(card)) => format!("on card #{card}"),
+        Some(Place::Channel(_)) | None => format!("in #{channel}"),
+    }
+}
+
 /// The messages a run of `bot` starts from. `channel` is the channel it
-/// answers in, if it's one (a card's run has none); `place` is where it
-/// works; `you` is your handle, if you set one.
+/// answers in, if it's told what that's for (a card's run isn't); `place` is
+/// where it works; `you` is your handle, if you set one.
 pub fn seed(
     factory: &Factory,
     bot: &Bot,

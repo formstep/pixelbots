@@ -495,6 +495,8 @@ pub(crate) mod tests {
             message: fix.clone(),
             answer: Ok(PostPreview {
                 mentioned: true,
+                channel: String::new(),
+                note: None,
                 runs: vec![planned("developer")],
                 unknown_mentions: Vec::new(),
             }),
@@ -534,6 +536,8 @@ pub(crate) mod tests {
             message: Outgoing::in_chat("all", "cc @nobody"),
             answer: Ok(PostPreview {
                 mentioned: true,
+                channel: String::new(),
+                note: None,
                 runs: Vec::new(),
                 unknown_mentions: vec!["nobody".into()],
             }),
@@ -556,6 +560,8 @@ pub(crate) mod tests {
                 message: Outgoing::in_chat("all", "@developer a"),
                 answer: Ok(PostPreview {
                     mentioned: true,
+                    channel: String::new(),
+                    note: None,
                     runs: vec![planned("developer")],
                     unknown_mentions: Vec::new(),
                 }),

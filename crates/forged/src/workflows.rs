@@ -15,13 +15,15 @@ mod work;
 
 pub use control::{Control, YOU_PAUSED, control};
 
-use crate::context::{self, Failed, Place};
+use crate::board::{self, Starter};
+use crate::context::{self, Failed, Place, said};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening};
 use crate::{git, worktrees};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
+use forge_core::chat;
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
@@ -65,7 +67,7 @@ pub struct Begin {
     pub project: Option<Slug>,
     /// The commit its branch starts from; the project's newest if none.
     pub commit: Option<String>,
-    /// Where it tells and asks you.
+    /// Where it tells and asks you, if it's about no card: on that then.
     pub channel: String,
     pub card: Option<i64>,
     /// The pull request it starts from, for a workflow that starts from
@@ -166,9 +168,14 @@ impl Starting {
         let Some(workflow) = factory.workflows.get(&begin.workflow) else {
             return refused(format!("there's no workflow `{id}` in workflows/"));
         };
-        if factory.channel(&begin.channel).is_none() {
-            return refused(format!("there's no channel #{}", begin.channel));
-        }
+        // A card's work talks on the card, whoever starts it.
+        let channel = match begin.card {
+            Some(card) => chat::Place::Card(card).to_string(),
+            None if factory.channel(&begin.channel).is_none() => {
+                return refused(format!("there's no channel #{}", begin.channel));
+            }
+            None => begin.channel.clone(),
+        };
         if let Some(why) = input_refused(tx.conn(), workflow, begin)? {
             return refused(why);
         }
@@ -204,7 +211,7 @@ impl Starting {
             version: workflow.version,
             config_snapshot: &self.loaded.snapshot,
             inputs: &inputs,
-            channel: &begin.channel,
+            channel: &channel,
             project: begin.project.as_ref().map(Slug::as_str),
             card: begin.card,
             worktree: in_branch.then_some(Worktree {
@@ -303,9 +310,11 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
     let prepared = work::prepare(daemon, host, &running).await?;
     // A commit this look records lands at the next, which comes at once.
     let again = !prepared.written.is_empty();
+    let secrets = crate::redaction::for_factory(daemon, host).await;
     let engine = Engine {
         loaded,
-        secrets: crate::redaction::for_factory(daemon, host).await,
+        follows: Starter::new(daemon, host, secrets.clone()).ok(),
+        secrets,
         you: daemon.me.handle(),
         ids: Arc::clone(&daemon.ids),
         prepared,
@@ -327,6 +336,7 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
         match begun {
             Begun::Run(run) => runs::spawn(Arc::clone(daemon), Arc::clone(host), run),
             Begun::Check(job) => check::spawn(daemon, host, job),
+            Begun::Follows(runs) => board::drive(daemon, host, runs),
         }
     }
     Ok(())
@@ -337,6 +347,8 @@ enum Begun {
     /// A bot step's run.
     Run(Run),
     Check(check::Job),
+    /// What follows on its card, now that it's done.
+    Follows(Vec<Run>),
 }
 
 /// What a look at the workflow runs works from.
@@ -347,6 +359,8 @@ struct Engine {
     ids: Arc<dyn forge_core::IdGen>,
     /// What was done in the runs' worktrees before the look.
     prepared: work::Prepared,
+    /// What starts what follows on a card.
+    follows: Option<Starter>,
     /// The workflow runs with a check under way.
     checking: HashSet<String>,
 }
@@ -400,7 +414,11 @@ impl Engine {
                 workflow_runs::set_status(tx, &run.id, WorkflowStatus::Completed, None)?;
                 let text = format!("workflow `{}` #{} is done.", run.workflow, run.number);
                 self.say(tx, run, &text)?;
-                Ok(None)
+                let (Some(starter), Some(card)) = (&self.follows, run.card) else {
+                    return Ok(None);
+                };
+                let follows = starter.follow(tx, card, board::Ended::Workflow(run))?;
+                Ok(Some(Begun::Follows(follows)))
             }
             Next::Start { step, attempt } => {
                 self.begin(tx, run, &workflow, step, attempt, &attempts)
@@ -621,7 +639,8 @@ impl Engine {
                 format!("what the check `{key}`'s commands said, which the bots' code wrote");
             opening.read(vec![read]);
         }
-        // The card as it is now, each field fenced by who wrote it.
+        // The card as it is now, each field fenced by who wrote it, and what
+        // was said on it but by this run's own steps.
         let card = run
             .card
             .map(|n| cards::get(tx.conn(), n))
@@ -631,7 +650,14 @@ impl Engine {
             Some(card) => {
                 opening.read(runs::trust::of_cards([card]));
                 let authors = cards::authors(tx.conn(), card.number)?;
-                Some((card.number, context::card_given(card, &authors)))
+                let mut given = context::card_given(card, &authors);
+                let said = said::on_card(tx.conn(), card.number, Some(&run.id), None)?;
+                if !said.text.is_empty() {
+                    given.push_str("\n\n");
+                    given.push_str(&said.text);
+                }
+                opening.read(said.sources);
+                Some((card.number, given))
             }
             None => None,
         };

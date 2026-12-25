@@ -30,7 +30,6 @@ pub use control::{RunControl, StopKind};
 use forge_core::Slug;
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
-use forge_core::board::Who;
 use forge_core::budget::RunBudget;
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
@@ -41,19 +40,19 @@ use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
-/// A request to start a bot in a channel.
+/// A request to start a bot where it's asked: in a channel, in its chat or
+/// on a card. A card's own run starts as [`crate::board`] says instead.
 #[derive(Debug, Clone, Copy)]
 pub struct Start<'a> {
     pub bot: &'a str,
-    /// Interactive, or a roll call (spec §6.2), which works no card.
+    /// Interactive, or a roll call (spec §6.2).
     pub mode: RunMode,
     pub channel: &'a str,
     pub trigger_message: Option<&'a str>,
     pub authorization: Authorization,
     /// The cards it's about (spec §6.2), in order: the one it's asked on,
     /// then those your message names as `#62`. The run works on their
-    /// project. The first whose bot this is becomes the run's card if it
-    /// can, but only for your own words, not for a request you approve.
+    /// project, and only reads the cards.
     pub cards: &'a [i64],
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
@@ -73,8 +72,8 @@ pub fn budgets_for(factory: &Factory, bot: &str) -> (Option<RunBudget>, i64) {
 
 /// Create a queued run whose conversation starts from `seed` instead of
 /// its channel's, in the caller's transaction: a card's task (spec
-/// §10.1), fixed as the card was when it started. [`spawn`] drives it once
-/// the transaction is in.
+/// §10.1), with the card and what was said on it as they were then.
+/// [`spawn`] drives it once the transaction is in.
 pub fn queue(tx: &mut Tx<'_>, new: NewRun<'_>, seed: &[ChatMessage]) -> Result<Run, StoreError> {
     let run = runs::insert(tx, new)?;
     for m in seed {
@@ -91,7 +90,7 @@ pub async fn start(
 ) -> Result<Run, StoreError> {
     let planned = Planned::new(daemon, host, req)?;
     let run = host
-        .write(daemon.now_ms(), move |tx| planned.start_in(tx))
+        .write(daemon.now_ms(), move |tx| planned.start_in(tx, None))
         .await?;
     spawn(Arc::clone(daemon), Arc::clone(host), run.clone());
     Ok(run)
@@ -144,25 +143,25 @@ impl Planned {
         })
     }
 
-    /// Make the run in `tx`.
-    pub fn start_in(&self, tx: &mut Tx<'_>) -> Result<Run, StoreError> {
+    /// The bot it asks.
+    pub fn bot(&self) -> &str {
+        &self.bot
+    }
+
+    /// Make the run in `tx`. If you asked it of the bot's own card and it
+    /// can't be that card's run, `not_as` is the card and why: Forge says so
+    /// where it answers.
+    pub fn start_in(
+        &self,
+        tx: &mut Tx<'_>,
+        not_as: Option<(i64, &str)>,
+    ) -> Result<Run, StoreError> {
         let (bot, channel) = (&self.bot, &self.channel);
         if let Some(id) = self.approved {
             approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
         }
-        // Decided with the run, so two messages naming the card at once
-        // give it one run.
-        let work = match self.approved {
-            // A bot's words give no bot a card to work.
-            Some(_) => None,
-            None => card_to_work(tx.conn(), &self.named, bot, self.mode, &self.linked)?,
-        };
-        let card = match &work {
-            Some(CardWork::Works(card, _)) => Some(card.number),
-            Some(CardWork::Cannot(..)) | None => None,
-        };
-        let default = self.default.as_ref();
-        let project = works_on(tx.conn(), work.as_ref(), &self.named, &self.linked, default)?;
+        let on = project_named(tx.conn(), &self.named, &self.linked)?;
+        let project = on.as_ref().or(self.default.as_ref());
         let workspace = if project.is_some() {
             WorkspaceKind::Checkout
         } else {
@@ -182,131 +181,33 @@ impl Planned {
                 config_snapshot: &self.loaded.snapshot,
                 budget_tokens: self.budget_tokens,
                 budget: self.budget.as_ref(),
-                project: project.as_ref().map(|p| p.id.as_str()),
-                workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
-                card,
+                project: project.map(|p| p.id.as_str()),
+                workspace_path: project.and_then(|p| p.path.to_str()),
+                card: None,
                 routine: None,
                 at_commit: None,
                 workflow: None,
             },
         )?;
-        match work {
-            Some(CardWork::Works(card, _)) => {
-                let slug = Slug::new(bot.as_str())
-                    .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
-                let what = cards::Started::Run {
-                    number: run.number,
-                    bot: &slug,
-                };
-                let columns = self.loaded.factory.columns(card.project.as_deref());
-                cards::started(tx, &card, columns, what)?;
-            }
-            Some(CardWork::Cannot(number, why)) => {
-                let text = format!(
-                    "{bot} answers as run #{} without working on #{number} as its card: {why}.",
-                    run.number
-                );
-                post_notice(tx, &self.notice_id, channel, &text, Some(&run.id))?;
-            }
-            None => {}
+        if let Some((number, why)) = not_as {
+            let text = format!(
+                "{bot} answers as run #{} without working on #{number} as its card: {why}.",
+                run.number
+            );
+            post_notice(tx, &self.notice_id, channel, &text, Some(&run.id))?;
         }
         Ok(run)
     }
 }
 
-/// What a run does about the cards your message names (spec §6.2).
-enum CardWork {
-    /// It's the card's own run, in the card's linked project (`None` for
-    /// the factory's own board).
-    Works(Box<cards::Card>, Option<Project>),
-    /// The card is the bot's but the run can't be its own: which, and why.
-    Cannot(i64, String),
-}
-
-/// What a run would work on, for the confirm line.
-pub struct WouldWork {
-    /// The card it would be the own run of.
-    pub card: Option<u64>,
-    /// Its project, if that isn't the default one.
-    pub project: Option<Slug>,
-}
-
-/// What a run of `bot` in `mode` would work on if your message naming
-/// `named` started it now; starting decides it again.
-pub async fn would_work(
-    host: &FactoryHost,
-    bot: &str,
-    mode: RunMode,
-    named: &[i64],
-) -> Result<WouldWork, StoreError> {
-    let (named, bot, linked) = (named.to_vec(), bot.to_string(), host.local.projects());
-    let default = host.local.default_project();
-    let read = move |c: &forge_store::Connection| {
-        let work = card_to_work(c, &named, &bot, mode, &linked)?;
-        let on = works_on(c, work.as_ref(), &named, &linked, default.as_ref())?;
-        let default = default.map(|p| p.id);
-        Ok(WouldWork {
-            card: match work {
-                Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
-                Some(CardWork::Cannot(..)) | None => None,
-            },
-            project: on.map(|p| p.id).filter(|id| Some(id) != default.as_ref()),
-        })
-    };
-    host.store.read(read).await
-}
-
-/// The project a run works on: its card's, else the one the cards your
-/// message names are on, else the default.
-fn works_on(
-    conn: &forge_store::Connection,
-    work: Option<&CardWork>,
-    named: &[i64],
-    linked: &[Project],
-    default: Option<&Project>,
-) -> Result<Option<Project>, StoreError> {
-    if let Some(CardWork::Works(_, project)) = work {
-        return Ok(project.clone());
-    }
-    Ok(project_named(conn, named, linked)?.or_else(|| default.cloned()))
-}
-
-/// The card a run of `bot` works, from the cards your message names: the
-/// first whose bot is `bot`. `None` when no card named is `bot`'s, or a run
-/// of `mode` only answers: then the cards are only what the run reads.
-fn card_to_work(
-    conn: &forge_store::Connection,
-    named: &[i64],
-    bot: &str,
-    mode: RunMode,
-    linked: &[Project],
-) -> Result<Option<CardWork>, StoreError> {
-    if mode.only_answers() {
-        return Ok(None);
-    }
-    for &number in named {
-        let Some(card) = cards::get(conn, number)? else {
-            continue;
-        };
-        let theirs = matches!(&card.assignee, Some(Who::Bot(b)) if b.as_str() == bot);
-        if !theirs {
-            continue;
-        }
-        if let Some(why) = cards::not_workable(conn, &card)? {
-            return Ok(Some(CardWork::Cannot(number, why)));
-        }
-        let Some(id) = card.project.clone() else {
-            return Ok(Some(CardWork::Works(Box::new(card), None)));
-        };
-        return Ok(Some(match linked.iter().find(|p| p.id.as_str() == id) {
-            Some(project) => CardWork::Works(Box::new(card), Some(project.clone())),
-            None => CardWork::Cannot(
-                number,
-                format!("it's on `{id}`, which isn't linked on this Mac"),
-            ),
-        }));
-    }
-    Ok(None)
+/// The project a run about the cards `named` would work on, for the confirm
+/// line, if that isn't the default one.
+pub async fn elsewhere(host: &FactoryHost, named: &[i64]) -> Result<Option<Slug>, StoreError> {
+    let (named, linked) = (named.to_vec(), host.local.projects());
+    let read = move |c: &forge_store::Connection| project_named(c, &named, &linked);
+    let on = host.store.read(read).await?.map(|project| project.id);
+    let default = host.local.default_project().map(|project| project.id);
+    Ok(on.filter(|id| Some(id) != default.as_ref()))
 }
 
 /// The project your message is about: the one every card it names is on. A

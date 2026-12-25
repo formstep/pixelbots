@@ -62,7 +62,7 @@ async fn a_card_moved_to_ready_starts_its_bot_once() {
     let summary = &runs(&client).await[0];
     assert_eq!(
         (summary.card, summary.channel.as_str()),
-        (Some(card.number), "@developer")
+        (Some(card.number), "#1")
     );
     assert_eq!(summary.authorization, "you_confirmed");
     assert_eq!(summary.project.as_deref(), Some("app"));
@@ -124,7 +124,7 @@ async fn a_card_moved_to_ready_starts_its_bot_once() {
     // The run's task is the card, as you wrote it.
     let first = &d.fake.requests()[0];
     let task = &first.messages.last().expect("the task").content;
-    assert!(task.contains("Card #1 is in Ready"), "{task}");
+    assert!(task.contains("Card #1 has you as its bot"), "{task}");
     assert!(
         task.contains("Its title, written by you:\nExport orders as CSV"),
         "{task}"

@@ -1,5 +1,9 @@
 //! Chat messages, in channel order. Posting one appends `message.posted`.
 
+mod on_card;
+
+pub use on_card::{said_on_card, told_of_card, yours_since};
+
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
 use forge_core::chat::{Place, Visibility, card_refs};
@@ -206,18 +210,6 @@ pub fn for_bots_up_to(
     let mut out: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
     out.reverse();
     Ok(out)
-}
-
-/// What you and bots said on card `number`, oldest first: not Forge's lines
-/// there, nor what's hidden from bots.
-pub fn said_on_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
-    let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM messages
-         WHERE channel = ?1 AND visibility = ?2 AND author_kind IN ('you', 'bot') ORDER BY seq"
-    ))?;
-    let place = Place::Card(number).to_string();
-    let rows = st.query_map(params![place, Visibility::All.as_str()], from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Share a message that was hidden from bots with the channel's bots.

@@ -5,11 +5,15 @@
 //! channel's other bots for `@all`. When nobody is mentioned, the channel's
 //! default bot answers, or the factory's lead where it has none, in a bot
 //! chat the bot itself, and on a card its bot, once its work has begun
-//! ([`answers_on_card`]; spec §6.2). Mentions written by bots never start
-//! runs. A message that's only a stop ends runs instead (`runs::stops`).
+//! ([`answers_on_card`]; spec §6.2). A card's own bot asked works on the
+//! card ([`to_card`]). Mentions written by bots never start runs. A message
+//! that's only a stop ends runs instead (`runs::stops`).
+
+mod to_card;
 
 use super::board::missing;
 use super::{Failure, admitting, host, message_info, run_summary, wire};
+use crate::board::{self, Held, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
@@ -24,14 +28,14 @@ use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
     BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
-    PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams,
+    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
 };
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, NewMessage};
-use forge_store::runs::Run;
 use forge_store::{StoreError, Tx};
 use std::path::Path;
 use std::sync::Arc;
+use to_card::{Came, Goes, goes, starter};
 
 /// The longest message you can post, in characters.
 const MAX_MESSAGE: usize = 100_000;
@@ -76,7 +80,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         return Err(Failure::invalid("the message is too long"));
     }
     let card = place(&host, &loaded.factory, &p.channel).await?;
-    let new = Posted {
+    let mut new = Posted {
         channel: &p.channel,
         text: &text,
         from: Origin::You,
@@ -86,16 +90,27 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         return Ok(PostResult {
             message: message_info(stop_runs(daemon, &host, new, whom).await?),
             runs: Vec::new(),
+            note: None,
             unknown_mentions: Vec::new(),
         });
     }
     let by = you_write(&loaded.factory, &p.channel, card.as_ref());
     let asked = asked(&loaded.factory, &text, by, you);
+    let starter = starter(daemon, &host).await?;
+    let written = (p.channel.as_str(), text.as_str());
+    let Goes { place, not_as } = goes(&host, &starter, &loaded.factory, written, &asked).await?;
+    new.channel = &place;
     let targets: Vec<_> = asked.runs().collect();
-    let (message, runs) = publish(daemon, &host, new, &targets).await?;
+    let said = Said {
+        starter: Some(starter),
+        not_as,
+        ..Said::new(daemon, &host, new, &targets)?
+    };
+    let (message, runs, note) = publish(daemon, &host, said).await?;
     Ok(PostResult {
         message: message_info(message),
         runs,
+        note,
         unknown_mentions: asked.unknown,
     })
 }
@@ -173,19 +188,20 @@ impl Origin {
     }
 }
 
-/// Store a message of yours and start a run for each of `targets`, with
-/// your authorization (spec §7.5), in one transaction.
+/// Store a message of yours and start what it asks for, with your
+/// authorization (spec §7.5), in one transaction; and how each of its runs
+/// started, and what else came of it.
 async fn publish(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
-    new: Posted<'_>,
-    targets: &[(&str, RunMode)],
-) -> Result<(messages::Message, Vec<forge_proto::RunSummary>), Failure> {
-    let said = Said::new(daemon, host, new, targets)?;
-    let (message, made) = host
+    said: Said,
+) -> Result<(messages::Message, Vec<RunSummary>, Option<String>), Failure> {
+    let (message, came) = host
         .write(daemon.now_ms(), move |tx| said.write(tx))
         .await?;
-    Ok((message, drive(daemon, host, made)))
+    let runs = came.runs.iter().map(run_summary).collect();
+    board::drive(daemon, host, came.runs);
+    Ok((message, runs, came.note))
 }
 
 /// Store a message of yours that's only a stop, and end the runs that are
@@ -216,6 +232,9 @@ struct Said {
     text: String,
     from: Origin,
     runs: Vec<Planned>,
+    /// What starts the card's work, if it's written on one.
+    starter: Option<Arc<Starter>>,
+    not_as: Option<(i64, String)>,
 }
 
 impl Said {
@@ -252,12 +271,14 @@ impl Said {
             text: new.text.to_string(),
             from: new.from,
             runs,
+            starter: None,
+            not_as: None,
         })
     }
 
-    /// Make the message and its runs in `tx`; [`drive`] the runs once it
-    /// commits.
-    fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Vec<Run>), StoreError> {
+    /// Make the message and what it starts in `tx`; [`board::drive`] the
+    /// runs once it commits.
+    fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Came), StoreError> {
         let message = messages::insert(
             tx,
             NewMessage {
@@ -273,28 +294,13 @@ impl Said {
                 approval: None,
             },
         )?;
-        let runs = self
-            .runs
-            .iter()
-            .map(|p| p.start_in(tx))
-            .collect::<Result<_, _>>()?;
-        Ok((message, runs))
+        let mut came = Came::default();
+        for planned in &self.runs {
+            let asked = (&message, self.not_as.as_ref());
+            came.of(tx, self.starter.as_deref(), planned, asked)?;
+        }
+        Ok((message, came))
     }
-}
-
-/// Drive the runs a committed transaction made, and say how each started.
-fn drive(
-    daemon: &Arc<Daemon>,
-    host: &Arc<FactoryHost>,
-    made: Vec<Run>,
-) -> Vec<forge_proto::RunSummary> {
-    made.into_iter()
-        .map(|run| {
-            let summary = run_summary(&run);
-            runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
-            summary
-        })
-        .collect()
 }
 
 /// The most of a shell command's output kept: its start and its end.
@@ -337,10 +343,12 @@ pub async fn shell_record(
         text: &text,
         from: Origin::Shell(visibility),
     };
-    let (message, runs) = publish(daemon, &host, new, &targets).await?;
+    let said = Said::new(daemon, &host, new, &targets)?;
+    let (message, runs, note) = publish(daemon, &host, said).await?;
     Ok(PostResult {
         message: message_info(message),
         runs,
+        note,
         unknown_mentions: Vec::new(),
     })
 }
@@ -378,8 +386,8 @@ fn keep_ends(text: &str) -> String {
     )
 }
 
-/// Which runs `post` would start, so you can confirm them (spec §6.2),
-/// and which card each would work.
+/// Where `post` would put a message and what it would start, so you can
+/// confirm it (spec §6.2).
 pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
@@ -390,47 +398,68 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     if stop(f, &p.channel, &p.text, you).is_some() {
         return Ok(PostPreview {
             mentioned: false,
+            channel: p.channel.clone(),
             runs: Vec::new(),
+            note: None,
             unknown_mentions: Vec::new(),
         });
     }
     let by = you_write(f, &p.channel, card.as_ref());
     let asked = asked(f, &p.text, by, you);
+    let starter = starter(daemon, &host).await?;
+    let to = goes(&host, &starter, f, (&p.channel, &p.text), &asked).await?;
     // A message that mentions only you is one with no mention: nothing to
     // confirm.
     let mentioned = mentions(&p.text)
         .iter()
         .any(|m| f.bots.contains_key(m.as_str()) || !you(m));
-    let targets: Vec<_> = asked.runs().collect();
-    Ok(PostPreview {
+    let mut preview = PostPreview {
         mentioned,
-        runs: planned(&host, f, &targets, &about(&p.channel, &p.text)).await?,
-        unknown_mentions: asked.unknown,
-    })
+        channel: to.place,
+        runs: Vec::new(),
+        note: None,
+        unknown_mentions: Vec::new(),
+    };
+    let about = about(&preview.channel, &p.text);
+    for (bot, _) in asked.runs() {
+        plan(&host, &starter, (f, bot), &about, &mut preview).await?;
+    }
+    preview.unknown_mentions = asked.unknown;
+    Ok(preview)
 }
 
-/// The runs `targets` would be, as you confirm them (spec §6.2): each
-/// bot's model, and the card of those it's `about` it would work.
-async fn planned(
+/// Add to `preview` what asking `bot` with your message comes to: a run,
+/// with its model, or the work on the card it's written on. The message is
+/// `about` these cards.
+async fn plan(
     host: &FactoryHost,
-    factory: &Factory,
-    targets: &[(&str, RunMode)],
+    starter: &Arc<Starter>,
+    (factory, bot): (&Factory, &str),
     about: &[i64],
-) -> Result<Vec<PlannedRun>, Failure> {
-    let mut planned = Vec::with_capacity(targets.len());
-    for &(id, mode) in targets {
-        let would = runs::would_work(host, id, mode, about).await?;
-        planned.push(PlannedRun {
-            bot: id.to_string(),
-            model: factory
-                .bots
-                .get(id)
-                .and_then(|bot| crate::context::model(factory, bot)),
-            card: would.card,
-            project: would.project.map(|p| p.to_string()),
-        });
+    preview: &mut PostPreview,
+) -> Result<(), Failure> {
+    let mut card = None;
+    if let Some(number) = Place::card_of(&preview.channel) {
+        match to_card::would(host, starter, number, bot).await? {
+            Some(Ok(workflow)) => {
+                card = Some(wire(number));
+                preview.note = workflow.map(|w| to_card::works(w.as_str(), number));
+            }
+            Some(Err(Held::Going(why))) => {
+                preview.note = Some(to_card::waits(bot, number, &why));
+                return Ok(());
+            }
+            Some(Err(Held::Cannot(_))) | None => {}
+        }
     }
-    Ok(planned)
+    let model = factory.bots.get(bot);
+    preview.runs.push(PlannedRun {
+        bot: bot.to_string(),
+        model: model.and_then(|bot| crate::context::model(factory, bot)),
+        card,
+        project: runs::elsewhere(host, about).await?.map(|p| p.to_string()),
+    });
+    Ok(())
 }
 
 pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Failure> {

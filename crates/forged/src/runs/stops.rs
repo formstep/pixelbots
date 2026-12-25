@@ -1,5 +1,7 @@
 //! What your message that's only a stop does (spec §6.2): it ends the runs
-//! it's about and starts none, and Forge says in one line what came of it.
+//! it's about and starts none, and Forge says in one line what came of it. On
+//! a card that's all that works on it, its workflow run too; a stop in a chat
+//! leaves cards alone, and names those at work.
 //! Which message is one is `forge_core::chat::stop`'s to say.
 //!
 //! The runs are read in the transaction that keeps your message, so a run
@@ -9,13 +11,14 @@
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
+use crate::workflows::{Control, control};
 use forge_core::chat::{Place, Stop};
 use forge_core::run::RunStatus;
 use forge_core::text::listed;
 use forge_core::workflow::WorkflowStatus;
 use forge_store::runs::{self, Run};
 use forge_store::workflow_runs::{self, WorkflowRun};
-use forge_store::{Connection, StoreError};
+use forge_store::{Connection, StoreError, cards};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,9 +34,12 @@ pub struct Going {
     channel: String,
     /// The runs it ends, oldest first.
     runs: Vec<Run>,
-    /// The workflow runs in the channel, which go on, each with its runs
-    /// under way.
+    /// The workflow runs in the channel, each with its runs under way: they
+    /// go on, but on a card they end.
     workflows: Vec<(WorkflowRun, Vec<Run>)>,
+    /// The cards at work that you may have meant, but which only a stop on
+    /// the card ends, each with who works on it.
+    cards: Vec<(String, i64)>,
     /// The same bots' runs in other channels, which go on.
     elsewhere: Vec<Run>,
 }
@@ -47,15 +53,25 @@ impl Going {
         };
         let active = [RunStatus::Queued, RunStatus::Running, RunStatus::Waiting];
         let active = runs::with_status(conn, &active)?.into_iter();
+        let on = Place::card_of(channel);
+        // A card's work from before it talked there is the card's too.
+        let of_card = |card: Option<i64>| on.is_some() && card == on;
         let (here, elsewhere): (Vec<Run>, Vec<Run>) = active
             .filter(|run| told(&run.bot))
-            .partition(|run| run.channel == channel);
+            .partition(|run| run.channel == channel || of_card(run.card));
+        let (at_cards, elsewhere) = elsewhere
+            .into_iter()
+            .partition(|run| on.is_none() && run.card.is_some());
         let mut going = Self {
             channel: channel.to_string(),
             runs: Vec::new(),
             workflows: Vec::new(),
+            cards: Vec::new(),
             elsewhere,
         };
+        for run in at_cards {
+            going.at_card(run.bot, run.card);
+        }
         for run in here {
             let id = run.workflow_run.as_deref();
             let of = id.map(|id| workflow_runs::get(conn, id)).transpose()?;
@@ -64,14 +80,30 @@ impl Going {
                 None => going.runs.push(run),
             }
         }
-        // One may be at a check, which no bot runs.
-        if *whom == Stop::Everyone {
-            let running = workflow_runs::with_status(conn, WorkflowStatus::Running)?;
-            for workflow in running.into_iter().filter(|w| w.channel == channel) {
-                going.runs_of(workflow);
+        // One may be at a check, which no bot runs, or on a card wait for you.
+        let card = on.map(|card| cards::get(conn, card)).transpose()?.flatten();
+        let its_bot = card.as_ref().and_then(|card| card.assignee.as_ref()?.bot());
+        if *whom == Stop::Everyone || its_bot.is_some_and(|bot| told(&bot.to_string())) {
+            let mut all = workflow_runs::with_status(conn, WorkflowStatus::Running)?;
+            if on.is_some() {
+                all.extend(workflow_runs::with_status(conn, WorkflowStatus::Paused)?);
+            }
+            for workflow in all {
+                if workflow.channel == channel || of_card(workflow.card) {
+                    going.runs_of(workflow);
+                } else if on.is_none() && !going.cards.iter().any(|c| Some(c.1) == workflow.card) {
+                    let who = format!("The workflow `{}`", workflow.workflow);
+                    going.at_card(who, workflow.card);
+                }
             }
         }
         Ok(going)
+    }
+
+    /// `who` is at work on `card`, if that's one, said once.
+    fn at_card(&mut self, who: String, card: Option<i64>) {
+        let at = card.map(|card| (who, card));
+        self.cards.extend(at.filter(|at| !self.cards.contains(at)));
     }
 
     /// The runs under way of `workflow`, listed from now on.
@@ -86,7 +118,10 @@ impl Going {
 
     /// End the runs it's about as you cancel one ([`super::cancel`]), and
     /// say in the channel what came of it once they have ended.
-    pub async fn stop(self, daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    pub async fn stop(mut self, daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+        if self.is_on_a_card() {
+            self.end_workflows(daemon, host).await?;
+        }
         let ids: Arc<[String]> = self.runs.iter().map(|run| run.id.clone()).collect();
         end(daemon, host, &ids).await?;
         let notice = daemon.ids.new_uuid().to_string();
@@ -95,6 +130,29 @@ impl Going {
             post_notice(tx, &notice, &self.channel, &text, None)
         })
         .await
+    }
+
+    fn is_on_a_card(&self) -> bool {
+        Place::card_of(&self.channel).is_some()
+    }
+
+    /// Cancel the workflow runs here, first, so that none starts its next
+    /// step; their runs then end as the others do. One that ended meanwhile
+    /// isn't said to have been stopped.
+    async fn end_workflows(
+        &mut self,
+        daemon: &Daemon,
+        host: &FactoryHost,
+    ) -> Result<(), StoreError> {
+        for (workflow, runs) in std::mem::take(&mut self.workflows) {
+            self.runs.extend(runs);
+            match control(daemon, host, workflow.number, Control::Cancel).await {
+                Ok(_) => self.workflows.push((workflow, Vec::new())),
+                Err(StoreError::Conflict(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
     }
 
     /// The line about it: `now` are the runs it's about as they are now.
@@ -124,7 +182,14 @@ impl Going {
             let are = if still.len() == 1 { "is" } else { "are" };
             said.push(format!("{} {are} still stopping.", theirs(still)));
         }
-        said.extend(self.workflows.iter().map(|(w, runs)| goes_on(w, runs)));
+        said.extend(self.workflows.iter().map(|(w, runs)| {
+            if self.is_on_a_card() {
+                format!("Stopped the workflow `{}`.", w.workflow)
+            } else {
+                goes_on(w, runs)
+            }
+        }));
+        said.extend(at_work(&self.cards));
         if nothing {
             said.extend(self.elsewhere.iter().take(MAX_ELSEWHERE).map(is_elsewhere));
             match self.elsewhere.len().saturating_sub(MAX_ELSEWHERE) {
@@ -216,6 +281,21 @@ fn goes_on(workflow: &WorkflowRun, runs: &[Run]) -> String {
         "The workflow `{}` goes on{with}: `forge workflow cancel {}` stops it.",
         workflow.workflow, workflow.number
     )
+}
+
+/// `developer is still at work on #83 and #84.`: each once.
+fn at_work(cards: &[(String, i64)]) -> Vec<String> {
+    let mut each: Vec<(&str, Vec<String>)> = Vec::new();
+    for (who, card) in cards {
+        let card = format!("#{card}");
+        match each.iter_mut().find(|(known, _)| known == who) {
+            Some((_, on)) => on.push(card),
+            None => each.push((who, vec![card])),
+        }
+    }
+    let each = each.into_iter();
+    each.map(|(who, on)| format!("{who} is still at work on {}.", listed(&on)))
+        .collect()
 }
 
 fn is_elsewhere(run: &Run) -> String {

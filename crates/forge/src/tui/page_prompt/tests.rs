@@ -35,6 +35,8 @@ pub(crate) fn send(app: &mut App) -> Vec<Effect> {
         message: message.clone(),
         answer: Ok(PostPreview {
             mentioned: false,
+            channel: String::new(),
+            note: None,
             runs: vec![planned("lead")],
             unknown_mentions: Vec::new(),
         }),
@@ -386,6 +388,8 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
         run.card = card;
         PostPreview {
             mentioned: false,
+            channel: String::new(),
+            note: None,
             runs: vec![run],
             unknown_mentions: Vec::new(),
         }
@@ -443,6 +447,8 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
     assert_eq!(message.whole(), "@developer split it\nfrom board · #64");
     let preview = PostPreview {
         mentioned: true,
+        channel: String::new(),
+        note: None,
         runs: vec![planned("developer")],
         unknown_mentions: Vec::new(),
     };
@@ -482,6 +488,8 @@ fn a_message_you_no_longer_confirm_there_is_a_draft() {
         message,
         answer: Ok(PostPreview {
             mentioned: true,
+            channel: String::new(),
+            note: None,
             runs: vec![planned("developer")],
             unknown_mentions: Vec::new(),
         }),

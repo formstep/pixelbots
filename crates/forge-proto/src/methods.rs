@@ -511,7 +511,16 @@ pub struct PostPreview {
     /// something to confirm. False for the bot that answers what names
     /// nobody, or nothing.
     pub mentioned: bool,
+    /// Where it goes: where it's written, or to the card it names, if it
+    /// starts or continues the work there (spec §6.2). Empty from a forged
+    /// that always leaves it where it's written.
+    #[serde(default)]
+    pub channel: String,
     pub runs: Vec<PlannedRun>,
+    /// What comes of it that no run says, in Forge's words: a card's
+    /// workflow works on it, or it waits for what works on the card.
+    #[serde(default)]
+    pub note: Option<String>,
     #[serde(default)]
     pub unknown_mentions: Vec<String>,
 }
@@ -522,8 +531,8 @@ pub struct PlannedRun {
     /// The model it runs in Claude Code; none is Claude Code's default.
     #[serde(default)]
     pub model: Option<String>,
-    /// The card it would work as the card's own run: one the message names
-    /// as `#62` whose bot this is (spec §6.2). It moves to In progress.
+    /// The card whose work it would start, being its bot (spec §6.2): the
+    /// card's workflow, if it has one, else a run. It moves to In progress.
     #[serde(default)]
     pub card: Option<u64>,
     /// The project it would work on, if that isn't the default one: the
@@ -534,9 +543,13 @@ pub struct PlannedRun {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostResult {
+    /// It, in the place it went to.
     pub message: MessageInfo,
     /// Runs started by this message: its @mentions, or a bot chat's bot.
     pub runs: Vec<RunSummary>,
+    /// What came of it that no run says, as in [`PostPreview`].
+    #[serde(default)]
+    pub note: Option<String>,
     /// @mentions that don't match a bot.
     #[serde(default)]
     pub unknown_mentions: Vec<String>,

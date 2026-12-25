@@ -1,10 +1,10 @@
 //! `#62` in your message names card 62 (spec §6.2): every bot you ask reads
-//! it, the card's own bot works it as the card's run when it can, and the
-//! card lists the messages that name it. Only what you type names a card:
-//! shell output and bots' words start nothing.
+//! it, and the card lists the messages that name it. A message that names one
+//! card and its own bot alone goes to the card, where that bot works it. Only
+//! what you type names a card: shell output and bots' words start nothing.
 
 use crate::harness::{
-    Daemon, board_rules, call, command, event, events, next_event, post, resolve, runs,
+    Daemon, board_rules, call, command, event, events, next_ask, next_event, post, resolve, runs,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -55,10 +55,11 @@ fn asked_with(d: &Daemon, needle: &str) -> Vec<String> {
 }
 
 /// Which bot each run posting `text` in `#all` would start, and the card
-/// it would work: the confirm line.
-async fn planned(client: &Client, text: &str) -> Vec<(String, Option<u64>)> {
+/// it would work, with where the message goes: the confirm line.
+async fn planned(client: &Client, text: &str) -> (String, Vec<(String, Option<u64>)>) {
     let preview = previewed(client, text).await;
-    preview.runs.into_iter().map(|r| (r.bot, r.card)).collect()
+    let runs = preview.runs.into_iter().map(|r| (r.bot, r.card));
+    (preview.channel, runs.collect())
 }
 
 /// What posting `text` in `#all` would start.
@@ -146,8 +147,8 @@ fn the_tui_links_the_cards_forged_reads() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
-    let d = Daemon::start([FakeTurn::text("On it."), FakeTurn::text("Read it.")]).await;
+async fn naming_cards_gives_bots_their_context_and_one_to_its_own_bot_alone_is_its_work() {
+    let d = Daemon::start(["Read.", "Read it.", "On it."].map(FakeTurn::text)).await;
     let (client, mut notes) = d.watcher().await;
     let export = card(
         &client,
@@ -168,13 +169,11 @@ async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
         export.number, yours.number
     );
 
-    // The confirm line says which run works which card.
+    // Asked with another, and about another card, its bot only reads it.
+    let both = vec![("developer".to_string(), None), ("lead".to_string(), None)];
     assert_eq!(
         planned(&client, &text).await,
-        [
-            ("developer".to_string(), Some(export.number)),
-            ("lead".to_string(), None)
-        ]
+        ("all".to_string(), both.clone())
     );
 
     let posted = post(&client, "all", &text).await;
@@ -185,74 +184,52 @@ async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
         .map(|r| (r.bot, r.card))
         .collect();
     worked.sort();
-    assert_eq!(
-        worked,
-        [
-            ("developer".to_string(), Some(export.number)),
-            ("lead".to_string(), None)
-        ],
-        "only the card's own bot works it"
-    );
+    assert_eq!(worked, both);
 
     let export = shown(&client, export.number).await;
-    assert_eq!(export.card.column, CardColumn::InProgress);
     assert_eq!(
-        kinds(&export),
-        [
-            "card.created",
-            "card.mentioned",
-            "card.moved",
-            "card.started",
-            "run.completed"
-        ]
+        export.card.column,
+        CardColumn::Backlog,
+        "a card read moves nowhere"
     );
+    assert_eq!(kinds(&export), ["card.created", "card.mentioned"]);
     let mentioned = &export.activity[1].data;
     assert_eq!(
         (mentioned["channel"].as_str(), mentioned["by"].as_str()),
         (Some("all"), Some("you"))
     );
     let yours = shown(&client, yours.number).await;
-    assert_eq!(
-        yours.card.column,
-        CardColumn::Backlog,
-        "a card read moves nowhere"
-    );
     assert_eq!(kinds(&yours), ["card.created", "card.mentioned"]);
 
-    // Both read both cards as they were when they started; only the
-    // developer is told the card is its task.
-    let own = asked_with(&d, "This run is the card's own");
-    assert_eq!(own.len(), 1, "{own:?}");
-    assert!(
-        own[0].contains("Its description, written by you:\nGET /orders.csv with a header row"),
-        "{}",
-        own[0]
-    );
-    assert!(
-        own[0].contains("in the column In progress; its bot is developer"),
-        "{}",
-        own[0]
-    );
-    assert_eq!(asked_with(&d, "Pick the CSV columns").len(), 2);
+    // Both read both cards as they were when they started.
+    let read = asked_with(&d, "Pick the CSV columns");
+    assert_eq!(read.len(), 2, "{read:?}");
+    for read in &read {
+        for given in [
+            "Its description, written by you:\nGET /orders.csv with a header row",
+            "in the column Backlog; its bot is developer. It's here to read",
+        ] {
+            assert!(read.contains(given), "{read}");
+        }
+    }
+    assert_eq!(asked_with(&d, "it's your task now").len(), 0);
 
-    // Named again once its run has ended, it's worked again: it doesn't
-    // move, as it's in progress already.
-    let again = post(
-        &client,
-        "all",
-        &format!("@developer #{} again", export.card.number),
-    )
-    .await;
-    event(
-        &mut notes,
-        "run.completed",
-        &format!("run:{}", again.runs[0].number),
-    )
-    .await;
-    let export = shown(&client, export.card.number).await;
+    // Named to its bot alone, and no other card: that's work on the card,
+    // where the message goes.
+    let n = export.card.number;
+    let text = format!("@developer #{n} please");
+    let works = vec![("developer".to_string(), Some(n))];
+    assert_eq!(planned(&client, &text).await, (format!("#{n}"), works));
+    let posted = post(&client, "all", &text).await;
+    assert_eq!(posted.message.channel, format!("#{n}"));
+    assert_eq!(posted.runs[0].card, Some(n));
+    all_ended(&mut notes, &posted.runs).await;
+    assert_eq!(asked_with(&d, "it's your task now").len(), 1);
+    let export = shown(&client, n).await;
+    assert_eq!(export.card.column, CardColumn::InProgress);
     assert_eq!(
-        kinds(&export)[5..],
-        ["card.mentioned", "card.started", "run.completed"]
+        kinds(&export)[2..],
+        ["card.moved", "card.started", "run.completed"]
     );
 }
 
@@ -297,7 +274,9 @@ async fn a_card_its_bot_cant_work_now_is_only_read_and_forge_says_why() {
         (&waiting, format!("it waits for #{}", first.number)),
         (
             &elsewhere,
-            "it's on `shop`, which isn't linked on this Mac".to_string(),
+            "it's on `shop`, which isn't linked on this Mac; link it with `forge project link \
+             shop <folder>`"
+                .to_string(),
         ),
     ] {
         let posted = post(&client, "all", &format!("@developer #{}", card.number)).await;
@@ -322,13 +301,12 @@ async fn a_card_its_bot_cant_work_now_is_only_read_and_forge_says_why() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_gets_one_run_however_many_messages_name_it_at_once() {
+async fn of_two_messages_at_once_one_starts_the_card_and_one_run_follows_for_the_other() {
     let d = Daemon::start([
         command("cargo test"),
-        command("cargo test"),
         FakeTurn::text("Stopped."),
+        command("cargo test"),
         FakeTurn::text("Stopped too."),
-        FakeTurn::text("Done."),
     ])
     .await;
     let dir = tempfile::tempdir().expect("temp project");
@@ -342,59 +320,44 @@ async fn a_card_gets_one_run_however_many_messages_name_it_at_once() {
     .await;
     let n = export.number;
 
-    // Both commands ask, so neither run ends before both have started.
+    // Its command asks, so the first run goes on until both are in.
     let (take, too) = (
         format!("@developer take #{n}"),
         format!("@developer #{n} too"),
     );
     let (one, two) = tokio::join!(post(&client, "all", &take), post(&client, "all", &too));
-    let started: Vec<RunSummary> = one.runs.into_iter().chain(two.runs).collect();
-    let working: Vec<u64> = started
-        .iter()
-        .filter(|r| r.card == Some(n))
-        .map(|r| r.number)
-        .collect();
-    assert_eq!(working.len(), 1, "{started:?}");
-    let other = started
-        .iter()
-        .find(|r| r.card.is_none())
-        .expect("the other run");
-    let said = notices(&client).await;
-    let expected = format!(
-        "developer answers as run #{} without working on #{n} as its card: its run #{} is still \
-         going.",
-        other.number, working[0]
+    for posted in [&one, &two] {
+        assert_eq!(posted.message.channel, format!("#{n}"));
+    }
+    let (started, kept) = if one.runs.is_empty() {
+        (two, one)
+    } else {
+        (one, two)
+    };
+    assert_eq!((started.runs.len(), started.note), (1, None));
+    assert_eq!(started.runs[0].card, Some(n));
+    let waits = format!(
+        "it waits on #{n}: its run #1 is still going, and developer reads it when that ends"
     );
-    assert!(said.contains(&expected), "{said:?}");
+    assert_eq!((kept.runs, kept.note), (Vec::new(), Some(waits)));
 
-    // Deny each command as it asks until both runs end: they share the
-    // checkout, so they may take turns.
-    let mut open: BTreeSet<String> = started
-        .iter()
-        .map(|r| format!("run:{}", r.number))
-        .collect();
-    while !open.is_empty() {
-        let e = next_event(&mut notes, "an ask or a run's end", |e| {
-            e.kind == "approval.requested"
-                || (e.kind == "run.completed" && open.contains(&e.subject))
-        })
-        .await;
-        if e.kind == "run.completed" {
-            open.remove(&e.subject);
-            continue;
-        }
-        let ask = e.data["id"].as_u64().expect("an approval id");
+    for run in ["run:1", "run:2"] {
+        let ask = next_ask(&mut notes).await;
         resolve(&client, ask, GrantScope::Deny, None)
             .await
             .expect("denied");
+        event(&mut notes, "run.completed", run).await;
     }
+    let all = runs(&client).await;
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().all(|r| r.card == Some(n)), "{all:?}");
     let export = shown(&client, n).await;
     assert_eq!(
         kinds(&export)
             .iter()
             .filter(|k| **k == "card.started")
             .count(),
-        1
+        2
     );
 }
 

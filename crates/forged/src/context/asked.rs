@@ -3,7 +3,7 @@
 //! roll call. What
 //! others wrote is fenced in it as data (spec §16.1).
 
-use super::{fenced, untrusted};
+use super::{fenced, untrusted, whereabouts};
 use crate::runs::roll_calls::SILENT;
 use forge_core::routine::Routine;
 use std::fmt::Write as _;
@@ -64,11 +64,14 @@ pub struct Step<'a> {
     pub number: i64,
     pub key: &'a str,
     pub attempt: u32,
+    /// Where what it says is read.
     pub channel: &'a str,
     /// What the routine that started the workflow run was told.
     pub started: Option<&'a crate::workflows::Told>,
-    /// The card it works on, and its title and description as
-    /// [`card_given`] says them.
+    /// The card it works on, with its title and description as
+    /// [`card_given`] says them and what was said on it.
+    ///
+    /// [`card_given`]: super::card_given
     pub card: Option<(i64, &'a str)>,
     /// What the steps it needs said, by key.
     pub before: &'a [(String, String)],
@@ -94,13 +97,13 @@ impl Step<'_> {
             number,
             key,
             attempt,
-            channel,
             ..
         } = self;
         let mut text = format!(
             "forge: You're step `{key}` of the workflow `{workflow}`, run #{number}, attempt \
-             {attempt}. Nobody is at the keyboard: what you say is read later, in #{channel}. \
-             Forge checks what the step must pass, not what you say of it."
+             {attempt}. Nobody is at the keyboard: what you say is read later, {}. Forge checks \
+             what the step must pass, not what you say of it.",
+            whereabouts(self.channel)
         );
         if let Some(started) = self.started {
             let _ = write!(

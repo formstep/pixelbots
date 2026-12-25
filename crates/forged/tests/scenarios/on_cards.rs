@@ -149,6 +149,11 @@ async fn your_at_qa(client: &Client, notes: &mut UnboundedReceiver<Notification>
         said_in(client, "#1").await,
         [
             line("you", text, "you"),
+            line(
+                "forge",
+                "you asked for card #1: qa works on it as run #1.",
+                "forge"
+            ),
             line("qa", "Tested; proposed a skill change.", "bot")
         ]
     );
@@ -494,7 +499,8 @@ async fn who_answers_on_a_card_is_by_its_column_its_bot_and_who_you_name() {
             assert_eq!(run.channel, place, "{what}");
             event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
         }
-        let answers = said_in(&client, &place).await.split_off(1);
+        let mut answers = said_in(&client, &place).await;
+        answers.retain(|(_, _, kind)| kind == "bot");
         assert_eq!(answers.len(), starts.len(), "on the card: {what}");
     }
 }

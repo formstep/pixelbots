@@ -9,7 +9,8 @@
 //! Forge knows of its bot's work; and for the factory's lead, how the whole
 //! factory is ([`overview`]).
 //! The memories and notes it's given with them are [`Opening`]'s. A run
-//! queued with its seed ([`super::queue`]) has a journal from the start.
+//! queued with its seed ([`super::queue`]), as a card's own is, has a journal
+//! from the start.
 
 use super::opening::Opening;
 use super::{journal, trust};
@@ -24,7 +25,7 @@ use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::{ChatMessage, Role};
-use forge_store::cards::{self, Authors, Card};
+use forge_store::cards::{Authors, Card};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError, Tx, run_messages};
@@ -131,7 +132,7 @@ impl Read {
         let in_setup =
             run.authorization == Authorization::YouConfirmed && crate::setups::open_for(conn, run)?;
         Ok(Self {
-            cards: cards_about(conn, &run.channel, trigger.as_ref())?,
+            cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,
             history,
             in_setup,
@@ -166,7 +167,7 @@ impl Read {
         // reads what it started from.
         let mut after = Vec::new();
         let on = Place::card_of(&run.channel);
-        if let Some(text) = context::cards_given(&cards, on, run.card, |p| factory.columns(p)) {
+        if let Some(text) = context::cards_given(&cards, on, |p| factory.columns(p)) {
             after.push(ChatMessage::user(text));
         }
         // What it reads that taints it (spec §16.1), marked as it's given.
@@ -239,26 +240,16 @@ impl First {
     }
 }
 
-/// The cards a run in `channel` is about, each with who wrote its title and
-/// description: the one `channel` is, whoever asks there, then those the
-/// message that started it names as `#62`. Only a message you typed for bots
-/// to read names cards (spec §6.2), not shell output or a bot's words.
-fn cards_about(
-    conn: &Connection,
-    channel: &str,
-    trigger: Option<&Message>,
-) -> Result<Vec<(Card, Authors)>, StoreError> {
+/// The cards a run in `channel` is about: the one `channel` is, whoever asks
+/// there, then those the message that started it names as `#62`. Only a
+/// message you typed for bots to read names cards (spec §6.2), not shell
+/// output or a bot's words.
+fn about(channel: &str, trigger: Option<&Message>) -> Vec<i64> {
     let on = Place::card_of(channel);
     let named = trigger.filter(|m| names_cards(m)).map(|m| &m.text);
     let named = named.map_or_else(Vec::new, |text| card_refs(text));
     let named = named.into_iter().filter(|number| on != Some(*number));
-    let mut about = Vec::new();
-    for number in on.into_iter().chain(named) {
-        if let Some(card) = cards::get(conn, number)? {
-            about.push((card, cards::authors(conn, number)?));
-        }
-    }
-    Ok(about)
+    on.into_iter().chain(named).collect()
 }
 
 /// Whether the `#62`s in `message` name cards: you typed it, for bots to
