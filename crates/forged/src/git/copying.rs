@@ -291,6 +291,15 @@ mod tests {
         with.commit();
         let uses = left_short(with.at(), &with.env).await;
         assert_eq!(uses, Ok(Some("it uses submodules")));
+
+        // A repository committed inside another, which no `.gitmodules` names.
+        let inner = Repo::new().await;
+        let (at, env) = (inner.at(), &*inner.env);
+        let tip = branch(at, env, "main").await.unwrap().expect("there").tip;
+        let entry = format!("160000,{tip},lib");
+        sh(at, &["update-index", "--add", "--cacheinfo", &entry]);
+        sh(at, &["commit", "-q", "-m", "lib"]);
+        assert_eq!(left_short(at, env).await, Ok(Some("it uses submodules")));
     }
 
     #[tokio::test]

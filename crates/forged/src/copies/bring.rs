@@ -208,6 +208,8 @@ mod tests {
             (".env\n", "inside the folder"),
             (".git", "Git's own"),
             ("web/.GIT/config", "Git's own"),
+            // Git ignores this one, so only its not being there refuses it.
+            ("web/.env", "it isn't there"),
             ("nowhere", "it isn't there"),
             ("linked", "it's a link"),
             ("linked/secret.txt", "a link leads to it"),
