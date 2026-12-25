@@ -7,7 +7,7 @@ use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, five, running};
-use crate::tui::keys::tests::{ctrl, planned, press, run, type_text};
+use crate::tui::keys::tests::{confirm, ctrl, planned, press, run, type_text};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
@@ -393,6 +393,37 @@ fn the_projects_screens_as_drawn_without_a_sidebar() {
         );
         assert_holds(&shown, NARROW, "its top");
     }
+}
+
+/// The lead is Travis on its cards, under the columns, on a card's page and
+/// on the rule; every other bot has its id.
+#[test]
+fn the_lead_has_its_name_wherever_a_bot_is_named() {
+    let holds = |app: &App, sketch: &str| {
+        let shown = rows(&buffer(app, &Theme::color(), 80, 24));
+        assert_holds(&shown, sketch, "the lead");
+    };
+    let mut app = on_board(three(), ALL);
+    let mut led = card(98, CardColumn::Review, "Ask the shops");
+    led.assignee = Some(Actor::Bot("lead".into()));
+    led = running(led, 98, RunStatus::Interrupted);
+    led.run.as_mut().expect("its run").bot = "lead".into();
+    let mut all = board(ALL);
+    all.cards.push(led);
+    app.update(Msg::Board(BoardMsg::Loaded(all)));
+    app.board.pick(98);
+    let shown = rows(&buffer(&app, &Theme::color(), 200, 24)).join("\n");
+    assert!(shown.contains(" ✹  Travis · ■ interrupted"), "{shown}");
+    // Where the card has no room for it, the rows under the columns do.
+    holds(&app, "   for         Travis");
+    press(&mut app, KeyCode::Enter);
+    holds(&app, "   #98 Ask the shops\n   review · ✹ Travis");
+
+    let mut app = chat();
+    type_text(&mut app, "@lead @qa how far is it?");
+    confirm(&mut app, &["lead", "qa"]);
+    let shown = rows(&buffer(&app, &Theme::color(), 80, 24)).join("\n");
+    assert!(shown.contains("── starts Travis, qa · ⏎ start"), "{shown}");
 }
 
 const NARROW: &str = "   csv-export   with Travis, developer, qa, designer
