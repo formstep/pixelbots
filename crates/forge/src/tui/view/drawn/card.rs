@@ -3,6 +3,10 @@
 
 use super::{assert_holds, rows};
 use crate::tui::app::{App, Msg};
+use crate::tui::card_page::tests::unopened::{unopened, unopened_at_length};
+use crate::tui::card_page::tests::written::{
+    confirming, in_a_workflow, interrupted, waiting_for_a_card,
+};
 use crate::tui::card_page::tests::{
     BIG, SMALL, Size, asking, asks_for, at_work, broken_off, ended_twice, ends, in_backlog,
     long_text, resize, silent,
@@ -32,11 +36,7 @@ const STATES: &[State] = &[
     ("d. Failed", || broken_off(RunStatus::Failed)),
     ("d. Stopped", || broken_off(RunStatus::Cancelled)),
     ("e. A long text, as the card opens", long_text),
-    ("e. A long text, after home", || {
-        let mut app = long_text();
-        press(&mut app, KeyCode::Home);
-        app
-    }),
+    ("e. A long text, after home", long_text),
     ("Loading", || {
         let mut app = at_work();
         app.logs.remove("#83");
@@ -62,6 +62,37 @@ const STATES: &[State] = &[
     ("Its run ended while you read, one click", followed),
     ("Its run ended while you read, two clicks", followed),
     ("Its run ended while you read, three clicks", followed),
+    ("Its workflow goes", in_a_workflow),
+    ("Its workflow goes, while you write", || {
+        writing(in_a_workflow())
+    }),
+    ("Its run was interrupted", interrupted),
+    ("Its run was interrupted, while you write", || {
+        writing(interrupted())
+    }),
+    ("It waits for a card", waiting_for_a_card),
+    ("It waits for a card, while you write", || {
+        writing(waiting_for_a_card())
+    }),
+    ("Its workflow, as you confirm it", || {
+        confirming(Some("workflow `feature` works on #80"))
+    }),
+    ("Its details didn't load", unopened),
+    ("Its details didn't load, after home", unopened),
+    ("Its details didn't load, a long reason", unopened_at_length),
+];
+
+fn writing(mut app: App) -> App {
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "And the time zone?");
+    app
+}
+
+/// Those where you pressed `home`, which goes by what fits in the terminal.
+const AT_HOME: &[&str] = &[
+    "e. A long text, after home",
+    "Its details didn't load, after home",
+    "Its details didn't load, a long reason",
 ];
 
 /// The lines clicked one after another in some of them.
@@ -92,6 +123,9 @@ fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
         app.board.place = None;
     }
     resize(&mut app, size);
+    if AT_HOME.contains(&name) {
+        press(&mut app, KeyCode::Home);
+    }
     let clicks = CLICKS.iter().filter(|(state, _)| *state == name);
     for line in clicks.flat_map(|(_, lines)| *lines) {
         click_on(&mut app, line);

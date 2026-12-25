@@ -330,9 +330,9 @@ fn began(ts_ms: i64) -> forge_proto::EventRecord {
     }
 }
 
-/// What the head of your message of 15:00 on #80 says, which came while its
-/// workflow, begun at 14:00, was at a step of qa's.
-fn head_in(status: WorkflowStatus, then: &[RunSummary]) -> Option<String> {
+/// #80 with your message of 15:00, which came while its workflow, begun at
+/// 14:00, was at a step of qa's.
+fn noted_in(status: WorkflowStatus, then: &[RunSummary]) -> App {
     let mut app = after(|card| at_status(card, status));
     let card = app.board.current().expect("the card").clone();
     detailed(&mut app, &card, vec![began(at(14, 0))]);
@@ -347,7 +347,22 @@ fn head_in(status: WorkflowStatus, then: &[RunSummary]) -> Option<String> {
     app.update(posted(19, &asks));
     let note = says(80, 20, at(15, 0), "you", None, "Mind the time zone.");
     app.update(posted(20, &note));
-    let mut unread = app.order_on(80).unread;
+    app
+}
+
+/// #80 while its workflow goes, with your message since.
+pub(crate) fn in_a_workflow() -> App {
+    noted_in(WorkflowStatus::Running, &[])
+}
+
+/// #80, developer's to go on with once #83 is done.
+pub(crate) fn waiting_for_a_card() -> App {
+    after(|card| card.waits_for = vec![83])
+}
+
+/// What the head of that message says.
+fn head_in(status: WorkflowStatus, then: &[RunSummary]) -> Option<String> {
+    let mut unread = noted_in(status, then).order_on(80).unread;
     assert!(
         unread.len() <= 1,
         "only what came since it began: {unread:?}"
@@ -378,8 +393,8 @@ fn a_message_during_a_workflow_waits_for_the_next_step_of_the_cards_bot() {
     assert_eq!(head_in(Completed, &[]), None, "forged starts what follows");
 }
 
-#[test]
-fn a_message_during_an_interrupted_run_waits_until_it_works_on() {
+/// #83, whose run was interrupted after your message of 14:20.
+pub(crate) fn interrupted() -> App {
     let mut app = at_work();
     let runs = vec![worked(
         7,
@@ -388,37 +403,48 @@ fn a_message_during_an_interrupted_run_waits_until_it_works_on() {
         [at(14, 5), at(14, 30)],
     )];
     app.update(Msg::Runs(runs));
+    change(&mut app, |card| {
+        card.run.as_mut().expect("its run").status = RunStatus::Interrupted;
+    });
+    app
+}
+
+#[test]
+fn a_message_during_an_interrupted_run_waits_until_it_works_on() {
     let head = "▌ you 14:20 · developer reads it when it works on";
-    assert_eq!(yours(&app).1, head);
+    assert_eq!(yours(&interrupted()).1, head);
+}
+
+/// #80 as you confirm a message there that names its bot and qa, and
+/// forged's `note` on it.
+pub(crate) fn confirming(note: Option<&str>) -> App {
+    let mut app = after(|_| ());
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "@developer @qa go on");
+    let effects = press(&mut app, KeyCode::Enter);
+    let [Effect::Request(Request::Preview(message))] = &*effects else {
+        panic!("forged isn't asked first: {effects:?}");
+    };
+    let mut own = planned("developer");
+    own.card = Some(80);
+    let answer = forge_proto::PostPreview {
+        mentioned: true,
+        channel: "#80".into(),
+        runs: vec![own, planned("qa")],
+        note: note.map(Into::into),
+        unknown_mentions: Vec::new(),
+    };
+    app.update(Msg::Preview {
+        message: message.clone(),
+        answer: Ok(answer),
+    });
+    app
 }
 
 /// forged names the card's bot for its workflow, and its note says which it
 /// is: you confirm the workflow, not a run of the bot.
 #[test]
 fn naming_its_bot_starts_the_cards_workflow_where_it_has_one() {
-    let confirming = |note: Option<&str>| {
-        let mut app = after(|_| ());
-        press(&mut app, KeyCode::Tab);
-        type_text(&mut app, "@developer @qa go on");
-        let effects = press(&mut app, KeyCode::Enter);
-        let [Effect::Request(Request::Preview(message))] = &*effects else {
-            panic!("forged isn't asked first: {effects:?}");
-        };
-        let mut own = planned("developer");
-        own.card = Some(80);
-        let answer = forge_proto::PostPreview {
-            mentioned: true,
-            channel: "#80".into(),
-            runs: vec![own, planned("qa")],
-            note: note.map(Into::into),
-            unknown_mentions: Vec::new(),
-        };
-        app.update(Msg::Preview {
-            message: message.clone(),
-            answer: Ok(answer),
-        });
-        app
-    };
     let keys = " · ⏎ start · esc edit ──";
     let mut app = confirming(Some("workflow `feature` works on #80"));
     for size in [(60, 20), SMALL] {

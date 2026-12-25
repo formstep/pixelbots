@@ -7,6 +7,7 @@
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
@@ -41,6 +42,7 @@ mod prompts;
 mod roll_call;
 mod settings;
 mod states;
+mod to_card;
 mod words;
 
 const SAID: &str = "I found the cause. **Checks:**\n\
