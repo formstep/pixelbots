@@ -133,6 +133,7 @@ pub(super) fn news(news: News) -> CardNews {
             at_ms,
             again,
         }),
+        News::NotCommitted { why } => CardNews::NotCommitted { why },
     }
 }
 
@@ -227,7 +228,8 @@ mod tests {
                 files,
             })
         });
-        for told in not_in.into_iter().chain(came_in) {
+        let not_committed = News::NotCommitted { why: "x".into() };
+        for told in not_in.into_iter().chain(came_in).chain([not_committed]) {
             let event = serde_json::to_value(&told).expect("JSON");
             let read: CardNews = serde_json::from_value(event).expect("a client reads it");
             assert_eq!(read, news(told));

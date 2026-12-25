@@ -469,18 +469,20 @@ pub fn post_notice(
     Ok(())
 }
 
-/// Forge's `news` of a card's work coming in (spec §10.1), as `text` for
-/// whoever isn't shown more of it. It may quote what a bot's code printed.
+/// Forge's `news` of a card's work (spec §7.1, §10.1), as `text` for
+/// whoever isn't shown more of it. It may quote what a bot's code printed,
+/// or name its files.
 pub fn post_news(
     tx: &mut Tx<'_>,
     id: &str,
     channel: &str,
     text: &str,
     news: News,
+    run_id: Option<&str>,
 ) -> Result<(), StoreError> {
     let message = NewMessage {
         trust: "bot",
-        ..notice(id, channel, text, None)
+        ..notice(id, channel, text, run_id)
     };
     messages::insert_news(tx, message, news).map(drop)
 }

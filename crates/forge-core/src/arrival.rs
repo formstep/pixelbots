@@ -179,8 +179,9 @@ pub struct Arrived {
     pub files: YourFiles,
 }
 
-/// What Forge says on a card of its work coming in. A client reads it as
-/// it's written here, in the event of the message that says it.
+/// What Forge says on a card of its work: what came of bringing it in, or
+/// that it isn't on the card's branch. A client reads it as it's written
+/// here, in the event of the message that says it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum News {
@@ -192,6 +193,10 @@ pub enum News {
         at_ms: i64,
         /// It was the same the time before.
         again: bool,
+    },
+    /// What a run left in the card's copy can't be committed, and why.
+    NotCommitted {
+        why: String,
     },
 }
 

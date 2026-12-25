@@ -575,7 +575,7 @@ A card starts when a change brings it into Ready (it's made there, moved there, 
 - **What you're asked about is fixed:** the card's version, the commit its branch is at, and what a move to Done would start. If either has changed when you answer, nothing happens and you're asked anew with what is true now, and told what has changed. The ask goes when the card moves or is worked on again.
 - **From a shell:** `forge approval resolve 31 once`, or `forge card not-done 80 "the header is missing"`.
 
-**Coming in.** A folder's cards come in one at a time, in the order of your yeses. Until a card is in it stays in its column, and your branch and your files are as they were. `^c` on the card, or `forge card take-back 80`, takes your yes back until then, and it asks you again.
+**Coming in.** A folder's cards come in one at a time, in the order of your yeses. Until a card is in it stays in its column, and your branch and your files are as they were. `^c` on the card, or `forge card take-back 80`, takes your yes back until then, and it asks you again, without why it didn't come in an earlier time unless that was twice in a row.
 1. **Merge.** In the card's copy Forge merges the card's branch into the newest commit of the branch it goes back to, as one merge commit named after the card.
 2. **Test.** The folder's checks run on that merge (§7.1). Without any, Forge says `not tested`.
 3. **Bring it in.** The branch moves to the merge if it's still where it was in step 1; else it begins again there. If your checkout is on that branch its files move along, and if it's on another or on none they stay.

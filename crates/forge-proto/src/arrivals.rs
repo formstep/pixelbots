@@ -50,6 +50,11 @@ pub enum YourFiles {
 pub enum CardNews {
     CameIn(CameIn),
     DidntComeIn(DidntComeIn),
+    /// What a run left in the card's copy can't be committed, and why: you
+    /// aren't asked whether the card is done until it is.
+    NotCommitted {
+        why: String,
+    },
 }
 
 /// A card's work that's in, so the card is done.
@@ -172,6 +177,8 @@ mod tests {
         let wire = json!({ "came_in": { "onto": "main", "merge": "3f6f845",
             "checks": ["cargo test"], "folder": "/shop", "files": "along" } });
         on_the_wire(&came, &wire);
+        let not = CardNews::NotCommitted { why: "x".into() };
+        on_the_wire(&not, &json!({ "not_committed": { "why": "x" } }));
         for (why, wire) in [
             (
                 NotInWhy::Conflicts {

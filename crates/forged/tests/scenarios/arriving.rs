@@ -108,7 +108,7 @@ impl Shop {
             }
             match all_news(&self.client, number).await.pop()? {
                 CardNews::CameIn(came) => Some(came),
-                CardNews::DidntComeIn(not) => panic!("#{number} didn't come in: {not:?}"),
+                not => panic!("#{number} didn't come in: {not:?}"),
             }
         })
         .await
@@ -118,7 +118,7 @@ impl Shop {
     pub async fn not_in(&self, number: u64, nth: usize) -> DidntComeIn {
         match self.news(number, nth).await {
             CardNews::DidntComeIn(not) => not,
-            CardNews::CameIn(came) => panic!("#{number} came in: {came:?}"),
+            other => panic!("#{number} wasn't kept out: {other:?}"),
         }
     }
 

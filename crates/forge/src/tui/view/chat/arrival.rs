@@ -1,8 +1,8 @@
 //! A finished card's work on its way into your branch, as Forge says it
 //! under the run whose work it is (spec §10.1): that it comes in, that it's
-//! in, or why it isn't. What isn't Forge's, the files in conflict and what a
-//! program printed, stands under that behind an edge of its own. The words
-//! are [`forge::arrivals`]'s.
+//! in, or why it isn't, or isn't even committed (§7.1). What isn't Forge's,
+//! the files in conflict and what a program printed, stands under that behind
+//! an edge of its own. The words are [`forge::arrivals`]'s.
 
 use super::{HANG, Theme, card};
 use crate::tui::app::App;
@@ -10,8 +10,10 @@ use crate::tui::details::Level;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, bar};
-use forge::arrivals::{self, Beside, CAME_IN, DIDNT_COME_IN};
+use forge::arrivals::{self, Beside, CAME_IN, DIDNT_COME_IN, NOT_COMMITTED};
+use forge::text::one_line;
 use forge_proto::{CardComing, CardNews};
+use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The most files that are named, and how many rows of what a program
@@ -32,17 +34,22 @@ pub(in crate::tui::view) fn shows_whole(app: &App, number: u64) -> (Level, Strin
 /// What Forge does with a card's work now, and that nothing of yours has
 /// changed meanwhile, in rows `width` wide after the marks' columns.
 pub(super) fn coming(app: &App, coming: &CardComing, t: &Theme, width: usize) -> Vec<Row> {
-    let room = set_in(width);
     let (state, rest) = arrivals::coming(coming, |bot| app.shown_as(bot));
-    let lines = wrap_styled(&[(state, t.good), (&rest, t.muted)], room);
-    let mut rows: Vec<Row> = lines
-        .into_iter()
-        .enumerate()
-        .map(|(i, line)| Row::new(indent(i), line.spans))
-        .collect();
-    let untouched = wrap(&arrivals::untouched(coming), room).into_iter();
+    let mut rows = stated((state, t.good), &rest, t, width);
+    let untouched = wrap(&arrivals::untouched(coming), set_in(width)).into_iter();
     rows.extend(untouched.map(|line| Row::text(HANG * 2, line, t.muted)));
     rows
+}
+
+/// Forge's line under a run: a `state` in its style, then the `rest`, in
+/// rows `width` wide after the marks' columns, those after its first set in
+/// under it.
+pub(super) fn stated(state: (&str, Style), rest: &str, t: &Theme, width: usize) -> Vec<Row> {
+    let lines = wrap_styled(&[state, (rest, t.muted)], set_in(width)).into_iter();
+    lines
+        .enumerate()
+        .map(|(i, line)| Row::new(indent(i), line.spans))
+        .collect()
 }
 
 /// What came of it at `ts_ms`; `rest` says what shows what's left out.
@@ -56,6 +63,11 @@ pub(in crate::tui::view) fn news(
     let (state, style, facts) = match news {
         CardNews::CameIn(came) => (CAME_IN, t.good, arrivals::came_in(came)),
         CardNews::DidntComeIn(missed) => (DIDNT_COME_IN, t.bad, arrivals::didnt_come_in(missed)),
+        // One sentence, which breaks where it has to.
+        CardNews::NotCommitted { why } => {
+            let rest = format!(" {} · {}", clock(ts_ms), one_line(why));
+            return stated((NOT_COMMITTED, t.bad), &rest, t, width);
+        }
     };
     let at = Span::styled(format!(" {}", clock(ts_ms)), t.muted);
     let first = vec![Span::styled(state, style), at];
@@ -220,6 +232,26 @@ mod tests {
         );
         let whole = drawn(&failed, 60, Level::Details);
         assert_eq!((whole.len(), whole[2].as_str()), (2 + 11, "│ line 1"));
+    }
+
+    /// It's the only sign that something is wrong, as nothing asks "done?"
+    /// then: its state stands out, and none of the reason is cut.
+    #[test]
+    fn work_that_isnt_committed_says_why_to_the_last_word() {
+        let t = Theme::color();
+        let why = "both sides are still marked in src/a.rs; ".repeat(12);
+        let not = CardNews::NotCommitted { why: why.clone() };
+        for width in [16, 40, 72] {
+            let rows = news(&not, 0, &t, width, (Level::Overview, " · v"));
+            let said = words(&rows);
+            assert!(said.iter().skip(1).all(|row| row.starts_with("    ")));
+            let said: Vec<&str> = said.iter().map(|row| row.trim()).collect();
+            let whole = format!("! not committed {} · {}", clock(0), why.trim_end());
+            assert_eq!(said.join(" "), whole, "{width}");
+            assert_eq!(rows[0].line.spans[1].style, t.bad);
+            let muted = rows.last().and_then(|row| row.line.spans.last());
+            assert_eq!(muted.map(|span| span.style), Some(t.muted));
+        }
     }
 
     #[test]

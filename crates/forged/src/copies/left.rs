@@ -5,12 +5,13 @@
 //! a forged stopped in between has the branch take it when it's back.
 
 use super::said;
+use crate::board::in_words;
 use crate::daemon::Daemon;
 use crate::git::merging::{self, Unsolved, Unsure};
 use crate::git::{copying, step};
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, post_news};
 use crate::worktrees;
-use forge_core::arrival::{Cause, Clash};
+use forge_core::arrival::{Cause, Clash, News};
 use forge_core::chat::Place;
 use forge_core::diff::FilesChanged;
 use forge_core::run::RunStatus;
@@ -33,8 +34,9 @@ pub struct Ended {
     run: Option<String>,
     left: Left,
     changed: Option<FilesChanged>,
-    /// What's said on the card if the work isn't committed, by its id.
-    notice: Option<(String, String)>,
+    /// The id of the notice that says on the card why the work isn't
+    /// committed, unless it's said there already.
+    notice: Option<String>,
     /// `None` if whoever has it ended sees to that.
     _one_at_a_time: Option<OwnedMutexGuard<()>>,
 }
@@ -50,9 +52,10 @@ impl Ended {
             };
             run_moves::put(tx, run, &[moved])?;
         }
-        if let Some((id, text)) = &self.notice {
+        if let (Some(id), Left::Uncommitted(why)) = (&self.notice, &self.left) {
             let card = Place::Card(self.copy.card).to_string();
-            post_notice(tx, id, &card, text, self.run.as_deref())?;
+            let news = News::NotCommitted { why: why.clone() };
+            post_news(tx, id, &card, &in_words(&news), news, self.run.as_deref())?;
         }
         card_copies::worked(tx, self.copy.card, &self.left, self.changed).map(drop)
     }
@@ -247,10 +250,7 @@ async fn ended(
         None => None,
     };
     let notice = match &left {
-        Left::Uncommitted(why) => {
-            let id = daemon.ids.new_uuid().to_string();
-            Some((id, format!("not committed: {why}")))
-        }
+        Left::Uncommitted(_) => Some(daemon.ids.new_uuid().to_string()),
         Left::Nothing { .. } | Left::Written(_) => None,
     };
     Ok(Ended {

@@ -4,7 +4,7 @@
 //! prompt under the page (ADR 38).
 
 use super::Hint;
-use super::hints::{ASK, WRITE};
+use super::hints::{ASK, TAKE_BACK, WRITE};
 use super::stops::Stops;
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use crate::tui::board::BoardCall;
@@ -153,8 +153,9 @@ fn page_hints(app: &App) -> Vec<Hint> {
     }
     keys.push(WRITE);
     keys.extend(app.to_stop().map(|stops| match stops {
-        Stops::Run(_) | Stops::ComingIn(_) => ("^c", "stop"),
+        Stops::Run(_) => ("^c", "stop"),
         Stops::RollCall(_) => ("^c", "stop reading"),
+        Stops::ComingIn(_) => ("^c", TAKE_BACK),
     }));
     keys.extend(app.board.hold_hint().map(|hold| ("space", hold.hint())));
     // Until a run has started there's nothing it opens but labels.

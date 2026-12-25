@@ -9,6 +9,7 @@ use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board, card};
 use crate::tui::card_page::tests::{BIG, SMALL, at, change, ended_twice, resize, worked};
+use crate::tui::keys::tests::press;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use forge_proto::{
@@ -16,12 +17,18 @@ use forge_proto::{
     DidntComeIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, LineCount, NotInWhy, RunStatus,
     Trouble, YourFiles,
 };
+use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
 const STATES: &[State] = &[
     ("Before it starts", before_it_starts),
     ("Comes in", || coming(checking())),
+    ("Comes in, in the prompt", || {
+        let mut app = coming(checking());
+        press(&mut app, KeyCode::Tab);
+        app
+    }),
     ("Comes in after another", || coming(ComingNow::After(79))),
     ("Comes in once a bot is through", || coming(once(false))),
     ("Comes in once you've answered", || coming(once(true))),
@@ -44,6 +51,15 @@ const STATES: &[State] = &[
             in_a_copy(d);
             missed(d, failed(), true);
         })
+    }),
+    ("Not committed, nobody has decided", || {
+        not_committed(
+            "both sides changed logo.png, which Git can't merge, and nobody has decided what \
+             becomes of it",
+        )
+    }),
+    ("Not committed, off its branch", || {
+        not_committed("its copy isn't on forge/card-80 any more")
     }),
     ("Not tested", || asks(|d| way(d).checks.clear())),
     ("You're on another branch", || {
@@ -218,6 +234,12 @@ fn said(app: App, why: NotInWhy, again: bool) -> App {
     news(app, CardNews::DidntComeIn(not_in(why, again)))
 }
 
+/// What its last run left can't be committed, so nothing asks "done?".
+fn not_committed(why: &str) -> App {
+    let why = why.into();
+    copied(news(ended_twice(), CardNews::NotCommitted { why }))
+}
+
 fn news(mut app: App, news: CardNews) -> App {
     let mut said = message(20, "#80", "forge", "forge", "What came of it.");
     said.ts_ms = at(14, 12);
@@ -351,7 +373,20 @@ const SKETCHES: &[(&str, &str)] = &[
      ● comes in… · `cargo test` runs on it and main together
        main and your files in ~/git/shop are as they were
 ────────────────────────────────────────────────────────────────────────────────
-   Leave a note: developer reads it if it comes back · @ a bot to ask it",
+   Leave a note: developer reads it if it comes back · @ a bot to ask it
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ scroll   tab write   ^c take back   v steps   esc board           ● on",
+    ),
+    (
+        "Not committed, nobody has decided",
+        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
+     ! not committed 14:12 · both sides changed logo.png, which Git can't
+       merge, and nobody has decided what becomes of it",
+    ),
+    (
+        "Not committed, off its branch",
+        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
+     ! not committed 14:12 · its copy isn't on forge/card-80 any more",
     ),
     (
         "Comes in after another",

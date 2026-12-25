@@ -15,6 +15,8 @@ use forge_proto::{
 pub const CAME_IN: &str = "✓ done";
 /// The state of one whose work isn't.
 pub const DIDNT_COME_IN: &str = "! didn't come in";
+/// The state of one whose run left work that can't be committed.
+pub const NOT_COMMITTED: &str = "! not committed";
 /// The state of one in Ready whose copy can't be made.
 pub const CANT_START: &str = "! can't start";
 /// What to do about a file of yours in the way.
@@ -210,6 +212,7 @@ pub fn beside_news(news: &CardNews) -> Option<Beside> {
             _ => None,
         },
         CardNews::DidntComeIn(missed) => beside(missed),
+        CardNews::NotCommitted { .. } => None,
     }
 }
 

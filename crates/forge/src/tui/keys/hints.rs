@@ -102,6 +102,9 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 pub(in crate::tui) const ASK: (&str, &str) = ("tab", "ask");
 /// The same on a card's page, where what you write stays on the card.
 pub(in crate::tui) const WRITE: (&str, &str) = ("tab", "write");
+/// What `^c` does while a card's work comes in: it's your yes that goes, and
+/// no run stops.
+pub(super) const TAKE_BACK: &str = "take back";
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -260,7 +263,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 let does = match stops {
                     Stops::Run(_) => "stop run",
                     Stops::RollCall(_) => "stop reading",
-                    Stops::ComingIn(_) => "stop",
+                    Stops::ComingIn(_) => TAKE_BACK,
                 };
                 keys.extend(fixed(&[("^c", does)]));
             }

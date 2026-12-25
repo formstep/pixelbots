@@ -22,7 +22,7 @@ pub mod done;
 pub mod held;
 mod work;
 
-pub use arriving::Again;
+pub use arriving::{Again, in_words};
 pub use work::{Ended, Held, Why, Work, own_bot};
 
 use crate::daemon::Daemon;

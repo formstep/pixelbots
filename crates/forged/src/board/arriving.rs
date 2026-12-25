@@ -115,7 +115,9 @@ impl Starter {
         match why {
             Again::Missed(missed) => anew.missed = Some(missed),
             Again::OtherWork => (anew.missed, anew.changed) = (None, Some(DoneChanged::Commit)),
-            Again::TakenBack => {}
+            // Why it didn't come in the time before stood until that yes, and
+            // may be mended since. That its bot had its try stays true.
+            Again::TakenBack => anew.missed = anew.missed.filter(Missed::is_twice),
         }
         approvals::ask_done_anew(tx, &was, anew)
     }
@@ -124,7 +126,7 @@ impl Starter {
     fn news(&self, tx: &mut Tx<'_>, number: i64, news: News) -> Result<(), StoreError> {
         let id = self.ids.new_uuid().to_string();
         let channel = Place::Card(number).to_string();
-        post_news(tx, &id, &channel, &said(&news), news)
+        post_news(tx, &id, &channel, &in_words(&news), news, None)
     }
 }
 
@@ -138,8 +140,9 @@ fn is_still(tx: &Tx<'_>, arrival: &Arrival) -> Result<bool, StoreError> {
 
 /// `news` in a sentence, for whoever isn't shown more. What a check printed
 /// isn't in it: that's a program's.
-fn said(news: &News) -> String {
+pub fn in_words(news: &News) -> String {
     match news {
+        News::NotCommitted { why } => format!("not committed: {why}"),
         News::CameIn(Arrived {
             onto,
             merge,

@@ -151,12 +151,23 @@ mod tests {
                 now: forge_proto::ComingNow::Checking("cargo test".into()),
             });
         });
+        // The footer names what comes next, in the prompt too.
+        let named = |app: &mut App, on_page: &str, in_prompt: &str| {
+            let line = hint_line(app);
+            assert!(line.contains(&format!("^c {on_page} · ")), "{line}");
+            press(app, KeyCode::Tab);
+            let line = hint_line(app);
+            assert!(line.contains(&format!("^c {in_prompt} · ")), "{line}");
+            press(app, KeyCode::Esc);
+        };
+        named(&mut app, "take back", "take back");
         let back = Request::Board(BoardCall::TakeBack(83));
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back.clone())]);
         assert_eq!(ctrl(&mut app, 'c'), [], "not twice");
         let mut card = app.board.current().expect("the card").clone();
         card.coming = None;
         app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(card)))));
+        named(&mut app, "stop", "stop run");
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(7))]);
 
         // From the board's columns too.

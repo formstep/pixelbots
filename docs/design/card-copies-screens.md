@@ -408,7 +408,7 @@ once, and the card gets a state of its own until it's in.
 ────────────────────────────────────────────────────────────────────────────────
    Leave a note: developer reads it if it comes back · @ a bot to ask it
 ────────────────────────────────────────────────────────────────────────────────
-   tab write   ^c stop   v steps   esc board   o open run       ● Forge is on
+   ↑/↓ scroll   tab write   ^c take back   v steps   esc board           ● on
 ```
 
 At 120×40 the two rows are the same, under what 1.d shows there.
@@ -669,7 +669,13 @@ A checkout that's on no branch when you say yes changes nothing: the work comes 
 ```
 
 The first has no `y` until there's a main again. The second stands under the run, and there's no "done?":
-you write to its bot, and it works on.
+you write to its bot, and it works on. `! not committed` is `bad` and the rest `muted`. The reason is one
+sentence, so it wraps as `× failed 14:20 · why` does, and is never cut:
+
+```
+     ! not committed 14:20 · both sides changed logo.png, which Git can't
+       merge, and nobody has decided what becomes of it
+```
 
 ### In the project's chat
 
@@ -915,7 +921,10 @@ With designer, for card #124.
 | On the board | `● comes in…`, or that ask's `◆` if it asks you |
 
 The second row is the usual one. `^c` takes your yes back first, and pressed again it stops qa's run. The
-footer names whichever comes next.
+footer names whichever comes next: `^c take back`, then `^c stop`.
+
+**After you take a yes back** the ask no longer says that it didn't come in the time before, nor why, as you
+may have mended that since. "Twice in a row" stays.
 
 **Something else goes wrong,** as when Git refuses, the folder isn't linked or a check can't be started:
 

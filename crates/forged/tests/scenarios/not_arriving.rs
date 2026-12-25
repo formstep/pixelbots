@@ -3,18 +3,20 @@
 //! yours has changed then, the card says why, and its bot mends it once or
 //! you're asked.
 
-use crate::arriving::{Shop, done_ask, way};
+use crate::arriving::{Shop, coming, done_ask, way};
 use crate::card_work::FEATURE;
 use crate::copies::{copy_of, folder_of, program};
 use crate::harness::{
-    all_results, approval, approvals, asked_with, command, eventually, git, link_folder, not_done,
-    post, reload, resolve, runs, writes,
+    all_results, approval, approvals, asked_with, call, command, eventually, git, link_folder,
+    not_done, post, reload, resolve, runs, writes,
 };
 use crate::move_cards::card;
 use crate::routines::{commit, project};
 use crate::workflows::workflow;
 use forge_llm::FakeTurn;
-use forge_proto::{Ask, CardColumn, DoneChanged, GrantScope, NotInWhy};
+use forge_proto::{
+    ApprovalInfo, Ask, CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy, method,
+};
 use serde_json::json;
 use std::path::Path;
 
@@ -345,6 +347,12 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
     let missed = done_ask(&asked).missed.as_ref().expect("why you're asked");
     assert!(missed.again);
     assert_eq!(runs(&shop.client).await.len(), 2, "no third try");
+    // A yes you take back leaves it at twice in a row.
+    shop.checks(&["sleep 600"]).await;
+    let asked = yes_and_back(&mut shop, &asked).await;
+    let still = done_ask(&asked).missed.as_ref();
+    assert!(still.is_some_and(|missed| missed.again), "{still:?}");
+    shop.checks(&["true", "./check.sh", "touch never"]).await;
     let at = folder_of(&shop.client, 1).await;
     assert_eq!(git(&at, &["status", "--porcelain"]), "", "it's put back");
     nothing_changed(&shop, &main);
@@ -460,6 +468,20 @@ async fn a_commit_after_your_yes_asks_you_anew() {
     nothing_changed(&shop, &main);
 }
 
+/// You say yes to `asked` and take it back while the check `sleep 600`
+/// runs: what you're asked then.
+async fn yes_and_back(shop: &mut Shop, asked: &ApprovalInfo) -> ApprovalInfo {
+    shop.yes(asked).await;
+    eventually("the check runs", async || {
+        let now = coming(&shop.client, 1).await;
+        (now == Some(ComingNow::Checking("sleep 600".into()))).then_some(())
+    })
+    .await;
+    let one = json!({ "number": 1 });
+    let _: CardInfo = call(&shop.client, method::CARD_TAKE_BACK, one).await;
+    shop.asks().await
+}
+
 /// What only you can mend asks you at once, in Forge's words, and says what
 /// a program said apart from them.
 #[tokio::test(flavor = "multi_thread")]
@@ -478,7 +500,11 @@ async fn a_check_that_doesnt_start_is_yours_to_mend() {
     let to_do = trouble.to_do.as_deref().unwrap_or_default();
     assert!(to_do.contains("forge folder change app --check"), "{to_do}");
     assert_eq!(runs(&shop.client).await.len(), 1);
-    // Mended, the same yes brings it in.
+    // Mended, and your next yes taken back: that reason isn't true any more.
+    shop.checks(&["sleep 600"]).await;
+    let asked = yes_and_back(&mut shop, &asked).await;
+    assert_eq!(done_ask(&asked).missed, None);
+    // The same yes brings it in.
     shop.checks(&["true"]).await;
     shop.yes(&asked).await;
     shop.in_now(1).await;

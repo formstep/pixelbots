@@ -261,7 +261,7 @@ column, so nothing a bot wrote starts a row where a name does.
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and
   that nothing of yours has changed. Files' names and what a check printed stand under it behind the
-  `│`. Only the card has these lines so far: a project's chat has none yet.
+  `│`. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines so far: a project's chat has none yet.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

@@ -560,8 +560,12 @@ async fn a_copy_that_left_its_branch_is_committed_nowhere() {
     let why = "its copy isn't on forge/card-1 any more";
     let copy = copy_of(&client, 1).await;
     assert_eq!(copy.not_committed.as_deref(), Some(why));
-    let told = texts(&client, "#1").await;
-    assert_eq!(told.last(), Some(&format!("not committed: {why}")));
+    let told = crate::harness::history(&client, "#1").await;
+    let told = told.last().expect("why");
+    assert_eq!(told.text, format!("not committed: {why}"));
+    let news = forge_proto::CardNews::NotCommitted { why: why.into() };
+    assert_eq!(told.news, Some(news), "a client can set it apart");
+    assert!(told.run_id.is_some(), "it's about the run");
     for branch in ["forge/card-1", "other"] {
         assert_eq!(log(dir.path(), branch).lines().count(), 3, "{branch}");
     }
