@@ -16,7 +16,7 @@ use forge_core::approval::Notice;
 use forge_core::arrival::News;
 use forge_core::chat::{LEAD_CHAT, Place};
 use forge_core::config::{
-    Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
+    Bot, Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
 };
 use forge_core::digest::sha256_hex;
 use forge_core::project::first_name;
@@ -38,6 +38,15 @@ use tokio::sync::{broadcast, watch};
 pub struct Loaded {
     pub factory: Factory,
     pub snapshot: String,
+}
+
+impl Loaded {
+    /// The bot `id`, for a run of it to start; a conflict if it isn't in the
+    /// factory.
+    pub fn bot(&self, id: &str) -> Result<&Bot, StoreError> {
+        let gone = || StoreError::Conflict(format!("the bot `{id}` isn't in the factory"));
+        self.factory.bots.get(id).ok_or_else(gone)
+    }
 }
 
 #[derive(Debug)]

@@ -10,7 +10,8 @@
 use crate::context::{self, HISTORY_LIMIT, Work};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::runs::{self, opening::Opening, trust};
+use crate::runs;
+use crate::runs::opening::{Basis, Opening};
 use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
@@ -44,48 +45,47 @@ impl Starting {
         let factory = &self.loaded.factory;
         one_at_a_time(tx, factory, self.bot.as_str())?;
         let id = self.bot.as_str();
-        let bot = factory
-            .bots
-            .get(id)
-            .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
+        let bot = self.loaded.bot(id)?;
         let chat = factory.team().own_chat(id).to_string();
         // It reads its chat as a run you start there would.
         let history = messages::for_bots(tx.conn(), &chat, HISTORY_LIMIT)?;
         let project = self.places.asked_in(tx.conn(), &chat)?;
         let place = self.places.find(&project).map_err(StoreError::Conflict)?;
-        let you = self.you.as_ref().map(Slug::as_str);
-        let work = Work::on(self.places.projects(), &project, place.checkout());
-        let seed = context::seed(factory, bot, &history, work, you);
         let request = context::setup(&self.skill);
         let mode = RunMode::Interactive;
-        let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
+        let basis = Basis {
+            factory,
+            bot,
+            mode,
+            work: Work::on(self.places.projects(), &project, place.checkout()),
+            you: self.you.as_ref(),
+            history: &history,
+            request: &request,
+            secrets: &self.secrets,
+        };
+        let mut opening = Opening::of(tx.conn(), &basis)?;
         opening.push(ChatMessage::user(request));
-        opening.read(trust::of_messages(&history));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
-        let run = runs::queue(
-            tx,
-            NewRun {
-                id: &self.run_id,
-                bot: id,
-                channel: &chat,
-                authorization: Authorization::System,
-                mode,
-                workspace: place.checkout(),
-                parent: None,
-                trigger_message: None,
-                config_snapshot: &self.loaded.snapshot,
-                budget_tokens,
-                budget: budget.as_ref(),
-                project: &project,
-                workspace_path: place.path(),
-                card: None,
-                routine: None,
-                at_commit: None,
-                workflow: None,
-            },
-            opening.messages(),
-        )?;
-        opening.opened(tx, &run.id, run.number)?;
+        let new = NewRun {
+            id: &self.run_id,
+            bot: id,
+            channel: &chat,
+            authorization: Authorization::System,
+            mode,
+            workspace: place.checkout(),
+            parent: None,
+            trigger_message: None,
+            config_snapshot: &self.loaded.snapshot,
+            budget_tokens,
+            budget: budget.as_ref(),
+            project: &project,
+            workspace_path: place.path(),
+            card: None,
+            routine: None,
+            at_commit: None,
+            workflow: None,
+        };
+        let run = opening.queue(tx, new)?;
         setups::started(tx, id, &run.id)?;
         let text = format!(
             "forge started {id}'s setup as run #{}: it follows its `{}` skill and asks you one \
