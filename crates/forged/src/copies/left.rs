@@ -237,7 +237,7 @@ async fn commit(
     let (top, branch) = (Path::new(&copy.path), &copy.branch);
     let env = worktrees::wall(daemon, top).await;
     if step::on(top, &env, branch).await.is_err() {
-        let why = format!("its copy isn't on `{branch}` any more");
+        let why = format!("its copy isn't on {branch} any more");
         return Ok(Left::Uncommitted(why));
     }
     match copying::is_merging(top, &env).await {

@@ -275,6 +275,139 @@ async fn a_copy_nothing_ran_in_for_a_week_goes_and_its_work_stays() {
     assert_eq!(files, "src/csv.rs\nsrc/lib.rs\nyours.txt");
 }
 
+/// A run that waits for you still works in its copy, however long it
+/// takes: the week in which nothing ran doesn't remove it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_something_works_in_stays() {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        command("true"),
+        FakeTurn::text("Exported."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    next_ask(&mut notes).await;
+    let at = folder_of(&client, 1).await;
+    swept(&d, 8).await;
+    assert_eq!(folder_of(&client, 1).await, at);
+    assert!(at.join("src/csv.rs").exists());
+    assert_eq!(log(dir.path(), "forge/card-1"), "change src/lib.rs");
+}
+
+/// A merge that isn't finished is its bot's to finish: what's left of it is
+/// no commit of Forge's, which would have it as the card's own work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_that_isnt_finished_is_not_committed() {
+    let turns = [
+        command("git merge --no-ff --no-commit yours"),
+        FakeTurn::text("Merged, nearly."),
+    ];
+    let d = Daemon::start_with(turns, developer_runs(&["git …"])).await;
+    let dir = project();
+    git(dir.path(), &["config", "user.name", "Bot"]);
+    git(dir.path(), &["config", "user.email", "bot@example.com"]);
+    git(dir.path(), &["checkout", "-q", "-b", "yours"]);
+    commit(dir.path(), "src/yours.rs", "fn yours() {}\n");
+    git(dir.path(), &["checkout", "-q", "main"]);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let why = "a merge in its copy isn't finished";
+    let copy = copy_of(&client, 1).await;
+    assert_eq!(copy.not_committed.as_deref(), Some(why));
+    let at = PathBuf::from(copy.folder.expect("its copy is there"));
+    assert!(at.join("src/yours.rs").exists(), "it's all still there");
+    git(&at, &["rev-parse", "--verify", "MERGE_HEAD"]);
+    assert_eq!(log(dir.path(), "forge/card-1"), "change src/lib.rs");
+}
+
+/// Card #1 in the project `dir`, worked on and done, so its copy is gone,
+/// and moved to Ready again after `then` changed something. Its second run
+/// must not start; returns why.
+async fn doesnt_go_on(dir: &Path, then: impl AsyncFnOnce(&Client)) -> String {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        FakeTurn::text("Exported."),
+        FakeTurn::text("It went on."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    d.link(dir).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    say_done(&client, &mut notes).await;
+    gone(&client, 1).await;
+    on_the_branch(dir, 1, "src/csv.rs").await;
+    then(&client).await;
+    let card = crate::move_cards::card(&client, 1).await;
+    ready(&client, &card).await;
+    event(&mut notes, "run.failed", "run:2").await;
+    assert_eq!(copy_of(&client, 1).await.folder, None, "none is made");
+    let error = run_detail(&client, 2).await.run.error;
+    error.expect("why")
+}
+
+/// Git has a branch in one worktree at a time, and yours isn't taken off it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_doesnt_go_on_while_its_branch_is_checked_out_elsewhere() {
+    let dir = project();
+    let why = doesnt_go_on(dir.path(), async |_| {
+        git(dir.path(), &["checkout", "-q", "forge/card-1"]);
+    })
+    .await;
+    let at = dir.path().canonicalize().expect("its real path");
+    let says = format!(
+        "its branch `forge/card-1` is checked out in {}; check another out there",
+        at.display()
+    );
+    assert!(why.contains(&says), "{why}");
+    let on = git(dir.path(), &["branch", "--show-current"]);
+    assert_eq!(on, "forge/card-1");
+}
+
+/// Its work is in the repository it began in, even where another has a
+/// branch of that name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_doesnt_go_on_in_another_folder() {
+    let (dir, other) = (project(), project());
+    git(other.path(), &["branch", "forge/card-1"]);
+    let why = doesnt_go_on(dir.path(), async |client| {
+        crate::harness::link_folder(client, "app", other.path()).await;
+    })
+    .await;
+    let path = |dir: &Path| dir.canonicalize().expect("its real path");
+    let says = format!(
+        "its work is on the branch `forge/card-1` in {}, and its project works in {} now",
+        path(dir.path()).display(),
+        path(other.path()).display()
+    );
+    assert!(why.contains(&says), "{why}");
+}
+
+/// Work that's only on a branch somebody deleted isn't begun anew without a
+/// word: the card says how to bring it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_doesnt_go_on_without_its_branch_and_the_work_on_it() {
+    let dir = project();
+    let mut tip = String::new();
+    let why = doesnt_go_on(dir.path(), async |_| {
+        tip = git(dir.path(), &["rev-parse", "forge/card-1"]);
+        git(dir.path(), &["branch", "-D", "forge/card-1"]);
+    })
+    .await;
+    assert!(why.contains("its branch `forge/card-1` is gone"), "{why}");
+    let back = format!("`git branch forge/card-1 {tip}`");
+    assert!(why.contains(&back), "{why}");
+    let branches = git(dir.path(), &["branch", "--list", "forge/*"]);
+    assert_eq!(branches, "", "no other is made by its name");
+}
+
 /// Whatever a rule allows, a git command in a copy writes the card's branch
 /// and no other ref: not your branches, tags or the stash, which every
 /// worktree shares.
@@ -290,6 +423,7 @@ async fn git_in_a_copy_writes_no_other_branch_tag_or_stash() {
         "git switch yours",
         "git switch -c other",
         "git checkout -b other",
+        "git checkout yours",
         "git worktree add ../other",
         "git update-ref refs/heads/main HEAD",
         "git push . HEAD:main",
@@ -380,7 +514,7 @@ async fn a_copy_that_left_its_branch_is_committed_nowhere() {
     let card = export(&client).await;
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:1").await;
-    let why = "its copy isn't on `forge/card-1` any more";
+    let why = "its copy isn't on forge/card-1 any more";
     let copy = copy_of(&client, 1).await;
     assert_eq!(copy.not_committed.as_deref(), Some(why));
     let told = texts(&client, "#1").await;
