@@ -21,6 +21,7 @@ use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
+use super::on_rule::AtRight;
 use super::project;
 use super::rows::{Row, paint_targets};
 use super::words::HANG;
@@ -190,7 +191,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if list.width > 0 {
         project::beside(frame, app, t, [list, edge]);
     }
-    said_in(frame, app, t, [area, main]);
+    messages(frame, app, t, main);
 }
 
 /// Whether the open card's page cuts its labels in a screen whose body is
@@ -201,43 +202,23 @@ pub(super) fn cuts_labels(app: &App, area: Rect) -> bool {
     card.is_some_and(|card| card::cuts_labels(app, &theme(app), card, width))
 }
 
-/// The place you're in, in the `main` part of a screen's `area`.
-fn said_in(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, main]: [Rect; 2]) {
-    messages(frame, app, t, main);
-    if let Some(words) = newer(app, t, area) {
-        // On the rule under the chat: the prompt's, or the footer's.
-        let under = Rect {
-            y: main.bottom(),
-            height: 1,
-            ..main
-        };
-        let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
-        let at = Rect {
-            x: under.right().saturating_sub(MARGIN + width).max(under.x),
-            width,
-            ..under
-        };
-        let at = at.intersection(under).intersection(frame.area());
-        frame.render_widget(words, at);
-        app.spots.note(at, Target::Newest);
-    }
-}
-
 /// That there's more below what you read in a chat screen whose body is
-/// `area`, and the key that goes there, with a blank each side; none at the
+/// `area`, and the key that goes there, for the rule under it; none at the
 /// newest message.
-pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
+pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<AtRight> {
     // Held still to select text in, the chat goes on after by itself.
     if !app.shows_a_place() || app.chat_is_held() {
         return None;
     }
     let (flow, height) = flow_in(app, area);
     let key = if app.end_is_newest() { "end" } else { "pgdn" };
-    flow.more_below(app.chat_place(), height).then(|| {
-        Line::from(vec![
-            Span::styled(" ↓ newer messages ", t.accent),
-            Span::styled(format!("{key} "), t.muted),
-        ])
+    flow.more_below(app.chat_place(), height).then(|| AtRight {
+        words: Line::from(vec![
+            Span::styled("↓ newer messages ", t.accent),
+            Span::styled(key, t.muted),
+        ]),
+        click: Some(Target::Newest),
+        after: MARGIN,
     })
 }
 
