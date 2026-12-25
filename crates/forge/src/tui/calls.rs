@@ -5,6 +5,7 @@
 mod board;
 mod posts;
 mod projects;
+mod roll_call;
 
 use super::activity;
 use super::app::{Msg, Request};
@@ -183,6 +184,7 @@ async fn call(
         }
         Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
+        Request::StopRollCall(runs) => return roll_call::stop(client, factory, runs).await,
         Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
         Request::Doctor => Msg::Doctor(launch::doctor(client).await?),
         Request::LoadLog(search) => {

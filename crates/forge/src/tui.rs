@@ -33,6 +33,7 @@ mod notices;
 mod page_prompt;
 mod panes;
 mod projects;
+mod roll_call;
 mod routines;
 mod screens;
 mod secrets;

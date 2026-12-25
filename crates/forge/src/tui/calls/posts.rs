@@ -3,6 +3,7 @@
 
 use crate::tui::app::Msg;
 use crate::tui::composer::{Outgoing, Posted};
+use crate::tui::roll_call;
 use forge::{Client, ClientError};
 use forge_proto::{PostParams, PostPreview, PostResult, RunSummary, method};
 
@@ -38,8 +39,7 @@ pub async fn post(client: &Client, factory: Option<String>, message: Outgoing) -
 /// What forged says a post did, told apart by the runs' mode: a roll call
 /// may well say nothing.
 fn posted(result: PostResult) -> Posted {
-    let (asked, bots): (Vec<_>, Vec<_>) =
-        (result.runs.into_iter()).partition(|run| run.mode == "roll_call");
+    let (asked, bots): (Vec<_>, Vec<_>) = result.runs.into_iter().partition(roll_call::is_of_one);
     let ids = |runs: Vec<RunSummary>| runs.into_iter().map(|run| run.bot).collect();
     Posted {
         bots: ids(bots),

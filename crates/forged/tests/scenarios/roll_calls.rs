@@ -7,10 +7,14 @@ use crate::harness::{
     developer_leads, eventually, file_permissions, history, may_write, next_event, post, runs,
     writes,
 };
+use crate::roll_call_ends::held;
 use crate::routines;
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{MessageInfo, Notification, PostPreview, PostResult, RunStatus, method, notify};
+use forge_proto::{
+    BotInfo, BotStatus, FactoryParams, MessageInfo, Notification, PostPreview, PostResult,
+    RunStatus, method, notify,
+};
 use serde_json::json;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -162,6 +166,41 @@ async fn a_bot_named_beside_all_gets_its_ordinary_run_and_no_roll_call() {
         said(&client).await,
         ["developer: Fixed.", "forge: Nobody had anything to add."]
     );
+}
+
+/// What a bot shows is its own work, begun before you asked everyone; one
+/// that only reads shows none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_roll_call_gives_a_bot_no_status_and_hides_none() {
+    let mut d = Daemon::start([]).await;
+    d.session_env = vec![("FORGE_FAKE_HOLD".into(), "unsaved".into())];
+    d.restart().await;
+    let client = d.client().await;
+    let own = post(&client, "@developer", "fix the build").await;
+    held(&d, &own).await;
+    let shown = async || -> Vec<(String, BotStatus, Option<u64>)> {
+        let factory = FactoryParams { factory: None };
+        let bots: Vec<BotInfo> = client
+            .call(method::BOT_LIST, factory)
+            .await
+            .expect("bot.list");
+        let each = bots.into_iter().map(|b| (b.id, b.status, b.run));
+        each.collect()
+    };
+    let before = shown().await;
+    let work = Some(own.runs[0].number);
+    assert_eq!(
+        before,
+        [
+            ("developer".to_string(), BotStatus::Running, work),
+            ("lead".to_string(), BotStatus::Idle, None),
+        ]
+    );
+
+    let called = post(&client, "all", ASKED).await;
+    assert_eq!(called.runs.len(), 2);
+    held(&d, &called).await;
+    assert_eq!(shown().await, before, "both read now too");
 }
 
 /// With one run at a time the second starts after the first wrote.

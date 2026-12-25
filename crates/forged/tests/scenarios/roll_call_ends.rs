@@ -207,12 +207,7 @@ async fn a_roll_call_you_stop_ends_without_a_line() {
     let posted = called(&client).await;
     held(&d, &posted).await;
     for run in &posted.runs {
-        let run = RunParams {
-            factory: None,
-            run: run.number,
-        };
-        let stopped: Result<serde_json::Value, _> = client.call(method::RUN_CANCEL, run).await;
-        stopped.expect("it's going on");
+        cancel(&client, run.number).await;
     }
     all_end(&mut notes, &posted).await;
     assert_eq!(said(&client).await, [] as [&str; 0]);
@@ -222,10 +217,16 @@ async fn a_roll_call_you_stop_ends_without_a_line() {
     }
 }
 
-/// With one run at a time, one is cut off and the other hasn't begun: it
-/// answers once forged is back, and the line comes then.
-#[tokio::test(flavor = "multi_thread")]
-async fn one_that_hadnt_begun_answers_once_forged_is_back() {
+async fn cancel(client: &Client, run: u64) {
+    let run = RunParams { factory: None, run };
+    let stopped: Result<serde_json::Value, _> = client.call(method::RUN_CANCEL, run).await;
+    stopped.expect("it's going on");
+}
+
+/// A daemon that runs one run at a time and holds each session, with the
+/// roll call you called there: its run that has begun, and the one that waits
+/// for its turn.
+async fn one_begun() -> (Daemon, PostResult, [forge_proto::RunSummary; 2]) {
     let mut d = Daemon::start_with([], |f| {
         let toml = format!(
             "{}\n[budgets]\nmax_concurrent_runs = 1\n",
@@ -246,7 +247,43 @@ async fn one_that_hadnt_begun_answers_once_forged_is_back() {
         posted.runs.iter().find(held).cloned()
     })
     .await;
-    drop(client);
+    let waits = posted.runs.iter().find(|run| run.id != begun.id).cloned();
+    (d, posted, [begun, waits.expect("the other")])
+}
+
+/// `^c` in the chat stops those that wait for their turn first, so none
+/// begins in the place of one that's stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_roll_call_you_stop_from_its_queued_end_begins_no_other_run() {
+    let (d, posted, [begun, waits]) = one_begun().await;
+    let (client, mut notes) = d.watcher().await;
+    for run in [&waits, &begun] {
+        cancel(&client, run.number).await;
+    }
+    for run in &posted.runs {
+        eventually("it's cancelled", async || {
+            let now = run_detail(&client, run.number).await.run.status;
+            (now == RunStatus::Cancelled).then_some(())
+        })
+        .await;
+    }
+    assert_eq!(run_detail(&client, waits.number).await.steps, []);
+    assert_eq!(said(&client).await, [] as [&str; 0]);
+
+    // It's over: what's asked next has its turn, and its own line.
+    let next = called(&client).await;
+    for run in &next.runs {
+        cancel(&client, run.number).await;
+    }
+    all_end(&mut notes, &next).await;
+    assert_eq!(said(&client).await, [] as [&str; 0]);
+}
+
+/// With one run at a time, one is cut off and the other hasn't begun: it
+/// answers once forged is back, and the line comes then.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_hadnt_begun_answers_once_forged_is_back() {
+    let (mut d, posted, [begun, _]) = one_begun().await;
     d.stop().await;
     d.session_env.clear();
     d.fake.push([FakeTurn::text(SILENT)]);

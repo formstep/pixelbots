@@ -3,6 +3,7 @@
 
 use super::board;
 use super::mode::KeyMode;
+use super::stops::Stops;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::commands::Takes;
 use crate::tui::completion::What;
@@ -239,9 +240,13 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
             if mode != ComposerMode::Empty {
                 keys.extend(fixed(&[("@", "ask a bot")]));
             }
-            // Only while there is a run here for it to stop.
-            if app.run_to_stop().is_some() {
-                keys.extend(fixed(&[("^c", "stop run")]));
+            // Only while something goes on here for it to stop.
+            if let Some(stops) = app.to_stop() {
+                let does = match stops {
+                    Stops::Run(_) => "stop run",
+                    Stops::RollCall(_) => "stop reading",
+                };
+                keys.extend(fixed(&[("^c", does)]));
             }
             if app.composer.takes_lines() {
                 keys.extend(fixed(&[("alt+⏎", "new line")]));

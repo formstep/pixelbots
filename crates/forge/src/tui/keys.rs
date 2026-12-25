@@ -8,6 +8,7 @@ pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
+pub(super) mod stops;
 mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
@@ -116,7 +117,7 @@ impl App {
         }
         // Keys that work everywhere.
         match key.code {
-            KeyCode::Char('c') if ctrl => return self.stop_run(),
+            KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
             KeyCode::Char('j') if ctrl => return self.step_channel(1),
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
@@ -344,36 +345,6 @@ impl App {
             return Vec::new();
         }
         self.show(Screen::Chat, Focus::Typing)
-    }
-
-    /// ^c: stop the run [`App::run_to_stop`] names.
-    fn stop_run(&mut self) -> Vec<Effect> {
-        let run = self.run_to_stop();
-        run.map(|n| Effect::Request(Request::Cancel(n)))
-            .into_iter()
-            .collect()
-    }
-
-    /// The run ^c stops: the selected one on the factory page, the selected
-    /// card's on the board, else the newest live run in the open channel.
-    pub(super) fn run_to_stop(&self) -> Option<u64> {
-        let run = match self.screen {
-            Screen::Factory => {
-                let selected = self.selected_run();
-                selected.filter(|run| run.status.is_active())
-            }
-            Screen::Board => return self.board.live_run(),
-            Screen::Chat => self
-                .runs
-                .iter()
-                .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Waiting => match self.waiting_selected() {
-                Some(crate::tui::waiting::Item::Starting(n)) => return Some(n),
-                _ => None,
-            },
-            Screen::Files | Screen::Settings | Screen::Memory => None,
-        };
-        run.map(|r| r.number)
     }
 
     /// `/resume` without a run: resume the newest interrupted run in this channel.
@@ -630,13 +601,6 @@ pub(crate) mod tests {
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Resume(2))]
         );
-    }
-
-    #[test]
-    fn ctrl_c_stops_the_live_run_here() {
-        let mut app = App::default();
-        app.update(Msg::Runs(vec![run(4, "all", RunStatus::Running)]));
-        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(4))]);
     }
 
     #[test]

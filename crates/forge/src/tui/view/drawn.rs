@@ -1,6 +1,7 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
 //! from (DESIGN.md), Files and a run's steps where they scroll, Settings
-//! (`settings`), and your `@all` (`roll_call`). To look at them, all or one
+//! (`settings`), and your `@all` as you send it (`an_all_you_send_as_drawn`)
+//! and while it goes on (both in `roll_call`). To look at them, all or one
 //! by its test's name:
 //!
 //! ```sh

@@ -112,6 +112,8 @@ pub enum Request {
     GitRestore(u64),
     Resume(u64),
     Cancel(u64),
+    /// Cancel every run left of a roll call, in this order.
+    StopRollCall(Vec<u64>),
     Discard(u64),
     Doctor,
     /// Share a message hidden from bots with them.

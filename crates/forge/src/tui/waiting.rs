@@ -261,6 +261,7 @@ mod tests {
     use super::*;
     use crate::tui::app::{Editing, Msg};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
+    use crate::tui::keys::stops::Stops;
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use forge_proto::{
         ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
@@ -357,9 +358,9 @@ mod tests {
         for key in ['r', 'd', 'y'] {
             assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
         }
-        assert_eq!(app.run_to_stop(), Some(8));
+        assert_eq!(app.to_stop(), Some(Stops::Run(8)));
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.run_to_stop(), None, "an interrupted run is discarded");
+        assert_eq!(app.to_stop(), None, "an interrupted run is discarded");
         held.wait_reason = Some(WaitReason::Provider);
         app.update(Msg::Runs(vec![held]));
         assert_eq!(items(&app), [], "a usage limit resets by itself");

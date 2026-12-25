@@ -1,9 +1,10 @@
 //! The open channel's messages as rows (spec §17.4): yours with a thick
 //! bar down its left, a bot's under its spark and its name, Forge's
-//! notices in one muted line each, and what each running bot is doing. A
-//! bot that writes several messages in a row says who it is once. What a
-//! message's own words look like is [`words`](super::words)'s to say, and
-//! which rows a pane shows [`flow`](super::flow)'s.
+//! notices in one muted line each, what each running bot is doing, and how
+//! many still read for your `@all`. A bot that writes several messages in a
+//! row says who it is once. What a message's own words look like is
+//! [`words`](super::words)'s to say, and which rows a pane shows
+//! [`flow`](super::flow)'s.
 
 use super::flow::{Flow, Stack};
 use super::laid::Said;
@@ -12,6 +13,7 @@ use crate::replies::Stream;
 use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
 use crate::tui::messages::{Author, Entry, Older, Spot};
+use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
@@ -99,7 +101,25 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         }
         flow.push(None, page.working(run, goes_on));
     }
+    if let Some(line) = still_reading(app.readers_here()) {
+        if !flow.is_empty() {
+            flow.gap();
+        }
+        let line = Row::text(HANG, line, t.muted).counting_readers();
+        flow.push(None, vec![line].into());
+    }
     flow
+}
+
+/// The one line about your `@all` while it goes on (spec §6.1): how many
+/// `bots` haven't finished. It names none, not even the last, as that one
+/// may finish and say nothing.
+fn still_reading(bots: usize) -> Option<String> {
+    match bots {
+        0 => None,
+        1 => Some("1 bot hasn't finished reading".into()),
+        n => Some(format!("{n} bots haven't finished reading")),
+    }
 }
 
 /// What `bot` wrote at `ts_ms`, as the chat draws a message, in rows `width`
@@ -117,10 +137,12 @@ pub(in crate::tui::view) fn written(
     rows
 }
 
-/// The runs that work in the open channel and aren't writing now.
+/// The runs that work in the open channel and aren't writing now. Those that
+/// read for your `@all` are only counted ([`still_reading`]).
 fn working(app: &App) -> impl Iterator<Item = &RunSummary> {
     let writes = |run: &RunSummary| app.streams_here().any(|s| s.reply.run_id == run.id);
     let here = app.runs.iter().filter(|r| r.channel == app.current);
+    let here = here.filter(|r| !roll_call::is_of_one(r));
     here.filter(move |run| run.status == RunStatus::Running && !writes(run))
 }
 

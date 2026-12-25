@@ -171,7 +171,8 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
         };
         for (n, line) in lines.into_iter().enumerate() {
             let mut row = Row::new(MARGIN, line.spans).on(Target::Channel(name.clone()));
-            if let Some(bot) = bot.filter(|_| line.says_work) {
+            // That it reads for your `@all` isn't said here.
+            if let Some(bot) = bot.filter(|b| line.says_work && !app.only_reads(b)) {
                 row = row.saying_work_of(&bot.id);
             }
             // The row ↑/↓ move from, while you navigate.

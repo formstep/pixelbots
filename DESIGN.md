@@ -167,14 +167,18 @@ column, so nothing a bot wrote starts a row where a name does.
   name stands over the board's columns and over the factory's list, and any other page has the
   factory's cut in the header, down to 8 columns.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
-  is on · 1 bot working`, without the count where the page shows the line of each bot that works. It
-  names no key that what's selected doesn't take, nor what the page says already: an empty composer
-  names `@`, `/` and `!`, and the header counts what waits. On a page with a prompt under it `tab
-  ask` comes right after the keys that move, so 80 columns keep it. Where they don't all fit, `⇧tab
-  hide` goes before anything else, as Settings has a line for it. Then the hints you can do without
-  go (`o its message`, or `tab pick` once an answer is picked), then the state gets shorter, then an
-  ask's answers go, all at once, as its card has each by its key, then the other keys, from the end.
+  is on · 1 bot working`, without the count where the page shows the line of each bot that works, or
+  the chat's line counts those that read for your `@all`. It names no key that what's selected
+  doesn't take, nor what the page says already: an empty composer names `@`, `/` and `!`, and the
+  header counts what waits. On a page with a prompt under it `tab ask` comes right after the keys
+  that move, so 80 columns keep it. Where they don't all fit, `⇧tab hide` goes before anything else,
+  as Settings has a line for it. Then the hints you can do without go (`o its message`, or `tab
+  pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all at
+  once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
+- **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
+  the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
+  spark and no time. It goes when the last has finished.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
@@ -265,7 +269,8 @@ column, so nothing a bot wrote starts a row where a name does.
   letting them go on, why none starts) stands above the factory page's list and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
-- **Spark:** made from the bot's id; spins while it works, still otherwise.
+- **Spark:** made from the bot's id; spins while it works, still otherwise, and still while all
+  its bot does is read for your `@all`.
 
 ## Do's and Don'ts
 

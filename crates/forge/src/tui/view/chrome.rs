@@ -7,10 +7,11 @@ use super::text::{clock, tail_cut};
 use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
+use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge::text::{clean, place as channel_name};
-use forge_proto::RunStatus;
+use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
@@ -335,11 +336,15 @@ enum Words {
     Least,
 }
 
-/// Whether the page lists the bots and shows the line of each that works.
+/// Whether the page lists the bots and shows the line of each that works, or
+/// counts those that read for your `@all` in the chat's.
 fn page_says_who_works(app: &App) -> bool {
     let said = app.spots.bots();
+    let counts = app.spots.counts_readers();
+    let counted =
+        |run: &RunSummary| counts && roll_call::is_of_one(run) && run.channel == app.current;
     let mut at_work = app.runs.iter().filter(|r| r.status == RunStatus::Running);
-    !said.is_empty() && at_work.all(|run| said.contains(&run.bot))
+    (counts || !said.is_empty()) && at_work.all(|run| said.contains(&run.bot) || counted(run))
 }
 
 /// Forge's background service (`forged`) in plain words: whether it's
@@ -491,7 +496,7 @@ mod tests {
     use super::*;
     use crate::tui::app::{Effect, Msg};
     use crate::tui::keys::tests::run;
-    use forge_proto::{BotInfo, BotStatus, RunSummary};
+    use forge_proto::{BotInfo, BotStatus};
 
     #[test]
     fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {

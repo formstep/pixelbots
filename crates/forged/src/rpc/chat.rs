@@ -440,8 +440,10 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
         .values()
         .map(|b| {
             let id = b.config.bot.id.as_str();
-            // The newest open run decides the status shown.
-            let current = open.iter().rev().find(|r| r.bot == id);
+            // The newest open run decides the status shown, but for a roll
+            // call's: that would hide the bot's own work (spec §17.2).
+            let mut newest = open.iter().rev();
+            let current = newest.find(|r| r.bot == id && r.mode != RunMode::RollCall);
             // A run waiting for another bot's answer is still at work.
             let status = current.map(|r| match (r.status, r.wait_reason) {
                 (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
