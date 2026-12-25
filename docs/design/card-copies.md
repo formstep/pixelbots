@@ -3,7 +3,8 @@
 Status: proposed (operator, 2026-12-25), as step 7 of [projects.md](projects.md), whose five decisions Onur
 accepted. It says how points 7 to 10 of
 [ADR 35](../../forge/knowledge/adr/0035-a-piece-of-work-gets-a-channel-and-bots-work-on-cards-in-parallel.md)
-work. Nothing here is built.
+work. Nothing here is built. [card-copies-screens.md](card-copies-screens.md) draws its screens, and what it
+says about them goes before this page: no key opens the changes, and the phrase is `didn't come in`.
 
 ## In short
 
