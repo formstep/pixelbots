@@ -66,6 +66,14 @@ instructions, and what it may do.
 **A new factory starts with Travis and nobody else.** He reads your code, if you let him, asks what you
 want help with, and proposes the first bots. The form with bots to tick goes.
 
+## What waits for you
+
+What waits stands at the end of Travis's chat
+([ADR 53](../../forge/knowledge/adr/0053-what-waits-stands-in-the-leads-chat.md)): the first item open, the
+rest one line each, gone once answered. The Waiting screen and its row go. `◆ 3 waiting` in the header opens
+Travis. Each item is written by Forge, names the bot that asks and shows exactly what it asks for. Travis
+answers questions about it, and never retells it.
+
 ## What bots share between projects
 
 Onur, 2026-12-25: "I want the projects to be like for each feature in that repo. […] when I start a new
@@ -99,6 +107,7 @@ can't become a decision without that being said in the ask.
 | Today | After |
 |---|---|
 | `#all`, and the lead's own chat | Travis |
+| The Waiting screen, and its row in the sidebar | The end of Travis's chat |
 | A chat with each bot | A page that shows the bot |
 | Each bot's setup interview, `/setup`, and the state it keeps | Travis asks |
 | First launch's own interview and form | Travis's first conversation |
@@ -139,5 +148,6 @@ After step 3c is in, each on its own card:
 | 5 | Travis proposes projects, as planned, with instructions |
 | 5b | Travis proposes bots. Setup interviews and the bots' forms go |
 | 5c | Chats with single bots go |
+| 3c++ | What waits stands in Travis's chat, and the Waiting screen goes |
 | 5d | Findings go through Travis, and a memory says which project it's from |
 | 8 | First launch is Travis's first conversation |
