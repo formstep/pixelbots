@@ -185,18 +185,16 @@ import Testing
     @Test(arguments: [
         ("message.posted", "channel:all", []),
         ("run.started", "run:152", ["bot.list acme", "run.list acme"]),
-        ("message.posted", "channel:csv-export", []),
+        ("message.posted", "channel:csv-export", ["channel.history acme csv-export"]),
+        ("message.posted", "channel:order-search", []),
         ("message.posted", "channel:csv-import", ["project.list acme"]),
         ("approval.requested", "approval:45", ["approval.list acme", "project.list acme"]),
-        ("card.moved", "card:62", ["board.show acme all", "project.list acme"]),
-        (
-            "card.moved", "card:59",
-            ["board.show acme all", "board.show acme shop", "project.list acme"]
-        ),
+        ("card.moved", "card:62", ["board.show acme csv-export", "project.list acme"]),
+        ("card.moved", "card:59", ["board.show acme shop", "project.list acme"]),
         (
             "card.created", "card:67",
             [
-                "board.list acme", "board.show acme all", "board.show acme shop",
+                "board.list acme", "board.show acme csv-export", "board.show acme shop",
                 "project.list acme",
             ]
         ),
@@ -210,10 +208,10 @@ import Testing
     func anEventLeadsToTheRightRequest(kind: String, subject: String, asks: [String]) async throws {
         let world = try await World.open()
         let store = try world.acme
-        store.show([.runs, .routines, .usage, .boards, .board(project: nil)])
+        store.show([.runs, .routines, .usage, .boards, .board(project: "shop")])
         await world.session.settled()
-        // Another board was open for a while.
-        store.show([.runs, .board(project: BoardParams.all)])
+        // Another project was open for a while.
+        store.show([.runs, .board(project: "csv-export"), .newest(in: "csv-export")])
         await world.session.settled()
         #expect(try await world.happen(kind, subject) == asks)
     }
@@ -318,17 +316,17 @@ import Testing
         #expect(store.bots.problem == nil)
     }
 
-    @Test func theFirstBoardIsTheOneForgedShows() async throws {
+    @Test func aCardsTitleComesWithItsBoard() async throws {
         let world = try await World.open()
         let store = try world.acme
-        store.show([.boards, .board(project: store.openBoard)])
+        let shop: Set<Need> = [.boards, .board(project: "shop")]
+        store.show(shop)
         await store.settled()
-        #expect(world.link.asked().sorted() == ["board.list acme", "board.show acme"])
-        #expect(store.openBoard == "shop")
+        #expect(world.link.asked().sorted() == ["board.list acme", "board.show acme shop"])
         #expect(store[board: "shop"].value?.cards.count == 4)
-        store.show([.boards, .board(project: store.openBoard)])
+        store.show(shop)
         await store.settled()
-        #expect(world.link.asked() == [], "it's the same board")
+        #expect(world.link.asked() == [], "it has them")
         #expect(store.title(ofCard: 59) == "Retry a failed payment")
         #expect(store.boardsOfRuns == [.board(project: "csv-export")])
         #expect(store.title(ofCard: 62) == nil, "until that board is read")
@@ -337,14 +335,22 @@ import Testing
         #expect(store.title(ofCard: 62) == "Export button")
     }
 
-    @Test func theMenuOfBoardsHasAllAndWhatIsntQuiet() async throws {
-        let store = try await World.open().acme
-        #expect(store.openableBoards == ["all", "shop", "csv-export", "order-search"])
-        store.open(board: "invoice-pdf")
-        #expect(store.openableBoards.last == "invoice-pdf", "a quiet one stays while it's open")
-        #expect(store.openableBoards.count == 5)
-        store.open(board: "all")
-        #expect(store.openableBoards.count == 4)
+    @Test func aProjectsNewestMessagesAreItsOwn() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        store.show([.newest(in: "csv-export"), .newest(in: "order-search")])
+        await store.settled()
+        #expect(
+            world.link.asked().sorted()
+                == ["channel.history acme csv-export", "channel.history acme order-search"])
+        #expect(store[newest: "csv-export"].value?.count == 5)
+        #expect(store[newest: "order-search"].value == [], "nothing was said there")
+        #expect(store[newest: "shop"].value == nil, "nobody asked")
+        world.link.fail(.channelHistory, .refused(RpcError(code: 3, message: "not now")))
+        store.retry([.newest(in: "csv-export")])
+        await store.settled()
+        #expect(store[newest: "csv-export"].problem == "not now")
+        #expect(store[newest: "csv-export"].value?.count == 5, "what was there stays")
     }
 
     @Test func projectsStandAsTheMacHasThem() async throws {
@@ -358,12 +364,12 @@ import Testing
             "the last used first")
     }
 
-    @Test func theBoardOfAllHasEveryProjectsCards() async throws {
+    /// The made-up factory agrees with itself.
+    @Test func everyProjectHasItsOwnCards() async throws {
         let store = try await World.open().acme
-        store.show([.boards, .board(project: BoardParams.all)])
+        store.show([.boards])
         await store.settled()
-        #expect(store[board: BoardParams.all].value?.cards.count == 8)
-        // The made-up factory agrees with itself.
+        var all = 0
         for project in store.projects.value ?? [] {
             store.show([.board(project: project.name)])
             await store.settled()
@@ -372,7 +378,9 @@ import Testing
             #expect(cards.count { open.contains($0.column) } == project.open, "\(project.name)")
             let listed = store.boards.value?.first { $0.project == project.name }
             #expect(cards.map(\.number).sorted() == listed?.numbers, "\(project.name)")
+            all += cards.count
         }
+        #expect(all == 8)
     }
 
     @Test func aBotsRunAndItsAskAreFound() async throws {

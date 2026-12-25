@@ -56,9 +56,9 @@ struct Demo {
     let session: Session
     let store: FactoryStore
 
-    /// `board` is the one that's open; none is the main project's.
+    /// `project` is the one that's open; none is the main one.
     init(
-        factory: String = "acme", board: String? = nil, link: any Link = DemoLink()
+        factory: String = "acme", project: String? = nil, link: any Link = DemoLink()
     ) async throws {
         session = Session(link: link, clock: .demo(), grace: .zero)
         session.start()
@@ -68,8 +68,9 @@ struct Demo {
         await session.settled()
         session.choose(factory)
         store = try #require(session.shown)
-        if let board { store.open(board: board) }
-        store.show([.boards, .board(project: store.openBoard), .routines, .usage])
+        let open = project ?? store.busyProjects.first?.name
+        store.show([.boards, .routines, .usage])
+        if let open { store.show([.board(project: open), .newest(in: open)]) }
         await session.settled()
         store.show(store.boardsOfRuns)
         await session.settled()

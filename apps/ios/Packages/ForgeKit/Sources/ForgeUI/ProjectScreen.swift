@@ -1,0 +1,240 @@
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// A project on one page: how its instructions begin, its chat, and its
+/// cards under their columns (docs/spec-ios.md §5.7).
+struct ProjectScreen: View {
+    let session: Session
+    let store: FactoryStore
+    let name: String
+    let tab: Tabs
+
+    /// The columns shown whole, once "Show all 37" was tapped.
+    @State private var whole: Set<String> = []
+    @State private var showsAbout = false
+
+    /// How much of the newest message shows at the accessibility sizes.
+    private static let mostLinesOfChat = 3
+
+    var body: some View {
+        let board = store[board: name]
+        let project = store.project(name)
+        let isGone = store.projects.value != nil && project == nil
+        Page(
+            session, store, tab,
+            needs: isGone
+                ? [.projects] : [.bots, .projects, .asks, .board(project: name), .newest(in: name)],
+            problems: isGone
+                ? [store.projects.problem]
+                : [
+                    board.problem, store.projects.problem, store.bots.problem,
+                    store.asks.problem, store[newest: name].problem,
+                ],
+            isRead: isGone || board.value != nil && store.bots.isSettled
+        ) { seen in
+            if let project {
+                AboutHead(words: flowing(project.about)) { showsAbout = true }
+            }
+            if !isGone {
+                NameRow(
+                    place: .chat(name), lead: .symbol(.chat, .muted), name: "Chat",
+                    second: seen.second(ofChat: name), mostLargeLines: Self.mostLinesOfChat,
+                    isNew: store.hasNews(in: name))
+            }
+        } content: { seen in
+            if isGone {
+                EmptyLine("\(inALine(name)) isn't there any more.")
+            } else if let board = board.value {
+                cards(BoardList(board), seen)
+            }
+        }
+        .sheet(isPresented: $showsAbout) {
+            if let project {
+                AboutSheet(session: session, project: project, leader: store.leader)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cards(_ list: BoardList, _ seen: Seen) -> some View {
+        if list.columns.allSatisfy(\.cards.isEmpty) {
+            if let lead = store.leader.called {
+                EmptyLine("No cards yet. Tell \(lead) what you want built.")
+            } else {
+                EmptyLine("No cards yet.")
+            }
+        } else {
+            ForEach(list.columns) { column in
+                self.column(column, seen)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func column(_ column: BoardList.Column, _ seen: Seen) -> some View {
+        let count = column.cards.count
+        SectionLabel(name: "\(column.name) \(count)")
+        let cards = whole.contains(column.id) ? column.cards : column.folded
+        ForEach(cards, id: \.number) { card in
+            row(card, seen)
+        }
+        if cards.count < count {
+            Button {
+                whole.insert(column.id)
+            } label: {
+                ShowMore(words: "Show all \(count)")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func row(_ card: CardInfo, _ seen: Seen) -> some View {
+        let second = seen.second(of: card)
+        let title = inALine(card.title)
+        return Opening(
+            place: .card(card.number), spoken: "#\(card.number) \(title), \(second.spoken)"
+        ) {
+            Row {
+                LeadView(lead: seen.lead(of: card))
+            } main: {
+                RowText(title: .numbered(card.number, title), second: second)
+            } tail: {
+            }
+        }
+    }
+}
+
+/// How a project's instructions begin. A tap opens them whole. At the
+/// accessibility sizes two lines would say too little for their room, so
+/// there it's a word.
+private struct AboutHead: View {
+    let words: String
+    let open: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if !words.isEmpty {
+            Button(action: open) {
+                text
+                    .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, Space.s)
+            .accessibilityLabel(Text(verbatim: spoken))
+        }
+    }
+
+    @ViewBuilder private var text: some View {
+        if size.isAccessibilitySize {
+            Text("About")
+                .type(.subheadlineSemibold)
+                .foregroundStyle(Paint.text)
+        } else {
+            Text(verbatim: words)
+                .type(.subheadline)
+                .foregroundStyle(Paint.muted)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    private var spoken: String {
+        let ends = words.last.map { ".!?…".contains($0) } ?? true
+        return "\(words)\(ends ? "" : ".") Opens its instructions."
+    }
+}
+
+/// What its page opens from how its instructions begin.
+struct AboutSheet: View {
+    let session: Session
+    let project: ProjectInfo
+    let leader: Leader
+
+    var body: some View {
+        Sheet(session: session, title: Text(verbatim: inALine(project.name))) {
+            About(project: project, leader: leader)
+        }
+    }
+}
+
+/// A project's instructions whole, its bots and its folder.
+struct About: View {
+    let project: ProjectInfo
+    let leader: Leader
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            ForEach(Array(project.paragraphs.enumerated()), id: \.offset) { _, words in
+                Text(verbatim: words)
+                    .type(.body)
+                    .foregroundStyle(Paint.text)
+            }
+            Facts(facts: facts)
+            note
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
+        }
+        .padding(.top, Space.xs)
+    }
+
+    var facts: [Facts.Fact] {
+        let team = project.team(leader).joined(separator: ", ")
+        return [
+            team.isEmpty ? nil : Facts.Fact(name: "bots", value: team),
+            project.folder.map {
+                Facts.Fact(name: "in", value: "the folder \(inALine($0)) on your Mac")
+            },
+        ].compactMap(\.self)
+    }
+
+    private var note: Text {
+        if let lead = leader.called {
+            Text(
+                "These are the project's instructions: every bot follows them here. Ask \(lead) to change them."
+            )
+        } else {
+            Text("These are the project's instructions: every bot follows them here.")
+        }
+    }
+}
+
+/// The Mac's names beside their values, or at the accessibility sizes over
+/// them.
+struct Facts: View {
+    struct Fact: Hashable {
+        let name: String
+        let value: String
+    }
+
+    let facts: [Fact]
+
+    @Environment(\.measures) private var measures
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let isLarge = size.isAccessibilitySize
+        let side = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
+        VStack(alignment: .leading, spacing: isLarge ? Space.s : Space.xs) {
+            ForEach(facts, id: \.name) { fact in
+                side {
+                    Text(verbatim: fact.name)
+                        .foregroundStyle(Paint.muted)
+                        .frame(
+                            width: isLarge ? nil : measures.subheadline.size * Fixed.factName,
+                            alignment: .leading)
+                    Text(verbatim: fact.value)
+                        .foregroundStyle(Paint.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .type(.subheadline)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}

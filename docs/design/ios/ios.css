@@ -475,7 +475,7 @@ b, strong { font-weight: 600; }
 .change .no { display: inline-block; width: 3ch; text-indent: 0; color: var(--muted); }
 .change .rm { color: var(--bad); }
 .change .ad { color: var(--good); }
-.facts { display: grid; grid-template-columns: 4.6em 1fr; column-gap: var(--space-m); row-gap: 6px; font: 400 var(--subheadline) var(--sans); }
+.facts { display: grid; grid-template-columns: 4.6em 1fr; column-gap: var(--space-m); row-gap: var(--space-xs); font: 400 var(--subheadline) var(--sans); }
 .facts dt { color: var(--muted); }
 .facts dd { overflow-wrap: anywhere; }
 .facts dd.mono { font-size: 0.94em; }

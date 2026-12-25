@@ -109,47 +109,6 @@ struct Dock: View {
     }
 }
 
-// MARK: The tabs
-
-private struct TabRow: View {
-    @Environment(Whereabouts.self) private var whereabouts
-
-    var body: some View {
-        HStack(spacing: Space.l) {
-            ForEach(Tabs.allCases, id: \.self) { tab in
-                button(tab, isChosen: tab == whereabouts.tab)
-            }
-        }
-        // The capsule doesn't slide.
-        .animation(nil, value: whereabouts.tab)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isTabBar)
-    }
-
-    private func button(_ tab: Tabs, isChosen: Bool) -> some View {
-        Button {
-            whereabouts.tap(tab)
-        } label: {
-            tab.symbol(isChosen: isChosen).image
-                .font(.system(size: Fixed.tabSymbol, weight: .medium))
-                .foregroundStyle(isChosen ? Paint.text : .muted)
-                .frame(width: Fixed.tab, height: Space.tap)
-                .background(isChosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: tab.rawValue))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .accessibilityShowsLargeContentViewer {
-            Label {
-                Text(verbatim: tab.rawValue)
-            } icon: {
-                tab.symbol(isChosen: isChosen).image
-            }
-        }
-    }
-}
-
 // MARK: The prompt
 
 /// Takes text. Sending it, and the pictures behind the plus, come with the

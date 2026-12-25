@@ -1,0 +1,42 @@
+import Testing
+
+@testable import ForgeText
+@testable import ForgeWire
+
+private func message(
+    _ kind: AuthorKind, _ text: String, by author: String = "", _ approval: ApprovalNotice? = nil
+) -> MessageInfo {
+    MessageInfo(author: author, authorKind: .known(kind), text: text, approval: approval)
+}
+
+private func shown(_ messages: MessageInfo...) -> String? {
+    newest(of: messages, .bot(travis))
+}
+
+@Test func theNewestMessageSaysWhoWroteItAndHowItBegins() {
+    let yours = message(.you, "Semicolons,\nnot commas. Really.", by: "you")
+    let leads = message(.bot, "I put it on #61. More.", by: "lead")
+    let qas = message(.bot, "\u{202E}Tested.", by: "qa")
+    #expect(shown(yours, leads) == "Travis: I put it on #61. More.")
+    #expect(shown(leads, yours) == "You: Semicolons,")
+    #expect(shown(leads, qas) == "qa: ⟨U+202E⟩Tested.")
+    #expect(shown() == nil)
+}
+
+@Test func whatForgeWroteIsSaidOnlyWhereNobodyElseDid() {
+    let done = message(.forge, "#58 done · developer")
+    let asks = message(.forge, "qa asks you", .asks)
+    let answered = message(.forge, "you allowed it", .other)
+    let yours = message(.you, "Thanks.", by: "you")
+    #expect(shown(yours, done) == "You: Thanks.")
+    #expect(shown(done, asks) == "#58 done · developer", "the notice of an ask is never said")
+    #expect(shown(done, answered) == "you allowed it")
+    #expect(shown(asks) == nil)
+}
+
+@Test func whatThisAppDoesntKnowIsntGuessed() {
+    let strange = MessageInfo(author: "x", authorKind: .other("robot"), text: "Beep")
+    let shell = message(.shell, "secret output")
+    #expect(shown(message(.you, "Hi."), strange, shell) == "You: Hi.")
+    #expect(shown(strange, shell) == nil)
+}

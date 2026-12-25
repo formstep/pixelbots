@@ -39,7 +39,7 @@ public struct Standing: Hashable, Sendable {
 
     private static let queued = Standing(.goes, "queued", .muted)
     private static let working = Standing(.goes, "working", .good)
-    private static let asksYou = Standing(.asks, "asks you", .accent)
+    public static let asksYou = Standing(.asks, "asks you", .accent)
     private static let interrupted = Standing(.stopped, "interrupted", .bad)
 
     /// How a bot stands. None when it's idle: its description stands there.

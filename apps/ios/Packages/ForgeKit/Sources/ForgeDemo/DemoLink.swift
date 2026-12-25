@@ -5,7 +5,8 @@ import Foundation
 /// The made-up factory of the mockups behind `Link`, for a look without a
 /// Mac, for tests and for pictures. Its answers are the files in
 /// `Factories/`, in the wire's shape and read by the wire's types. Only the
-/// boards are made here, each of the factory's one list of cards.
+/// boards are made here, each of the factory's one list of cards, and its
+/// chats are told apart.
 public final class DemoLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
@@ -58,6 +59,7 @@ public final class DemoLink: Link {
     private struct Asked: Decodable {
         var factory: String?
         var project: String?
+        var channel: String?
         var sinceSeq: Int?
     }
 
@@ -75,7 +77,10 @@ public final class DemoLink: Link {
             let last = news(of: id, after: asked.sinceSeq ?? Self.before)
             return try Wire.encode(SubscribeResult(factory: id, lastSeq: last))
         case .boardShow:
-            return try known(id, Self.board(asked.project))
+            return try known(id, Self.board(asked.project ?? ""))
+        case .channelHistory:
+            // Nothing was said in the others.
+            return answers[id]?[Self.chat(asked.channel ?? "")] ?? Data("[]".utf8)
         default:
             return try known(id, method.rawValue)
         }
@@ -112,8 +117,12 @@ public final class DemoLink: Link {
         return url.flatMap { try? Data(contentsOf: $0) }
     }
 
-    private static func board(_ project: String?) -> String {
-        "board.show/\(project ?? "")"
+    private static func board(_ project: String) -> String {
+        "board.show/\(project)"
+    }
+
+    private static func chat(_ channel: String) -> String {
+        "channel.history/\(channel)"
     }
 
     private static func answers(of factory: String) -> [String: Data] {
@@ -123,19 +132,15 @@ public final class DemoLink: Link {
         var answers = file.compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }
         let boards = file[Method.boardShow.rawValue] as? [String: Any] ?? [:]
         let cards = boards["cards"] as? [[String: Any]] ?? []
-        let show = { (project: String, cards: [[String: Any]]) in
-            let shown = boards.merging(["project": project, "cards": cards]) { $1 }
-            return try? JSONSerialization.data(withJSONObject: shown)
-        }
-        answers[board(BoardParams.all)] = show(BoardParams.all, cards)
         for project in file[Method.projectList.rawValue] as? [[String: Any]] ?? [] {
             guard let name = project["name"] as? String else { continue }
-            let shown = show(name, cards.filter { $0["project"] as? String == name })
-            answers[board(name)] = shown
-            // Without a project it's the main one's.
-            if project["main"] as? Bool == true {
-                answers[board(nil)] = shown
-            }
+            let its = cards.filter { $0["project"] as? String == name }
+            let shown = boards.merging(["project": name, "cards": its]) { $1 }
+            answers[board(name)] = try? JSONSerialization.data(withJSONObject: shown)
+        }
+        let chats = file[Method.channelHistory.rawValue] as? [String: Any] ?? [:]
+        for (channel, messages) in chats {
+            answers[chat(channel)] = try? JSONSerialization.data(withJSONObject: messages)
         }
         return answers
     }

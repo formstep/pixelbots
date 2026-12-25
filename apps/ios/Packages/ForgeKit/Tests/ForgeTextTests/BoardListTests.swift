@@ -9,7 +9,7 @@ private func card(
     waitsFor: [Int] = [], run: RunStatus? = nil
 ) -> CardInfo {
     CardInfo(
-        number: number, project: "shop", column: .known(column), title: "x", priority: priority,
+        number: number, column: .known(column), title: "x", priority: priority,
         updatedAtMs: updated,
         run: run.map { CardRun(number: 1, bot: "qa", status: .known($0)) }, waitsFor: waitsFor)
 }
@@ -21,7 +21,7 @@ private func columns(_ words: CardColumn...) -> [BoardColumn] {
 @Test func aBoardIsItsColumnsInItsOwnOrder() {
     let cards = [card(64, .backlog), card(65, .backlog), card(58, .done)]
     let list = BoardList(
-        BoardInfo(project: "shop", columns: columns(.backlog, .review, .done), cards: cards))
+        BoardInfo(columns: columns(.backlog, .review, .done), cards: cards))
     #expect(list.columns.map(\.name) == ["Backlog", "Review", "Done"])
     #expect(list.columns.map { $0.cards.map(\.number) } == [[64, 65], [], [58]])
 }
@@ -35,15 +35,37 @@ private func columns(_ words: CardColumn...) -> [BoardColumn] {
         card.place = place
         return card
     }
-    let list = BoardList(BoardInfo(project: "shop", columns: [place], cards: cards))
+    let list = BoardList(BoardInfo(columns: [place], cards: cards))
     let column = list.columns[0]
     #expect(column.cards.count == 37)
-    #expect(column.cards.prefix(column.folded).map(\.number) == [3, 37, 36, 35, 34])
+    #expect(column.folded.map(\.number) == [3, 37, 36, 35, 34])
+}
+
+/// The backlog in the order you gave it, and nothing that's going on.
+@Test(arguments: [CardColumn.backlog, .ready, .inProgress, .review])
+func onlyTheBacklogAndWhatsDoneShowFive(column: CardColumn) {
+    let list = { (count: Int) in
+        let cards = (1...count).map { card($0, column, updated: $0) }
+        return BoardList(BoardInfo(columns: columns(column), cards: cards)).columns[0]
+    }
+    let shown = list(23).folded.map(\.number)
+    #expect(shown == Array(1...(column == .backlog ? 5 : 23)))
+    #expect(list(5).folded.count == 5)
+}
+
+@Test(arguments: [CardColumn.backlog, .done])
+func aCardThatAsksYouIsNeverFoldedAway(column: CardColumn) {
+    let cards = (1...9).map { number in
+        card(number, column, updated: -number, run: [2, 8].contains(number) ? .waiting : nil)
+    }
+    let shown = BoardList(BoardInfo(columns: columns(column), cards: cards)).columns[0]
+    #expect(shown.folded.map(\.number) == [1, 2, 3, 4, 5, 8], "and once")
+    #expect(shown.cards.count == 9)
 }
 
 @Test func noCardIsLostWithItsColumn() {
     let list = BoardList(
-        BoardInfo(project: "shop", columns: columns(.ready), cards: [card(1, .review)]))
+        BoardInfo(columns: columns(.ready), cards: [card(1, .review)]))
     #expect(list.columns.map(\.name) == ["Ready", "Review"])
 }
 

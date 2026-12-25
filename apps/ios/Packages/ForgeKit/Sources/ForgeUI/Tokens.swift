@@ -8,20 +8,21 @@ import SwiftUI
 enum Typeface: CaseIterable {
     /// A page's name.
     case title2
-    /// Whose page it is, after its name.
-    case title2Regular
     case headline
     case body
     case subheadline
     /// A text button's.
     case subheadlineSemibold
+    /// Forge's words under what they're about.
+    case footnote
 
     fileprivate var style: Font.TextStyle {
         switch self {
-        case .title2, .title2Regular: .title2
+        case .title2: .title2
         case .headline: .headline
         case .body: .body
         case .subheadline, .subheadlineSemibold: .subheadline
+        case .footnote: .footnote
         }
     }
 
@@ -29,7 +30,7 @@ enum Typeface: CaseIterable {
         switch self {
         case .title2: .bold
         case .headline, .subheadlineSemibold: .semibold
-        case .title2Regular, .body, .subheadline: .regular
+        case .body, .subheadline, .footnote: .regular
         }
     }
 }
@@ -63,8 +64,11 @@ enum Corner {
 enum Fixed {
     /// Something new in a chat.
     static let unread: CGFloat = 8
-    /// Asks wait in a factory that isn't shown.
+    /// Asks wait in a factory that isn't shown: the side of a square on its
+    /// corner, how round that is, and the room its corners take each side.
     static let elsewhere: CGFloat = 6
+    static let elsewhereCorner: CGFloat = 1
+    static let elsewhereRoom: CGFloat = 1
     static let meter: CGFloat = 6
     /// The prompt's height with one line.
     static let prompt: CGFloat = 56
@@ -76,6 +80,19 @@ enum Fixed {
     /// How wide a tab is, and the size of its symbol.
     static let tab: CGFloat = 64
     static let tabSymbol: CGFloat = 17
+    /// The lead's spark in its tab, and how far it's raised: Menlo draws it
+    /// under the middle of its line.
+    static let tabSpark: CGFloat = 30
+    static let tabSparkRise: CGFloat = 2
+    /// Where the dot stands in the lead's tab, from its top leading corner.
+    static let tabDot = CGSize(width: 44, height: 8)
+    /// What the system's bar puts between a button's edge and its label, and
+    /// the room of the Waiting mark with what's around it, as iOS 27.3 has
+    /// them.
+    static let barButton: CGFloat = 10
+    static let barMark: CGFloat = 80
+    /// How wide the column of the facts' names is, in ems.
+    static let factName: CGFloat = 4.6
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
@@ -94,6 +111,7 @@ struct Measures {
     let title2: Scale
     let body: Scale
     let subheadline: Scale
+    let footnote: Scale
 
     /// The height of a line of Body, which a row's lead is centered on.
     var line: CGFloat { body.line }
@@ -114,13 +132,15 @@ struct Measures {
         title2 = Scale(size: between([22, 28, 44, 56]), line: between([28, 34, 52, 66]))
         body = Scale(size: between([17, 23, 40, 53]), line: between([22, 29, 48, 62]))
         subheadline = Scale(size: between([15, 21, 36, 49]), line: between([20, 28, 43, 58]))
+        footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
     }
 
     func scale(_ face: Typeface) -> Scale {
         switch face {
-        case .title2, .title2Regular: title2
+        case .title2: title2
         case .headline, .body: body
         case .subheadline, .subheadlineSemibold: subheadline
+        case .footnote: footnote
         }
     }
 
@@ -134,12 +154,17 @@ struct Measures {
 
     /// The face of a spark, in the terminal's cell.
     func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
-        .custom(isBold ? "Menlo-Bold" : "Menlo-Regular", fixedSize: leadSize * share)
+        isBold ? Self.spark(leadSize * share) : .custom("Menlo-Regular", fixedSize: leadSize * share)
     }
 
     /// A spark beside a name in running text: Menlo draws them small.
     func spark(beside face: Typeface) -> Font {
-        .custom("Menlo-Bold", fixedSize: scale(face).size * 1.4)
+        Self.spark(scale(face).size * 1.4)
+    }
+
+    /// A spark of a size that doesn't grow.
+    static func spark(_ size: CGFloat) -> Font {
+        .custom("Menlo-Bold", fixedSize: size)
     }
 }
 

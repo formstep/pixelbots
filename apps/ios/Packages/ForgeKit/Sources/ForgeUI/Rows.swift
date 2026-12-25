@@ -42,6 +42,8 @@ struct RowText: View {
     /// Lines the title is cut to, where the row opens the whole of it.
     var titleLines: Int?
     var secondLines: Int?
+    /// The same at the accessibility sizes, where nothing else is cut.
+    var secondLargeLines: Int?
 
     @Environment(\.dynamicTypeSize) private var size
 
@@ -52,7 +54,7 @@ struct RowText: View {
             .lineLimit(size.isAccessibilitySize ? nil : titleLines)
         if let second {
             SecondLineView(line: second)
-                .lineLimit(size.isAccessibilitySize ? nil : secondLines)
+                .lineLimit(size.isAccessibilitySize ? secondLargeLines : secondLines)
         }
     }
 }
@@ -95,7 +97,7 @@ struct LeadSymbol: View {
     }
 }
 
-/// Names a part of a list: "Projects", a board's column with its count, a
+/// Names a part of a list: a column of a project's cards with its count, a
 /// group of the factory's page.
 struct SectionLabel: View {
     let name: String
@@ -125,5 +127,14 @@ struct ShowMore: View {
             .padding(.leading, measures.lead + Space.m)
             .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .leading)
             .contentShape(.rect)
+    }
+}
+
+extension Text {
+    /// `#62 Export button`, its number muted.
+    static func numbered(_ number: Int?, _ title: String) -> Text {
+        let title = Text(verbatim: held(title))
+        guard let number else { return title }
+        return Text("\(Text(verbatim: "#\(number)").foregroundStyle(Paint.muted)) \(title)")
     }
 }
