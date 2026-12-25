@@ -534,3 +534,34 @@ async fn no_hook_filter_or_merge_driver_of_the_repository_runs() {
     begin(&repo.at, &env, &other).await.expect("begun");
     assert!(!ran.exists(), "something of the repository's ran");
 }
+
+/// Looking whether a file is as the merge left it has Git write it out, which
+/// is when it would start a filter the repository names for it.
+#[tokio::test]
+async fn no_filter_runs_to_see_whether_a_file_is_decided() {
+    let card = |repo: &Repo| {
+        repo.write("old.txt", "the card's\n");
+        repo.git(&["add", "old.txt"]);
+    };
+    let main = |repo: &Repo| {
+        repo.git(&["rm", "-q", "old.txt"]);
+    };
+    for kind in ["smudge", "process"] {
+        let (repo, _) = merging_main(&[("old.txt", "one\n")], card, main).await;
+        let ran = repo.at.with_file_name("ran");
+        repo.write(".git/info/attributes", "*.txt filter=f\n");
+        let program = format!("touch {}; cat", ran.display());
+        repo.git(&["config", &format!("filter.f.{kind}"), &program]);
+
+        let left = undecided("old.txt", Clash::YoursDeleted);
+        let env = repo.env().await;
+        assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![left]), "{kind}");
+        assert!(!ran.exists(), "the repository's {kind} ran");
+
+        // It's the environment that keeps it from running: without it, it
+        // does, whatever Git then makes of what it said.
+        let open = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let _ = unsolved(&repo.at, &open).await;
+        assert!(ran.exists(), "nothing would have run the {kind}");
+    }
+}
