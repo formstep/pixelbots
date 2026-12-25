@@ -415,7 +415,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test func aProjectsHeadLeavesRoomForItsCards() async throws {
         let link = StagedLink(answers: [
             .channelHistory: """
-            [{"author": "you", "author_kind": "you", "approval": null,
+            [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1, "author": "you", "author_kind": "you", "approval": null,
               "text": "\(String(repeating: "Long words of yours ", count: 40))"}]
             """
         ])

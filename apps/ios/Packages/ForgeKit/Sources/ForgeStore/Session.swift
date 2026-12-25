@@ -116,6 +116,7 @@ public final class Session {
         case .closed(let why):
             opening?.cancel()
             isOpen = false
+            stores.values.forEach { $0.isConnected = false }
             // Tries that fail one after the other lose it once.
             lostAt = lostAt ?? clock.now()
             lose(why)
@@ -151,7 +152,9 @@ public final class Session {
                 guard !Task.isCancelled else { return }
                 store.caughtUpAt = last ?? 0
                 store.isCatchingUp = false
+                store.isConnected = true
                 store.startOver(isShown: store.id == shown?.id)
+                store.sendHeld()
             }
             if let shown, !isLoaded(shown.id) {
                 shown.startOver(isShown: true)
@@ -204,7 +207,7 @@ public final class Session {
     }
 
     private func take(_ note: Note) {
-        // A reply as it's written comes with the chat (milestone I2).
+        if case .delta(let delta) = note { stores[delta.factory]?.take(delta) }
         guard case .event(let event) = note, let store = stores[event.factory] else { return }
         store.take(event, isShown: store.id == shown?.id)
         if event.kind == "factory.loaded", !store.isCatchingUp, event.seq > store.caughtUpAt {

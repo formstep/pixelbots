@@ -119,7 +119,7 @@ extension RunSummary {
     }
 
     /// Queued, running or waiting.
-    var isActive: Bool {
+    public var isActive: Bool {
         [.known(.queued), .known(.running), .known(.waiting)].contains(status)
     }
 }

@@ -56,10 +56,15 @@ private let run = """
             """)
     }
     let said = try message("bot", "null")
-    #expect(said == MessageInfo(author: "qa", authorKind: .known(.bot), text: "Done."))
+    #expect(
+        said
+            == MessageInfo(
+                seq: 7, id: "m", channel: "shop", author: "qa", authorKind: .known(.bot),
+                text: "Done.", tsMs: 1))
     #expect(try message("robot", "null").authorKind == .other("robot"))
-    #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval == .asks)
-    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == .other)
+    #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval?.asks
+            == ApprovalNotice.Asked(id: 1, what: "x"))
+    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == ApprovalNotice())
 }
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {

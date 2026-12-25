@@ -192,7 +192,7 @@ private func drawn(_ lead: Lead) -> String {
                   "channel": \(channel), "ask": {"kind": "budget"}, "created_at_ms": 0}]
                 """,
                 .channelHistory: """
-                [{"author": "you", "author_kind": "you", "text": "Go on.", "approval": null}]
+                [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1, "author": "you", "author_kind": "you", "text": "Go on.", "approval": null}]
                 """,
             ])
             let demo = try await Demo(link: link)

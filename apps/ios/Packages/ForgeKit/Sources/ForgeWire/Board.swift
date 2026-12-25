@@ -61,6 +61,10 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     /// The column it's shown in; none is the one of the five `column` is.
     public var place: BoardColumn?
     public var title: String
+    /// What it asks for.
+    public var description: String?
+    /// The project whose board it's on.
+    public var project: String?
     public var priority: Word<CardPriority>
     public var assignee: Actor?
     public var updatedAtMs: Int
@@ -72,6 +76,13 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public var shownIn: ColumnInfo {
         place?.column ?? ColumnInfo(column)
     }
+}
+
+/// What `card.show` says of a card.
+public struct CardDetail: Decodable, Hashable, Sendable {
+    public var card: CardInfo
+    /// Who wrote what it asks for: the bot, if any of it may be a bot's.
+    public var descriptionBy: Actor
 }
 
 public struct CardRun: Decodable, Hashable, Sendable {
