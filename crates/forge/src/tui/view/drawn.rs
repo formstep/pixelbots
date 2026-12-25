@@ -8,6 +8,7 @@
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_finished_card_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge no_room_for_its_message_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1

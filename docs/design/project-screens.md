@@ -873,7 +873,11 @@ At 120×40 the rows are the same, with the ask card's blank rows between its par
   steps over it counts the commands. Five files, then `⋯ 4 more files: forge approval show 31 shows them`.
   With none it's `edited   no files`.
 - **A message too long for Waiting** is cut from its end, as a mention's is, and a line says how much is left
-  and that `o` opens the card. The ask never is.
+  and that `o` opens the card. Where not even its first row fits, `⋯ its message: o opens card #80` stands
+  right above the ask, with no blank row between. The message never cuts an ask that fits whole: the line takes
+  a blank row if there is one, and is left out if there isn't. An ask too tall for the page is cut anyway, with
+  its own line that counts the rest. There the line takes one more row of the ask's box, but never one of its
+  title, a `!` line or its answers: where it would, it's left out.
 - **If the run had read content from outside,** `! developer had read content from outside` stands under the
   title, in `bad`, after the line that says what has changed.
 - **If the card or what it starts has changed,** your answer isn't taken, and the ask comes again with

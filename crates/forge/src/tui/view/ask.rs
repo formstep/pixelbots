@@ -106,6 +106,15 @@ struct Cut {
     before_answers: bool,
 }
 
+impl Cut {
+    /// How many rows show before the line that says what's cut, and how
+    /// many after it.
+    fn shown(&self) -> (usize, usize) {
+        let end = (self.rows - self.from).min(self.room.saturating_sub(1));
+        (self.room - end, end)
+    }
+}
+
 /// A card being put together: a panel `width` wide, its text inside `PAD`.
 /// Its parts are the head, the box with words that aren't Forge's, the
 /// facts and the answers. Where there's room one blank row stands between
@@ -118,6 +127,8 @@ struct Card<'t> {
     room: Room,
     rows: Vec<Row>,
     last: Last,
+    /// From the first row in the box to the last.
+    boxed: Range<usize>,
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
@@ -144,6 +155,7 @@ impl<'t> Card<'t> {
             room,
             rows: Vec::new(),
             last: Last::Forges,
+            boxed: 0..0,
             stays: 0,
             extra: None,
             answers: None,
@@ -385,8 +397,12 @@ impl<'t> Card<'t> {
         let (broken, set_in) = goes_on.unzip();
         let row = Row::new(0, spans).worded(wide(t.edge) + set_in.unwrap_or(0), broken);
         let row = row.fill(0, width, t.panel);
+        if self.boxed.is_empty() {
+            self.boxed.start = self.rows.len();
+        }
         self.rows
             .push(row.fill(1, width.saturating_sub(2), t.inset));
+        self.boxed.end = self.rows.len();
     }
 
     /// A line of a diff, in the box: its number, `+`, `-` or a space, then
@@ -458,16 +474,13 @@ impl<'t> Card<'t> {
     /// fit, the one you've picked is among those that show: `⏎` never
     /// gives one you can't see.
     fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
-        let Cut {
-            rows, room, from, ..
-        } = self.cut(id, most);
-        self.rows.truncate(rows);
+        let cut = self.cut(id, most);
+        self.rows.truncate(cut.rows);
         let all = self.rows.len();
         if all <= most {
             return self.rows;
         }
-        let end = (all - from).min(room.saturating_sub(1));
-        let start = room - end;
+        let (start, end) = cut.shown();
         let says = self.left_out(id, all - start - end);
         let last = if self.lit.is_empty() {
             all
@@ -478,6 +491,15 @@ impl<'t> Card<'t> {
         self.rows.splice(start..last - end, says);
         self.rows.truncate(most);
         self.rows
+    }
+
+    /// Whether the card of ask `id`, too tall for `most` rows anyway, can do
+    /// with one less at the cost of a row of its box alone: never of its
+    /// title, a warning, or what stays.
+    fn spares_a_row(&self, id: u64, most: usize) -> bool {
+        let less = self.cut(id, most.saturating_sub(1));
+        let (start, end) = less.shown();
+        self.rows.len() > most && self.boxed.contains(&start) && end == less.rows - self.stays
     }
 
     /// How the card of ask `id` is cut to `most` rows.
@@ -546,6 +568,27 @@ pub(super) fn card_in_chat(
         return card.fit(a.id, most);
     }
     card.fit(a.id, most)
+}
+
+/// The tight card for an ask in one row less than `most`, which leaves that
+/// row to what stands above it. `None` where the row would cost any of a
+/// card that fits whole, or of one that's cut anyway more than a row of its
+/// box.
+pub(super) fn card_less_a_row(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    most: usize,
+) -> Option<Vec<Row>> {
+    let less = most.checked_sub(1)?;
+    let says = Says {
+        rule: Rule::InSight,
+        start: Start::OutOfView,
+    };
+    let card = built(app, a, t, width.min(WIDEST), Room::Tight, less, says);
+    let spares = card.rows.len() <= less || card.spares_a_row(a.id, most);
+    spares.then(|| card.fit(a.id, less))
 }
 
 /// The card for an ask, before it's cut to `most` rows: roomy if that
