@@ -536,6 +536,10 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   whose tap area is `tap` by `tap`.
 - **It grows** to six lines, or until its top is `space-s` under the top bar, then scrolls inside.
   At the accessibility sizes the text stands over the two buttons once you write.
+- **At rest at the accessibility sizes,** while you aren't writing, it shows at most the first two
+  lines of your draft, ending in "…" when there's more, over the two buttons. So the list stays
+  in reach on every tab. A tap on the words brings back the keyboard, the full height and the
+  cursor where it was. VoiceOver reads the whole draft. At the other sizes it keeps its height.
 
 **While you write** the tabs are gone and the prompt stands on the keyboard. Over it stands what
 sending does (`.starts`): the bot's spark, then "Sending starts" in muted and the bot's name in
@@ -657,7 +661,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 |---|---|
 | Push, pop, sheet, menu, keyboard | The system's, untouched |
 | A change of tab | At once: the page and the capsule change with no move |
-| The keyboard rising and going | The prompt moves with it, in its own time and curve. The tabs fade out as it rises and in as it goes |
+| The keyboard rising and going | The prompt moves with it, in its own time and curve, and so does its height where it rests at two lines. The tabs fade out as it rises and in as it goes |
 | The line over the prompt | Fade, 0.2 s. The prompt doesn't move for it |
 | A reply being written | Text appears as it comes. The view stays at the bottom unless you've scrolled up. No typing dots |
 | A working bot's spark | It spins: eight frames, one every 220 ms ([Sparks](#sparks)) |
@@ -748,7 +752,8 @@ Draw and build each for every screen. A screen isn't done without them.
 **At the accessibility sizes** what stood side by side stacks: a row's tail and a time go
 under its text, the facts' names go over their values, "Stop" goes under the status. A first-run
 screen drops its mark and scrolls, with its buttons after the words and no longer pinned. A
-command breaks inside a word when a word is longer than the line; nothing is cut.
+command breaks inside a word when a word is longer than the line; nothing is cut but your own
+draft while the prompt rests.
 
 ## Do's and don'ts
 
