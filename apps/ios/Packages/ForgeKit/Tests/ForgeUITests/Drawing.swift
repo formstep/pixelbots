@@ -55,6 +55,24 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels(area).allSatisfy { Self.isNear($0, hex) }
     }
 
+    /// How high the prompt is, with its outline. It's read between the plus
+    /// and the words, where only its ground is drawn.
+    func promptHeight(_ scheme: ColorScheme) -> CGFloat {
+        let column = 68 * Self.scale
+        let hex = scheme == .dark ? Paint.field.values.dark : Paint.field.values.light
+        let rows = (0..<image.height).count { Self.isNear(pixels[$0 * image.width + column], hex) }
+        return CGFloat(rows) / CGFloat(Self.scale) + 2 * Space.hair
+    }
+
+    /// From the first to the last row a color is in, in points.
+    func rows(of paint: Paint, _ scheme: ColorScheme) -> ClosedRange<CGFloat>? {
+        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let isIn = { pixels[$0 * image.width..<($0 + 1) * image.width].contains { Self.isNear($0, hex) } }
+        let rows = (0..<image.height).filter(isIn)
+        guard let first = rows.first, let last = rows.last else { return nil }
+        return CGFloat(first) / CGFloat(Self.scale)...CGFloat(last) / CGFloat(Self.scale)
+    }
+
     private static func isNear(_ a: UInt32, _ b: UInt32) -> Bool {
         [16, 8, 0].allSatisfy { shift in
             abs(Int(a >> shift & 0xFF) - Int(b >> shift & 0xFF)) <= 3

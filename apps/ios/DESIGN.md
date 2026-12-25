@@ -414,8 +414,8 @@ or a `Button` in a `LazyVStack`.
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
 - **States:** pressed is the system's highlight. Not connected changes nothing in a row but the
   minutes, which go, and a working spark, which stops.
-- **Largest sizes:** the tail goes under the text, a channel's members go under its name, and
-  every line wraps.
+- **Largest sizes:** the tail goes under the text, `space-xs` below it, a channel's members go
+  under its name, and every line wraps.
 
 ### Page name (`.page-name`) and section label (`.section-label`)
 
@@ -449,7 +449,10 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 
 What follows a state on the same line is joined with " · " in muted: "asks you · to run a
 command", "working · 2 min". A round or square mark is set out by the room its symbol has inside,
-so that it starts where text would.
+so that it starts where text would. The mark never parts from the first word of its state: where
+they don't fit on a line, both go to the next. "asks you" is held whole with its mark. A longer
+state may wrap between its later words ("Claude Code" / "doesn't start"), never inside a word, and
+is never shortened.
 
 ### Reach line (`.reach`)
 
@@ -474,7 +477,8 @@ slides.
 - **Failure:** `xmark` in `bad` in the lead's column, the Mac's words in Subheadline `text`, and
   "Try again" as a text button at the trailing edge when trying again can help. It stands where
   the thing would be: on a tab, under the page's name and over the rows that are still shown.
-  Never a dialog.
+  Never a dialog. At the accessibility sizes "Try again" goes under the words, `space-m` below
+  them.
 - **Skeleton:** three still rows in `raised`, of the list's own shape and height, shown only when
   a first load takes over 400 ms. No shimmer.
 

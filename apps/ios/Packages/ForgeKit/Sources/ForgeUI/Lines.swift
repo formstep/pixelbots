@@ -116,14 +116,14 @@ struct FailureLine: View {
             LeadSymbol(symbol: .failed, paint: .bad)
                 .frame(height: line)
             if size.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Space.m) {
                     said
-                    tryAgain.frame(minHeight: Space.tap)
+                    tryAgain(minHeight: Space.tap)
                 }
             } else {
                 said
                 // 44 to tap, in the room of one line.
-                tryAgain.contentShape(.rect.inset(by: (line - Space.tap) / 2))
+                tryAgain().contentShape(.rect.inset(by: (line - Space.tap) / 2))
             }
         }
         .padding(.vertical, Space.m)
@@ -136,11 +136,12 @@ struct FailureLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var tryAgain: some View {
+    private func tryAgain(minHeight: CGFloat? = nil) -> some View {
         Button(action: retry) {
             Text("Try again")
                 .type(.subheadlineSemibold)
                 .foregroundStyle(Paint.text)
+                .frame(minHeight: minHeight)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

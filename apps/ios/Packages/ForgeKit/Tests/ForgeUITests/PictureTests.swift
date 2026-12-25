@@ -1,3 +1,5 @@
+import ForgeText
+import ForgeWire
 import SwiftUI
 import Testing
 
@@ -28,6 +30,7 @@ import Testing
             let missing = ([.canvas, .text, .muted, .accentFill, .field, .raised] + all)
                 .filter { !drawn.has($0, setting.scheme) }
             #expect(missing == [], "\(tab), \(setting.name)")
+            expectOneLine(drawn, setting, tab)
         }
     }
 
@@ -41,7 +44,7 @@ import Testing
                 try drawn.keep("\(tab.rawValue.lowercased())-end-\(setting.name)")
                 // The dock begins 146 from the foot with one line of text.
                 let dock = setting.screen.height - setting.foot - Space.tap - Space.m
-                    - Fixed.prompt - (Measures(setting.size).line - 22)
+                    - setting.prompt
                 let over = CGRect(
                     x: 0, y: dock - Space.xxl, width: setting.screen.width, height: Space.xxl)
                 #expect(drawn.isOnly(.canvas, in: over, setting.scheme), "\(tab) \(setting.name)")
@@ -65,7 +68,8 @@ import Testing
                 try await stage.settle(for: .milliseconds(500))
                 let drawn = try stage.picture()
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme))
-                #expect(drawn.has(.field, setting.scheme) && drawn.has(.text, setting.scheme))
+                #expect(drawn.has(.text, setting.scheme))
+                expectOneLine(drawn, setting, tab)
                 try drawn.keep("\(tab.rawValue.lowercased())-loading-\(setting.name)")
             }
         }
@@ -98,6 +102,29 @@ import Testing
         }
     }
 
+    @Test func anEmptyBoardAndFactoryWithBotsKeepThePrompt() async throws {
+        let link = StagedLink(answers: [
+            .runList: "[]", .approvalList: "[]",
+            .boardShow: """
+            {"project": "shop", "columns": [{"column": "backlog", "starts": []}], "cards": []}
+            """,
+            .routineList: """
+            {"host": null, "here": true, "this_mac": "m", "paused_at_ms": null, "routines": []}
+            """,
+        ])
+        let session = try await Demo(link: link).session
+        for (tab, said) in [(Tabs.board, "No cards yet."), (.factory, "Nothing is going on.")] {
+            for setting in Setting.all {
+                let stage = try await stage(tab, session, setting)
+                let heard = try await stage.heard()
+                #expect(heard.contains { $0.label.hasPrefix(said) }, "\(tab)")
+                let drawn = try stage.picture()
+                expectOneLine(drawn, setting, tab)
+                try drawn.keep("\(tab.rawValue.lowercased())-empty-bots-\(setting.name)")
+            }
+        }
+    }
+
     @Test func aFailedReadStandsOverWhatWasThere() async throws {
         let link = StagedLink()
         let demo = try await Demo(link: link)
@@ -110,9 +137,15 @@ import Testing
         for tab in Tabs.allCases {
             for setting in Setting.all {
                 let stage = try await stage(tab, demo.session, setting)
-                let heard = try await stage.heard().map(\.label)
-                #expect(heard.contains(words) && heard.contains("Try again"), "\(tab)")
+                let heard = try await stage.heard()
+                let said = try #require(heard.first { $0.label == words }, "\(tab)")
+                let again = try #require(heard.first { $0.label == "Try again" }, "\(tab)")
+                if setting.size.isAccessibilitySize {
+                    #expect(again.frame.minY - said.frame.maxY == Space.m, "\(tab)")
+                    #expect(again.frame.height >= Space.tap)
+                }
                 let drawn = try stage.picture()
+                expectOneLine(drawn, setting, tab)
                 #expect(drawn.has(.bad, setting.scheme) && drawn.has(.botLime, setting.scheme)
                     || setting.size != .large)
                 try drawn.keep("\(tab.rawValue.lowercased())-failed-\(setting.name)")
@@ -133,7 +166,7 @@ import Testing
                 let heard = try await stage.heard()
                 #expect(heard.first?.label.hasPrefix(head) == true, "\(tab)")
                 let drawn = try stage.picture()
-                #expect(drawn.has(.field, setting.scheme), "the prompt stays")
+                expectOneLine(drawn, setting, tab)
                 try drawn.keep("\(tab.rawValue.lowercased())-\(why)-\(setting.name)")
             }
         }
@@ -260,7 +293,50 @@ import Testing
         }
     }
 
+    /// At every width with room for it, a mark stands on the line its state
+    /// begins on, and "asks you" is on that line whole.
+    @Test(arguments: [DynamicTypeSize.accessibility3, .accessibility5])
+    func aMarkNeverPartsFromItsWord(size: DynamicTypeSize) throws {
+        let line = Measures(size).subheadline.line
+        // The room beside the lead of a row, on the narrowest phone.
+        let narrowest = 375 - 2 * Space.margin - Measures(size).lead - Space.m
+        let states: [(WaitReason, Paint, Bool)] = [
+            (.permission, .accentFill, true), (.start, .bad, false),
+        ]
+        for (reason, paint, isWhole) in states {
+            let standing = Standing.of(run: .known(.waiting), waits: .known(reason))
+            for bot in ["ops", "designer"] {
+                for width in stride(from: narrowest, through: 640, by: 5) {
+                    let words = SecondLineView(line: SecondLine(.words(bot), .status(standing)))
+                        .frame(width: width, alignment: .leading)
+                        .background(Paint.canvas)
+                        .environment(\.dynamicTypeSize, size)
+                        .environment(\.colorScheme, .dark)
+                    let renderer = ImageRenderer(content: words)
+                    renderer.scale = CGFloat(Drawn.scale)
+                    let drawn = try Drawn(#require(renderer.cgImage))
+                    // Only the state's word is `text` here.
+                    let mark = try #require(drawn.rows(of: paint, .dark))
+                    let word = try #require(drawn.rows(of: .text, .dark))
+                    let middle = (mark.lowerBound + mark.upperBound) / 2
+                    #expect(
+                        word.lowerBound < middle && middle - word.lowerBound < line,
+                        "\(standing.word) after \(bot), \(width) wide")
+                    #expect(
+                        !isWhole || word.upperBound - word.lowerBound < line,
+                        "\(standing.word) after \(bot), \(width) wide")
+                }
+            }
+        }
+    }
+
     // MARK: Drawing
+
+    /// An empty prompt has the height of one line, whatever was drawn before.
+    private func expectOneLine(_ drawn: Drawn, _ setting: Setting, _ tab: Tabs) {
+        let high = drawn.promptHeight(setting.scheme)
+        #expect(high == setting.prompt, "\(tab), \(setting.name)")
+    }
 
     private func at(_ tab: Tabs) -> Whereabouts {
         let whereabouts = Whereabouts()

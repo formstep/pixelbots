@@ -25,6 +25,9 @@ struct Setting {
         name: "ax3", size: .accessibility3, screen: CGSize(width: 393, height: 852))
     static let all = [dark, light, largest]
 
+    /// How high the prompt is with one line of text.
+    var prompt: CGFloat { Fixed.prompt + Measures(size).line - Measures(.large).line }
+
     func with(_ change: (inout Setting) -> Void) -> Setting {
         var setting = self
         change(&setting)

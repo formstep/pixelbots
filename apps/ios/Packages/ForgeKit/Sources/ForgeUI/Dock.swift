@@ -172,6 +172,10 @@ struct Prompt: View {
                     .foregroundStyle(Paint.text)
                     .lineLimit(1...Self.lines(in: room, measures, isStacked: isStacked))
                     .focused(isWriting)
+                    // Empty, it's one line. The system's field has been seen
+                    // to give the height of one drawn before it, at another
+                    // text size.
+                    .frame(height: isEmpty ? measures.line : nil, alignment: .top)
                     .accessibilityLabel(Text(verbatim: hint.spoken))
             }
             .padding(.vertical, Fixed.promptWords)

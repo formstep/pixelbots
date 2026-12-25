@@ -302,6 +302,7 @@ b, strong { font-weight: 600; }
 
 .section-label { font: 400 var(--body) var(--sans); color: var(--muted); margin: var(--space-2xl) 0 var(--space-xs); }
 .section-label:first-child { margin-top: var(--space-xs); }
+.section-label + .section-label { margin-top: calc(var(--space-2xl) + var(--space-xs)); }
 
 .row { position: relative; display: flex; align-items: flex-start; gap: var(--space-m); min-height: var(--tap); padding: var(--space-m) 0; }
 
@@ -324,7 +325,7 @@ b, strong { font-weight: 600; }
 .unread { width: 8px; height: 8px; border-radius: 50%; background: var(--text); flex: none; }
 
 /* At the accessibility sizes a row stacks: what trailed goes under, and nothing is cut to one line. */
-[data-size^="ax"] .row { flex-wrap: wrap; align-items: flex-start; }
+[data-size^="ax"] .row { flex-wrap: wrap; align-items: flex-start; row-gap: var(--space-xs); }
 [data-size^="ax"] .row-title, [data-size^="ax"] .row-sub { white-space: normal; overflow-wrap: anywhere; }
 [data-size^="ax"] .row-tail { flex-basis: 100%; padding-left: calc(var(--lead) + var(--space-m)); white-space: normal; }
 [data-size^="ax"] .row.no-lead .row-tail { padding-left: 0; }
