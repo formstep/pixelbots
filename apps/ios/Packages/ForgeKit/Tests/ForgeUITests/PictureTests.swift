@@ -829,6 +829,47 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
     }
 
+    /// The day's numbers end its name's line, where the rows over it have
+    /// their count, and the meter under both is as wide as the row. They
+    /// stood beside the two, halfway down, on a line no other row has.
+    @Test func theDaysTokensEndTheirNamesLine() throws {
+        let width: CGFloat = 362
+        let row = TokensRow(words: "412k of 2M", share: 0.2)
+            .frame(width: width)
+            .background(Paint.canvas)
+            .environment(\.dynamicTypeSize, .large)
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: row)
+        renderer.scale = CGFloat(Drawn.scale)
+        let drawn = try Drawn(#require(renderer.cgImage))
+        let line = Measures(.large).line
+        let end = CGRect(x: width - Space.xxl, y: Space.m, width: Space.xxl, height: line)
+        #expect(drawn.has(.muted, in: end), "the numbers, at the end of the first line")
+        #expect(drawn.has(.text, in: CGRect(x: 0, y: Space.m, width: Space.xxl, height: line)))
+        #expect(
+            !drawn.has(.muted, in: CGRect(x: width - Space.xxl, y: Space.m + line, width: Space.xxl, height: 3)),
+            "and not lower than it")
+        // Under the line, the meter reaches the row's end.
+        let top = Space.m + line + Space.s
+        let under = CGRect(x: width - Space.l, y: top + 2, width: Space.s, height: Fixed.meter - 4)
+        #expect(drawn.isOnly(.raised, in: under))
+    }
+
+    /// At the largest text a count goes under a row's words. An unread dot
+    /// says nothing on a line of its own: it stays at the end of the first.
+    @Test func anUnreadDotStaysOnTheFirstLineAtTheLargestText() async throws {
+        let session = try await Demo(project: nil).session
+        let stage = try await stage(.projects, session, .largest)
+        let row = try #require(
+            try await stage.heard().first { $0.label.hasSuffix("3 cards left, new messages") })
+        let drawn = try stage.picture()
+        let line = Measures(.accessibility3).line
+        let dot = CGRect(
+            x: row.frame.maxX - Fixed.unread, y: row.frame.minY + Space.m, width: Fixed.unread,
+            height: line)
+        #expect(drawn.has(.text, in: dot))
+    }
+
     /// What a prompt of six lines leaves under the bar at the largest text
     /// drawn here, less what its own edge takes: a line of the app's face is
     /// a point higher on a Mac than one of the system's was.

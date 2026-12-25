@@ -456,10 +456,12 @@ The one line of every list. Built on a `List` row without separators
 or a `Button` in a `LazyVStack`.
 
 - **Parts:** lead (`.row-lead`, `lead` wide and centered on the first line: a spark, a project's
-  `#`, or a symbol at 0.66 of `--lead-size`), main (`.row-title` in Body over `.row-sub` in
-  Subheadline, muted, `space-xs` between), tail (`.row-tail`: an unread dot, a count).
+  `hash`, or an icon at its share of `--lead-size`), main (`.row-title` in Body over `.row-sub` in
+  Subheadline, muted, `space-xs` between), tail (`.row-tail`: an unread dot, a count). At the
+  accessibility sizes a count goes under the text; an unread dot, which says nothing on a line
+  of its own, stays at the end of the first line.
 - **A lead without a bot:** a card for you, for Forge or for a word the app doesn't know has
-  `circle.dashed`, and its second line says who. A line of the Factory tab that starts a workflow,
+  `circle-dashed`, and its second line says who. A line of the Factory tab that starts a workflow,
   or has no bot, has an empty lead; its text stays where every row's is.
 - **Size:** `space-m` above and below: 70 high with two lines, 46 with one.
 - **A row is one button.** The whole row is tapped, and it has one job. A row never holds a
@@ -771,7 +773,8 @@ what it `never` does, as the Mac says it, today's tokens, its instructions whole
 messages of its old chat if it had one. The Factory tab is rows under section labels ("Needs a look",
 "Now", "Next", "Done lately"). Its last group, Routines, Runs and Tokens today, has no label, as
 the page's name says it: it stands `space-3xl` under the rest (`.group`), without leads. Tokens
-today has a meter (`.meter`), `muted` on `raised`, and its numbers in words beside it. Last on the
+today has a meter (`.meter`), `muted` on `raised`, as wide as the row, and its numbers in words at
+the end of its name's line, where the rows over it have their count. Last on the
 page stand the bots under the label "Bots", all of them, in the factory's own order. A row opens the
 bot's page.
 

@@ -2,9 +2,11 @@ import ForgeText
 import SwiftUI
 
 /// The one line of every list: a lead, text, and what trails. At the
-/// accessibility sizes what trails goes under the text.
+/// accessibility sizes what trails goes under the text, but for a mark
+/// that says nothing alone: that stays at the end of the first line.
 struct Row<Lead: View, Main: View, Tail: View>: View {
     var hasLead = true
+    var tailIsAMark = false
     @ViewBuilder var lead: Lead
     @ViewBuilder var main: Main
     @ViewBuilder var tail: Tail
@@ -13,21 +15,23 @@ struct Row<Lead: View, Main: View, Tail: View>: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        HStack(spacing: Space.m) {
+        let isUnder = size.isAccessibilitySize && !tailIsAMark
+        let isLarge = size.isAccessibilitySize
+        HStack(alignment: isLarge ? .top : .center, spacing: Space.m) {
             HStack(alignment: .top, spacing: Space.m) {
                 if hasLead {
                     lead.frame(width: measures.lead, height: measures.line)
                 }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     main
-                    if size.isAccessibilitySize {
+                    if isUnder {
                         tail
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !size.isAccessibilitySize {
-                tail
+            if !isUnder {
+                tail.frame(minHeight: isLarge ? measures.line : nil)
             }
         }
         .padding(.vertical, Space.m)
