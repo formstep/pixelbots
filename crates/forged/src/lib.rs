@@ -17,6 +17,7 @@ mod git;
 pub mod github;
 mod host;
 mod inside;
+mod limits;
 mod local;
 pub mod log;
 mod mcp;

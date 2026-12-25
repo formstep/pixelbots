@@ -10,6 +10,11 @@
 //! `fake-claude.pid` there, for a test to kill it as a crash would. It refuses to start without the
 //! flags that keep Claude Code to Forge's tools, so a launch that forgets one
 //! fails the tests.
+//!
+//! What it says to `/usage` is in [`usage`].
+
+#[path = "forge-fake-claude/usage.rs"]
+mod usage;
 
 use forge_llm::{ChatMessage, ChatRequest, FakeProvider, LlmError, Provider, RemoteFake, ToolSpec};
 use serde_json::{Value, json};
@@ -75,6 +80,9 @@ fn main() -> ExitCode {
     if argv.first().map(String::as_str) == Some("auth") {
         println!(r#"{{"loggedIn":true,"authMethod":"fake","subscriptionType":"fake"}}"#);
         return ExitCode::SUCCESS;
+    }
+    if usage::is_asked(&argv) {
+        return usage::answer(&argv);
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
