@@ -17,6 +17,8 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
   `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
 - **The factory is for one product, the shop, and each project is a feature of it:** csv-export,
   order-search, refunds. The project shop is the main one, for what belongs to no feature.
+- **Something waits in another factory too** (notes-app), so acme's name has the grey diamond wherever it
+  stands, but on the pages of a new or empty factory and on the ones still in the old look.
 
 | File | What it is |
 |---|---|
@@ -69,38 +71,54 @@ How to write a page is in the designer's skill,
 | [not-let-in](not-let-in.html) | The Mac no longer lets this phone in |
 | [not-your-mac](not-your-mac.html) | The Mac that answered isn't the paired one |
 
-### Chats, the first tab
-
-| Page | Shows |
-|---|---|
-| [projects](projects.html) | The tab: Travis, then the projects |
-| [projects-quiet](projects-quiet.html) | The quiet projects, opened |
-| [projects-writing](projects-writing.html) | Writing to Travis from the tab, with the keyboard up |
-| [projects-mac-away](projects-mac-away.html) | The reach line over a list: the Mac isn't connected |
-| [projects-loading](projects-loading.html) | First load |
-| [projects-failed](projects-failed.html) | The list couldn't be read again |
-| [factories](factories.html) | The factory menu, with Settings |
-
-### Travis
+### Travis, the first tab
 
 | Page | Shows |
 |---|---|
 | [travis](travis.html) | Four things wait: the newest open, the rest a row each |
 | [travis-one](travis-one.html) | One thing waits, under the conversation |
 | [travis-long](travis-long.html), [travis-long-end](travis-long-end.html) | A long command, from its start and at its end, with fourteen more |
+| [travis-scrolled](travis-scrolled.html) | Scrolled up from what waits: the mark is back in the bar |
 | [travis-writing](travis-writing.html) | Writing to him: what waits is one row |
 | [chat](chat.html) | A reply being written, by a bot you named |
 | [travis-mac-away](travis-mac-away.html) | The Mac is away: answers off |
+| [travis-loading](travis-loading.html) | First load, before the lead's name is known |
+| [travis-failed](travis-failed.html) | The chat couldn't be read again |
 | [travis-empty](travis-empty.html) | A chat with nothing in it |
+
+### Projects, the second tab
+
+| Page | Shows |
+|---|---|
+| [projects](projects.html) | The projects |
+| [projects-quiet](projects-quiet.html) | The quiet projects, opened |
+| [projects-new](projects-new.html) | Travis wrote something new: the dot on his tab |
+| [projects-writing](projects-writing.html) | Writing to Travis from the tab, with the keyboard up |
+| [projects-mac-away](projects-mac-away.html) | The reach line over a list: the Mac isn't connected |
+| [projects-loading](projects-loading.html) | First load |
+| [projects-failed](projects-failed.html) | The list couldn't be read again |
+| [factories](factories.html) | The factory menu, with Settings |
 
 ### A project
 
 | Page | Shows |
 |---|---|
-| [project](project.html) | A project's chat |
-| [project-lines](project-lines.html) | Every line Forge writes about a card |
-| [project-empty](project-empty.html) | A chat with nothing in it |
+| [project](project.html) | A project: its chat, then its cards |
+| [project-long](project-long.html), [project-long-end](project-long-end.html) | A long one, top and end: long titles, an empty column, Backlog and Done cut to five |
+| [project-empty](project-empty.html) | No cards, and nothing said yet |
+| [project-loading](project-loading.html) | Loading its cards |
+| [project-failed](project-failed.html) | Its cards couldn't be read again |
+| [project-mac-away](project-mac-away.html) | The Mac isn't connected |
+| [project-sent](project-sent.html) | After writing to it from here: who is on it and where the answer comes |
 | [project-about](project-about.html) | Its instructions whole, and its bots, a sheet |
+
+### A project's chat
+
+| Page | Shows |
+|---|---|
+| [project-chat](project-chat.html) | The chat |
+| [project-lines](project-lines.html) | Every line Forge writes about a card |
+| [project-chat-empty](project-chat-empty.html) | A chat with nothing in it |
 | [project-mention](project-mention.html) | Naming a bot with @ |
 | [project-writing](project-writing.html) | A message with pictures about to be sent |
 | [project-pictures](project-pictures.html) | Pictures: a bot's, one from outside, one no longer kept, one loading |
@@ -140,16 +158,10 @@ How to write a page is in the designer's skill,
 | [ask-on-mac](ask-on-mac.html) | An ask that's answered on the Mac |
 | [ask-unknown](ask-unknown.html) | An ask this version of the app doesn't know |
 
-### Board
+### A card, opened from its project
 
 | Page | Shows |
 |---|---|
-| [board](board.html) | The board |
-| [board-empty](board-empty.html) | No cards |
-| [board-long](board-long.html) | The end of a long board: a long title, an empty column, Done cut to its newest |
-| [board-all](board-all.html) | Every project's cards on one board |
-| [board-sent](board-sent.html) | After sending from a tab: who is on it and where the answer comes |
-| [boards](boards.html) | The menu of projects |
 | [card](card.html) | A card at work, and what was said on it |
 | [card-asks](card-asks.html) | Its bot asks you |
 | [card-waiting](card-waiting.html) | It waits for another card |
