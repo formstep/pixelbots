@@ -1,8 +1,9 @@
 # Travis first: a simpler Forge
 
-Status: proposed, 2026-12-25. Waits for Onur. Only one part is decided: Travis's chat takes the place of
-`#all` ([ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md)). It builds on
-[projects.md](projects.md), which stands where this says nothing else.
+Status: accepted (Onur, 2026-12-25). Nothing here is built.
+[ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md) and
+[ADR 51](../../forge/knowledge/adr/0051-travis-proposes-bots-and-chats-with-single-bots-go.md) say it in
+short. It builds on [projects.md](projects.md), which stands where this says nothing else.
 
 Onur, 2026-12-25: "Try to see if we can simplify stuff. And I am leaning towards using the project concept
 from Claude. […] But I want the bots or team of bots to work inside a project and let the Travis be like
@@ -97,10 +98,10 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
   project having learned nothing. In a project you only see and talk to its bots.
 - **The main project stays.** It's an ordinary project, named after your code, where small things go.
 
-## For Onur
+## What Onur decided
 
-1. May Travis propose new bots, as above?
-2. Do the chats with single bots go, so that Travis, projects and cards are the only places to write?
+On 2026-12-25: Travis's chat takes the place of `#all`; Travis may propose new bots, each with Onur's yes;
+and chats with single bots go, so that Travis, projects and cards are the only places to write.
 
 ## Order of work
 
@@ -108,7 +109,7 @@ After step 3c is in, each on its own card:
 
 | | |
 |---|---|
-| 3c+ | Travis's chat takes the place of `#all` (decided) |
+| 3c+ | Travis's chat takes the place of `#all` (card #127) |
 | 5 | Travis proposes projects, as planned, with instructions |
 | 5b | Travis proposes bots. Setup interviews and the bots' forms go |
 | 5c | Chats with single bots go |

@@ -11,7 +11,8 @@ here keeps an older factory working by itself, and where two things could be one
 **Changed since:** Travis's chat takes the place of `#all`
 ([ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md), Onur, 2026-12-25). Where
 this says `#all`, read Travis's chat, but for what no project asked for: that goes to the main project.
-What else could get simpler is proposed in [travis-first.md](travis-first.md).
+Travis proposes bots too, and a bot's page is no longer a place to write:
+[travis-first.md](travis-first.md), accepted the same day.
 
 ## In short
 
