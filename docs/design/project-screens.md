@@ -1,7 +1,7 @@
 # The screens for projects
 
-Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114) and part 6 (card #119) are built;
-nothing else here is. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
+Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 2, 3
+and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
 and wait for Onur's word.
 
 Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: the sidebar's
@@ -10,7 +10,8 @@ and projects.md differ in how something looks, this holds.
 
 Part 1's drawings are printed by a test, in every state at 80×24 and 120×40, with color and without
 (`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`), and part
-6's by `a_finished_card_as_drawn` in the same way. The others are made by hand. In color, the `│` beside the
+6's by `a_finished_card_as_drawn` and parts 2, 3 and 5's by `the_projects_screens_as_drawn` in the same way.
+The others are made by hand, and so are Forge's lines in part 3. In color, the `│` beside the
 sidebar is only space.
 Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gives a tall terminal.
 
@@ -401,16 +402,28 @@ Three of them at 80×24, each 26 columns wide. From the left: one project with `
                           │   csv-export    3 left   │   refunds       1 left   │
    bots                   │   ios-pairing asks you   │   customer-por… 3 left   │
     ✹  Travis             │   12 quiet               │   accounting… asks you   │
-   ·✢· developer on #61   │                          │   gift-cards    5 left   │
-    ❋  qa                 │   its bots               │   tax-reports            │
-    ✽  reviewer           │    ✹  Travis             │   ios-pairing   4 left   │
-    ✺  designer           │    ✢  developer  ◆ #83   │   ↓ 8 more    asks you   │
-                          │    ❋  qa                 │   12 quiet               │
-                          │    ✺  designer           │                          │
-                          │                          │   its bots               │
-                          │                          │    ✹  Travis             │
-                          │                          │   ·✢· developer on #61   │
-                          │                          │   ·✶· ios-deve… on #83   │
+   ·✢· developer on #61   │                          │   ↓ 11 more   asks you   │
+    ❋  qa                 │   its bots               │   12 quiet               │
+    ✽  reviewer           │    ✹  Travis             │                          │
+    ✺  designer           │    ✢  developer  ◆ #83   │   its bots               │
+                          │    ❋  qa                 │    ✹  Travis             │
+                          │    ✺  designer           │   ·✢· developer on #61   │
+                          │                          │   ·✢· ios-deve… on #83   │
+                          │                          │    ❋  qa                 │
+                          │                          │    ✽  reviewer           │
+                          │                          │   ↓ 4 more               │
+```
+
+Cut on both sides, with one that asks you out of view:
+
+```
+   projects               │
+   tax-reports            │
+   ios-pairing   4 left   │
+   p-8           8 left   │
+   p-7           7 left   │
+   ↑ 5 · ↓ 6   asks you   │
+   12 quiet               │
 ```
 
 **The quiet ones.** `12 quiet` is a row you go to, as `◆ waiting` is. The page beside it then lists
@@ -419,15 +432,22 @@ them, the last written in first, with what the picked one was about under them:
 ```
    forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
 ───────────━━━━─────────────────────────────────────────────────────────────────
-   ◆ waiting              │     › csv-import                          18 dec
-   # all                  │       checkout-retry                      14 dec
-                          │       new-shop-page                        9 dec
-   projects               │       ↓ 9 more
-   shop          8 left   │
-   csv-export    3 left   │     Shops bring their orders from another
-   ios-pairing asks you   │     system as a CSV file. Nothing is written
- › 12 quiet               │     until the shop has seen what would change.
+   ◆ waiting              │     › csv-import                         dec 18
+   # all                  │       checkout-retry                     dec 17
+                          │       new-shop-page                      dec 16
+   projects               │       order-search                       dec 15
+   shop          8 left   │       invoices                           dec 14
+   csv-export    3 left   │       a-second-warehouse-for-the-nordic… dec 13
+   ios-pairing asks you   │       vat-2026                           dec 12
+ › 12 quiet               │       stock-alerts                       dec 11
+                          │       faster-start                       dec 10
+   its bots               │       gift-wrap                           dec 9
+    ✹  Travis             │       dark-emails                         dec 8
+   ·✢· ios-deve… on #91   │       first-shop                          dec 7
                           │
+                          │     Shops bring their orders from another
+                          │     system as a CSV file. Nothing is written
+                          │     until the shop has seen what would change.
 ```
 
 `⏎` steps into the list, `↑/↓` pick, `⏎` opens that project's chat, `esc` steps back out. The project you open
@@ -455,6 +475,21 @@ There's nothing to fold up again.
 - **Under 64 columns** there's no sidebar, as now. `esc` then `↑`/`↓` go through the same rows.
 - **No quiet project:** no such row. **Projects not loaded:** `loading…`, muted, under `projects`.
 
+**Agreed with designer as it was built** (card #123):
+- A project where something waits for you is never quiet.
+- **A bot's own chat** opens over what's picked, which stays picked: its name turns bold, and its row says
+  `asks you` if something waits there.
+- **Cut on both sides with one that asks,** the counts are written in short, `↑ 5 · ↓ 6   asks you`. In less
+  room the counts go, `asks you` never. The bots' count never ends in it.
+- **A bot's notes** (`working · 1 note`) go whole before its word gives way, and aren't said beside a card's
+  number.
+- **No project at all:** no heading either.
+- **The bots' half** counts their heading and the blank row over it, and an odd row is the projects'.
+- **`^j`/`^k`** go through the chats alone, from Waiting and the quiet ones to the nearest one that way.
+- **The quiet ones** have the day each was last used, at the right edge, or was made. If the last one wakes
+  while you're there, the chat you came from is back. If the picked one does, the next takes its place, and
+  `⏎` opens it only once it has been on screen long enough to be seen.
+
 ### What the build does, and which sentences change
 
 The list becomes two, each with its own window. The page of quiet projects takes Waiting's list and
@@ -472,9 +507,10 @@ card of a bot's run.
   others' list, then the bots of what's picked, each with the card it's on".
 
 **Decided, and Onur may want otherwise:** the quiet ones open as a page; `# all` lists every bot.
+
 ## 3. A project's chat
 
-80×24:
+80×24, with Forge's lines, which aren't built. The rest is as it's printed:
 
 ```
    forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
@@ -510,7 +546,7 @@ card of a bot's run.
 ───────────━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │
    ◆ waiting                  │   Customers can export their orders as CSV, so that their bookkeeping opens them
-   # all                      │   without work by hand.
+   # all                      │   without work by hand. It begins with one shop's orders of a month, and a… more
                               │
    projects                   │   ▌ you 14:02
    shop              8 left   │   ▌ semicolons, not commas: Excel needs them here
@@ -527,6 +563,39 @@ card of a bot's run.
                               │
                               │     ◆ developer asks you on #83
                               │
+```
+
+What it's about, whole, at 80×24:
+
+```
+   ◆ waiting              │   Customers can export their orders as CSV, so
+   # all                  │   that their bookkeeping opens them without work
+                          │   by hand. It begins with one shop's orders of a
+   projects               │   month, and an accountant in Oslo and one in
+   shop          8 left   │   Berlin try each version before it's out.
+   csv-export    3 left   │
+   ios-pairing asks you   │   ▌ you 14:02
+```
+
+At 60×20, without a sidebar:
+
+```
+   csv-export   with Travis, developer, qa, designer
+   Customers can export their orders as CSV, so that
+   their bookkeeping opens them without work by han… more
+
+   ▌ you 14:02
+```
+
+After `^c` while developer works on #83:
+
+```
+                          │   ✹ Travis 14:03
+                          │   │ I put it on #83. #80 isn't touched by it.
+                          │     ■ stopped 14:40
+                          │
+                          │     forge 14:40 · Stopped here. developer is
+                          │       still on #83.
 ```
 
 The other two of Forge's lines:
@@ -569,7 +638,21 @@ and a card of its own goes to the card, and the rule says so before you send:
 
 **The header** names the factory alone in the chat, since the sidebar names the project.
 
-**Nothing said yet:** `Nothing here yet.`, muted.
+**Nothing said yet:** `Nothing here yet.`, muted. `# all` adds `@all asks every bot.` While a form is open
+it isn't said.
+
+**Agreed with designer as it was built** (card #123):
+- **A bot's own chat** has what the bot does in the same place, in the same way. A bot with no row in the
+  sidebar has its name over it, bold.
+- **Without a sidebar** the name of a project has `with Travis, developer, qa` after it, muted and cut with
+  `…`; the name gives way last. One blank row stands under it, also for `# all`.
+- **Whole,** the text has no word at its end, and a click anywhere on it folds it; dragging over it doesn't.
+  After `/details` it's as details are until the next click. Too long to be whole it's cut with `…`. Where
+  opening it would show no more, and while an ask or a form has the room, it doesn't say `more`.
+- **The notice after `^c`** comes once the run has stopped. It names the bots at work now on a card of this
+  project, with `# all` on any, and in a bot's chat that bot. With none at work, or if the run ended by
+  itself first, there's none.
+- **On the rule** a run's project (` in csv-export`) is left out only in that project's own chat.
 
 ### What the build does, and which sentences change
 
@@ -665,7 +748,7 @@ since both wait for you.
 
 ────────────────────────────────────────────────────────────────────────────────
    about       Excel in German and Norwegian opens a CSV with commas as one
-               column.
+               column. Shops there get semicolons.
    for         developer
    then        #84 starts when #83 is done
 ────────────────────────────────────────────────────────────────────────────────
@@ -682,19 +765,19 @@ since both wait for you.
    all   shop 8   csv-export 3   ios-pairing 4
    ‹ ready 3                  in progress 4              review 0 ›
    starts a card's bot
-   #84 Export button on t…  › #83 Semicolons, not co…
-    ✢  waits for #83           ✢  ◆ asks you
-       csv-export                 csv-export
-   #103 Faster search         #82 Check the file in…
-    ✢  ● queued                ❋  qa · ◆ finished
-       shop                       csv-export
-   #92 Unpair a lost phone    #91 Pair over the same…
-    ✶  waits for #91          ·✶· ● working
-       ios-pairing                ios-pairing
-                              1 more
+   #84 Export button on     › #83 Semicolons, not co…
+       the orders page         ✢  ◆ asks you
+    ✢  waits for #83              csv-export
+       csv-export             #82 Check the file in …
+   #103 Faster search          ❋  qa · ◆ finished
+    ✢  ● queued                   csv-export
+       shop                   #91 Pair over the same…
+   #92 Unpair a lost phone    ·✢· ● working
+    ✶  waits for #91              ios-pairing
+       ios-pairing            1 more
 ────────────────────────────────────────────────────────────────────────────────
    #83 Semicolons, not commas
-   about       Excel in German and Norwegian opens a CSV with commas as one…
+   about       Excel in German and Norwegian opens a CSV with commas as one …
    for         developer
    then        #84 starts when #83 is done
 ────────────────────────────────────────────────────────────────────────────────
@@ -726,7 +809,7 @@ since both wait for you.
                            #92 Unpair a lost
                                phone               #91 Pair over the
                             ✶  waits for #91           same network
-                               ios-pairing         ·✶· ● working
+                               ios-pairing         ·✢· ● working
                                                        ios-pairing
 
                                                    #61 Retry a payment
@@ -764,6 +847,16 @@ since both wait for you.
   nothing: the column does.
 - **`p` is called `project`, and `o` stands after `esc`,** so 80 columns keep the way out.
 - **A project with no card:** the prompt says `Ask Travis for a card · @ another bot`, as today.
+
+**Agreed with designer as it was built** (card #123):
+- **A column of `all`** says under its name only what it starts in every project, and what's off in every
+  one.
+- **The row of boards** leaves the quiet ones out, but for a picked one, and `3 of 16` counts what `p` goes
+  through.
+- **Another project's card** that you open changes nothing in what's picked. The header names its project,
+  and `esc` says where it goes back to.
+- **In Done** the rows under the columns may say `✓ run #152 finished`. The page of the runs keeps
+  `✓ completed`.
 
 ### What the build does, and which sentences change
 

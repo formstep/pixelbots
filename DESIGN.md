@@ -117,7 +117,8 @@ Space is counted in cells across and rows down.
   leaves over. A card's text ends 1 cell before its column does: inside its own lit card, and clear
   of one lit in the next column. An empty column is its name and `0`, and while the keys are on it
   that row is marked and lit as a card is. On a board with no card the prompt says what brings it one:
-  `Ask lead for a card`. The rows under the columns and on an open card name only what the card
+  `Ask Travis for a card`. With every project's cards on it, a card's last row is its project's name,
+  muted. The rows under the columns and on an open card name only what the card
   has: no priority while it's normal, no missing description. Those under the columns say only what
   the card's own lines there don't.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
@@ -128,7 +129,12 @@ Space is counted in cells across and rows down.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.
-- **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message
+- **The sidebar** has two lists, the projects and the bots of what's picked, and each is cut by itself
+  and counts its rest in its last row. What a row says of its name stands at the right edge. The name
+  gives way to a count or a card's number.
+- **The chat** has a margin of 3 cells on each side. At its top stands what its project is about, or
+  what its bot does, on two rows at most: a longer text ends in `… more`, and a click shows it whole.
+  Its name is there only where no row of the sidebar has it. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
   name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
   message one blank row stands around a fenced block, above a heading and wherever the bot left some;
@@ -144,7 +150,7 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under the chat's name too. The board's
+  and in the chat an ask that needs it has the blank row under what stands at its top too. The board's
   detail has one on each side of its rule, and the factory page one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
@@ -162,10 +168,11 @@ column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** `forge`, the screens, **◆ N waiting**, the factory and project. Where both don't fit,
-  the board names its project and every other screen the factory; where that doesn't either, the
-  name stands over the board's columns and over the factory's list, and any other page has the
-  factory's cut in the header, down to 8 columns.
+- **Header:** `forge`, the screens, **◆ N waiting**, the factory. A card's page has its project after
+  it, and that one alone where both don't fit; the files, the factory page and settings have the main
+  project after it where there's room. In the chat the sidebar names the project, and on the board the
+  row over the columns does. Where not even one name fits, the factory's stands over its list, and
+  any other page has it cut in the header, down to 8 columns.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
   is on · 1 bot working`, without the count where the page shows the line of each bot that works, or
   the chat's line counts those that read for your `@all`. It names no key that what's selected
@@ -212,7 +219,7 @@ column, so nothing a bot wrote starts a row where a name does.
   screen above. Waiting and a bot's memory have none.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
-  last one: the bot's spark and name and `is on it · its answer is in lead's chat`, or `×` and why
+  last one: the bot's spark and name and `is on it · its answer is in #shop`, or `×` and why
   it wasn't sent. A message that goes to a card names it first: `goes to #80, and starts developer`,
   `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
   rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
@@ -224,9 +231,9 @@ column, so nothing a bot wrote starts a row where a name does.
   words at the left are cut first. It names no screen, since the header does. On a card's own page it
   isn't there: the title says it. In the chat, `↓ newer
   messages` stands on the same rule.
-- **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
-  another bot`). In a chat it names the bot that answers a message without `@` (`Ask lead for
-  something · @ another bot`). The completion list lies over the page, right above the prompt, and its rows are
+- **Under a page** the empty prompt says whom you'd ask and about what (`Ask Travis about #61 · @
+  another bot`). In a project and in `# all` it names Travis (`Ask Travis for something · @ another
+  bot`). The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
 - **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
   footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while

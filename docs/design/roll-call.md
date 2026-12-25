@@ -5,6 +5,8 @@ sentences at the end are proposed and wait for Onur's word.
 
 While bots read for your `@all`, the chat has one muted line that counts those that haven't finished. No bot is named until it has said something.
 
+Since card #123 the row `# all   every bot is in it` is gone: the messages start on the first row.
+
 The drawings are what the TUI's tests print. The `│` beside the sidebar is only space in color.
 
 ## 1. Just sent: four read, five are queued
