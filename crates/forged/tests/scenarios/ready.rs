@@ -360,7 +360,8 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_run_fenced() {
 
 /// A card that would start but can't here says why (review 12): one you
 /// bring into Ready is refused; one released by the card it waited for
-/// stays in Ready, and `#all` is told. Nothing runs without its project.
+/// stays in Ready, and its project's chat is told. Nothing runs without its
+/// project.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_cant_start_here_says_why() {
     let mut d = Daemon::start([]).await;
@@ -412,7 +413,7 @@ async fn a_card_that_cant_start_here_says_why() {
     let told: Vec<MessageInfo> = call(
         &client,
         method::CHANNEL_HISTORY,
-        json!({ "channel": "all" }),
+        json!({ "channel": "legacy" }),
     )
     .await;
     assert!(

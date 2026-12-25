@@ -71,7 +71,7 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
 pub use projects::{
-    FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder,
+    FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
     ProjectChangeParams, ProjectInfo, ProjectNewParams,
 };
 pub use reader::{

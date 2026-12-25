@@ -213,7 +213,7 @@ pub(crate) mod tests {
         );
         assert_eq!(press(&mut app, KeyCode::Esc), []);
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
-        // `#all` isn't a bot: tab does nothing there.
+        // From the lead's chat, which every bot is in, tab does nothing.
         app.current = "all".into();
         assert_eq!(press(&mut app, KeyCode::Tab), []);
         assert_eq!(app.screen, Screen::Chat);

@@ -858,8 +858,8 @@ pub(crate) mod tests {
     }
 
     /// Spec §20 criterion 17: every screen, form and overlay above, with a
-    /// message too long for one line in #all, drawn at 80×24 in color and
-    /// with color off. No row is wider than the terminal, the footer shows
+    /// message too long for one line in the lead's chat, drawn at 80×24 in
+    /// color and with color off. No row is wider than the terminal, the footer shows
     /// the keys valid there with how to move first, and with color off no
     /// cell has a color.
     #[test]

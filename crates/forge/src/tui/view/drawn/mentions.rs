@@ -51,14 +51,14 @@ const WHOLE: &str = "\
 
 const CARD: &str = "\
 │
-│     ◆ developer mentioned you in #all
+│     ◆ developer mentioned you in Travis's chat
 │     Its message of 01:00 is above · o shows it
 │       y  seen
 │       n  dismiss it";
 const ROOMY_CARD: &str = "\
 │
 │
-│     ◆ developer mentioned you in #all
+│     ◆ developer mentioned you in Travis's chat
 │     Its message of 01:00 is above · o shows it
 │
 │       y  seen
@@ -76,7 +76,7 @@ fn waits(card: &str) -> String {
     card.replace("o shows it", "o opens it")
 }
 
-/// developer's mention `text`, its message `m10` of #all.
+/// developer's mention `text`, its message `m10` of Travis's chat.
 fn mention(text: &str) -> ApprovalInfo {
     let mut asked = written_in(mention_ask(150), "all", Some("m10"));
     asked.created_at_ms = 10;
@@ -183,7 +183,7 @@ fn in_a_small_chat_then_its_message() {
 │
 │     forge 01:00 · run #1 ended
 │
-│     ◆ developer mentioned you in #all";
+│     ◆ developer mentioned you in Travis's chat";
     assert_holds(&newest, end, "the message's end above its card");
     let whole = rows(&buffer(&app, &Theme::color(), 80, 24));
     assert_eq!(whole[21], "   Answer developer's mention above");
@@ -272,7 +272,7 @@ fn in_a_small_waiting_its_message_is_cut() {
 │   │
 │   │ fix       files  test time
 │   │ ────────  ─────  ─────────
-│     ⋯ 5 more lines: o opens it in #all";
+│     ⋯ 5 more lines: o opens it in Travis's chat";
     assert!(cut[2].contains("› mention"), "{}", cut[2]);
     let card = waits(CARD);
     assert_holds(&cut, &format!("{sketch}\n{card}"), "the cut message");
@@ -374,7 +374,7 @@ fn a_long_mention_leaves_the_chat_readable() {
         let mut app = in_chat(&text, mention(&text), size);
         let before = rows(&buffer(&app, &Theme::plain(), size.0, size.1));
         let row = |words: &str| before.iter().position(|row| row.contains(words));
-        let head = row("developer mentioned you in #all").expect("the head");
+        let head = row("developer mentioned you in Travis's chat").expect("the head");
         let last = row("n  dismiss it").expect("the answers");
         assert!(last - head < 7, "{size:?}: at most 7 rows");
         assert!(!before[head..].join("\n").contains("line "), "{size:?}");
@@ -430,8 +430,8 @@ fn a_mention_in_a_comment_names_its_card() {
 fn a_mention_from_before_offers_no_message() {
     let asked = unsaid(mention(SAYS));
     let note = "\
-│     ◆ developer mentioned you in #all
-│     Its message of 01:00 is in #all
+│     ◆ developer mentioned you in Travis's chat
+│     Its message of 01:00 is in Travis's chat
 │       y  seen";
     let app = in_chat(SAYS, asked.clone(), SMALL_SIZE);
     assert_holds(&drawn("an old one", &app, SMALL_SIZE), note, "the card");
@@ -439,7 +439,7 @@ fn a_mention_from_before_offers_no_message() {
     let app = in_waiting(asked, SMALL_SIZE);
     let waiting = drawn("an old one, in Waiting", &app, SMALL_SIZE);
     assert_holds(&waiting, note, "the card in Waiting");
-    let cut = "│     ⋯ 5 more lines, in #all at 01:00";
+    let cut = "│     ⋯ 5 more lines, in Travis's chat at 01:00";
     assert_holds(&waiting, cut, "what's cut");
     assert!(!hint_line(&app).contains(" · o "));
 }
@@ -447,7 +447,7 @@ fn a_mention_from_before_offers_no_message() {
 #[test]
 fn a_tainted_runs_mention_says_so_under_its_head() {
     let head = "\
-│     ◆ developer mentioned you in #all
+│     ◆ developer mentioned you in Travis's chat
 │     ! developer had read content from outside
 │     Its message of 01:00 is above · o shows it";
     let asked = tainted(mention(SAYS));

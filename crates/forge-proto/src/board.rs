@@ -45,7 +45,7 @@ fn normal() -> CardPriority {
 }
 
 /// What names every project at once, where one could be named: no project
-/// is called so. It's everyone's chat too.
+/// is called so.
 pub const ALL: &str = "all";
 
 /// A project's board; the main project's without `project`. [`ALL`] is one

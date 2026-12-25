@@ -5,15 +5,6 @@
 use super::*;
 use crate::tui::composer::Posted;
 use crate::tui::keys::tests::type_text;
-use forge_proto::BotStatus;
-
-/// `app` with a lead, whom a page's prompt asks unless you name another.
-pub(super) fn with_lead(mut app: App) -> App {
-    let lead = crate::tui::view::tests::bot("lead", BotStatus::Idle, None);
-    let bots = [vec![lead], app.bots.clone()].concat();
-    app.update(Msg::Bots(bots));
-    app
-}
 
 /// `page` with `text` typed in the prompt under it.
 fn typed(page: App, text: &str) -> App {

@@ -10,12 +10,11 @@ use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, Closed, McpToolAsked, McpToolsAsk, Notice,
 };
-use forge_core::chat::EVERYONE;
 use forge_core::config::McpServer;
 use forge_mcp::Tool;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::mcp::{self as stored, StoredTool};
-use forge_store::{Connection, StoreError, Tx, channels};
+use forge_store::{Connection, StoreError, Tx};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -72,10 +71,11 @@ pub async fn ask_new(
         .iter()
         .map(|_| daemon.ids.new_uuid().to_string())
         .collect();
+    let chat = host.main_chat();
     host.write(daemon.now_ms(), move |tx| {
         for (ask, notice_id) in asks.iter().zip(&notice_ids) {
             if new(tx.conn(), ask)? {
-                raise(tx, ask, notice_id)?;
+                raise(tx, ask, (&chat, notice_id))?;
             }
         }
         Ok(())
@@ -112,9 +112,9 @@ async fn tell_unlisted(
          `forge mcp test {id}` says why, and asks you about them once it works."
     );
     let notice_id = daemon.ids.new_uuid().to_string();
+    let chat = host.main_chat();
     host.write(daemon.now_ms(), move |tx| {
-        channels::ensure(tx, EVERYONE, "factory")?;
-        post_notice(tx, &notice_id, EVERYONE, &text, None)
+        post_notice(tx, &notice_id, &chat, &text, None)
     })
     .await
 }
@@ -133,6 +133,7 @@ pub async fn ask_about(
     let (id, reach, entry) = (server.id.to_string(), super::reach(server), entry(server));
     let settings = server.settings();
     let notice_id = daemon.ids.new_uuid().to_string();
+    let chat = host.main_chat();
     host.write(daemon.now_ms(), move |tx| {
         let known = stored::trusted_server(tx.conn(), &id)?.as_deref() == Some(entry.as_str());
         let trusted: HashMap<String, Option<String>> = stored::tools(tx.conn(), &id)?
@@ -158,7 +159,7 @@ pub async fn ask_about(
             known,
             tools: asking,
         };
-        raise(tx, &ask, &notice_id)
+        raise(tx, &ask, (&chat, &notice_id))
     })
     .await
 }
@@ -213,9 +214,14 @@ fn same(earlier: &McpToolsAsk, ask: &McpToolsAsk) -> bool {
     }
 }
 
-/// Ask `ask`, closing open asks about the server's other versions; with
-/// nothing to ask (no tool of a server you OK'd), close them all.
-fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), StoreError> {
+/// Ask `ask` in `chat`, closing open asks about the server's other
+/// versions; with nothing to ask (no tool of a server you OK'd), close them
+/// all.
+fn raise(
+    tx: &mut Tx<'_>,
+    ask: &McpToolsAsk,
+    (chat, notice_id): (&str, &str),
+) -> Result<(), StoreError> {
     let nothing = ask.known && ask.tools.is_empty();
     let mut asked_already = false;
     for status in [ApprovalStatus::Pending, ApprovalStatus::Rejected] {
@@ -236,7 +242,6 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     if asked_already || nothing {
         return Ok(());
     }
-    channels::ensure(tx, EVERYONE, "factory")?;
     let approval = approvals::ask(
         tx,
         NewApproval {
@@ -244,7 +249,7 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
             run_id: None,
             call_key: None,
             requested_by: "forge",
-            channel: Some(EVERYONE),
+            channel: Some(chat),
         },
     )?;
     let (server, count) = (&ask.server, ask.tools.len());
@@ -270,7 +275,7 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     let id = approval.id;
     let text = format!("{what} (approval {id}).");
     let about = Notice::Asks { id, what };
-    post_approval_notice(tx, notice_id, EVERYONE, &text, None, "factory", &about)
+    post_approval_notice(tx, notice_id, chat, &text, None, "factory", &about)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use super::*;
 use crate::tui::app::{Effect, Focus, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{board, card, workflows};
+use crate::tui::board::tests::{card, shop_board as board, workflows};
 use crate::tui::commands::{self, Args, COMMANDS};
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::keys::KeyMode;

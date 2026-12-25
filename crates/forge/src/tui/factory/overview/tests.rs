@@ -25,7 +25,7 @@ fn items(app: &App, group: Group) -> Vec<Item> {
     found.next().map(|g| g.items).unwrap_or_default()
 }
 
-/// Run `number` of developer in #all, which got to `status` `ago`.
+/// Run `number` of developer in the lead's chat, which got to `status` `ago`.
 fn at(number: u64, status: RunStatus, ago: i64) -> RunSummary {
     RunSummary {
         updated_at_ms: noon() - ago,

@@ -1,6 +1,8 @@
 # The screens for Travis first
 
-Status: designer's sketch for card #128 (2026-12-25). Nothing here is built. It draws what
+Status: designer's sketch for card #128 (2026-12-25). Card #127 built his row, his chat and the
+board of the only project; what waits still has its own screen, the other bots their own chats, and a new
+factory its form, until the cards that change those. It draws what
 [travis-first.md](travis-first.md) decides (ADR 50, ADR 51, ADR 53). What isn't named here stays as drawn in
 [project-screens.md](project-screens.md). Part 2b draws ADR 53: what waits stands in Travis's chat. Where
 project-screens.md draws the Waiting screen, its ask is now an item there. Sentences for the spec are

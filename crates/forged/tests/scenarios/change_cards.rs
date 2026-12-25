@@ -106,7 +106,7 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
     said_in_all(&client, &[told, answered]).await;
 }
 
-/// Each of `said` starts a message in #all.
+/// Each of `said` starts a message in the lead's chat.
 async fn said_in_all(client: &Client, said: &[&str]) {
     let all = history(client, "all").await;
     for said in said {

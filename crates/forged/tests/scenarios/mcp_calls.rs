@@ -5,7 +5,7 @@
 //! offered.
 
 use crate::harness::{
-    Daemon, alive, bot_toml, event, eventually, history, last_results, next_ask_of, post,
+    Daemon, MAIN, alive, bot_toml, event, eventually, history, last_results, next_ask_of, post,
     project_of, reload, resolve, run_detail,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
@@ -145,7 +145,7 @@ async fn a_server_you_okd_whose_program_isnt_found_is_told_to_you_and_the_bot() 
     let told = "Forge couldn't list the tools of the MCP server `github`, so bots have none of \
                 them. `forge mcp test github` says why, and asks you about them once it works.";
     eventually("you're told", async || {
-        history(&client, "all")
+        history(&client, MAIN)
             .await
             .into_iter()
             .find(|m| m.text == told)
@@ -353,7 +353,7 @@ async fn with_no_rule_a_call_is_asked_about_and_can_be_kept_for_the_team() {
     );
 
     // The team's rule now lets it through, in a run no server's words
-    // reached: none in #all would be.
+    // reached: none in the lead's chat would be.
     ops(&client).await;
     d.fake.push([
         FakeTurn::call("", "github__fail", &json!({})),

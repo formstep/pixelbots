@@ -60,7 +60,7 @@ async fn runs(client: &Client) -> Vec<RunSummary> {
     runs
 }
 
-/// Post `text` in `#all` and wait for its run to end as completed.
+/// Post `text` in the lead's chat and wait for its run to end as completed.
 async fn run(client: &Client, notes: &mut UnboundedReceiver<Notification>, text: &str) -> u64 {
     let number = post(client, "all", text).await.runs[0].number;
     event(notes, "run.completed", &format!("run:{number}")).await;
@@ -119,7 +119,7 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
         "a notice says so: {said:?}"
     );
 
-    // You approve: qa starts in #all with your approval, asked by the
+    // You approve: qa starts there with your approval, asked by the
     // message, and reads it fenced as developer's words.
     let answered = resolve(&client, *id, GrantScope::Once, None)
         .await

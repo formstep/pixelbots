@@ -4,7 +4,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::routines::near;
-use forge::text::{clean, place, short};
+use forge::text::{LEADS_CHAT, clean, place, short};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
     WorkflowRunsParams, WorkflowStartParams, method,
@@ -172,7 +172,7 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
     if let Some(why) = &r.error {
         let _ = write!(text, "\n  why     {}", clean(why));
     }
-    let _ = write!(text, "\n  in      {}", place(&r.channel));
+    let _ = write!(text, "\n  in      {}", place(&r.channel, LEADS_CHAT));
     let _ = write!(text, "\n  project {}", clean(&r.project));
     if let Some(card) = r.card {
         let _ = write!(text, "\n  card    #{card}");
@@ -342,7 +342,7 @@ mod tests {
         r.attempts[0].step = odd("test");
         let text = shown(&r, 0);
         assert!(
-            text.contains("\n  in      #all\n  project shop\n"),
+            text.contains("\n  in      the lead's chat\n  project shop\n"),
             "{text}"
         );
         assert!(

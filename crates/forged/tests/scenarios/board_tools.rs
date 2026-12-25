@@ -120,7 +120,7 @@ async fn decisions(client: &Client) -> Vec<(String, String, Value)> {
         .collect()
 }
 
-/// What was asked in `#all`, as each ask's notice says it.
+/// What was asked in the lead's chat, as each ask's notice says it.
 async fn asked_in_chat(client: &Client) -> Vec<String> {
     let history: Vec<MessageInfo> = call(
         client,

@@ -11,14 +11,13 @@ use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
 use forge_core::approval::{ApprovalStatus, Ask, Closed, Notice, TrustAsk, TrustChange};
-use forge_core::chat::EVERYONE;
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_core::trust::{
     Committed, DiskState, FactoryFile, Hold, Load, TrustSource, Verdict, Version, decide,
 };
 use forge_store::approvals::{self, NewApproval};
 use forge_store::factory_files;
-use forge_store::{StoreError, Tx, channels};
+use forge_store::{StoreError, Tx};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -87,8 +86,9 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
 
     let verified = in_force(&checked);
     let ids = Arc::clone(&daemon.ids);
+    let chat = host.main_chat();
     host.write(daemon.now_ms(), move |tx| {
-        record(tx, &checked, &mut || ids.new_uuid().to_string())
+        record(tx, &checked, &chat, &mut || ids.new_uuid().to_string())
     })
     .await?;
     Ok(verified)
@@ -162,10 +162,12 @@ fn in_force(checked: &[Checked]) -> Verified {
         .collect()
 }
 
-/// Store the verdicts, and keep exactly one pending ask per held change.
+/// Store the verdicts, and keep exactly one pending ask per held change,
+/// asked in `chat`.
 fn record(
     tx: &mut Tx<'_>,
     checked: &[Checked],
+    chat: &str,
     new_id: &mut dyn FnMut() -> String,
 ) -> Result<(), StoreError> {
     let mut pending: BTreeMap<String, (i64, DiskState)> = pending_asks(tx)?;
@@ -186,11 +188,11 @@ fn record(
         }
         match c.verdict {
             Verdict::Hold(Hold::Ask(change)) if still_asked.is_none() => {
-                ask(tx, &c.path, change, state, &new_id())?;
+                ask(tx, &c.path, change, state, (chat, &new_id()))?;
             }
             Verdict::Hold(Hold::TooBig) => {
                 factory_files::refuse(tx, &c.path, &state)?;
-                too_big(tx, &c.path, &new_id())?;
+                too_big(tx, &c.path, (chat, &new_id()))?;
             }
             _ => {}
         }
@@ -215,26 +217,24 @@ fn pending_asks(tx: &Tx<'_>) -> Result<BTreeMap<String, (i64, DiskState)>, Store
     )
 }
 
-/// Say once that a file is too big to apply.
-fn too_big(tx: &mut Tx<'_>, path: &str, notice_id: &str) -> Result<(), StoreError> {
-    channels::ensure(tx, EVERYONE, "factory")?;
+/// Say once, in `chat`, that a file is too big to apply.
+fn too_big(tx: &mut Tx<'_>, path: &str, (chat, notice_id): (&str, &str)) -> Result<(), StoreError> {
     let mib = MAX_GUARDED / (1024 * 1024);
     let text = format!(
         "`{path}` is over {mib} MiB, so Forge won't apply it; the version you trusted, \
          if any, still applies."
     );
-    post_notice(tx, notice_id, EVERYONE, &text, None)
+    post_notice(tx, notice_id, chat, &text, None)
 }
 
-/// Ask about a held change.
+/// Ask about a held change, in `chat`.
 fn ask(
     tx: &mut Tx<'_>,
     path: &str,
     change: TrustChange,
     state: DiskState,
-    notice_id: &str,
+    (chat, notice_id): (&str, &str),
 ) -> Result<(), StoreError> {
-    channels::ensure(tx, EVERYONE, "factory")?;
     let asked = Ask::Trust(TrustAsk {
         path: path.into(),
         change,
@@ -247,7 +247,7 @@ fn ask(
             run_id: None,
             call_key: None,
             requested_by: "forge",
-            channel: Some(EVERYONE),
+            channel: Some(chat),
         },
     )?;
     let what = match change {
@@ -268,5 +268,5 @@ fn ask(
     let id = approval.id;
     let text = format!("{what}: `forge approval show {id}` shows the change.");
     let about = Notice::Asks { id, what };
-    post_approval_notice(tx, notice_id, EVERYONE, &text, None, "factory", &about)
+    post_approval_notice(tx, notice_id, chat, &text, None, "factory", &about)
 }

@@ -198,14 +198,14 @@ mod tests {
     use super::*;
     use crate::tui::app::Msg;
     use crate::tui::board::BoardMsg;
-    use crate::tui::board::tests::{board, workflows};
+    use crate::tui::board::tests::{shop_board, workflows};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
 
     #[test]
     fn what_slash_workflow_takes_completes_from_the_board() {
         let mut app = with_bots();
-        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
         app.update(Msg::Board(BoardMsg::Workflows(workflows())));
         let labels = |app: &App| -> Vec<String> {
             let list = app.completion().expect("a list");

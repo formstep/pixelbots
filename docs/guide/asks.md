@@ -22,7 +22,7 @@ their `permissions.env` names from your login environment, never one that looks 
 ## Answer an ask
 
 A run that needs your answer waits (`waiting: permission`). Its ask appears in the chat where
-it works and in Waiting (`↑` above `# all` in the TUI). It shows the exact command or
+it works and in Waiting (under the lead in the TUI's sidebar). It shows the exact command or
 file, the bot's reason, and the rule that `always` would keep:
 
 | Key | Answer | What it does |

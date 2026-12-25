@@ -68,7 +68,7 @@ pub struct WorkflowRunInfo {
     /// Why it's paused or failed.
     pub error: Option<String>,
     /// Where it tells and asks you: its card, else its project's chat, else
-    /// `all`.
+    /// the main project's.
     pub channel: String,
     pub project: String,
     pub card: Option<u64>,

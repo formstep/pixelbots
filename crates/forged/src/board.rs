@@ -35,6 +35,7 @@ use crate::workplaces::Workplaces;
 use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::board::{Column, Who};
+use forge_core::chat::Place;
 use forge_core::redact::Redactor;
 use forge_core::{IdGen, Slug};
 use forge_store::cards::{self, Card};
@@ -42,10 +43,6 @@ use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx};
 use std::collections::HashSet;
 use std::sync::Arc;
-
-/// `#all`, which always exists: where a ready card that can't start says
-/// why, when no change of yours to it could be refused.
-const ALL: &str = "all";
 
 /// What starting a card needs from outside the store: the factory's
 /// config, its projects and where each is worked on, and ids. Taken before
@@ -186,8 +183,9 @@ impl Starter {
     /// A card that would start but can't (its bot left the factory, or its
     /// project's folder isn't linked here) says why: the change is refused
     /// if it's the card changed, else (released by a card it waited for)
-    /// it stays in Ready and `#all` is told. One that only waits for your
-    /// checkout to be on a branch stays there and starts then ([`held`]).
+    /// it stays in Ready and its project's chat is told. One that only waits
+    /// for your checkout to be on a branch stays there and starts then
+    /// ([`held`]).
     pub fn after(
         &self,
         tx: &mut Tx<'_>,
@@ -217,19 +215,21 @@ impl Starter {
                         card.number
                     )));
                 }
-                Err(why) => self.cant_start(tx, card.number, &why)?,
+                Err(why) => self.cant_start(tx, &card, &why)?,
             }
         }
         Ok(started)
     }
 
-    /// Tell `#all` that card `number` stays in Ready, and `why`.
-    fn cant_start(&self, tx: &mut Tx<'_>, number: i64, why: &str) -> Result<(), StoreError> {
+    /// Tell the chat of `card`'s project that it stays in Ready, and `why`.
+    fn cant_start(&self, tx: &mut Tx<'_>, card: &Card, why: &str) -> Result<(), StoreError> {
+        let number = card.number;
         let text = format!(
             "card #{number} is ready but can't start: {why}; then move it into Ready again."
         );
         let id = self.ids.new_uuid().to_string();
-        post_notice(tx, &id, ALL, &text, None)?;
+        let chat = Place::Project(&card.project).to_string();
+        post_notice(tx, &id, &chat, &text, None)?;
         tracing::warn!(card = number, %why, "a ready card can't start");
         Ok(())
     }

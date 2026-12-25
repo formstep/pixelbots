@@ -611,7 +611,7 @@ fn factory(app: &App) -> Vec<Hint> {
 /// Waiting while you navigate: the way on from it, the way into its items,
 /// and the selected one's keys.
 fn passing_waiting(app: &App) -> Vec<Hint> {
-    let mut keys = fixed(&[("←/→", "screens"), ("↓", "projects, bots")]);
+    let mut keys = fixed(&[("←/→", "screens"), ("↑/↓", "projects, bots")]);
     if app.waiting() > 0 {
         keys.extend(fixed(&[("⏎", "items")]));
     }
@@ -800,11 +800,11 @@ mod tests {
     #[test]
     fn enter_says_it_opens_the_card_when_a_card_is_all_you_wrote() {
         use crate::tui::board::BoardMsg;
-        use crate::tui::board::tests::board;
+        use crate::tui::board::tests::shop_board;
         use crate::tui::keys::tests::type_text;
 
         let mut app = with_bots();
-        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
         type_text(&mut app, "#6");
         assert!(
             hint_line(&app).contains("⏎ complete"),

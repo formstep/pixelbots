@@ -100,7 +100,7 @@ mod tests {
     use crate::tui::view::tests::{app, buffer, screen};
 
     /// The chat with a `!` command that printed `lines` lines, `line 1` to
-    /// `line N`, and failed; in #all, so hidden from bots.
+    /// `line N`, and failed; in the lead's chat, so hidden from bots.
     fn ran(lines: usize) -> App {
         let mut app = app();
         let printed: Vec<String> = (1..=lines).map(|n| format!("line {n}")).collect();

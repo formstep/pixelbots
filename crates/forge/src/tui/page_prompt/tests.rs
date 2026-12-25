@@ -233,7 +233,7 @@ fn goes(page: App, text: &str) -> Result<String, String> {
 
 /// Whom it names doesn't change where it goes.
 #[test]
-fn a_message_goes_to_whats_picked_from_the_board_and_to_all_from_the_whole_factorys_pages() {
+fn a_message_goes_to_the_boards_project_and_to_the_lead_from_the_whole_factorys_pages() {
     for (text, sent) in [
         ("split it", true),
         ("@developer split it", true),
@@ -262,6 +262,19 @@ fn a_message_goes_to_whats_picked_from_the_board_and_to_all_from_the_whole_facto
     let mut app = on_board();
     app.open("all");
     assert_eq!(goes(app, "split it").as_deref(), Ok("all"));
+    // Every project's cards are the lead's to ask about, whatever's picked
+    // in the chat.
+    let mut app = on_board();
+    app.show_board(ALL);
+    assert_eq!(app.picked(), "shop");
+    assert_eq!(goes(app, "split it").as_deref(), Ok("all"));
+    // The only board there is says nothing of where you write.
+    for picked in ["all", "shop"] {
+        let mut app = with_bots();
+        app.open(picked);
+        app.show(Screen::Board, Focus::Within);
+        assert_eq!(goes(app, "split it").as_deref(), Ok(picked));
+    }
 }
 
 /// Whoever leads, its id is forged's to say, and the prompt has its name.
@@ -300,7 +313,7 @@ fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
     assert_eq!(press(&mut app, KeyCode::Enter), []);
     assert_eq!(
         refusal(&app),
-        "Name a bot with @: this factory has no lead."
+        "Name a bot with @: the factory's files don't say who leads."
     );
     assert_eq!(app.composer.text(), "split it");
     assert_eq!(app.focus, Focus::Typing, "to name one now");
@@ -437,7 +450,7 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
 #[test]
 fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
     let mut app = on_board();
-    app.open("@lead");
+    app.open("@developer");
     let mut app = written(app, "@developer split it");
     let effects = press(&mut app, KeyCode::Enter);
     let [Effect::Request(Request::Preview(message))] = &*effects else {
@@ -462,7 +475,7 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         press(&mut app, KeyCode::Enter),
         [Effect::Request(Request::Post(message.clone()))]
     );
-    assert_eq!(app.current, "@lead", "the chat behind stays open");
+    assert_eq!(app.current, "@developer", "the chat behind stays open");
     assert!(app.composer.is_empty());
     assert_eq!(app.focus, Focus::Within, "the keys are the page's again");
 }
@@ -592,7 +605,7 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
         .iter()
         .map(|item| (item.label.as_str(), item.about.as_str()))
         .collect();
-    assert!(offered.contains(&("@all", "every bot, in #all")));
+    assert!(offered.contains(&("@all", "every bot in the factory")));
     assert!(
         !offered.iter().any(|(_, about)| about.contains("not in")),
         "every bot is there: {offered:?}"

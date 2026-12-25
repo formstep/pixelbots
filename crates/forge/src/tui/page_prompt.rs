@@ -10,7 +10,7 @@ use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
-use forge_proto::ALL;
+use forge_proto::{ALL, LEAD_CHAT};
 use std::fmt;
 
 /// What a message written under a page is about: the page, and what's
@@ -280,13 +280,16 @@ impl App {
     }
 
     /// Where what's written under a page about `about` goes: on the card
-    /// whose page it is, from the board to what's picked, and to `#all`
-    /// from the pages that show the whole factory.
+    /// whose page it is, from a project's board to that project, and to the
+    /// lead's chat from every project's cards and from the pages that show
+    /// the whole factory. From the only board there is, it goes to what's
+    /// picked in the chat.
     pub(super) fn page_place(&self, about: About) -> String {
         match about {
             About::Card(card) => format!("#{card}"),
-            About::Board(_) => self.picked().into(),
-            _ => ALL.into(),
+            About::Board(_) if !self.has_other_boards() => self.picked().into(),
+            About::Board(_) if self.board.picked != ALL => self.board.picked.clone(),
+            _ => LEAD_CHAT.into(),
         }
     }
 
@@ -312,7 +315,7 @@ impl App {
             None if self.projects.list.is_empty() => {
                 Err("Name a bot with @: who leads isn't loaded yet.".into())
             }
-            None => Err("Name a bot with @: this factory has no lead.".into()),
+            None => Err("Name a bot with @: the factory's files don't say who leads.".into()),
         }
     }
 

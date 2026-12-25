@@ -42,7 +42,7 @@ pub async fn at_work(
 ) -> Result<AtWork, StoreError> {
     let of = bot.clone();
     let known = host.store.read(move |c| Known::of(c, &of)).await?;
-    let outside = if factory.team().lead == Some(bot) {
+    let outside = if factory.team().lead == bot {
         Outside::LeftOut
     } else {
         Outside::Taints

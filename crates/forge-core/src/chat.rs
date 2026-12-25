@@ -42,10 +42,16 @@ str_enum!(
 /// bot may have it as its id.
 pub const YOU: &str = "you";
 
-/// What you write to ask every bot in a chat at once (spec §6.2), and the
-/// name of the one every bot is in, so no bot and no project may be called
-/// it.
+/// What you write to ask every bot in a chat at once (spec §6.2), so no bot
+/// may be called it.
 pub const EVERYONE: &str = "all";
+
+/// The name the lead's chat is kept under, here and on the wire, so no
+/// project may be called it.
+///
+/// It was every bot's chat before it was the lead's (ADR 50), and what's
+/// stored and what other apps send still says so; no person reads it.
+pub const LEAD_CHAT: &str = "all";
 
 /// Forge's own name in chat, so nobody is called by it.
 pub const FORGE: &str = "forge";
@@ -168,21 +174,16 @@ pub fn before_a_run_number(text: &str) -> bool {
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
-/// The name of `bot`'s own chat.
-pub fn bot_chat(bot: &str) -> String {
-    Place::Bot(bot).to_string()
-}
-
 /// A place where bots are, with what says which ones: who's in it and who
 /// answers there is [`Team`](crate::config::Team)'s to say. On a card it
 /// depends on the card ([`answers_on_card`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chat<'a> {
-    /// `#all`: every bot.
-    All,
+    /// The lead's: every bot is in it.
+    Lead,
     /// A project's, with the bots it lists.
     Project(&'a [Slug]),
-    /// The page of the bot with this id.
+    /// The page of the bot with this id, another than the lead.
     Bot(&'a str),
 }
 
@@ -259,7 +260,7 @@ pub fn asked(
                     // A bot's page has no roll to call: its bot answers.
                     let asks = match chat {
                         Chat::Bot(_) => &mut asked.bots,
-                        Chat::All | Chat::Project(_) => &mut asked.roll_call,
+                        Chat::Lead | Chat::Project(_) => &mut asked.roll_call,
                     };
                     for bot in factory.team().members(chat) {
                         ask(bot.as_str(), asks);
@@ -286,7 +287,7 @@ pub fn asked(
         Writer::YouIn(chat) => {
             let for_its_bot = match chat {
                 Chat::Bot(_) => asked.asks_no_bot(),
-                Chat::All | Chat::Project(_) => asked.names_nobody(),
+                Chat::Lead | Chat::Project(_) => asked.names_nobody(),
             };
             let answers = factory.team().answers_in(chat).map(Slug::as_str);
             answers.filter(|_| for_its_bot)
@@ -313,7 +314,7 @@ pub fn answers_on_card<'a>(
         Column::InProgress | Column::Review => {
             let its_bot = assignee.and_then(Who::bot);
             let its_bot = its_bot.and_then(|bot| factory.bots.get_key_value(bot));
-            its_bot.map(|(id, _)| id).or(factory.team().lead)
+            Some(its_bot.map_or(factory.team().lead, |(id, _)| id))
         }
     }
 }
@@ -333,7 +334,7 @@ mod tests {
         };
         let names = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
         let shop = [Slug::new("developer").unwrap()];
-        for chat in [Chat::All, Chat::Project(&shop), Chat::Project(&[])] {
+        for chat in [Chat::Lead, Chat::Project(&shop), Chat::Project(&[])] {
             assert_eq!(
                 ask(chat, "@developer and @ghost, fix it"),
                 (names(&["developer"]), names(&["ghost"])),
@@ -383,7 +384,7 @@ mod tests {
             assert_eq!(a.unknown, [] as [&str; 0], "all isn't a stranger");
             a
         };
-        let everyone = ask(Chat::All, "@all stand-up, please");
+        let everyone = ask(Chat::Lead, "@all stand-up, please");
         assert_eq!(everyone.bots, [] as [&str; 0]);
         assert_eq!(everyone.roll_call, ["developer", "lead", "qa"]);
         let shop = [Slug::new("developer").unwrap()];
@@ -476,7 +477,7 @@ mod tests {
         let text = "@Travis, @lead and @TRAVIS: plan it";
         let ask = |by| asked(&f, text, by, |m| m == "you");
         for by in [
-            Writer::YouIn(Chat::All),
+            Writer::YouIn(Chat::Lead),
             Writer::YouOnCard(None),
             Writer::Bot("developer"),
         ] {

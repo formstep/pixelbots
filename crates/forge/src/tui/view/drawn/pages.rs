@@ -109,7 +109,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut commands = app();
     crate::tui::keys::tests::type_text(&mut commands, "/");
     let on = |screen: Screen| {
-        let mut app = prompts::with_lead(talked());
+        let mut app = talked();
         app.show(screen, Focus::Within);
         app
     };
@@ -159,7 +159,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("board-empty-column", review),
         ("card", card),
         ("files", files()),
-        ("settings", prompts::with_lead(on_factory())),
+        ("settings", on_factory()),
         (
             "warning",
             crate::tui::dialog::tests::discarding_by_command(),

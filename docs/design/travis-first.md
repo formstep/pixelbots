@@ -1,6 +1,6 @@
 # Travis first: a simpler Forge
 
-Status: accepted (Onur, 2026-12-25). Nothing here is built.
+Status: accepted (Onur, 2026-12-25). Built so far: his chat in the place of `#all` (card #127).
 [ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md) and
 [ADR 51](../../forge/knowledge/adr/0051-travis-proposes-bots-and-chats-with-single-bots-go.md) say it in
 short. It builds on [projects.md](projects.md), which stands where this says nothing else.

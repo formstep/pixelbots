@@ -1,12 +1,17 @@
-//! The screens for projects (docs/design/project-screens.md, parts 2, 3 and
-//! 5): the sidebar with a project, with three and with fifteen, the page of
-//! the quiet ones, a project's chat, and the board of one and of all.
+//! The screens for the lead's chat and the projects
+//! (docs/design/project-screens.md, parts 2, 3 and 5, with the lead's row
+//! and `all` as docs/design/travis-first-screens.md has them, parts 1, 2 and
+//! 8): the sidebar with a project, with three and with fifteen, the page of
+//! the quiet ones, a project's chat, the board of one and of all, and a new
+//! factory, where the lead is alone.
 
 use super::{assert_holds, buffer, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, five, running};
+use crate::tui::first_launch::tests as launch;
+use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{confirm, ctrl, planned, press, run, type_text};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
@@ -14,8 +19,8 @@ use crate::tui::theme::Theme;
 use crate::tui::to_card::Plan;
 use crate::tui::view::tests::{app, bot};
 use forge_proto::{
-    ALL, Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, CardRun, PlannedRun,
-    ProjectInfo, RunStatus,
+    ALL, Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, CardRun, LEAD_CHAT,
+    PlannedRun, ProjectInfo, RunStatus, RunSummary,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -25,7 +30,36 @@ const SMALL: (u16, u16) = (80, 24);
 const BIG: (u16, u16) = (120, 40);
 
 const STATES: &[State] = &[
-    ("One project, # all picked", one_project),
+    ("One project, the lead picked", one_project),
+    ("The lead works", || {
+        let mut app = three();
+        app.update(Msg::Runs(vec![leads_run(RunStatus::Running)]));
+        app
+    }),
+    (
+        "Something asks in the lead's chat, in a project",
+        asks_there,
+    ),
+    ("The same, in the lead's chat", || {
+        let mut app = asks_there();
+        app.open(LEAD_CHAT);
+        settle(&mut app);
+        app
+    }),
+    ("An `@` in the lead's chat", || {
+        let mut app = one_project();
+        type_text(&mut app, "@");
+        app
+    }),
+    ("A new factory asks to read your repo", || {
+        named(launch::asking())
+    }),
+    ("A new factory suggests bots", || named(launch::picking())),
+    ("A new factory, its form closed", || {
+        let mut app = named(launch::asking());
+        press(&mut app, KeyCode::Esc);
+        app
+    }),
     ("A project's chat, one of three", chat),
     ("The same, what it's about whole", || {
         let mut app = chat();
@@ -64,7 +98,10 @@ const STATES: &[State] = &[
         app.open("csv-export");
         on_board(app, "csv-export")
     }),
-    ("The board of # all", || on_board(three(), ALL)),
+    ("The board of all", || on_board(three(), ALL)),
+    ("The board of the only project", || {
+        on_board(one_project(), "shop")
+    }),
 ];
 
 const ABOUT: &str = "Customers can export their orders as CSV, so that their bookkeeping opens \
@@ -130,7 +167,35 @@ fn one_project() -> App {
     app
 }
 
-/// Three projects and twelve quiet ones, with `#all` picked.
+/// `app` in the factory acme.
+fn named(mut app: App) -> App {
+    app.update(Msg::Connected {
+        daemon: "0.1.0".into(),
+        factory: "acme".into(),
+    });
+    app
+}
+
+/// A run of Travis's in its own chat, and where it is.
+fn leads_run(status: RunStatus) -> RunSummary {
+    RunSummary {
+        bot: "lead".into(),
+        ..run(9, LEAD_CHAT, status)
+    }
+}
+
+/// `csv-export` is picked, and Travis asks you something in its own chat.
+fn asks_there() -> App {
+    let mut app = three();
+    app.open("csv-export");
+    app.update(Msg::Runs(vec![leads_run(RunStatus::Waiting)]));
+    let mut asked = ask(7, LEAD_CHAT, "cargo test", &["cargo test"]);
+    asked.requested_by = "lead".into();
+    app.update(Msg::Asks(vec![asked]));
+    app
+}
+
+/// Three projects and twelve quiet ones, with the lead picked.
 fn three() -> App {
     let mut app = app();
     let csv = ProjectInfo {
@@ -279,7 +344,7 @@ fn long_names() -> App {
 fn quiet() -> App {
     let mut app = three();
     app.focus = Focus::Navigating;
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut app, KeyCode::Down);
     }
     assert_eq!(app.screen, Screen::Quiet);
@@ -457,24 +522,51 @@ const NARROW: &str = "   csv-export   with Travis, developer, qa, designer
 /// The sketch's rows of a state, as they are at 80×24.
 const SKETCHES: &[(&str, &str)] = &[
     (
-        "One project, # all picked",
-        "   ◆ waiting              │     Nothing here yet. @all asks every bot.
-   # all                  │
+        "One project, the lead picked",
+        "   ✹ Travis               │     Nothing here yet.
+   ◆ waiting              │
                           │
    projects               │
    shop          3 left   │
                           │
    bots                   │
-    ✹  Travis             │
    ·✢· developer on #61   │
     ❋  qa                 │
     ✽  reviewer           │
     ✺  designer           │",
     ),
     (
+        "The lead works",
+        "   ✹ Travis     working   │     Nothing here yet.
+   ◆ waiting              │",
+    ),
+    (
+        "Something asks in the lead's chat, in a project",
+        "   ✹ Travis    asks you   │   Customers can export their orders as CSV, so
+   ◆ waiting              │   that their bookkeeping opens them without… more",
+    ),
+    (
+        "The same, in the lead's chat",
+        "   ✹ Travis               │     Nothing here yet.
+   ◆ waiting              │",
+    ),
+    (
+        "An `@` in the lead's chat",
+        "     ✢ @developer   writes and fixes the code
+     ❋ @qa          writes and fixes the code
+     ✽ @reviewer    writes and fixes the code
+     ✺ @designer    writes and fixes the code
+       @all         every bot in the factory
+       @you         yourself; starts nothing",
+    ),
+    (
+        "A new factory, its form closed",
+        "   Ask Travis for something · / commands · ! shell",
+    ),
+    (
         "A project's chat, one of three",
-        "   ◆ waiting              │   Customers can export their orders as CSV, so
-   # all                  │   that their bookkeeping opens them without… more
+        "   ✹ Travis               │   Customers can export their orders as CSV, so
+   ◆ waiting              │   that their bookkeeping opens them without… more
                           │
    projects               │   ▌ you 01:00
    shop          8 left   │   ▌ semicolons, not commas: Excel needs them here
@@ -483,15 +575,14 @@ const SKETCHES: &[(&str, &str)] = &[
    12 quiet               │   │ I put it on #83. #80 isn't touched by it.
                           │
    its bots               │
-    ✹  Travis             │
     ✢  developer  ◆ #83   │
     ❋  qa                 │
     ✺  designer           │",
     ),
     (
         "A project's chat, nothing said yet",
-        "   ◆ waiting              │   The iPhone app pairs over the same network.
-   # all                  │
+        "   ✹ Travis               │   The iPhone app pairs over the same network.
+   ◆ waiting              │
                           │     Nothing here yet.",
     ),
     (
@@ -509,7 +600,6 @@ const SKETCHES: &[(&str, &str)] = &[
    12 quiet               │
                           │
    its bots               │
-    ✹  Travis             │
    ·✢· developer on #61   │
    ·✢· ios-deve… on #83   │",
     ),
@@ -525,8 +615,8 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "The quiet ones, in their list",
-        "   ◆ waiting              │       csv-import                         dec 18
-   # all                  │     › checkout-retry                     dec 17",
+        "   ✹ Travis               │       csv-import                         dec 18
+   ◆ waiting              │     › checkout-retry                     dec 17",
     ),
     (
         "A project's board",
@@ -541,7 +631,7 @@ const SKETCHES: &[(&str, &str)] = &[
                                ❋  qa · ◆ finished",
     ),
     (
-        "The board of # all",
+        "The board of all",
         "   all   shop 8   csv-export 3   ios-pairing 4
    ‹ ready 3                  in progress 4              review 0 ›
    starts a card's bot

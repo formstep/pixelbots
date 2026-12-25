@@ -384,7 +384,7 @@ mod tests {
             text.contains("starts developer (sonnet) · ⏎ start"),
             "{text}"
         );
-        assert!(!text.contains("not in"), "every bot is in #all: {text}");
+        assert!(!text.contains("not in"), "every bot is in it: {text}");
     }
 
     /// The line for `text` that would start runs of `bots`, `width` columns

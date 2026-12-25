@@ -437,7 +437,7 @@ pub(crate) mod tests {
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
     }
 
-    /// developer mentioned you in #all, in two lines, with an escape.
+    /// developer mentioned you in the lead's chat, in two lines, with an escape.
     pub(crate) fn mention_ask(id: u64) -> ApprovalInfo {
         ApprovalInfo {
             requested_by: "developer".into(),

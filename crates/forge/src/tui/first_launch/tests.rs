@@ -3,10 +3,14 @@
 //! the bot it was for.
 
 use super::*;
+use crate::tui::app::tests::message;
 use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
 use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
+use crate::tui::messages::Page;
+use crate::tui::projects::tests::{listed, shop};
 use crate::tui::view::tests::screen;
+use forge_proto::MessageInfo;
 use ratatui::crossterm::event::KeyModifiers;
 use std::time::Duration;
 
@@ -30,6 +34,7 @@ fn suggestions(folder: Option<&str>) -> StarterSuggestions {
         unread: None,
         bots: vec![
             bot("lead", true),
+            bot("qa", true),
             bot("developer", true),
             bot("architect", false),
         ],
@@ -73,15 +78,40 @@ fn step(app: &App) -> Step {
     app.launch.as_ref().expect("the form").step
 }
 
-/// A factory with no bots, its form asking whether to read `/code/shop`.
-pub(crate) fn asking() -> App {
+/// The factory's bots, loaded: Travis, who leads, and nobody else.
+pub(crate) fn travis_alone() -> Msg {
+    let mut lead = with_bots().bots.remove(0);
+    lead.name = "Travis".into();
+    Msg::Bots(vec![lead])
+}
+
+/// The lead's chat, loaded with `said` in it.
+pub(crate) fn chat(said: Vec<MessageInfo>) -> Msg {
+    Msg::History {
+        channel: "all".into(),
+        page: Page::new(said),
+    }
+}
+
+/// A factory where Travis is alone and nothing has been said, and what
+/// loading that asked for.
+fn new_factory() -> (App, Vec<StarterCall>) {
     let mut app = App::default();
     app.update(Msg::Resized {
         width: 120,
         height: 40,
     });
-    let opened = app.update(Msg::Bots(Vec::new()));
-    assert_eq!(calls(&opened), [suggest(false, "")]);
+    app.update(travis_alone());
+    app.update(listed(vec![shop(&[])]));
+    let opened = app.update(chat(Vec::new()));
+    (app, calls(&opened))
+}
+
+/// A factory where Travis is alone, its form asking whether to read
+/// `/code/shop`.
+pub(crate) fn asking() -> App {
+    let (mut app, opened) = new_factory();
+    assert_eq!(opened, [suggest(false, "")]);
     reply(
         &mut app,
         suggest(false, ""),
@@ -189,14 +219,68 @@ fn the_question_takes_no_key_until_seen() {
     assert_eq!(step(&app), Step::Asking);
 }
 
+/// It opens whichever of the three comes last, and never before all have.
 #[test]
-fn it_opens_by_itself_once_and_only_with_no_bots() {
-    let mut app = with_bots();
-    assert!(calls(&app.update(Msg::Bots(app.bots.clone()))).is_empty());
+fn it_opens_once_the_lead_is_known_to_be_alone_and_unspoken_to() {
+    let load: [fn() -> Msg; 3] = [
+        travis_alone,
+        || listed(vec![shop(&[])]),
+        || chat(Vec::new()),
+    ];
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
+        let mut app = App::default();
+        let opened = order.map(|at| calls(&app.update(load[at]())).len());
+        assert_eq!(opened, [0, 0, 1], "{order:?}");
+    }
+}
+
+#[test]
+fn it_stays_away_where_somebody_has_spoken_or_another_bot_is() {
+    let opens = |bots: Msg, said: Vec<MessageInfo>| {
+        let mut app = App::default();
+        app.update(listed(vec![shop(&[])]));
+        app.update(chat(said));
+        calls(&app.update(bots)).len()
+    };
+    let said = |author, kind| vec![message(1, "all", author, kind, "hello")];
+    assert_eq!(opens(travis_alone(), said("forge", "forge")), 1);
+    assert_eq!(opens(travis_alone(), said("you", "you")), 0);
+    assert_eq!(opens(travis_alone(), said("lead", "bot")), 0);
+    assert_eq!(opens(Msg::Bots(with_bots().bots), Vec::new()), 0);
+    let without_the_lead = with_bots().bots.split_off(1);
+    assert_eq!(opens(Msg::Bots(without_the_lead), Vec::new()), 0);
+}
+
+/// Travis answers what you write to him, so the form is over then.
+#[test]
+fn a_message_to_the_lead_closes_it_but_not_while_bots_are_added() {
+    let write = |app: &mut App| {
+        app.composer = "hello".into();
+        press(app, KeyCode::Enter)
+    };
+    let mut app = asking();
+    let sent = write(&mut app);
+    assert!(matches!(
+        sent.as_slice(),
+        [Effect::Request(Request::Post(_))]
+    ));
+    assert!(app.launch.is_none());
+    let said = &app.entries().last().expect("a note").text;
+    assert!(said.starts_with("No bots were added."), "{said}");
+
+    let mut app = picking();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(step(&app), Step::Adding);
+    write(&mut app);
+    assert_eq!(step(&app), Step::Adding);
+}
+
+#[test]
+fn it_opens_by_itself_once() {
     let mut app = asking();
     press(&mut app, KeyCode::Esc);
     assert!(app.launch.is_none());
-    assert!(calls(&app.update(Msg::Bots(Vec::new()))).is_empty());
+    assert!(calls(&app.update(travis_alone())).is_empty());
     // /starter brings it back.
     type_text(&mut app, "/starter");
     assert_eq!(
@@ -216,7 +300,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Char(' '));
 
-    // p opens lead's bot.toml; a narrowing is checked, and adds
+    // p opens qa's bot.toml; a narrowing is checked, and adds
     // wait for it.
     press(&mut app, KeyCode::Up);
     let opened = press(&mut app, KeyCode::Char('p'));
@@ -225,12 +309,12 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     };
     assert_eq!(
         (bot.as_str(), text.as_str()),
-        ("lead", "[bot]\nid = \"lead\"\n")
+        ("qa", "[bot]\nid = \"qa\"\n")
     );
     let mine = format!("{text}# mine\n");
     let check = app.starter_narrowed(bot, mine.clone());
     let want = StarterCall::Check {
-        bot: "lead".into(),
+        bot: "qa".into(),
         text: mine.clone(),
     };
     assert_eq!(check, Some(Request::Starter(want.clone())));
@@ -242,13 +326,13 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     // forged's reply says every bot; only the one checked is taken, and
     // only what it may do.
     let mut checked = suggestions(None);
-    checked.bots[0].permissions = "reads files only".into();
+    checked.bots[1].permissions = "reads files only".into();
     for b in &mut checked.bots {
         b.ticked = !b.ticked;
         b.why = Some("changed".into());
     }
-    checked.bots[1].permissions = "changed".into();
-    checked.bots[1].refused = vec!["changed".into()];
+    checked.bots[2].permissions = "changed".into();
+    checked.bots[2].refused = vec!["changed".into()];
     reply(&mut app, want, checked);
     let form = app.launch.as_ref().unwrap();
     let ticks: Vec<bool> = form.picks.iter().map(|p| p.ticked).collect();
@@ -259,11 +343,11 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert!(form.picks[1].bot.refused.is_empty());
 
     let added = calls(&press(&mut app, KeyCode::Enter));
-    let narrowed = BTreeMap::from([("lead".to_string(), mine)]);
+    let narrowed = BTreeMap::from([("qa".to_string(), mine)]);
     assert_eq!(
         added,
         [StarterCall::Add {
-            bots: vec!["lead".into(), "architect".into()],
+            bots: vec!["qa".into(), "architect".into()],
             narrowed,
         }]
     );
@@ -274,7 +358,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert_eq!(step(&app), Step::Adding);
 
     let done = StarterAdded {
-        bots: vec!["lead".into(), "architect".into()],
+        bots: vec!["qa".into(), "architect".into()],
         files: Vec::new(),
         setups: vec!["architect".into()],
     };
@@ -282,7 +366,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert!(app.launch.is_none());
     assert!(after.contains(&Effect::Request(Request::LoadBots)));
     let said = &app.entries().last().expect("a note").text;
-    assert!(said.starts_with("Added lead, architect."), "{said}");
+    assert!(said.starts_with("Added qa, architect."), "{said}");
     // A setup that waits is named, and how to start it, never started.
     assert!(
         said.ends_with("`/setup architect` starts it when you're ready."),
@@ -329,7 +413,7 @@ fn a_narrowing_not_taken_holds_the_add_and_is_yours_to_edit() {
     assert_eq!(
         added,
         [StarterCall::Add {
-            bots: vec!["lead".into()],
+            bots: vec!["qa".into()],
             narrowed: BTreeMap::new(),
         }]
     );
@@ -342,7 +426,7 @@ fn a_check_of_an_older_narrowing_changes_nothing() {
     app.starter_narrowed("developer", "one".into());
     app.starter_narrowed("developer", "two".into());
     let mut old = suggestions(None);
-    old.bots[1].refused = vec!["no".into()];
+    old.bots[2].refused = vec!["no".into()];
     let one = StarterCall::Check {
         bot: "developer".into(),
         text: "one".into(),
@@ -378,7 +462,9 @@ fn a_bot_the_factory_has_cant_be_ticked() {
     press(&mut app, KeyCode::Enter);
     reply(&mut app, suggest(false, ""), suggestions(None));
     press(&mut app, KeyCode::Enter);
-    reply(&mut app, suggest(false, ""), suggestions(None));
+    let mut suggested = suggestions(None);
+    suggested.bots.retain(|bot| bot.id != "qa");
+    reply(&mut app, suggest(false, ""), suggested);
     settle(&mut app);
     let form = app.launch.as_ref().unwrap();
     assert_eq!(form.step, Step::Picking);
@@ -392,7 +478,7 @@ fn a_bot_the_factory_has_cant_be_ticked() {
     // Its bots loading again leave it be: it was opened with them.
     app.update(Msg::Bots(with_bots().bots));
     assert!(app.launch.is_some());
-    assert!(!shown.contains("no bots yet"), "{shown}");
+    assert!(!shown.contains("Welcome to Forge"), "{shown}");
     press(&mut app, KeyCode::Char(' '));
     assert!(!app.launch.as_ref().unwrap().picks[0].ticked);
     assert!(press(&mut app, KeyCode::Char('p')).is_empty());
@@ -414,12 +500,40 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
         "May I read the repo in /code/shop?",
         "you: features",
         "I suggest 2 bots.",
-        "› [x] lead  lead's job · asks before commands",
+        "Travis leads it, and is here already",
+        "› [x] qa  qa's job · asks before commands",
         "  [x] developer  developer's job · asks before commands",
         "  [ ] architect  add later if the codebase grows",
     ] {
-        assert!(shown.contains(want), "{want}:\n{shown}");
+        let flat = crate::tui::view::tests::flat(&shown);
+        assert!(
+            shown.contains(want) || flat.contains(want),
+            "{want}:\n{shown}"
+        );
     }
+    assert!(!shown.contains("] lead"), "he's no pick:\n{shown}");
+}
+
+/// Every row of it starts on the text's edge, and the lead's name has a
+/// line of its own.
+#[test]
+fn the_welcome_is_set_flush() {
+    let shown = screen(&asking(), 80, 24);
+    let rows = shown.lines().filter_map(|row| row.split_once('│'));
+    let rows: Vec<&str> = rows.map(|(_, chat)| chat.trim_end()).collect();
+    let at = rows
+        .iter()
+        .position(|row| row.ends_with("Welcome to Forge"));
+    let at = at.unwrap_or_else(|| panic!("no welcome:\n{shown}"));
+    let edge = rows[at].strip_suffix("Welcome to Forge").expect("its edge");
+    let welcome = [
+        "A team of AI bots that builds, tests, reviews",
+        "and repairs your software.",
+        "Travis leads it, and is here already.",
+        "Answer two questions, and I suggest others.",
+    ];
+    let welcome = welcome.map(|row| format!("{edge}{row}"));
+    assert_eq!(rows[at + 1..=at + welcome.len()], welcome, "{shown}");
 }
 
 /// `/install` is offered beside the form: what you type for it is the
@@ -574,7 +688,7 @@ fn the_composer_points_at_the_form() {
     let says = |app: &App, want: &str| {
         let shown = screen(app, 120, 40);
         assert!(shown.contains(want), "{want}:\n{shown}");
-        assert!(!shown.contains("Ask for something"), "{shown}");
+        assert!(!shown.contains("for something"), "{shown}");
     };
     says(&asking(), "Answer Forge above: y or n");
     says(&answering(), "Write your answer above");
@@ -585,12 +699,7 @@ fn the_composer_points_at_the_form() {
 /// asks what the bots should help with.
 #[test]
 fn a_folder_forge_wont_read_isnt_asked_about() {
-    let mut app = App::default();
-    app.update(Msg::Resized {
-        width: 120,
-        height: 40,
-    });
-    app.update(Msg::Bots(Vec::new()));
+    let (mut app, _) = new_factory();
     let mut s = suggestions(Some("/Users/you"));
     s.unread = Some("/Users/you isn't a project's folder, so I read nothing".into());
     reply(&mut app, suggest(false, ""), s);

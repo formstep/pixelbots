@@ -303,7 +303,8 @@ async fn only_your_message_stops_runs() {
     let writes = number(&post(&client, "all", "@qa what do you say?").await);
     event(&mut notes, "run.completed", &format!("run:{writes}")).await;
 
-    // `!` prints it: in `#all` for you alone, in a bot's chat for it.
+    // `!` prints it: in the lead's chat for you alone, in another bot's
+    // for it.
     d.fake.push_for("qa", [FakeTurn::text(SILENT)]);
     for channel in ["all", "@qa"] {
         let ran = json!({ "channel": channel, "command": "stop", "cwd": "/", "output": "stop",

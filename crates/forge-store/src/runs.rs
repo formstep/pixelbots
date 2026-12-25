@@ -603,7 +603,7 @@ mod tests {
             .write(5, |tx| {
                 insert(tx, new_run("clean"))?;
                 insert(tx, new_run("read"))?;
-                taint(tx, "read", "shell output in #all")?;
+                taint(tx, "read", "shell output in the lead's chat")?;
                 let mut marks = Vec::new();
                 for run in ["clean", "read", "gone"] {
                     marks.push(tainted(tx.conn(), run)?);
@@ -643,8 +643,8 @@ mod tests {
         store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
         let (run, events) = store
             .write(6, |tx| {
-                taint(tx, "a", "shell output in #all")?;
-                taint(tx, "a", "shell output in #all")?;
+                taint(tx, "a", "shell output in the lead's chat")?;
+                taint(tx, "a", "shell output in the lead's chat")?;
                 taint(tx, "a", "a note left after reading untrusted content")?;
                 for n in 0..MAX_TAINT_SOURCES {
                     taint(tx, "a", &format!("source {n}"))?;
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(
             run.taint_sources[..3],
             [
-                "shell output in #all",
+                "shell output in the lead's chat",
                 "a note left after reading untrusted content",
                 "source 0"
             ]
@@ -668,7 +668,7 @@ mod tests {
             .filter(|e| e.kind == "run.tainted")
             .map(|e| e.data["source"].as_str().unwrap_or_default())
             .collect();
-        assert_eq!(announced, ["shell output in #all"]);
+        assert_eq!(announced, ["shell output in the lead's chat"]);
         let clean = store
             .write(7, |tx| insert(tx, new_run("b")))
             .await

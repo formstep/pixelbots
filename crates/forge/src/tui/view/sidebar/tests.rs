@@ -2,11 +2,12 @@ use super::super::Theme;
 use super::super::tests::{app, bot, buffer, screen, sidebars_edge};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
-use crate::tui::keys::tests::press;
+use crate::tui::keys::asks::tests::ask;
+use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::wheel::Turn;
-use forge_proto::{BotInfo, BotStatus, ProjectInfo};
+use forge_proto::{BotInfo, BotStatus, ProjectInfo, RunStatus, RunSummary};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
 
@@ -36,7 +37,7 @@ fn asking(name: &str) -> ProjectInfo {
 }
 
 /// `shop`, then `count - 1` more, the newest `p-1`; `asks` of them ask you.
-/// Nine bots, all of them in each.
+/// Nine bots, all of them in each, and Travis, who leads.
 fn crowded(count: usize, asks: &[usize]) -> App {
     let mut app = app();
     let ids: Vec<String> = (1..=9).map(|n| format!("bot-{n}")).collect();
@@ -47,8 +48,59 @@ fn crowded(count: usize, asks: &[usize]) -> App {
     });
     app.update(listed(others.chain([shop(&ids)]).collect()));
     let bots = ids.iter().map(|id| bot(id, BotStatus::Idle, None));
-    app.update(Msg::Bots(bots.collect()));
+    let travis = [travis(BotStatus::Idle)];
+    app.update(Msg::Bots(travis.into_iter().chain(bots).collect()));
     app
+}
+
+fn travis(status: BotStatus) -> BotInfo {
+    BotInfo {
+        name: "Travis".into(),
+        ..bot("lead", status, None)
+    }
+}
+
+/// What's said at the right edge of the lead's row, if anything.
+fn said_of_the_lead(app: &App) -> Option<String> {
+    let first = side(app, 80, 24).remove(0);
+    let said = first
+        .trim_start_matches([' ', '›'])
+        .strip_prefix("✹ Travis");
+    let said = said.unwrap_or_else(|| panic!("his row: {first}")).trim();
+    (!said.is_empty()).then(|| said.to_string())
+}
+
+/// Only an ask that arose in the lead's own chat is said there, and not
+/// while you're in it; a run of the lead's says so wherever it goes on.
+#[test]
+fn the_leads_row_says_that_it_asks_you_or_else_works() {
+    let mut app = app();
+    let leads = |channel, status| RunSummary {
+        bot: "lead".into(),
+        ..run(9, channel, status)
+    };
+    assert_eq!(said_of_the_lead(&app), None);
+    app.update(Msg::Bots(vec![travis(BotStatus::Running)]));
+    assert_eq!(said_of_the_lead(&app).as_deref(), Some("working"));
+    app.update(Msg::Bots(vec![travis(BotStatus::Waiting)]));
+    for (status, says) in [
+        (RunStatus::Running, Some("working")),
+        (RunStatus::Waiting, None),
+        (RunStatus::Queued, None),
+        (RunStatus::Interrupted, None),
+    ] {
+        app.update(Msg::Runs(vec![leads("shop", status)]));
+        assert_eq!(said_of_the_lead(&app).as_deref(), says, "{status:?}");
+    }
+
+    app.update(Msg::Runs(vec![leads("all", RunStatus::Running)]));
+    let asks = |place: &str| Msg::Asks(vec![ask(7, place, "cargo test", &["cargo test"])]);
+    app.update(asks("all"));
+    assert_eq!(said_of_the_lead(&app).as_deref(), Some("working"), "there");
+    app.open("shop");
+    assert_eq!(said_of_the_lead(&app).as_deref(), Some("asks you"));
+    app.update(asks("shop"));
+    assert_eq!(said_of_the_lead(&app).as_deref(), Some("working"));
 }
 
 /// 26 columns: `shop` with one that works and one that asks on a card, as
@@ -81,11 +133,12 @@ fn it_says_of_each_project_whats_left_and_of_each_bot_what_its_on() {
         on("developer", BotStatus::Waiting, Some(83)),
         on("ios-developer", BotStatus::Running, Some(61)),
         on("qa", BotStatus::Queued, Some(84)),
+        travis(BotStatus::Idle),
     ]));
     let drawn = side(&app, 80, 24);
     let rows = [
+        "   ✹ Travis",
         "   ◆ waiting",
-        "   # all",
         "",
         "   projects",
         "   shop          8 left",
@@ -119,7 +172,7 @@ fn it_says_of_each_project_whats_left_and_of_each_bot_what_its_on() {
 }
 
 /// The bots listed are those of what's picked, so its name says so when
-/// its own row isn't the lit one.
+/// its own row isn't the lit one. The lead's name is always bold.
 #[test]
 fn whats_picked_is_bold_while_another_row_is_lit() {
     let old = ProjectInfo {
@@ -145,24 +198,25 @@ fn whats_picked_is_bold_while_another_row_is_lit() {
                 let is_bold = |name: &&str| {
                     let y = drawn.iter().position(|row| row.contains(*name));
                     let y = u16::try_from(y.expect("its row")).expect("a row") + 2;
-                    // A letter of each name, past the `# ` of `all`.
                     let cell = &cells[(6, y)];
                     cell.modifier.contains(ratatui::style::Modifier::BOLD)
                 };
-                let names = ["all", "shop", "csv-export"];
+                assert!(is_bold(&"Travis"), "{picked}");
+                let names = ["shop", "csv-export"];
                 names.into_iter().filter(is_bold).collect()
             };
+            let project = Vec::from_iter((picked != "all").then_some(picked));
             assert!(bold(&app).is_empty(), "{picked}: its own row is lit");
             app.open_waiting();
             assert_eq!(app.screen, Screen::Waiting);
-            assert_eq!(bold(&app), [picked], "under Waiting");
+            assert_eq!(bold(&app), project, "under Waiting");
             app.open(picked);
             screen(&app, 80, 24);
             click_on(&mut app, "1 quiet");
             assert_eq!(app.screen, Screen::Quiet);
-            assert_eq!(bold(&app), [picked], "under the quiet ones");
+            assert_eq!(bold(&app), project, "under the quiet ones");
             app.open("@developer");
-            assert_eq!(bold(&app), [picked], "under a bot's chat");
+            assert_eq!(bold(&app), project, "under a bot's chat");
         }
     }
 }
@@ -172,7 +226,7 @@ fn a_factory_without_projects_or_before_theyre_loaded() {
     let mut app = app();
     app.update(listed(Vec::new()));
     let drawn = side(&app, 80, 24);
-    assert_eq!(drawn[..4], ["   ◆ waiting", "   # all", "", "   bots"]);
+    assert_eq!(drawn[..4], ["   the lead", "   ◆ waiting", "", "   bots"]);
     app.projects = crate::tui::projects::Projects::default();
     let drawn = side(&app, 80, 24);
     assert_eq!(drawn[2..5], ["", "   projects", "   loading…"]);
@@ -186,8 +240,8 @@ fn the_projects_and_the_bots_are_cut_each_by_itself() {
     app.open("shop");
     let drawn = side(&app, 80, 24);
     let rows = [
+        "   ✹ Travis",
         "   ◆ waiting",
-        "   # all",
         "",
         "   projects",
         "   shop",
@@ -225,7 +279,7 @@ fn what_one_list_doesnt_use_the_other_has() {
     assert!(drawn.iter().all(|row| !row.contains("more")), "{drawn:#?}");
     assert!(drawn[17].ends_with("bot-9"), "{drawn:#?}");
     app = crowded(12, &[]);
-    app.bots.truncate(2);
+    app.bots.truncate(3);
     let drawn = side(&app, 80, 24);
     assert_eq!(drawn[13], "   ↓ 3 more", "{drawn:#?}");
     assert!(drawn[17].ends_with("bot-2"), "{drawn:#?}");
@@ -334,9 +388,8 @@ fn a_click_on_each_row_goes_there() {
         ("1 quiet", Screen::Quiet, "p-2"),
         ("◆ waiting", Screen::Waiting, "p-2"),
         ("bot-4", Screen::Chat, "@bot-4"),
-        ("# all", Screen::Chat, "all"),
+        ("✹ Travis", Screen::Chat, "all"),
     ] {
-        // The chat's title says `# all` too, right of it.
         let y = side(&app, 80, 24).iter().position(|r| r.contains(row));
         let y = u16::try_from(y.unwrap_or_else(|| panic!("no {row}"))).expect("a row");
         crate::tui::mouse::tests::click(&mut app, Position::new(5, y + 2));
@@ -374,7 +427,7 @@ fn moving_through_every_row_always_draws_the_open_one() {
         app.focus = Focus::Navigating;
         let rows = app.sidebar_rows();
         assert_eq!(rows.len(), 25);
-        for (key, count) in [(KeyCode::Down, 14), (KeyCode::Up, 13)] {
+        for (key, count) in [(KeyCode::Down, 15), (KeyCode::Up, 15)] {
             for _ in 0..count {
                 press(&mut app, key);
                 for t in [Theme::color(), Theme::plain()] {
@@ -384,7 +437,12 @@ fn moving_through_every_row_always_draws_the_open_one() {
                         .collect();
                     assert_eq!(marked.len(), 1, "{height}: {key:?} to {}", app.current);
                     let words: String = (3..26).map(|x| drawn[(x, marked[0])].symbol()).collect();
-                    assert_eq!(words.trim_end(), app.current, "{height}, {key:?}");
+                    let open = match (app.screen, &*app.current) {
+                        (Screen::Waiting, _) => "◆ waiting",
+                        (_, "all") => "✹ Travis",
+                        (_, project) => project,
+                    };
+                    assert_eq!(words.trim_end(), open, "{height}, {key:?}");
                 }
             }
         }
@@ -402,8 +460,9 @@ fn waiting_open_over_a_chat_leaves_the_list_where_it_was() {
     let before = side(&app, 80, 24);
     app.open_waiting();
     let rows = side(&app, 80, 24);
-    assert_eq!(rows[0], " › ◆ waiting");
-    assert_eq!(rows[1..before.len()], before[1..]);
+    assert_eq!(rows[1], " › ◆ waiting");
+    assert_eq!(rows[0], before[0]);
+    assert_eq!(rows[2..before.len()], before[2..]);
 }
 
 #[test]
@@ -415,7 +474,7 @@ fn a_narrow_terminal_drops_the_sidebar_and_keeps_the_chat() {
         sidebars_edge(&text).is_none() && !text.contains("\n   projects"),
         "{text}"
     );
-    assert!(text.contains("# all"), "{text}");
+    assert!(text.contains("\n   ✹ Travis\n"), "{text}");
     let last = text.lines().last().unwrap();
     assert!(
         last.starts_with("   ⏎ send   esc screens, projects"),

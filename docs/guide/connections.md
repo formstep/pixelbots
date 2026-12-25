@@ -16,8 +16,8 @@ forge project list
 `--columns` for [a board with columns of its own](board-and-routines.md#columns-of-your-own).
 
 **The main project** is made with the factory, and named after the folder with your code. What you
-ask in `#all`, or on a bot's own page, is for the main project; work for a card is for the project
-its card is in. Work already started keeps its project.
+ask in the lead's chat, or in a bot's own, is for the main project; work for a card is for the
+project its card is in. Work already started keeps its project.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
 own work first if you want it kept apart. A card's bot works in a copy. A project without a folder is fine too: its bots work
@@ -117,7 +117,7 @@ forge mcp tools linear
 Before a bot sees a server's tools, they wait in Waiting for you, each in the server's own
 words; a tool that changes what it says asks again. A bot uses them as its `mcp` rules say, as
 in the `bot.toml` below. If Forge can't list the tools of a server you OK'd, it tells you in
-`#all`, and `forge mcp test` says why; once that works, it asks you about them.
+the main project's chat, and `forge mcp test` says why; once that works, it asks you about them.
 
 ## Secrets
 

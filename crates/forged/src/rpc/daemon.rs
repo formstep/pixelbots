@@ -2,7 +2,6 @@
 
 use super::Reply;
 use crate::daemon::Daemon;
-use forge_core::config::Factory;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -51,14 +50,6 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
             None => ok(&name, format!("{} bots at {}", summary.bots, summary.path)),
             Some(why) => fail(&name, why),
         });
-        let leads = |factory: &Factory| factory.team().lead.is_some();
-        if host.loaded().is_ok_and(|l| !leads(&l.factory)) {
-            checks.push(warn(
-                &format!("lead of {}", summary.id),
-                "none, so a message that names no bot starts nothing in #all or a project; add a \
-                 bot `lead`, or name one as `default_bot` under `[chat]` in forge.toml",
-            ));
-        }
     }
     checks.push(claude(daemon).await);
     checks.push(chrome(daemon));

@@ -30,7 +30,7 @@ pub fn line(s: &SetupInfo, how: &str) -> String {
     let state = match s.state {
         SetupState::Waiting => format!("waits: `{how} {bot}` starts it"),
         SetupState::Started => {
-            format!("open{run}: answer it in @{bot}, or `{how} {bot} later` puts it off")
+            format!("open{run}: answer it in its chat, or `{how} {bot} later` puts it off")
         }
         SetupState::Done => format!("done{run}: `{how} {bot}` runs it again"),
         SetupState::Never => format!("not run on this Mac: `{how} {bot}` starts it"),
@@ -87,8 +87,8 @@ mod tests {
             lines,
             [
                 "qa, by its `qa-setup` skill: waits: `/setup qa` starts it",
-                "qa, by its `qa-setup` skill: open (run #4): answer it in @qa, or `/setup qa \
-                 later` puts it off",
+                "qa, by its `qa-setup` skill: open (run #4): answer it in its chat, or \
+                 `/setup qa later` puts it off",
                 "qa, by its `qa-setup` skill: done (run #4): `/setup qa` runs it again",
                 "qa, by its `qa-setup` skill: not run on this Mac: `/setup qa` starts it",
             ]

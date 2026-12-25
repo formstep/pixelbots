@@ -3,7 +3,7 @@
 //! Whether there is such a place is the factory's to say of a bot, and the
 //! store's of a project and a card.
 
-use super::EVERYONE;
+use super::LEAD_CHAT;
 use crate::Slug;
 use std::fmt;
 
@@ -14,13 +14,15 @@ use std::fmt;
 /// ([`crate::project::name`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
-    /// The factory's chat, `#all`.
-    All,
+    /// The lead's chat, the one outside the projects, where every bot is
+    /// (ADR 50).
+    Lead,
     /// A project's chat.
     Project(&'a str),
     /// A card, by its number.
     Card(i64),
-    /// A bot's own chat.
+    /// Another bot's own chat. The lead's id here names [`Place::Lead`],
+    /// which is [`Team::place`](crate::config::Team::place)'s to say.
     Bot(&'a str),
 }
 
@@ -40,8 +42,8 @@ impl<'a> Place<'a> {
             let printed = digits && !card.starts_with('0') && card.len() <= CARD_DIGITS;
             return card.parse().ok().filter(|_| printed).map(Self::Card);
         }
-        if name == EVERYONE {
-            return Some(Self::All);
+        if name == LEAD_CHAT {
+            return Some(Self::Lead);
         }
         slug(name).then_some(Self::Project(name))
     }
@@ -50,7 +52,7 @@ impl<'a> Place<'a> {
     pub fn card_of(name: &str) -> Option<i64> {
         match Place::read(name)? {
             Place::Card(number) => Some(number),
-            Place::All | Place::Project(_) | Place::Bot(_) => None,
+            Place::Lead | Place::Project(_) | Place::Bot(_) => None,
         }
     }
 }
@@ -58,7 +60,7 @@ impl<'a> Place<'a> {
 impl fmt::Display for Place<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::All => f.write_str(EVERYONE),
+            Self::Lead => f.write_str(LEAD_CHAT),
             Self::Project(name) => f.write_str(name),
             Self::Card(number) => write!(f, "#{number}"),
             Self::Bot(bot) => write!(f, "@{bot}"),
@@ -73,7 +75,7 @@ mod tests {
     #[test]
     fn a_place_is_read_as_it_is_printed() {
         for (name, place) in [
-            ("all", Place::All),
+            ("all", Place::Lead),
             ("csv-export", Place::Project("csv-export")),
             ("c80", Place::Project("c80")),
             ("#80", Place::Card(80)),

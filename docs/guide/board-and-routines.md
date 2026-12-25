@@ -207,7 +207,7 @@ daily_tokens = 200000
 skip_if_author = ["docs-writer"]
 ```
 
-The bot answers on the card it was started for, else in the chat of its project, else in `#all`:
+The bot answers on the card it was started for, else in the chat of its project, else in the main project's:
 here in the project whose folder has the commit. A commit by the routine's own bot, or by
 a bot in `skip_if_author`, starts nothing. `daily_tokens` caps what its runs spend in a day.
 

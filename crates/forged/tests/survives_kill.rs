@@ -339,7 +339,7 @@ async fn register_and_link(you: &Client, factory: &Path) -> tempfile::TempDir {
     project
 }
 
-/// Post in `#all`; the number of the run it starts.
+/// Post in the lead's chat; the number of the run it starts.
 async fn post(you: &Client, text: &str) -> u64 {
     let posted: PostResult = you
         .call(

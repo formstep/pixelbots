@@ -7,22 +7,22 @@ use super::{Card, yes_no};
 use crate::tui::mentions::Stands;
 use crate::tui::view::links::link;
 use crate::tui::view::text::clock;
-use forge::text::{clean, place};
+use forge::text::clean;
 use forge_proto::MentionAsk;
 use ratatui::style::{Modifier, Style};
 
-/// The mention's card, its message written at `at_ms` where it `stands`.
-/// What `o` `does` with that message is `None` where it would do nothing.
+/// The mention's card, its message written at `at_ms` in `place`, where it
+/// `stands`. What `o` `does` with that message is `None` where it would do
+/// nothing.
 pub(super) fn mention(
     card: &mut Card<'_>,
     m: &MentionAsk,
-    stands: Stands<'_>,
+    (stands, place): (Stands<'_>, &str),
     at_ms: i64,
     does: Option<&str>,
 ) {
     let t = card.t;
     let bot = clean(&m.bot);
-    let place = place(&m.channel);
     // On a card the note says which, as a link to it.
     card.title(&match stands {
         Stands::Message(_) | Stands::InChat => format!("{bot} mentioned you in {place}"),

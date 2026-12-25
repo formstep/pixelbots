@@ -1,15 +1,17 @@
-//! The new factory that `forge factory init` writes (spec §13.1): no bots
-//! yet. First launch suggests bots from the built-in `starter`
-//! template (`forge_core::starter`), and `starter.add` writes the ones you
-//! pick (ADR 22).
+//! The new factory that `forge factory init` writes (spec §13.1): with the
+//! built-in `starter` template's lead, as every factory has one (ADR 50), and
+//! no other bot yet. First launch suggests the others (`forge_core::starter`),
+//! and `starter.add` writes the ones you pick (ADR 22).
 
 use anyhow::{Context, bail, ensure};
 use forge_core::Slug;
+use forge_core::config::LEAD;
+use forge_core::starter;
 use std::path::Path;
 
-/// Write a new factory into `dir`, which must not hold a factory yet, nor
-/// anything else but a new repository's files. Its bots will run in Claude
-/// Code, with `model` or Claude Code's default.
+/// Write a new factory with its lead into `dir`, which must not hold a
+/// factory yet, nor anything else but a new repository's files. Its bots will
+/// run in Claude Code, with `model` or Claude Code's default.
 pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::Result<()> {
     Slug::new(id)?;
     ensure!(!name.trim().is_empty(), "the factory needs a name");
@@ -45,7 +47,9 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         "knowledge/GLOSSARY.md",
         "# Glossary\n\n| Term | Meaning |\n|---|---|\n",
     )?;
-    Ok(())
+    let (toml, system) = starter::bot(LEAD).context("the starter has no lead")?;
+    put(dir, &format!("bots/{LEAD}/bot.toml"), toml)?;
+    put(dir, &format!("bots/{LEAD}/system.md"), system)
 }
 
 fn put(dir: &Path, rel: &str, text: &str) -> anyhow::Result<()> {
@@ -91,7 +95,9 @@ mod tests {
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
         assert_eq!(f.forge.defaults.model, None);
-        assert!(f.bots.is_empty(), "first launch suggests them");
+        assert_eq!(f.bots.len(), 1, "first launch suggests the others");
+        assert_eq!(f.team().lead.as_str(), "lead");
+        assert_eq!(f.bots["lead"].config.bot.name, "Travis");
     }
 
     #[test]

@@ -621,9 +621,9 @@ mod tests {
         assert!(shown.contains("An order is `paid`."), "{shown}");
         assert!(!shown.contains("# Orders"), "{shown}");
         // A card it names opens, as one in a message does.
-        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(
-            crate::tui::board::tests::board(),
-        )));
+        let mut board = crate::tui::board::tests::board();
+        board.project = "shop".into();
+        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
         app.update(Msg::Files(FilesMsg::Shown {
             id: 1,
             text: Ok("See #61.".into()),

@@ -44,7 +44,7 @@ pub async fn setup(
                 .await?;
             let bot = forge::text::one_line(&started.run.bot);
             println!(
-                "started {bot}'s setup as run #{}: it asks you in @{bot}. Answer there in the \
+                "started {bot}'s setup as run #{}: it asks you in its chat. Answer there in the \
                  TUI, or with `forge say -c @{bot} <answer>`.",
                 started.run.number
             );

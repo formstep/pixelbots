@@ -121,9 +121,7 @@ impl Line {
         let Ok(loaded) = host.loaded() else {
             return Ok(Self::Ordinary);
         };
-        let Some(lead) = loaded.factory.team().lead.cloned() else {
-            return Ok(Self::Ordinary);
-        };
+        let lead = loaded.factory.team().lead.clone();
         let run = run.clone();
         host.store
             .read(move |c| {
@@ -393,16 +391,6 @@ mod tests {
             in_the_leads(developer_leads).await,
             leads_are("another bot")
         );
-    }
-
-    #[tokio::test]
-    async fn a_factory_without_a_lead_has_no_place_for_one() {
-        let no_lead = |factory: &Path| {
-            std::fs::remove_dir_all(factory.join("bots/lead")).expect("no lead");
-            let without = forge_testkit::FORGE_TOML.replace("default_bot = \"lead\"\n", "");
-            forge_testkit::write(factory, "forge.toml", &without);
-        };
-        assert_eq!(in_the_leads(no_lead).await, [] as [&str; 0]);
     }
 
     /// `max_concurrent_runs` has no say in it.

@@ -219,7 +219,7 @@ mod tests {
         write(
             "forge.toml",
             "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n\
-             [budgets]\nrun_wall_time = \"90s\"\n",
+             [chat]\ndefault_bot = \"developer\"\n[budgets]\nrun_wall_time = \"90s\"\n",
         );
         write(
             "bots/developer/bot.toml",

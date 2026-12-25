@@ -32,7 +32,7 @@ pub fn page(channel: &str, newest: i64, before: Option<i64>) -> Page {
     Page::new((from..=until).map(|seq| said(channel, seq)).collect())
 }
 
-/// `#all`, holding `newest` messages, as it opens in a terminal of `size`.
+/// The lead's chat, holding `newest` messages, as it opens in a terminal of `size`.
 pub fn opened(newest: i64, size: Size) -> App {
     let mut app = with_bots();
     let (width, height) = size;
@@ -41,7 +41,7 @@ pub fn opened(newest: i64, size: Size) -> App {
     app
 }
 
-/// The newest page of `#all` comes.
+/// The newest page of the lead's chat comes.
 fn read(app: &mut App, newest: i64) {
     app.update(Msg::History {
         channel: "all".into(),

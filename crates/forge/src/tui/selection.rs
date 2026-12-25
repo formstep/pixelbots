@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn it_takes_the_text_of_its_part_of_the_screen() {
         let rows = [
-            "# all       fn retry() {",
+            "# web       fn retry() {",
             "# api           wait();",
             "",
             "@qa         }",

@@ -304,7 +304,8 @@ fn is_elsewhere(run: &Run) -> String {
         Some(Place::Bot(bot)) => format!("in {bot}'s chat"),
         Some(Place::Card(card)) => format!("on card #{card}"),
         Some(Place::Project(project)) => format!("in {project}'s chat"),
-        Some(Place::All) | None => format!("in #{}", run.channel),
+        Some(Place::Lead) => "in the lead's chat".into(),
+        None => format!("in #{}", run.channel),
     };
     format!("{} is {} {place}.", its(run), run.status)
 }

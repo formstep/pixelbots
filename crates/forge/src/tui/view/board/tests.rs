@@ -4,7 +4,7 @@ use crate::tui::app::{Focus, Msg};
 use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::tests::press;
-use crate::tui::projects::tests::{listed, project};
+use crate::tui::projects::tests::{listed, project, shop};
 use forge_proto::{BoardColumn, BoardInfo, BotStatus, ColumnInfo, ProjectInfo, Starts};
 use ratatui::crossterm::event::KeyCode;
 
@@ -60,12 +60,13 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
     assert_eq!(title(&app, 164), "all 7   docs   shop 4   web");
 }
 
-/// With `#all` picked a card says whose it is, in a row of its own that a
-/// short terminal keeps too, and a long name is cut there.
+/// Among every project's cards one says whose it is, in a row of its own
+/// that a short terminal keeps too, and a long name is cut there.
 #[test]
 fn among_every_projects_cards_each_says_its_project() {
     let mut app = on_board();
-    app.open("all");
+    app.update(listed(vec![shop(&["developer"]), project("web", &[])]));
+    app.show_board("all");
     let mut board = all_cards();
     let long = "customer-portal-for-the-nordic-wholesale";
     board.cards[3].project = long.into();
@@ -559,7 +560,7 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     let mut none = cards();
     none.cards.clear();
     app.update(Msg::Board(BoardMsg::Loaded(none)));
-    let fills = "tab asks a bot for a card";
+    let fills = "tab asks Travis for a card";
     let shown = screen(&app, 80, 24);
     assert!(
         shown.contains("for a card") && !shown.contains(fills),
@@ -642,7 +643,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     app.update(Msg::Disconnected);
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: "all".into(),
+        project: "shop".into(),
         columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));
@@ -651,7 +652,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     let asks = shown.matches("for a card").count();
     assert!(asks == 1, "said once: {shown}");
     assert!(
-        shown.contains("\n   @ a bot to ask it for a card\n"),
+        shown.contains("\n   Ask Travis for a card · @ another bot\n"),
         "{shown}"
     );
     app.update(Msg::Board(BoardMsg::Failed(
@@ -679,10 +680,8 @@ fn a_column_with_no_card_has_the_keys_on_its_name() {
     for (width, height) in [(164, 40), (80, 24), (60, 20)] {
         let shown = screen(&app, width, height);
         assert!(shown.contains("› review 0"), "{shown}");
-        assert!(
-            shown.contains("Ask lead for a card · @ another bot"),
-            "{shown}"
-        );
+        let alone = shown.lines().any(|row| row == "   Ask lead for a card");
+        assert!(alone, "there's no other bot to name: {shown}");
     }
 }
 

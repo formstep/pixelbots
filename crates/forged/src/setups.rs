@@ -14,8 +14,8 @@ use crate::runs::{self, opening::Opening, trust};
 use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::chat::bot_chat;
-use forge_core::config::Factory;
+use forge_core::chat::Place;
+use forge_core::config::{Factory, Team};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::ChatMessage;
@@ -48,7 +48,7 @@ impl Starting {
             .bots
             .get(id)
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
-        let chat = bot_chat(id);
+        let chat = factory.team().own_chat(id).to_string();
         // It reads its chat as a run you start there would.
         let history = messages::for_bots(tx.conn(), &chat, HISTORY_LIMIT)?;
         let project = self.places.asked_in(tx.conn(), &chat)?;
@@ -117,8 +117,12 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
     }
     if open.bot != bot {
         let other = &open.bot;
+        let chat = match factory.team().own_chat(other) {
+            Place::Lead => "the lead's chat".to_string(),
+            own @ (Place::Bot(_) | Place::Project(_) | Place::Card(_)) => own.to_string(),
+        };
         return Err(StoreError::Conflict(format!(
-            "{other}'s setup is open: answer it in @{other}, or put it off with \
+            "{other}'s setup is open: answer it in {chat}, or put it off with \
              `/setup {other} later`, before starting another"
         )));
     }
@@ -137,12 +141,16 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
     }
 }
 
-/// Whether `run` may be part of its bot's setup: in the bot's own chat, a
-/// run you talk to, started by forged's setup or by your message there.
-/// Routines, questions, workflow steps and a card's work never are.
-pub fn may_be_part(run: &Run) -> bool {
-    run.channel == bot_chat(&run.bot)
-        && run.card.is_none()
+/// Whether `run` may be part of its bot's setup: in the bot's own chat (the
+/// lead's is the lead's chat), a run you talk to, started by forged's setup
+/// or by your message there. Routines, questions, workflow steps and a card's
+/// work never are.
+pub fn may_be_part(team: Team<'_>, run: &Run) -> bool {
+    team.place(&run.channel) == Some(team.own_chat(&run.bot)) && you_talk_to(run)
+}
+
+fn you_talk_to(run: &Run) -> bool {
+    run.card.is_none()
         && run.routine.is_none()
         && run.mode == RunMode::Interactive
         && matches!(
@@ -151,9 +159,10 @@ pub fn may_be_part(run: &Run) -> bool {
         )
 }
 
-/// Whether `run` is part of its bot's open setup.
+/// Whether a setup of `run`'s bot is open; the run is part of it if it
+/// [`may_be_part`] of one.
 pub fn open_for(conn: &Connection, run: &Run) -> Result<bool, StoreError> {
-    Ok(may_be_part(run) && setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
+    Ok(setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
 }
 
 /// A bot's word that its setup is done (`finish_setup`), written with the
@@ -163,6 +172,8 @@ pub struct Finished {
     pub bot: String,
     pub run_id: String,
     pub run_number: i64,
+    /// Where the run is.
+    pub channel: String,
     /// Whether the run may be part of the bot's setup ([`may_be_part`]).
     pub may_be_part: bool,
     /// The bots with a setup, and their skills, to offer the next.
@@ -188,19 +199,20 @@ pub fn finish(tx: &mut Tx<'_>, f: &Finished) -> Result<(String, bool), StoreErro
         f.run_number,
         offer(tx.conn(), &f.have, Some(bot))?
     );
-    post_notice(tx, &f.notice_id, &bot_chat(bot), &text, Some(&f.run_id))?;
+    post_notice(tx, &f.notice_id, &f.channel, &text, Some(&f.run_id))?;
     Ok((
         "Your setup is done: Forge told them, and offered the next bot's setup.".into(),
         true,
     ))
 }
 
-/// Put `bot`'s open setup off: it waits until you start it again.
+/// Put `bot`'s open setup off, said in `chat`, its own: it waits until you
+/// start it again.
 pub fn put_off(
     tx: &mut Tx<'_>,
     bot: &str,
     have: &[(String, String)],
-    notice_id: &str,
+    (chat, notice_id): (&str, &str),
 ) -> Result<(), StoreError> {
     if !setups::close(tx, bot, false)? {
         return Err(StoreError::Conflict(format!("{bot}'s setup isn't open")));
@@ -209,7 +221,7 @@ pub fn put_off(
         "{bot}'s setup is put off: `/setup {bot}` starts it again when you're ready. {}",
         offer(tx.conn(), have, Some(bot))?
     );
-    post_notice(tx, notice_id, &bot_chat(bot), &text, None)
+    post_notice(tx, notice_id, chat, &text, None)
 }
 
 /// Which setup is next, as Forge offers it.
@@ -286,7 +298,7 @@ pub fn next(
 /// didn't complete, the setup stays open, and its chat is told how to go
 /// on; a run that completed asked its question, or finished the setup.
 pub async fn run_ended(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<(), StoreError> {
-    if !may_be_part(run) || run.status == RunStatus::Completed {
+    if !you_talk_to(run) || run.status == RunStatus::Completed {
         return Ok(());
     }
     let notice = daemon.ids.new_uuid().to_string();
@@ -303,7 +315,7 @@ pub async fn run_ended(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result
             run.number,
             run.status.as_str()
         );
-        post_notice(tx, &notice, &bot_chat(bot), &text, Some(&run.id))
+        post_notice(tx, &notice, &run.channel, &text, Some(&run.id))
     })
     .await
 }
@@ -384,10 +396,12 @@ mod tests {
     /// authorization or place.
     #[test]
     fn only_a_run_you_talk_to_in_its_chat_may_be_part_of_its_setup() {
+        let factory = factory(|_| {});
+        let may_be_part = |run: &Run| may_be_part(factory.team(), run);
         let run = |channel: &str, mode, authorization| Run {
             id: "r".into(),
             number: 1,
-            bot: "qa".into(),
+            bot: "developer".into(),
             channel: channel.into(),
             status: RunStatus::Running,
             wait_reason: None,
@@ -419,7 +433,7 @@ mod tests {
             workflow_run: None,
         };
         let mut part = Vec::new();
-        for channel in ["@qa", "@developer", "all"] {
+        for channel in ["@developer", "@qa", "@lead", "all"] {
             for &mode in RunMode::ALL {
                 for authorization in [
                     Authorization::YouConfirmed,
@@ -438,12 +452,25 @@ mod tests {
         assert_eq!(
             part,
             [
-                ("@qa", RunMode::Interactive, Authorization::YouConfirmed),
-                ("@qa", RunMode::Interactive, Authorization::System),
+                (
+                    "@developer",
+                    RunMode::Interactive,
+                    Authorization::YouConfirmed
+                ),
+                ("@developer", RunMode::Interactive, Authorization::System),
             ]
         );
+        // The lead's own chat is the one every bot is in.
+        let yours = |channel| run(channel, RunMode::Interactive, Authorization::YouConfirmed);
+        for channel in ["all", "@developer", "app"] {
+            let leads = Run {
+                bot: "lead".into(),
+                ..yours(channel)
+            };
+            assert_eq!(may_be_part(&leads), channel == "all", "{channel}");
+        }
         // A card's work, or a routine's, in its chat isn't either.
-        let yours = run("@qa", RunMode::Interactive, Authorization::YouConfirmed);
+        let yours = yours("@developer");
         let card = Run {
             card: Some(4),
             ..yours.clone()

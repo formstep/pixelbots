@@ -104,11 +104,13 @@ pub async fn start(daemon: &Arc<Daemon>, p: SetupStartParams) -> Result<SetupSta
 /// now.
 pub async fn later(daemon: &Daemon, p: SetupLaterParams) -> Result<SetupList, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let have = setups::with_setup(&loaded(&host)?.factory);
+    let factory = &loaded(&host)?.factory;
+    let have = setups::with_setup(factory);
     let bot = p.bot.trim_start_matches('@').to_string();
+    let chat = factory.team().own_chat(&bot).to_string();
     let notice = daemon.ids.new_uuid().to_string();
     host.write(daemon.now_ms(), move |tx| {
-        setups::put_off(tx, &bot, &have, &notice)
+        setups::put_off(tx, &bot, &have, (&chat, &notice))
     })
     .await?;
     list(daemon, SetupListParams { factory: p.factory }).await

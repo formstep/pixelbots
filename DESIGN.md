@@ -129,7 +129,8 @@ Space is counted in cells across and rows down.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.
-- **The sidebar** has two lists, the projects and the bots of what's picked, and each is cut by itself
+- **The sidebar:** first stands the lead, by its spark and its name. It's in no list of bots below, and
+  its row doesn't say what waits: the header does. Then come two lists, the projects and the bots of what's picked, and each is cut by itself
   and counts its rest in its last row. What a row says of its name stands at the right edge. The name
   gives way to a count or a card's number. While Waiting, the quiet ones or a bot's own chat is open,
   the name of what's picked is bold.
@@ -172,7 +173,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory. A card's page has its project after
   it, and that one alone where both don't fit; the files, the factory page and settings have the main
   project after it where there's room. In the chat the sidebar names the project, and on the board the
-  row over the columns does. Where not even one name fits, the factory's stands over its list, and
+  row over the columns does; over the only project's board the header does, as on the files. Where not even one name fits, the factory's stands over its list, and
   any other page has it cut in the header, down to 8 columns.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
   is on · 1 bot working`, without the count where the page shows the line of each bot that works, or
@@ -227,15 +228,15 @@ column, so nothing a bot wrote starts a row where a name does.
   rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
   before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
   read, and answer if they have something to say`, and once sent from a page `asked all 13 · any
-  answers are in #all`. One alone is named. While you confirm, the wording, the keys and the named
+  answers are in Travis's chat`. One alone is named. While you confirm, the wording, the keys and the named
   bots' details give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
   words at the left are cut first. It names no screen, since the header does. On a card's own page it
   isn't there: the title says it. In the chat, `↓ newer
   messages` stands on the same rule.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask Travis about #61 · @
-  another bot`). In a project and in `# all` it names Travis (`Ask Travis for something · @ another
-  bot`). The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are
+  another bot`). In a project's chat and the lead's it names Travis (`Ask Travis for something · @ another
+  bot`); `@ another bot` goes while there's none. The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
 - **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
   footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while

@@ -95,8 +95,9 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 
 ## Ask a bot
 
-You talk to bots in `#all`, in a project's chat, which has the project's name (`#shop`), on a card
-and on a bot's own page. In `#all` is every bot; in a project's chat are its bots and the lead.
+You talk to bots in the lead's chat, first in the sidebar under its name (Travis), in a project's
+chat, which has the project's name (`#shop`), on a card and in another bot's own chat. In the lead's
+chat is every bot; in a project's chat are its bots and the lead.
 
 Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
 shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat
@@ -104,7 +105,8 @@ shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's 
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
-project. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
+project. Every factory has one: `forge factory init` makes it, and Forge refuses a factory without
+one with the line that names it. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
 
 `@all` asks every bot in the chat at once, say `@all how is it going?`. They only read, and
 only those with something to tell you write; if none has, Forge says so in one line. None of them
@@ -133,7 +135,7 @@ forge project list
 A bot that isn't in a project reads only the message that asks it there.
 
 A factory from before had channels in a file, `channels.toml`. Forge refuses a factory whose file
-lists more than `#all`, and says which commands make each channel a project before you delete the
+lists more than `all`, and says which commands make each channel a project before you delete the
 file. The project made under a channel's name has its messages.
 
 Bots leave each other notes and ask each other questions without you. A bot that writes

@@ -44,12 +44,19 @@ enum Command {
         #[arg(long, conflicts_with = "handle")]
         clear: bool,
     },
-    /// Post one message, in `#all`, a project, a bot's chat or on a card, and
-    /// print the replies.
+    /// Post one message, in the lead's chat, a project, another bot's chat or
+    /// on a card, and print the replies.
     Say {
-        /// Where: `all`, a project's name, or `@bot` for a bot's chat.
+        /// Where: a project's name, or `@bot` for a bot's chat. Without it,
+        /// the lead's chat.
         // `--channel` was its name while there were channels.
-        #[arg(short = 'c', long = "in", alias = "channel", default_value = "all")]
+        #[arg(
+            short = 'c',
+            long = "in",
+            alias = "channel",
+            default_value = forge_proto::LEAD_CHAT,
+            hide_default_value = true
+        )]
         chat: String,
         /// Write it on this card of the board, e.g. `80`.
         #[arg(long, conflicts_with = "chat", value_parser = card_number)]

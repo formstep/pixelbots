@@ -1,17 +1,17 @@
-//! The sidebar's rows and how you go through them (spec §17.2): what waits
-//! on you, `# all` and the projects, the page of the quiet ones, then the
-//! bots of what's picked. It has two lists, the projects and the bots, and
-//! the wheel turns each by itself. Where there's no room for a sidebar the
-//! arrows go through the same rows.
+//! The sidebar's rows and how you go through them (spec §17.2): the lead,
+//! what waits on you, the projects, the page of the quiet ones, then the
+//! other bots of what's picked. It has two lists, the projects and the bots,
+//! and the wheel turns each by itself. Where there's no room for a sidebar
+//! the arrows go through the same rows.
 
 use super::app::{App, Effect, Focus, Screen};
-use forge_proto::{ALL, BotInfo};
+use forge_proto::{BotInfo, LEAD_CHAT};
 
 /// A row the arrows stop at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
     Waiting,
-    /// `all`, a project by its name, or `@bot` for a bot's.
+    /// The lead's chat, a project by its name, or `@bot` for another bot's.
     Chat(String),
     /// The page of the quiet projects.
     Quiet,
@@ -49,14 +49,14 @@ impl Turned {
 }
 
 impl App {
-    /// The bots of what's picked: a project's own, or with `#all` every
-    /// one; the lead first.
+    /// The bots of what's picked but the lead, which has the first row: a
+    /// project's own, or with the lead's chat every one.
     pub fn listed_bots(&self) -> Vec<&BotInfo> {
         let members = self.members_of(self.picked());
         let is_in = |bot: &&BotInfo| members.as_ref().is_none_or(|ids| ids.contains(&bot.id));
-        let mut bots: Vec<&BotInfo> = self.bots.iter().filter(is_in).collect();
-        bots.sort_by_key(|bot| self.lead() != Some(bot.id.as_str()));
-        bots
+        let leads = |bot: &&BotInfo| self.lead() == Some(bot.id.as_str());
+        let bots = self.bots.iter();
+        bots.filter(|bot| is_in(bot) && !leads(bot)).collect()
     }
 
     /// The chats the sidebar lists, in its order.
@@ -69,8 +69,8 @@ impl App {
 
     /// Every row the arrows stop at, from the top.
     fn side_rows(&self) -> Vec<Row> {
-        let mut rows = vec![Row::Waiting];
-        rows.extend(self.sidebar_rows().into_iter().map(Row::Chat));
+        let mut rows: Vec<Row> = self.sidebar_rows().into_iter().map(Row::Chat).collect();
+        rows.insert(1, Row::Waiting);
         if self.quiet_projects().next().is_some() {
             rows.insert(1 + self.places().len(), Row::Quiet);
         }
@@ -92,7 +92,7 @@ impl App {
     fn side_at(&self, rows: &[Row]) -> usize {
         let at = |row: &Row| rows.iter().position(|r| r == row);
         let picked = || at(&Row::Chat(self.picked().into()));
-        at(&self.side_row()).or_else(picked).unwrap_or(1)
+        at(&self.side_row()).or_else(picked).unwrap_or(0)
     }
 
     /// `↑` and `↓` while you navigate: open the row `by` further, and none
@@ -145,11 +145,11 @@ impl App {
     }
 
     /// The chat you came from to a page that has nothing to show any more:
-    /// `#all` if it's gone.
+    /// the lead's if it's gone.
     pub(super) fn back_to_chat(&mut self) -> Vec<Effect> {
         let gone = !self.current.starts_with('@') && !self.places().contains(&&*self.current);
         let chat = if gone {
-            ALL.to_string()
+            LEAD_CHAT.to_string()
         } else {
             self.current.clone()
         };
@@ -190,30 +190,31 @@ mod tests {
     fn the_arrows_stop_at_every_row_and_no_further() {
         let mut app = app();
         press(&mut app, KeyCode::Up);
-        assert_eq!(at(&app), "waiting");
-        press(&mut app, KeyCode::Up);
-        assert_eq!(at(&app), "waiting");
-        for row in ["all", "shop", "web", "quiet", "@lead"] {
+        assert_eq!(at(&app), "all", "the lead's is the first");
+        for row in ["waiting", "shop", "web", "quiet", "quiet"] {
             press(&mut app, KeyCode::Down);
-            assert_eq!(at(&app), row);
+            assert_eq!(at(&app), row, "the lead alone is in web");
         }
-        // Only the lead is in web, which stays picked under its bots.
-        press(&mut app, KeyCode::Down);
-        assert_eq!((at(&app), app.picked()), ("@lead".into(), "web"));
-        for row in ["quiet", "web", "shop"] {
+        for row in ["web", "shop", "waiting", "all"] {
             press(&mut app, KeyCode::Up);
             assert_eq!((at(&app), app.focus), (row.into(), Focus::Navigating));
         }
-        for row in ["web", "quiet"] {
-            press(&mut app, KeyCode::Down);
-            assert_eq!(at(&app), row);
+        app.open("shop");
+        // It stays picked under its bots.
+        for row in ["quiet", "@developer", "@developer"] {
+            if row == "quiet" {
+                app.go_to_quiet();
+            } else {
+                press(&mut app, KeyCode::Down);
+            }
+            assert_eq!((at(&app), app.picked()), (row.into(), "shop"));
         }
     }
 
     #[test]
     fn ctrl_j_and_k_step_through_the_chats_around_the_ends() {
         let mut app = app();
-        for (key, row) in [('j', "shop"), ('j', "web"), ('j', "@lead"), ('j', "all")] {
+        for (key, row) in [('j', "shop"), ('j', "web"), ('j', "all")] {
             ctrl(&mut app, key);
             assert_eq!(at(&app), row);
         }
@@ -221,37 +222,38 @@ mod tests {
         assert_eq!(
             at(&app),
             "@developer",
-            "with all picked every bot is listed"
+            "with the lead's picked every other bot is listed"
         );
-        for (key, row) in [('j', "@lead"), ('k', "web")] {
+        for (key, row) in [('j', "@developer"), ('k', "web")] {
             app.open("all");
             app.go_to_quiet();
             ctrl(&mut app, key);
             assert_eq!(at(&app), row, "the nearest from the quiet projects");
         }
-        app.open("all");
-        app.go_to_waiting();
-        ctrl(&mut app, 'k');
-        assert_eq!(at(&app), "waiting", "there's none above it");
-        ctrl(&mut app, 'j');
-        assert_eq!(at(&app), "all");
+        for (key, row) in [('k', "all"), ('j', "shop")] {
+            app.open("web");
+            app.go_to_waiting();
+            ctrl(&mut app, key);
+            assert_eq!(at(&app), row, "the nearest from what waits");
+        }
     }
 
-    /// The bots are those of what's picked, the lead first; from the chat
-    /// of one that isn't among them you go on from what's picked.
+    /// The bots are those of what's picked without the lead, which has a row
+    /// of its own; from the chat of one that isn't among them you go on from
+    /// what's picked.
     #[test]
     fn the_bots_listed_are_those_of_whats_picked() {
         let mut app = app();
         let bots = |app: &App| -> Vec<String> {
             app.listed_bots().iter().map(|bot| bot.id.clone()).collect()
         };
-        assert_eq!(bots(&app), ["lead", "developer"]);
-        app.bots.reverse();
-        assert_eq!(bots(&app), ["lead", "developer"]);
+        assert_eq!(bots(&app), ["developer"]);
+        app.open("shop");
+        assert_eq!(bots(&app), ["developer"]);
         app.open("web");
-        assert_eq!(bots(&app), ["lead"]);
+        assert_eq!(bots(&app), [""; 0]);
         app.open("@developer");
-        assert_eq!(bots(&app), ["lead"]);
+        assert_eq!(bots(&app), [""; 0]);
         press(&mut app, KeyCode::Up);
         assert_eq!(at(&app), "shop");
     }

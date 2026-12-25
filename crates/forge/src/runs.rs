@@ -3,7 +3,7 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
-use crate::text::{at_place, clean, place, short};
+use crate::text::{LEADS_CHAT, at_place, clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, place, tokens.
@@ -13,9 +13,9 @@ pub fn line(r: &RunSummary) -> String {
         .as_deref()
         .map(|e| format!(" · {}", clean(e)))
         .unwrap_or_default();
-    let place = place(&r.channel);
+    let place = place(&r.channel, LEADS_CHAT);
     format!(
-        "#{:<5} {:<12} {:<16} {place:<13} {} in / {} out{error}",
+        "#{:<5} {:<12} {:<16} {place:<15} {} in / {} out{error}",
         r.number,
         status(r),
         clean(&r.bot),
@@ -63,7 +63,8 @@ pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of
 /// run's number there would read as an approval's.
 pub fn waiting_line(r: &RunSummary) -> String {
     let n = r.number;
-    let who = format!("{} (run #{n}) {}", clean(&r.bot), at_place(&r.channel));
+    let place = at_place(&r.channel, LEADS_CHAT);
+    let who = format!("{} (run #{n}) {place}", clean(&r.bot));
     if doesnt_start(r) {
         return format!(
             "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
@@ -226,7 +227,7 @@ mod tests {
         };
         assert_eq!(
             waiting_line(&r),
-            "      interrupted  dev (run #4) in #all: forge run resume 4 · forge run discard 4"
+            "      interrupted  dev (run #4) in the lead's chat: forge run resume 4 · forge run discard 4"
         );
     }
 
@@ -243,7 +244,7 @@ mod tests {
         };
         assert_eq!(
             line(&r),
-            "#4     × failed     dev              #all          0 in / 0 out"
+            "#4     × failed     dev              the lead's chat 0 in / 0 out"
         );
         let d = RunDetail {
             run: r,

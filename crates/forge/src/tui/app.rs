@@ -36,8 +36,8 @@ use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
-    ApprovalInfo, Ask, BotInfo, Check, EventRecord, MessageInfo, PostPreview, RunChanged,
-    RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, Ask, BotInfo, Check, EventRecord, LEAD_CHAT, MessageInfo, PostPreview,
+    RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -96,8 +96,13 @@ pub struct App {
     pub connection: Connection,
     pub projects: Projects,
     pub bots: Vec<BotInfo>,
-    /// The open chat: `all`, a project by its name, or `@bot` for a bot's.
+    /// The open chat: the lead's, a project by its name, or `@bot` for
+    /// another bot's.
     pub current: String,
+    /// What's picked in the chat: the lead's chat, or a project.
+    pub(super) picked: String,
+    /// Who led when that was last known.
+    pub(super) led_by: Option<String>,
     pub logs: HashMap<String, ChatLog>,
     /// Bots' replies being written right now.
     replies: Replies,
@@ -192,7 +197,9 @@ impl Default for App {
             connection: Connection::Connecting,
             projects: Projects::default(),
             bots: Vec::new(),
-            current: "all".into(),
+            current: LEAD_CHAT.into(),
+            picked: LEAD_CHAT.into(),
+            led_by: None,
             logs: HashMap::new(),
             replies: Replies::default(),
             runs: Vec::new(),
@@ -542,6 +549,10 @@ impl App {
         }
         if message.channel == *self.here() {
             self.show_newest();
+        }
+        // It would stand in the middle of your talk with the lead.
+        if message.channel == LEAD_CHAT {
+            self.drop_launch();
         }
         vec![Effect::Request(Request::Post(message))]
     }

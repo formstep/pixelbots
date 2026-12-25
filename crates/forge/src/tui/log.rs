@@ -83,8 +83,9 @@ fn matches(e: &EventRecord, search: &str) -> bool {
             .contains(&search)
 }
 
-/// One line about an event: what happened to what, in words.
-pub fn describe(e: &EventRecord) -> String {
+/// One line about an event: what happened to what, in words, `leads` being
+/// those for the lead's chat.
+pub fn describe(e: &EventRecord, leads: &str) -> String {
     let d = &e.data;
     let s = |key: &str| d[key].as_str().unwrap_or_default();
     let text = match e.kind.as_str() {
@@ -126,7 +127,8 @@ pub fn describe(e: &EventRecord) -> String {
                 .as_str()
                 .map(|w| format!(" · waits: {w}"))
                 .unwrap_or_default();
-            format!("{} {}{waits}{error}", s("bot"), at_place(s("channel")))
+            let place = at_place(s("channel"), leads);
+            format!("{} {place}{waits}{error}", s("bot"))
         }
         // Forge asks it, after the last run of the card's bot.
         "approval.requested" if s("kind") == "done" => {
@@ -199,11 +201,12 @@ fn note_line(e: &EventRecord) -> String {
     }
 }
 
-/// What an event is about, as chat says it: `run #3`, `#all`, `ask 7`.
-pub fn subject(e: &EventRecord) -> String {
+/// What an event is about, as chat says it: `run #3`, `#shop`, `ask 7`, and
+/// `leads` for the lead's chat.
+pub fn subject(e: &EventRecord, leads: &str) -> String {
     let text = match e.subject.split_once(':') {
         Some(("run", n)) => format!("run #{n}"),
-        Some(("channel", name)) => place(name),
+        Some(("channel", name)) => place(name, leads),
         Some(("approval", id)) => format!("ask {id}"),
         Some(("git_snapshot", id)) => format!("snapshot {id}"),
         Some(("memory", id)) => format!("memory {id}"),
@@ -253,6 +256,14 @@ fn plain(d: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn describe(e: &EventRecord) -> String {
+        super::describe(e, "Travis's chat")
+    }
+
+    fn subject(e: &EventRecord) -> String {
+        super::subject(e, "Travis's chat")
+    }
 
     fn event(seq: i64, kind: &str, data: Value) -> EventRecord {
         EventRecord {
@@ -318,10 +329,10 @@ mod tests {
         let mut e = event(1, "note.sent", json!({}));
         e.subject = "note:3".into();
         assert_eq!(subject(&e), "note 3");
-        let tainted = json!({ "bot": "qa", "source": "shell output in #all" });
+        let tainted = json!({ "bot": "qa", "source": "shell output in the lead's chat" });
         assert_eq!(
             said("run.tainted", tainted),
-            "qa read untrusted content: shell output in #all"
+            "qa read untrusted content: shell output in the lead's chat"
         );
     }
 
@@ -340,8 +351,11 @@ mod tests {
         let failed = json!({ "bot": "developer", "channel": "all", "error": "out of tokens" });
         assert_eq!(
             describe(&event(3, "run.failed", failed)),
-            "developer in #all: out of tokens"
+            "developer in Travis's chat: out of tokens"
         );
+        let mut read = event(3, "message.posted", json!({}));
+        read.subject = "channel:all".into();
+        assert_eq!(subject(&read), "Travis's chat");
         let posted = json!({ "channel": "all", "author": "you", "text": "hi\nthere" });
         assert_eq!(describe(&event(4, "message.posted", posted)), "you: hi");
         let odd = json!({ "x": "\u{1b}]0;title\u{7}y" });

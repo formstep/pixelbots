@@ -201,8 +201,9 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
 
 /// What the header names, longest first: the factory, and with it a project
 /// where the page doesn't say which one it's about. The sidebar names it
-/// beside the chat, and the row over the board's columns there; an open
-/// card's page has its card's, which may be another than what's picked.
+/// beside the chat, and the row over the board's columns there, where
+/// there's more than one board; an open card's page has its card's, which
+/// may be another than what's picked.
 /// Every other page is the whole factory's, and names the main project after
 /// it where there's room.
 fn places(app: &App) -> Vec<String> {
@@ -216,7 +217,9 @@ fn places(app: &App) -> Vec<String> {
             Some(project) => vec![both(project), project.into()],
             None => vec![factory.clone()],
         },
-        (Screen::Files | Screen::Factory | Screen::Settings, _) => {
+        // Over the only board no row says whose it is.
+        (Screen::Board, None) if app.has_other_boards() => vec![factory.clone()],
+        (Screen::Board | Screen::Files | Screen::Factory | Screen::Settings, _) => {
             main().into_iter().chain([factory.clone()]).collect()
         }
         _ => vec![factory.clone()],
@@ -261,7 +264,8 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
         Some(rows) => vec![("copied".into(), format!("{rows} lines").into())],
         None => hints(app),
     };
-    let note = app.looking().filter(|_| app.copied().is_none()).map(looks);
+    let looking = app.looking().filter(|_| app.copied().is_none());
+    let note = looking.map(|looking| looks(app, looking));
     let width = usize::from(line.width);
     let needs = |hints: &[&Hint]| note.as_deref().map_or_else(|| hints_width(hints), wide);
     let room_beside = |state: &[Span<'_>]| {
@@ -301,7 +305,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
 }
 
 /// What's said, in the keys' place, of looking for a mention's message.
-fn looks(looking: Looking<'_>) -> String {
+fn looks(app: &App, looking: Looking<'_>) -> String {
     let message = |sought: &Sought| {
         let bot = clean(&sought.bot);
         format!("{bot}'s message of {}", clock(sought.at_ms))
@@ -312,7 +316,7 @@ fn looks(looking: Looking<'_>) -> String {
             format!(
                 "{} isn't in {}",
                 message(sought),
-                chat_name(&sought.channel)
+                chat_name(&sought.channel, &app.leads_chat())
             )
         }
     }
@@ -507,7 +511,10 @@ mod tests {
             text.starts_with("   forge  ‹chat› board  files  factory"),
             "{text}"
         );
-        assert!(text.contains("› # all"), "the open chat is marked: {text}");
+        assert!(
+            text.contains("› ✹ Travis"),
+            "the open chat is marked: {text}"
+        );
         assert!(
             text.lines()
                 .last()
@@ -537,7 +544,12 @@ mod tests {
     #[test]
     fn the_header_names_a_project_only_where_the_page_doesnt() {
         use crate::tui::board::{BoardMsg, tests::board};
+        use crate::tui::projects::tests::{listed, project, shop};
         let mut app = app();
+        app.screen = Screen::Board;
+        let one = screen(&app, 120, 32);
+        assert!(one.lines().next().unwrap().ends_with("acme / shop"));
+        app.update(listed(vec![shop(&[]), project("web", &[])]));
         let mut cards = board();
         for card in &mut cards.cards {
             card.project = "web".into();

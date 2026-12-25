@@ -12,7 +12,7 @@ use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
-use forge_proto::{ApprovalNotice, CardNews, MessageInfo};
+use forge_proto::{ApprovalNotice, CardNews, LEAD_CHAT, MessageInfo};
 use std::collections::HashSet;
 
 /// The messages a page holds.
@@ -253,7 +253,9 @@ impl App {
     /// A chat's newest messages, loaded.
     pub(super) fn history(&mut self, channel: String, page: Page) -> Vec<Effect> {
         self.logs.entry(channel).or_default().newest(page);
-        self.look_on()
+        let mut effects = self.look_on();
+        effects.extend(self.offer_launch());
+        effects
     }
 
     /// The messages before those of `channel`, or why they didn't load.
@@ -353,10 +355,14 @@ impl App {
         });
     }
 
-    /// Open a chat at its newest message, loading its
-    /// history the first time. A project's or `#all`'s picks it for the
-    /// board too; a bot's leaves what's picked.
+    /// Open a chat at its newest message, loading its history the first
+    /// time. The lead's or a project's is picked, and the board shows its
+    /// cards; another bot's leaves what's picked. The lead's own is the
+    /// lead's chat.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
+        let bot = channel.strip_prefix('@');
+        let leads = bot.is_some() && bot == self.lead();
+        let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
         self.current = channel.to_string();
         self.turned = super::side::Turned::default();
@@ -366,7 +372,9 @@ impl App {
         let mut effects = if channel.starts_with('@') {
             Vec::new()
         } else {
-            board(self.board.show(channel))
+            self.picked = channel.to_string();
+            let picked = self.board_of_picked();
+            board(self.board.show(&picked))
         };
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));

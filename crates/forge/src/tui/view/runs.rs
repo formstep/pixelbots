@@ -75,7 +75,7 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         if picked {
             line = line.marked(PICKED, t.accent);
         }
-        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
+        for row in [line, Row::text(MARGIN, about(app, r, inner), t.muted)] {
             let row = row.on(Listed::Run(r.number));
             rows.push(if picked {
                 row.fill(0, width, t.picked)
@@ -152,8 +152,8 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 }
 
 /// Where a run came from and what it waits for.
-fn came(r: &RunSummary) -> String {
-    let mut parts = vec![format!("from {}", place(&r.channel))];
+fn came(app: &App, r: &RunSummary) -> String {
+    let mut parts = vec![format!("from {}", place(app, &r.channel))];
     // A project's chat has its name.
     let project = Some(&r.project).filter(|p| **p != r.channel);
     parts.extend(project.map(|p| clean(p)));
@@ -162,8 +162,8 @@ fn came(r: &RunSummary) -> String {
 }
 
 /// A run's second line: where it came from and what holds it up.
-fn about(r: &RunSummary, width: usize) -> String {
-    let mut parts = vec![came(r)];
+fn about(app: &App, r: &RunSummary, width: usize) -> String {
+    let mut parts = vec![came(app, r)];
     if r.tainted {
         parts.push("! tainted".into());
     }
@@ -180,11 +180,12 @@ fn on_a_line(error: &str) -> String {
     clean(error).replace('\n', " ")
 }
 
-/// Where a run answers, in words: `#all`, `lead chat`, or card `#61`.
-pub(super) fn place(chat: &str) -> String {
+/// Where a run answers, in words: `Travis's chat`, `#shop`, `qa chat`, or
+/// card `#61`.
+pub(super) fn place(app: &App, chat: &str) -> String {
     match chat.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
-        None => forge::text::place(chat),
+        None => forge::text::place(chat, &app.leads_chat()),
     }
 }
 
@@ -239,7 +240,7 @@ impl<'a> Detail<'a> {
                     .map(|l| Row::text(0, l, style)),
             );
         };
-        let cut = [clean(&r.bot), came(r)].into_iter();
+        let cut = [clean(&r.bot), came(app, r)].into_iter();
         let cut = cut.filter(|words| !shown.says(words));
         let facts: Vec<String> = cut.chain(lasts(r)).chain(facts(r, detail)).collect();
         if !facts.is_empty() {

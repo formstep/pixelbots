@@ -1118,6 +1118,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     says it's quiet, a bot the card it's on, and `board.show` takes `all`). Nothing changes in what bots may
     do. Its words are in the spec's §17 and DESIGN.md as designer proposed them. Forge's lines about cards
     and the marks after a card's number are the next card.
+  - **Step 3c+, the lead's chat takes the place of `#all`** (card #127, ADR 50; no change to the protocol or
+    the database's version: the place is still called `all` in both). The lead's own chat is merged into it
+    when the factory is loaded, one way: every bot then reads what you once said to the lead alone. This
+    build refuses a factory without a lead, and says the line that names one.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

@@ -5,8 +5,9 @@
 //! can't start; its ask says what it starts, and an OK keeps `ready_card`.
 
 use crate::harness::{
-    Daemon, MAIN, all_approvals, all_results, approval, asked_by_runs, board_rules, call, event,
-    eventually, history, next_ask, next_ask_id, permission, post, reload, resolve,
+    Daemon, MAIN, all_approvals, all_results, approval, asked_by_runs, board_rules, call,
+    developer_leads, event, eventually, history, next_ask, next_ask_id, permission, post, reload,
+    resolve,
 };
 use crate::routines::project;
 use crate::workflows::{until, workflow};
@@ -408,6 +409,8 @@ async fn your_message_working_on_a_card_makes_no_card_in_ready() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_shell_output_started_makes_no_card_in_ready() {
     let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        // So that `@lead` is a chat of its own, as any other bot's.
+        developer_leads(f);
         board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;

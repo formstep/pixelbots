@@ -2,7 +2,7 @@
 //! chat, what's said after one sent from a page, and the chat while it goes
 //! on, as `docs/design/roll-call.md` draws it.
 
-use super::prompts::{sent_as, with_lead};
+use super::prompts::sent_as;
 use super::*;
 use crate::tui::activity::tests::called;
 use crate::tui::composer::Posted;
@@ -30,7 +30,7 @@ const TEAM: [&str; 13] = [
 /// The sizes the sketch of a roll call that goes on is made for.
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (120, 40)];
 
-/// `#all` with 13 bots, where you're about to send `text`.
+/// The lead's chat with 13 bots, where you're about to send `text`.
 fn asking_everyone(text: &str) -> App {
     let mut app = app();
     let bots = TEAM.map(|id| bot(id, BotStatus::Idle, None));
@@ -42,8 +42,8 @@ fn asking_everyone(text: &str) -> App {
 
 /// The board after an `@all` that also started `bots`.
 fn asked_from_the_board(bots: &[&str]) -> App {
-    let mut page = with_lead(app());
-    page.update(Msg::Board(BoardMsg::Loaded(board())));
+    let mut page = app();
+    page.update(Msg::Board(BoardMsg::Loaded(shop_board())));
     page.show(Screen::Board, Focus::Within);
     let ids = |of: &[&str]| of.iter().map(ToString::to_string).collect();
     let posted = Posted {
@@ -76,12 +76,12 @@ fn an_all_you_send_as_drawn() {
         (
             "@all, sent from the board",
             asked_from_the_board(&[]),
-            "asked all 13 · any answers are in #all",
+            "asked all 13 · any answers are in Travis's chat",
         ),
         (
             "@all and a bot, sent from the board",
             asked_from_the_board(&["lead"]),
-            "is on it · asked 12 more · any answers are in #all",
+            "is on it · asked 12 more · any answers are in Travis's chat",
         ),
     ];
     for (name, app, says) in screens {
@@ -95,7 +95,7 @@ fn an_all_you_send_as_drawn() {
     }
 }
 
-/// `#all` with nine bots after your `text`, whose runs, #201 to #209, stand
+/// The lead's chat with nine bots after your `text`, whose runs, #201 to #209, stand
 /// as `at` has it for each bot in turn.
 fn called_with(text: &str, at: [RunStatus; 9]) -> App {
     let mut app = app();
@@ -361,9 +361,38 @@ fn the_footer_counts_who_reads_only_while_the_line_is_out_of_view() {
     assert!(said.ends_with(counted), "scrolled away: {said}");
     app.scroll_chat(3);
     assert!(footer(&app, WIDE).ends_with("● Forge is on"), "back");
-    app.open("@lead");
+    app.open("@developer");
     let said = footer(&app, WIDE);
     assert!(said.ends_with(counted), "in another chat: {said}");
+}
+
+/// What the sidebar's row of the lead says at 80×24 and 120×40.
+fn leads_rows(app: &App) -> [String; 2] {
+    [(80, 24), (120, 40)].map(|(width, height)| {
+        let drawn = rows(&buffer(app, &Theme::color(), width, height));
+        let mut side = drawn.iter().skip(2).filter_map(|row| row.split('│').next());
+        let row = side.find(|row| row.contains("✹ lead"));
+        row.expect("the lead's row").trim().to_string()
+    })
+}
+
+/// The sidebar says nothing of a roll call, of the lead as of the others.
+#[test]
+fn the_leads_row_says_it_works_only_when_it_does_more_than_read() {
+    let mut app = just_sent();
+    assert_eq!(leads_rows(&app), ["✹ lead", "✹ lead"]);
+    let mut runs = app.runs.clone();
+    runs.push(RunSummary {
+        bot: "lead".into(),
+        ..run(150, "shop", RunStatus::Running)
+    });
+    app.update(Msg::Runs(runs));
+    for row in leads_rows(&app) {
+        assert!(
+            row.starts_with("✹ lead  ") && row.ends_with("  working"),
+            "{row}"
+        );
+    }
 }
 
 /// developer was on a card in its own chat as you asked everyone.

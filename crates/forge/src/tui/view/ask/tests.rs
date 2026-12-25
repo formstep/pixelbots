@@ -98,7 +98,7 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
         vec![crate::tui::keys::asks::tests::mention_ask(8)],
     );
     let card = [
-        "developer mentioned you in #all",
+        "developer mentioned you in Travis's chat",
         "Its message of",
         "y seen",
         "n dismiss it",

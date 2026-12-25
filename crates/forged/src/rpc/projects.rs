@@ -8,7 +8,6 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::Slug;
 use forge_core::board::columns::Columns;
-use forge_core::chat::Chat;
 use forge_core::project::name;
 use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewParams, Set};
 use forge_store::projects::{self, Change, NewProject, Project, Standing};
@@ -175,10 +174,7 @@ fn columns(
 
 fn info(host: &FactoryHost, project: &Project, stands: &Standing, now_ms: i64) -> ProjectInfo {
     let loaded = host.loaded().ok();
-    let answers = loaded.as_ref().and_then(|l| {
-        let team = l.factory.team();
-        team.answers_in(Chat::Project(&project.bots))
-    });
+    let answers = loaded.as_ref().map(|l| l.factory.team().lead);
     let folder = project.folder.as_ref();
     let linked = folder.and_then(|f| host.local.folder(f));
     ProjectInfo {

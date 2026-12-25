@@ -5,6 +5,11 @@
 use crate::Set;
 use serde::{Deserialize, Serialize};
 
+/// The lead's chat, as a message's or a run's `channel` names it, whichever
+/// bot leads: it has stood under this name since before it was the lead's
+/// (ADR 50), and no project is called so.
+pub const LEAD_CHAT: &str = "all";
+
 /// A project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,8 +19,8 @@ pub struct ProjectInfo {
     /// The bots that read its chat, beside the lead, which reads every
     /// project's.
     pub bots: Vec<String>,
-    /// The bot that answers there what names none: the lead, if the
-    /// factory has one. It answers the same in `#all`.
+    /// The bot that answers there what names none: the lead, unless the
+    /// factory's files can't be read. It answers the same in its own chat.
     pub answers: Option<String>,
     /// How many of its cards are in Ready or later and not done.
     pub open: u32,

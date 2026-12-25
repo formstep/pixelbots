@@ -96,7 +96,7 @@ impl Notice {
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
-    /// Whose board it is: the picked project's, or `all`.
+    /// Whose board is shown: a project's, or `all` for every project's cards.
     pub picked: String,
     /// The projects' boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
@@ -501,7 +501,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The board with `#all` picked, like the canvas's: two in backlog, one
+    /// The board of every project's cards, like the canvas's: two in backlog, one
     /// waiting in ready, one at work, one done, all of them `shop`'s.
     pub fn board() -> BoardInfo {
         let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");

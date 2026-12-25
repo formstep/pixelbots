@@ -15,7 +15,7 @@ use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
-use forge_proto::{ALL, EventRecord, RunStatus, RunSummary};
+use forge_proto::{EventRecord, RunStatus, RunSummary};
 use std::collections::HashMap;
 
 /// How long after a bot last said who it is its next message says it again,
@@ -93,13 +93,8 @@ fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
     if app.launch_form().is_some() || app.install_form().is_some() {
         return Flow::of(Vec::new());
     }
-    // The prompt says who you can ask, but for them all at once.
-    let empty = if app.current == ALL {
-        "Nothing here yet. @all asks every bot."
-    } else {
-        "Nothing here yet."
-    };
-    let lines = wrap(empty, width).into_iter();
+    // The prompt says who you can ask.
+    let lines = wrap("Nothing here yet.", width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
 }
 

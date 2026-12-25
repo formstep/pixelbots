@@ -93,8 +93,8 @@ mod tests {
         ApprovalNotice::Answers { id }
     }
 
-    /// Forge's notice in #all about run #1, saying which approval it asks
-    /// or answers, if any.
+    /// Forge's notice in the lead's chat about run #1, saying which approval
+    /// it asks or answers, if any.
     fn notice(app: &mut App, seq: i64, text: &str, about: Option<ApprovalNotice>) {
         let mut m = message(seq, "all", "forge", "forge", text);
         m.run_id = Some("run-1".into());

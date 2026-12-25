@@ -141,7 +141,7 @@ async fn a_card_done_gets_one_retro_on_it_with_its_story() {
 
 /// A retro reads what bots wrote on the card: what a run wrote there after
 /// reading untrusted content taints it, whatever run that was (here one in
-/// `#all`, not the card's).
+/// the lead's chat, not the card's).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_comment_from_a_tainted_run_taints_the_retro() {
     let turns = [

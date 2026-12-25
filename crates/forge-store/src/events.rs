@@ -190,7 +190,11 @@ mod tests {
             .await
             .unwrap();
         let all = store.read(|c| find(c, &page(None, 10))).await.unwrap();
-        assert_eq!(all.len(), 6, "with #all's and the main project's");
+        assert_eq!(
+            all.len(),
+            6,
+            "with the lead's chat's and the main project's"
+        );
         let first = all[2].seq;
         let newest = store.read(|c| find(c, &page(None, 2))).await.unwrap();
         assert_eq!(

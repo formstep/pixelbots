@@ -112,7 +112,7 @@ impl Starter {
         match self.start(tx, &card, &bot, Why::Ready)? {
             Ok(work) => Ok(Some(work)),
             Err(why) => {
-                self.cant_start(tx, number, &why)?;
+                self.cant_start(tx, &card, &why)?;
                 Ok(None)
             }
         }

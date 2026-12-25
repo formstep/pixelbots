@@ -101,12 +101,15 @@ fn told(d: &Daemon, n: usize) -> String {
         .join("\n")
 }
 
-/// Wait for Forge's next notice in `bot`'s chat.
+/// Wait for Forge's next notice in `bot`'s chat, the lead's being `all`.
 async fn notice(
     notes: &mut tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
     bot: &str,
 ) {
-    let channel = format!("channel:@{bot}");
+    let channel = match bot {
+        "lead" => "channel:all".to_string(),
+        other => format!("channel:@{other}"),
+    };
     next_event(notes, "a notice", |e| {
         e.kind == "message.posted" && e.subject == channel && e.data["author_kind"] == "forge"
     })
@@ -379,6 +382,41 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
     d.fake.push([FakeTurn::text("Which cards matter most?")]);
     let next = start(&client, second).await.expect("the next starts");
     assert_eq!(next.number, 2);
+}
+
+/// The lead's setup is in the chat you share with every bot: your answer
+/// there is the lead's unless you name another, whose run is no part of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_leads_setup_is_in_its_chat_and_goes_on_with_what_names_nobody() {
+    let d = Daemon::start_with([FakeTurn::text("What matters most?")], |f| {
+        by_hand(f, "developer");
+        by_hand(f, "lead");
+    })
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let run = start(&client, "lead").await.expect("started");
+    assert_eq!(run.channel, "all");
+    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
+    let told_there = history(&client, "all").await;
+    assert!(
+        told_there
+            .iter()
+            .any(|m| m.text.starts_with("forge started lead's setup as run #1")),
+        "{told_there:?}"
+    );
+    let refused = start(&client, "developer")
+        .await
+        .expect_err("one at a time");
+    let answer_it = "lead's setup is open: answer it in the lead's chat, or";
+    assert!(refused.message.contains(answer_it), "{refused:?}");
+
+    for (n, text, part) in [(1, "@developer hi", false), (2, "The export.", true)] {
+        d.fake.push([FakeTurn::text("Noted.")]);
+        let answer = post(&client, "all", text).await.runs[0].number;
+        event(&mut notes, "run.completed", &format!("run:{answer}")).await;
+        assert_eq!(offered_finish(&d, n), part, "{text}");
+        assert_eq!(told(&d, n).contains("Your setup is still open"), part);
+    }
 }
 
 /// `finish_setup` changes nothing outside a run that's part of its bot's

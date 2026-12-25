@@ -7,7 +7,8 @@
 
 use crate::harness::{
     Daemon, MAC, MAIN, all_approvals, all_results, approval, asked_by_runs, board_rules, call,
-    eventually, history, next_ask, next_ask_id, permission, post, resolve, run_detail,
+    developer_leads, eventually, history, next_ask, next_ask_id, permission, post, resolve,
+    run_detail,
 };
 use crate::routines::{self, project};
 use crate::workflows::{self, workflow};
@@ -748,7 +749,12 @@ async fn a_run_another_bots_mention_led_to_starts_no_card() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_shell_output_started_starts_no_card() {
-    let (d, _dir) = Daemon::start_in_app(both_moves(), lead(OPEN)).await;
+    let setup = |f: &std::path::Path| {
+        // So that `@lead` is a chat of its own, as any other bot's.
+        developer_leads(f);
+        lead(OPEN)(f);
+    };
+    let (d, _dir) = Daemon::start_in_app(both_moves(), setup).await;
     let client = d.client().await;
     for_developer(&client, "Export CSV").await;
     let _: PostResult = client

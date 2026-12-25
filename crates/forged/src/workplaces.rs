@@ -55,19 +55,20 @@ impl Workplaces {
     }
 
     /// The project that what's asked in `place` is for: a card's own, a
-    /// project's chat its, and `#all` and a bot's page the main one's.
+    /// project's chat its, and the lead's chat and a bot's page the main
+    /// one's.
     pub fn asked_in(&self, conn: &Connection, place: &str) -> Result<String, StoreError> {
         let named = match Place::read(place) {
             Some(Place::Card(number)) => cards::get(conn, number)?.map(|card| card.project),
             Some(Place::Project(name)) => self.projects.get(name).map(|p| p.name.to_string()),
-            Some(Place::All | Place::Bot(_)) | None => None,
+            Some(Place::Lead | Place::Bot(_)) | None => None,
         };
         Ok(named.unwrap_or_else(|| self.projects.main().name.to_string()))
     }
 
     /// Where a run that nobody asked for in a chat writes, a routine's or a
     /// workflow's: on the card it's about, else in the chat of the project
-    /// it names, else in `#all`.
+    /// it names, else in the main one's (ADR 50).
     pub fn told_in(
         &self,
         conn: &Connection,
@@ -80,8 +81,8 @@ impl Workplaces {
             return Ok(Place::Card(number).to_string());
         }
         let project = project.and_then(|name| self.projects.get(name));
-        let place = project.map_or(Place::All, |p| Place::Project(p.name.as_str()));
-        Ok(place.to_string())
+        let project = project.unwrap_or_else(|| self.projects.main());
+        Ok(Place::Project(project.name.as_str()).to_string())
     }
 
     /// The folder `name`, if it's linked on this Mac.

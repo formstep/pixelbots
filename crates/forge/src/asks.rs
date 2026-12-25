@@ -9,7 +9,8 @@ pub use cards::{
     starts_tainted, starts_who,
 };
 pub use done::{
-    ahead_words, both_words, changed_words, edited_words, lines_words, since_words, stays_words,
+    ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
+    stays_words,
 };
 
 use crate::text::{at_place, clean, one_line};
@@ -20,8 +21,9 @@ use forge_proto::{
 use std::borrow::Cow;
 
 /// What is asked, in a few words, e.g. ``run `cargo test` `` or
-/// `reached its time limit (1 minute)`.
-pub fn what(a: &ApprovalInfo) -> String {
+/// `reached its time limit (1 minute)`; `leads` are the words for the
+/// lead's chat.
+pub fn what(a: &ApprovalInfo, leads: &str) -> String {
     let text = match &a.ask {
         Ask::Permission(p) => match &p.target {
             AskTarget::Command { line, given, .. } if given.is_empty() => {
@@ -76,18 +78,18 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Mention(m) => format!(
             "{}mentioned you {}: {}",
             mark(m.tainted),
-            at_place(&m.channel),
+            at_place(&m.channel, leads),
             first_line(&m.text)
         ),
         Ask::RunStart(r) => format!(
             "{}asks {} for work {}: {}",
             mark(r.tainted),
             r.bot,
-            at_place(&r.channel),
+            at_place(&r.channel, leads),
             first_line(&r.text)
         ),
         Ask::Gate(g) => gate_words(g),
-        Ask::Done(d) => done::finished(d),
+        Ask::Done(d) => finished(d),
     };
     clean(&text)
 }
@@ -535,6 +537,10 @@ mod tests {
             answer: None,
             created_at_ms: 0,
         }
+    }
+
+    fn what(a: &ApprovalInfo) -> String {
+        super::what(a, "Travis's chat")
     }
 
     #[test]

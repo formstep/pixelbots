@@ -57,7 +57,7 @@ async fn handle(client: &Client) -> Option<String> {
     me.handle
 }
 
-/// Post `text` in `#all` and wait for its run to end as completed.
+/// Post `text` in the lead's chat and wait for its run to end as completed.
 async fn run(
     client: &Client,
     notes: &mut tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
@@ -346,6 +346,11 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
         .await
         .expect("factory.init");
     assert_eq!(handle(&client).await.as_deref(), Some("onur"));
+    // It has its lead, and no other bot yet.
+    let of = serde_json::json!({ "factory": "second" });
+    let bots: Vec<forge_proto::BotInfo> = client.call(method::BOT_LIST, of).await.expect("listed");
+    let bots: Vec<_> = bots.iter().map(|b| (&*b.id, &*b.name)).collect();
+    assert_eq!(bots, [("lead", "Travis")]);
     d.restart().await;
     let client = d.client().await;
     assert_eq!(handle(&client).await.as_deref(), Some("onur"));
