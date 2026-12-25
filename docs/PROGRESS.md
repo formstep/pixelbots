@@ -66,7 +66,7 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [ ] A bot proposes a change to `boards.toml` as a diff you accept (ADR 39,
   `docs/design/board-columns/AskColumns.html`)
 - [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there
-  (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/comment_mentions.rs`)
+  (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/on_cards.rs`)
 - [x] Memory: `save_memory`, full-text search, taint marks, Memory tab, 500 per bot
   (`scenarios/memories.rs`)
 - [x] Notes (`leave_note`) and questions (`ask_bot`, answer-only runs, depth 3)
@@ -84,7 +84,7 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
 - [x] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
-  (`comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`,
+  (`on_cards::you_at_qa_on_a_card_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`,
   the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
 
 Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it left is under
@@ -1630,7 +1630,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     or `/memory`, opens it, and `tab` or `esc` goes back. The rest of the page comes with
     its items.
 
-- **Mentions in card comments** (spec §6.2, §10.1, §14.2; accept or say otherwise): the spec
+- **Mentions in card comments** (replaced by ADR 46, step 2: a comment is a message on the card
+  and is answered there; what follows is how it was): the spec
   doesn't say where a comment's `@bot` runs. Built: in that bot's chat, as a message
   `On card #N: <comment>` (yours, or the commenting bot's, so trust and taint carry), the way a
   card started from the board talks in its bot's chat; the card's title isn't copied in, since
