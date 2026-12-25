@@ -5,7 +5,7 @@
 use super::{Failure, admitting, host, loaded, run_status, run_summary, wire};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use crate::routines::{self, ByHandError, Here, Started};
+use crate::routines::{self, ByHandError, Started};
 use forge_core::Slug;
 use forge_core::routine::{self, Action, Routine, Switch, Trigger};
 use forge_proto::{
@@ -50,7 +50,7 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<RoutineList, Fail
             .into_iter()
             .map(|(routine, state, last)| {
                 let next = starts(state.switch)
-                    .then(|| next(&routine, here, daemon.now_ms()))
+                    .then(|| here.next(&routine, daemon.now_ms()))
                     .flatten();
                 info(&routine, state.switch, last.as_ref(), next)
             })
@@ -175,15 +175,6 @@ fn unknown(name: &str) -> Failure {
     Failure::not_found(format!(
         "there's no routine `{name}` in force. `forge routine list` shows those there are"
     ))
-}
-
-fn next(routine: &Routine, here: &Here, now_ms: i64) -> Option<i64> {
-    let Trigger::Schedule(schedule) = &routine.trigger else {
-        return None;
-    };
-    let now = jiff::Timestamp::from_millisecond(now_ms).ok()?;
-    let next = schedule.next(now, &here.zone)?;
-    Some(next.timestamp().as_millisecond())
 }
 
 fn info(

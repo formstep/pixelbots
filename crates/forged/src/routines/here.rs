@@ -1,7 +1,9 @@
 //! This Mac, as routines see it: its name, its clock and where it is.
 
 use crate::platform::process;
+use forge_core::routine::{Routine, Trigger};
 use forge_core::{Clock, SystemClock};
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,6 +40,24 @@ impl Here {
             (Some(name), Some(host)) => plain(name) == plain(host),
             _ => false,
         }
+    }
+
+    /// When the day of `now_ms` began here.
+    pub fn day_began(&self, now_ms: i64) -> i64 {
+        let now = Timestamp::from_millisecond(now_ms).unwrap_or_default();
+        let day = now.to_zoned(self.zone.clone()).start_of_day();
+        day.map_or(now_ms, |day| day.timestamp().as_millisecond())
+    }
+
+    /// When the schedule of `routine` next starts it after `now_ms`; `None`
+    /// for one that something else starts.
+    pub fn next(&self, routine: &Routine, now_ms: i64) -> Option<i64> {
+        let Trigger::Schedule(schedule) = &routine.trigger else {
+            return None;
+        };
+        let now = Timestamp::from_millisecond(now_ms).ok()?;
+        let next = schedule.next(now, &self.zone)?;
+        Some(next.timestamp().as_millisecond())
     }
 }
 

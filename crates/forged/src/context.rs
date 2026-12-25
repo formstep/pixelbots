@@ -8,7 +8,11 @@
 mod asked;
 mod at_work;
 mod cards;
+mod first_sentence;
+mod leading;
+pub mod overview;
 mod recalled;
+mod telling;
 
 pub use asked::{
     Failed, Step, automated, pull_given, question, requested, roll_call, said_last, setup,
@@ -72,6 +76,10 @@ pub fn seed(
 ) -> Vec<ChatMessage> {
     let id = bot.config.bot.id.as_str();
     let mut system = system_prompt(factory, bot, place, you);
+    if factory.team().lead == Some(&bot.config.bot.id) {
+        system.push_str("\n\n");
+        system.push_str(leading::LEADING);
+    }
     if let Some(about) = channel.and_then(|c| channel_purpose(factory, bot, c)) {
         system.push_str("\n\n");
         system.push_str(&about);

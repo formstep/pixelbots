@@ -495,7 +495,14 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
     assert_eq!(three.mode, RunMode::Question);
     assert_eq!(
         offered(&d, 2),
-        ["read_file", "list_files", "search_files", "ask_bot"],
+        [
+            "read_file",
+            "list_files",
+            "search_files",
+            "ask_bot",
+            // It's the lead.
+            "factory_overview"
+        ],
         "two deep, it may still ask"
     );
     let qa_heard = tool_results(&d.fake.requests()[3].messages);

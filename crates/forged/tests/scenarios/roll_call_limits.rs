@@ -126,7 +126,14 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
 
     let first = &d.fake.requests()[0];
     let names: Vec<&str> = first.tools.iter().map(|t| t.name.as_str()).collect();
-    let reads = ["read_file", "list_files", "search_files", "read_skill"];
+    let reads = [
+        "read_file",
+        "list_files",
+        "search_files",
+        "read_skill",
+        // developer leads here.
+        "factory_overview",
+    ];
     assert_eq!(names, reads);
     let last = d.fake.requests().pop().expect("a request");
     let results = crate::harness::tool_results(&last.messages);

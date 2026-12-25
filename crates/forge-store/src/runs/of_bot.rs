@@ -33,13 +33,13 @@ pub fn last_ended_of(conn: &Connection, bot: &str, limit: u32) -> Result<Vec<Run
 }
 
 /// The modes of runs that only answer, as a JSON list.
-fn only_answering() -> String {
+pub(super) fn only_answering() -> String {
     let modes = RunMode::ALL.iter().filter(|mode| mode.only_answers());
     serde_json::json!(modes.map(|mode| mode.as_str()).collect::<Vec<_>>()).to_string()
 }
 
 /// The statuses of runs that ended, as a JSON list.
-fn ended() -> String {
+pub(super) fn ended() -> String {
     let ended = RunStatus::ALL.iter().filter(|status| status.is_terminal());
     serde_json::json!(ended.map(|status| status.as_str()).collect::<Vec<_>>()).to_string()
 }

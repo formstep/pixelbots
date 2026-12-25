@@ -38,6 +38,16 @@ pub fn numbers(conn: &Connection) -> Result<Vec<(Option<String>, i64)>> {
     Ok(all.collect::<std::result::Result<_, _>>()?)
 }
 
+/// The cards on any board that aren't done, newest (the highest number)
+/// first.
+pub fn open(conn: &Connection) -> Result<Vec<Card>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM cards WHERE column_key <> ?1 ORDER BY number DESC"
+    ))?;
+    let open = st.query_map([Column::Done.as_str()], from_row)?;
+    Ok(open.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The cards on any board that `bot` is responsible for and that aren't
 /// done, newest (the highest number) first.
 pub fn open_of(conn: &Connection, bot: &Slug) -> Result<Vec<Card>> {
@@ -284,12 +294,14 @@ mod tests {
                     };
                     make(tx, &new)?;
                 }
-                open_of(tx.conn(), &Slug::new("qa").unwrap())
+                let own = open_of(tx.conn(), &Slug::new("qa").unwrap())?;
+                Ok((own, super::open(tx.conn())?))
             })
             .await
             .unwrap();
-        let numbers: Vec<i64> = open.iter().map(|c| c.number).collect();
-        assert_eq!(numbers, [2, 1]);
+        let numbers = |cards: &[Card]| cards.iter().map(|c| c.number).collect::<Vec<_>>();
+        assert_eq!(numbers(&open.0), [2, 1]);
+        assert_eq!(numbers(&open.1), [6, 5, 4, 2, 1], "everyone's");
     }
 
     #[tokio::test]

@@ -252,6 +252,15 @@ mod tests {
         assert_eq!(others, "**Two things** are left.");
     }
 
+    /// What forged tells the factory's lead of a run, too.
+    #[test]
+    fn the_first_sentence_is_the_one_the_lead_is_told() {
+        for (reply, sentence) in forge_testkit::overview::FIRST_SENTENCES {
+            let words = gist(reply).map(|gist| gist.words);
+            assert_eq!(words.as_deref(), *sentence, "{reply:?}");
+        }
+    }
+
     #[test]
     fn a_reply_without_words_has_none() {
         for reply in ["", "\n\n", "---", "```\nls\n```"] {

@@ -29,7 +29,9 @@ use crate::reader::Reach;
 use crate::redaction;
 use crate::rpc;
 use crate::tools::command::{Prepared, given};
-use crate::tools::{self, Access, Call, FileMemory, Outcome, OwnCall, SkillCall, Tool, Write};
+use crate::tools::{
+    self, Access, Call, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
+};
 use crate::workspace::Workspace;
 use forge_core::browser::{BrowserCommand, BrowserLine};
 use forge_core::budget::RunBudget;
@@ -623,6 +625,7 @@ impl Agent {
                 Access::Skills => has_skills,
                 Access::Own => true,
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
+                Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Setup => in_setup,
             })
             .filter(|t| tools::answering::refused(self.run.mode, Some(*t)).is_none())
@@ -655,8 +658,8 @@ impl Agent {
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now, propose a change to it, or save a
-    /// memory.
+    /// factory folder as it is now, propose a change to it, save a memory,
+    /// or look over the factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
@@ -689,6 +692,7 @@ impl Agent {
                 };
                 return tools::notes::leave(&args, &by, &secrets);
             }
+            OwnCall::Overview(args) => return self.overview(args).await,
         };
         let skills = match self.bot() {
             Ok(bot) => bot.skills.clone(),
@@ -704,6 +708,22 @@ impl Agent {
             SkillCall::Propose(args) => tools::skills::propose(&root, &skills, &args, by, &secrets),
         })
         .await
+    }
+
+    /// How the factory is now, for its lead (ADR 48). It may be about any
+    /// project, so it's without the secrets of each.
+    async fn overview(&self, args: OverviewArgs) -> Outcome {
+        let (daemon, host, factory) = (&self.daemon, &self.host, &self.loaded.factory);
+        let secrets = redaction::for_factory(daemon, host).await;
+        let told =
+            context::overview::overview(daemon, host, factory, &self.run, args.part, &secrets);
+        match told.await {
+            Ok(text) => Outcome::done(text, None),
+            Err(e) => {
+                tracing::error!(run = self.run.number, error = %e, "no overview could be made");
+                Outcome::refused("The overview can't be made now; Forge logged why.")
+            }
+        }
     }
 
     /// Propose checked knowledge its rule let the bot propose (ADR 19,

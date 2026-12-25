@@ -5,13 +5,14 @@
 //! What it reads is decided here: in its channel, the recent messages; asked
 //! there without being in it, only the one that asked it; the cards your
 //! message names; a bot's request you approved, fenced as the bot's words;
-//! in a roll call, what Forge knows of its bot's work.
+//! in a roll call, what Forge knows of its bot's work; and for the
+//! factory's lead, how the whole factory is ([`overview`]).
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its seed ([`super::queue`]) has a journal from the start.
 
 use super::opening::Opening;
 use super::{journal, trust};
-use crate::context::{self, Place};
+use crate::context::{self, Place, overview};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
@@ -21,7 +22,7 @@ use forge_core::chat::Visibility;
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
-use forge_llm::ChatMessage;
+use forge_llm::{ChatMessage, Role};
 use forge_store::cards::{self, Authors, Card};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{self, Run};
@@ -42,12 +43,28 @@ pub async fn start(
         .read(move |c| run_messages::list(c, &run_id))
         .await?;
     if !stored.is_empty() {
-        let run_id = run.id.clone();
+        let mut conversation: Vec<ChatMessage> = stored
+            .iter()
+            .map(journal::to_chat)
+            .collect::<Result<_, _>>()?;
+        // One of the lead's queued with its seed is told how the factory is
+        // as it starts.
+        let begun = |m: &ChatMessage| m.role == Role::Assistant || overview::is_opening(m);
+        let mut opening = None;
+        if overview::leads(factory, run) && !conversation.iter().any(begun) {
+            let secrets = redaction::for_factory(daemon, host).await;
+            opening = overview::opening(daemon, host, factory, run, &secrets).await?;
+        }
+        let (run_id, added) = (run.id.clone(), opening.clone());
         host.write(daemon.now_ms(), move |tx| {
+            if let Some(opening) = &added {
+                journal::append(tx, &run_id, opening)?;
+            }
             runs::set_status(tx, &run_id, RunStatus::Running, None, None)
         })
         .await?;
-        return stored.iter().map(journal::to_chat).collect();
+        conversation.extend(opening);
+        return Ok(conversation);
     }
     let (asked, member) = (run.clone(), factory.is_member(&run.bot, &run.channel));
     let read = host
@@ -58,6 +75,10 @@ pub async fn start(
     let mut first = read.first(run, factory, bot, you.as_ref());
     // Its memories are found for the message that asked it.
     let secrets = redaction::for_factory(daemon, host).await;
+    if let Some(opening) = overview::opening(daemon, host, factory, run, &secrets).await? {
+        // After its instructions, before what it reads of its channel.
+        first.seed.insert(first.seed.len().min(1), opening);
+    }
     if run.mode == RunMode::RollCall {
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
         let known = context::at_work(host, factory, id, now_ms, &secrets).await?;

@@ -1,4 +1,4 @@
-use super::{DONE, FAILED, Group, HOUR, NEXT, NOW, is_spent};
+use super::{DONE, FAILED, FAILED_FOR, Group, HOUR, LATELY, NEXT, NOW, is_spent};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{run, with_bots};
@@ -6,6 +6,7 @@ use crate::tui::routines::RoutinesMsg;
 use crate::tui::settings::lines::tests::routine;
 use crate::tui::view::factory::tests::{acme, noon, usage};
 use forge_proto::{RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary};
+use forge_testkit::overview::{LATELY_MS, LOOKED_AT_MS, TRIES, Try};
 
 /// The runs in `group` at noon, of an app that has only `runs`.
 fn numbers(runs: Vec<RunSummary>, group: Group) -> Vec<u64> {
@@ -71,67 +72,31 @@ fn no_line_is_listed_twice() {
 }
 
 /// A failed run is one to look at until its bot takes the same work up
-/// again: its card, its routine, or what's asked in its channel.
+/// again: its card, its routine, or what's asked in its channel. forged says
+/// the same to the factory's lead.
 #[test]
 fn a_failed_run_is_looked_at_until_the_same_work_is_tried_again() {
-    let on_card = |number, status, card| RunSummary {
-        card: Some(card),
-        ..at(number, status, HOUR)
+    let of = |tried: &Try, run: RunSummary| RunSummary {
+        bot: tried.bot.into(),
+        card: tried.card.and_then(|card| card.try_into().ok()),
+        routine: tried.routine.map(Into::into),
+        channel: tried.channel.into(),
+        ..run
     };
-    let by = |number, status, routine: &str| RunSummary {
-        routine: Some(routine.into()),
-        ..at(number, status, HOUR)
-    };
-    let other_bot = RunSummary {
-        bot: "qa".into(),
-        ..at(2, RunStatus::Completed, 0)
-    };
-    let other_channel = RunSummary {
-        channel: "@developer".into(),
-        ..at(2, RunStatus::Completed, 0)
-    };
-    let failed = || at(1, RunStatus::Failed, HOUR);
-    for (newer, older, looked_at) in [
-        (at(2, RunStatus::Running, 0), failed(), false),
-        (other_bot, failed(), true),
-        (other_channel, failed(), true),
-        (on_card(2, RunStatus::Completed, 61), failed(), true),
-        (
-            on_card(2, RunStatus::Completed, 61),
-            on_card(1, RunStatus::Failed, 61),
-            false,
-        ),
-        (
-            on_card(2, RunStatus::Completed, 62),
-            on_card(1, RunStatus::Failed, 61),
-            true,
-        ),
-        (
-            by(2, RunStatus::Completed, "scan"),
-            by(1, RunStatus::Failed, "scan"),
-            false,
-        ),
-        (
-            by(2, RunStatus::Completed, "draft"),
-            by(1, RunStatus::Failed, "scan"),
-            true,
-        ),
-        (
-            RunSummary {
-                card: Some(61),
-                ..by(2, RunStatus::Completed, "scan")
-            },
-            by(1, RunStatus::Failed, "scan"),
-            true,
-        ),
-    ] {
-        let case = format!("{newer:?} after {older:?}");
-        let runs = vec![newer, older];
-        let look = numbers(runs.clone(), Group::Look);
-        assert_eq!(look, if looked_at { vec![1] } else { vec![] }, "{case}");
-        let done = numbers(runs, Group::Lately).contains(&1);
-        assert_eq!(done, !looked_at, "it's not lost: {case}");
+    for (failed, newer, looked_at) in TRIES {
+        for status in [RunStatus::Running, RunStatus::Completed] {
+            let case = format!("{newer:?} {status} after {failed:?}");
+            let runs = vec![
+                of(newer, at(2, status, 0)),
+                of(failed, at(1, RunStatus::Failed, HOUR)),
+            ];
+            let look = numbers(runs.clone(), Group::Look);
+            assert_eq!(look, if *looked_at { vec![1] } else { vec![] }, "{case}");
+            let done = numbers(runs, Group::Lately).contains(&1);
+            assert_eq!(done, !looked_at, "it's not lost: {case}");
+        }
     }
+    assert_eq!((FAILED_FOR, LATELY), (LOOKED_AT_MS, LATELY_MS));
 }
 
 /// What ended is there for a day, a failed run for three; the newest end

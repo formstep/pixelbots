@@ -18,7 +18,14 @@ pub const ASKS_NOTHING: &str = "Not run: your rules have the person asked about 
 pub fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
     let reads = matches!(
         tool,
-        Some(Tool::ReadFile | Tool::ListFiles | Tool::SearchFiles | Tool::ReadSkill)
+        Some(
+            Tool::ReadFile
+                | Tool::ListFiles
+                | Tool::SearchFiles
+                | Tool::ReadSkill
+                // The lead's alone, which the gate sees to for every mode.
+                | Tool::FactoryOverview
+        )
     );
     match mode {
         _ if reads => None,
@@ -40,11 +47,12 @@ mod tests {
     /// Every tool there is, so a new one is refused until it's put here.
     #[test]
     fn a_run_that_only_answers_may_only_read_and_a_question_ask_on() {
-        const READS: [Tool; 4] = [
+        const READS: [Tool; 5] = [
             Tool::ReadFile,
             Tool::ListFiles,
             Tool::SearchFiles,
             Tool::ReadSkill,
+            Tool::FactoryOverview,
         ];
         for tool in Tool::ALL {
             let reads = READS.contains(&tool);

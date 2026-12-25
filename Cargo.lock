@@ -792,6 +792,7 @@ name = "forge-store"
 version = "0.1.0"
 dependencies = [
  "forge-core",
+ "forge-testkit",
  "rusqlite",
  "serde",
  "serde_json",

@@ -128,6 +128,17 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "save_memory" => ("save", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
         "ask_bot" => ("ask", on.to_string()),
+        "factory_overview" => {
+            let part = match on {
+                "board" => "the boards",
+                "runs" => "the runs",
+                "waiting" => "what waits for you",
+                "next" => "what's next",
+                // The whole, or a part it hasn't.
+                _ => "how the factory is",
+            };
+            ("read", part.to_string())
+        }
         "finish_setup" => ("finish", "setup".to_string()),
         other => match other.split_once("__") {
             Some((server, tool)) => ("call", format!("{server} {tool} {on}")),
@@ -236,6 +247,12 @@ pub(crate) mod tests {
             ("save_memory", "uses SQLite", "save memory: uses SQLite"),
             ("leave_note", "for qa: look", "leave note for qa: look"),
             ("ask_bot", "qa: is it done?", "ask qa: is it done?"),
+            ("factory_overview", "", "read how the factory is"),
+            ("factory_overview", "board", "read the boards"),
+            ("factory_overview", "runs", "read the runs"),
+            ("factory_overview", "waiting", "read what waits for you"),
+            ("factory_overview", "next", "read what's next"),
+            ("factory_overview", "odd", "read how the factory is"),
             ("finish_setup", "", "finish setup"),
             (
                 "github__create__issue",

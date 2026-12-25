@@ -15,6 +15,7 @@ pub mod knowledge;
 pub mod mcp;
 pub mod memory;
 pub mod notes;
+pub mod overview;
 pub mod proposals;
 pub mod questions;
 pub mod setup;
@@ -24,6 +25,7 @@ pub use board::{BoardCall, BoardWrite};
 pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
 pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
+pub use overview::OverviewArgs;
 pub use questions::AskBotArgs;
 pub use skills::SkillCall;
 
@@ -61,6 +63,7 @@ pub enum Tool {
     SaveMemory,
     LeaveNote,
     AskBot,
+    FactoryOverview,
     FinishSetup,
 }
 
@@ -80,13 +83,15 @@ pub enum Access {
     Own,
     /// None: a question to another bot, within depth (§5.5).
     Ask,
+    /// None: the factory's lead alone (ADR 48), whatever a bot's rules say.
+    Lead,
     /// None: offered only to a run that's part of its bot's open setup
     /// (ADR 23).
     Setup,
 }
 
 impl Tool {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -107,6 +112,7 @@ impl Tool {
         Self::SaveMemory,
         Self::LeaveNote,
         Self::AskBot,
+        Self::FactoryOverview,
         Self::FinishSetup,
     ];
 
@@ -133,6 +139,7 @@ impl Tool {
             Self::LeaveNote => "leave_note",
             Self::FinishSetup => "finish_setup",
             Self::AskBot => "ask_bot",
+            Self::FactoryOverview => "factory_overview",
         }
     }
 
@@ -183,6 +190,7 @@ impl Tool {
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
             Self::AskBot => Access::Ask,
+            Self::FactoryOverview => Access::Lead,
             Self::FinishSetup => Access::Setup,
         }
     }
@@ -212,6 +220,7 @@ impl Tool {
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
+            Self::FactoryOverview => overview::spec(),
             Self::FinishSetup => setup::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
@@ -264,12 +273,14 @@ pub enum Call {
     Mcp(mcp::McpCall),
 }
 
-/// A call of one of the bot's own tools: its skills and its memory.
+/// A call of one of the bot's own tools: its skills, its memory, and the
+/// lead's overview.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnCall {
     Skill(SkillCall),
     SaveMemory(SaveMemoryArgs),
     LeaveNote(LeaveNoteArgs),
+    Overview(OverviewArgs),
     FinishSetup,
 }
 
@@ -324,6 +335,7 @@ impl Call {
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(args(name, arguments)?)),
             Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(args(name, arguments)?)),
             Tool::AskBot => Self::Ask(args(name, arguments)?),
+            Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
             Tool::FinishSetup => {
                 let given: serde_json::Map<String, serde_json::Value> = args(name, arguments)?;
                 if let Some(name) = given.keys().next() {
@@ -365,6 +377,7 @@ impl Call {
             Self::Knowledge(knowledge::Args::Decision(_)) => Tool::ProposeAdr,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
+            Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
             Self::Own(OwnCall::FinishSetup) => Tool::FinishSetup,
             Self::Ask(_) => Tool::AskBot,
             Self::Mcp(_) => return None,
@@ -403,6 +416,9 @@ impl Call {
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
+            Self::Own(OwnCall::Overview(o)) => {
+                Cow::Borrowed(o.part.map_or("", crate::context::overview::Part::name))
+            }
             Self::Own(OwnCall::FinishSetup) => Cow::Borrowed(""),
             Self::Ask(q) => Cow::Owned(format!(
                 "{}: {}",

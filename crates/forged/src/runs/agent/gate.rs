@@ -5,6 +5,7 @@
 
 use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
 use crate::asks::{self, Asking, Gives, Told};
+use crate::context::overview;
 use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
@@ -14,7 +15,10 @@ use crate::tools::board::{Would, changes};
 use crate::tools::command::browser::BrowserCall;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::files;
-use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
+use crate::tools::overview::NOT_THE_LEAD;
+use crate::tools::{
+    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall, Tool,
+};
 use crate::workspace::Workspace;
 use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
@@ -143,9 +147,11 @@ impl Agent {
         let offered = self.offered().await?;
         let parsed = Call::parse_offered(&call.name, &call.arguments, &offered);
         // A run that only answers reads, and does nothing else (spec §5.5,
-        // §6.2).
+        // §6.2); and the overview is the lead's alone (ADR 48).
+        let kept_from =
+            |tool| answering::refused(self.run.mode, tool).or_else(|| self.isnt_the_leads(tool));
         if let Ok(parsed) = &parsed
-            && let Some(why) = answering::refused(self.run.mode, parsed.tool())
+            && let Some(why) = kept_from(parsed.tool())
         {
             return Ok(Gate::now(Settle::Refuse {
                 text: why.into(),
@@ -161,6 +167,13 @@ impl Agent {
                 decision: None,
             }),
         })
+    }
+
+    /// Why this run may not call `tool`, if that's only for the factory's
+    /// lead and its bot isn't.
+    fn isnt_the_leads(&self, tool: Option<Tool>) -> Option<&'static str> {
+        let leads_only = tool.is_some_and(|tool| tool.access() == Access::Lead);
+        (leads_only && !overview::leads(&self.loaded.factory, &self.run)).then_some(NOT_THE_LEAD)
     }
 
     /// Decide a checked call: by the rules in force, or by your answer to

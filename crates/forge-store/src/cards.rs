@@ -21,11 +21,13 @@
 mod boards;
 mod bots;
 mod comments;
+mod moved;
 mod ready;
 
-pub use boards::{Count, Scope, counts, numbers, open_of, search};
+pub use boards::{Count, Scope, counts, numbers, open, open_of, search};
 pub use bots::{By, InRun, move_starting};
 pub use comments::{Comment, comment, comments};
+pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
 };

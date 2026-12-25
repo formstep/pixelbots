@@ -528,10 +528,7 @@ impl Look {
 
     /// When today began here.
     fn today(&self) -> i64 {
-        let now = self.now.to_zoned(self.here.zone.clone());
-        now.start_of_day()
-            .map_or(self.now, |day| day.timestamp())
-            .as_millisecond()
+        self.here.day_began(self.now.as_millisecond())
     }
 
     /// Switch a routine off once its runs failed [`BREAKER`] times in a

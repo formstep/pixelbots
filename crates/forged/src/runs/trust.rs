@@ -11,6 +11,7 @@
 
 use forge_store::cards::Card;
 use forge_store::messages::Message;
+use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, runs};
 
 /// The label of content from outside Forge and your factory.
@@ -54,6 +55,16 @@ pub fn of_cards<'c>(cards: impl IntoIterator<Item = &'c Card>) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Why reading how `run` ended, or what it wrote, taints a run.
+pub fn of_run(run: &Run) -> Option<String> {
+    run.tainted.then(|| {
+        format!(
+            "how run #{} ended, which had read untrusted content",
+            run.number
+        )
+    })
 }
 
 /// Mark the run `run_id` tainted by each of `sources`, if any.
