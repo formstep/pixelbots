@@ -52,6 +52,9 @@ forge approval resolve 31 run
 forge approval resolve 32 once --command "cargo test -p shop"
 ```
 
+A card whose bot has finished asks too, whether it's done: see
+[board-and-routines.md](board-and-routines.md#cards).
+
 Asks survive a restart: a run waits for your answer however long it takes.
 
 ## `never` wins

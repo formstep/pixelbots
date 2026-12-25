@@ -23,6 +23,20 @@ It talks on the card: what it says and asks you is there, not in the bot's chat.
 ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
 bot's you ask.
 
+**Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
+the card and in Waiting, with what the bot said last, the files it edited and what your yes would
+start. `y` puts the card in Done, and the cards that waited for it start. `n` puts you in the card's
+prompt: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
+
+```sh
+forge approval show 31
+forge approval resolve 31 once
+forge card not-done 41 "the header row is missing"
+```
+
+After a stop or a failure Forge doesn't ask. If the card, or what your yes would start, changes before
+you answer, nothing happens and Forge asks again with what is true now.
+
 Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
 on it there.

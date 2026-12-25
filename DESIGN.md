@@ -242,6 +242,9 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
+- **Done card:** `#80 is finished: done?`, the files its run edited in the box, then `y` with every card
+  and bot it starts, and `n`, which hands the keys to the card's prompt. The bot's last message stands
+  once, above it.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

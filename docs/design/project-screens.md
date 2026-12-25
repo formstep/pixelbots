@@ -1,15 +1,17 @@
 # The screens for projects
 
-Status: designer's sketch for card #109 (2026-12-25). Part 1 is built (card #114); nothing else here is. It
-draws what [projects.md](projects.md) decides. Sentences for the spec are proposed and wait for Onur's word.
+Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114) and part 6 (card #119) are built;
+nothing else here is. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
+and wait for Onur's word.
 
 Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: the sidebar's
 last row says `12 quiet` and not `12 finished`, since a card is finished when its run has ended. Where this
 and projects.md differ in how something looks, this holds.
 
 Part 1's drawings are printed by a test, in every state at 80×24 and 120×40, with color and without
-(`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`). The
-others are made by hand. In color, the `│` beside the sidebar is only space.
+(`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`), and part
+6's by `a_finished_card_as_drawn` in the same way. The others are made by hand. In color, the `│` beside the
+sidebar is only space.
 Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gives a tall terminal.
 
 ## 1. A card's page
@@ -811,43 +813,51 @@ the board's order.
    ↑/↓ pick   y done   n not done   esc later  ● Forge is on · no bot working
 ```
 
-After `n` the keys are in the prompt:
+After `n` the keys are in the prompt, under the same page:
 
 ```
+     ◆ #80 is finished: done?
+     edited   crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2
+       y  done · starts developer on #83
+       n  not done · say what's missing, and developer works on
 ── not done: developer works on with what you write ────────────────────────────
    What's missing?
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc back to the page               ● Forge is on · no bot working
+   ⏎ send   esc back to the page   ⇧tab hide   ● Forge is on · no bot working
 ```
 
 **In Waiting,** 80×24. The bot's message stands over the ask, as a mention's does:
 
 ```
-   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
+   forge   chat  board  files  factory  settings           ◆ 2 waiting   acme
 ───────────━━━━─────────────────────────────────────────────────────────────────
  › ◆ waiting              │     › done?        #80 Export endpo…  developer
-   # all                  │       permission   run `cargo test …  developer
-                          │       plan         the project refunds   Travis
-   projects               │
-   shop          8 left   │   ✢ developer 13:34
-   csv-export  asks you   │   │ Dates follow the shop's country now, and so
-   ios-pairing   4 left   │   │ do decimal commas. The tests cover four
-   12 quiet               │   │ countries. `cargo test -p export` passes.
-                          │
-   its bots               │     ◆ #80 is finished: done?
-    ✹  Travis             │     edited   crates/export/src/csv.rs  +84 -3
-    ✢  developer  ◆ #61   │              crates/export/src/date.rs  +31 -0
-    ❋  qa                 │              crates/export/tests/csv.rs  +41 -2
-    ✺  designer           │       y  done · starts developer on #83
+                          │       mention      mentioned you in…  developer
+   channels               │
+   # all                  │   ✢ developer 13:34
+                          │   │ Dates follow the shop's country now, and so
+   bots                   │   │ do decimal commas. The tests cover four
+    ✹  lead               │   │ countries. `cargo test -p export` passes.
+    ✢  developer          │
+    ❋  qa                 │     ◆ #80 is finished: done?
+                          │     edited   crates/export/src/csv.rs  +84 -3
+                          │              crates/export/src/date.rs  +31 -0
+                          │              crates/export/tests/csv.rs  +41 -2
+                          │       y  done · starts developer on #83
                           │       n  not done · say what's missing, and
                           │          developer works on
                           │
                           │
                           │
                           │
+                          │
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ item   tab pick   o open the card   esc back to the chat          ● on
+   ↑/↓ item   tab pick   y done   n not done   esc back to the chat      ● on
 ```
+
+The sidebar is today's until part 2 is built. In a wider terminal the footer names `o its card` too.
 
 At 120×40 the rows are the same, with the ask card's blank rows between its parts.
 
@@ -856,12 +866,16 @@ At 120×40 the rows are the same, with the ask card's blank rows between its par
 - **`y`** says what it starts: `done · starts developer on #83`, every bot and card by name, wrapped and never
   cut. If it starts nothing it's `done`.
 - **`n`** opens the card, from Waiting too, with the keys in its prompt. Nothing is sent without words. `esc`
-  leaves the ask as it was. Any message of yours on a finished card that names nobody does the same as `n`.
+  leaves the ask as it was. The ask stays drawn above the prompt while you write, with nothing picked. Any
+  message of yours on a finished card that names nobody does the same as `n`.
 - **`edited`** is the files the run changed with its edit tools, each with its lines in and out, in the box,
   uncolored. That's why it isn't called `changed`: a command may have changed more, and the line of
   steps over it counts the commands. Five files, then `⋯ 4 more files: forge approval show 31 shows them`.
   With none it's `edited   no files`.
-- **A message too long for Waiting** is cut in the middle, as a mention's is. The ask never is.
+- **A message too long for Waiting** is cut from its end, as a mention's is, and a line says how much is left
+  and that `o` opens the card. The ask never is.
+- **If the run had read content from outside,** `! developer had read content from outside` stands under the
+  title, in `bad`, after the line that says what has changed.
 - **If the card or what it starts has changed,** your answer isn't taken, and the ask comes again with
   `! What it starts has changed since. This is how it is now.` under its title, in `bad`.
 - **The kind in Waiting's list** is `done?`, and it stands before the others: it holds up the most.
