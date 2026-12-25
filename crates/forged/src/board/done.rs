@@ -25,14 +25,15 @@ use forge_store::{Connection, StoreError, Tx, file_changes, messages, runs};
 
 impl Starter {
     /// Ask whether `card` is done, now that `ended` on it by itself; not if
-    /// it's in Done already, or something works on it still.
+    /// it's in Done already. Nothing else works on it: no work on a card
+    /// starts while other work there goes on ([`cards::going`]).
     pub(super) fn ask_done(
         &self,
         tx: &mut Tx<'_>,
         card: &Card,
         ended: Ended<'_>,
     ) -> Result<(), StoreError> {
-        if card.column == Column::Done || cards::going(tx.conn(), card)?.is_some() {
+        if card.column == Column::Done {
             return Ok(());
         }
         let (workflow, runs) = match ended {

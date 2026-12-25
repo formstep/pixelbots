@@ -411,6 +411,27 @@ async fn your_no_is_words_that_its_bot_works_on_with() {
     assert!(texts(&client, "#1").await.contains(&words.to_string()));
 }
 
+/// Any other ask would drop them: you'd think its bot had read them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_of_another_kind_takes_no_words() {
+    let (d, _dir) = Daemon::start_in_app([command("ls")], |_| {}).await;
+    let (client, mut notes) = d.watcher().await;
+    let first = export(&client).await;
+    ready(&client, &first).await;
+    let ask = next_ask(&mut notes).await;
+    let refused = not_done(&client, ask, "add a header").await;
+    assert_refused(
+        &refused.expect_err("it's about a command"),
+        code::INVALID_PARAMS,
+        "only an ask whether a card is done takes words",
+    );
+    assert_eq!(
+        approval(&client, ask).await.status,
+        ApprovalStatus::Pending,
+        "nor is it answered"
+    );
+}
+
 /// What you write on the card without a name does what `n` does, and what
 /// goes on with the card ends its ask.
 #[tokio::test(flavor = "multi_thread")]
