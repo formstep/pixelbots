@@ -1,399 +1,387 @@
-<!-- designer's report of run #422 on card #175, whole and word for word, saved by the operator. The final version replaces it. -->
+# The terminal after the review
 
-@you The drawings are below and need your yes; nothing is built or committed. They cover all eight points, but **I couldn't read `ux.md`**: it's outside the folder I may read, and there's no copy in the repository. I worked from your list, the documents, the code and the screens the tests print. Part 9 settles the contradictions I found there, which may not be all of ux.md's part 2. If you copy that part onto this card, I'll check it against these drawings.
+Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
+found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
+older drawing, ADR 54 or ADR 55 says something else. Not built yet: cards #149, #171, #172, #179, #182, #183
+and #184 build it, and correct the older documents as they do.
 
-**Four choices to check**
-1. **`b` and `esc` in the columns go back to what was lit before, and `⏎` goes to the card you found.** A look at the columns then never loses your place. The earlier drawing always went to the card.
-2. **`i` opens the page about a project,** across the whole width.
-3. **One `⏎` leads into an ask at every size,** and it never answers.
-4. **`· new` goes away when you open the project on the iPhone only if the phone may tell Forge so.** That's a new call in the relay's spec, which is yours. Without it, only opening it on the Mac counts.
+What isn't drawn here isn't wanted: leave it out, or ask.
 
-A script counted the width of every row. In the 164×44 drawings, `[16 blank rows]` stands for that many. They leave out what's the same on all of them: the header (drawn once, in part 1), the rules and the prompt's blank rows.
+**Three choices Onur accepted**
 
-## 1. The columns, behind `b`
+1. Under the columns the prompt always asks the lead. To write to a card's own bot, open the card first.
+2. A project opens with the keys on `chat`. `↓` goes to the cards. After that you come back to where you were.
+3. A file's older versions aren't shown. They're kept, and the lead can put one back.
 
-80×24:
+## The header
+
+60, 80, 120 and 164:
 ```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
-   csv-export
-   ‹ ready 1                  in progress 2              review 0 ›
-   starts a card's bot
-   #63 Document the CSV     › #61 Export endpoint GET
-       columns                    /orders.csv
-    ✢  waits for #61           ✢  ◆ asks you
-                              #62 Export button
-                               ✺  ● working
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────
-   about       An endpoint that gives a shop's orders as CSV, for the same
-               filters as the list.
-   then        #63 starts when #61 is done
-
-────────────────────────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
-────────────────────────────────────────────────────────────────────────────────
-   ←/→ column   ↑/↓ card   ⏎ in list   tab write   ^c stop   esc back    ● on
-```
-
-60×20:
-```
-   ✹ Travis projects knowledge factory settings       ◆ 3
+   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
 ────────────━━━━━━━━────────────────────────────────────────
-   csv-export
-   ‹ ready 1           in progress 2       review 0 ›
-   starts a card's
-   bot
-   #63 Document the  › #61 Export
-       CSV columns         endpoint GE…
-    ✢  waits for #…     ✢  ◆ asks you
-                       #62 Export
-                           button
-                        ✺  ● working
-────────────────────────────────────────────────────────────
-   #61 Export endpoint GET /orders.csv
-   about       An endpoint that gives a shop's orders as…
-   then        #63 starts when #61 is done
-────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
-────────────────────────────────────────────────────────────
-   ←/→ column   ↑/↓ card   ⏎ in list   esc back      ● on
+```
+```
+   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────
+```
+```
+   ✹ Travis  projects  knowledge  factory  settings                                             ◆ 3 waiting ^o   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────────────────────────────────────────────
+```
+```
+   ✹ Travis  projects  knowledge  factory  settings                                                                                         ◆ 3 waiting ^o   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+```
+The factory page in your own factory, at 80 and 120:
+```
+   ✹ Travis  projects  knowledge  factory  settings   ◆ 3 waiting   forge-dev
+```
+```
+   ✹ Travis  projects  knowledge  factory  settings                                ◆ 3 waiting ^o   forge-dev / forge
 ```
 
-164×44:
+- **`^o`** is `muted`. It's there while something waits, on every page but Travis's own.
+- **Where it doesn't all fit,** these go in this order: `^o`, the project, the factory's name (cut to 8 columns, then gone), one of the two columns between the tabs, the lead's name (cut to 8), the word `waiting`. The number never goes.
+- **`^o` comes back** where something that went leaves it room, as at 60. The tabs never move for it.
+- **The project** stands after the factory only on the factory page and in Settings.
+
+## A project
+
+80×24, as it opens:
 ```
-   forge   ✹ Travis  projects  knowledge  factory  settings                                                                                 ◆ 3 waiting ^o   acme
-─────────────────────━━━━━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────
+   shop
+ › chat     ✹ Travis · Semicolons are on #83 now, and #88 waits for it.
+   files    ! websites.md · plan.md · 2 more
+   about    What belongs to no feature: small fixes, and the upkeep of the s…
 
-   csv-export
+   ‹ backlog 11                                                     done 21 ›
+   ready 3                    in progress 4              review 1
+   #88 Tax rates for 2026     #83 Semicolons, not co…    #80 Refund a part of…
+    ✢  waits for #83           ✢  ● working               ✽  ◆ finished
+   #90 Unpair a lost phone    #84 Retry a failed pay…
+    ✶  waits for #86           ✢  × failed
+   #91 Faster search          #85 Check the file in…
+    ✢  waits for #83           ❋  ◆ asks you
+                              #86 Pair on the same n…
+                               ✶  ● working
 
-   backlog 0                        ready 1                          in progress 2                    review 0                         done 1
-                                    starts a card's bot
 
-                                    #63 Document the CSV columns   › #61 Export endpoint GET                                           #58 Paginate GET /orders
-                                     ✢  waits for #61                    /orders.csv                                                    ✢  developer
-                                                                      ✢  ◆ asks you
 
-                                                                     #62 Export button
-                                                                      ✺  ● working
-[16 blank rows]
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-   about       An endpoint that gives a shop's orders as CSV, for the same filters as the list.
-   then        #63 starts when #61 is done
-[4 blank rows]
-   Write to developer: it reads it when its run ends · @ another bot
-
-   ←/→ column   ↑/↓ card   ⏎ in list   tab write   ^c stop   esc back   v details   o open run                                      ● Forge is on · 1 bot working
-```
-
-- **In:** the lit card stays lit. From the project's name, the first column with a card is lit. With a file lit, `b` does nothing and isn't named. On the page of all projects there is no `b`.
-- **Out:** `b` or `esc` goes back to what was lit. `⏎` lights the card in the list, with the keys on the list.
-- **`tab`** writes on the lit card, in that card's own draft. `esc` from the prompt comes back to the columns.
-- **`for` goes** from the rows below: the prompt names the bot. The card's title stands there only where its column cuts it.
-- **`^j/^k`** go to the next project's list. **`/board`** opens the columns of the project you're in, else of the one you were in last, else of the main one.
-- **At 60 columns** `tab` and `^c` work but aren't named.
-- **No card:** the names and `0`, and the prompt says `Ask Travis for a card · @ another bot`. **Loading, failed and Forge off** stay as the list has them, under the project's name.
-
-## 2. About a project, behind `i`
-
-80×24:
-```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
-   csv-export
-   in       ~/code/shop
-   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa
-
-   instructions
-   Customers can export their orders as CSV, so that their bookkeeping opens
-   them without work by hand.
-   Semicolons, not commas.
-
-   routines
-   check-the-export                              next mon 09:00
-   0 9 * * 1 · starts qa
-
-   used                                           tokens   runs
-   today                                             84k      6
-   this week                                        410k     31
-
-   … 4 more lines · pgdn
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis about csv-export, or to change it · @ another bot
+   Ask Travis for something · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ scroll   tab ask   esc back   ←/→ screens                ● Forge is on
+   ↑/↓ pick   ⏎ open   tab ask   esc projects   ←/→ screens     ● Forge is on
 ```
 
-60×20:
+60×20, with a card lit:
 ```
-   ✹ Travis projects knowledge factory settings       ◆ 3
+   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
 ────────────━━━━━━━━────────────────────────────────────────
-   csv-export
-   in       ~/code/shop
-   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa
-
-   instructions
-   Customers can export their orders as CSV, so that
-   their bookkeeping opens them without work by hand.
-   Semicolons, not commas.
-
-   routines
-   check-the-export                        next mon 09:00
-   0 9 * * 1 · starts qa
-
-   … 8 more lines · pgdn
+   shop
+   chat     ✹ Travis · Semicolons are on #83 now, and…
+   files    ! websites.md · plan.md · 2 more
+   about    What belongs to no feature: small fixes, and…
+   ‹ backlog 11 · ready 3                       done 21 ›
+   in progress 4                 review 1
+   #83 Semicolons, not commas    #80 Refund a part of an
+    ✢  ● working                     order
+   #84 Retry a failed payment     ✽  ◆ finished
+    ✢  × failed
+ › #85 Check the file in Exc…
+    ❋  ◆ asks you
+   #86 Pair on the same netw…
+    ✶  ● working
 ────────────────────────────────────────────────────────────
-   Ask Travis about csv-export, or to change it
+   Ask Travis about #85 · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ scroll   tab ask   esc back          ● Forge is on
+   ↑/↓ card   ←/→ column   ⏎ open   esc projects     ● on
 ```
 
-164×44:
+164×44, without its rules and the prompt's blank rows:
+```
+   ✹ Travis  projects  knowledge  factory  settings                                                                                         ◆ 3 waiting ^o   acme
+
+   shop
+
+   chat     ✹ Travis · Semicolons are on #83 now, and #88 waits for it.
+   files    ! websites.md · plan.md · 2 more
+   about    What belongs to no feature: small fixes, and the upkeep of the shop itself.
+
+   backlog 11                       ready 3                          in progress 4                    review 1                         done 21
+
+   #97 Gift cards                   #88 Tax rates for 2026           #83 Semicolons, not commas       #80 Refund a part of an order    #79 Paginate GET /orders
+    ✺  designer                      ✢  waits for #83                 ✢  ● working                     ✽  ◆ finished                    ✢  developer
+
+   #98 Dark mode for the till       #90 Unpair a lost phone          #84 Retry a failed payment                                        #78 Export endpoint
+    ✺  designer                      ✶  waits for #86                 ✢  × failed                                                       ✢  developer
+
+   #99 Print a receipt twice        #91 Faster search              › #85 Check the file in Excel                                       #77 Search by customer
+   unassigned                        ✢  waits for #83                 ❋  ◆ asks you                                                     ❋  qa
+
+   #101 Sort customers by name                                       #86 Pair on the same network                                      #75 A receipt by mail
+    ✢  developer                                                      ✶  ● working                                                      ✢  developer
+[15 rows: backlog and done go on]
+   3 more                                                                                                                              12 more
+   Ask Travis about #85 · @ another bot
+   ↑/↓ card   ←/→ column   ⏎ open   tab ask   ⇧tab hide   esc projects   v details                                                 ● Forge is on · 2 bots working
 ```
 
-   csv-export                                                                                        routines
-   in       ~/code/shop                                                                              check-the-export                              next mon 09:00
-   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa                                               0 9 * * 1 · starts qa
+- **How many columns:** two at 60, three at 80, and all five from 120. None is wider than 40 cells.
+- **An empty column isn't shown.** A project without cards has only the rows, and the prompt says `Ask Travis for a card`.
+- **Columns out of view** are named with their counts in one `muted` row, on the side where they are. `asks you` follows in the accent if one of their cards does. The row goes when all columns fit.
+- **Where you are:** the lit card with its `›`. At first the middle column is the one at work.
+- **`↑`** from a column's top card goes to `about`. `↓` from there goes back to the column you were in.
+- **The `chat` row** shows the newest message and who wrote it, or `◆` and the question if something there asks you.
+- **`files`** is there once a project has some. A card's number is never cut in half.
+- **Styles:** the project's and columns' names are `strong`, the row names `muted`, and the lit row or card `picked`. Without colour the lit one is reversed.
+- **Loading, failed and Forge off** say what they say today, under the rows.
 
-   instructions                                                                                      used                                           tokens   runs
-   Customers can export their orders as CSV, so that their bookkeeping opens them without work by    today                                             84k      6
-   hand.                                                                                             this week                                        410k     31
-   Semicolons, not commas.
-                                                                                                     today by bot
-                                                                                                     ✢ developer                                       61k      4
-                                                                                                     ✺ designer                                        14k      1
-                                                                                                     ❋ qa                                               9k      1
-[23 blank rows]
-   Ask Travis about csv-export, or to change it · @ another bot
+## A card, opened
 
-   tab ask   ⇧tab hide   esc back   ←/→ screens   / commands   ! shell                                                              ● Forge is on · 1 bot working
 ```
+   #85 Check the file in Excel
+   shop · in progress · ❋ qa
+   … what it asks for is above · home
+   │ The file opens. Now the tests, before I call it checked.
+     · 1 edit · 9 reads
 
-- **`i`** works on the project's list, whatever is lit, and in the text beside it. `i` again or `esc` goes back to what was lit.
-- **The footer names `i about`** when the project's name is lit, and beside a card only where every key fits.
-- **Two sides from 110 columns:** the right one is 60 wide with 4 blank cells before it. Below that it's one text, and `routines` and `used` are at most 60 wide.
-- **Styles:** the name and headings are `strong`. `in`, `bots`, a routine's second row and all numbers are `muted`. Without colour nothing is lost.
-- **In the project's chat,** a click on `… more` opens this page instead of unfolding the text there.
-- **The main project** has `· main: work that names no project is for it` after its name, `muted`.
-- **`in`** can also say `no folder · its bots work without files`, or in the accent `! shop isn't linked on this Mac · forge folder link shop <path>`.
-- **No instructions:** `none yet`, `muted`. **No routine, or nothing used:** that group isn't there. Loading and failed stay as in project-files-screens.md part 6.
-
-## 3. A bot's question
-
-80×24, after `⏎`:
-```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
-                              #61 Export endpoint GET /orders.csv
-   csv-export                 in progress · ✢ developer · then #63 starts
-                              … what it asks for is above · home
-   backlog 0                    · 1 edit · 2 commands · 9 reads
-
-   ready 1                      ◆ developer wants to run a command
-   #63 Document the … ✢         $ cargo test --workspace --locked
-                                in       ~/code/shop
-   in progress 2                reason   check the fix
-   #61 Export endpoi… ✢ ◆       as you, on this Mac
-   #62 Export button  ✺ ●         1  allow once
-                                  2  allow for this run · recommended
-   review 0                       3  always allow `cargo test …` for
-                                     developer, on this Mac
-   done 1                         4  always allow, and share with the team
-   #58 Paginate GET … ✢              · proposes developer's bot.toml
-                                  n  deny
-                                  e  edit the command first
-────────────────────────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
-────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc its cards    ● on
-```
-
-60×20, one `⏎` from the list:
-```
-   ✹ Travis projects knowledge factory settings       ◆ 3
-────────────━━━━━━━━────────────────────────────────────────
-   #61 Export endpoint GET /orders.csv
-     ◆ developer wants to run a command
+     ◆ qa wants to run a command
      $ cargo test --workspace --locked
      in       ~/code/shop
-     reason   check the fix
+     reason   check the export
      as you, on this Mac
        1  allow once
        2  allow for this run · recommended
-       3  always allow `cargo test …` for developer, on
-          this Mac
-       4  always allow, and share with the team
-          · proposes developer's bot.toml
+       3  always allow `cargo test …` for qa, on this Mac
+       4  always allow, and share with the team · proposes qa's bot.toml
        n  deny
        e  edit the command first
-────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
-────────────────────────────────────────────────────────────
-   ↑/↓ pick   tab write   esc its cards     ● Forge is on
+
+────────────────────────────────────────────────────────────────────────────────
+   Write to qa: it reads it when its run ends · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc back         ● on
 ```
 
-164×44:
+The ask has the keys at once, but no answer is picked, so a second `⏎` does nothing. The project's name is new in the facts row. `esc` always leads to the project, on this card.
+
+## The three rows, opened
+
+**Chat.** It works as Travis's chat does: you type at once.
+```
+   shop · chat
+
+   ▌ you 14:01
+   ▌ Excel here needs semicolons, not commas.
+
+   ✹ Travis 14:03
+   │ Then the export should follow the shop's country. I made #83 for
+   │ developer; #88 waits for it.
+     · 2 steps
+
+     ● #83 started · ✢ developer · 14:06
+     ● #85 started · ❋ qa · 14:10
+
+   ▌ you 14:11
+   ▌ Is that on a card yet?
+
+   ✹ Travis 14:12
+   │ Semicolons are on #83 now, and #88 waits for it.
+────────────────────────────────────────────────────────────────────────────────
+   Ask Travis for something · @ another bot · / commands
+────────────────────────────────────────────────────────────────────────────────
+   ⏎ send   pgup/pgdn read   esc back                           ● Forge is on
 ```
 
-   csv-export                                     #61 Export endpoint GET /orders.csv
-                                                  in progress · ✢ developer · then #63 starts
-   backlog 0
-                                                  ✹ Travis 10:02
-   ready 1                                          An endpoint that gives a shop's orders as CSV, for the same filters as the list.
-   #63 Document the CSV columns
-    ✢  developer · waits for #61                  ✢ developer 10:28
-                                                    The filters are the list's own, so only the writer is new.
-   in progress 2                                    · 1 edit · 2 commands · 9 reads
-   #61 Export endpoint GET /orders.csv
-    ✢  developer · ◆ asks you                       ◆ developer wants to run a command
+**Files.** It's laid out as the `knowledge` tab is, with the text beside the list from 110 columns.
+```
+   shop · files
+ › ! websites.md                                           researcher · today
+   plan.md                                                     writer · today
+   contacted.csv                                           writer · yesterday
+   mail-texts.md                                              writer · dec 22
+────────────────────────────────────────────────────────────────────────────────
+   ! Written after its run read untrusted content
 
-   #62 Export button
-    ✺  designer · ● working                         $ cargo test --workspace --locked
+   Websites that could link to us
+   ──────────────────────────────
 
-   review 0                                         in       ~/code/shop
-                                                    reason   check the fix
-   done 1
-   #58 Paginate GET /orders
-    ✢  developer                                    as       you, on this Mac
+   Nine sites, the likeliest first. Checked on December 25.
 
-                                                      1  allow once
-                                                      2  allow for this run · recommended
-                                                      3  always allow `cargo test …` for developer, on this Mac
-                                                      4  always allow, and share with the team · proposes developer's bot.toml
-                                                      n  deny
-                                                      e  edit the command first
-[8 blank rows]
-   Write to developer: it reads it when its run ends · @ another bot
-
-   ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc its cards   ⇧tab hide                                                   ● Forge is on · 1 bot working
+   Site               Why it fits          Asked
+   ─────────────────  ───────────────────  ──────
+   tills.example      reviews tills        no
+   cafes.example      lists café tools     no
+   … 11 more lines · pgdn
+────────────────────────────────────────────────────────────────────────────────
+   Ask Travis about this file · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ file   pgup/pgdn read   tab ask   esc back               ● Forge is on
 ```
 
-In Travis's chat the page stays as drawn in project-page-screens.md part 7. Its footers at 80 and 60 are below; at 164, `o its card` comes before `esc later`:
+**About.** The facts come first, so long instructions never push them away.
 ```
-   ↑/↓ pick   1–4 allow   n deny   e edit   tab next   esc later         ● on
-```
-```
-   ↑/↓ pick   tab next   esc later          ● Forge is on
+   shop · about
+   folder   ~/code/shop
+   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer   ✶ ios-dev
+   routines check-the-export · next mon 09:00 · starts qa
+            nightly-e2e · off after failing
+   used     84k tokens today · 410k this week
+
+   What belongs to no feature: small fixes, and the upkeep of the shop itself.
+
+   Prices are kept in the smallest coin, never as decimals.
+   A receipt that was printed never changes.
+[7 blank rows]
+────────────────────────────────────────────────────────────────────────────────
+   Ask Travis about shop, or to change it · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on
 ```
 
-- **One `⏎` at every size.** Under 64 columns it opens the card with the ask holding the keys. No answer is picked yet, so a second `⏎` answers nothing, and the ask still takes no key for its first moment on screen.
-- **`tab`** on a card or in a project writes there, and the ask takes no key while you write. With Travis it opens the next item, and `⇧tab` the one before. Elsewhere `⇧tab` hides the prompt.
-- **In a narrow footer the answers go before `tab`,** because the ask shows each answer by its key.
+## The projects page
 
-## 4. `←/→`
-
-They change the tab everywhere, except in five places where they have a job of their own:
-
-| Where | `←/→` |
-|---|---|
-| The prompt | the cursor |
-| An ask that has the keys | nothing |
-| The columns | the column |
-| A project file's text | its versions; nothing if there's only one |
-| The list's width in Settings, while you change it | narrower, wider |
-
-- **The `‹…›` goes.** The header looks the same wherever the keys are, and a tab opens with the keys on its list.
-- **`↑` on a list's first row stays there.** `esc` on a tab's first list does nothing and isn't named. On a page that the factory opens, it still goes back.
-- **In Travis's chat** `esc` leaves the prompt, and its label is `esc read`, not `esc screens`. The footer is then:
 ```
-   ←/→ screens   ↑/↓ scroll   tab what waits   ⏎ or type to write        ● on
-```
-- **If you come to Travis by arrows,** the newest ask is open but takes no key until `⏎`. Its answers' keys are `muted`, and typing writes to him. `^o` and `tab` go straight into it.
-```
-   ←/→ screens   ⏎ answer   tab next   esc later                ● Forge is on
-```
-
-## 5. The projects page
-
-80×24:
-```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
-   shop                                                          × #84 failed
+   shop                                                            ◆ asks you
    What belongs to no feature: small fixes, and the upkeep of the shop itsel…
    backlog 11 · ready 3 · in progress 4 · review 1         ✢ developer on #83
 
- › gift-cards · new
+ › gift-cards
    A customer buys a card with an amount on it, and pays with it later.
-   backlog 4                                                       no bot yet
+   backlog 4
 
    csv-export                                                      ◆ asks you
    Customers can export their orders as CSV, so that their bookkeeping opens…
-   ready 1 · in progress 2 · done 1                        ✢ developer on #61
+   ready 1 · in progress 2 · done 1                         ✺ designer on #62
 
-   refunds                                            × 2 failed · ◆ asks you
+   refunds
    A shop gives the money back for an order, whole or in part.
-   backlog 1 · in progress 3                                      ❋ qa on #71
+   backlog 1 · in progress 3                                ✽ reviewer on #71
 
-   ↓ 9 more   failed   asks you
-   4 quiet
+   ↓ 13 more   asks you
+
 ────────────────────────────────────────────────────────────────────────────────
    Ask Travis for something · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project   ⏎ open   tab ask   ←/→ screens                 ● Forge is on
 ```
 
+`4 quiet` isn't needed: quiet projects simply stand last. `failed`, `new`, `no bot yet` and the time at the right go too.
+
+## The limit switch
+
+```
+ › go on after a limit         on
+
+   Work that stopped at your Claude limit goes on by itself once it resets.
+   Off: Forge asks you first.
+```
+Forge's line in the chat, with the switch on and then off:
+```
+     ● Claude's limit is reached · work goes on by itself at 14:05
+     ● Claude's limit is reached · Forge asks you at 14:05
+```
+With it off, this one item stands with Travis after the reset:
+```
+     ◆ Claude's limit has reset: may 3 runs go on?
+     #83 Semicolons, not commas · #86 Pair on the same network · 1 more
+       y  go on
+```
+- **It counts as one** in `◆ N waiting`. Its key is `y`, as yes is everywhere else.
+- **On a card** its run says `◆ can go on`. Once opened, `y` lets that run go on and `^c` ends it.
+
+## The usage page
+
 60×20:
 ```
-   ✹ Travis projects knowledge factory settings       ◆ 3
-────────────━━━━━━━━────────────────────────────────────────
-   shop                                      × #84 failed
-   What belongs to no feature: small fixes, and the upke…
-   backlog 11 · ready 3 · in progress 4 · review 1
+   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
+───────────────────────────────━━━━━━━──────────────────────
+   Your limits · all your use counts, also outside Forge
 
- › gift-cards · new
-   A customer buys a card with an amount on it, and pays…
-   backlog 4                                   no bot yet
+   Claude                            used          resets
+   session                            47%  tomorrow 01:00
+   week                               49%       tue 10:00
+   week, Fable                        41%       tue 10:00
 
-   csv-export                                  ◆ asks you
-   Customers can export their orders as CSV, so that the…
-   ready 1 · in progress 2 · done 1    ✢ developer on #61
+   Used in this factory            tokens     of 2M a day
+   wed dec 23                        1.3M             65%
+   thu dec 24                        1.2M             60%
+   today                             412k             21%
 
-   ↓ 10 more   failed   asks you
-   4 quiet
+   needed you   3 asks today, answered in 4 min on
+   … 2 more lines · pgdn
 ────────────────────────────────────────────────────────────
    Ask Travis for something · @ another bot · / commands
 ────────────────────────────────────────────────────────────
-   ↑/↓ project   ⏎ open   tab ask           ● Forge is on
+   ↑/↓ pick   esc list   pgup/pgdn read   tab ask    ● on
 ```
+80×24:
+```
+   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
+──────────────────────────────────━━━━━━━───────────────────────────────────────
+   Your limits · all your use counts, also outside Forge
 
+   Claude                                                used          resets
+   session                                                47%  tomorrow 01:00
+   week                                                   49%       tue 10:00
+   week, Fable                                            41%       tue 10:00
+
+   Used in this factory                                tokens     of 2M a day
+   wed dec 23                                            1.3M             65%
+   thu dec 24                                            1.2M             60%
+   today                                                 412k             21%
+
+   needed you   3 asks today, answered in 4 min on average
+   went wrong   2 runs failed
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+   Ask Travis for something · @ another bot · / commands
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   esc list   tab ask   ←/→ screens   ! shell        ● Forge is on
+```
 164×44:
 ```
 
-   shop                                                                                    × #84 failed
-   What belongs to no feature: small fixes, and the upkeep of the shop itself.
-   backlog 11 · ready 3 · in progress 4 · review 1                           ✢ developer on #83 · 14:06
+   needs a look                                                                             Your limits · all your use counts, also outside Forge
+    ×  ops            22:10  failed · cargo test exited 101
+    ×  heal-incident  switched itself off after failing                                     Claude                                           used          resets
+    !  sentry         needs connecting on this Mac                                          session                                           47%  tomorrow 01:00
+                                                                                            week                                              49%       tue 10:00
+   now                                                                                      week, Fable                                       41%       tue 10:00
+    ◆  designer       #62 Export button · asks you
+    ●  developer      #61 Export endpoint GET /orders.csv · 12 min                          Used in this factory                           tokens     of 2M a day
+                                                                                            wed dec 23                                       1.3M             65%
+   next                                                                                     thu dec 24                                       1.2M             60%
+       nightly-e2e    tomorrow 12:00  qa
+                                                                                            needed you   3 asks today, answered in 4 min on average
+   done lately                                                                              went wrong   2 runs failed
+    ✓  reviewer       22:11  The commit is fine as it is.
+    ✓  developer      22:09  Two tests were wrong.
 
- › gift-cards · new
-   A customer buys a card with an amount on it, and pays with it later.
-   backlog 4                                                                         no bot yet · 13:50
-
-   csv-export                                                                                ◆ asks you
-   Customers can export their orders as CSV, so that their bookkeeping opens them without work by hand.
-   ready 1 · in progress 2 · done 1                      ✢ developer on #61 · ✺ designer on #62 · 10:41
-
-   refunds                                                                      × 2 failed · ◆ asks you
-   A shop gives the money back for an order, whole or in part.
-   backlog 1 · in progress 3                                                       ❋ qa on #71 · dec 24
-
-   4 quiet
-[18 blank rows]
+   factory
+       bots
+       routines
+       connections
+ ›     usage          412k of 2M tokens
+       runs
+       log
+[12 blank rows]
    Ask Travis for something · @ another bot · / commands
 
-   ↑/↓ project   ⏎ open   tab ask   ⇧tab hide   ←/→ screens   ! shell                                                                               ● Forge is on
+   ↑/↓ pick   tab ask   ⇧tab hide   p pause all   ←/→ screens   ! shell                                                                             ● Forge is on
 ```
+- **Today's row** goes beside the list, because the list's own line has it, as now. If today is the week's only day, the table goes too.
+- **A used budget:** `Routines start nothing more today: the budget is used.` stands right under the table, in the accent.
+- **Loading or failed:** the heading, and `loading…` or `× can't be read: ‹why›` under it.
+- **Styles:** `Used in this factory` is `strong`, the numbers and column heads `muted`.
+- **A full week** still fits whole at 80×24.
 
-- **Failed** means a card that isn't done and whose newest run failed. It goes when a new run starts or the card is done.
-- **Its style:** `×` and `failed` are `bad`. The number is a link: a click opens the card.
-- **A name too long is cut;** what stands at its right never is. The last row says `failed` in `bad` and `asks you` in the accent if a project out of view has one.
-- **`· new`:** the dot is `muted` and the word is `text`. It goes once you've opened the project. Projects from before the update, and a new factory's first one, count as opened.
-
-## 6. A reached limit
+## A reached limit
 
 It stands at the right of the footer on every page, in the accent, in place of `● Forge is on`. The longest form that fits is used:
 
@@ -402,22 +390,6 @@ It stands at the right of the footer on every page, in the accent, in place of `
 | `! at Claude's limit until 14:05` | `! at Claude's limit` |
 | `! at a limit until 14:05` | `! at a limit` |
 | `! at a limit` | the same |
-
-The project's list at 60 and 80, with a card that asks lit, and Travis's prompt at 80:
-```
-   ↑/↓ card   ⏎ answer   esc projects        ! at a limit
-```
-```
-   ↑/↓ card   ⏎ answer   tab write   ^c stop   esc projects      ! at a limit
-```
-```
-   ⏎ send   esc read   tab what waits         ! at Claude's limit until 14:05
-```
-
-At 164:
-```
-   ↑/↓ card   ⏎ answer   tab write   ^c stop   i about   b columns   esc projects   ←/→ screens   v details                       ! at Claude's limit until 14:05
-```
 
 - **The shortest form never goes;** keys give way first. On another day it's `until tomorrow 01:00` or `until tue 10:00`.
 - **It comes** when one of Forge's own runs hits the limit. **It goes** when the time has passed or a later run gets through. A limit you reach outside Forge isn't known here until then.
@@ -431,107 +403,20 @@ At 164:
 ```
 - **Said once:** the factory's usage line loses `! at a limit` and keeps `! near a limit`. While the usage table shows its `! reached` row, the footer says `● Forge is on` as always.
 
-## 7. Details and Settings
+## One switch for details
 
-80×24:
-```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-───────────────────────────────────────────────────━━━━━━━━─────────────────────
+- `details` in Settings, off at first, is the only one: each step, run and step numbers, ids, paths and tokens,
+  on every screen. The old values per screen are ignored.
+- `v` shows or hides them in any list, and `/details` in a chat. `v details` is its only label.
+- The factory page always shows its details, so `v` does nothing there. What an ask must show never depends on it.
 
-   This Mac
-   How Forge looks and works on this Mac, kept for next time and never shared
-   with your team.
+## `←/→`
 
- › details                     off
-   colors                      on
-   the mouse                   Forge takes it
-   the prompt                  shown
-   the list's width            26 columns, by the terminal's width
+They change the tab, except in three places where they have a job of their own: in the prompt they move the
+cursor, on a card they change the column, and on an ask that has the keys they do nothing. The `‹…›` round a
+tab's name goes. `esc` on a tab's first list does nothing and isn't named.
 
-   Each step, run and step numbers, ids, paths and tokens, on every screen.
-   v shows or hides them in any list, and /details in a chat.
-
-   Secrets
-   Values that commands need, such as an API key. Forge gives one only to the
-   commands a bot.toml grants it, never to the bot; values stay on this Mac
-   and are never shown.
-────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot
-────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens            ● Forge is on
-```
-
-60×20:
-```
-   ✹ Travis projects knowledge factory settings       ◆ 3
-───────────────────────────────────────━━━━━━━━─────────────
-   This Mac
-   How Forge looks and works on this Mac, kept for next
-   time and never shared with your team.
-
- › details                     off
-   colors                      on
-   the mouse                   Forge takes it
-   the prompt                  shown
-   the list's width            hidden under 64 columns
-
-   Each step, run and step numbers, ids, paths and
-   tokens, on every screen.
-   v shows or hides them in any list, and /details in a
-   chat.
-────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot
-────────────────────────────────────────────────────────────
-   ↑/↓ setting   tab ask   ⏎ switch on      ● Forge is on
-```
-
-164×44:
-```
-
-   This Mac
-   How Forge looks and works on this Mac, kept for next time and never shared with your team.
-
- › details                     off
-   colors                      on
-   the mouse                   Forge takes it
-   the prompt                  shown
-   the list's width            46 columns, by the terminal's width
-
-   Each step, run and step numbers, ids, paths and tokens, on every screen.
-   v shows or hides them in any list, and /details in a chat.
-
-   Secrets
-   Values that commands need, such as an API key. Forge gives one only to the commands a bot.toml
-   grants it, never to the bot; values stay on this Mac and are never shown.
-
-   STRIPE_TEST_KEY             not set here
-
-   MCP servers
-   Tools from outside Forge that bots can call, listed in the factory's mcp/servers.toml. Some need
-   connecting on this Mac first.
-
-   github                      token · not connected · × failed
-   files                       needs nothing
-
-   In the factory's files
-   The rest of the factory's settings, and the file that holds each. Edit them in the factory's folder;
-   a change to permissions waits for your yes.
-
-   the factory                 forge.toml · default model, budgets
-   lead                        bots/lead/bot.toml · model, permissions
-   developer                   bots/developer/bot.toml · model, permissions
-[3 blank rows]
-   Ask Travis for something · @ another bot
-
-   ↑/↓ setting   tab ask   ⇧tab hide   ⏎ switch on   ←/→ screens   / commands   ! shell                                             ● Forge is on · 1 bot working
-```
-
-- **`v details`** is the only label, whether they're on or off. `v steps` goes, and so do the install form's own words for `v`.
-- **The switch starts off.** The old values per screen are ignored.
-- **The factory page** always shows its details, so `v` does nothing there. What an ask must show never depends on the switch.
-- **Where the two lists went:** a routine is switched on the factory page. A project's folder, and which project is the main one, stand on its `i` page.
-
-## 8. `#csv-export` alone in the prompt
+## `#csv-export` alone in the prompt
 
 The list over the prompt and its rows stay as they are. Once the whole name is there, the footer says what `⏎` does, at 80 and at 60:
 ```
@@ -543,55 +428,36 @@ The list over the prompt and its rows stay as they are. Once the whole name is t
 
 At 164 it's the 80-column row, with Forge's state in full.
 
-- It opens as `⏎` on the projects page does: the name lit, the keys in its prompt. What you typed is cleared.
+- It opens as `⏎` on the projects page does. What you typed is cleared.
 - With half a name, or another row picked, `⏎` fills in as today. A name no project has is sent as a message, as a card's unknown number is.
 
-## 9. Contradictions I found, and how each is settled
+## Every key
 
-1. **`⏎` in the columns** opened the card's page, whose `esc` led back to the columns. Now it leads to the list, and `esc columns` goes.
-2. **`tab ask` or `tab write`:** the label follows the prompt. It's `ask` where that begins with `Ask`, and `write` where it begins with `Write`.
-3. **`tab` in an ask** was the next answer in one document and the next item in another. Point 3 of your list settles it.
-4. **An ask took keys while you were only passing** in Travis's chat, but not beside a project's list. Now it doesn't in either.
-5. **`esc screens`** named a place that no longer exists. It's `esc read` in a chat and nothing on a list.
-6. **`waits for Claude` stood after `◆`,** the mark for what asks you, though it wasn't in the header's count.
-7. **The header at 60 columns:** project-page-screens.md has `◆ 3 waiting`. With `knowledge` only `◆ 3` fits, as project-files-screens.md has it.
-8. **`v`** was `steps`, `details` or the install form's words. It's `details`.
-9. **`e edit command`** becomes `e edit`, so that `tab write` fits at 80 columns.
+| Key | Projects page | A project | A card | Chat | Files, about |
+|---|---|---|---|---|---|
+| `↑/↓` | project | row or card | scroll, or pick an answer | your text's rows | file, or scroll |
+| `←/→` | screens | on a card the column, on a row the screens | nothing | the cursor | screens |
+| `⏎` | open | open | give the picked answer | send | nothing |
+| `esc` | nothing | projects | its project | its project | its project |
+| `tab` | ask Travis | ask Travis | write to its bot | fill in a name | ask Travis |
+| `pgup/pgdn` | a page | nothing | read | read | read |
+| `home/end` | first, last | `chat`, the column's last card | what it asks for, newest | the line's ends | top, end |
+| `^c` | nothing | nothing | stop its run | stop the run there | nothing |
+| `space` | nothing | nothing | hold its workflow, or let it go on | a letter | nothing |
 
-## 10. What each earlier drawing loses
+- **On an ask,** its own keys work too: `1–4`, `y`, `n`, `e`.
+- **Everywhere:** `^o` what waits, `v` details (`/details` in a chat), `⇧tab` hide the prompt, `/`, `!`, `^q`.
+- **Gone:** `b`, `i`, `^j/^k`, `o` on a card, and `/board`. `#83` or `#csv-export` alone in the prompt still opens that card or project.
+
+## What each document loses
 
 | Document | What goes |
 |---|---|
-| **project-page-screens.md** | In part 5, `all projects`, `esc columns`, "on the card you're at now", the `for` row and `Ask Travis about #61`. `b columns` on the overview. In part 6, the `←/→`, `tab`, `b` and `⏎` rows of the key table, clashes 1 and 5, and `/board` "else of all". `v steps` everywhere. "`←/→` from the lists of files, factory and settings" under Left out |
-| **project-files-screens.md** | The row `routines and use` in every drawing, its rules for `end` and `↓ more`, and part 4 as a place: its groups move to the `i` page. `b columns` in the footers with a file lit |
-| **travis-first-screens.md** | In part 2b, `esc screens, projects` and "A second `esc` goes to the screens"; "Coming to the chat opens the newest" gets "and by arrows it takes no key until `⏎`". Part 7's unfolded instructions. All of part 8 |
-| **usage-limits-screens.md** | `◆` before `waits for Claude`, `· ! at a limit` in the list's line, `esc screens`, and "Header and footer" under Left out |
+| **ADR 54** | Point 3's cards at the left with the chat or card at the right, and all of point 4 |
+| **project-page-screens.md** | The list and all its rules (parts 1, 3 and 4), `4 quiet`, `b`, the rows under the columns, `^j/^k`. An ask no longer stands beside a list that has the keys |
+| **project-files-screens.md** | Files at the end of the list, `routines and use`, older versions on screen, the use by bot |
+| **travis-first-screens.md** | Part 7's instructions over a project's chat, and part 8 |
+| **usage-limits-screens.md** | Its tables, and `· ! at a limit` in the factory's list |
+| **Settings** | `the list's width` |
 
-## 11. Text for the other documents
-
-**DESIGN.md**
-- **The board's columns:** "With every project's cards on it, a card's last row is its project's name, muted." goes. Add: "They're behind `b`, for one project."
-- **Footer:** add "At a reached limit it says so in place of `● Forge is on`, in the accent, and the shortest form, `! at a limit`, never goes."
-- **Your limits:** "the factory list's usage line then ends in `! near a limit` or `! at a limit`" becomes "the factory list's usage line then ends in `! near a limit`; a reached one is in the footer".
-- **Ask card:** add "`⏎` goes into it once, at every size. In it `tab` writes, or with the lead opens the next item."
-- **New, "About a project":** "Behind `i`, across the whole width: its folder and bots, its instructions whole, its routines and what it used. From 110 columns the last two stand at the right."
-
-**PRODUCT.md:** Projects' "Each is one page: its cards beside what's said." gets "`b` shows the cards in columns, and `i` what the project is told, who's in it and what it used."
-
-**Yours to change**
-- **Spec §17.1:** details are "remembered per screen". One switch now.
-- **Spec §17.2:** the board's `all` and `p`; the lists of projects and routines in Settings.
-- **Spec §17.3:** the navigating state, `‹board›`, `↑` out of a list, and `i`.
-- **ADR 27:** the switch per screen.
-- **ADR 54, point 4:** "and on the list of projects every project's" goes.
-
-## What the build needs
-From developer's answer, by reading the code:
-- **The limit's time** needs a new event from forged. After a restart forged knows nothing of it unless it's stored.
-- **Failed cards** need a new field in the list of projects.
-- **Tokens per project** need a new query.
-- **Work that names no project** counts for the main one, so its tokens include that.
-
-I left developer the rules it must not miss, and commented on #149, which would still have built the columns of all projects.
-
-**Left out:** a key from the projects page to the failed card, because the click and `#84` in the prompt do it. Which limit was reached isn't in the footer either: forged drops that today, and the usage page shows it.
+**Also left out:** `starts a card's bot` under a column's name. A routine that's off shows in `about` and on the factory page. The rows under the columns go because `⏎` shows all of that.
