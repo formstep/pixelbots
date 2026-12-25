@@ -7,6 +7,7 @@ mod activity;
 mod app;
 mod asks;
 mod board;
+mod bot_chat;
 mod calls;
 mod card_page;
 mod cards;
@@ -16,6 +17,7 @@ mod completion;
 mod composer;
 mod details;
 mod dialog;
+mod drafts;
 mod editor;
 mod factory;
 mod files;
@@ -37,6 +39,7 @@ mod overview;
 mod page_prompt;
 mod panes;
 mod picked;
+mod project;
 mod projects;
 mod roll_call;
 mod routines;
@@ -46,7 +49,6 @@ mod selection;
 mod settings;
 mod setups;
 mod shell;
-mod side;
 mod spots;
 mod tabs;
 mod team;
@@ -253,10 +255,8 @@ async fn event_loop(
     let mut records = JoinSet::new();
     // Frames for what moves on screen; it's only waited on while something
     // does, so a still screen is never drawn again for nothing.
-    let mut frames = tokio::time::interval(FRAME);
-    frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut again = tokio::time::interval(READ_AGAIN);
-    again.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut frames = every(FRAME);
+    let mut again = every(READ_AGAIN);
     loop {
         let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
@@ -266,6 +266,7 @@ async fn event_loop(
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
+            () = reach(app.rested_at()) => Some(Input::App(Msg::Rested)),
             _ = again.tick(), if !app.out_of_date().is_empty() => Some(Input::App(Msg::ReadAgain)),
         };
         let Some(first_input) = next else {
@@ -336,6 +337,21 @@ async fn event_loop(
             }
         }
         keep_display(&mut app, &mut kept);
+    }
+}
+
+/// A tick `every` so often; those missed meanwhile are never made up for.
+fn every(period: Duration) -> tokio::time::Interval {
+    let mut ticks = tokio::time::interval(period);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    ticks
+}
+
+/// Wait until `at`, or for ever where there's no such time.
+async fn reach(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending().await,
     }
 }
 

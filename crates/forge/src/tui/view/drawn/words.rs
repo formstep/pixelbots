@@ -61,7 +61,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
         let drawn = buffer(&app, &t, 108, 80);
         let text = rows(&drawn);
-        let mark = divider(&drawn).expect("a sidebar") + 4;
+        let mark = divider(&drawn).expect("a list") + 4;
         let row_of = |words: &str| {
             let found = text.iter().position(|row| row.contains(words));
             let row =
@@ -148,7 +148,7 @@ fn assert_opens(said: &str, before: &[&str]) {
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |rows: Vec<String>| -> Vec<String> {
             let rows = rows.into_iter();
-            // Without color, the sidebar's edge joins the rules it meets.
+            // Without color, the list's edge joins the rules it meets.
             rows.map(|row| row.replace(['│', '`'], " ").replace(['┬', '┴'], "─"))
                 .map(|row| row.trim_end().to_string())
                 .collect()
@@ -170,7 +170,7 @@ fn assert_opens(said: &str, before: &[&str]) {
                 (app.screen, app.board.open)
             };
             assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
-            assert_eq!(clicked(x), (Screen::Board, Some(61)), "{before}{size:?}");
+            assert_eq!(clicked(x), (Screen::Chat, Some(61)), "{before}{size:?}");
             assert_eq!(clicked(x - 1), (Screen::Chat, None), "{before}{size:?}");
         }
     }

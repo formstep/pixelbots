@@ -1,9 +1,9 @@
-//! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the sidebar,
-//! then the open chat: what it is, its messages with what bots did and
-//! are writing, an ask in place, and the composer. With the chat's details
-//! off (spec §17.1) a message's run number and its calls fold away, and a
-//! `!` command's long output folds to its end. A card's page is drawn here
-//! too, over the whole screen: what's written on it is a chat's.
+//! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the open
+//! chat, or beside a project's list the card that's lit there: what it is,
+//! its messages with what bots did and are writing, and an ask in place.
+//! With the details off (spec §17.1) a message's run number and its calls
+//! fold away, and a `!` command's long output folds to its end. The list is
+//! `view::project`'s.
 
 mod arrival;
 mod card;
@@ -21,17 +21,16 @@ use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
+use super::project;
 use super::rows::{Row, paint_targets};
-use super::sidebar::sidebar;
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
-use crate::tui::panes::sidebar_width;
+use crate::tui::panes::list_width;
 use crate::tui::spots::{Pane, Target};
-use crate::tui::tabs::Tab;
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
@@ -47,28 +46,23 @@ use top::{Beside, top};
 /// terminal.
 pub(super) const MEASURE: u16 = 100;
 
-/// The sidebar, the divider and the open chat, side by side in `area`: under
-/// the lead's tab the chat has all of it.
+/// A project's list, its edge and what stands at the right, side by side in
+/// `area`: beside the lead's chat and a bot's there's no list.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
-    let side = if app.tab() == Tab::Lead {
-        0
-    } else {
-        sidebar_width(area.width, app.panes.wanted)
+    let list = match app.project_page() {
+        Some(_) => list_width(area.width, app.panes.wanted),
+        None => 0,
     };
     Layout::horizontal([
-        Constraint::Length(side),
-        Constraint::Length(u16::from(side > 0)),
+        Constraint::Length(list),
+        Constraint::Length(u16::from(list > 0)),
         Constraint::Min(20),
     ])
     .areas(area)
 }
 
-/// The part of `area` that a place's messages have: beside the sidebar, or
-/// all of it on a card's page.
+/// The part of `area` that a place's messages have.
 fn main_of(app: &App, area: Rect) -> Rect {
-    if app.card_page().is_some() {
-        return area;
-    }
     let [_, _, main] = panes(app, area);
     main
 }
@@ -188,22 +182,20 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
 }
 
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let [side, rule, main] = panes(app, area);
-    if side.width > 0 {
-        sidebar(frame, app, t, [side, rule]);
+    if app.list_covers() {
+        return project::list(frame, app, t, area);
+    }
+    let [list, edge, main] = panes(app, area);
+    if list.width > 0 {
+        project::beside(frame, app, t, [list, edge]);
     }
     said_in(frame, app, t, [area, main]);
-}
-
-/// The page of the card that's open, all of `area`.
-pub(super) fn card_page(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    said_in(frame, app, t, [area, area]);
 }
 
 /// Whether the open card's page cuts its labels in a screen whose body is
 /// `area`.
 pub(super) fn cuts_labels(app: &App, area: Rect) -> bool {
-    let width = usize::from(inside(area).width);
+    let width = usize::from(inside(main_of(app, area)).width);
     let card = app.card_page();
     card.is_some_and(|card| card::cuts_labels(app, &theme(app), card, width))
 }
@@ -297,22 +289,26 @@ impl Parts {
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        let mut head = vec![Row::blank(); usize::from(pad)];
+        // Beside a list that has a blank row on top, one stands here too,
+        // unless an ask needs it.
+        let beside_blank = main.x > 0 && app.card().is_none() && app.listing().pad > 0;
+        let top_pad = pad.max(u16::from(beside_blank));
+        let mut head = vec![Row::blank(); usize::from(top_pad)];
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
         if let Some(card) = app.card_page() {
             head.extend(card::head(app, t, card, width));
         } else {
             let beside = if main.x > 0 {
-                Beside::Sidebar
+                Beside::List
             } else {
                 Beside::Nothing
             };
-            let left = usize::from(inner.height.saturating_sub(pad));
+            let left = usize::from(inner.height.saturating_sub(top_pad));
             head.extend(top(app, t, beside, width.min(measure), left));
         }
         // Messages stand apart from what's over them, if anything is.
-        let apart = u16::from(head.len() > usize::from(pad));
+        let apart = u16::from(head.len() > usize::from(top_pad));
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
@@ -459,7 +455,7 @@ mod tests {
     use crate::tui::messages::tests::opened;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, screen, sidebars_edge};
+    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, lists_edge, screen};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -552,8 +548,7 @@ mod tests {
     #[test]
     fn a_card_named_in_a_message_is_a_link_that_a_click_opens() {
         use crate::tui::app::{Msg, Screen};
-        use crate::tui::board::BoardMsg;
-        use crate::tui::board::tests::board;
+        use crate::tui::board::tests::{arrives, board};
         use crate::tui::mouse::tests::{at, click};
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
         use ratatui::style::Modifier;
@@ -565,7 +560,7 @@ mod tests {
         });
         let mut shop = board();
         shop.project = "shop".into();
-        app.update(Msg::Board(BoardMsg::Loaded(shop)));
+        arrives(&mut app, shop);
         let said = "after #61 comes #777, see run #58";
         app.update(posted(1, &message(1, "all", "developer", "bot", said)));
         // A run's number that wraps away from its word, at 120 columns.
@@ -615,7 +610,7 @@ mod tests {
             "only the left button"
         );
         assert!(!click(&mut app, (x + 2, y).into()).is_empty());
-        assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+        assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
     }
 
     /// An ask's card, however tall it is for its room, is drawn whole, and
@@ -671,27 +666,19 @@ mod tests {
             width: 120,
             height: 32,
         });
-        assert_eq!(sidebars_edge(&screen(&app, 120, 32)), Some(30));
-        app.mouse(at(MouseEventKind::Down(MouseButton::Left), 30, 9));
+        assert_eq!(lists_edge(&screen(&app, 120, 32)), Some(46));
+        app.mouse(at(MouseEventKind::Down(MouseButton::Left), 46, 9));
         app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 41, 9));
         let text = screen(&app, 120, 32);
-        assert_eq!(sidebars_edge(&text), Some(41), "{text}");
+        assert_eq!(lists_edge(&text), Some(41), "{text}");
         let t = Theme::color();
         let held = buffer(&app, &t, 120, 32);
         assert_eq!(held[(41, 9)].bg, t.accent.fg.unwrap(), "lit while held");
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 41, 9));
         let let_go = buffer(&app, &t, 120, 32);
         assert_eq!(let_go[(41, 9)].bg, t.canvas.bg.unwrap());
-        assert_eq!(
-            sidebars_edge(&screen(&app, 80, 24)),
-            Some(35),
-            "less in less"
-        );
-        assert_eq!(
-            sidebars_edge(&screen(&app, 60, 20)),
-            None,
-            "none when narrow"
-        );
+        assert_eq!(lists_edge(&screen(&app, 80, 24)), Some(35), "less in less");
+        assert_eq!(lists_edge(&screen(&app, 60, 20)), None, "none when narrow");
     }
 
     /// The step is counted in the rows the prompt leaves the chat.
@@ -744,7 +731,7 @@ mod tests {
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"
             );
-            let side = sidebars_edge(&text);
+            let side = lists_edge(&text);
             assert_eq!(side.is_some(), width >= 64, "{width}: {text}");
             // No message line is wider than the measure, however wide.
             let widest = rows

@@ -256,10 +256,9 @@ fn waiting(app: &App, t: &Theme, says: Count) -> Vec<Span<'static>> {
 }
 
 /// What the header names, longest first: the factory, and with it a project
-/// where the page doesn't say which one it's about. The sidebar names it
-/// beside the chat, and the row over the board's columns there, where
-/// there's more than one board; an open card's page has its card's, which
-/// may be another than what's picked.
+/// where the page doesn't say which one it's about. A project's page has its
+/// name over its cards, and the board over its columns, where there's more
+/// than one board.
 /// Every other page is the whole factory's, and names the main project after
 /// it where there's room.
 fn places(app: &App) -> Vec<String> {
@@ -268,14 +267,10 @@ fn places(app: &App) -> Vec<String> {
     };
     let both = |project: &str| format!("{factory} / {project}");
     let main = || app.projects.main().map(|main| both(&main.name));
-    match (app.screen, app.card_page()) {
-        (Screen::Board, Some(card)) => match app.board.project_of(card) {
-            Some(project) => vec![both(project), project.into()],
-            None => vec![factory.clone()],
-        },
+    match app.screen {
         // Over the only board no row says whose it is.
-        (Screen::Board, None) if app.has_other_boards() => vec![factory.clone()],
-        (Screen::Board | Screen::Files | Screen::Factory | Screen::Settings, _) => {
+        Screen::Board if app.has_other_boards() => vec![factory.clone()],
+        Screen::Board | Screen::Files | Screen::Factory | Screen::Settings => {
             main().into_iter().chain([factory.clone()]).collect()
         }
         _ => vec![factory.clone()],
@@ -583,22 +578,16 @@ mod tests {
         );
     }
 
-    /// The sidebar names what's picked beside the chat, and the row over the
-    /// columns on the board. A card's page has neither, and its card may be
-    /// of another project than what's picked.
+    /// A project's page has its name over its cards, and the board over its
+    /// columns.
     #[test]
     fn the_header_names_a_project_only_where_the_page_doesnt() {
-        use crate::tui::board::{BoardMsg, tests::board};
         let mut app = app();
         app.screen = Screen::Board;
         let one = screen(&app, 120, 32);
         assert!(one.lines().next().unwrap().ends_with("acme / shop"));
         app.update(listed(vec![shop(&[]), project("web", &[])]));
-        let mut cards = board();
-        for card in &mut cards.cards {
-            card.project = "web".into();
-        }
-        app.update(Msg::Board(BoardMsg::Loaded(cards.clone())));
+        app.open("shop");
         let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
         for (page, names) in [
             (Screen::Chat, "waiting   acme"),
@@ -608,24 +597,6 @@ mod tests {
             app.screen = page;
             assert!(header(&app).ends_with(names), "{}", header(&app));
         }
-        app.open_card(61);
-        assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
-        // The project alone where both don't fit, and cut where it doesn't
-        // either.
-        for card in &mut cards.cards {
-            card.project = "reddit-signals".into();
-        }
-        app.update(Msg::Board(BoardMsg::Loaded(cards)));
-        for (width, names) in [
-            (120, "acme / reddit-signals"),
-            (99, "waiting   reddit-signals"),
-            (94, "waiting   reddit-sign…"),
-        ] {
-            let shown = screen(&app, width, 24);
-            let header = shown.lines().next().expect("a header");
-            assert!(header.ends_with(names), "{width}: {header}");
-        }
-        app.close_card();
         // Any other page is the factory's, cut where there's no room for it
         // unless the page says it itself.
         let headers = |app: &mut App, width| {
@@ -805,9 +776,8 @@ mod tests {
     }
 
     /// How many bots work is said where the page doesn't show the line of
-    /// each: not beside a project's bots or the factory's list, unless one that
-    /// works is out of view there or its name leaves no room to say so. The
-    /// factory's list has no line of a bot that isn't at work.
+    /// each: not beside the factory's list, which has no line of a bot that
+    /// isn't at work.
     #[test]
     fn the_footer_counts_the_bots_at_work_unless_the_page_shows_each() {
         let bot = |id: &str, status| BotInfo {
@@ -839,8 +809,8 @@ mod tests {
         for (chat, page, idle, at_work) in [
             ("all", Screen::Chat, true, true),
             ("all", Screen::Waiting, true, true),
-            ("shop", Screen::Chat, false, false),
-            ("shop", Screen::Memory, false, false),
+            ("shop", Screen::Chat, true, true),
+            ("shop", Screen::Memory, true, true),
             ("shop", Screen::Factory, true, false),
             ("shop", Screen::Board, true, true),
             ("shop", Screen::Settings, true, true),
@@ -862,22 +832,5 @@ mod tests {
         app.factory.open = true;
         assert!(!counts(&app, 164, 40), "the list beside what's picked");
         assert!(counts(&app, 109, 40), "what's picked has the page");
-        // The last of many is below the sidebar's foot.
-        app.show(Screen::Chat, Focus::Typing);
-        let mut many: Vec<BotInfo> = (1..=30)
-            .map(|n| bot(&format!("bot-{n}"), BotStatus::Idle))
-            .collect();
-        many[29].status = BotStatus::Running;
-        there(&mut app, many.clone());
-        assert!(counts(&app, 164, 30), "out of view");
-        many.swap(0, 29);
-        there(&mut app, many);
-        assert!(!counts(&app, 164, 30), "in view");
-        // One line for each, and no room for the words on it.
-        let mut long = vec![bot("social-networking", BotStatus::Running)];
-        long.extend((1..=30).map(|n| bot(&format!("bot-{n}"), BotStatus::Idle)));
-        there(&mut app, long);
-        assert!(!screen(&app, 100, 30).contains("social-networking working"));
-        assert!(counts(&app, 100, 30), "its name alone");
     }
 }

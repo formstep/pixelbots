@@ -2,7 +2,11 @@
 
 Status: designer's drawings for card #146, accepted by Onur on 2026-12-25 with the seven changes below.
 Card #147 built Travis's tab across the whole width (part 7, but for what waits at the end of his chat) and
-the overview (part 2), with their keys; the rest isn't built. It completes [project-page.md](project-page.md) and
+the overview (part 2), with their keys. Card #148 built a project's page (parts 1 to 4, and its keys in part 6);
+the columns (part 5) and what waits (part 7) aren't built. Until they are, `b` opens the `board` tab on the lit
+card, `⏎` there opens a card on its project's page and `esc` goes to its cards. The header at 80 columns has no
+room for the factory's name while that tab stands. The list of a project is printed in every state by
+`cargo test -p forge --locked --bin forge a_projects_page_as_drawn -- --nocapture --test-threads 1`. It completes [project-page.md](project-page.md) and
 [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md); where it differs from the pictures in
 [project-page/](project-page/), this holds.
 
@@ -152,6 +156,19 @@ As in the main pictures, a message's bar (`│`, `▌`) is a background colour, 
 - **The right side follows at once** with the title and facts. What was said loads after 200 ms at rest, or at once with `⏎`. Until then it says `loading what was said…`.
 - **What names a key names the one that works.** With the keys on the list it's `… above · pgup` and `↓ newer messages pgdn`. In the text it's `home` and `end`.
 - **The title stands on both sides on purpose.** The row is how you find the card, and it's often cut.
+
+**Agreed with designer as it was built** (card #148):
+
+- **`18 more`, lit,** is as the project's name for the right side, the prompt, `tab`, `pgup/pgdn` and `^c`. Only
+  `⏎` differs.
+- **The marks** are the board's. A run that waits for another bot is `●`. Work that didn't come in is `◆` only
+  where it asks you. The spark turns only while its bot works on this card.
+- **The blank row on top:** from 30 rows both sides have it. Under 30 the right side has it when the list has its
+  blank rows and no ask stands at the right. Under 64 columns and under 30 rows neither has it.
+- **The lit card leaves the project:** the row now in its place is lit, the last one's is the one above, and with
+  none left the name. The keys go to the list, which takes none until you've stopped typing for a moment. The
+  prompt's rule says `#83 is no longer in shop` until the next key the list takes, and the draft stays with #83.
+  A card that changes its column stays lit, with the keys where they were.
 
 ### A card that asks
 
@@ -465,6 +482,21 @@ Its columns keep their names and order. What a column acts as decides whether it
 - **`projects`** opens on the overview the first time, then where you left it, with the keys on the list. A click on the tab while you're there goes to the overview.
 - **Mouse:** a click on a card lights it, and a second one is `⏎`. A click on the name writes there. A card's number opens it in its project.
 - **When the footer is too narrow,** `v steps`, `o open run` and `←/→ screens` go first, then `b columns`. `esc` stays.
+
+**Agreed with designer as it was built** (card #148):
+
+- **Drafts:** Travis's chat, each project and each card keep their own, and the pages that write to Travis share
+  his. `^j/^k` carry what you're writing only between prompts that ask Travis, and only to one without a draft.
+- **`⏎` on the overview** lights the project's name, with the keys in its prompt. With the keys on a list, `^j/^k`
+  and the tab keep that project's lit card and stay on the list.
+- **An ask in the project's own chat** is as one on a card: `⏎` on the name goes into it, `tab` writes from the
+  list, `esc` leaves it open. While you write it takes no key.
+- **The wheel over the list** moves the lit row while the list has the keys, and else only turns the list. The
+  next `↑/↓` brings the lit row back.
+- **A click on a card** gives the list the keys. The second one goes in only if the list had them already, and on
+  an ask it never answers. One click is enough on the name, on `18 more` and on `↓ 21 more`.
+- **Another bot's own chat** has the whole width, with its name on top. `esc` goes back to where it was opened,
+  and the footer says where.
 
 ## 7. Travis as a tab: what waits, and the first launch
 

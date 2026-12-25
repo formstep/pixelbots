@@ -16,7 +16,7 @@ use forge_proto::ApprovalNotice;
 const BIG: (u16, u16) = (108, 50);
 const SMALL_SIZE: (u16, u16) = (80, 24);
 /// Where Waiting, which has the whole width, is as wide as the chat beside
-/// the sidebar in [`BIG`].
+/// the list in [`BIG`].
 const AS_WIDE: (u16, u16) = (80, 50);
 
 const SAYS: &str = "\
@@ -118,10 +118,13 @@ fn mentioning(text: &str, (width, height): (u16, u16)) -> App {
     app
 }
 
-/// The chat with the card of `asked`, whose message says `text`.
+/// The chat with the card of `asked`, whose message says `text`, and the
+/// keys on that card.
 fn in_chat(text: &str, asked: ApprovalInfo, size: (u16, u16)) -> App {
     let mut app = mentioning(text, size);
     show(&mut app, vec![asked]);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Enter);
     app
 }
 
@@ -136,7 +139,7 @@ fn in_waiting(asked: ApprovalInfo, size: (u16, u16)) -> App {
     app
 }
 
-/// `app` in color and without, printed; what's right of the sidebar, the
+/// `app` in color and without, printed; what's right of the list, the
 /// same characters in both.
 fn drawn(name: &str, app: &App, size: (u16, u16)) -> Vec<String> {
     let (width, height) = size;
@@ -145,7 +148,7 @@ fn drawn(name: &str, app: &App, size: (u16, u16)) -> Vec<String> {
         println!("\n== {name}, {width}×{height}, {colors}\n{whole}");
         pane(app, &t, size)
     });
-    // Without color the sidebar's edge joins the rules it meets.
+    // Without color the list's edge joins the rules it meets.
     let joined = |row: &String| row.replace(['┬', '┴'], "─");
     let [color, plain] = drawn.map(|rows| rows.iter().map(joined).collect::<Vec<_>>());
     assert_eq!(color, plain, "{name}: the same characters");
@@ -190,8 +193,9 @@ fn in_a_small_chat_then_its_message() {
 │     ◆ developer mentioned you in #shop";
     assert_holds(&newest, end, "the message's end above its card");
     let whole = rows(&buffer(&app, &Theme::color(), 80, 24));
-    assert_eq!(whole[21], "   Answer developer's mention above");
-    let keys = "   ↑/↓ pick   pgup/pgdn scroll   y seen   n dismiss it   esc later  ";
+    let prompt = "   Ask Travis for something · @ another bot · / commands";
+    assert_eq!(whole[21], prompt);
+    let keys = "   ↑/↓ pick   pgup/pgdn scroll   y seen   n dismiss it   esc its cards  ";
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));
     assert!(footer(&app, SMALL_SIZE).trim_end().ends_with("  ● on"));
 
@@ -222,7 +226,7 @@ fn in_a_small_chat_then_its_message() {
 
     press(&mut app, KeyCode::Down);
     drawn("a mention, an answer picked", &app, SMALL_SIZE);
-    let keys = "   ↑/↓ pick   ⏎ give it   y seen   n dismiss it   esc later  ";
+    let keys = "   ↑/↓ pick   ⏎ give it   y seen   n dismiss it   esc its cards  ";
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));
 }
 
@@ -237,7 +241,7 @@ fn in_the_smallest_terminal() {
     let app = in_chat(SAYS, mention(SAYS), size);
     let chat = shown("a mention", &app);
     assert_holds(&chat, &bare(CARD), "the card");
-    let keys = "   ↑/↓ pick   y seen   n dismiss it   esc later  ";
+    let keys = "   ↑/↓ pick   y seen   n dismiss it   esc its cards  ";
     assert!(footer(&app, size).starts_with(keys));
     let app = in_waiting(mention(SAYS), size);
     let waiting = shown("a mention in Waiting", &app);
@@ -417,10 +421,10 @@ fn a_mention_in_a_comment_names_its_card() {
 
     // A card's number is a link in the note, there and in the chat.
     click_on(&mut app, "#61 · o opens it");
-    assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+    assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
     let mut app = in_chat("Commented.", asked, SMALL_SIZE);
     click_on(&mut app, "#61 · o opens it");
-    assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+    assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
 }
 
 /// What forged told of before it said which message a mention is in.
@@ -471,8 +475,8 @@ fn a_mentions_card_has_its_colors_and_says_them_without() {
     };
     assert_eq!(look(&t, "Its message", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "· o shows it", 2), (t.muted.fg, true));
-    assert_eq!(look(&t, "y  seen", 0), (t.muted.fg, false));
-    assert_eq!(look(&t, "n  dismiss it", 0), (t.muted.fg, false));
+    assert_eq!(look(&t, "y  seen", 0), (t.muted.fg, true));
+    assert_eq!(look(&t, "n  dismiss it", 0), (t.muted.fg, true));
     assert_eq!(look(&t, "n  dismiss it", 3), (t.text.fg, false));
     assert_eq!(look(&t, "@you which", 0), (t.accent.fg, true));
     assert_eq!(look(&t, "@you which", 5), (t.text.fg, false));
@@ -521,15 +525,13 @@ fn your_name_is_marked_where_a_bot_mentions_you() {
     assert_eq!(marked(&app), ["you"]);
 }
 
-/// Put off, the notice says how to get it back, and the chat its rows.
+/// Left for the list beside it, it stays open and takes no answer.
 #[test]
-fn put_off_it_waits_in_waiting() {
+fn left_it_stays_open_beside_the_list() {
     let mut app = in_chat(SAYS, mention(SAYS), SMALL_SIZE);
     press(&mut app, KeyCode::Esc);
-    let rows = drawn("a mention, put off", &app, SMALL_SIZE).join("\n");
-    assert!(!rows.contains("y  seen"), "{rows}");
-    let words = crate::tui::view::tests::flat(&rows);
-    let notice = "developer mentioned you · waits for you · /asks shows it";
-    assert!(words.contains(notice), "{words}");
+    let left = drawn("a mention, left", &app, SMALL_SIZE);
+    assert_holds(&left, CARD, "the card");
+    assert!(press(&mut app, KeyCode::Char('y')).is_empty());
     assert_eq!(app.waiting(), 1);
 }

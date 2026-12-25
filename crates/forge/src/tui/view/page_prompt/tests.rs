@@ -444,7 +444,8 @@ fn every_pages_footer_says_how_to_write_at_80_columns() {
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().expect("a footer");
         assert!(
-            footer.starts_with("   ⏎ send   esc back to the page"),
+            footer.starts_with("   ⏎ send   esc back to the page")
+                || footer.starts_with("   ⏎ send   esc its cards"),
             "{name}: {footer} of {}",
             hint_line(&app)
         );

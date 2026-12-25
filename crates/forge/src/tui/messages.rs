@@ -314,13 +314,13 @@ impl App {
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
-    /// of what you write.
+    /// of what you write or of a project's list.
     fn ends_are_the_places(&self) -> bool {
-        let page = self.card_page().is_some();
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
-            KeyMode::Navigating(_) | KeyMode::Within(_) | KeyMode::Card { .. } => page,
+            KeyMode::Reading => true,
+            KeyMode::Card { .. } => self.project_page().is_some(),
             _ => false,
         }
     }
@@ -355,20 +355,27 @@ impl App {
         });
     }
 
-    /// Open a chat at its newest message, loading its history the first
-    /// time. The lead's or a project's is picked, and the board shows its
-    /// cards; another bot's leaves what's picked. The lead's own is the
-    /// lead's chat.
+    /// Open a chat where you left it, the first time at its newest message,
+    /// and load its history then. The lead's or a project's is picked, and
+    /// the board shows its cards; another bot's leaves what's picked. The
+    /// lead's own is the lead's chat.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         let bot = channel.strip_prefix('@');
         let leads = bot.is_some() && bot == self.lead();
         let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
-        self.current = channel.to_string();
-        self.turned = super::side::Turned::default();
-        (self.sought, self.place) = (None, Place::Newest);
+        self.sought = None;
         self.composer.unconfirm();
         self.unsay();
+        if self.current != channel {
+            self.leaving_list();
+            self.leave_card();
+            let place = self.places.remove(channel).unwrap_or_default();
+            let place = std::mem::replace(&mut self.place, place);
+            let left = std::mem::replace(&mut self.current, channel.to_string());
+            self.places.insert(left, place);
+            self.arrived_at_list();
+        }
         let mut effects = if channel.starts_with('@') {
             Vec::new()
         } else {
@@ -379,6 +386,7 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
+        effects.extend(self.settle_project());
         effects
     }
 

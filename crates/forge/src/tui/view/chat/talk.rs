@@ -51,13 +51,12 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
 /// on it, and last what you wrote that its bot has yet to read.
 fn on_card(page: Page<'_>, number: u64) -> Flow {
     let Page { app, t, width, .. } = page;
+    // A card that has left its project isn't lit, so what's missing comes.
+    let here = app.board.card(number).filter(|_| app.has_all_of(number));
     let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
-    let Some(card) = app.board.card(number) else {
-        return alone("This card is gone.");
-    };
-    if !app.has_all_of(number) {
+    let Some(card) = here else {
         return alone("loading what was said…");
-    }
+    };
     let entries = app.entries();
     let order = app.order_on(number);
     let text = card::text(&page, card);
@@ -77,9 +76,9 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
         let rows = arrival::coming(app, coming, t, width);
         talk.flow.push(None, rows.into());
     }
-    for (index, when) in &order.unread {
+    for (index, unread) in &order.unread {
         let e = &entries[*index];
-        talk.put(e, talk.page.yours(e, Some(when)));
+        talk.put(e, talk.page.yours(e, Some(unread)));
     }
     if talk.flow.is_empty() {
         return alone("It has only its title.");
@@ -483,7 +482,7 @@ mod tests {
     use super::HEAD_AGAIN_MS;
     use crate::replies::tests::piece;
     use crate::tui::app::tests::{message, posted};
-    use crate::tui::app::{App, Msg, Screen};
+    use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
     use crate::tui::view::tests::{composer_area, in_shop, screen};
     use forge_proto::{RunDelta, RunStatus};
@@ -503,7 +502,8 @@ mod tests {
         let above = text.lines().take(usize::from(composer.y));
         let rows = above.filter_map(|row| row.split_once('│'));
         let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
-        let mut rows: Vec<String> = rows.collect();
+        // A blank row is over both sides of a project's page.
+        let mut rows: Vec<String> = rows.skip_while(String::is_empty).collect();
         while rows.last().is_some_and(String::is_empty) {
             rows.pop();
         }
@@ -620,9 +620,9 @@ mod tests {
         assert_eq!(drawn(&app).last().unwrap(), "   ✢ developer");
         app.frame += 1;
         assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer", "it spins");
-        app.switch_details_of(Screen::Chat);
+        app.switch_details();
         assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer · run #1");
-        app.switch_details_of(Screen::Chat);
+        app.switch_details();
         app.frame -= 1;
 
         says(&mut app, 2, "r1", 2, "I'll look.");

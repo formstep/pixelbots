@@ -222,12 +222,14 @@ fn a_used_up_budget_needs_a_look() {
 /// of the line picks the run.
 #[test]
 fn a_click_on_a_cards_number_opens_the_card() {
+    use crate::tui::board::tests::{arrives, board};
     let mut app = page(WIDE);
     click_on(&mut app, "Export endpoint GET");
     assert_eq!(app.factory_item(), Some(Item::Run(152)));
     assert_eq!(app.factory.part, Part::Overview);
+    arrives(&mut app, board());
     click_on(&mut app, "#61");
-    assert_eq!(app.screen, crate::tui::app::Screen::Board);
+    assert_eq!(app.card_page(), Some(61));
 }
 
 /// What a line of the list says, nothing beside it says again.

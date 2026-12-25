@@ -1,6 +1,7 @@
 # 54. A project is one page: its cards beside its chat
 
-Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Not built. Changes ADR 50, point 1.
+Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Changes ADR 50, point 1. In the terminal points 2 and 3
+are built (cards #147 and #148); the `board` tab goes and the columns stand on the page with card #149.
 
 ## Context
 

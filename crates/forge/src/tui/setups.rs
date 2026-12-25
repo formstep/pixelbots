@@ -3,7 +3,7 @@
 //! taken to its chat, where it asks you; `/setup <bot> later` puts its open
 //! setup off.
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Effect, Focus, Request};
 use crate::tui::commands::{Ran, Refusal};
 use forge::setups::listed;
 use forge_proto::SetupList;
@@ -49,11 +49,7 @@ impl App {
             }
             // It asks you in its chat: you're taken there, where forged
             // said it started it.
-            SetupMsg::Started(bot) => {
-                let mut effects = self.show(Screen::Chat, Focus::Typing);
-                effects.extend(self.open(&format!("@{bot}")));
-                effects
-            }
+            SetupMsg::Started(bot) => self.go_to_chat(&format!("@{bot}"), Focus::Typing),
             SetupMsg::Failed(why) => {
                 self.note(&why);
                 Vec::new()
@@ -65,7 +61,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Screen};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use forge_proto::{SetupInfo, SetupState};
     use ratatui::crossterm::event::KeyCode;

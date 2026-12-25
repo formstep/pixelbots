@@ -5,6 +5,7 @@ use super::*;
 use crate::tui::app::{Effect, Msg, Request};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
+use crate::tui::composer::ComposerMode;
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
 use crate::tui::keys::board::tests::on_board;
@@ -189,7 +190,8 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
             let screen = app.screen;
             type_text(&mut app, "q r 1");
             assert!(
-                hint_line(&app).contains("esc back to the page"),
+                hint_line(&app).contains("esc back to the page")
+                    || hint_line(&app).contains("esc its cards"),
                 "{name}: {}",
                 hint_line(&app)
             );
@@ -580,17 +582,18 @@ fn a_message_forged_will_not_preview_says_why_and_stays() {
 }
 
 #[test]
-fn a_draft_follows_you_between_the_screens() {
-    let mut app = written(on_board(), "split it");
+fn a_draft_says_where_its_sent_from_not_where_you_began_it() {
+    let mut app = written(on_files(), "split it");
     press(&mut app, KeyCode::Esc);
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Settings, Focus::Within);
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, ", please");
     let message = app.outgoing().expect("the lead's");
-    assert_eq!(message.whole(), "split it, please\nfrom files");
+    assert_eq!(message.whole(), "split it, please\nfrom settings");
+    app.open("all");
     app.show(Screen::Chat, Focus::Typing);
-    let message = app.outgoing().expect("the open chat's");
-    assert_eq!(message, Outgoing::in_chat("shop", "split it, please"));
+    let message = app.outgoing().expect("the lead's");
+    assert_eq!(message, Outgoing::in_chat("all", "split it, please"));
 }
 
 #[test]
@@ -671,7 +674,7 @@ fn it_takes_several_lines_and_a_cards_number_alone_opens_the_card() {
     app.show(Screen::Files, Focus::Within);
     let mut app = written(app, "#61 ");
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+    assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
 }
 
 /// `page` with its prompt hidden, as `⇧tab` hides it.
@@ -697,10 +700,10 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
     for (name, screen) in screens() {
         for focus in [Focus::Within, Focus::Navigating, Focus::Typing] {
             let mut app = screen();
-            app.focus = app.screen.focus(focus);
+            app.focus = app.nearest(focus);
             assert!(hint_line(&app).contains("⇧tab hide"), "{name}, {focus:?}");
             press(&mut app, KeyCode::BackTab);
-            let on = app.screen.focus(if focus == Focus::Typing {
+            let on = app.nearest(if focus == Focus::Typing {
                 Focus::Within
             } else {
                 focus

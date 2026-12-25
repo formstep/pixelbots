@@ -124,7 +124,7 @@ fn enter_opens_the_lit_projects_chat_with_the_keys_in_its_prompt() {
     assert_eq!((app.focus, app.tab()), (Focus::Typing, Tab::Projects));
     // Out again, one step at a time, on the project you were in.
     press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
+    assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, &*lit(&app)), (Screen::Projects, "web"));
     press(&mut app, KeyCode::Esc);

@@ -307,7 +307,7 @@ mod tests {
     }
 
     fn selected(rows: &[&str], from: (u16, u16), to: (u16, u16)) -> String {
-        // A sidebar's 10 columns, then the text.
+        // A list's 10 columns, then the text.
         let within = Rect::new(10, 0, 20, 5);
         let mut selection = Selection::new(from.into(), within, None);
         selection.drag(to.into());
@@ -414,7 +414,7 @@ mod tests {
             "fn retry() {\n    wait();\n\n}"
         );
         assert_eq!(selected(&rows, (17, 0), (15, 0)), "ret", "backward too");
-        // Dragged out over the sidebar, it stops at the edge.
+        // Dragged out over the list, it stops at the edge.
         assert_eq!(selected(&rows, (19, 0), (0, 0)), "  fn retry");
     }
 

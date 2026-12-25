@@ -23,7 +23,7 @@ use forge::text::{at_place, clean, closed_up, place};
 use forge_proto::{
     ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
 };
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
 
@@ -64,6 +64,14 @@ pub(super) enum Room {
 enum Rule {
     InSight,
     LeftOut,
+}
+
+/// Whether the keys of an ask's answers give them now: beside a project's
+/// list they do nothing until you've gone into the ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keys {
+    Work,
+    Wait,
 }
 
 /// Where the first row of a mention's message is in the chat above its
@@ -150,6 +158,7 @@ struct Card<'t> {
     /// That answer's rows.
     lit: Range<usize>,
     rule: Rule,
+    keys: Keys,
 }
 
 impl<'t> Card<'t> {
@@ -168,6 +177,7 @@ impl<'t> Card<'t> {
             picked: None,
             lit: 0..0,
             rule: Rule::InSight,
+            keys: Keys::Work,
         }
     }
 
@@ -268,9 +278,14 @@ impl<'t> Card<'t> {
     }
 
     /// An answer: its key, then what it does, wrapped beside the key. The
-    /// one you've picked is lit across the card.
+    /// one you've picked is lit across the card. The key is bold and in
+    /// `key_style` while it works.
     fn answer(&mut self, answer: &Answer, key_style: Style, parts: &[(&str, Style)]) {
         let from = self.rows.len();
+        let key_style = match self.keys {
+            Keys::Work => key_style.add_modifier(Modifier::BOLD),
+            Keys::Wait => self.t.muted,
+        };
         let picked = self.picked == Some(answer.act);
         let mark = if picked { PICKED } else { UNPICKED };
         let mark = Span::styled(mark, self.t.accent);
@@ -621,6 +636,9 @@ fn built<'t>(
     card.rule = says.rule;
     card.picked = app.asks.picked(a.id);
     card.takes = app.answers_shown(&a.ask);
+    if !app.ask_has_keys() {
+        card.keys = Keys::Wait;
+    }
     card.gap();
     let leads = app.leads_chat();
     match &a.ask {

@@ -9,8 +9,8 @@ use super::dialog::form::Line as FormLine;
 use super::factory;
 use super::folds;
 use super::overview;
+use super::project;
 use super::settings::lines::Line;
-use super::side::Side;
 use super::tabs::Tab;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
@@ -26,8 +26,8 @@ pub enum Target {
     Tab(Tab),
     /// What waits on you: the count in the header.
     Waiting,
-    /// A chat in the sidebar: a project's or `@bot`.
-    Chat(String),
+    /// The chat of the bot whose memory is shown, from its page tabs.
+    BotChat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
     /// The run a card started, by its number, on the factory page.
@@ -47,7 +47,7 @@ pub enum Target {
     More(isize),
     /// A line of the list of what you could write, by what it writes.
     Offer(String),
-    /// The sidebar's edge, which you can drag.
+    /// The edge of a project's list, which you can drag.
     Edge,
     /// What you write: where its text stands and the first of its rows
     /// shown.
@@ -80,6 +80,8 @@ pub enum Listed {
     Memory(i64),
     /// An entry of the page of all projects.
     Overview(overview::Lit),
+    /// A row of a project's list.
+    Project(project::Lit),
     Setting(Line),
 }
 
@@ -93,8 +95,6 @@ impl From<Listed> for Target {
 /// stays in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    /// The projects or the bots, beside the chat.
-    Sidebar(Side),
     /// A screen's list, where it stands beside or above [`Pane::Text`].
     List,
     /// What the list's selected line is, in full.
@@ -123,8 +123,9 @@ pub enum List {
     Memories,
     /// The projects of the page of them all.
     Overview,
+    /// A project's cards by column, under its name.
+    Project,
     Runs,
-    Sidebar(Side),
     Waiting,
 }
 

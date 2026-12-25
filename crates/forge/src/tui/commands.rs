@@ -153,8 +153,6 @@ pub const COMMANDS: &[Command] = &[
         offers: None,
         run: |app, _| {
             let mut effects = app.show(Screen::Board, Focus::Within);
-            // The columns, whichever card was open over them.
-            app.close_card();
             effects.extend(app.show_board_of_picked());
             Ok(effects)
         },
@@ -430,10 +428,12 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 8] = [
-    "esc, then ←/→ change the screen (the lead, projects, board, files, factory, settings), \
-     in a project ↑/↓ the project or bot, and esc again lists all projects; ⏎ or typing writes \
-     again · ^j and ^k go to the next project and the one before from anywhere",
+const HELP: [&str; 9] = [
+    "esc, then ←/→ change the screen (the lead, projects, board, files, factory, settings); \
+     ⏎ or typing writes again · ^j and ^k go to the next project and the one before from \
+     anywhere",
+    "in a project esc goes to its cards: ↑/↓ light one, ⏎ reads it, tab writes on it, b shows \
+     them in columns, and esc again lists all projects",
     "tab asks a bot from the projects, board, files, factory or settings · ⇧tab hides the \
      prompt on every screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
@@ -442,7 +442,7 @@ const HELP: [&str; 8] = [
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
     "click a screen, a project or a line to go to it, a card again to open it · the wheel \
-     scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \
+     scrolls what it's over · drag over text to copy it, or a list's edge to resize it · \
      /mouse gives the terminal its mouse back",
     "^c stops the run here · a message that's only `stop` stops every run in its chat, \
      `@bot stop` only that bot's",

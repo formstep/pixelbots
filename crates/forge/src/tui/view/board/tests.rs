@@ -1,6 +1,6 @@
 use super::super::tests::{app, buffer, flat, screen};
 use super::*;
-use crate::tui::app::{Focus, Msg};
+use crate::tui::app::{Focus, Msg, Screen};
 use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::tests::press;

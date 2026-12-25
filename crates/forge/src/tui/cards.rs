@@ -1,11 +1,12 @@
 //! Cards named in chat (spec §6.2): `#62` in a message is the card with
 //! that number. Here is what counts as naming one, what `#` completes to
 //! while you write (cards and projects), and how a named card is opened
-//! on the board. Everything is read from the board the TUI already has;
+//! on its project's page. Everything is read from the board the TUI already has;
 //! nothing here calls forged for a card it wasn't asked to open.
 
-use super::app::{App, Effect, Focus, Screen};
+use super::app::{App, Effect, Focus};
 use super::completion::{Item, Kind, What};
+use super::project::Lit;
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
 use std::ops::Range;
@@ -40,21 +41,16 @@ impl App {
         self.known(number).then_some(number)
     }
 
-    /// Open the page of card `number`, the keys on it. What's picked stays
-    /// picked, also where the card is another project's.
+    /// Show card `number` on its project's page: it's lit in the list there,
+    /// and the keys are on what stands beside it.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
-        self.board.pick(number);
-        self.board.open = Some(number);
-        // A card a card names, opened here, still leads back there.
-        let back_to = match self.screen {
-            Screen::Chat | Screen::Projects | Screen::Waiting => Some((self.screen, self.focus)),
-            _ => self.board.back_to,
+        let Some(project) = self.board.project_of(number).map(String::from) else {
+            self.note(&format!("there's no card #{number}"));
+            return Vec::new();
         };
-        // Arriving at the board loads it and the open card with it.
-        let mut effects = self.show(Screen::Board, Focus::Within);
-        effects.push(Self::read_card(number));
-        self.board.back_to = back_to;
-        self.enter_card(number);
+        self.will_light(&project, Lit::Card(number));
+        let mut effects = self.go_to_chat(&project, Focus::Reading);
+        effects.extend(self.read_lit());
         effects
     }
 
@@ -112,8 +108,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request};
-    use crate::tui::board::tests::board;
+    use crate::tui::app::{Msg, Request, Screen};
+    use crate::tui::board::tests::{arrives, board};
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::projects::tests::{listed, project, shop};
@@ -123,7 +119,8 @@ mod tests {
     fn with_cards() -> App {
         let mut app = with_bots();
         app.update(listed(vec![shop(&[]), project("launch", &[])]));
-        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        app.board.visit();
+        arrives(&mut app, board());
         app
     }
 
@@ -217,47 +214,38 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "half a thought");
         app.open_card(63);
-        assert_eq!((app.board.open, app.focus), (Some(63), Focus::Within));
+        assert_eq!((app.board.open, app.focus), (Some(63), Focus::Reading));
+        assert!(app.composer.is_empty(), "it isn't this card's");
+        app.open_card(61);
         assert_eq!(app.composer.text(), "half a thought");
     }
 
-    /// A card opened from what you read leads back there with `esc`; one
-    /// opened on the board leads back to the board.
+    /// Wherever you opened it from, and through whichever cards.
     #[test]
-    fn esc_goes_back_to_where_a_card_was_opened() {
+    fn esc_from_a_card_goes_to_its_projects_cards() {
         use crate::tui::keys::tests::hint_line;
         let mut app = with_cards();
-        for (screen, focus, back) in [
-            (Screen::Chat, Focus::Typing, "esc chat"),
-            (Screen::Chat, Focus::Navigating, "esc chat"),
-            (Screen::Waiting, Focus::Navigating, "esc waiting"),
+        for (screen, focus) in [
+            (Screen::Chat, Focus::Typing),
+            (Screen::Waiting, Focus::Within),
+            (Screen::Board, Focus::Within),
+            (Screen::Files, Focus::Within),
         ] {
             app.show(screen, focus);
-            let focus = app.focus;
-            app.open_card(61);
-            // A card it names still leads back there.
             app.open_card(63);
-            assert!(hint_line(&app).contains(back), "{}", hint_line(&app));
+            app.open_card(61);
+            let footer = hint_line(&app);
+            assert!(footer.contains("esc its cards"), "{footer}");
             press(&mut app, KeyCode::Esc);
-            assert_eq!((app.screen, app.focus), (screen, focus));
-            assert_eq!(app.board.open, None);
+            assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
+            assert_eq!(app.project_page(), Some("shop"), "{screen:?}");
+            assert_eq!(*app.lit(), Lit::Card(61), "{screen:?}");
         }
-
-        // Once you went elsewhere, or opened it there, it's the board.
-        app.open_card(61);
-        app.show(Screen::Files, Focus::Navigating);
-        app.show(Screen::Board, Focus::Within);
-        assert!(hint_line(&app).contains("esc board"), "{}", hint_line(&app));
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
     }
 
-    /// Every project's cards are links, whichever board is shown.
+    /// Every project's cards are links, whichever project's page shows.
     #[test]
-    fn a_card_of_another_project_opens_and_what_was_picked_stays() {
+    fn a_card_of_another_project_opens_on_that_projects_page() {
         use crate::tui::board::tests::{card, shop_board};
         let mut app = with_cards();
         app.open("shop");
@@ -270,39 +258,40 @@ mod tests {
         assert_eq!(app.card_alone("#9"), None);
 
         let effects = app.open_card(7);
-        assert_eq!((app.screen, app.picked()), (Screen::Board, "shop"));
-        assert_eq!((app.board.open, app.board.selected), (Some(7), Some(64)));
-        for call in [BoardCall::Load("shop".into()), BoardCall::Open(7)] {
-            let asked = Effect::Request(Request::Board(call));
-            let times = effects.iter().filter(|e| **e == asked).count();
-            assert_eq!(times, 1, "{asked:?} in {effects:?}");
-        }
-        // Its page has the card from its details; the board never does.
+        assert_eq!(app.project_page(), Some("web"));
+        assert_eq!((app.board.open, app.lit()), (Some(7), &Lit::Card(7)));
+        let asked = |request: Request| {
+            let asked = Effect::Request(request);
+            effects.iter().filter(|e| **e == asked).count()
+        };
+        assert_eq!(asked(Request::Board(BoardCall::Load("web".into()))), 1);
+        assert_eq!(asked(Request::Board(BoardCall::Open(7))), 1);
+        assert_eq!(asked(Request::LoadHistory("#7".into())), 1);
+        // Its board isn't here yet, and that doesn't light another one.
         let mut its = card(7, CardColumn::InProgress, "Faster search");
         its.project = "web".into();
         app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
-            card: its,
+            card: its.clone(),
             description_by: Actor::You,
             columns: Vec::new(),
             activity: Vec::new(),
             works: None,
         }))));
         assert_eq!(app.board.current().map(|c| c.number), Some(7));
-        assert_eq!(app.board.project_of(7), Some("web"));
-        app.board.pick(7);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
-        assert_eq!(app.board.current().map(|c| c.number), Some(64));
+        let mut web = shop_board();
+        (web.project, web.cards) = ("web".into(), vec![its]);
+        app.update(Msg::Board(BoardMsg::Loaded(web)));
+        assert_eq!(app.lit(), &Lit::Card(7));
     }
 
     #[test]
-    fn enter_on_a_card_alone_opens_it_on_the_board() {
+    fn enter_on_a_card_alone_opens_it_on_its_projects_page() {
         let mut app = with_cards();
         type_text(&mut app, "#61");
         let effects = press(&mut app, KeyCode::Enter);
-        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
-        assert_eq!((app.board.open, app.board.selected), (Some(61), Some(61)));
-        assert_eq!(app.board.current().map(|c| c.number), Some(61));
+        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Reading));
+        assert_eq!(app.project_page(), Some("shop"));
+        assert_eq!(app.board.open, Some(61));
         assert!(app.composer.is_empty());
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
         assert!(effects.contains(&open), "{effects:?}");

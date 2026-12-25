@@ -206,6 +206,10 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
         Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),
+        Said::Gone { card, project } => {
+            let gone = format!("#{card} is no longer in {}", clean(project));
+            return Line::styled(tail_cut(&gone, width), t.muted);
+        }
         Said::Sent { channel, posted } => (channel, posted),
     };
     let place = chat_name(channel, &app.leads_chat());
@@ -299,12 +303,7 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         return format!("@ a bot to ask it{card}");
     };
     if about == About::Projects {
-        let another = if app.bots.len() == 1 {
-            ""
-        } else {
-            " · @ another bot"
-        };
-        return format!("Ask {lead} for something{another} · / commands");
+        return for_something(app, &lead);
     }
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
@@ -312,6 +311,33 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         return format!("Ask {lead}{of}");
     }
     format!("Ask {lead}{of} · @ another bot")
+}
+
+/// What you could write in a project's own chat, which its lead reads: with
+/// no card in it, what brings it one.
+pub(super) fn in_a_project(app: &App) -> String {
+    let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
+        return "Ask for something · @ a bot · / commands".into();
+    };
+    let board = app.board.info.as_ref();
+    if board.is_some_and(|board| board.cards.is_empty()) {
+        return format!("Ask {lead} for a card{}", another_bot(app));
+    }
+    for_something(app, &lead)
+}
+
+fn for_something(app: &App, lead: &str) -> String {
+    let another = another_bot(app);
+    format!("Ask {lead} for something{another} · / commands")
+}
+
+/// That another bot can be asked, where there's one.
+fn another_bot(app: &App) -> &'static str {
+    if app.bots.len() == 1 {
+        ""
+    } else {
+        " · @ another bot"
+    }
 }
 
 /// What a message on a card does that's at `stage`.

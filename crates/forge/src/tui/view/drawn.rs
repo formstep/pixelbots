@@ -27,7 +27,7 @@ use crate::tui::board::tests::shop_board;
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
-use crate::tui::keys::tests::{crowded, press, run};
+use crate::tui::keys::tests::{press, run};
 use crate::tui::theme::Theme;
 use forge_proto::{
     ApprovalInfo, ArtifactKind, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep,
@@ -46,6 +46,7 @@ mod mentions;
 mod overview;
 mod pages;
 mod pointer;
+mod project;
 mod projects;
 mod prompts;
 mod requests;
@@ -172,12 +173,12 @@ fn rows(drawn: &Buffer) -> Vec<String> {
         .collect()
 }
 
-/// The column the divider right of the sidebar is drawn in, if there's one.
+/// The column the divider right of the list is drawn in, if there's one.
 fn divider(drawn: &Buffer) -> Option<u16> {
     (0..drawn.area.width).find(|x| drawn[(*x, 2)].symbol() == "│")
 }
 
-/// What's right of the sidebar, the divider first; the whole rows where
+/// What's right of the list, the divider first; the whole rows where
 /// there's none.
 fn pane(app: &App, t: &Theme, (width, height): (u16, u16)) -> Vec<String> {
     let drawn = buffer(app, t, width, height);
@@ -186,12 +187,34 @@ fn pane(app: &App, t: &Theme, (width, height): (u16, u16)) -> Vec<String> {
     rows(&drawn).into_iter().map(right).collect()
 }
 
-/// `sketch` where there's no sidebar, whose edge starts each of its rows.
+/// `sketch` where there's no list, whose edge starts each of its rows.
 fn bare(sketch: &str) -> String {
     let rows = sketch
         .lines()
         .map(|row| row.strip_prefix('│').unwrap_or(row));
     rows.collect::<Vec<_>>().join("\n")
+}
+
+/// A terminal whose right side, beside a project's list, is as big as the
+/// whole screen that the older sketches of a card are made for: over it is a
+/// blank row.
+const BESIDE_80: (u16, u16) = (127, 25);
+
+/// `app` in 80 columns: what's right of its project's list, or the whole
+/// screen where there's none.
+fn in_80_columns(app: &mut App, t: &Theme) -> Vec<String> {
+    let size = if app.project_page().is_some() {
+        BESIDE_80
+    } else {
+        (80, 24)
+    };
+    app.update(Msg::Resized {
+        width: size.0,
+        height: size.1,
+    });
+    let rows = pane(app, t, size).into_iter();
+    let rows = rows.map(|row| row.strip_prefix('│').map(String::from).unwrap_or(row));
+    rows.collect()
 }
 
 /// Whether `rows` holds the rows of `sketch`, one right after another.
@@ -382,7 +405,7 @@ mod the_chat_screens_as_drawn {
     const SMALL_SIZE: (u16, u16) = (80, 24);
 
     /// Prints `app`'s whole screen, in color (whose colors don't show) and
-    /// without, and returns what's right of the sidebar in each.
+    /// without, and returns what's right of the list in each.
     fn print(name: &str, app: &App, size: (u16, u16)) -> [Vec<String>; 2] {
         print_whole(name, app, size);
         [Theme::color(), Theme::plain()].map(|theme| pane(app, &theme, size))
@@ -396,26 +419,6 @@ mod the_chat_screens_as_drawn {
             println!("\n== {name}, {}×{}, {colors}\n{text}", size.0, size.1);
             drawn
         })
-    }
-
-    /// 11 projects and 30 bots (card #49), with bot-14 open; a terminal of
-    /// 60 columns has no sidebar.
-    #[test]
-    fn a_sidebar_that_is_cut() {
-        let mut app = crowded();
-        app.focus = Focus::Navigating;
-        app.current = "@bot-14".into();
-        for size in [SMALL_SIZE, (164, 40)] {
-            for drawn in print_whole("a cut sidebar", &app, size) {
-                let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
-                assert!(said("   shop"), "{size:?}");
-                assert!(said(" ›  ✶  bot-14 "), "{size:?}");
-                assert!(drawn.iter().any(|row| row.contains("↓ ")), "{size:?}");
-            }
-        }
-        for drawn in print_whole("no sidebar", &app, (60, 20)) {
-            assert!(!drawn.iter().any(|row| row.contains(" more")));
-        }
     }
 
     /// Whether `drawn` holds each of `words`, in this order.
@@ -498,14 +501,15 @@ mod the_chat_screens_as_drawn {
             ]));
             app
         };
-        let shell = "· @ another bot · / commands · ! shell";
-        let asks = "Ask Travis for something";
-        for open in ["all", "incidents", "night"] {
+        let asks = "Ask Travis for something · @ another bot · / commands";
+        for (open, shell) in [("all", " · ! shell"), ("incidents", ""), ("night", "")] {
             let mut app = with_a_lead();
             app.open(open);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print_whole(&format!("{open}, nothing written"), &app, size) {
-                    assert_in_order(&drawn, &[" Travis", &format!("{asks} {shell}")]);
+                    assert_in_order(&drawn, &[" Travis", &format!("{asks}{shell}")]);
+                    let says = drawn.iter().any(|row| row.contains("! shell"));
+                    assert_eq!(says, !shell.is_empty(), "{open}");
                 }
             }
         }
@@ -696,7 +700,7 @@ mod the_chat_screens_as_drawn {
 
     #[test]
     fn waiting_with_a_file_ask() {
-        // As wide as the chat is beside the sidebar at 108.
+        // As wide as the chat is beside the list at 108.
         let [_, plain] = print("Waiting", &waiting(), (80, 50));
         assert_holds(&plain, &bare(FILE), "the file ask in Waiting");
         let [color, _] = print("Waiting", &waiting(), SMALL_SIZE);

@@ -1,7 +1,7 @@
 //! A card's page in each of its states (docs/design/project-screens.md,
 //! part 1), the rows of the sketch among them.
 
-use super::{assert_holds, rows};
+use super::{BESIDE_80, assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::card_page::tests::unopened::{unopened, unopened_at_length};
 use crate::tui::card_page::tests::written::{
@@ -103,8 +103,10 @@ const CLICKS: &[(&str, &[&str])] = &[
     ("Its run ended while you read, three clicks", &[STEPS; 3]),
 ];
 
-/// The line that counts the steps of #83's run.
-const STEPS: &str = "2 edits · 3 commands · 9 reads";
+/// The end of the line that counts the steps of #83's run, and where that
+/// has too little room to name them.
+const STEPS: &str = "9 reads";
+const STEPS_IN_SHORT: &str = "14 steps";
 
 fn followed() -> App {
     let mut app = at_work();
@@ -112,8 +114,8 @@ fn followed() -> App {
     app
 }
 
-/// The state called `name` drawn in a terminal of `size`.
-fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
+/// The state called `name`, come to in a terminal of `size`.
+fn state(name: &str, size: Size) -> App {
     let state = STATES.iter().find(|(state, _)| *state == name);
     let (_, state) = state.expect("a state");
     let mut app = state();
@@ -128,9 +130,15 @@ fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
     }
     let clicks = CLICKS.iter().filter(|(state, _)| *state == name);
     for line in clicks.flat_map(|(_, lines)| *lines) {
-        click_on(&mut app, line);
+        let shown = rows(&buffer(&app, &Theme::color(), size.0, size.1));
+        let whole = shown.iter().any(|row| row.contains(line));
+        click_on(&mut app, if whole { line } else { STEPS_IN_SHORT });
     }
-    rows(&buffer(&app, t, size.0, size.1))
+    app
+}
+
+fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
+    rows(&buffer(&state(name, size), t, size.0, size.1))
 }
 
 #[test]
@@ -145,14 +153,36 @@ fn a_cards_page_as_drawn() {
             }
         }
     }
-    for (name, sketch) in SKETCHES {
-        for t in [Theme::color(), Theme::plain()] {
-            assert_holds(&drawn(name, SMALL, &t), sketch, name);
+    for t in [Theme::color(), Theme::plain()] {
+        for (name, sketch) in SKETCHES {
+            let shown = in_80_columns(&mut state(name, BESIDE_80), &t);
+            assert_holds(&shown, sketch, name);
+        }
+        for (name, sketch) in PROMPTS {
+            // Without color the list's edge joins the rule under it.
+            let shown = drawn(name, SMALL, &t).into_iter();
+            let shown: Vec<_> = shown.map(|row| row.replace('┴', "─")).collect();
+            assert_holds(&shown, sketch, name);
         }
     }
 }
 
-/// The sketch's rows of a state, as they are at 80×24.
+/// The rows under a page, which reach under its project's list too, at 80×24.
+const PROMPTS: &[(&str, &str)] = &[
+    (
+        "a, while you write",
+        "── a note: it starts nobody ────────────────────────────────────────────────────
+   And on the tablet it's an icon.
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "e. A long text, after home",
+        "─────────────────────────────────────────────────────── ↓ newer messages end ───
+   Write to developer: it reads it when its run ends · @ another bot",
+    ),
+];
+
+/// The sketch's rows of a state, in 80 columns.
 const SKETCHES: &[(&str, &str)] = &[
     (
         "a. In Backlog, with a note of yours",
@@ -170,12 +200,6 @@ const SKETCHES: &[(&str, &str)] = &[
    ▌ you 09:40
    ▌ Not on the phone's layout yet: the bar is full there.
 ",
-    ),
-    (
-        "a, while you write",
-        "── a note: it starts nobody ────────────────────────────────────────────────────
-   And on the tablet it's an icon.
-────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "b. At work",
@@ -247,9 +271,9 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "e. A long text, after home",
-        "   │ Try it with
-─────────────────────────────────────────────────────── ↓ newer messages end ───
-   Write to developer: it reads it when its run ends · @ another bot",
+        "   #83 Semicolons, not commas
+   in progress · ✢ developer · then #84 starts
+",
     ),
     (
         "Failed before it wrote anything",

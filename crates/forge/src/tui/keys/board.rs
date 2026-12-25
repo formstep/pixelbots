@@ -1,39 +1,25 @@
 //! The keys of the Board screen (spec §10.1, §17.3, mockup `Board`):
-//! moving between columns and cards, and on the page of the card that's
-//! open. No key moves, adds, assigns or edits a card: you ask a bot, in the
-//! prompt under the page (ADR 38).
+//! moving between columns and cards, and from one to its project's page. No
+//! key moves, adds, assigns or edits a card: you ask a bot, in the prompt
+//! under the page (ADR 38).
 
 use super::Hint;
-use super::hints::{ASK, TAKE_BACK, WRITE};
-use super::stops::Stops;
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use crate::tui::board::BoardCall;
-use crate::tui::view;
+use super::hints::ASK;
+use super::project::ITS_CARDS;
+use crate::tui::app::{App, Effect, Focus};
+use forge_proto::ALL;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     pub(super) fn board_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let shared = self.card_key_on_board(key.code);
-        if let Some(effects) = shared {
+        if let Some(effects) = self.key_on_card(key.code) {
             return effects;
         }
-        if self.board.open.is_some() {
-            match key.code {
-                KeyCode::Esc => {
-                    let back_to = self.board.back_to;
-                    self.close_card();
-                    if let Some((screen, focus)) = back_to {
-                        return self.show(screen, focus);
-                    }
-                }
-                KeyCode::Char('j') | KeyCode::Down => return self.scroll_chat(1),
-                KeyCode::Char('k') | KeyCode::Up => return self.scroll_chat(-1),
-                _ => {}
-            }
-            return Vec::new();
-        }
         match key.code {
-            KeyCode::Esc => self.step_out(),
+            KeyCode::Esc => match self.list_of_columns() {
+                Some(effects) => return effects,
+                None => self.step_out(),
+            },
             // Up from the top card is the header again.
             KeyCode::Char('k') | KeyCode::Up if self.board.row() == 0 => self.step_out(),
             KeyCode::Char('h') | KeyCode::Left => self.board.step_column(-1),
@@ -48,31 +34,10 @@ impl App {
         Vec::new()
     }
 
-    /// Open the page of the card the keys are on.
+    /// Open the card the keys are on, on its project's page.
     pub(in crate::tui) fn open_current_card(&mut self) -> Vec<Effect> {
-        let Some(n) = self.board.current().map(|c| c.number) else {
-            return Vec::new();
-        };
-        self.board.back_to = None;
-        self.enter_card(n);
-        let open = Effect::Request(Request::Board(BoardCall::Open(n)));
-        vec![open, Self::read_card(n)]
-    }
-
-    /// Go back from the open card to the board, the keys on the card there;
-    /// whether one was open.
-    pub(in crate::tui) fn close_card(&mut self) -> bool {
-        self.board.back_to = None;
-        let was_open = self.board.open.take().is_some();
-        if was_open {
-            self.board.detail = None;
-            self.board.place = None;
-            self.sought = None;
-            self.folds.left();
-            self.left_page();
-            self.focus = Focus::Within;
-        }
-        was_open
+        let current = self.board.current().map(|c| c.number);
+        current.map_or_else(Vec::new, |card| self.open_card(card))
     }
 
     /// The board `name`, a project's or `all`, the keys in it.
@@ -81,9 +46,9 @@ impl App {
         self.show_board(name)
     }
 
-    /// The keys that act on a card, on the board and on its page alike;
-    /// `None` if the key isn't one of them.
-    fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
+    /// The keys that act on a card, in the columns and on its project's page
+    /// alike; `None` if the key isn't one of them.
+    pub(super) fn key_on_card(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
         match code {
             KeyCode::Char('o') => Some(self.open_run()),
             KeyCode::Char(' ') if self.board.awaiting => Some(Vec::new()),
@@ -108,11 +73,13 @@ impl App {
 
 /// The keys valid on the board right now.
 pub fn hints(app: &App) -> Vec<Hint> {
-    if app.board.open.is_some() {
-        return page_hints(app);
-    }
+    let out = if app.board.picked == ALL {
+        ("esc", "screens")
+    } else {
+        ITS_CARDS
+    };
     let pairs: &[(&'static str, &'static str)] = if app.board.current().is_none() {
-        &[("←/→", "column"), ASK, ("esc", "screens")]
+        &[("←/→", "column"), ASK, out]
     } else {
         &[
             ("←/→", "column"),
@@ -120,7 +87,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("⏎", "open"),
             ASK,
             // Before what opens the run, so 80 columns keep the way out.
-            ("esc", "screens"),
+            out,
             ("o", "open run"),
         ]
     };
@@ -144,45 +111,16 @@ pub fn hints(app: &App) -> Vec<Hint> {
     hints
 }
 
-/// The keys on a card's page: how to move first, where there's more than
-/// the screen shows.
-fn page_hints(app: &App) -> Vec<Hint> {
-    let mut keys: Vec<(&'static str, &'static str)> = Vec::new();
-    if view::chat_scrolls(app) {
-        keys.push(("↑/↓", "scroll"));
-    }
-    keys.push(WRITE);
-    keys.extend(app.to_stop().map(|stops| match stops {
-        Stops::Run(_) => ("^c", "stop"),
-        Stops::RollCall(_) => ("^c", "stop reading"),
-        Stops::ComingIn(_) => ("^c", TAKE_BACK),
-    }));
-    keys.extend(app.board.hold_hint().map(|hold| ("space", hold.hint())));
-    // Until a run has started there's nothing it opens but labels.
-    match app.board.open {
-        Some(card) if app.has_started(card) => keys.push(("v", "steps")),
-        _ if view::cuts_labels(app) => keys.push(("v", "details")),
-        _ => {}
-    }
-    let back = app.board.back_to;
-    let back = back.map_or(Screen::Board, |(screen, _)| screen);
-    keys.push(("esc", back.name()));
-    if app.board.run_of().is_some() {
-        keys.push(("o", "open run"));
-    }
-    let hint = |(key, does): (&'static str, &'static str)| (key.into(), does.into());
-    keys.into_iter().map(hint).collect()
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Part};
+    use crate::tui::app::{Msg, Part, Request, Screen};
     use crate::tui::board::tests::{
-        board as all_cards, card, running, shop_board as cards, workflows,
+        arrives, board as all_cards, card, running, shop_board as cards, workflows,
     };
-    use crate::tui::board::{BoardMsg, Hold};
+    use crate::tui::board::{BoardCall, BoardMsg, Hold};
     use crate::tui::keys::tests::{ctrl, hint_line, press, run, type_text, with_bots};
+    use crate::tui::project::Lit;
     use crate::tui::projects::tests::{listed, project, shop};
     use forge_proto::{CardColumn, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
 
@@ -195,7 +133,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Down);
-        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        arrives(&mut app, cards());
         app
     }
 
@@ -219,7 +157,7 @@ pub(crate) mod tests {
         app.board.selected = None;
         assert_eq!(
             hint_line(&app),
-            "←/→ column · p project · tab ask · ⇧tab hide · esc screens · / commands · ! shell"
+            "←/→ column · p project · tab ask · ⇧tab hide · esc its cards · / commands · ! shell"
         );
     }
 
@@ -245,7 +183,7 @@ pub(crate) mod tests {
             hint_line(&app),
             "←/→ screens · ↓ cards · tab ask · ⇧tab hide · / commands · ! shell · ^q quit"
         );
-        app.update(Msg::Board(BoardMsg::Loaded(all_cards())));
+        arrives(&mut app, all_cards());
         for letter in ['c', 'o', ' ', 'q'] {
             assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
         }
@@ -280,7 +218,7 @@ pub(crate) mod tests {
         app.board.pick(61);
         assert_eq!(
             hint_line(&app),
-            "←/→ column · ↑/↓ card · p project · ⏎ open · tab ask · ⇧tab hide · esc screens · \
+            "←/→ column · ↑/↓ card · p project · ⏎ open · tab ask · ⇧tab hide · esc its cards · \
              o open run · / commands · ! shell"
         );
         app.update(listed(vec![shop(&["developer"])]));
@@ -309,16 +247,18 @@ pub(crate) mod tests {
     }
 
     /// Moving, adding, assigning and editing a card is what you ask a bot
-    /// for (ADR 38): no letter does it, on the board or in an open card, and
-    /// the footer names none.
+    /// for (ADR 38): no letter does it, on the board, in a card's text or on
+    /// its project's list, and the footer names none.
     #[test]
     fn no_letter_changes_a_card() {
         let mut app = on_board();
-        for open in [None, Some(64)] {
-            app.board.open = open;
+        let opened = [None, Some(KeyCode::Enter), Some(KeyCode::Esc)];
+        for key in opened {
+            key.map(|key| press(&mut app, key));
+            let at = (app.screen, app.focus);
             for letter in ['<', '>', 'a', 'c', 'e', '@'] {
                 assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
-                assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
+                assert_eq!((app.screen, app.focus), at, "{letter}");
                 assert_eq!(app.dialog, None, "{letter}");
                 assert!(app.composer.is_empty(), "{letter}");
             }
@@ -330,7 +270,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn enter_opens_a_card_and_esc_goes_back() {
+    fn enter_opens_a_card_on_its_projects_page() {
         let mut app = on_board();
         let written = Request::LoadHistory("#64".into());
         assert_eq!(
@@ -339,12 +279,33 @@ pub(crate) mod tests {
         );
         assert_eq!(app.card_page(), Some(64));
         assert!(
-            hint_line(&app).starts_with("tab write · ⇧tab hide · esc board"),
+            hint_line(&app).starts_with("tab write · ⇧tab hide · esc its cards"),
             "{}",
             hint_line(&app)
         );
         press(&mut app, KeyCode::Esc);
-        assert_eq!((app.board.open, app.screen), (None, Screen::Board));
+        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
+        assert_eq!(app.board.open, Some(64), "its row is lit");
+    }
+
+    /// From a project's list to its columns and back, on the same card.
+    #[test]
+    fn b_opens_the_columns_on_the_lit_card_and_esc_goes_back_to_the_list() {
+        let mut app = on_board();
+        app.open_card(61);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('b'));
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
+        assert_eq!(app.board.current().map(|c| c.number), Some(61));
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
+        assert_eq!(app.lit(), &Lit::Card(63), "the one you're at now");
+
+        // From the name it's the first card there is.
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::Char('b'));
+        assert_eq!(app.board.current().map(|c| c.number), Some(64));
     }
 
     fn said(app: &App) -> Option<(&str, bool)> {
@@ -383,7 +344,7 @@ pub(crate) mod tests {
         working(&mut app, WorkflowStatus::Running, false);
         assert!(
             hint_line(&app)
-                .contains("tab ask · ⇧tab hide · space pause · esc screens · o open run"),
+                .contains("tab ask · ⇧tab hide · space pause · esc its cards · o open run"),
             "{}",
             hint_line(&app)
         );
@@ -462,7 +423,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('/'));
         type_text(&mut app, "workflow #64 feature");
         let named = press(&mut app, KeyCode::Enter);
-        assert_eq!((app.screen, app.board.open), (Screen::Board, Some(64)));
+        assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(64)));
         let edit = match named.last() {
             Some(Effect::Request(Request::Board(BoardCall::Edit(edit)))) => edit.clone(),
             other => panic!("no edit: {other:?}"),
@@ -484,7 +445,7 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
         let named = card(64, CardColumn::Backlog, "Keys");
         app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(named)))));
-        assert_eq!(said(&app), None, "the page's facts say it");
+        assert_eq!(said(&app), Some(("#64 · backlog", false)));
         assert_eq!(in_chat(&app), notes + 1, "said on the board alone");
 
         press(&mut app, KeyCode::Char('/'));

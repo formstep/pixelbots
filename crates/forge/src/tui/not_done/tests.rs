@@ -3,6 +3,7 @@
 use super::*;
 use crate::tui::app::{Msg, Screen};
 use crate::tui::card_page::tests::{SMALL, at, ended_twice, row_of};
+use crate::tui::keys::KeyMode;
 use crate::tui::keys::asks::tests::{settle, show};
 use crate::tui::keys::tests::{hint_line, press, type_text};
 use forge_proto::{
@@ -129,11 +130,11 @@ fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
     let mut app = asked();
     assert_eq!(
         hint_line(&app),
-        "↑/↓ pick · y done · n not done · esc later"
+        "↑/↓ pick · y done · n not done · esc its cards"
     );
     assert_eq!(press(&mut app, KeyCode::Char('n')), []);
     settle(&mut app);
-    assert_eq!(hint_line(&app), "⏎ send · esc back to the page · ⇧tab hide");
+    assert_eq!(hint_line(&app), "⏎ send · esc its cards · ⇧tab hide");
     for part in [
         "◆ #80 is finished: done?",
         "y  done · starts developer on #83",
@@ -154,7 +155,7 @@ fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
         sends(31, "yes, but no header")
     );
     assert!(!shows(&app, "◆ #80 is finished"), "it's answered");
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus, Focus::Reading);
     assert!(app.composer.is_empty());
 }
 
@@ -172,6 +173,9 @@ fn whatever_they_start_with_they_are_words() {
 fn esc_leaves_the_ask_as_it_was_and_keeps_what_you_wrote() {
     let mut app = saying("the header");
     press(&mut app, KeyCode::Esc);
+    let on_the_list = KeyMode::Within(Screen::Chat);
+    assert_eq!(app.key_mode(), on_the_list, "the ask takes none");
+    press(&mut app, KeyCode::Enter);
     settle(&mut app);
     assert_eq!(app.live_card(), Some(31));
     assert!(shows(&app, "◆ #80 is finished: done?"));
@@ -184,7 +188,7 @@ fn esc_leaves_the_ask_as_it_was_and_keeps_what_you_wrote() {
 fn n_in_waiting_opens_the_card_with_the_keys_in_its_prompt() {
     let mut app = waiting();
     press(&mut app, KeyCode::Char('n'));
-    assert_eq!((app.screen, app.card_page()), (Screen::Board, Some(80)));
+    assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(80)));
     settle(&mut app);
     type_text(&mut app, "the header");
     assert_eq!(press(&mut app, KeyCode::Enter), sends(31, "the header"));
@@ -307,7 +311,7 @@ fn y_is_no_key_while_theres_nowhere_to_bring_it() {
             let branch = d.branch.as_mut().expect("its branch");
             how(branch.comes_in.as_mut().expect("how it comes in"));
         });
-        assert_eq!(hint_line(&app), "↑/↓ pick · n not done · esc later");
+        assert_eq!(hint_line(&app), "↑/↓ pick · n not done · esc its cards");
         assert!(!takes_y(&mut app));
     }
 }
@@ -326,7 +330,7 @@ fn twice_in_a_row_the_keys_are_to_try_again_or_not_yet() {
     });
     assert_eq!(
         hint_line(&app),
-        "↑/↓ pick · y try again · n not yet · esc later"
+        "↑/↓ pick · y try again · n not yet · esc its cards"
     );
 }
 
@@ -354,7 +358,7 @@ fn a_message_while_the_work_comes_in_is_a_note() {
 fn n_is_offered_only_if_a_bot_would_work_on() {
     let mut app = ended_twice();
     show(&mut app, vec![but(done_ask(31), |d| d.works_on = None)]);
-    assert_eq!(hint_line(&app), "↑/↓ pick · y done · esc later");
+    assert_eq!(hint_line(&app), "↑/↓ pick · y done · esc its cards");
     assert_eq!(press(&mut app, KeyCode::Char('n')), []);
     assert!(app.saying_whats_missing().is_none());
 }

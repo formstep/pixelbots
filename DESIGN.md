@@ -126,17 +126,16 @@ Space is counted in cells across and rows down.
 - **Files** names only the groups that hold something. A file's head is its title and one muted line of
   facts (`spec · pinned`), so a small window keeps its rows for what you read. Who made it and when is
   on its line in the list.
-- **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
-  the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
-  a line in the accent. Without color it's a line always.
-- **The sidebar** stands beside a project's chat, and never beside the lead's, which has a tab. It has
-  two lists, the projects and the bots of the one you're in but the lead, and each is cut by itself
-  and counts its rest in its last row. What a row says of its name stands at the right edge. The name
-  gives way to a count or a card's number. While a bot's own chat is open, the name of what's picked is
-  bold.
+- **Two panes side by side:** a list with what's selected in it beside it. Space is
+  the edge between them, and the row picked is lit up to it. While you drag the edge of a project's list,
+  it's a line in the accent. Without color it's a line always.
+- **A project's list:** its name, which never scrolls, then its cards under their columns. The spark and
+  the state's mark stand at the right edge. Too long for its place, a card gets one row, then backlog and
+  done are cut and count their rest, then the blank rows go, then it scrolls and its last row counts what's
+  out of view.
 - **The chat** has a margin of 3 cells on each side. At its top stands what its project is about, or
   what its bot does, on two rows at most: a longer text ends in `… more`, and a click shows it whole.
-  Its name is there only where no row of the sidebar has it. One blank row stands between blocks: a message
+  Its name is there only where no list beside it has it. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
   name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
   message one blank row stands around a fenced block, above a heading and wherever the bot left some;
@@ -156,8 +155,9 @@ Space is counted in cells across and rows down.
   detail has one on each side of its rule, and the factory page one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
-- **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
-  a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
+- **The terminal's size decides:** from 60×20 up, every screen at 80×24. A project's list is 46
+  cells in a terminal of 120 or more, 26 from 80 and 22 from 64. Below that the list or what stands at its
+  right has the page, whichever has the keys.
 
 ## Elevation & Depth
 
@@ -172,9 +172,8 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** `forge`, the lead's tab by its spark and its name, the other tabs, **◆ N waiting**, the
   factory. Where the tabs don't fit one column apart `forge` goes, then the lead's name is cut. The
-  count's word goes last, its number never. A card's page has its project after
-  it, and that one alone where both don't fit; the files, the factory page and settings have the main
-  project after it where there's room. In the chat the sidebar names the project, and on the board the
+  count's word goes last, its number never. The files, the factory page and settings have the main
+  project after it where there's room. On a project's page its list names it, and on the board the
   row over the columns does; over the only project's board the header does, as on the files. Where not even one name fits, the factory's stands over its list, and
   any other page has it cut in the header, down to 8 columns.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
@@ -215,8 +214,8 @@ column, so nothing a bot wrote starts a row where a name does.
   it, each under the message it followed and set in by 2 cells, and another folds them; the line
   stays where it is.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge under the
-  sidebar and the page alike. It stands between two rules, its own and the footer's, on the canvas:
+- **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge under a
+  project's list and its right side alike. It stands between two rules, its own and the footer's, on the canvas:
   no background, no box and no bar. Your text starts at the margin, where the header's and the
   footer's words do. The cursor is in it while the keys are the prompt's own, and only then. It grows with what you write, up to a third of the body and 12 rows at
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
@@ -251,7 +250,8 @@ column, so nothing a bot wrote starts a row where a name does.
   answer fail or what Forge can't show; the answers, each by its
   key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
-  a `⏎` meant for something else answers nothing.
+  a `⏎` meant for something else answers nothing. Beside a list that has the keys it takes none: its
+  answers' keys are muted and regular until `⏎` goes into the card.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.

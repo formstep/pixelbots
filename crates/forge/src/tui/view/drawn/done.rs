@@ -2,7 +2,7 @@
 //! (docs/design/project-screens.md, part 6), the rows of the sketch among
 //! them.
 
-use super::{assert_holds, pane, rows};
+use super::{assert_holds, in_80_columns, pane, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::card_page::tests::{BIG, SMALL, ended_twice, resize};
@@ -153,15 +153,18 @@ fn a_finished_card_as_drawn() {
                 let shown = rows(&buffer(&app, &t, size.0, size.1));
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
-                // Without color its box has an edge, as every ask's.
-                if size == SMALL && colors == "color" {
-                    let of_this = SKETCHES.iter().filter(|(state, _)| state == name);
-                    for (_, sketch) in of_this {
-                        assert_holds(&shown, sketch, name);
-                    }
-                }
             }
         }
+        // Without color its box has an edge, as every ask's.
+        let shown = in_80_columns(&mut state(), &Theme::color());
+        for (_, sketch) in SKETCHES.iter().filter(|(state, _)| state == name) {
+            assert_holds(&shown, sketch, name);
+        }
+    }
+    for (mut app, prompt) in [(asked(), WORKS_ON), (saying(""), WHATS_MISSING)] {
+        resize(&mut app, SMALL);
+        let shown = rows(&buffer(&app, &Theme::color(), SMALL.0, SMALL.1));
+        assert_holds(&shown, prompt, "its prompt");
     }
 }
 
@@ -287,7 +290,17 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
     ),
 ];
 
-/// The sketch's rows of a state, as they are at 80×24.
+/// Under the page of a card that asks, and once you said it isn't done, at
+/// 80×24.
+const WORKS_ON: &str = "\
+────────────────────────────────────────────────────────────────────────────────
+   Write to developer, and it works on · @ another bot";
+const WHATS_MISSING: &str = "\
+── not done: developer works on with what you write ────────────────────────────
+   What's missing?
+────────────────────────────────────────────────────────────────────────────────";
+
+/// The sketch's rows of a state, in 80 columns.
 const SKETCHES: &[(&str, &str)] = &[
     (
         "On its card",
@@ -298,9 +311,7 @@ const SKETCHES: &[(&str, &str)] = &[
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
        y  done · starts developer on #83
-       n  not done · say what's missing, and developer works on
-────────────────────────────────────────────────────────────────────────────────
-   Write to developer, and it works on · @ another bot",
+       n  not done · say what's missing, and developer works on",
     ),
     (
         "From a copy, on its card",
@@ -315,15 +326,6 @@ const SKETCHES: &[(&str, &str)] = &[
        y  done · brings it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
-       n  not done · say what's missing, and developer works on
-────────────────────────────────────────────────────────────────────────────────
-   Write to developer, and it works on · @ another bot",
-    ),
-    (
-        "After n",
-        "       n  not done · say what's missing, and developer works on
-── not done: developer works on with what you write ────────────────────────────
-   What's missing?
-────────────────────────────────────────────────────────────────────────────────",
+       n  not done · say what's missing, and developer works on",
     ),
 ];

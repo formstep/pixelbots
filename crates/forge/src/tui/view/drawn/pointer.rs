@@ -46,16 +46,19 @@ fn kept(app: &App) -> String {
     let answering: Vec<_> = asks.iter().map(|(id, _)| app.asks.answering(*id)).collect();
     format!(
         "{asks:?} {answering:?} {:?} {:?} {:?}",
-        (app.composer.text(), app.composer.mode()),
+        crate::tui::drafts::tests::all(app),
         app.display(),
         app.mouse_captured,
     )
 }
 
-/// Where the keys are.
+/// Where the keys are. Over a list that has them the wheel moves what's lit,
+/// so what stands beside a project's isn't told.
 fn keys_at(app: &App) -> String {
     let place = (app.screen, app.focus, app.factory.part, &app.current);
-    format!("{place:?} {:?} {:?}", app.board.open, app.factory.open)
+    let on_list = app.project_page().is_some() && app.focus == Focus::Within;
+    let open = app.board.open.filter(|_| !on_list);
+    format!("{place:?} {open:?} {:?}", app.factory.open)
 }
 
 fn cells(width: u16, height: u16) -> impl Iterator<Item = Position> {

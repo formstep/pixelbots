@@ -15,8 +15,7 @@ fn fails(app: &mut App, card: u64, why: &str) {
 /// `app`'s open card, changed since, opened again without its details.
 fn without_details(mut app: App, why: &str) -> App {
     change(&mut app, |_| ());
-    app.close_card();
-    press(&mut app, KeyCode::Enter);
+    open_again(&mut app);
     let open = app.card_page().expect("a card");
     assert_shows(&app, SMALL, "loading what was said…");
     fails(&mut app, open, why);
@@ -47,7 +46,7 @@ fn above() -> String {
 
 #[test]
 fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
-    for size in [SMALLEST, SMALL, BIG] {
+    for size in [SMALLEST, WIDE, BIG] {
         let mut app = unopened();
         resize(&mut app, size);
         assert_eq!(app.place_here(), &Place::Newest);
@@ -165,10 +164,11 @@ fn an_ask_takes_the_row_under_the_reason_before_the_reasons_own() {
 #[test]
 fn it_isnt_said_where_no_author_is_missing() {
     let mut known = at_work();
+    resize(&mut known, WIDE);
     change(&mut known, |_| ());
     fails(&mut known, 83, WHY);
-    assert_shows(&known, SMALL, "✹ lead 14:03");
-    assert_eq!(row_of(&known, SMALL, "didn't load"), None, "its author");
+    assert_shows(&known, WIDE, "✹ lead 14:03");
+    assert_eq!(row_of(&known, WIDE, "didn't load"), None, "its author");
 
     let mut empty = in_backlog();
     asks_for(&mut empty, "");

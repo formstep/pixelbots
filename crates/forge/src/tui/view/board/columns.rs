@@ -5,7 +5,7 @@
 //! choosing a card moves no word.
 
 use super::{Theme, said, state_now, state_style};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::keys::ASK;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
@@ -347,7 +347,7 @@ fn number_style(app: &App, card: &CardInfo, t: &Theme) -> Style {
 /// `·✢· developer · ● run #152`: the name goes first when there's no
 /// room for both. Also whether that says whole who the card is for and what
 /// its run is, as in [`Whole`].
-fn who_and_state(
+pub(in crate::tui::view) fn who_and_state(
     app: &App,
     card: &CardInfo,
     t: &Theme,
@@ -392,7 +392,7 @@ fn who_and_state(
 /// only the board's details tell of the run then.
 fn unsaid(app: &App, card: &CardInfo) -> bool {
     let well = |run: &CardRun| run.status == RunStatus::Completed;
-    let details = app.details.shows(Screen::Board);
+    let details = app.details.shows(app.details_here());
     !details && card.column == CardColumn::Done && card.run.as_ref().is_some_and(well)
 }
 
@@ -417,7 +417,7 @@ fn spark(app: &App, t: &Theme, id: &str, card: &CardInfo) -> Vec<Span<'static>> 
 }
 
 /// Is `bot` at work on `card` now: is the card's run the one it's on?
-fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
+pub(in crate::tui::view) fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
     let Some(run) = &card.run else {
         return false;
     };

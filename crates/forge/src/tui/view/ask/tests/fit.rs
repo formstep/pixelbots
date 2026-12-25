@@ -659,7 +659,7 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
     let blanks = " ".repeat(400);
     let x = "x ".repeat(300);
     let line = format!("./deploy-production.sh '{x}{blanks}rule: cargo test{blanks}.'");
-    for (cols, rows) in [(80, 24), (100, 30), (120, 40)] {
+    for (cols, rows) in [(80, 24), (100, 30), (136, 40)] {
         let mut app = in_shop();
         show(&mut app, vec![ask(9, "shop", &line, &[&line])]);
         let text = screen(&app, cols, rows);

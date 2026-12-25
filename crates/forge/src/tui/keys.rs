@@ -7,6 +7,7 @@ mod hints;
 pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
+mod project;
 mod runs;
 pub(super) mod stops;
 mod writing;
@@ -78,6 +79,10 @@ impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.selection = None;
         self.heard_missing();
+        let quits = held(key) && key.code == KeyCode::Char('q');
+        if !quits && self.is_for_the_card_that_left() {
+            return Vec::new();
+        }
         // On a card's page what a key did is said until the next one.
         if self.card_page().is_some() {
             self.board.notice = None;
@@ -105,7 +110,7 @@ impl App {
                 folder: self.shell_folder.clone(),
             });
         }
-        effects
+        self.settled(effects)
     }
 
     fn handle(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -146,16 +151,12 @@ impl App {
             }
         }
         // A list's keys are plain ones: `^d`, meant to scroll, isn't `d`.
-        if matches!(mode, KeyMode::Within(_)) && held(key) {
+        if matches!(mode, KeyMode::Within(_) | KeyMode::Reading) && held(key) {
             return Vec::new();
         }
         // `v` is the same key in every list that takes letters (spec
         // §17.3), never while writing or answering.
-        if let KeyMode::Within(screen) = mode
-            && key.code == KeyCode::Char('v')
-            && !ctrl
-            && super::details::switched_by_v(screen)
-        {
+        if key.code == KeyCode::Char('v') && !ctrl && super::details::switched_by_v(mode) {
             self.switch_details();
             return Vec::new();
         }
@@ -163,10 +164,11 @@ impl App {
             self.switch_prompt();
             return Vec::new();
         }
-        if matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_))
-            && key.code == KeyCode::Tab
-            && self.has_page_prompt()
-        {
+        let on_the_page = matches!(
+            mode,
+            KeyMode::Within(_) | KeyMode::Navigating(_) | KeyMode::Reading
+        );
+        if on_the_page && key.code == KeyCode::Tab && self.tab_writes() {
             self.write_here();
             return Vec::new();
         }
@@ -213,6 +215,7 @@ impl App {
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
             KeyMode::Typing(_) => self.typing(key),
             KeyMode::Navigating(_) => self.navigating(key),
+            KeyMode::Reading => self.card_text_key(key),
             // Each screen's list takes what it's writing or confirming
             // first.
             KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
@@ -223,11 +226,7 @@ impl App {
                 Screen::Files => self.files_key(key),
                 Screen::Waiting => self.waiting_key(key),
                 Screen::Projects => self.overview_key(key),
-                // No other screen has a list to be in.
-                Screen::Chat => {
-                    self.step_out();
-                    Vec::new()
-                }
+                Screen::Chat => self.project_key(key),
             },
         }
     }
@@ -240,7 +239,7 @@ impl App {
             // Out of the chat's composer; back to the list of a page.
             KeyCode::Esc => {
                 self.page_prompt.says_whats_missing = false;
-                self.focus = self.screen.focus(Focus::Within);
+                self.focus = self.nearest(Focus::Within);
             }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
@@ -315,18 +314,18 @@ impl App {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
-            let mut effects = self.go_to_shell();
             let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
-                return effects;
+                return Vec::new();
             }
             // A message of several lines that `!` was put before: a line
             // you didn't mean to run may be among them.
             if command.contains('\n') {
-                self.note("a `!` command is one line; this has several, and none of it ran");
-                return effects;
+                self.refuse("a `!` command is one line; this has several, and none ran".into());
+                return Vec::new();
             }
             self.composer.clear();
+            let mut effects = self.go_to_shell();
             effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
@@ -390,7 +389,7 @@ pub(crate) mod tests {
     use crate::tui::app::{Msg, Part};
     use crate::tui::composer::Outgoing;
     use crate::tui::factory::Item;
-    use crate::tui::projects::tests::{listed, project, shop};
+    use crate::tui::projects::tests::{listed, shop};
     use crate::tui::to_card::Plan;
     use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
 
@@ -431,28 +430,6 @@ pub(crate) mod tests {
             .collect();
         app.update(Msg::Bots(bots));
         app.update(listed(vec![shop(&["developer"])]));
-        app
-    }
-
-    /// The chat of the first of 11 projects, which 30 idle bots are in: more
-    /// than 24 rows hold beside it.
-    pub(crate) fn crowded() -> App {
-        let mut app = with_bots();
-        let bot = |n| BotInfo {
-            id: format!("bot-{n}"),
-            name: format!("bot-{n}"),
-            description: String::new(),
-            status: BotStatus::Idle,
-            run: None,
-            card: None,
-            notes: 0,
-        };
-        let bots: Vec<BotInfo> = (1..=30).map(bot).collect();
-        let ids: Vec<&str> = bots.iter().map(|bot| bot.id.as_str()).collect();
-        let others = (1..=10).map(|n| project(&format!("team-{n}"), &[]));
-        app.update(listed([shop(&ids)].into_iter().chain(others).collect()));
-        app.update(Msg::Bots(bots));
-        app.open("shop");
         app
     }
 
@@ -635,7 +612,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn esc_then_arrows_move_between_screens_and_between_projects_and_bots() {
+    fn esc_then_arrows_move_between_the_screens() {
         let mut app = with_bots();
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Down);
@@ -651,21 +628,11 @@ pub(crate) mod tests {
         assert_eq!(hint_line(&app), around("⏎ or type to write"));
         press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
-        assert_eq!(
-            hint_line(&app),
-            around("↑/↓ projects, bots · ⏎ or type to write")
-        );
-        assert_eq!(
-            press(&mut app, KeyCode::Down),
-            [Effect::Request(Request::LoadHistory("@developer".into()))],
-            "down opens the next chat"
-        );
+        assert_eq!(app.focus, Focus::Within, "on its list");
+        let listed = "⏎ write · b columns · ←/→ screens · ⇧tab hide · / commands · ! shell";
+        assert_eq!(hint_line(&app), listed);
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "@developer", "and stops at the last");
-        for _ in 0..2 {
-            press(&mut app, KeyCode::Up);
-            assert_eq!(app.current, "shop", "and up at the first");
-        }
+        assert_eq!(app.current, "shop", "with no card there's one row");
         press(&mut app, KeyCode::Left);
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
         press(&mut app, KeyCode::Esc);
@@ -840,8 +807,9 @@ pub(crate) mod tests {
         assert_eq!(app.composer.text(), "!ls\nrm -rf x");
         assert!(press(&mut app, KeyCode::Enter).is_empty());
         assert_eq!(app.composer.text(), "!ls\nrm -rf x", "yours to put right");
-        let said = &app.entries().last().expect("a note").text;
-        assert!(said.contains("none of it ran"), "{said}");
+        assert_eq!(app.current, "all", "nor does it take you anywhere");
+        let text = crate::tui::view::tests::screen(&app, 80, 24);
+        assert!(text.contains("this has several, and none ran"), "{text}");
     }
 
     #[test]

@@ -3,15 +3,15 @@
 //! leaves a list and never changes what the keys act for, so turning it
 //! can't make a letter you type an answer.
 
-use super::app::{App, Effect, Part, Screen};
+use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
-use super::spots::{List, Pane};
+use super::spots::Pane;
 use super::view::{self, SettingsWalk};
 use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 /// Rows of text one notch scrolls.
-const NOTCH: isize = 3;
+pub(super) const NOTCH: isize = 3;
 
 /// The notches that scroll a pane `rows` tall by a page, or less.
 pub fn page(rows: usize) -> isize {
@@ -51,6 +51,12 @@ impl Turn {
 
 impl App {
     pub fn wheel(&mut self, turn: Turn) -> Vec<Effect> {
+        let effects = self.turn_wheel(turn);
+        self.settled(effects)
+    }
+
+    /// What the wheel does, before the page settles after it.
+    pub(super) fn turn_wheel(&mut self, turn: Turn) -> Vec<Effect> {
         let by = turn.notches;
         self.selection = None;
         match self.key_mode() {
@@ -65,16 +71,15 @@ impl App {
             _ => {}
         }
         let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
-        if let Some(Pane::Sidebar(side)) = pane {
-            // The chat that's open stays open.
-            let top = self.spots.last_top(List::Sidebar(side));
-            self.turned.to(side, top.saturating_add_signed(by * NOTCH));
-            return Vec::new();
-        }
         match self.screen {
             _ if pane == Some(Pane::Completions) => self.pick_completion(by),
+            // A project's list. What stands at the right stays while the
+            // keys are there: the list only shows more of itself.
+            Screen::Chat if pane == Some(Pane::List) => match self.focus {
+                Focus::Within => self.step_list(by),
+                _ => self.turn_list(by * NOTCH),
+            },
             Screen::Chat => return self.scroll_chat(by * NOTCH),
-            Screen::Board if self.board.open.is_some() => return self.scroll_chat(by * NOTCH),
             Screen::Board => match pane {
                 Some(Pane::Column(column)) => self.board.step_in(column, by),
                 _ => self.board.step_card(by),
@@ -125,16 +130,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Request};
+    use crate::tui::app::{Msg, Request};
     use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::ask;
     use crate::tui::keys::board::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::messages::Place;
-    use crate::tui::messages::tests::{opened, page};
-    use crate::tui::projects::tests::{listed, shop};
+    use crate::tui::messages::tests::opened;
     use crate::tui::view::tests::screen;
-    use forge_proto::{BotInfo, BotStatus, RunStatus};
+    use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
 
     /// `app` on a screen this big, drawn.
@@ -162,49 +166,34 @@ mod tests {
         assert_eq!(app.place, Place::Newest);
     }
 
-    /// Over the bots it's they that move, and the chat stays: the one that's
-    /// open, and where you read in it. A click on a count of those out of
-    /// view goes on to them, and opening a chat goes back to following it.
+    /// With the keys on a project's list it moves what's lit. With them at
+    /// the right only the list moves, so what you read there stays, and the
+    /// next arrow on the list brings what's lit back into view.
     #[test]
-    fn over_the_sidebar_it_brings_more_bots_and_leaves_the_chat() {
-        use crate::tui::mouse::tests::click_on;
-        let mut app = opened(100, (120, 24));
-        let bot = |n| BotInfo {
-            id: format!("bot-{n}"),
-            name: format!("bot-{n}"),
-            description: String::new(),
-            status: BotStatus::Idle,
-            run: None,
-            card: None,
-            notes: 0,
+    fn over_a_projects_list_it_turns_the_page_only_while_the_keys_are_there() {
+        use crate::tui::project::{Lit, tests::forty, tests::on};
+        let mut app = sized(forty(), 80, 24);
+        let list = |app: &App| -> Vec<String> {
+            let shot = screen(app, 80, 24);
+            let row = |row: &str| row.chars().take(26).collect();
+            shot.lines().map(row).collect()
         };
-        let bots: Vec<BotInfo> = (1..=40).map(bot).collect();
-        let ids: Vec<&str> = bots.iter().map(|bot| bot.id.as_str()).collect();
-        app.update(listed(vec![shop(&ids)]));
-        app.update(Msg::Bots(bots));
-        app.open("shop");
-        app.update(Msg::History {
-            channel: "shop".into(),
-            page: page("shop", 100, None),
-        });
-        let here = (app.current.clone(), app.place.clone());
-        let mut app = sized(app, 120, 24);
-        assert!(turn(&mut app, (5, 12), 4).is_empty());
-        let shown = screen(&app, 120, 24);
-        assert!(shown.contains("↑ 12 more"), "{shown}");
-        assert!(!shown.contains("  bot-1 "), "{shown}");
-        click_on(&mut app, "↓ ");
-        let on = screen(&app, 120, 24);
-        assert!(!on.contains("↑ 12 more") && on.contains("↑ "), "{on}");
-        turn(&mut app, (5, 12), 90);
-        let shown = screen(&app, 120, 24);
-        assert!(shown.contains("bot-40") && !shown.contains('↓'), "{shown}");
-        turn(&mut app, (5, 12), -1);
-        assert!(screen(&app, 120, 24).contains("↓ "), "back from the end");
-        assert_eq!((app.current.clone(), app.place.clone()), here);
+        let shows = |app: &App, words: &str| list(app).iter().any(|row| row.contains(words));
+        on(&mut app, 83);
+        turn(&mut app, (5, 12), 1);
+        assert_eq!(app.lit(), &Lit::Card(84));
 
-        app.open("@bot-1");
-        assert!(screen(&app, 120, 24).contains("  bot-1 "));
+        press(&mut app, KeyCode::Enter);
+        app.open_rest("done");
+        app.light(Lit::Card(84));
+        let place = app.place.clone();
+        turn(&mut app, (5, 12), 9);
+        assert_eq!((app.lit(), &app.place), (&Lit::Card(84), &place));
+        assert!(!shows(&app, "#84"), "{:?}", list(&app));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.lit(), &Lit::Card(83));
+        assert!(shows(&app, "#83"), "{:?}", list(&app));
     }
 
     /// The files' list moves on, the file beside it is read on.

@@ -4,11 +4,12 @@
 //! them is `view::chrome`'s.
 //!
 //! `projects` opens on the overview (`overview`) the first time and then
-//! where you left it: the overview, or the chat of a project or of a bot
-//! that you had open there. With one project there's nothing to choose
-//! between, and it opens on that one's chat.
+//! where you left it: the overview, or the page of a project or the chat of a
+//! bot that you had open there. With one project there's nothing to choose
+//! between, and it opens on that one's page.
 
 use super::app::{App, Effect, Focus, Screen};
+use super::project::Lit;
 use super::roll_call;
 use forge_proto::{BotInfo, BotStatus, LEAD_CHAT, RunStatus};
 
@@ -127,6 +128,7 @@ impl App {
                 let mut effects = self.go_to_chat(&open.picked, focus);
                 if open.chat != open.picked {
                     effects.extend(self.open(&open.chat));
+                    self.focus = self.nearest(focus);
                 }
                 effects
             }
@@ -176,8 +178,9 @@ impl App {
 
     /// `^j`/`^k` from any screen: the project after or before the one you're
     /// in or on, in the overview's order, around the ends and past the quiet
-    /// ones. From another tab it's the project you were in. The prompt keeps
-    /// the keys if it had them.
+    /// ones. From another tab it's the project you were in. As you write
+    /// you land in its prompt, and a draft for the lead goes along; else on
+    /// its list, as you left it.
     pub(super) fn step_project(&mut self, by: isize) -> Vec<Effect> {
         let here = match self.tab() {
             Tab::Projects if self.screen == Screen::Projects => self.overview_lit_project(),
@@ -211,11 +214,21 @@ impl App {
         if self.screen == Screen::Chat && self.current == to {
             return Vec::new();
         }
-        let focus = match self.focus {
-            Focus::Typing => Focus::Typing,
-            Focus::Navigating | Focus::Within => Focus::Navigating,
-        };
-        self.go_to_chat(&to, focus)
+        if self.focus != Focus::Typing {
+            return self.go_to_chat(&to, Focus::Within);
+        }
+        let draft = self.draft_to_carry();
+        let effects = self.write_in_project(&to);
+        if let Some(from) = draft {
+            self.carry_draft(&from);
+        }
+        effects
+    }
+
+    /// Show project `name`'s chat, with the keys in its prompt.
+    pub(super) fn write_in_project(&mut self, name: &str) -> Vec<Effect> {
+        self.will_light(name, Lit::Name);
+        self.go_to_chat(name, Focus::Typing)
     }
 }
 

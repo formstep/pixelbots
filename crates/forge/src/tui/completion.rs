@@ -497,7 +497,9 @@ mod tests {
         assert_eq!(offers(&mut app), (others, factory.into()), "sent there");
         app.show(Screen::Chat, Focus::Typing);
         for open in ["shop", "@developer"] {
+            app.composer.clear();
             app.open(open);
+            app.composer = "@".into();
             assert!(labels(&app).contains(&"@lead".into()), "{open}");
         }
     }
