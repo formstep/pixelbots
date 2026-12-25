@@ -82,6 +82,8 @@ struct Scrolling<Content: View>: View {
     @State private var position = ScrollPosition()
     /// How much of the list's top the reach line takes.
     @State private var head: CGFloat = 0
+    /// How much of the fade under the bar there is.
+    @State private var faded: CGFloat = 0
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.dynamicTypeSize) private var size
@@ -102,8 +104,9 @@ struct Scrolling<Content: View>: View {
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        .onScrollGeometryChange(for: CGFloat.self) { $0.faded } action: { faded = $1 }
         .safeAreaInset(edge: .top, spacing: 0) {
-            TopEdge {
+            TopEdge(faded: faded) {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }

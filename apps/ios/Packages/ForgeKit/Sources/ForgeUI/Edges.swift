@@ -5,8 +5,11 @@ import SwiftUI
 // own scroll edge effect is off on the tabs' first screens.
 
 /// The canvas from the top of the screen down to the bar's lower edge, or to
-/// the lower edge of what stands under the bar, and a fade below it.
+/// the lower edge of what stands under the bar, and a fade below it once the
+/// list has moved: a first line right under the bar would be dimmed at rest.
 struct TopEdge<Content: View>: View {
+    /// How much of the fade there is, from 0 to 1.
+    let faded: CGFloat
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -20,7 +23,17 @@ struct TopEdge<Content: View>: View {
             Fade(from: .top)
                 .frame(height: Space.l)
                 .offset(y: Space.l)
+                .opacity(faded)
         }
+    }
+}
+
+extension ScrollGeometry {
+    /// How much of `TopEdge`'s fade there is: none while the list rests at
+    /// its top or is pulled down, and all of it once `space-l` has gone
+    /// under the bar.
+    var faded: CGFloat {
+        min(max(0, (contentOffset.y + contentInsets.top) / Space.l), 1)
     }
 }
 

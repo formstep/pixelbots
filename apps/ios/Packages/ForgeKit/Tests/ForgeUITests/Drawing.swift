@@ -66,6 +66,11 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         pixels.elementsEqual(other.pixels, by: Self.isNear)
     }
 
+    /// The same of an area.
+    func looksLike(_ other: Drawn, in area: CGRect) -> Bool {
+        pixels(area).elementsEqual(other.pixels(area), by: Self.isNear)
+    }
+
     /// How high the prompt is, with its outline. It's read between the plus
     /// and the words, where only its ground is drawn.
     func promptHeight(_ scheme: ColorScheme) -> CGFloat {

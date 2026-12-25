@@ -311,7 +311,9 @@ At the top: solid to the lower edge of the bar, or of the reach line under it, a
 below. Over the dock: solid `space-s` above it, clear at `space-2xl`:
 
 - **At the top,** nothing shows through behind the bar's title or between its buttons. What
-  scrolls away is gone by the bar's lower edge.
+  scrolls away is gone by the bar's lower edge. The fade comes with the scrolling: there's none
+  while the list rests at its top, so a first line right under the bar has its whole color, and all
+  of it once the list has scrolled `space-l`.
 - **Over the dock,** what scrolls is gone before the prompt begins, however tall the prompt has
   grown and also with a line over it. No part of a line stands at the prompt's edge, and nothing
   shows beside or under the prompt and the tabs.

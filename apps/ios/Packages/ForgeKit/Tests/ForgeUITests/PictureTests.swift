@@ -522,6 +522,46 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
     }
 
+    /// A project's first line stands right under the bar, where the fade is
+    /// once the list has moved. At rest it has its whole color from its
+    /// capitals down.
+    @Test func atRestTheFirstLineHasItsWholeColor() async throws {
+        let session = try await Demo(project: "csv-export").session
+        for setting in Setting.drawn {
+            let drawn = try await stage(.csvExport, session, setting).picture()
+            // The upper half of the line, with its capitals' tops.
+            let line = Measures(setting.size).subheadline.line
+            let top = CGRect(
+                x: Space.margin, y: setting.head + Stage.bar - Stage.statusBar,
+                width: setting.screen.width / 2, height: line / 2)
+            let whole = try await stage(.csvExport, session, setting.with { $0.isSolid = true })
+                .picture()
+            // At the accessibility sizes it's the word "About".
+            let paint = setting.size.isAccessibilitySize ? Paint.text : .muted
+            #expect(drawn.has(paint, in: top, setting.scheme), "\(setting.name)")
+            #expect(drawn.looksLike(whole, in: top), "\(setting.name): dimmed")
+        }
+    }
+
+    /// From `space-l` on the fade is whole: no line reaches the bar's lower
+    /// edge in its own color, and without the fade some do.
+    @Test func aLineThatScrollsAwayIsGoneByTheBar() async throws {
+        let session = try await Demo().session
+        let edge = CGRect(x: 0, y: Stage.bar, width: Setting.dark.screen.width, height: Space.xs)
+        for by in [Space.l, Space.l + 60] {
+            let stage = try await stage(.factory, session, .dark)
+            try await stage.scroll(by: by)
+            let solid = try await self.stage(.factory, session, .dark.with { $0.isSolid = true })
+            try await solid.scroll(by: by)
+            let (drawn, whole) = (try stage.picture(), try solid.picture())
+            let there = [Paint.text, .muted].filter { whole.has($0, in: edge) }
+            #expect(there != [], "no line is at the edge, scrolled \(by)")
+            for paint in there {
+                #expect(!drawn.has(paint, in: edge), "\(paint), scrolled \(by)")
+            }
+        }
+    }
+
     @Test func thePromptAndTheTabsMeasureWhatIsDrawn() async throws {
         let session = try await Demo().session
         let drawn = try await stage(.projects, session, .dark).picture()
