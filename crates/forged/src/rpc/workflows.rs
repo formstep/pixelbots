@@ -7,6 +7,7 @@ use crate::daemon::Daemon;
 use crate::workflows::{self, Begin, Control, StartError};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
+use forge_core::chat::Place;
 use forge_core::config::ALL_CHANNEL;
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
@@ -22,12 +23,22 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
     let slug = |what: &str, text: String| {
         Slug::new(&text).map_err(|e| Failure::invalid(format!("{what}: {e}")))
     };
+    let channel = p.channel.unwrap_or_else(|| ALL_CHANNEL.into());
+    let card = p.card.map(stored);
+    let project = if let Some(named) = p.project {
+        named
+    } else {
+        let places = host.workplaces();
+        let about = card.map_or(channel.clone(), |n| Place::Card(n).to_string());
+        let read = move |c: &forge_store::Connection| places.asked_in(c, &about);
+        host.store.read(read).await?
+    };
     let begin = Begin {
         workflow: slug("workflow", p.workflow)?,
-        project: p.project.map(|p| slug("project", p)).transpose()?,
+        project,
         commit: p.commit,
-        channel: p.channel.unwrap_or_else(|| ALL_CHANNEL.into()),
-        card: p.card.map(stored),
+        channel,
+        card,
         authorization: Authorization::YouConfirmed,
         chain: None,
         told: None,

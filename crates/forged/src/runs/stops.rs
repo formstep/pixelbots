@@ -502,7 +502,7 @@ mod tests {
                 config_snapshot: "snap",
                 inputs: &serde_json::Value::Null,
                 channel: "all",
-                project: None,
+                project: "app",
                 card: None,
                 worktree: None,
                 authorization: Authorization::YouConfirmed,

@@ -281,8 +281,8 @@ impl Checking<'_> {
             Ok(ws) => ws,
             Err(e) => return Ok(Ran::Unrun(format!("its worktree can't be used: {e}"))),
         };
-        let projects: Vec<_> = host.local.projects().into_iter().map(|p| p.path).collect();
-        let sandbox = match ws.sandbox(&projects) {
+        let folders: Vec<_> = host.local.folders().into_iter().map(|f| f.path).collect();
+        let sandbox = match ws.sandbox(&folders) {
             Ok(sandbox) => sandbox,
             Err(e) => {
                 return Ok(Ran::Unrun(format!(

@@ -320,9 +320,12 @@ pub struct RunStartAsk {
     /// The model the bot would run on, as a confirm line says it.
     #[serde(default)]
     pub model: Option<String>,
-    /// The project whose checkout the run would work in; `None` for none.
+    /// The project the run would be for.
+    pub project: String,
+    /// The folder it would work in, by its name; without one it works
+    /// without files.
     #[serde(default)]
-    pub project: Option<String>,
+    pub folder: Option<String>,
     /// The run had read untrusted content when it wrote the message: shown
     /// as `!`.
     #[serde(default)]
@@ -439,13 +442,11 @@ pub enum AskTarget {
         #[serde(default)]
         write: Option<AskedWrite>,
     },
-    /// A card the bot would make on `project`'s board (the factory's own
-    /// when `None`), as the bot; of a long description, the start, saying
-    /// how long it is. In Backlog, or in Ready when `ready` says for whom
-    /// and what it starts.
+    /// A card the bot would make on `project`'s board, as the bot; of a
+    /// long description, the start, saying how long it is. In Backlog, or
+    /// in Ready when `ready` says for whom and what it starts.
     Card {
-        #[serde(default)]
-        project: Option<String>,
+        project: String,
         title: String,
         #[serde(default)]
         description: String,

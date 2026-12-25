@@ -31,7 +31,7 @@ instruction = "Write the release note."
 fn connect(repo: Option<&str>, token: &str) -> GithubConnectParams {
     GithubConnectParams {
         factory: None,
-        project: None,
+        folder: None,
         repo: repo.map(str::to_string),
         token: token.into(),
     }
@@ -182,7 +182,7 @@ async fn a_repository_connected_again_starts_no_routine_for_what_was_opened_mean
     connects().await;
     seen(&d).await;
 
-    unlink(&client, "app").await;
+    unlink(&client).await;
     tokio::time::sleep(MANY_LOOKS).await;
     fake.add_pull("two", &sha, "lee", "While unlinked");
     d.link(dir.path()).await;

@@ -596,9 +596,6 @@ pub(crate) mod tests {
             select(&mut app, Setting::Mouse);
             app
         }),
-        ("in the settings, on a project", || {
-            on_factory_line(&Line::Project("docs".into()))
-        }),
         ("in the settings, on a routine", || {
             on_factory_line(&Line::Routine("review-on-commit".into()))
         }),

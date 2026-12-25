@@ -2,7 +2,7 @@
 
 use super::{Run, event_data, must_get, set_status, subject, with_status};
 use crate::{Result, Tx, steps};
-use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason};
+use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, params};
 use serde_json::json;
 
@@ -29,7 +29,9 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     for run in stuck {
         let unknown_steps = steps::mark_unknown(tx, &run.id)?;
         // What a command it was running moved can't be known (ADR 13).
-        if run.project.is_some() && cut_short_a_command(tx.conn(), &run.id, &unknown_steps)? {
+        if run.workspace != WorkspaceKind::None
+            && cut_short_a_command(tx.conn(), &run.id, &unknown_steps)?
+        {
             crate::run_moves::unsettle(tx, &run.id)?;
         }
         if run.mode == RunMode::RollCall {
@@ -242,9 +244,9 @@ mod tests {
         assert_eq!(resumed.status, RunStatus::Queued);
     }
 
-    /// A run cut short in a tool, in a project, is unsettled: what its
+    /// A run cut short in a tool, in a folder, is unsettled: what its
     /// command moved can't be known (ADR 13). One cut short thinking, or
-    /// with no project, isn't.
+    /// with no folder, isn't.
     #[tokio::test]
     async fn a_run_cut_short_in_a_command_is_unsettled() {
         let (_dir, store) = store().await;
@@ -255,16 +257,17 @@ mod tests {
         };
         store
             .write(5, move |tx| {
-                for (id, project, step) in [
-                    ("command", Some("shop"), tool("command", "run_command")),
-                    ("writing", Some("shop"), tool("writing", "write_file")),
-                    ("thinking", Some("shop"), model_turn("thinking")),
-                    ("nowhere", None, tool("nowhere", "run_command")),
+                let (checkout, none) = (WorkspaceKind::Checkout, WorkspaceKind::None);
+                for (id, workspace, step) in [
+                    ("command", checkout, tool("command", "run_command")),
+                    ("writing", checkout, tool("writing", "write_file")),
+                    ("thinking", checkout, model_turn("thinking")),
+                    ("nowhere", none, tool("nowhere", "run_command")),
                 ] {
                     insert(
                         tx,
                         NewRun {
-                            project,
+                            workspace,
                             ..new_run(id)
                         },
                     )?;
@@ -280,7 +283,7 @@ mod tests {
         assert_eq!(
             ids,
             ["command"],
-            "not writing, thinking, nor with no project"
+            "not writing, thinking, nor with no folder"
         );
     }
 

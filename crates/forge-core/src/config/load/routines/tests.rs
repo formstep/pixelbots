@@ -272,32 +272,36 @@ fn a_file_that_couldnt_fire_as_written_is_refused_with_why() {
     }
 }
 
-/// The `prospects` board has columns of its own, any other the five.
+/// The `prospects` board has columns of its own, `shop`'s the five, and
+/// this Mac has no other project: nothing is known of its board.
 #[test]
 fn a_column_of_a_boards_own_is_named_with_its_project() {
-    const BOARDS: &str = r#"
-[[board]]
-project = "prospects"
-columns = [
-  { name = "Found", as = "backlog" },
-  { name = "Draft it", as = "ready" },
-  { name = "To send", as = "in_progress" },
-  { name = "Sent", as = "review" },
-  { name = "Customer", as = "done" },
-]
-"#;
+    let own: Columns = "Found=backlog,Draft it=ready,To send=in_progress,Sent=review,Customer=done"
+        .parse()
+        .expect("columns");
+    let columns = |project: &Slug| match project.as_str() {
+        "prospects" => Some(&own),
+        "shop" => Some(Columns::five()),
+        _ => None,
+    };
     let watching = |project: &str, column: &str| {
         let dir = forge_testkit::temp_factory();
-        forge_testkit::write(dir.path(), "boards.toml", BOARDS);
         let text = format!(
             "[routine]\nname = \"watch\"\n[trigger]\non = \"card\"\n{project}\n\
              column = \"{column}\"\n{ACTION}"
         );
         forge_testkit::write(dir.path(), "routines/watch.toml", &text);
-        match load_factory(dir.path()) {
-            Ok(factory) => Ok(factory.routines["watch"].trigger.clone()),
-            Err(issues) => Err(issues.into_iter().map(|i| i.message).collect::<Vec<_>>()),
-        }
+        let trigger = load_factory(dir.path()).and_then(|factory| {
+            let nowhere = factory.waits_nowhere(columns);
+            if nowhere.is_empty() {
+                return Ok(factory.routines["watch"].trigger.clone());
+            }
+            Err(nowhere)
+        });
+        trigger.map_err(|issues| {
+            assert!(issues.iter().all(|i| i.file == "routines/watch.toml"));
+            issues.into_iter().map(|i| i.message).collect::<Vec<_>>()
+        })
     };
     let prospects = "project = \"prospects\"";
     let at = |to| {
@@ -307,7 +311,11 @@ columns = [
         })
     };
     let sent = ColumnId::new("sent").expect("an id");
-    assert_eq!(watching(prospects, "sent"), at(ToColumn::One(sent)));
+    assert_eq!(watching(prospects, "sent"), at(ToColumn::One(sent.clone())));
+    assert_eq!(
+        watching("project = \"elsewhere\"", "sent"),
+        at(ToColumn::One(sent))
+    );
     // One of the five words is every column that acts as it, named or
     // not, on this board or any other.
     for project in [prospects, ""] {

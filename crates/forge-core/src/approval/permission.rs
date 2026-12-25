@@ -41,11 +41,11 @@ pub enum AskTarget {
         path: String,
         write: Option<AskedWrite>,
     },
-    /// A card the bot would make on `project`'s board (the factory's own
-    /// when `None`), as the ask shows it: in Backlog, or in Ready when
-    /// `ready` says for whom and what it starts (ADR 15).
+    /// A card the bot would make on `project`'s board, as the ask shows it:
+    /// in Backlog, or in Ready when `ready` says for whom and what it
+    /// starts (ADR 15).
     Card {
-        project: Option<String>,
+        project: String,
         title: String,
         description: String,
         labels: Vec<String>,
@@ -250,7 +250,7 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
                 None,
                 (
                     Some(BoardAction::CreateCard | BoardAction::ReadyCard),
-                    project,
+                    Some(project),
                     Some(title),
                     None,
                     None,
@@ -402,7 +402,7 @@ impl From<PermissionAsk> for StoredPermissionAsk {
                 priority,
                 ready,
             } => {
-                (stored.project, stored.title) = (project, Some(title));
+                (stored.project, stored.title) = (Some(project), Some(title));
                 (stored.description, stored.labels, stored.priority) =
                     (description, labels, priority);
                 if let Some(ReadyAsk { assignee, starts }) = ready {
@@ -515,7 +515,7 @@ mod tests {
         let ready = PermissionAsk {
             tool: "create_ready_card".into(),
             target: AskTarget::Card {
-                project: Some("app".into()),
+                project: "app".into(),
                 title: "Export CSV".into(),
                 description: String::new(),
                 labels: Vec::new(),
@@ -560,7 +560,7 @@ mod tests {
         let card = PermissionAsk {
             tool: "create_card".into(),
             target: AskTarget::Card {
-                project: Some("app".into()),
+                project: "app".into(),
                 title: "Flaky test".into(),
                 description: "It fails one run in five.".into(),
                 labels: vec!["tests".into()],
@@ -596,12 +596,16 @@ mod tests {
             serde_json::from_value::<PermissionAsk>(stored).unwrap(),
             comment
         );
-        // As M3 stored them: only the title.
-        let older = json!({ "tool": "create_card", "board": "create_card", "title": "a",
-            "rules": ["board.create_card"] });
+        // As M3 stored them: only the title, and the project that bringing
+        // the database along gave each.
+        let older = json!({ "tool": "create_card", "board": "create_card", "project": "app",
+            "title": "a", "rules": ["board.create_card"] });
         serde_json::from_value::<PermissionAsk>(older).expect("an older card ask");
         // A board ask is one action, whole, and nothing else.
         for bad in [
+            // It doesn't say on whose board.
+            json!({ "tool": "create_card", "board": "create_card", "title": "a",
+                "rules": ["board.create_card"] }),
             json!({ "tool": "t", "board": "comment", "card": 3, "text": "hi",
                 "description": "x", "rules": ["x"] }),
             json!({ "tool": "t", "board": "comment", "card": 3, "text": "hi",

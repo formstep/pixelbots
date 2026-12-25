@@ -6,7 +6,7 @@
 //! your answer to the ask covers is in [`crate::move_answers`].
 
 use crate::harness::{
-    Daemon, MAC, all_approvals, all_results, approval, asked_by_runs, board_rules, call,
+    Daemon, MAC, MAIN, all_approvals, all_results, approval, asked_by_runs, board_rules, call,
     eventually, history, next_ask, next_ask_id, permission, post, resolve, run_detail,
 };
 use crate::routines::{self, project};
@@ -33,7 +33,7 @@ pub fn done() -> FakeTurn {
 
 /// The card `card` describes, made by you on `app`'s board as `title`.
 pub async fn yours(client: &Client, title: &str, mut card: Value) -> CardInfo {
-    card["project"] = "app".into();
+    card["project"] = MAIN.into();
     card["title"] = title.into();
     call(client, method::CARD_CREATE, card).await
 }
@@ -124,7 +124,7 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
     let ask = permission(&shown);
     let whole = MoveAsk {
         card: 1,
-        project: Some("app".into()),
+        project: MAIN.into(),
         from: CardColumn::Backlog.into(),
         to: CardColumn::Ready.into(),
         title: "Export CSV".into(),
@@ -153,7 +153,7 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
     let said = history(&client, "all").await;
     assert!(
         said.iter().any(|m| m.text.starts_with(
-            "lead asks to move card #1 \"Export CSV\" from Backlog to Ready on project `app`'s \
+            "lead asks to move card #1 \"Export CSV\" from Backlog to Ready on project `test-factory`'s \
              board, which starts a run of developer"
         )),
         "{said:?}"
@@ -719,7 +719,7 @@ async fn a_step_of_a_workflow_starts_no_card() {
     d.link(dir.path()).await;
     let client = d.client().await;
     for_developer(&client, "Export CSV").await;
-    workflows::start(&client, workflows::begin("plan", Some("app")))
+    workflows::start(&client, workflows::begin("plan", Some(MAIN)))
         .await
         .expect("it starts");
     workflows::until(&client, 1, WorkflowStatus::Completed).await;

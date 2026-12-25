@@ -6,7 +6,7 @@
 //! in the middle of a step goes on at that step's same attempt, and your
 //! checkout never changes.
 
-use crate::harness::{self, Daemon, approvals, eventually, git, writes};
+use crate::harness::{self, Daemon, MAIN, approvals, eventually, git, writes};
 use crate::routines::project;
 use crate::workflows::{get, tried, until, workflow};
 use forge::Client;
@@ -110,7 +110,7 @@ async fn build_feature_goes_from_a_card_in_ready_to_its_pull_request() {
     d.link(dir.path()).await;
     let client = d.client().await;
     let new = json!({
-        "project": "app",
+        "project": MAIN,
         "title": "Export orders as CSV",
         "description": "GET /orders.csv with a header row",
         "assignee": { "bot": "developer" },

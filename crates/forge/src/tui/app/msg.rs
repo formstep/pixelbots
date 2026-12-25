@@ -72,13 +72,11 @@ pub enum Msg {
     },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
-    /// The factory's default project, if it has one.
+    /// The factory's main project.
     Project(Option<String>),
     /// The factory's projects and their folders, or why forged couldn't
     /// list them.
     Projects(Result<Vec<ProjectInfo>, String>),
-    /// The project you made the default, or why it isn't.
-    DefaultProject(Result<ProjectInfo, String>),
     /// The folder your `!` commands run in.
     ShellFolder(PathBuf),
     /// Your handle on this Mac, if you set one (spec §6.2).
@@ -116,8 +114,6 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
-    /// Why the folder you named isn't linked.
-    NotLinked(String),
     /// What came of a request a form sent.
     Filled(Box<Answered>),
     /// Time passed while something on screen moves: the next frame.

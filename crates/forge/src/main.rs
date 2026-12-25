@@ -85,9 +85,13 @@ enum Command {
     /// Snapshots saved before bots' destructive git commands, and restoring them.
     #[command(subcommand)]
     Git(cmd::git::GitCommand),
-    /// Link the codebases bots work on to folders on this Mac.
+    /// The factory's projects, each with its board, its bots and the folder
+    /// they work in: list, make and change them.
     #[command(subcommand)]
     Project(cmd::projects::ProjectCommand),
+    /// Where the folders that projects work in are on this Mac.
+    #[command(subcommand)]
+    Folder(cmd::folders::FolderCommand),
     /// Create, register and check factories.
     #[command(subcommand)]
     Factory(cmd::admin::FactoryCommand),
@@ -103,7 +107,7 @@ enum Command {
     // `reader` was its name before 2026-12-24: servers of factories still use it.
     #[command(subcommand, alias = "reader")]
     ChromeExtension(ChromeExtensionCommand),
-    /// Connect a project to its repository on GitHub (spec §9).
+    /// Connect a folder to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
     /// What starts bots without you typing: see it, switch it on and off
@@ -198,6 +202,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
+                Command::Folder(c) => cmd::folders::folder(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,

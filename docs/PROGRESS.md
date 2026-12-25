@@ -32,7 +32,9 @@ answered comes out of this file: git and the ADRs keep the story.
 - [x] Bots run in Claude Code on your subscription (ADR 6): a headless session per run, Forge's
   tools its only MCP server, a token per session that reaches that run's tools only (f32b60f,
   1c1132b)
-- [x] Projects: `project.link`, a path per Mac in `local.toml` (§7.1, §14.4) (c2e242c)
+- [x] Projects, each with its board and its folder, a path per Mac in `local.toml` (§4.4, §14.4)
+  (c2e242c; in the database since card #117, ADR 46: `scenarios/projects.rs`,
+  `scenarios/shared_folder.rs`)
 - [x] File tools with the stale-write and real-path checks (§7.1, §8.6) (8c77637)
 - [x] Command runner: every segment checked, own process group, env allowlist, caps, SIGTERM
   then SIGKILL (§8.2, §14.1) (8afe4b7)
@@ -61,9 +63,9 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot; bots
   make cards and comment under `[permissions.board]` (e83520a..247e63a, 66f56c6..179e0f0,
   `scenarios/ready.rs`)
-- [x] A board's own columns from `boards.toml` (ADR 39): moves, routines, the board screen
+- [x] A board's own columns (ADR 39), the project's: moves, routines, the board screen
   (`scenarios/board_columns.rs`)
-- [ ] A bot proposes a change to `boards.toml` as a diff you accept (ADR 39,
+- [ ] A bot proposes other columns for you to accept (ADR 39,
   `docs/design/board-columns/AskColumns.html`)
 - [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there
   (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/on_cards.rs`)
@@ -394,16 +396,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
   - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
   - A factory added while forged runs gets its first daily copy within the hour.
-  - Done: a linked project can be unlinked, with `forge project unlink` (its words for the spec are
-    under "Needs you"). Found by Onur's install, whose test project stayed linked.
   - A registered factory can't be taken away again: `forge factory` has no command for it, nor has
     the protocol (the spec's list of methods has none either), so one you no longer use stays in
     `forge status`. Found by Onur's install, with a factory from 2026-12-14.
   - A command that ends by itself may leave a process running, if that holds none of its output
     (`sh -c 'server > log &'`): nothing stops it later, and the spec doesn't say whether it should.
-- `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
-  error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
-  `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
+- `forge folder link` with a wrong folder prints the system's words, `No such file or directory (os
+  error 2)`: they're forged's (`rpc/folders.rs`, and a folder that can't be read there too). The
+  first launch says it in words, as it looks at the folder before it asks forged.
 - Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open` (2026-12-20,
   card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
@@ -1102,6 +1102,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   message".
 - **Projects (ADR 46):** accepted on 2026-12-25, with [its design](design/projects.md) and its order of work.
   What's left for you: a review of each step that changes the protocol, the database or what bots may do.
+  - **Step 3a, a project is one thing in the database** (card #117; protocol 23, database 41). It
+    changes the code that limits bots: which board and which folder a run may touch follow from its
+    place alone. Copy `home/` before the dogfood runs it: the database and `local.toml` are brought
+    along one way. Also yours: `schema_version` 4 and the glossary's words, both in `forge/`.
 
 - **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
   on `draft/m6`, the spec not changed yet). Say yes, or what to change:
@@ -1163,8 +1167,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     the bots work on and where the factory goes, and makes it: the Git checkout you started it in
     and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it
     names the command that does."
-  - §6.4's **forge** commands → add `/link-project <folder>`: it links your code to the factory under
-    its folder's name, and refuses a name that's another folder's already.
   - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
     instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
     mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).

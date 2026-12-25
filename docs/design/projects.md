@@ -102,7 +102,7 @@ the project, its cards and what starts are written together or not at all.
 | A card's run starts in two ways that differ: from the board, and from a chat that names bot and card. The second forgets the card's workflow | One way. `@developer take #82` in a chat is sent to the card, and the line before you send says so |
 | The board a factory has beside its projects' | Gone |
 | A routine has a `project` and a `channel` | A `project` |
-| `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/link-project`, and `forge channel` | You ask Travis. `forge project` stays for the shell |
+| `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/link-project`, and `forge channel` | You ask Travis. `forge project` and `forge folder` stay for the shell |
 
 In the code, about 3,200 lines, tests included, do nothing but what's on the left here (`config/channels*`,
 `config/boards.rs`, `rpc/channels.rs`, `rpc/comments.rs`, `cmd/channels.rs`, and three files of scenarios).

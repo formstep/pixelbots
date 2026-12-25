@@ -365,7 +365,7 @@ mod tests {
     fn card(column: CardColumn, assignee: Option<Actor>) -> CardInfo {
         CardInfo {
             number: 61,
-            project: Some("shop".into()),
+            project: "shop".into(),
             column,
             place: None,
             title: "Export endpoint".into(),

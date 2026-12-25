@@ -4,11 +4,12 @@
 
 use crate::git::{GIT_OPEN, read, repo};
 use crate::harness::{
-    Daemon, bot_toml, command, event, git, next_ask, post, resolve, restore, run_to_end, snapshots,
+    Daemon, bot_toml, command, event, git, link_folder, make_project, next_ask, post, resolve,
+    restore, run_to_end, snapshots,
 };
 use crate::refs::kept;
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, ProjectInfo, RestoreResult, code, method};
+use forge_proto::{CardInfo, GrantScope, RestoreResult, code, method};
 use serde_json::json;
 use std::path::Path;
 
@@ -153,11 +154,11 @@ async fn a_restore_waits_for_a_run_in_the_same_repository() {
         run_to_end(&client, &mut notes, "@developer reset", "completed").await;
         let snaps = snapshots(&client).await;
 
-        let link = json!({ "project": "web", "path": web.display().to_string() });
-        let _: ProjectInfo = client.call(method::PROJECT_LINK, link).await.unwrap();
-        let web = json!({ "project": "web" });
-        let _: ProjectInfo = client.call(method::PROJECT_DEFAULT, web).await.unwrap();
-        post(&client, "all", "@developer wait").await;
+        link_folder(&client, "web", &web).await;
+        make_project(&client, "web", Some("web")).await;
+        let new = json!({ "title": "Wait", "project": "web" });
+        let _: CardInfo = client.call(method::CARD_CREATE, new).await.unwrap();
+        post(&client, "#1", "@developer wait").await;
         let asked = next_ask(&mut notes).await;
         let refused = restore(&client, snaps[0].id).await.unwrap_err();
         let said = "run 2 is working in this repository, in the project `web`; wait for it";
@@ -201,7 +202,7 @@ async fn a_restore_waits_for_another_factorys_run() {
     let put_back = json!({ "factory": "test-factory", "id": id });
     let restored = client.call::<_, RestoreResult>(method::GIT_RESTORE, &put_back);
     let refused = restored.await.unwrap_err().to_string();
-    let said = "run 1 of `zeta` is working in this repository, in the project `app`; wait for it";
+    let said = "run 1 of `zeta` is working in this repository, in the project `zeta`; wait for it";
     assert!(refused.contains(said), "{refused}");
     assert_eq!(read(&root.join("a.txt")), "one\n", "untouched");
 

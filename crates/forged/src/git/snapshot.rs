@@ -45,7 +45,7 @@ impl Snapshot {
         &'a self,
         repo: &'a str,
         run_id: Option<&'a str>,
-        project: Option<&'a str>,
+        project: &'a str,
     ) -> NewGitSnapshot<'a> {
         NewGitSnapshot {
             git_ref: &self.git_ref,

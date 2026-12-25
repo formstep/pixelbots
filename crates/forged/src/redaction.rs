@@ -26,7 +26,8 @@ const MAX_DOTENV: u64 = 256 * 1024;
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
     let mut roots: Vec<PathBuf> = root.map(Path::to_path_buf).into_iter().collect();
     if let Some(repo) = root.and_then(walled::shared) {
-        let folders = daemon.hosts().into_iter().flat_map(|h| h.local.folders());
+        let hosts = daemon.hosts().into_iter();
+        let folders = hosts.flat_map(|h| h.local.once_worked_in());
         let shares =
             |at: &PathBuf| root != Some(at.as_path()) && walled::shared(at).as_ref() == Some(&repo);
         roots.extend(folders.filter(shares));
@@ -35,10 +36,10 @@ pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
-/// memories: with the `.env` values of every project linked to it here, now
+/// memories: with the `.env` values of every folder linked to it here, now
 /// or before, since what bots wrote then stays.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
-    with_dotenv(daemon, host.local.folders()).await
+    with_dotenv(daemon, host.local.once_worked_in()).await
 }
 
 async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {

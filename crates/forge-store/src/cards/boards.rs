@@ -2,8 +2,7 @@
 //! those a bot has yet to do, and how many cards each board holds in each
 //! column.
 //!
-//! One card, and changing it, is the parent module's; which projects have
-//! a board is the daemon's to say, since it knows which are linked.
+//! One card, and changing it, is the parent module's.
 
 use super::{COLUMNS, Card, from_row};
 use crate::{Result, messages, named, named_if_any};
@@ -15,7 +14,7 @@ use rusqlite::{Connection, params};
 /// The boards a search looks through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope<'a> {
-    /// The factory's own and every project's.
+    /// Every project's.
     Every,
     /// One project's.
     Project(&'a str),
@@ -24,15 +23,13 @@ pub enum Scope<'a> {
 /// How many cards a board holds in one column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Count {
-    /// The project's id; `None` for the factory's own board.
-    pub project: Option<String>,
+    pub project: String,
     pub spot: Spot,
     pub cards: i64,
 }
 
-/// The number of every card, lowest first, with its board's project;
-/// `None` for the factory's own.
-pub fn numbers(conn: &Connection) -> Result<Vec<(Option<String>, i64)>> {
+/// The number of every card, lowest first, with its board's project.
+pub fn numbers(conn: &Connection) -> Result<Vec<(String, i64)>> {
     let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
     let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(all.collect::<std::result::Result<_, _>>()?)
@@ -105,9 +102,9 @@ fn said_on(conn: &Connection, card: i64, needle: &str) -> Result<bool> {
     Ok(said.iter().any(|m| contains(&m.text, needle)))
 }
 
-/// How many cards each board holds in each spot that has any, the
-/// factory's own board first, then project by project. Two spots may be
-/// shown as one column, where a board has one of them no more.
+/// How many cards each board holds in each spot that has any, project by
+/// project. Two spots may be shown as one column, where a board has one of
+/// them no more.
 pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
     let mut stmt = conn.prepare(
         "SELECT project, column_key, column_id, COUNT(*) FROM cards
@@ -136,7 +133,7 @@ mod tests {
     use forge_core::chat::{Place, Visibility};
 
     /// A card in the backlog of `project`'s board.
-    fn card<'a>(project: Option<&'a str>, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
+    fn card<'a>(project: &'a str, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
         NewCard {
             project,
             column: Column::Backlog,
@@ -194,20 +191,20 @@ mod tests {
         let (seen, _) = store
             .write(1, |tx| {
                 let labels = ["export".to_string(), "Charlie-team".to_string()];
-                let title = make(tx, &card(Some("shop"), "Rotate the ALPHA keys", &[]))?;
+                let title = make(tx, &card("shop", "Rotate the ALPHA keys", &[]))?;
                 let described = NewCard {
                     description: "Bravo customers want it",
-                    ..card(Some("shop"), "Orders as a file", &[])
+                    ..card("shop", "Orders as a file", &[])
                 };
                 let described = make(tx, &described)?;
-                let labelled = make(tx, &card(Some("shop"), "Audit cookies", &labels))?;
-                let said_on = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
+                let labelled = make(tx, &card("shop", "Audit cookies", &labels))?;
+                let said_on = make(tx, &card("shop", "Fix the flaky test", &[]))?;
                 let (all, yours) = (Visibility::All, Visibility::Humans);
                 say(tx, said_on, "you", all, "It fails on Delta days")?;
                 say(tx, said_on, "bot", all, "And on Foxtrot ones")?;
                 say(tx, said_on, "forge", all, "Its run golf failed")?;
                 say(tx, said_on, "shell", yours, "$ echo hotel")?;
-                let accented = make(tx, &card(None, "Straße über die Brücke", &[]))?;
+                let accented = make(tx, &card("admin", "Straße über die Brücke", &[]))?;
                 let c = tx.conn();
                 let seen = [
                     (found(c, "alpha", Scope::Every, 50), vec![title]),
@@ -245,7 +242,7 @@ mod tests {
                     "snakeXcase",
                     r"C:\temp",
                 ] {
-                    numbers.push(make(tx, &card(None, title, &[]))?);
+                    numbers.push(make(tx, &card("shop", title, &[]))?);
                 }
                 let c = tx.conn();
                 let seen: Vec<Vec<i64>> = ["50%", "e_c", r"\", "%", "_"]
@@ -269,10 +266,10 @@ mod tests {
         let ((numbers, seen), _) = store
             .write(1, |tx| {
                 let mut numbers = Vec::new();
-                for project in [None, Some("shop"), Some("admin"), Some("shop"), None] {
+                for project in ["web", "shop", "admin", "shop", "web"] {
                     numbers.push(make(tx, &card(project, "Export as CSV", &[]))?);
                 }
-                make(tx, &card(Some("shop"), "Something else", &[]))?;
+                make(tx, &card("shop", "Something else", &[]))?;
                 let c = tx.conn();
                 let seen = [
                     found(c, "csv", Scope::Every, 50),
@@ -306,12 +303,12 @@ mod tests {
                 let bot = |id: &str| Who::Bot(Slug::new(id).unwrap());
                 let (qa, qa2) = (bot("qa"), bot("qa2"));
                 for (project, column, assignee) in [
-                    (None, Column::Backlog, Some(&qa)),
-                    (Some("shop"), Column::InProgress, Some(&qa)),
-                    (Some("shop"), Column::Done, Some(&qa)),
-                    (Some("shop"), Column::Backlog, Some(&qa2)),
-                    (Some("shop"), Column::Backlog, Some(&Who::You)),
-                    (Some("shop"), Column::Backlog, None),
+                    ("web", Column::Backlog, Some(&qa)),
+                    ("shop", Column::InProgress, Some(&qa)),
+                    ("shop", Column::Done, Some(&qa)),
+                    ("shop", Column::Backlog, Some(&qa2)),
+                    ("shop", Column::Backlog, Some(&Who::You)),
+                    ("shop", Column::Backlog, None),
                 ] {
                     let new = NewCard {
                         column,
@@ -335,7 +332,7 @@ mod tests {
         let (_dir, store) = store().await;
         let (counted, _) = store
             .write(1, |tx| {
-                make(tx, &card(None, "Ours", &[]))?;
+                make(tx, &card("admin", "Ours", &[]))?;
                 let closed = ColumnId::new("closed").unwrap();
                 for (column, column_id) in [
                     (Column::Backlog, None),
@@ -346,7 +343,7 @@ mod tests {
                     let new = NewCard {
                         column,
                         column_id,
-                        ..card(Some("shop"), "Theirs", &[])
+                        ..card("shop", "Theirs", &[])
                     };
                     make(tx, &new)?;
                 }
@@ -354,8 +351,8 @@ mod tests {
             })
             .await
             .unwrap();
-        let count = |project: Option<&str>, spot, cards| Count {
-            project: project.map(String::from),
+        let count = |project: &str, spot, cards| Count {
+            project: project.into(),
             spot,
             cards,
         };
@@ -363,10 +360,10 @@ mod tests {
         assert_eq!(
             counted,
             [
-                count(None, Column::Backlog.into(), 1),
-                count(Some("shop"), Column::Backlog.into(), 1),
-                count(Some("shop"), Column::Done.into(), 2),
-                count(Some("shop"), Spot::new(Column::Done, closed), 1),
+                count("admin", Column::Backlog.into(), 1),
+                count("shop", Column::Backlog.into(), 1),
+                count("shop", Column::Done.into(), 2),
+                count("shop", Spot::new(Column::Done, closed), 1),
             ]
         );
     }

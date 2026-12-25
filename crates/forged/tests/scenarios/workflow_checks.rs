@@ -3,7 +3,7 @@
 //! and reads how they ended. What they said goes back to the step that
 //! mends it, fenced and tainting, and the worktree is put back after.
 
-use crate::harness::{self, Daemon, alive, eventually, git, worktree, worktree_made};
+use crate::harness::{self, Daemon, MAIN, alive, eventually, git, worktree, worktree_made};
 use crate::routines::project;
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
@@ -38,7 +38,7 @@ fn built_then_checked(factory: &Path, commands: &str, rest: &str) {
 pub async fn run_it(d: &Daemon, dir: &Path, status: WorkflowStatus) -> WorkflowRunInfo {
     d.link(dir).await;
     let client = d.client().await;
-    let started = start(&client, begin("w", Some("app")))
+    let started = start(&client, begin("w", Some(MAIN)))
         .await
         .expect("it starts");
     until(&client, started.number, status).await
@@ -164,7 +164,7 @@ fn ignoring() -> tempfile::TempDir {
 async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
     d.link(dir).await;
     let client = d.client().await;
-    let started = start(&client, begin("w", Some("app")))
+    let started = start(&client, begin("w", Some(MAIN)))
         .await
         .expect("it starts");
     let pid = eventually("the check's child starts", async || {

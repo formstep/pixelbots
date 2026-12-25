@@ -33,16 +33,17 @@ pub async fn suggest(
     p: StarterSuggestParams,
 ) -> Result<StarterSuggestions, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    // The project the factory works on, if one is linked; else yours.
-    let folder = host
-        .local
-        .default_project()
-        .map(|project| project.path.display().to_string())
+    // The folder the main project works in, if it has one; else yours.
+    let main = host.workplaces().find(host.projects().main().name.as_str());
+    let folder = main
+        .ok()
+        .and_then(|place| place.folder)
+        .map(|folder| folder.path.display().to_string())
         .or_else(|| p.folder.clone());
     let (found, unread) = match folder.clone() {
         None if p.read => (
             None,
-            Some("no project is linked and no folder was given".into()),
+            Some("the main project has no folder and none was given".into()),
         ),
         None => (None, None),
         Some(folder) => {

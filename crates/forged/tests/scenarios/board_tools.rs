@@ -3,8 +3,8 @@
 //! like a file action; what can't be written is refused before any ask.
 
 use crate::harness::{
-    Daemon, all_approvals, approval, approvals, board_rules, call, event, events, history,
-    last_results, next_ask, permission, post, resolve, run_to_end, stored_asks,
+    Daemon, MAIN, all_approvals, approval, approvals, board_rules, call, event, events, history,
+    last_results, make_project, next_ask, permission, post, resolve, run_to_end, stored_asks,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -42,7 +42,7 @@ fn create_whole(secret: &str) -> FakeTurn {
 /// What the ask for [`create_whole`] shows.
 fn whole_as_asked() -> AskTarget {
     AskTarget::Card {
-        project: Some("app".into()),
+        project: MAIN.into(),
         title: "First [redacted]".into(),
         description: format!("{}[redacted]", "long ".repeat(500)),
         labels: vec!["ci".into(), "x [redacted]".into()],
@@ -135,10 +135,10 @@ async fn asked_in_chat(client: &Client) -> Vec<String> {
         .collect()
 }
 
-/// What an ask for a card on project `app`'s board names.
+/// What an ask for a card on project `test-factory`'s board names.
 fn card_in_app(title: &str) -> AskTarget {
     AskTarget::Card {
-        project: Some("app".into()),
+        project: MAIN.into(),
         title: title.into(),
         description: String::new(),
         labels: Vec::new(),
@@ -179,19 +179,19 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
     assert_eq!(
         last_results(&d),
         [
-            "Made card #2 \"Flaky with [redacted]\" in Backlog of project `app`'s board.",
+            "Made card #2 \"Flaky with [redacted]\" in Backlog of project `test-factory`'s board.",
             "Commented on card #1."
         ]
     );
     let new = card(&client, 2).await.card;
     assert_eq!(
         (
-            new.project.as_deref(),
+            new.project.as_str(),
             new.column,
             &new.created_by,
             &new.assignee
         ),
-        (Some("app"), CardColumn::Backlog, &developer(), &None),
+        (MAIN, CardColumn::Backlog, &developer(), &None),
         "in Backlog of the run's board, made by the bot, nobody's"
     );
     assert_eq!(
@@ -244,7 +244,7 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_on_their_board() {
+async fn a_card_goes_on_the_runs_board_without_a_folder_too_and_comments_stay_on_it() {
     let d = Daemon::start_with(
         [
             create("Write the docs"),
@@ -263,7 +263,7 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    // No project linked: your card and the bot's are on the factory's board.
+    // The project has no folder, and has a board all the same.
     yours(&client, "Docs for the API").await;
     run_to_end(&client, &mut notes, "@developer docs", "completed").await;
     assert_eq!(
@@ -281,19 +281,22 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
     assert_eq!(
         last_results(&d),
         [
-            "Made card #2 \"Write the docs\" in Backlog of the factory's board.",
+            "Made card #2 \"Write the docs\" in Backlog of project `test-factory`'s board.",
             "Commented on card #1."
         ]
     );
-    assert_eq!(card(&client, 2).await.card.project, None);
+    assert_eq!(card(&client, 2).await.card.project, MAIN);
 
-    // In a project, card #1 is on another board.
-    let _dir = d.new_project(&[]).await;
-    run_to_end(&client, &mut notes, "@developer again", "completed").await;
+    // In another project's run, card #1 is on another board.
+    make_project(&client, "shop", None).await;
+    let new = json!({ "title": "Shop", "project": "shop" });
+    let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
+    let there = post(&client, "#3", "@developer again").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{there}")).await;
     assert_eq!(
         last_results(&d),
         [
-            "Card #1 is on another board; you work only on cards of project `app`'s board. \
+            "Card #1 is on another board; you work only on cards of project `shop`'s board. \
              Nothing was written."
         ]
     );
@@ -495,7 +498,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     event(&mut notes, "run.completed", &format!("run:{run}")).await;
 
     let made = |n: u64, title: &str| {
-        format!("Made card #{n} \"{title}\" in Backlog of project `app`'s board.")
+        format!("Made card #{n} \"{title}\" in Backlog of project `test-factory`'s board.")
     };
     let commented = "Commented on card #1.".to_string();
     assert_eq!(
@@ -528,7 +531,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let notices = asked_in_chat(&client).await;
     assert!(
         notices.iter().any(|n| n.starts_with(
-            "developer asks to create the card \"First [redacted]\" on project `app`'s board (reason: \"found it\")."
+            "developer asks to create the card \"First [redacted]\" on project `test-factory`'s board (reason: \"found it\")."
         )),
         "{notices:?}"
     );
@@ -583,7 +586,7 @@ async fn a_policy_ask_caps_a_board_rule_and_a_team_answer_proposes_it() {
     assert_eq!(
         last_results(&d),
         [
-            "Made card #2 \"Capped\" in Backlog of project `app`'s board.",
+            "Made card #2 \"Capped\" in Backlog of project `test-factory`'s board.",
             "Commented on card #1.",
             "Commented on card #1."
         ],

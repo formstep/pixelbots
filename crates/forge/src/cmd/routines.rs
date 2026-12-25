@@ -222,7 +222,7 @@ mod tests {
             lines[6],
             "  guards  at most 3 a day\n          off after 3 failures"
         );
-        let happened = "at 02:00 · not started: its project isn't linked here";
+        let happened = "at 02:00 · not started: its folder isn't linked here";
         assert!(lines[7].ends_with(happened), "{lines:#?}");
         assert_eq!(lines.len(), 8);
 

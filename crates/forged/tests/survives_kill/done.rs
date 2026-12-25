@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::timeout;
 
-/// developer's card on `app`'s board, with `more` said of it.
+/// developer's card on the main project's board, with `more` said of it.
 async fn make(you: &Client, title: &str, mut more: Value) {
-    more["project"] = "app".into();
     more["title"] = title.into();
     more["column"] = "ready".into();
     more["assignee"] = json!({ "bot": "developer" });

@@ -27,6 +27,7 @@ pub mod messages;
 mod migrations;
 pub mod notes;
 pub mod permission_decisions;
+pub mod projects;
 pub mod proposals;
 pub mod pulls;
 pub mod questions;
@@ -275,7 +276,7 @@ fn from_json<T: DeserializeOwned>(at: usize, text: &str) -> rusqlite::Result<T> 
 pub(crate) mod testing {
     use super::*;
 
-    /// A fresh store with `#all` and a config snapshot `snap`.
+    /// A fresh store with `#all`, a config snapshot `snap` and the project `shop`.
     pub async fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("forge.db")).unwrap();
@@ -283,6 +284,8 @@ pub(crate) mod testing {
             .write(1, |tx| {
                 channels::ensure(tx, "all", "factory")?;
                 snapshots::put(tx, "snap", "{}")?;
+                let shop = forge_core::Slug::new("shop").unwrap();
+                projects::settle(tx, &shop, None, &projects::Before::default())?;
                 Ok(())
             })
             .await
@@ -307,7 +310,7 @@ pub(crate) mod testing {
                 trigger_message: None,
                 config_snapshot: "snap",
                 budget_tokens: 1000,
-                project: Some("shop"),
+                project: "shop",
                 workspace_path: Some("/p"),
                 budget: None,
                 card: None,

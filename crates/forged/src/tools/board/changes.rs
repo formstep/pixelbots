@@ -153,7 +153,7 @@ pub fn edit_spec(reason: &Value) -> (&'static str, Value) {
 #[derive(Debug, Clone, Copy)]
 pub struct Against<'a> {
     pub by: &'a Slug,
-    pub board: Option<&'a str>,
+    pub board: &'a str,
     pub secrets: &'a Redactor,
     /// `None` when the call was thought to need none.
     pub starter: Option<&'a Starter>,
@@ -560,7 +560,7 @@ fn edit_of(asked: &EditAsk) -> Edit {
 mod tests {
     use super::*;
     use crate::host::FactoryHost;
-    use crate::testing::{forged_with_factory, new_run};
+    use crate::testing::{FACTORY, forged_with_factory, new_run};
     use crate::tools::board::{self as tool, BoardCall};
     use forge_core::approval::{Ask, AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
     use forge_core::authz::Authorization;
@@ -605,7 +605,7 @@ mod tests {
         for title in ["Export CSV", "Orders table"] {
             let developer = Who::Bot(slug("developer"));
             let new = NewCard {
-                project: None,
+                project: FACTORY,
                 column: Column::Backlog,
                 column_id: None,
                 title,
@@ -701,7 +701,7 @@ mod tests {
                 let (by, secrets) = (slug("lead"), Redactor::default());
                 let to = Against {
                     by: &by,
-                    board: None,
+                    board: FACTORY,
                     secrets: &secrets,
                     starter: Some(&starting),
                 };
@@ -712,7 +712,7 @@ mod tests {
                     call,
                     by: slug("lead"),
                     run_id: "r".into(),
-                    board: None,
+                    board: FACTORY.into(),
                     asks: Asked::default(),
                     would,
                     approval,

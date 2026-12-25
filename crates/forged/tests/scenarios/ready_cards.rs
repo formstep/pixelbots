@@ -5,7 +5,7 @@
 //! can't start; its ask says what it starts, and an OK keeps `ready_card`.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approval, asked_by_runs, board_rules, call, event,
+    Daemon, MAIN, all_approvals, all_results, approval, asked_by_runs, board_rules, call, event,
     eventually, history, next_ask, next_ask_id, permission, post, reload, resolve,
 };
 use crate::routines::project;
@@ -35,7 +35,7 @@ async fn card(client: &Client, n: u64) -> CardInfo {
 
 /// The cards on `app`'s board, by number and column.
 async fn board(client: &Client) -> Vec<(u64, CardColumn)> {
-    let shown: BoardInfo = call(client, method::BOARD_SHOW, json!({ "project": "app" })).await;
+    let shown: BoardInfo = call(client, method::BOARD_SHOW, json!({ "project": MAIN })).await;
     shown
         .cards
         .into_iter()
@@ -82,7 +82,7 @@ async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
 
     assert!(
         all_results(&d).contains(
-            &"Made card #1 \"Export CSV\" in Ready of project `app`'s board, for developer: it \
+            &"Made card #1 \"Export CSV\" in Ready of project `test-factory`'s board, for developer: it \
               starts a run of developer."
                 .to_string()
         ),
@@ -101,13 +101,13 @@ async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
             &made.created_by,
             &made.assignee,
             made.column,
-            made.project.as_deref()
+            made.project.as_str()
         ),
         (
             &Actor::Bot("lead".into()),
             &Some(Actor::Bot("developer".into())),
             CardColumn::InProgress,
-            Some("app")
+            MAIN
         ),
         "made by the bot, for developer, started as yours would be"
     );
@@ -163,7 +163,7 @@ async fn your_request_s_card_in_ready_starts_the_workflow_for_cards_in_its_chain
     assert_eq!(done.card, Some(1));
     assert!(
         all_results(&d).contains(
-            &"Made card #1 \"Export CSV\" in Ready of project `app`'s board, for developer: it \
+            &"Made card #1 \"Export CSV\" in Ready of project `test-factory`'s board, for developer: it \
               starts workflow `feature`."
                 .to_string()
         ),
@@ -203,7 +203,7 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
         (&ask.target, &ask.keep),
         (
             &AskTarget::Card {
-                project: Some("app".into()),
+                project: MAIN.into(),
                 title: "Export CSV".into(),
                 description: "GET /orders.csv".into(),
                 labels: Vec::new(),
@@ -219,7 +219,7 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
     let all = history(&client, "all").await;
     assert!(
         all.iter().any(|m| m.text.starts_with(
-            "lead asks to create the card \"Export CSV\" in Ready on project `app`'s \
+            "lead asks to create the card \"Export CSV\" in Ready on project `test-factory`'s \
              board, for `developer`, which starts a run of developer"
         )),
         "{:?}",
@@ -365,7 +365,7 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
     let yours: CardInfo = call(
         &client,
         method::CARD_CREATE,
-        json!({ "project": "app", "title": "Plan the export", "column": "ready",
+        json!({ "project": MAIN, "title": "Plan the export", "column": "ready",
             "assignee": { "bot": "lead" } }),
     )
     .await;
@@ -390,7 +390,7 @@ async fn your_message_working_on_a_card_makes_no_card_in_ready() {
     let _: CardInfo = call(
         &client,
         method::CARD_CREATE,
-        json!({ "project": "app", "title": "Plan the export",
+        json!({ "project": MAIN, "title": "Plan the export",
             "assignee": { "bot": "lead" } }),
     )
     .await;

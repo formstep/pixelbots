@@ -1,6 +1,6 @@
 //! The board tools (spec §8.1, §10.1): a bot makes a card, moves or edits
 //! one, or writes on it (its comment), as itself, on its run's board: its
-//! project's, or the factory's own when the run has none.
+//! project's.
 //!
 //! A bot's card is made in Backlog with nobody assigned, so it starts
 //! nothing. Work starts one way (§9.3, ADR 15): with its own `ready_card`
@@ -197,9 +197,8 @@ pub struct BoardWrite {
     /// The run: a card it makes after reading untrusted content is marked
     /// so (spec §16.1).
     pub run_id: String,
-    /// The run's project, whose board it writes on; `None` is the
-    /// factory's own.
-    pub board: Option<String>,
+    /// The run's project, whose board it writes on.
+    pub board: String,
     /// Who a comment asks with its mentions: asked only once it's written.
     pub asks: Asked,
     /// What it does, as decided and asked: it's written only if it does
@@ -259,8 +258,8 @@ pub fn spec(action: BoardAction, columns: &Columns) -> (Cow<'static, str>, Value
         BoardAction::ProposeGlossaryTerm => super::knowledge::terms::spec(),
         BoardAction::ProposeAdr => super::knowledge::decisions::spec(),
         BoardAction::CreateCard => (
-            "Make a card on this run's board (its project's, or the factory's own): in Backlog, \
-             with nobody assigned, made by you. For work found that should be done later.",
+            "Make a card on this run's board, its project's: in Backlog, with nobody assigned, \
+             made by you. For work found that should be done later.",
             json!({
                 "type": "object",
                 "properties": {
@@ -275,10 +274,10 @@ pub fn spec(action: BoardAction, columns: &Columns) -> (Cow<'static, str>, Value
             }),
         ),
         BoardAction::ReadyCard => (
-            "Make a card in Ready on this run's board (its project's, or the factory's own), \
-             for a bot, made by you: it starts work at once, the board's workflow for cards or \
-             a run of that bot, as if the person had moved it there. Only for work the person \
-             asked of you in this conversation; for anything else, create_card.",
+            "Make a card in Ready on this run's board, its project's, for a bot, made by you: it \
+             starts work at once, the board's workflow for cards or a run of that bot, as if the \
+             person had moved it there. Only for work the person asked of you in this \
+             conversation; for anything else, create_card.",
             json!({
                 "type": "object",
                 "properties": {
@@ -347,7 +346,7 @@ pub fn would(
 fn on_board(
     conn: &Connection,
     number: u64,
-    board: Option<&str>,
+    board: &str,
 ) -> Result<Result<Card, String>, StoreError> {
     let n = i64::try_from(number).unwrap_or(i64::MAX);
     let Some(card) = cards::get(conn, n)? else {
@@ -355,7 +354,7 @@ fn on_board(
             "There's no card #{number}; nothing was written."
         )));
     };
-    if card.project.as_deref() != board {
+    if card.project != board {
         return Ok(Err(format!(
             "Card #{number} is on another board; you work only on cards of {}. Nothing was \
              written.",
@@ -370,7 +369,7 @@ fn on_board(
 fn checked(
     conn: &Connection,
     call: &BoardCall,
-    board: Option<&str>,
+    board: &str,
     secrets: &Redactor,
 ) -> Result<Result<Write, String>, StoreError> {
     match call {
@@ -527,7 +526,7 @@ pub fn apply(
     secrets: &Redactor,
     starter: Option<&Starter>,
 ) -> Result<Applied, StoreError> {
-    let board = w.board.as_deref();
+    let board = w.board.as_str();
     if matches!(w.call, BoardCall::Move(_) | BoardCall::Edit(_)) {
         let to = Against {
             by: &w.by,
@@ -651,7 +650,7 @@ fn ready(
     let Some(starter) = starter else {
         return nothing("Forge can't start cards now.".into());
     };
-    let board = w.board.as_deref();
+    let board = w.board.as_str();
     let starts = match starter.starts(board, &card.assignee) {
         Ok(now) if w.would == Would::Start(now.clone()) => now,
         Ok(now) => {
@@ -712,11 +711,8 @@ fn refused<T>(written: Result<T, StoreError>) -> Result<Result<T, String>, Store
 }
 
 /// A board, as the model and the ask name it.
-pub fn board_name(board: Option<&str>) -> String {
-    match board {
-        Some(project) => format!("project `{project}`'s board"),
-        None => "the factory's board".to_string(),
-    }
+pub fn board_name(project: &str) -> String {
+    format!("project `{project}`'s board")
 }
 
 #[cfg(test)]
@@ -753,7 +749,7 @@ mod tests {
             created_at_ms: 0,
             updated_at_ms: 0,
             finished_at_ms: None,
-            project: None,
+            project: "app".into(),
             workspace_path: None,
             budget: None,
             running_ms: 0,
@@ -868,7 +864,7 @@ mod tests {
                         }),
                         by: Slug::new("lead").expect("an id"),
                         run_id: "r".into(),
-                        board: None,
+                        board: "app".into(),
                         asks: Asked::default(),
                         would: Would::Start("a run of developer".into()),
                         approval: None,
@@ -884,7 +880,7 @@ mod tests {
                 "{what}"
             );
             let made = store
-                .read(|c| cards::on_board(c, None))
+                .read(|c| cards::on_board(c, "app"))
                 .await
                 .expect("the board");
             assert!(made.is_empty(), "{what}: {made:?}");

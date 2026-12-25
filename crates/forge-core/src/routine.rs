@@ -18,8 +18,8 @@ pub const BREAKER: u32 = 5;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Routine {
     pub name: Slug,
-    /// The project it watches, every linked one if none is named; on a
-    /// schedule, the one it works in, your default one if none is named.
+    /// The project it watches, every one if none is named; on a schedule,
+    /// the one it works in, the main one if none is named.
     pub project: Option<Slug>,
     pub trigger: Trigger,
     pub action: Action,
@@ -218,7 +218,7 @@ str_enum!(
         TooDeep => "too_deep",
         /// The factory's runs had used what they may in a day.
         FactoryOverBudget => "factory_over_budget",
-        /// Its project isn't linked on this Mac.
+        /// Its project isn't there, or its folder isn't on this Mac.
         NoProject => "no_project",
         /// Its workflow couldn't start a run, as forged said why.
         Refused => "refused",
@@ -261,9 +261,10 @@ impl Branches {
 /// Something that happened, which may start a routine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    /// The project it's about; none for the factory's own board and runs
-    /// outside a project.
-    pub project: Option<Slug>,
+    /// The projects it's about, the oldest first: a card's or a run's own,
+    /// or each one that works in the folder it happened in, where it's
+    /// still one event.
+    pub projects: Vec<Slug>,
     /// Who did it, as far as Forge can tell.
     pub by: Option<Who>,
     /// The routine whose workflow run did it, if a step of one did.
@@ -274,10 +275,14 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     Commit {
+        /// The folder it came to, by its name on this Mac.
+        folder: Slug,
         branch: String,
         sha: String,
     },
     PullRequest {
+        /// The folder whose GitHub repository it's in.
+        folder: Slug,
         number: u64,
         head: String,
         on: PullEvent,
@@ -286,6 +291,8 @@ pub enum What {
         review: Option<u64>,
     },
     Error {
+        /// The folder whose code reported it.
+        folder: Slug,
         issue: String,
         level: Level,
     },
@@ -331,11 +338,16 @@ pub fn happened(key: &str) -> String {
 }
 
 impl Routine {
+    /// The project `event` starts it in: the one it names, else the oldest
+    /// the event is about; none if it's about none of those.
+    pub fn starts_in<'e>(&self, event: &'e Event) -> Option<&'e Slug> {
+        let mut about = event.projects.iter();
+        about.find(|p| self.project.as_ref().is_none_or(|named| named == *p))
+    }
+
     /// The key `event` starts it under; none if it doesn't start it.
     pub fn key(&self, event: &Event) -> Option<String> {
-        if self.project.is_some() && self.project != event.project {
-            return None;
-        }
+        self.starts_in(event)?;
         if let Some(Who::Bot(by)) = &event.by
             && (self.action == Action::Bot(by.clone()) || self.guards.skip_if_author.contains(by))
         {
@@ -347,10 +359,9 @@ impl Routine {
         {
             return None;
         }
-        self.trigger.takes(&event.what).then(|| {
-            let project = event.project.as_ref().map_or("-", Slug::as_str);
-            event.what.key(project, self.guards.once_per)
-        })
+        self.trigger
+            .takes(&event.what)
+            .then(|| event.what.key(self.guards.once_per))
     }
 }
 
@@ -484,14 +495,15 @@ fn either<'a>(each: impl Iterator<Item = &'a str>) -> String {
 impl What {
     /// Made of what happened alone, so a duplicate can be told on GitHub
     /// too (spec §9.1).
-    fn key(&self, project: &str, once_per: OncePer) -> String {
+    fn key(&self, once_per: OncePer) -> String {
         match (self, once_per) {
-            (Self::Commit { sha, .. }, _) => format!("commit:{project}:{sha}"),
-            (Self::PullRequest { number, .. }, OncePer::Subject) => {
-                format!("pull:{project}:{number}")
+            (Self::Commit { folder, sha, .. }, _) => format!("commit:{folder}:{sha}"),
+            (Self::PullRequest { folder, number, .. }, OncePer::Subject) => {
+                format!("pull:{folder}:{number}")
             }
             (
                 Self::PullRequest {
+                    folder,
                     number,
                     head,
                     on,
@@ -499,10 +511,10 @@ impl What {
                 },
                 OncePer::Event,
             ) => match review {
-                Some(review) => format!("pull:{project}:{number}:{on}:{head}:{review}"),
-                None => format!("pull:{project}:{number}:{on}:{head}"),
+                Some(review) => format!("pull:{folder}:{number}:{on}:{head}:{review}"),
+                None => format!("pull:{folder}:{number}:{on}:{head}"),
             },
-            (Self::Error { issue, .. }, _) => format!("error:{project}:{issue}"),
+            (Self::Error { folder, issue, .. }, _) => format!("error:{folder}:{issue}"),
             (Self::Card { number, .. }, OncePer::Subject) => format!("card:{number}"),
             (Self::Card { number, change, .. }, OncePer::Event) => {
                 format!("card:{number}:{change}")
@@ -535,10 +547,11 @@ mod tests {
 
     fn commit(branch: &str, sha: &str) -> Event {
         Event {
-            project: Some(slug("app")),
+            projects: vec![slug("app")],
             by: None,
             workflow_of: None,
             what: What::Commit {
+                folder: slug("app"),
                 branch: branch.into(),
                 sha: sha.into(),
             },
@@ -590,11 +603,38 @@ mod tests {
         assert!(one.key(&commit("main", "abc")).is_some());
         one.project = Some(slug("web"));
         assert_eq!(one.key(&commit("main", "abc")), None);
-        let outside = Event {
-            project: None,
+        one.project = None;
+        let of_none = Event {
+            projects: Vec::new(),
             ..commit("main", "abc")
         };
-        assert_eq!(one.key(&outside), None);
+        assert_eq!(one.key(&of_none), None);
+    }
+
+    /// Three projects share the folder `shop`: a commit there is one event
+    /// for them all.
+    #[test]
+    fn what_happens_in_a_folder_starts_it_once_in_its_oldest_project() {
+        let shared = Event {
+            projects: ["shop", "csv-export", "faq"].map(slug).to_vec(),
+            what: What::Commit {
+                folder: slug("shop"),
+                branch: "main".into(),
+                sha: "abc".into(),
+            },
+            ..commit("main", "abc")
+        };
+        let mut any = on_branches(&["*"]);
+        for (named, starts_in) in [
+            (None, Some("shop")),
+            (Some("faq"), Some("faq")),
+            (Some("web"), None),
+        ] {
+            any.project = named.map(slug);
+            assert_eq!(any.starts_in(&shared).map(Slug::as_str), starts_in);
+            let key = starts_in.map(|_| "commit:shop:abc".to_string());
+            assert_eq!(any.key(&shared), key, "{named:?}");
+        }
     }
 
     /// Or a bot would start itself for ever.
@@ -643,7 +683,7 @@ mod tests {
         });
         let change = |on, change, column: Column| Event {
             workflow_of: None,
-            project: None,
+            projects: vec![slug("app")],
             by: Some(Who::You),
             what: What::Card {
                 number: 7,
@@ -683,7 +723,7 @@ mod tests {
             };
             Event {
                 workflow_of: None,
-                project: Some(slug("prospects")),
+                projects: vec![slug("prospects")],
                 by: Some(Who::You),
                 what,
             }
@@ -769,9 +809,10 @@ mod tests {
         });
         let happened = |head: &str, on, review| Event {
             workflow_of: None,
-            project: Some(slug("app")),
+            projects: vec![slug("app")],
             by: None,
             what: What::PullRequest {
+                folder: slug("app"),
                 number: 12,
                 head: head.into(),
                 on,
@@ -824,7 +865,7 @@ mod tests {
     fn a_finished_run_or_an_issue_starts_it_once() {
         let finished = |bot: &str, ended| Event {
             workflow_of: None,
-            project: None,
+            projects: vec![slug("app")],
             by: Some(Who::Bot(slug(bot))),
             what: What::RunFinished {
                 number: 31,
@@ -849,9 +890,10 @@ mod tests {
         });
         let issue = |level| Event {
             workflow_of: None,
-            project: Some(slug("app")),
+            projects: vec![slug("app")],
             by: None,
             what: What::Error {
+                folder: slug("app"),
                 issue: "4411".into(),
                 level,
             },

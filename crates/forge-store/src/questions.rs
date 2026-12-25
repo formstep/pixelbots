@@ -89,7 +89,7 @@ mod tests {
                 trigger_message: None,
                 config_snapshot: "snap",
                 budget_tokens: 1000,
-                project: None,
+                project: "shop",
                 workspace_path: None,
                 budget: None,
                 card: None,

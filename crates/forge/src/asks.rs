@@ -13,7 +13,7 @@ pub use done::{changed_words, edited_words, stays_words};
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DecisionAsk, DiffLine, GivenTo, GrantScope,
-    McpToolsAsk, PermissionAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
+    McpToolsAsk, PermissionAsk, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
 };
 use std::borrow::Cow;
 
@@ -88,6 +88,15 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Done(d) => done::finished(d),
     };
     clean(&text)
+}
+
+/// Where the run that a request for work would start works: `your checkout
+/// of shop`.
+pub fn works_in(r: &RunStartAsk) -> String {
+    match &r.folder {
+        Some(folder) => format!("your checkout of {}", clean(folder)),
+        None => format!("no folder: {} has none", clean(&r.project)),
+    }
 }
 
 /// A gate in Forge's words: ``workflow `feature` #3 waits for your OK at
@@ -587,7 +596,7 @@ mod tests {
     #[test]
     fn a_board_ask_is_said_in_a_few_cleaned_words() {
         let card = asked(AskTarget::Card {
-            project: Some("shop".into()),
+            project: "shop".into(),
             title: "Flaky \u{1b}[31mtest".into(),
             description: String::new(),
             labels: Vec::new(),
@@ -596,7 +605,7 @@ mod tests {
         });
         assert_eq!(what(&card), "create the card \"Flaky test\"");
         let ready = asked(AskTarget::Card {
-            project: Some("shop".into()),
+            project: "shop".into(),
             title: "Export CSV".into(),
             description: String::new(),
             labels: Vec::new(),

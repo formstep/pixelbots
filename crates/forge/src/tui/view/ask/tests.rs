@@ -42,7 +42,7 @@ fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
 fn moving(to: CardColumn, starts: Vec<forge_proto::StartAsk>) -> forge_proto::MoveAsk {
     forge_proto::MoveAsk {
         card: 4,
-        project: Some("shop".into()),
+        project: "shop".into(),
         from: CardColumn::Backlog.into(),
         to: to.into(),
         title: "Export CSV".into(),
@@ -71,7 +71,7 @@ fn starting(card: u64, title: &str) -> forge_proto::StartAsk {
 fn editing() -> forge_proto::EditAsk {
     forge_proto::EditAsk {
         card: 4,
-        project: Some("shop".into()),
+        project: "shop".into(),
         title: "Export CSV".into(),
         new_title: Some("Export orders as CSV".into()),
         description: None,
@@ -333,7 +333,7 @@ fn a_long_skill_change_is_cut_to_keep_its_answers_on_screen() {
 #[test]
 fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
     let card = board_ask(AskTarget::Card {
-        project: None,
+        project: "shop".into(),
         title: "Flaky \u{1b}[2Jcheckout test".into(),
         description: "It \u{1b}[8mfails:\none run in five".into(),
         labels: vec!["tests".into(), "ci".into()],
@@ -346,7 +346,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
     });
     // It starts work: the ask says so first, for whom, and what it starts.
     let ready = board_ask(AskTarget::Card {
-        project: Some("shop".into()),
+        project: "shop".into(),
         title: "Export CSV".into(),
         description: String::new(),
         labels: Vec::new(),
@@ -370,7 +370,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             card,
             vec![
                 "qa wants to create a card",
-                "in Backlog of the factory's board as qa",
+                "in Backlog of the shop board as qa",
                 "card Flaky checkout test",
                 "It fails:",
                 "one run in five",

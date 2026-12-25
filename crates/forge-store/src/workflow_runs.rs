@@ -22,7 +22,7 @@ pub struct WorkflowRun {
     pub inputs: Value,
     pub status: WorkflowStatus,
     pub channel: String,
-    pub project: Option<String>,
+    pub project: String,
     pub card: Option<i64>,
     pub worktree_path: Option<String>,
     pub branch: Option<String>,
@@ -53,7 +53,7 @@ pub struct NewWorkflowRun<'a> {
     pub config_snapshot: &'a str,
     pub inputs: &'a Value,
     pub channel: &'a str,
-    pub project: Option<&'a str>,
+    pub project: &'a str,
     pub card: Option<i64>,
     /// Its worktree, on its own branch, from the commit it was made at.
     pub worktree: Option<Worktree<'a>>,

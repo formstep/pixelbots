@@ -46,20 +46,19 @@ pub fn model(factory: &Factory, bot: &Bot) -> Option<String> {
 /// Where a run works, and the project it's of (spec §7.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
-    Nowhere,
+    /// Without files: the project has no folder, or the run doesn't need it.
+    Nowhere(&'a str),
     Checkout(&'a str),
     /// A copy of the project at one commit, only to read.
     Snapshot(&'a str),
 }
 
 impl<'a> Place<'a> {
-    pub fn of(workspace: WorkspaceKind, project: Option<&'a str>) -> Self {
-        match (workspace, project) {
-            (WorkspaceKind::None, _) | (_, None) => Self::Nowhere,
-            (WorkspaceKind::Snapshot, Some(project)) => Self::Snapshot(project),
-            (WorkspaceKind::Checkout | WorkspaceKind::Branch, Some(project)) => {
-                Self::Checkout(project)
-            }
+    pub fn of(workspace: WorkspaceKind, project: &'a str) -> Self {
+        match workspace {
+            WorkspaceKind::None => Self::Nowhere(project),
+            WorkspaceKind::Snapshot => Self::Snapshot(project),
+            WorkspaceKind::Checkout | WorkspaceKind::Branch => Self::Checkout(project),
         }
     }
 }
@@ -214,11 +213,13 @@ fn system_prompt(factory: &Factory, bot: &Bot, place: Place<'_>, you: Option<&st
         ),
         // forged offers no file or command tools then; without this a bot
         // can only guess why.
-        Place::Nowhere => "No project folder is linked, so you have no file or command tools: you can't \
-                 read or change files or run commands. If the person wants you to work on files, tell them to \
-                 link the folder with their code by running `forge project link <name> <folder>` \
-                 (a new, empty folder for a new project)."
-            .to_string(),
+        Place::Nowhere(project) => format!(
+            "You work for the project `{project}` without its folder, so you have no file or \
+             command tools: you can't read or change files or run commands. If the person wants \
+             you to work on files, tell them to link the folder with their code by running \
+             `forge folder link <name> <path>` (a new, empty folder for new code), and to give \
+             it to the project with `forge project change {project} --folder <name>`."
+        ),
     };
     format!(
         "You are {}, a bot in the Forge factory \"{}\".{about}\n\
@@ -295,7 +296,7 @@ mod tests {
             bot,
             Some("all"),
             &history,
-            Place::Nowhere,
+            Place::Nowhere("shop"),
             Some("onur"),
         );
         let roles: Vec<Role> = messages.iter().map(|m| m.role).collect();
@@ -306,10 +307,10 @@ mod tests {
         assert_eq!(model(&factory, bot).as_deref(), Some("fake"));
         let system = &messages[0].content;
         assert!(
-            system.contains("No project folder is linked, so you have no file or command tools"),
+            system.contains("without its folder, so you have no file or command tools"),
             "{system}"
         );
-        assert!(system.contains("`forge project link <name> <folder>`"));
+        assert!(system.contains("`forge project change shop --folder <name>`"));
         assert!(system.contains("- lead\n"), "its teammates: {system}");
         assert!(system.contains("- reviewer: Reviews changes\n"), "{system}");
         assert!(!system.contains("- developer"), "not itself: {system}");
@@ -342,7 +343,7 @@ mod tests {
                 .content
                 .contains("You work in the folder of the project `shop`.")
         );
-        assert!(!seeded[0].content.contains("No project folder"));
+        assert!(!seeded[0].content.contains("without its folder"));
     }
 
     #[test]
@@ -366,7 +367,7 @@ mod tests {
                 &factory.bots[bot],
                 channel,
                 &[],
-                Place::Nowhere,
+                Place::Nowhere("shop"),
                 None,
             )[0]
             .content

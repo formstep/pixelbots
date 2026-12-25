@@ -15,7 +15,7 @@ use forge_store::{StoreError, Tx};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// One kind of look: when it began listing, and the projects it couldn't
+/// One kind of look: when it began listing, and the folders it couldn't
 /// list, whose moves are still to be seen.
 #[derive(Debug)]
 pub(super) struct Listing {
@@ -36,7 +36,7 @@ impl Listing {
 #[derive(Debug, Default)]
 pub(super) struct Movers {
     suspects: Vec<Suspect>,
-    /// Each linked project's repository, shared by its worktrees.
+    /// Each linked folder's repository, shared by its worktrees.
     repos: HashMap<Slug, PathBuf>,
     /// The marks this look ends, by run: what they hid, it has seen.
     settling: Vec<(String, Looked)>,
@@ -46,7 +46,7 @@ pub(super) struct Movers {
 #[derive(Debug)]
 struct Suspect {
     run: Run,
-    /// Its project's repository.
+    /// The repository of its project's folder.
     repo: PathBuf,
     /// Unsettled; none if its command is under way.
     mark: Option<Mark>,
@@ -79,24 +79,25 @@ impl Movers {
         }
         let mut repos = HashMap::new();
         let mut unrepoed = Vec::new();
-        for project in host.local.projects() {
-            let env = worktrees::git_env(daemon, &project.path).await;
-            match crate::git::common_dir(&project.path, &env).await {
+        for folder in host.local.folders() {
+            let env = worktrees::git_env(daemon, &folder.path).await;
+            match crate::git::common_dir(&folder.path, &env).await {
                 Some(repo) => {
-                    repos.insert(project.id, repo);
+                    repos.insert(folder.name, repo);
                 }
-                None => unrepoed.push(project.id),
+                None => unrepoed.push(folder.name),
             }
         }
-        let settling = settling(&marks, &repos, &unrepoed, &listings);
+        let projects = host.projects();
+        let folder_of = |run: &Run| projects.get(&run.project)?.folder.clone();
+        let settling = settling(&marks, folder_of, &repos, &unrepoed, &listings);
         let suspected = running
             .into_iter()
             .map(|run| (run, None))
             .chain(marks.into_iter().map(|mark| (mark.run.clone(), Some(mark))));
         let suspects = suspected
             .filter_map(|(run, mark)| {
-                let project = Slug::new(run.project.as_deref()?).ok()?;
-                let repo = repos.get(&project)?.clone();
+                let repo = repos.get(&folder_of(&run)?)?.clone();
                 Some(Suspect { run, repo, mark })
             })
             .collect();
@@ -107,32 +108,32 @@ impl Movers {
         })
     }
 
-    /// The run that moved a branch of `project` to its new commit.
+    /// The run that moved a branch in `folder` to its new commit.
     pub(super) fn of_commit(
         &self,
         tx: &Tx<'_>,
-        project: &Slug,
+        folder: &Slug,
         moved: &Moved,
     ) -> Result<Option<Run>, StoreError> {
         let name = format!("refs/heads/{}", moved.branch);
         let left = run_moves::left(tx.conn(), &name, &moved.sha)?;
-        Ok(left.or_else(|| self.suspected(project, Looked::Branches)))
+        Ok(left.or_else(|| self.suspected(folder, Looked::Branches)))
     }
 
-    /// The run that moved a ref to `head`, a pull request's of `project`.
+    /// The run that moved a ref to `head`, a pull request's of `folder`.
     pub(super) fn of_pull(
         &self,
         tx: &Tx<'_>,
-        project: &Slug,
+        folder: &Slug,
         head: &str,
     ) -> Result<Option<Run>, StoreError> {
         let left = run_moves::left_anywhere(tx.conn(), head)?;
-        Ok(left.or_else(|| self.suspected(project, Looked::PullRequests)))
+        Ok(left.or_else(|| self.suspected(folder, Looked::PullRequests)))
     }
 
-    /// The deepest suspect in `project`'s repository.
-    fn suspected(&self, project: &Slug, looked: Looked) -> Option<Run> {
-        let repo = self.repos.get(project)?;
+    /// The deepest suspect in `folder`'s repository.
+    fn suspected(&self, folder: &Slug, looked: Looked) -> Option<Run> {
+        let repo = self.repos.get(folder)?;
         self.suspects
             .iter()
             .filter(|s| s.repo == *repo && s.mark.as_ref().is_none_or(|m| m.open_for(looked)))
@@ -157,12 +158,13 @@ impl Movers {
 
 /// The marks a look ends, for each kind it took: those made before it
 /// listed, of a repository it read all of. A look reads all a repository's
-/// refs if it read any of its projects, and none of its projects failed: one
-/// it doesn't watch has no moves to see. A mark of a project unlinked since
-/// has nothing to explain; one of a project whose repository can't be read
-/// now waits.
+/// refs if it read any of its folders, and none of its folders failed: one
+/// it doesn't watch has no moves to see. A mark of a run whose folder, by
+/// `folder_of`, isn't linked any more has nothing to explain; one whose
+/// folder's repository can't be read now waits.
 fn settling(
     marks: &[Mark],
+    folder_of: impl Fn(&Run) -> Option<Slug>,
     repos: &HashMap<Slug, PathBuf>,
     unrepoed: &[Slug],
     listings: &[(Looked, Option<Listing>)],
@@ -181,8 +183,7 @@ fn settling(
             if !mark.open_for(*looked) || mark.at_ms >= listing.at_ms {
                 continue;
             }
-            let project = mark.run.project.as_deref().and_then(|p| Slug::new(p).ok());
-            let read = match project
+            let read = match folder_of(&mark.run)
                 .as_ref()
                 .map(|p| (repos.get(p), unrepoed.contains(p)))
             {
@@ -222,7 +223,7 @@ mod tests {
                         tx,
                         NewRun {
                             authorization: Authorization::YouConfirmed,
-                            project: Some(project),
+                            project,
                             ..new_run(id, "developer", "all")
                         },
                     )?;
@@ -243,6 +244,11 @@ mod tests {
 
     fn slug(s: &str) -> Slug {
         Slug::new(s).expect("a slug")
+    }
+
+    /// The folder of a run's project, called the same here.
+    fn same_name(run: &Run) -> Slug {
+        slug(&run.project)
     }
 
     /// `app` and `web` share a repository; `other` has its own.
@@ -391,7 +397,13 @@ mod tests {
             (Looked::Branches, Some(branches)),
             (Looked::PullRequests, None),
         ];
-        let ended = settling(&marks, &repos(), &unrepoed, &listings);
+        let ended = settling(
+            &marks,
+            |r| Some(same_name(r)),
+            &repos(),
+            &unrepoed,
+            &listings,
+        );
         let ended: Vec<_> = ended
             .iter()
             .map(|(id, looked)| (id.as_str(), *looked))
@@ -409,7 +421,13 @@ mod tests {
             (Looked::Branches, None),
             (Looked::PullRequests, Some(pulls)),
         ];
-        let ended = settling(&marks, &repos(), &unrepoed, &listings);
-        assert_eq!(ended, [], "a project of no known repository failed");
+        let ended = settling(
+            &marks,
+            |r| Some(same_name(r)),
+            &repos(),
+            &unrepoed,
+            &listings,
+        );
+        assert_eq!(ended, [], "a folder of no known repository failed");
     }
 }

@@ -675,7 +675,27 @@ pub(super) const MIGRATIONS: &[&str] = &[
             '$.written')
         WHERE kind = 'mention' AND json_type(payload, '$.written') IS NOT NULL;
     ",
-    // 41: a file a run edited as it's shown, from the run's folder, with
+    // 41: projects are kept here (spec §4.4, ADR 46). Which there were, and
+    // which was the default, was only partly known here: `local.toml` had
+    // the rest, so `projects::settle` makes them as the factory opens. What
+    // was seen of a repository is its folder's, whose name the project had.
+    // `boards.toml` is read no more, so its file going is no change to ask
+    // you about.
+    r"
+    CREATE TABLE projects (
+        name       TEXT PRIMARY KEY,
+        about      TEXT NOT NULL,
+        folder     TEXT,             -- its name in local.toml
+        columns    TEXT,             -- JSON; NULL: the five
+        bots       TEXT NOT NULL,    -- JSON
+        main       INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX one_main_project ON projects(main) WHERE main;
+    ALTER TABLE watched_refs RENAME COLUMN project TO folder;
+    DELETE FROM factory_files WHERE path = 'boards.toml';
+    ",
+    // 42: a file a run edited as it's shown, from the run's folder, with
     // its lines in and out, for the ask whether a card is done (spec §8.4).
     // Of an edit from before, and of a file that's no text, no lines are
     // known.
@@ -687,5 +707,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 41;
+pub const SCHEMA_VERSION: u32 = 42;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

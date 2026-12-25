@@ -5,13 +5,14 @@ use super::Daemon;
 use forge::client::{Client, ClientError};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    ApprovalResolveParams, ChannelInfo, EventQueryParams, EventRecord, FactoryParams,
+    ApprovalResolveParams, ChannelInfo, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
     GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, PostParams,
-    PostResult, ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams, RunParams,
-    RunSummary, SnapshotInfo, method,
+    PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams,
+    RunParams, RunSummary, SnapshotInfo, method,
 };
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::path::Path;
 
 pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
     client
@@ -242,6 +243,24 @@ pub async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Va
         .call(method, params.clone())
         .await
         .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
+}
+
+/// Link `path` as the folder `name`.
+pub async fn link_folder(client: &Client, name: &str, path: &Path) -> FolderInfo {
+    let folder = json!({ "name": name, "path": path.display().to_string() });
+    call(client, method::FOLDER_LINK, json!({ "folder": folder })).await
+}
+
+/// Make the project `name`, which works in `folder`, if in one.
+pub async fn make_project(client: &Client, name: &str, folder: Option<&str>) -> ProjectInfo {
+    let new = json!({ "name": name, "folder": folder });
+    call(client, method::PROJECT_NEW, new).await
+}
+
+/// Have the project `name` work in `folder` from now on.
+pub async fn works_in(client: &Client, name: &str, folder: &str) -> ProjectInfo {
+    let change = json!({ "name": name, "folder": { "to": folder } });
+    call(client, method::PROJECT_CHANGE, change).await
 }
 
 /// Call `method`, which must be refused: the code, and what's said of it.

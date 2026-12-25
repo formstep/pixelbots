@@ -1,16 +1,21 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
-//! (spec §4, §8.5, §14.4): project paths and their GitHub repositories,
-//! because they differ per person, which project is the default here, and
-//! personal grants, which are never shared. Later also local routine
-//! switches and trust records.
+//! (spec §4, §8.5, §14.4): the folders its projects work in, each with its
+//! GitHub repository, because where they are differs per person, and
+//! personal grants, which are never shared. Which project works in which
+//! folder is the store's.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it
-//! (atomically) whenever something here changes.
+//! (atomically) whenever something here changes. Before the store kept
+//! projects, they stood in it: [`before`] reads those once.
+
+mod before;
 
 use anyhow::Context;
+use before::AsWritten;
 use forge_core::Slug;
 use forge_core::github::Repo;
 use forge_core::permissions::{Grant, RuleError, RuleSource};
+use forge_store::projects::Before;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,41 +23,36 @@ use std::sync::Mutex;
 
 pub const FILE: &str = "local.toml";
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct LocalToml {
-    /// The project interactive runs work in when nothing else is said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_project: Option<Slug>,
-    /// Folders that were a project's and are no project's now. Bots may
-    /// have committed there, so `trust` still counts them, and written of
-    /// what's in them, so `redaction` still hides their `.env` values.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Folders that were linked and aren't now. Bots may have committed
+    /// there, so `trust` still counts them, and written of what's in them,
+    /// so `redaction` still hides their `.env` values.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub once_linked: Vec<PathBuf>,
-    #[serde(default)]
-    pub projects: BTreeMap<Slug, ProjectEntry>,
+    pub folders: BTreeMap<Slug, FolderEntry>,
     /// Personal grants per bot: "always for this bot on this Mac".
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub grants: BTreeMap<Slug, Vec<Grant>>,
 }
 
 impl LocalToml {
-    /// Remember each folder that was a project's `before`, and is none's now.
-    fn remember_left(&mut self, before: &BTreeMap<Slug, ProjectEntry>) {
-        for ProjectEntry { path, .. } in before.values() {
+    /// Remember each folder that was linked `before`, and isn't now.
+    fn remember_left(&mut self, before: &BTreeMap<Slug, FolderEntry>) {
+        for FolderEntry { path, .. } in before.values() {
             if !self.once_linked.contains(path) {
                 self.once_linked.push(path.clone());
             }
         }
-        let linked = &self.projects;
+        let linked = &self.folders;
         self.once_linked
-            .retain(|at| linked.values().all(|p| p.path != *at));
+            .retain(|at| linked.values().all(|f| f.path != *at));
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProjectEntry {
+pub struct FolderEntry {
     /// The checkout on this Mac.
     pub path: PathBuf,
     /// Its repository on GitHub, once you connected it.
@@ -60,23 +60,21 @@ pub struct ProjectEntry {
     pub github: Option<Repo>,
 }
 
-/// A project and where it is on this Mac.
+/// A folder projects may work in, and where it is on this Mac.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Project {
-    pub id: Slug,
+pub struct Folder {
+    pub name: Slug,
     pub path: PathBuf,
 }
 
-/// Why a project's link can't be changed as asked.
+/// Why a folder's link can't be changed as asked.
 #[derive(Debug, thiserror::Error)]
 pub enum LinkError {
-    #[error("no project `{0}` is linked on this Mac; `forge project list` shows which are")]
+    #[error("no folder `{0}` is linked on this Mac; `forge folder list` shows which are")]
     NotLinked(Slug),
-    #[error(
-        "`{0}` is the default project; make another one the default first, with `forge project \
-         default`"
-    )]
-    IsDefault(Slug),
+    /// Or one commit there would be an event of each.
+    #[error("{} is linked already, as `{name}`; name that one", .path.display())]
+    Linked { path: PathBuf, name: Slug },
     #[error(transparent)]
     Write(#[from] anyhow::Error),
 }
@@ -88,15 +86,18 @@ pub struct Local {
 }
 
 impl Local {
-    /// Read `local.toml` in `dir`; a missing file is an empty one.
-    pub fn open(dir: &Path) -> anyhow::Result<Self> {
+    /// Read `local.toml` in `dir`; a missing file is an empty one. One from
+    /// before the store kept projects says what it had of them too: once the
+    /// store has it, [`Local::rewrite`] writes the file without it.
+    pub fn open(dir: &Path) -> anyhow::Result<(Self, Option<Before>)> {
         let path = dir.join(FILE);
-        let state: LocalToml = match std::fs::read_to_string(&path) {
+        let written: AsWritten = match std::fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text)
                 .map_err(|e| anyhow::anyhow!("{} is invalid: {e}", path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => LocalToml::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => AsWritten::default(),
             Err(e) => return Err(e.into()),
         };
+        let (state, before) = written.now();
         // A grant that doesn't parse is refused here, not dropped later.
         for (bot, grants) in &state.grants {
             for g in grants {
@@ -105,130 +106,104 @@ impl Local {
                 })?;
             }
         }
-        Ok(Self {
+        let local = Self {
             path,
             state: Mutex::new(state),
-        })
+        };
+        Ok((local, before))
+    }
+
+    /// Write the file as it's kept now.
+    pub fn rewrite(&self) -> anyhow::Result<()> {
+        self.update(|_| Ok(()))
     }
 
     pub fn snapshot(&self) -> LocalToml {
         self.lock().clone()
     }
 
-    pub fn projects(&self) -> Vec<Project> {
-        self.lock()
-            .projects
-            .iter()
-            .map(|(id, p)| Project {
-                id: id.clone(),
-                path: p.path.clone(),
-            })
-            .collect()
-    }
-
-    /// The project runs work in by default: the one named as default, else
-    /// the only one linked.
-    pub fn default_project(&self) -> Option<Project> {
-        let state = self.lock();
-        let id = match &state.default_project {
-            Some(id) => id.clone(),
-            None if state.projects.len() == 1 => state.projects.keys().next()?.clone(),
-            None => return None,
-        };
-        let entry = state.projects.get(&id)?;
-        Some(Project {
-            id,
+    /// The folders linked here, by name.
+    pub fn folders(&self) -> Vec<Folder> {
+        let folder = |(name, entry): (&Slug, &FolderEntry)| Folder {
+            name: name.clone(),
             path: entry.path.clone(),
-        })
+        };
+        self.lock().folders.iter().map(folder).collect()
     }
 
-    /// Link a project to a folder on this Mac. The first project linked
-    /// becomes the default.
-    pub fn link(&self, id: Slug, path: PathBuf) -> anyhow::Result<Project> {
+    pub fn folder(&self, name: &Slug) -> Option<Folder> {
+        let path = self.lock().folders.get(name)?.path.clone();
+        let name = name.clone();
+        Some(Folder { name, path })
+    }
+
+    /// Say where the folder `name` is on this Mac.
+    pub fn link(&self, name: Slug, path: PathBuf) -> Result<Folder, LinkError> {
         self.update(|state| {
-            if state.projects.is_empty() && state.default_project.is_none() {
-                state.default_project = Some(id.clone());
+            let other = |(n, f): &(&Slug, &FolderEntry)| **n != name && f.path == path;
+            if let Some((name, _)) = state.folders.iter().find(other) {
+                let name = name.clone();
+                return Err(LinkError::Linked { path, name });
             }
-            let entry = state.projects.entry(id.clone());
-            let entry = entry.or_insert_with(|| ProjectEntry {
+            let entry = state.folders.entry(name.clone());
+            let entry = entry.or_insert_with(|| FolderEntry {
                 path: path.clone(),
                 github: None,
             });
             entry.path.clone_from(&path);
-            Ok(Project { id, path })
+            Ok(Folder { name, path })
         })
     }
 
-    /// Forget where project `id` is on this Mac, and its GitHub repository.
-    /// The default one goes only as the last: which project gets the work
-    /// that names none is yours to choose.
-    pub fn unlink(&self, id: &Slug) -> Result<Project, LinkError> {
+    /// Forget where the folder `name` is on this Mac, and its GitHub
+    /// repository.
+    pub fn unlink(&self, name: &Slug) -> Result<Folder, LinkError> {
         self.update(|state| {
-            let Some(entry) = state.projects.remove(id) else {
-                return Err(LinkError::NotLinked(id.clone()));
+            let Some(entry) = state.folders.remove(name) else {
+                return Err(LinkError::NotLinked(name.clone()));
             };
-            if state.default_project.as_ref() == Some(id) {
-                if !state.projects.is_empty() {
-                    return Err(LinkError::IsDefault(id.clone()));
-                }
-                state.default_project = None;
-            }
-            Ok(Project {
-                id: id.clone(),
+            Ok(Folder {
+                name: name.clone(),
                 path: entry.path,
             })
         })
     }
 
-    /// Where bots work or have worked: the folder of each linked project,
-    /// and those that were one's.
-    pub fn folders(&self) -> Vec<PathBuf> {
+    /// Where bots work or have worked: each linked folder, and those that
+    /// were linked.
+    pub fn once_worked_in(&self) -> Vec<PathBuf> {
         let state = self.lock();
-        let linked = state.projects.values().map(|p| &p.path);
+        let linked = state.folders.values().map(|f| &f.path);
         linked.chain(&state.once_linked).cloned().collect()
     }
 
-    /// Make project `id`, linked here, the one runs work in by default.
-    pub fn make_default(&self, id: &Slug) -> Result<Project, LinkError> {
-        self.update(|state| {
-            let Some(entry) = state.projects.get(id) else {
-                return Err(LinkError::NotLinked(id.clone()));
-            };
-            state.default_project = Some(id.clone());
-            Ok(Project {
-                id: id.clone(),
-                path: entry.path.clone(),
-            })
-        })
+    /// The GitHub repository of the folder `name`, if you connected one.
+    pub fn github(&self, name: &Slug) -> Option<Repo> {
+        self.lock().folders.get(name)?.github.clone()
     }
 
-    /// The GitHub repository of project `id`, if you connected one.
-    pub fn github(&self, id: &Slug) -> Option<Repo> {
-        self.lock().projects.get(id)?.github.clone()
-    }
-
-    /// Whether `repo` is a project's here.
+    /// Whether `repo` is a folder's here.
     pub fn is_connected(&self, repo: &Repo) -> bool {
         let state = self.lock();
-        let mut repos = state.projects.values().map(|p| p.github.as_ref());
+        let mut repos = state.folders.values().map(|f| f.github.as_ref());
         repos.any(|connected| connected == Some(repo))
     }
 
-    /// Project `id`'s repository on GitHub is `repo`.
-    pub fn connect_github(&self, id: &Slug, repo: Repo) -> anyhow::Result<()> {
+    /// The repository on GitHub of the folder `name` is `repo`.
+    pub fn connect_github(&self, name: &Slug, repo: Repo) -> Result<(), LinkError> {
         self.update(|state| {
-            let Some(entry) = state.projects.get_mut(id) else {
-                anyhow::bail!("no project `{id}` is linked on this Mac");
+            let Some(entry) = state.folders.get_mut(name) else {
+                return Err(LinkError::NotLinked(name.clone()));
             };
             entry.github = Some(repo);
             Ok(())
         })
     }
 
-    /// No project has a GitHub repository any more.
+    /// No folder has a GitHub repository any more.
     pub fn disconnect_github(&self) -> anyhow::Result<()> {
         self.update(|state| {
-            for entry in state.projects.values_mut() {
+            for entry in state.folders.values_mut() {
                 entry.github = None;
             }
             Ok(())
@@ -263,7 +238,7 @@ impl Local {
         let mut state = self.lock();
         let mut next = state.clone();
         let changed = change(&mut next)?;
-        next.remember_left(&state.projects);
+        next.remember_left(&state.folders);
         self.write(&next)
             .with_context(|| format!("can't write {}", self.path.display()))?;
         *state = next;
@@ -294,128 +269,101 @@ mod tests {
         Slug::new(s).unwrap()
     }
 
-    #[test]
-    fn links_projects_and_remembers_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
-        assert_eq!(local.default_project(), None);
+    /// The settings in `dir`, which are none from before.
+    fn open(dir: &Path) -> Local {
+        let (local, before) = Local::open(dir).unwrap();
+        assert_eq!(before, None);
+        local
+    }
 
-        local.link(slug("app"), "/code/app".into()).unwrap();
-        local.link(slug("web"), "/code/web".into()).unwrap();
-        assert_eq!(local.default_project().unwrap().id, slug("app"));
-
-        let again = Local::open(dir.path()).unwrap();
-        assert_eq!(again.projects().len(), 2);
-        assert_eq!(
-            again.default_project().unwrap().path,
-            PathBuf::from("/code/app")
-        );
+    fn paths(local: &Local) -> Vec<String> {
+        let mut at = local.once_worked_in();
+        at.sort();
+        at.iter().map(|at| at.display().to_string()).collect()
     }
 
     #[test]
-    fn the_default_is_any_linked_project_and_is_written_down() {
+    fn links_folders_and_remembers_them() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
-        local.link(slug("app"), "/code/app".into()).unwrap();
-        local.link(slug("web"), "/code/web".into()).unwrap();
+        let local = open(dir.path());
+        assert_eq!(local.folders(), []);
+        let app = local.link(slug("app"), "/code/app".into()).unwrap();
+        let web = local.link(slug("web"), "/code/web".into()).unwrap();
 
-        let made = local.make_default(&slug("web")).unwrap();
-        assert_eq!(made.path, PathBuf::from("/code/web"));
-        let again = Local::open(dir.path()).unwrap();
-        assert_eq!(again.default_project(), Some(made));
-
-        let refused = again.make_default(&slug("docs")).unwrap_err();
-        assert!(matches!(refused, LinkError::NotLinked(_)), "{refused}");
-        assert_eq!(
-            refused.to_string(),
-            "no project `docs` is linked on this Mac; `forge project list` shows which are"
-        );
-        assert_eq!(
-            Local::open(dir.path())
-                .unwrap()
-                .default_project()
-                .unwrap()
-                .id,
-            slug("web"),
-            "a refusal changes nothing"
-        );
+        let again = open(dir.path());
+        assert_eq!(again.folders(), [app.clone(), web]);
+        assert_eq!(again.folder(&slug("app")), Some(app));
+        assert_eq!(again.folder(&slug("docs")), None);
+        let moved = again.link(slug("app"), "/code/app2".into()).unwrap();
+        assert_eq!(open(dir.path()).folder(&slug("app")), Some(moved));
     }
 
+    /// Or what's committed there would be an event of each name.
     #[test]
-    fn an_unlinked_project_is_forgotten_and_the_default_goes_last() {
+    fn a_folder_has_one_name() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
-        let shop = Repo::parse("acme/shop").unwrap();
-        for id in ["app", "web"] {
-            local.link(slug(id), format!("/code/{id}").into()).unwrap();
-            local.connect_github(&slug(id), shop.clone()).unwrap();
+        let local = open(dir.path());
+        local.link(slug("app"), "/code/app".into()).unwrap();
+        local.link(slug("web"), "/code/web".into()).unwrap();
+        for named in ["shop", "web"] {
+            let refused = local.link(slug(named), "/code/app".into()).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "/code/app is linked already, as `app`; name that one"
+            );
         }
+        local.link(slug("app"), "/code/app".into()).unwrap();
+        assert_eq!(open(dir.path()).folders().len(), 2);
+    }
+
+    #[test]
+    fn an_unlinked_folder_is_forgotten_with_its_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = open(dir.path());
+        let shop = Repo::parse("acme/shop").unwrap();
+        local.link(slug("web"), "/code/web".into()).unwrap();
+        local.connect_github(&slug("web"), shop).unwrap();
         let refused = local.unlink(&slug("docs")).unwrap_err();
-        assert!(matches!(refused, LinkError::NotLinked(_)), "{refused}");
-        let refused = local.unlink(&slug("app")).unwrap_err();
-        assert!(matches!(refused, LinkError::IsDefault(_)), "{refused}");
         assert_eq!(
             refused.to_string(),
-            "`app` is the default project; make another one the default first, with `forge \
-             project default`"
+            "no folder `docs` is linked on this Mac; `forge folder list` shows which are"
         );
-        assert_eq!(Local::open(dir.path()).unwrap().projects().len(), 2);
 
         let gone = local.unlink(&slug("web")).unwrap();
         assert_eq!(gone.path, PathBuf::from("/code/web"));
-        let again = Local::open(dir.path()).unwrap();
-        assert_eq!(again.default_project().unwrap().id, slug("app"));
-        assert_eq!(again.projects().len(), 1);
+        let again = open(dir.path());
+        assert_eq!(again.folders(), []);
         again.link(slug("web"), "/code/web".into()).unwrap();
         assert_eq!(again.github(&slug("web")), None, "forgotten with its link");
-
-        again.unlink(&slug("web")).unwrap();
-        again.unlink(&slug("app")).unwrap();
-        let empty = Local::open(dir.path()).unwrap();
-        assert_eq!(empty.snapshot().default_project, None);
-        empty.link(slug("docs"), "/code/docs".into()).unwrap();
-        assert_eq!(
-            empty.default_project().unwrap().id,
-            slug("docs"),
-            "the first one linked is the default again"
-        );
     }
 
-    /// A project's folder counts as bots' after its link is gone or names
-    /// another one; one that two projects share is listed once it's
-    /// neither's.
+    /// A folder counts as bots' after its link is gone or names another
+    /// one.
     #[test]
     fn a_folder_bots_worked_in_is_remembered() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
-        let folders = || {
-            let mut at = Local::open(dir.path()).unwrap().folders();
-            at.sort();
-            at.into_iter()
-                .map(|at| at.display().to_string())
-                .collect::<Vec<_>>()
-        };
-        for id in ["app", "docs", "web"] {
-            local.link(slug(id), "/code/desk".into()).unwrap();
-        }
-        local.unlink(&slug("web")).unwrap();
-        assert_eq!(local.snapshot().once_linked, Vec::<PathBuf>::new());
-        local.link(slug("docs"), "/code/docs".into()).unwrap();
-        local.link(slug("docs"), "/code/docs2".into()).unwrap();
-        assert_eq!(folders(), ["/code/desk", "/code/docs", "/code/docs2"]);
-        local.unlink(&slug("docs")).unwrap();
-        local.unlink(&slug("app")).unwrap();
-        assert_eq!(folders(), ["/code/desk", "/code/docs", "/code/docs2"]);
+        let local = open(dir.path());
         local.link(slug("app"), "/code/desk".into()).unwrap();
-        assert_eq!(folders(), ["/code/desk", "/code/docs", "/code/docs2"]);
+        for docs in ["/code/docs", "/code/docs2"] {
+            local.link(slug("docs"), docs.into()).unwrap();
+        }
+        let all = ["/code/desk", "/code/docs", "/code/docs2"];
+        assert_eq!(paths(&open(dir.path())), all);
+        for name in ["docs", "app"] {
+            local.unlink(&slug(name)).unwrap();
+        }
+        assert_eq!(paths(&open(dir.path())), all);
+        local.link(slug("shop"), "/code/desk".into()).unwrap();
+        assert_eq!(paths(&open(dir.path())), all, "listed once");
     }
 
     #[test]
     fn a_change_that_cant_be_written_changes_nothing_and_names_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
-        for id in ["app", "web"] {
-            local.link(slug(id), format!("/code/{id}").into()).unwrap();
+        let local = open(dir.path());
+        for name in ["app", "web"] {
+            let path = format!("/code/{name}").into();
+            local.link(slug(name), path).unwrap();
         }
         let before = local.snapshot();
         let in_the_way = dir.path().join("local.toml.tmp");
@@ -425,13 +373,13 @@ mod tests {
         let named = format!("can't write {}", dir.path().join(FILE).display());
         assert!(refused.to_string().starts_with(&named), "{refused}");
         assert_eq!(local.snapshot(), before);
-        assert_eq!(Local::open(dir.path()).unwrap().snapshot(), before);
+        assert_eq!(open(dir.path()).snapshot(), before);
     }
 
     #[test]
-    fn a_projects_repository_stays_until_you_disconnect() {
+    fn a_folders_repository_stays_until_you_disconnect() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
+        let local = open(dir.path());
         let shop = Repo::parse("acme/shop").unwrap();
         local
             .connect_github(&slug("app"), shop.clone())
@@ -439,14 +387,11 @@ mod tests {
         local.link(slug("app"), "/code/app".into()).unwrap();
         local.connect_github(&slug("app"), shop.clone()).unwrap();
         local.link(slug("app"), "/code/app2".into()).unwrap();
-        let again = Local::open(dir.path()).unwrap();
-        assert_eq!(again.github(&slug("app")), Some(shop));
-        assert_eq!(
-            again.default_project().unwrap().path,
-            PathBuf::from("/code/app2")
-        );
+        let again = open(dir.path());
+        assert_eq!(again.github(&slug("app")), Some(shop.clone()));
+        assert!(again.is_connected(&shop));
         again.disconnect_github().unwrap();
-        assert_eq!(Local::open(dir.path()).unwrap().github(&slug("app")), None);
+        assert_eq!(open(dir.path()).github(&slug("app")), None);
     }
 
     #[test]
@@ -459,7 +404,7 @@ mod tests {
     #[test]
     fn grants_are_kept_per_bot_and_checked() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
+        let local = open(dir.path());
         let dev = slug("developer");
         let cargo = Grant::Command {
             rule: "cargo test …".into(),
@@ -479,7 +424,7 @@ mod tests {
         assert_eq!(local.grants(&dev), std::slice::from_ref(&cargo));
         assert!(local.grants(&slug("qa")).is_empty());
 
-        let again = Local::open(dir.path()).unwrap();
+        let again = open(dir.path());
         assert_eq!(again.grants(&dev), [cargo]);
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
         assert!(text.contains("[[grants.developer]]"), "{text}");
@@ -496,7 +441,7 @@ mod tests {
     #[test]
     fn a_grant_for_an_mcp_tool_is_kept_for_that_tool() {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::open(dir.path()).unwrap();
+        let local = open(dir.path());
         let dev = slug("developer");
         let create = Grant::Mcp {
             server: "github".into(),
@@ -504,7 +449,7 @@ mod tests {
             mode: forge_core::permissions::Mode::Always,
         };
         local.grant(&dev, create.clone()).unwrap();
-        let again = Local::open(dir.path()).unwrap();
+        let again = open(dir.path());
         assert_eq!(again.grants(&dev), [create]);
     }
 }

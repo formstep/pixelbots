@@ -138,7 +138,7 @@ mod tests {
     use forge_core::authz::Authorization;
     use forge_core::run::{RunMode, WorkspaceKind};
 
-    fn run<'a>(id: &'a str, project: Option<&'a str>) -> NewRun<'a> {
+    fn run(id: &str) -> NewRun<'_> {
         NewRun {
             id,
             bot: "developer",
@@ -150,7 +150,7 @@ mod tests {
             trigger_message: None,
             config_snapshot: "snap",
             budget_tokens: 1000,
-            project,
+            project: "shop",
             workspace_path: None,
             budget: None,
             card: None,
@@ -178,8 +178,8 @@ mod tests {
         let (_dir, store) = store().await;
         store
             .write(1, |tx| {
-                insert(tx, run("r1", None))?;
-                insert(tx, run("r2", None))?;
+                insert(tx, run("r1"))?;
+                insert(tx, run("r2"))?;
                 put(
                     tx,
                     "r1",
@@ -226,8 +226,8 @@ mod tests {
         };
         store
             .write(1, |tx| {
-                insert(tx, run("r1", Some("shop")))?;
-                insert(tx, run("r2", Some("blog")))?;
+                insert(tx, run("r1"))?;
+                insert(tx, run("r2"))?;
                 unsettle(tx, "r1")?;
                 unsettle(tx, "r2")
             })

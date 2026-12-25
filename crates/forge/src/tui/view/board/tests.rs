@@ -47,12 +47,6 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
     assert_eq!(title(&app, 20), "shop · 2 of 3", "no room");
     app.board.notice = Some(Notice::news("#64 · ready".into()));
     assert_eq!(title(&app, 164), "shop · 2 of 3   #64 · ready");
-    let mut own = cards();
-    own.project = None;
-    let mut factorys = on_board();
-    factorys.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
-    factorys.update(Msg::Board(BoardMsg::Loaded(own)));
-    assert_eq!(title(&factorys, 164), "acme   docs 0   shop 5   web 3");
     app.board.step_board(1);
     let loading = screen(&app, 164, 40);
     let title = line_with(&loading, "docs 0").trim();
@@ -87,7 +81,7 @@ pub(in crate::tui::view) fn prospects() -> BoardInfo {
         card
     };
     BoardInfo {
-        project: Some("prospects".into()),
+        project: "prospects".into(),
         cards: vec![
             on(47, 0, "Northwind Accounting"),
             on(42, 1, "Wingtip Onboarding"),
@@ -510,25 +504,17 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     assert!(!others.contains(fills), "{others}");
 }
 
-/// With one board there's no name over the columns, nor rows for one, nor a
-/// word in its place while it isn't known.
+/// With one board there's no name over the columns, nor rows for one: the
+/// header has it.
 #[test]
 fn the_columns_of_the_only_board_start_under_one_blank_row() {
-    let mut app = on_board();
-    let starts = |app: &App| {
-        let shown = screen(app, 164, 40);
-        let rows: Vec<&str> = shown.lines().take(4).collect();
-        assert!(
-            rows[2].is_empty() && rows[3].contains("backlog 2"),
-            "{shown}"
-        );
-    };
-    starts(&app);
-    let mut unnamed = cards();
-    unnamed.project = None;
-    app.update(Msg::Board(BoardMsg::Loaded(unnamed)));
-    app.connection = Connection::Lost;
-    starts(&app);
+    let shown = screen(&on_board(), 164, 40);
+    let rows: Vec<&str> = shown.lines().take(4).collect();
+    assert!(rows[0].ends_with("acme / shop"), "{shown}");
+    assert!(
+        rows[2].is_empty() && rows[3].contains("backlog 2"),
+        "{shown}"
+    );
 }
 
 /// A card that needs a bot says so once.
@@ -558,7 +544,7 @@ fn the_selected_cards_text_fills_the_rows_to_spare() {
                          They sign by hand now.\n\nThree replied.\n\nNobody solved it.\n\nOne left."
         .into();
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: Some("shop".into()),
+        project: "shop".into(),
         columns: crate::tui::board::tests::five(),
         cards: vec![about],
     })));
@@ -580,7 +566,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     app.update(Msg::Disconnected);
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: None,
+        project: "shop".into(),
         columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));
@@ -608,7 +594,7 @@ fn a_column_with_no_card_has_the_keys_on_its_name() {
     assert!(shown.contains("› review 0"), "{shown}");
     assert!(!shown.contains("for a card"), "{shown}");
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: Some("shop".into()),
+        project: "shop".into(),
         columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));

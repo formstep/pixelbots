@@ -8,7 +8,7 @@
 //! criterion's other half, are `secrets.rs` and `redaction.rs`.
 
 use crate::harness::{
-    self, Daemon, MAC, bot_toml, channels, eventually, git, last_results, run_answering,
+    self, Daemon, MAC, MAIN, bot_toml, channels, eventually, git, last_results, run_answering,
     run_to_end, stored_asks,
 };
 use crate::routines::{looked, with};
@@ -345,7 +345,7 @@ async fn a_workflow_a_routine_starts_leaves_a_factory_in_its_project_as_committe
     let _: CardInfo = client
         .call(
             method::CARD_CREATE,
-            json!({ "project": "app", "title": "Export CSV" }),
+            json!({ "project": MAIN, "title": "Export CSV" }),
         )
         .await
         .expect("a card");

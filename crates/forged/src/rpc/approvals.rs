@@ -398,7 +398,9 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             trust: super::trust_label(r.trust),
             // Said by [`request::describe`], which knows the factory.
             model: None,
-            project: None,
+            // Which that is now, `request::describe` says.
+            project: String::new(),
+            folder: None,
             tainted: r.tainted,
         }),
     }
@@ -459,7 +461,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             priority,
             ready,
         } => forge_proto::AskTarget::Card {
-            project: project.as_deref().map(named),
+            project: named(project),
             title: one(title),
             description: prose(description),
             labels: many(labels),
@@ -544,7 +546,7 @@ mod tests {
                 write: None,
             },
             AskTarget::Card {
-                project: Some(text()),
+                project: text(),
                 title: text(),
                 description: text(),
                 labels: texts(),
@@ -567,7 +569,7 @@ mod tests {
                 card: forge_core::approval::CardAsked {
                     number: 4,
                     version: 1,
-                    project: Some(text()),
+                    project: text(),
                     title: text(),
                     description: text(),
                     labels: texts(),
@@ -592,7 +594,7 @@ mod tests {
             AskTarget::Edit(Box::new(forge_core::approval::EditAsk {
                 number: 4,
                 version: 1,
-                project: Some(text()),
+                project: text(),
                 title: text(),
                 new_title: Some(text()),
                 // As a file's change, above.

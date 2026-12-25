@@ -15,7 +15,7 @@ pub struct NewFileChange<'a> {
     pub run_id: &'a str,
     /// Shown in events, e.g. `run:7`.
     pub run_subject: &'a str,
-    pub project: Option<&'a str>,
+    pub project: &'a str,
     /// The real path.
     pub path: &'a str,
     pub op: FileOp,
@@ -115,7 +115,7 @@ mod tests {
         NewFileChange {
             run_id: "r",
             run_subject: "run:1",
-            project: Some("shop"),
+            project: "shop",
             path,
             op,
             before_hash: None,

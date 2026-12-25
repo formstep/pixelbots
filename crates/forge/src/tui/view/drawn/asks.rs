@@ -49,7 +49,7 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
     let title = "Export orders as CSV";
     let moved = MoveAsk {
         card: 61,
-        project: Some("shop".into()),
+        project: "shop".into(),
         from: CardColumn::Backlog.into(),
         to: CardColumn::Ready.into(),
         title: title.into(),
@@ -69,7 +69,7 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
     };
     let edited = EditAsk {
         card: 61,
-        project: Some("shop".into()),
+        project: "shop".into(),
         title: "Export CSV".into(),
         new_title: Some(title.into()),
         description: Some(AskedWrite {
@@ -126,7 +126,7 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
 
 fn permissions() -> Vec<(&'static str, ApprovalInfo)> {
     let card = AskTarget::Card {
-        project: Some("shop".into()),
+        project: "shop".into(),
         title: "Flaky checkout test".into(),
         description: "checkout::retry fails one run in five.\nThe retry races the timer.".into(),
         labels: vec!["tests".into(), "ci".into()],
@@ -249,7 +249,8 @@ fn forges() -> Vec<(&'static str, ApprovalInfo)> {
         text: "@developer the retry test is flaky again, can you look at #61?".into(),
         trust: Trust::Bot,
         model: Some("sonnet".into()),
-        project: Some("shop".into()),
+        project: "shop".into(),
+        folder: Some("shop".into()),
         tainted: true,
     };
     let budget = BudgetAsk {

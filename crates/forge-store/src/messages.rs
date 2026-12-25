@@ -344,7 +344,7 @@ mod tests {
                 let card = cards::create(
                     tx,
                     &NewCard {
-                        project: None,
+                        project: "shop",
                         column: Column::Backlog,
                         column_id: None,
                         title: "Export",

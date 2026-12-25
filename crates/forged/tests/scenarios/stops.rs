@@ -3,8 +3,8 @@
 //! way, and only with such a message.
 
 use crate::harness::{
-    Daemon, all_approvals, approvals, call, command, event, file_permissions, history, next_ask,
-    post, run_detail, runs,
+    Daemon, MAIN, all_approvals, approvals, call, command, event, file_permissions, history,
+    next_ask, post, run_detail, runs,
 };
 use crate::roll_call_ends::held;
 use crate::roll_calls::{SILENT, bot};
@@ -243,7 +243,7 @@ async fn a_workflows_step_goes_on_and_the_line_says_how_to_stop_it() {
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let started = start(&client, begin("two", Some("app"))).await;
+    let started = start(&client, begin("two", Some(MAIN))).await;
     let n = started.expect("it starts").number;
     next_ask(&mut notes).await;
     let before = forge_said(&client, "all").await.len();

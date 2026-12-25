@@ -1,7 +1,9 @@
 //! What a roll call starts from (spec §6.2): when to speak, and what Forge
 //! knows of its bot's own work, which it can't look up.
 
-use crate::harness::{Daemon, asked_with, call, command, next_ask, post, run_to_end, tainted};
+use crate::harness::{
+    Daemon, MAIN, asked_with, call, command, make_project, next_ask, post, run_to_end, tainted,
+};
 use crate::roll_calls::{SILENT, all_end, bot};
 use forge::Client;
 use forge_core::board::{Column, Priority, Who};
@@ -49,7 +51,7 @@ async fn card(d: &Daemon, title: &'static str, column: Column, by: Who) -> i64 {
         .write(1, move |tx| {
             let qa = Who::Bot(Slug::new("qa").expect("an id"));
             let new = NewCard {
-                project: None,
+                project: MAIN,
                 column,
                 column_id: None,
                 title,
@@ -97,8 +99,8 @@ async fn a_roll_call_starts_from_what_forge_knows_of_its_bots_work() {
     let qa = told(&d, "qa");
     let facts = "What Forge knows of your work now:\n\
          Cards that aren't done, newest first:\n\
-         - card #3, in the column Backlog on the factory's own board\n\
-         - card #1 \"Export orders\", in the column In progress on the factory's own board\n\
+         - card #3, in the column Backlog on project `test-factory`\n\
+         - card #1 \"Export orders\", in the column In progress on project `test-factory`\n\
          Runs going on now, newest first:\n\
          - run #2 waits for the person's answer; it was asked 5 minutes ago\n\
          Last runs that ended, newest first:\n\
@@ -193,21 +195,18 @@ async fn what_a_bot_has_to_do_is_bounded_newest_first() {
     assert!(told.lines().all(|l| l.chars().count() < 1000), "{told}");
 }
 
-/// A run that was cut off waits for you, and a card on the board of a
-/// project you unlinked is on no board you see.
+/// A run that was cut off waits for you, and a card is told with its
+/// project.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_cut_off_is_told_as_waiting_and_an_unlinked_projects_card_isnt_told() {
+async fn a_run_cut_off_is_told_as_waiting_and_a_card_with_its_project() {
     let mut d = Daemon::start_with([], |f| bot(f, "qa")).await;
-    let (app, other) = (d.new_project(&[]).await, tempfile::tempdir().unwrap());
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
-    let link = json!({ "project": "other", "path": other.path() });
-    let _: serde_json::Value = call(&client, method::PROJECT_LINK, link).await;
-    for project in ["app", "other"] {
+    make_project(&client, "other", None).await;
+    for project in [MAIN, "other"] {
         let new = json!({ "title": "Export", "project": project, "assignee": { "bot": "qa" } });
         let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
     }
-    let unlink = json!({ "project": "other" });
-    let _: serde_json::Value = call(&client, method::PROJECT_UNLINK, unlink).await;
     d.fake.push([command("cargo test")]);
     post(&client, "all", "@qa test it").await;
     next_ask(&mut notes).await;
@@ -228,16 +227,15 @@ async fn a_run_cut_off_is_told_as_waiting_and_an_unlinked_projects_card_isnt_tol
     let told = told(&d, "qa");
     assert!(
         told.contains(
-            "newest first:\n- card #1 \"Export\", in the column Backlog on project `app`\nRuns"
+            "newest first:\n- card #2 \"Export\", in the column Backlog on project `other`\n- \
+             card #1 \"Export\", in the column Backlog on project `test-factory`\nRuns"
         ),
         "{told}"
     );
-    assert!(!told.contains("card #2"), "{told}");
     assert!(told.contains("Runs going on now: none.\n"), "{told}");
     let waits = "What waits for the person, newest first:\n\
                  - run #1 was cut off just now, and goes on once the person resumes it\n";
     assert!(told.contains(waits), "{told}");
-    drop(app);
 }
 
 /// What a bot that read untrusted content wrote taints whoever reads it

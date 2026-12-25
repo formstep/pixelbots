@@ -190,8 +190,8 @@ mod tests {
             .await
             .unwrap();
         let all = store.read(|c| find(c, &page(None, 10))).await.unwrap();
-        assert_eq!(all.len(), 5, "with #all's channel.created");
-        let first = all[1].seq;
+        assert_eq!(all.len(), 6, "with #all's and the main project's");
+        let first = all[2].seq;
         let newest = store.read(|c| find(c, &page(None, 2))).await.unwrap();
         assert_eq!(
             newest[0].kind, "run.completed",
@@ -202,8 +202,8 @@ mod tests {
             .read(move |c| find(c, &page(Some(before), 10)))
             .await
             .unwrap();
-        assert_eq!(older.len(), 3);
-        assert_eq!(older[1].seq, first);
+        assert_eq!(older.len(), 4);
+        assert_eq!(older[2].seq, first);
         let hits = store
             .read(|c| find(c, &matching("Cargo test")))
             .await
@@ -214,7 +214,7 @@ mod tests {
         let hits = store.read(|c| find(c, &matching("100%"))).await.unwrap();
         assert_eq!(hits.len(), 1, "% is a character, not a wildcard");
         let hits = store.read(|c| find(c, &matching("  "))).await.unwrap();
-        assert_eq!(hits.len(), 5, "a blank search finds everything");
+        assert_eq!(hits.len(), 6, "a blank search finds everything");
         let forward = store
             .read(move |c| {
                 find(

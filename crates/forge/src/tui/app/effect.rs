@@ -82,12 +82,10 @@ pub enum Request {
     LoadUsage,
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
-    /// Load the project interactive runs work on, for the header.
+    /// Load the main project's name, for the header.
     LoadProject,
     /// Load the factory's projects and their folders, for Settings.
     LoadProjects,
-    /// Make a linked project the default on this Mac.
-    MakeDefault(String),
     /// Load your handle, to complete `@` with.
     LoadMe,
     /// Load the folder your `!` commands run in, to complete paths from.
@@ -123,8 +121,6 @@ pub enum Request {
     Share(String),
     /// Make a factory, where there's none yet.
     NewFactory(Plan),
-    /// Have bots work on the code in a folder (`/link-project`).
-    LinkProject(PathBuf),
     /// One a form sent, which waits to hear what came of it.
     Filled(Box<Request>),
     /// Make a channel (`/new-channel`).

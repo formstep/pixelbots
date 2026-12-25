@@ -28,6 +28,7 @@ use forge_store::StoreError;
 use forge_store::approvals::Approval;
 use forge_store::cards::{Authors, Card, Moved};
 use forge_store::messages::Message;
+use forge_store::projects::Projects;
 use forge_store::runs::Run;
 use known::{Ended, Few, Going, Known, Since, Waits, Wanted};
 use serde::Deserialize;
@@ -200,12 +201,6 @@ async fn tell(
         routines: routines
             .map(|r| (r.name.clone(), r.first_switch()))
             .collect(),
-        linked: host
-            .local
-            .projects()
-            .iter()
-            .map(|p| p.id.to_string())
-            .collect(),
     };
     let known = host.store.read(move |c| Known::read(c, &wanted)).await?;
     let mut servers = Vec::new();
@@ -222,8 +217,10 @@ async fn tell(
             ));
         }
     }
+    let projects = host.projects();
     let overview = Overview {
         factory,
+        projects: &projects,
         here,
         shown,
         most: shown.most(),
@@ -235,6 +232,7 @@ async fn tell(
 /// The overview as it's told.
 struct Overview<'a> {
     factory: &'a Factory,
+    projects: &'a Projects,
     here: &'a Here,
     shown: Shown,
     most: Most,
@@ -298,7 +296,7 @@ impl Overview<'_> {
 
     fn moved(&mut self, (moved, by): &(Moved, Authors)) -> String {
         let (name, left_out) = self.telling.card(&moved.card, by);
-        let columns = self.factory.columns(moved.card.project.as_deref());
+        let columns = self.projects.columns(&moved.card.project);
         let to = &columns.shown(&moved.card.spot()).name;
         let from = moved.from.as_ref().map(|from| &columns.shown(from).name);
         let from = from.map_or_else(String::new, |from| format!(" from {from}"));
@@ -414,16 +412,16 @@ impl Overview<'_> {
         format!("{} {how} {when}{left_out}", named(run))
     }
 
-    /// Each board that has open cards: the factory's own, then project by
-    /// project.
+    /// Each board that has open cards: the main project's, then the others'
+    /// by name.
     fn boards(&mut self, open: &[(Card, Authors)]) {
-        let mut boards: Vec<Option<&str>> =
-            open.iter().map(|(c, _)| c.project.as_deref()).collect();
-        boards.sort_unstable();
+        let main = self.projects.main().name.as_str();
+        let mut boards: Vec<&str> = open.iter().map(|(c, _)| c.project.as_str()).collect();
+        boards.sort_unstable_by_key(|board| (*board != main, *board));
         boards.dedup();
         let shown = boards.iter().take(self.most.boards);
         if self.shown == Shown::Short || boards.is_empty() {
-            let lines = shown.map(|board| self.counted(*board, open)).collect();
+            let lines = shown.map(|board| self.counted(board, open)).collect();
             self.telling.list("Open cards", "", lines, boards.len());
             return;
         }
@@ -440,13 +438,13 @@ impl Overview<'_> {
     /// The open cards of `board` in each of its columns that has any.
     fn columns<'c>(
         &self,
-        board: Option<&str>,
+        board: &str,
         open: &'c [(Card, Authors)],
     ) -> Vec<(String, Vec<&'c (Card, Authors)>)> {
-        let columns = self.factory.columns(board);
+        let columns = self.projects.columns(board);
         let in_column = |id: &str| {
             let here = |(card, _): &&(Card, Authors)| {
-                card.project.as_deref() == board && columns.shown(&card.spot()).id.as_str() == id
+                card.project == board && columns.shown(&card.spot()).id.as_str() == id
             };
             open.iter().filter(here).collect::<Vec<_>>()
         };
@@ -458,17 +456,14 @@ impl Overview<'_> {
             .collect()
     }
 
-    fn counted(&self, board: Option<&str>, open: &[(Card, Authors)]) -> String {
+    fn counted(&self, board: &str, open: &[(Card, Authors)]) -> String {
         let columns = self.columns(board, open).into_iter();
         let counts = columns.map(|(name, cards)| format!("{} in {name}", cards.len()));
-        format!(
-            "{}: {}",
-            board_name(board),
-            counts.collect::<Vec<_>>().join(", ")
-        )
+        let counts: Vec<_> = counts.collect();
+        format!("project `{board}`'s board: {}", counts.join(", "))
     }
 
-    fn board(&mut self, board: Option<&str>, open: &[(Card, Authors)]) {
+    fn board(&mut self, board: &str, open: &[(Card, Authors)]) {
         for (name, cards) in self.columns(board, open) {
             let shown = cards.iter().take(self.most.cards);
             let lines = shown.map(|(card, by)| {
@@ -481,7 +476,7 @@ impl Overview<'_> {
                 format!("{name}; {whose}{left_out}")
             });
             let lines = lines.collect();
-            let of = format!("In {name} on {}", board_name(board));
+            let of = format!("In {name} on project `{board}`'s board");
             self.telling.newest(&of, lines, cards.len());
         }
     }
@@ -546,13 +541,6 @@ impl Overview<'_> {
 /// `run #12 of qa on card #3`.
 fn named(run: &Run) -> String {
     format!("run #{} of {}{}", run.number, run.bot, on(run.card))
-}
-
-fn board_name(project: Option<&str>) -> String {
-    project.map_or_else(
-        || "the factory's own board".into(),
-        |id| format!("project `{id}`'s board"),
-    )
 }
 
 /// The routines that are switched `to`, by name.

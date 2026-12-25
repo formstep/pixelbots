@@ -25,7 +25,7 @@ pub enum WorkflowCommand {
     /// Start a run of a workflow.
     Start {
         workflow: String,
-        /// The linked project it works on; its card's if none.
+        /// The project it works on; its card's if none, else the main one.
         #[arg(long)]
         project: Option<String>,
         /// The commit its branch starts from; the project's newest if none.
@@ -93,7 +93,7 @@ pub async fn workflow(
                 // The card says which project it's on.
                 (None, Some(number)) => {
                     let detail = super::cards::show(client, factory.clone(), number).await?;
-                    detail.card.project
+                    Some(detail.card.project)
                 }
                 (project, _) => project,
             };
@@ -178,9 +178,7 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
         let _ = write!(text, "\n  why     {}", clean(why));
     }
     let _ = write!(text, "\n  in      #{}", clean(&r.channel));
-    if let Some(project) = &r.project {
-        let _ = write!(text, "\n  project {}", clean(project));
-    }
+    let _ = write!(text, "\n  project {}", clean(&r.project));
     if let Some(card) = r.card {
         let _ = write!(text, "\n  card    #{card}");
     }
@@ -222,16 +220,12 @@ mod tests {
     use serde_json::json;
 
     /// The project `forge workflow start feature` asks forged for, with
-    /// these options and card #41 on `board`, and the methods it called.
-    async fn started(
-        project: Option<&str>,
-        card: Option<u64>,
-        board: Option<&'static str>,
-    ) -> (Option<String>, Vec<String>) {
+    /// these options and card #41 on shop's board, and the methods it called.
+    async fn started(project: Option<&str>, card: Option<u64>) -> (Option<String>, Vec<String>) {
         let (client, forged) = fake_forged::start(move |call| match call.method.as_str() {
             method::CARD_SHOW => {
                 assert_eq!(call.params["number"], 41);
-                let card = json!({ "number": 41, "project": board, "column": "backlog",
+                let card = json!({ "number": 41, "project": "shop", "column": "backlog",
                     "title": "Export", "description": "", "priority": "normal", "labels": [],
                     "assignee": null, "due": null, "blocked_by": [], "version": 1,
                     "created_by": "you", "created_at_ms": 0, "updated_at_ms": 0 });
@@ -261,21 +255,19 @@ mod tests {
         (asked.project, methods)
     }
 
-    /// Card #58: without `--project`, a card on a linked project's board was
-    /// refused as not on the factory's own.
+    /// Card #58: without `--project`, a card on a project's board was refused
+    /// as not on the one that no project gave.
     #[tokio::test]
     async fn a_start_without_a_project_works_on_its_cards() {
-        let (project, _) = started(None, Some(41), Some("shop")).await;
+        let (project, _) = started(None, Some(41)).await;
         assert_eq!(project.as_deref(), Some("shop"));
-        let (project, _) = started(None, Some(41), None).await;
-        assert_eq!(project, None, "a card on the factory's own board");
     }
 
     /// forged decides whether the card is on the project you named.
     #[tokio::test]
     async fn a_start_with_a_project_or_no_card_asks_as_you_said() {
         for (project, card) in [(Some("web"), Some(41)), (Some("web"), None), (None, None)] {
-            let (asked, methods) = started(project, card, Some("shop")).await;
+            let (asked, methods) = started(project, card).await;
             assert_eq!(asked.as_deref(), project);
             assert_eq!(methods, [method::WORKFLOW_START]);
         }
@@ -289,7 +281,7 @@ mod tests {
             status: WorkflowStatus::Paused,
             error: Some("step `test` failed its 3 attempts\u{1b}[2J".into()),
             channel: "all".into(),
-            project: Some("shop".into()),
+            project: "shop".into(),
             card: Some(61),
             branch: Some("forge/build-feature-4".into()),
             base_sha: Some("0123456789abcdef0123".into()),
@@ -348,7 +340,7 @@ mod tests {
         let mut r = WorkflowRunInfo {
             workflow: odd("build"),
             channel: odd("all"),
-            project: Some(odd("shop")),
+            project: odd("shop"),
             branch: Some(odd("forge/build-4")),
             base_sha: Some("aééééééé".into()),
             ..run()

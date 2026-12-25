@@ -111,13 +111,13 @@ fn forget(at: &Path, kept: Option<(PathBuf, PathBuf)>) {
 }
 
 /// Remove the worktree at `at`, if it's there: its run has ended. What the
-/// repository keeps of it goes too, its project linked still or not.
+/// repository keeps of it goes too, its folder linked still or not.
 pub async fn remove(daemon: &Daemon, host: &FactoryHost, at: &Path) {
     if at.symlink_metadata().is_err() {
         return;
     }
     let kept = plants_of(daemon, at);
-    if let Err(e) = git::worktree::remove(host.local.folders(), at).await {
+    if let Err(e) = git::worktree::remove(host.local.once_worked_in(), at).await {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
     forget(at, kept);

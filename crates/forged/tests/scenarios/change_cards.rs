@@ -5,9 +5,9 @@
 //! [`crate::move_cards`].
 
 use crate::harness::{
-    Daemon, MAC, all_approvals, all_results, approval, board_rules, call, event, events, history,
-    last_results, next_ask, next_event, permission, post, resolve, run_detail, run_to_end, runs,
-    stored_asks,
+    Daemon, MAC, MAIN, all_approvals, all_results, approval, board_rules, call, event, events,
+    history, last_results, make_project, next_ask, next_event, permission, post, resolve,
+    run_detail, run_to_end, runs, stored_asks,
 };
 use crate::routine_lineage::lineage;
 use crate::routines::{self, MANY_LOOKS, project};
@@ -74,7 +74,7 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
     let shown = approval(&client, id).await;
     let whole = MoveAsk {
         card: 1,
-        project: Some("app".into()),
+        project: MAIN.into(),
         from: CardColumn::Backlog.into(),
         to: CardColumn::Review.into(),
         title: "Export CSV".into(),
@@ -100,7 +100,7 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
     event(&mut notes, "run.completed", &format!("run:{run}")).await;
     assert_eq!(card(&client, 1).await.column, CardColumn::Review);
     assert_eq!(last_results(&d), ["Moved card #1 from Backlog to Review."]);
-    let told = "lead asks to move card #1 \"Export CSV\" from Backlog to Review on project `app`'s \
+    let told = "lead asks to move card #1 \"Export CSV\" from Backlog to Review on project `test-factory`'s \
                 board. ";
     let answered = "You allowed moving card #1 to Review once.";
     said_in_all(&client, &[told, answered]).await;
@@ -127,7 +127,7 @@ fn whole_edit() -> EditAsk {
     };
     EditAsk {
         card: 1,
-        project: Some("app".into()),
+        project: MAIN.into(),
         title: "Export CSV".into(),
         new_title: Some("Export orders as CSV".into()),
         description: Some(AskedWrite {
@@ -211,7 +211,7 @@ async fn an_edit_asks_and_shows_old_and_new() {
         ["Changed card #1: its title, description, labels, priority, assignee."]
     );
     let told = "lead asks to change the title, description, labels, priority, assignee of card #1 \
-                \"Export CSV\" on project `app`'s board (reason: \"you said so\"). ";
+                \"Export CSV\" on project `test-factory`'s board (reason: \"you said so\"). ";
     let answered = "You allowed the change to card #1 once.";
     said_in_all(&client, &[told, answered]).await;
 }
@@ -325,7 +325,7 @@ fn undoable() -> Vec<(FakeTurn, String)> {
     // Named by the board's own columns, exactly.
     calls.extend(["archive", "Review", "in-progress", ""].map(|column| {
         let told = format!(
-            "There's no column `{column}` on project `app`'s board: name one of backlog, ready, \
+            "There's no column `{column}` on project `test-factory`'s board: name one of backlog, ready, \
              in_progress, review, done. Nothing was written."
         );
         (moving(1, column), told)
@@ -375,12 +375,13 @@ async fn a_card_on_another_board_isnt_changed() {
     let rules = "move_card = \"always\"\nedit_card = \"always\"\nready_card = \"always\"";
     let d = Daemon::start_with(turns, |f| board_rules(f, "lead", rules)).await;
     let (client, mut notes) = d.watcher().await;
-    // Made before a project is linked: on the factory's own board.
-    let before = yours(&client, json!({ "title": "Export CSV" })).await;
+    // In the same folder, which makes no difference.
     let _dir = d.new_project(&[]).await;
+    make_project(&client, "shop", Some("app")).await;
+    let before = yours(&client, json!({ "title": "Export CSV", "project": "shop" })).await;
     run_to_end(&client, &mut notes, "@lead tidy up", "completed").await;
-    let told = "Card #1 is on another board; you work only on cards of project `app`'s board. \
-                Nothing was written.";
+    let told = "Card #1 is on another board; you work only on cards of project `test-factory`'s \
+                board. Nothing was written.";
     assert_eq!(last_results(&d), [told; 3]);
     assert_eq!(card(&client, 1).await, before);
 }

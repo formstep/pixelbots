@@ -1,158 +1,165 @@
-//! `project.*`: which codebases the factory works on, and where they are on
-//! this Mac (spec §3, §14.4), and which one is the default here. Both live
-//! in `local.toml`, never in Git.
+//! `project.*`: what the factory works on (spec §4.4, ADR 46). Yours alone:
+//! bots have no tool for it, and which one is the main one isn't a change
+//! to make.
 
-use super::{Failure, host};
+use super::folders::{self, linked, still_open};
+use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use crate::local::{LinkError, Project};
-use crate::workspace::Workspace;
 use forge_core::Slug;
-use forge_core::workflow::WorkflowStatus;
-use forge_proto::{
-    FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, ProjectUnlinkParams,
-};
-use forge_store::{Connection, StoreError, routines, runs, workflow_runs};
-use serde_json::json;
-use std::path::Path;
+use forge_core::board::columns::Columns;
+use forge_core::project::{MAX_ABOUT, name};
+use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewParams, Set};
+use forge_store::cards;
+use forge_store::projects::{self, Change, NewProject, Project};
 
 pub fn list(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ProjectInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let default = host.local.default_project().map(|d| d.id);
-    Ok(host
-        .local
-        .projects()
-        .into_iter()
-        .map(|project| info(&project, default.as_ref()))
-        .collect())
+    let all = host.projects();
+    Ok(all.iter().map(|project| info(&host, project)).collect())
 }
 
-pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, Failure> {
+pub async fn new(daemon: &Daemon, p: ProjectNewParams) -> Result<ProjectInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let id = Slug::new(p.project).map_err(|e| Failure::invalid(e.to_string()))?;
-    let path = Path::new(&p.path)
-        .canonicalize()
-        .map_err(|e| Failure::not_found(format!("{}: {e}", p.path)))?;
-    if !path.is_dir() {
-        return Err(Failure::invalid(format!(
-            "{} isn't a folder",
-            path.display()
-        )));
-    }
-    // Bots would be refused every file there, so they couldn't do anything.
-    let workspace = Workspace::new(&path, &host.path, &daemon.cfg.data_dir)
-        .map_err(|e| Failure::not_found(format!("{}: {e}", p.path)))?;
-    if let Some(what) = workspace.off_limits() {
-        return Err(Failure::invalid(format!(
-            "{} is in {what}, where bots never change files; link the folder with your \
-                 code, or a new empty folder for a new project",
-            path.display()
-        )));
-    }
-    let project = host.local.link(id, path)?;
-    let data =
-        json!({ "project": project.id.as_str(), "path": project.path.display().to_string() });
-    let named = project.id.to_string();
-    host.write(daemon.now_ms(), move |tx| {
-        // Its routines start for what's committed from now on: this may be
-        // another folder than before.
-        routines::forget_refs(tx, &named)?;
-        tx.event("project.linked", "factory", data)?;
-        Ok(())
-    })
-    .await?;
-    let default = host.local.default_project().map(|d| d.id);
-    Ok(info(&project, default.as_ref()))
+    let _one_at_a_time = host.places.lock().await;
+    // A factory that can't be used has no bots to be called like, and may
+    // need a project to be used again.
+    let now = host.loaded().ok();
+    let named = name(&p.name, now.as_ref().map(|l| &l.factory)).map_err(Failure::invalid)?;
+    let folder = p.folder.map(|f| linked(&host, &f)).transpose()?;
+    let new = NewProject {
+        about: about(&p.about)?,
+        bots: bots(&host, p.bots)?,
+        columns: columns(&host, &named, p.columns.as_deref())?,
+        folder: folder.map(|f| f.name),
+        name: named,
+    };
+    let begins = new
+        .folder
+        .as_ref()
+        .and_then(|f| folders::begins(&host, f, None));
+    let made = host.write_projects(daemon.now_ms(), move |tx| {
+        if let Some(begins) = &begins {
+            begins.forget(tx)?;
+        }
+        projects::make(tx, &new)
+    });
+    Ok(info(&host, &made.await?))
 }
 
-/// Make a linked project the one work that names none goes to. Runs keep
-/// the project they started in: it's kept with each run.
-pub async fn make_default(
-    daemon: &Daemon,
-    p: ProjectDefaultParams,
-) -> Result<ProjectInfo, Failure> {
+pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let id = Slug::new(p.project).map_err(|e| Failure::invalid(e.to_string()))?;
-    let project = host.local.make_default(&id)?;
-    let data = json!({ "project": project.id.as_str() });
-    host.write(daemon.now_ms(), move |tx| {
-        tx.event("project.default_set", "factory", data)?;
-        Ok(())
-    })
-    .await?;
-    Ok(info(&project, Some(&project.id)))
-}
-
-/// Forget where a project is on this Mac. Its folder, cards and runs stay,
-/// and linking it again brings its board back.
-pub async fn unlink(daemon: &Daemon, p: ProjectUnlinkParams) -> Result<ProjectInfo, Failure> {
-    let host = host(daemon, p.factory.as_deref())?;
-    let id = Slug::new(p.project).map_err(|e| Failure::invalid(e.to_string()))?;
-    if let Some((work, end)) = still_open(&host, &id).await? {
+    let _one_at_a_time = host.places.lock().await;
+    let all = host.projects();
+    let Some(was) = all.get(&p.name) else {
+        return Err(missing(&p.name));
+    };
+    let named = was.name.clone();
+    let folder = match p.folder {
+        None => None,
+        Some(Set::Clear) => Some(cards::Set::Clear),
+        Some(Set::To(folder)) => Some(cards::Set::To(linked(&host, &folder)?.name)),
+    };
+    let to = cards::Set::applied(folder.as_ref(), was.folder.as_ref());
+    if to != was.folder
+        && let Some(open) = still_open(&host, vec![named.clone()]).await?
+    {
         return Err(Failure::conflict(format!(
-            "{work} still works in `{id}`; let it end first, or end it with `{end}`"
+            "{open}; its folder changes once nothing works there"
         )));
     }
-    let default = host.local.default_project().map(|d| d.id);
-    let project = host.local.unlink(&id)?;
-    let data = json!({ "project": project.id.as_str() });
-    let named = project.id.to_string();
-    host.write(daemon.now_ms(), move |tx| {
-        // Nor, once it's linked again, those made until then.
-        routines::forget_refs(tx, &named)?;
-        tx.event("project.unlinked", "factory", data)?;
-        Ok(())
-    })
-    .await?;
-    Ok(info(&project, default.as_ref()))
+    let begins = to
+        .as_ref()
+        .and_then(|f| folders::begins(&host, f, Some(&named)));
+    let change = Change {
+        about: p.about.as_deref().map(about).transpose()?,
+        bots: p.bots.map(|b| bots(&host, b)).transpose()?,
+        columns: columns(&host, &named, p.columns.as_deref())?,
+        folder,
+    };
+    let changed = host.write_projects(daemon.now_ms(), move |tx| {
+        if let Some(begins) = &begins {
+            begins.forget(tx)?;
+        }
+        projects::change(tx, &named, &change)
+    });
+    let changed = info(&host, &changed.await?);
+    // Its columns may be what a routine lacked: what's wrong still is said
+    // where the factory is.
+    if host.loaded().is_err() {
+        let _ = host.reload(daemon).await;
+    }
+    Ok(changed)
 }
 
-/// The work in `project` that hasn't ended, and the command that ends it:
-/// a workflow run before its steps' runs, which end with it. Work queued
-/// after this was asked fails as it starts, and says why.
-async fn still_open(
+pub(super) fn missing(named: &str) -> Failure {
+    let named = forge_core::launch::shown(named);
+    Failure::not_found(format!(
+        "there's no project `{named}`; `forge project list` shows which there are"
+    ))
+}
+
+/// `text` as what a project is about.
+fn about(text: &str) -> Result<String, Failure> {
+    let text = text.trim();
+    if text.chars().count() > MAX_ABOUT {
+        return Err(Failure::invalid(format!(
+            "what a project is about takes at most {MAX_ABOUT} characters"
+        )));
+    }
+    Ok(text.to_string())
+}
+
+/// Bots of the factory, each once.
+fn bots(host: &FactoryHost, ids: Vec<String>) -> Result<Vec<Slug>, Failure> {
+    let mut bots = Vec::new();
+    if ids.is_empty() {
+        return Ok(bots);
+    }
+    let loaded = loaded(host)?;
+    for id in ids {
+        let id = id.trim_start_matches('@');
+        let Some((bot, _)) = loaded.factory.bots.get_key_value(id) else {
+            let id = forge_core::launch::shown(id);
+            return Err(Failure::not_found(format!("there's no bot `{id}`")));
+        };
+        if !bots.contains(bot) {
+            bots.push(bot.clone());
+        }
+    }
+    Ok(bots)
+}
+
+/// The columns `line` gives `project`'s board, if it's given: every one that
+/// a routine waits for a card in has to be among them.
+fn columns(
     host: &FactoryHost,
     project: &Slug,
-) -> Result<Option<(String, String)>, StoreError> {
-    let project = project.to_string();
-    let here = move |of: &Option<String>| of.as_deref() == Some(project.as_str());
-    let open = move |c: &Connection| {
-        for status in WorkflowStatus::ALL.iter().filter(|s| !s.is_over()) {
-            let found = workflow_runs::with_status(c, *status)?;
-            if let Some(w) = found.iter().find(|w| here(&w.project)) {
-                let (n, status) = (w.number, w.status);
-                return Ok(Some((
-                    format!("workflow run #{n} ({status})"),
-                    format!("forge workflow cancel {n}"),
-                )));
-            }
-        }
-        let going = runs::unfinished(c)?;
-        Ok(going.iter().find(|r| here(&r.project)).map(|r| {
-            let (n, status) = (r.number, r.status);
-            (
-                format!("run #{n} ({status})"),
-                format!("forge run cancel {n}"),
-            )
-        }))
+    line: Option<&str>,
+) -> Result<Option<Columns>, Failure> {
+    let Some(line) = line else {
+        return Ok(None);
     };
-    host.store.read(open).await
-}
-
-impl From<LinkError> for Failure {
-    fn from(e: LinkError) -> Self {
-        match e {
-            LinkError::NotLinked(_) => Self::not_found(e.to_string()),
-            LinkError::IsDefault(_) => Self::conflict(e.to_string()),
-            LinkError::Write(e) => e.into(),
+    let columns: Columns = line.parse().map_err(Failure::invalid)?;
+    if let Ok(loaded) = host.loaded() {
+        let of = |of: &Slug| (of == project).then_some(&columns);
+        if let Some(issue) = loaded.factory.waits_nowhere(of).first() {
+            return Err(Failure::conflict(issue.to_string()));
         }
     }
+    Ok(Some(columns))
 }
 
-fn info(project: &Project, default: Option<&Slug>) -> ProjectInfo {
+fn info(host: &FactoryHost, project: &Project) -> ProjectInfo {
+    let folder = project.folder.as_ref();
+    let linked = folder.and_then(|f| host.local.folder(f));
     ProjectInfo {
-        id: project.id.to_string(),
-        path: project.path.display().to_string(),
-        default: default == Some(&project.id),
+        name: project.name.to_string(),
+        about: project.about.clone(),
+        bots: project.bots.iter().map(ToString::to_string).collect(),
+        folder: folder.map(ToString::to_string),
+        path: linked.map(|f| f.path.display().to_string()),
+        columns: project.own_columns.as_ref().map(ToString::to_string),
+        main: project.main,
     }
 }

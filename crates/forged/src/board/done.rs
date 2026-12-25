@@ -106,7 +106,7 @@ impl Starter {
 
     /// The first column of `card`'s board that acts as Done.
     fn done_column(&self, card: &Card) -> BoardColumn {
-        let columns = self.columns(card.project.as_deref());
+        let columns = self.columns(&card.project);
         let done = columns.first(Column::Done).cloned();
         done.unwrap_or_else(|| Column::Done.into())
     }

@@ -1,23 +1,20 @@
-//! What came of `⏎` on a project or a routine, as Settings shows it on
-//! its line (card #82): in view whatever the list's length and wherever
-//! the page was, on the right line, and gone when it should be.
+//! What came of `⏎` on a routine, as Settings shows it on its line
+//! (card #82): in view whatever the list's length and wherever the page
+//! was, on the right line, and gone when it should be.
 
 use super::{on_factory, page_text, press};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::routine;
+use crate::tui::settings::lines::tests::{project, routine};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
-use forge_proto::{ProjectInfo, RoutineList, RoutineSwitch};
+use forge_proto::{RoutineList, RoutineSwitch};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
-/// Why an older forged can't change the default.
-pub(in crate::tui::view) const OLDER: &str =
-    "this forged can't change the default project yet; restart it with `forge daemon restart`";
 /// Why nothing was done while forged isn't there.
 pub(in crate::tui::view) const UNREACHED: &str =
     "forge: can't reach forged: No such file or directory (os error 2)";
@@ -25,19 +22,11 @@ pub(in crate::tui::view) const UNREACHED: &str =
 /// The column values start in.
 const VALUE: u16 = 31;
 
-fn project(n: usize) -> ProjectInfo {
-    ProjectInfo {
-        id: format!("project-{n}"),
-        path: format!("/code/project-{n}"),
-        default: n == 1,
-    }
-}
-
-/// The factory with 15 projects, the first the default, and 15
-/// routines, all on.
+/// The factory with 15 projects and 15 routines, all on.
 pub(in crate::tui::view) fn fifteen_of_each() -> App {
     let mut app = on_factory();
-    app.update(Msg::Projects(Ok((1..=15).map(project).collect())));
+    let projects = (1..=15).map(|n| project(&format!("project-{n}"), n == 1));
+    app.update(Msg::Projects(Ok(projects.collect())));
     let on = |n| routine(&format!("routine-{n}"), RoutineSwitch::On);
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
@@ -47,10 +36,6 @@ pub(in crate::tui::view) fn fifteen_of_each() -> App {
         routines: (1..=15).map(on).collect(),
     })));
     app
-}
-
-pub(in crate::tui::view) fn project_line(n: usize) -> Line {
-    Line::Project(format!("project-{n}"))
 }
 
 pub(in crate::tui::view) fn routine_line(n: usize) -> Line {
@@ -65,25 +50,11 @@ pub(in crate::tui::view) fn ask(app: &mut App, line: &Line) {
 
 /// forged's answer to `⏎` on `line`: done, or `Err` and why not.
 pub(in crate::tui::view) fn answer(app: &mut App, line: &Line, came: Result<(), &str>) {
-    match (line, came) {
-        (Line::Project(id), came) => {
-            let now = ProjectInfo {
-                id: id.clone(),
-                path: format!("/code/{id}"),
-                default: true,
-            };
-            let came = came.map(|()| now).map_err(String::from);
-            app.update(Msg::DefaultProject(came));
-        }
-        (Line::Routine(name), came) => {
-            let call = RoutineCall::SwitchOff(name.clone());
-            app.update(Msg::Routines(match came {
-                Ok(()) => RoutinesMsg::Did(call, format!("{name} is off on this Mac")),
-                Err(why) => RoutinesMsg::Failed(call, why.into()),
-            }));
-        }
-        (line, _) => panic!("⏎ on {line:?} has no answer here"),
-    }
+    let call = RoutineCall::SwitchOff(name(line).to_string());
+    app.update(Msg::Routines(match came {
+        Ok(()) => RoutinesMsg::Did(call, format!("{} is off on this Mac", name(line))),
+        Err(why) => RoutinesMsg::Failed(call, why.into()),
+    }));
 }
 
 /// A reason of `rows` rows in the value column of 60 columns.
@@ -94,17 +65,13 @@ fn long(rows: usize) -> String {
     words.join(" ")
 }
 
-/// A factory with a few of each, and in both parts a result of 30 rows at
-/// 60 columns, with the keys on the first line of all.
+/// A factory with a few of each, and a result of 30 rows at 60 columns,
+/// with the keys on the first line of all.
 pub(super) fn tall() -> App {
     let mut app = on_factory();
-    for line in [
-        Line::Project("docs".into()),
-        Line::Routine("review-on-commit".into()),
-    ] {
-        ask(&mut app, &line);
-        answer(&mut app, &line, Err(&long(30)));
-    }
+    let line = Line::Routine("review-on-commit".into());
+    ask(&mut app, &line);
+    answer(&mut app, &line, Err(&long(30)));
     app.settings.selected = Line::default();
     app
 }
@@ -150,7 +117,7 @@ fn value(app: &App, name: &str) -> String {
 
 fn name(line: &Line) -> &str {
     match line {
-        Line::Project(name) | Line::Routine(name) => name,
+        Line::Routine(name) => name,
         line => panic!("{line:?} has no result"),
     }
 }
@@ -158,22 +125,15 @@ fn name(line: &Line) -> &str {
 #[test]
 fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
     for size in [(60, 20), (80, 24), (130, 50)] {
-        for line in [2, 8, 15]
-            .map(project_line)
-            .into_iter()
-            .chain([1, 8, 15].map(routine_line))
-        {
+        for line in [1, 8, 15].map(routine_line) {
             for failed in [false, true] {
                 let mut app = fifteen_of_each();
                 sized(&mut app, size);
                 ask(&mut app, &line);
-                let (came, said) = match (&line, failed) {
-                    (Line::Project(id), false) => {
-                        (Ok(()), format!("{id} is the default on this Mac now."))
-                    }
-                    (Line::Project(_), true) => (Err(OLDER), format!("× {OLDER}")),
-                    (line, false) => (Ok(()), format!("on {} is off on this Mac", name(line))),
-                    (_, true) => (Err(UNREACHED), format!("on × {UNREACHED}")),
+                let (came, said) = if failed {
+                    (Err(UNREACHED), format!("on × {UNREACHED}"))
+                } else {
+                    (Ok(()), format!("on {} is off on this Mac", name(&line)))
                 };
                 answer(&mut app, &line, came);
                 let at = format!("{size:?}, {line:?}, failed: {failed}");
@@ -198,27 +158,22 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
 
 #[test]
 fn a_failure_is_coral_and_what_worked_is_muted() {
-    let theme = Theme::color();
-    for line in [project_line(8), routine_line(8)] {
-        for (came, style) in [(Ok(()), theme.muted), (Err(UNREACHED), theme.bad)] {
-            let mut app = fifteen_of_each();
-            ask(&mut app, &line);
-            answer(&mut app, &line, came);
-            let drawn = buffer(&app, &theme, 80, 24);
-            let rows = rows_of(&drawn, name(&app.settings_line()));
-            let last = *rows.last().expect("its row is on screen");
-            assert_eq!(Some(drawn[(VALUE, last)].fg), style.fg, "{line:?}");
-        }
+    let (theme, line) = (Theme::color(), routine_line(8));
+    for (came, style) in [(Ok(()), theme.muted), (Err(UNREACHED), theme.bad)] {
+        let mut app = fifteen_of_each();
+        ask(&mut app, &line);
+        answer(&mut app, &line, came);
+        let drawn = buffer(&app, &theme, 80, 24);
+        let rows = rows_of(&drawn, name(&app.settings_line()));
+        let last = *rows.last().expect("its row is on screen");
+        assert_eq!(Some(drawn[(VALUE, last)].fg), style.fg, "{came:?}");
     }
 }
 
 #[test]
-fn a_result_adds_only_the_rows_that_dont_fit_beside_the_name() {
-    for (line, came, more) in [
-        (project_line(15), Ok(()), 0),
-        (project_line(15), Err(OLDER), 1),
-        (routine_line(15), Ok(()), 1),
-    ] {
+fn a_result_adds_only_the_rows_it_takes() {
+    let line = routine_line(15);
+    for (came, more) in [(Ok(()), 1), (Err(UNREACHED), 2)] {
         let mut app = fifteen_of_each();
         sized(&mut app, (80, 24));
         // On the same part before and after: its help is counted in both.
@@ -227,7 +182,7 @@ fn a_result_adds_only_the_rows_that_dont_fit_beside_the_name() {
         ask(&mut app, &line);
         answer(&mut app, &line, came);
         let after = page_text(&app).0.len();
-        assert_eq!(after, before + more, "{line:?}, {came:?}");
+        assert_eq!(after, before + more, "{came:?}");
     }
 }
 
@@ -251,93 +206,59 @@ fn clicked_at_the_bottom(line: &Line) -> App {
 
 #[test]
 fn after_a_click_the_page_moves_only_if_the_result_isnt_whole_on_it() {
-    for line in [project_line(15), routine_line(15)] {
+    // Two of the long one's words fit a row here.
+    let (line, long) = (routine_line(15), long(18));
+    for (why, moves) in [("no", false), (long.as_str(), true)] {
         let mut app = clicked_at_the_bottom(&line);
+        if !moves {
+            // Room for the one row more.
+            app.settings.read = app.settings.read.map(|top| top + 1);
+        }
         let placed = app.settings.read;
         press(&mut app, KeyCode::Enter);
-        answer(&mut app, &line, Err("no"));
-        assert!(value(&app, name(&line)).ends_with("× no"));
-        assert_eq!(
-            app.settings.read, placed,
-            "{line:?}: in view, nothing moves"
-        );
-
-        let mut app = clicked_at_the_bottom(&line);
-        press(&mut app, KeyCode::Enter);
-        // Two of its words fit a row here.
-        let why = long(18);
-        answer(&mut app, &line, Err(&why));
-        assert!(value(&app, name(&line)).ends_with(&why), "{line:?}: whole");
-        assert_eq!(app.settings.read, None, "{line:?}: it had to move");
+        answer(&mut app, &line, Err(why));
+        assert!(value(&app, name(&line)).ends_with(why), "{why}: whole");
+        assert_eq!(app.settings.read, placed.filter(|_| !moves), "{why}");
     }
 }
 
 #[test]
 fn a_page_read_on_past_the_picked_line_stays_when_the_answer_comes() {
-    for line in [project_line(8), routine_line(8)] {
-        let mut app = fifteen_of_each();
-        sized(&mut app, (80, 24));
-        ask(&mut app, &line);
-        app.settings.read = Some(0);
-        answer(&mut app, &line, Err(OLDER));
-        assert_eq!(app.settings.read, Some(0), "{line:?}");
-    }
-}
-
-/// The list may name the new default before the answer comes: the keys go
-/// to the old one then, and the page with them.
-#[test]
-fn a_list_that_moves_the_keys_off_a_clicked_page_takes_the_page_along() {
-    let mut app = clicked_at_the_bottom(&project_line(15));
-    // Read on a little, so that the first project isn't on screen.
-    app.settings.read = app.settings.read.map(|top| top + 4);
-    press(&mut app, KeyCode::Enter);
-    let listed = (1..=15).map(|n| ProjectInfo {
-        default: n == 15,
-        ..project(n)
-    });
-    app.update(Msg::Projects(Ok(listed.collect())));
-    assert_eq!(app.settings_line(), project_line(1));
-    answer(&mut app, &project_line(15), Ok(()));
-    let said = "project-15 is the default on this Mac now.";
-    assert_eq!(value(&app, "project-1"), said);
+    let (mut app, line) = (fifteen_of_each(), routine_line(8));
+    sized(&mut app, (80, 24));
+    ask(&mut app, &line);
+    app.settings.read = Some(0);
+    answer(&mut app, &line, Err(UNREACHED));
+    assert_eq!(app.settings.read, Some(0));
 }
 
 /// The rows of a result that goes on `⏎` don't take the line you pressed
 /// it on off the screen.
 #[test]
 fn a_result_that_goes_above_a_clicked_line_leaves_that_line_on_screen() {
-    for [above, line] in [
-        [project_line(3), project_line(9)],
-        [routine_line(3), routine_line(9)],
-    ] {
-        let mut app = fifteen_of_each();
-        sized(&mut app, (80, 24));
-        ask(&mut app, &above);
-        answer(&mut app, &above, Err(&long(12)));
-        app.settings.selected = line.clone();
-        let (rows, _) = page_text(&app);
-        app.settings.read = rows
-            .iter()
-            .position(|r| r.trim_start().starts_with(name(&line)));
-        assert!(crate::tui::view::settings_picked_shown(&app));
-        press(&mut app, KeyCode::Enter);
-        assert!(crate::tui::view::settings_picked_shown(&app), "{line:?}");
-        answer(&mut app, &line, Err("no"));
-        assert!(value(&app, name(&line)).ends_with("× no"), "{line:?}");
-    }
+    let (above, line) = (routine_line(3), routine_line(9));
+    let mut app = fifteen_of_each();
+    sized(&mut app, (80, 24));
+    ask(&mut app, &above);
+    answer(&mut app, &above, Err(&long(12)));
+    app.settings.selected = line.clone();
+    let (rows, _) = page_text(&app);
+    app.settings.read = rows
+        .iter()
+        .position(|r| r.trim_start().starts_with(name(&line)));
+    assert!(crate::tui::view::settings_picked_shown(&app));
+    press(&mut app, KeyCode::Enter);
+    assert!(crate::tui::view::settings_picked_shown(&app));
+    answer(&mut app, &line, Err("no"));
+    assert!(value(&app, name(&line)).ends_with("× no"));
 }
 
 #[test]
 fn a_failure_and_a_switch_stand_where_you_asked_though_the_keys_moved_on() {
-    for (line, came, said) in [
-        (project_line(8), Err(OLDER), format!("× {OLDER}")),
-        (
-            routine_line(8),
-            Ok(()),
-            "on routine-8 is off on this Mac".into(),
-        ),
-        (routine_line(8), Err("no"), "on × no".into()),
+    let line = routine_line(8);
+    for (came, said) in [
+        (Ok(()), "on routine-8 is off on this Mac"),
+        (Err("no"), "on × no"),
     ] {
         let mut app = fifteen_of_each();
         sized(&mut app, (80, 24));
@@ -353,56 +274,31 @@ fn a_failure_and_a_switch_stand_where_you_asked_though_the_keys_moved_on() {
 }
 
 #[test]
-fn a_new_default_stands_on_the_project_the_keys_are_on_or_on_its_own_row() {
-    let said = "project-8 is the default on this Mac now.";
-    for (moved_to, on, shown) in [
-        (project_line(8), "project-1", said.to_string()),
-        (project_line(10), "project-10", said.to_string()),
-        (routine_line(1), "project-8", format!("default {said}")),
-    ] {
-        let mut app = fifteen_of_each();
-        sized(&mut app, (130, 60));
-        ask(&mut app, &project_line(8));
-        app.settings.selected = moved_to.clone();
-        answer(&mut app, &project_line(8), Ok(()));
-        assert_eq!(value(&app, on), shown, "the keys on {moved_to:?}");
-        let (page, _) = page_text(&app);
-        let times = page.iter().filter(|r| r.contains(said)).count();
-        assert_eq!(times, 1, "once: {page:?}");
-    }
-}
-
-#[test]
 fn a_result_stays_until_the_next_enter_in_its_part_or_until_settings_opens() {
-    let results = || {
+    let result = || {
         let mut app = fifteen_of_each();
         sized(&mut app, (130, 62));
-        for line in [project_line(8), routine_line(8)] {
-            ask(&mut app, &line);
-            answer(&mut app, &line, Err("no"));
-        }
+        ask(&mut app, &routine_line(8));
+        answer(&mut app, &routine_line(8), Err("no"));
         app
     };
-    let shown = |app: &App| ["project-8", "routine-8"].map(|n| value(app, n).ends_with("× no"));
-    let mut app = results();
-    assert_eq!(shown(&app), [true, true], "each part keeps its own");
+    let shown = |app: &App| value(app, "routine-8").ends_with("× no");
+    let mut app = result();
+    assert!(shown(&app));
     for key in [KeyCode::Up, KeyCode::Up, KeyCode::Down, KeyCode::Down] {
         press(&mut app, key);
-        assert_eq!(shown(&app), [true, true], "{key:?} moves only the keys");
+        assert!(shown(&app), "{key:?} moves only the keys");
     }
     for key in [KeyCode::Enter, KeyCode::Char(' ')] {
-        for (line, left) in [
-            (project_line(3), [false, true]),
-            (routine_line(3), [true, false]),
-        ] {
-            let mut app = results();
+        for (line, stays) in [(Line::default(), true), (routine_line(3), false)] {
+            let mut app = result();
             app.settings.selected = line.clone();
             press(&mut app, key);
-            assert_eq!(shown(&app), left, "{key:?} on {line:?}");
+            assert_eq!(shown(&app), stays, "{key:?} on {line:?}");
         }
     }
     app.show(Screen::Settings, Focus::Within);
-    assert_eq!(shown(&app), [false, false], "opened again");
+    assert!(!shown(&app), "opened again");
 }
 
 #[test]
@@ -428,7 +324,7 @@ fn only_what_came_of_a_switch_shows_in_settings() {
 
 #[test]
 fn a_result_taller_than_the_screen_is_read_to_its_end_with_down() {
-    for line in [project_line(8), routine_line(8), routine_line(15)] {
+    for line in [routine_line(8), routine_line(15)] {
         let mut app = fifteen_of_each();
         sized(&mut app, (60, 20));
         ask(&mut app, &line);
@@ -448,24 +344,19 @@ fn a_result_taller_than_the_screen_is_read_to_its_end_with_down() {
 }
 
 #[test]
-fn a_result_stands_under_a_long_name_and_after_the_folder() {
-    let id = "a-project-with-a-name-over-26-cells";
+fn a_result_stands_under_a_long_name_and_after_its_switch() {
+    let name = "a-routine-with-a-name-over-26-cells";
     let mut app = fifteen_of_each();
     sized(&mut app, (80, 24));
-    let mut listed: Vec<ProjectInfo> = (1..=3).map(project).collect();
-    listed[1].id = id.into();
-    listed[1].path = "/code/long".into();
-    app.update(Msg::Projects(Ok(listed)));
-    let line = Line::Project(id.into());
+    let list = app.routines.list.as_mut().expect("listed");
+    list.routines[1].name = name.into();
+    let line = Line::Routine(name.into());
     ask(&mut app, &line);
     answer(&mut app, &line, Err("line one\nline two"));
-    let value_rows = |app: &App| -> Vec<String> {
-        let drawn = buffer(app, &Theme::plain(), 80, 24);
-        let rows = rows_of(&drawn, id).into_iter().skip(1);
-        rows.map(|y| cells(&drawn, y, 0).trim_start().to_string())
-            .collect()
-    };
-    assert_eq!(value_rows(&app), ["× line one", "line two"]);
-    app.switch_details_of(Screen::Settings);
-    assert_eq!(value_rows(&app), ["/code/long", "× line one", "line two"]);
+    let drawn = buffer(&app, &Theme::plain(), 80, 24);
+    let rows = rows_of(&drawn, name).into_iter().skip(1);
+    let rows: Vec<String> = rows
+        .map(|y| cells(&drawn, y, 0).trim_start().to_string())
+        .collect();
+    assert_eq!(rows, ["on", "× line one", "line two"]);
 }

@@ -3,7 +3,7 @@
 //! it; each step is told what happened, and the workflow's own work never
 //! starts it again.
 
-use crate::harness::{self, Daemon, MAC, asked, eventually, git, history, may_write, writes};
+use crate::harness::{self, Daemon, MAC, MAIN, asked, eventually, git, history, may_write, writes};
 use crate::routines::{MANY_LOOKS, commit, looked, project, seen, with};
 use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
@@ -81,8 +81,8 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     let told = asked(&d, 0);
     assert!(
         told.contains(&format!(
-            "The routine `build-on-commit` started this workflow run: the branch `side` of \
-             the project `app` has a new commit, {sha}."
+            "The routine `build-on-commit` started this workflow run: the branch `side` in \
+             the folder `app` has a new commit, {sha}."
         )),
         "{told}"
     );
@@ -97,7 +97,7 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     let said = history(&client, "all").await;
     let started = format!(
         "the routine `build-on-commit` started the workflow `one` as workflow run #1: the \
-         branch `side` of the project `app` has a new commit, {sha}."
+         branch `side` in the folder `app` has a new commit, {sha}."
     );
     assert!(said.iter().any(|m| m.text == started), "{said:#?}");
 }
@@ -116,15 +116,15 @@ async fn by_hand_it_starts_a_workflow_run_or_says_why_it_can_t() {
     let client = d.client().await;
     let params = json!({ "name": "nightly" });
 
-    // No project is linked: there's none to make its branch in.
+    // The project has no folder to make its branch in.
     let refused = client
         .call::<_, RoutineStarted>(method::ROUTINE_RUN_NOW, params.clone())
         .await
         .expect_err("no project");
     assert!(
         refused.to_string().contains(
-            "the routine `nightly` didn't start the workflow `one`: `one` works in a branch \
-             of a project: name the project."
+            "the routine `nightly` didn't start the workflow `one`: `one` works in a branch, \
+             and the project `test-factory` has no folder"
         ),
         "{refused}"
     );
@@ -162,11 +162,14 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     looked(&d).await;
     let client = d.client().await;
 
-    // With no project linked, a card is on the factory's own board, where
-    // there's no project for its branch.
+    // `plans` has no folder for a branch.
+    harness::make_project(&client, "plans", None).await;
     for title in ["Plan the year", "Plan the week"] {
         let _: CardInfo = client
-            .call(method::CARD_CREATE, json!({ "title": title }))
+            .call(
+                method::CARD_CREATE,
+                json!({ "title": title, "project": "plans" }),
+            )
             .await
             .expect("a card");
     }
@@ -175,7 +178,7 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     let _: CardInfo = client
         .call(
             method::CARD_CREATE,
-            json!({ "project": "app", "title": "Export CSV" }),
+            json!({ "project": MAIN, "title": "Export CSV" }),
         )
         .await
         .expect("a card");
@@ -193,8 +196,8 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     assert_eq!(refused, ["card #2", "card #1"], "{fired:#?}");
     let said = history(&client, "all").await;
     let why = "the routine `on-card` didn't start the workflow `card`: `card` works in a \
-               branch of a project: name the project.";
-    let times = said.iter().filter(|m| m.text == why).count();
+               branch, and the project `plans` has no folder";
+    let times = said.iter().filter(|m| m.text.starts_with(why)).count();
     assert_eq!(times, 1, "said once a day: {said:#?}");
     assert_eq!(get(&client, started.number).await.workflow, "card");
 }

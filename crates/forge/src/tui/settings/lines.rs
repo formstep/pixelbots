@@ -1,16 +1,15 @@
 //! The Settings screen's list (spec §17.2): the lines the keys can be on,
 //! in the order they stand, This Mac's display first and then the
 //! factory's settings that can be changed here. A row Settings can't
-//! change is drawn but isn't a line: the default project, the factory's
+//! change is drawn but isn't a line: the projects, the factory's
 //! files, a server that needs nothing, colors while `NO_COLOR` is set and the
 //! sidebar's width in a terminal too narrow for a sidebar. Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
-//! for This Mac, `projects`, `routines`, `secrets`); drawing it is
-//! `view::settings`'.
+//! for This Mac, `routines`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
-use crate::tui::app::{App, Effect, Request};
+use crate::tui::app::{App, Effect, Request, of_projects};
 use crate::tui::panes::SIDEBAR_FROM;
 use crate::tui::secrets::{SecretCall, connectable};
 
@@ -19,8 +18,6 @@ use crate::tui::secrets::{SecretCall, connectable};
 pub enum Part {
     /// This Mac's display.
     Mac,
-    /// The factory's projects that aren't the default on this Mac.
-    Projects,
     /// The factory's routines, as they're switched on this Mac.
     Routines,
     Secrets,
@@ -32,7 +29,6 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     Mac(Setting),
-    Project(String),
     Routine(String),
     Secret(String),
     Server(String),
@@ -49,7 +45,6 @@ impl Line {
     pub fn part(&self) -> Part {
         match self {
             Self::Mac(_) => Part::Mac,
-            Self::Project(_) => Part::Projects,
             Self::Routine(_) => Part::Routines,
             Self::Secret(_) => Part::Secrets,
             Self::Server(_) => Part::Servers,
@@ -72,12 +67,10 @@ impl App {
     /// listed yet has none.
     pub fn settings_lines(&self) -> Vec<Line> {
         let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
-        let projects = self.projects_to_pick();
         let routines = self.routines.shown().into_iter();
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.servers.iter().filter(|s| connectable(s));
         mac.map(Line::Mac)
-            .chain(projects.map(|p| Line::Project(p.id.clone())))
             .chain(routines.map(|a| Line::Routine(a.name.clone())))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
@@ -124,11 +117,10 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it. What came of `⏎` on a project or a
-    /// routine goes too.
+    /// typed is dropped: you left it. What came of `⏎` on a routine goes
+    /// too.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
-        self.settings.default_project.said = None;
         self.routines.switched = None;
         vec![
             Effect::Request(Request::LoadProjects),
@@ -139,16 +131,14 @@ impl App {
 
     /// What the Settings screen loads again for an event of `kind`: a
     /// factory load may change the routines, the secrets bots are
-    /// granted and the servers; a link or another default, the projects.
+    /// granted and the servers.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
                 Self::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],
-            kind if kind.starts_with("project.") => {
-                vec![Effect::Request(Request::LoadProjects)]
-            }
+            kind if of_projects(kind) => vec![Effect::Request(Request::LoadProjects)],
             kind if kind.starts_with("routine.") => vec![Self::load_routines()],
             _ => Vec::new(),
         }
@@ -204,19 +194,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// A project that works in a folder of its name.
+    pub(crate) fn project(name: &str, main: bool) -> ProjectInfo {
+        ProjectInfo {
+            name: name.into(),
+            about: String::new(),
+            bots: Vec::new(),
+            folder: Some(name.into()),
+            path: Some(format!("/code/{name}")),
+            columns: None,
+            main,
+        }
+    }
+
     pub(crate) fn projects() -> Vec<ProjectInfo> {
-        vec![
-            ProjectInfo {
-                id: "shop".into(),
-                path: "/code/shop".into(),
-                default: true,
-            },
-            ProjectInfo {
-                id: "docs".into(),
-                path: "/code/docs".into(),
-                default: false,
-            },
-        ]
+        vec![project("docs", false), project("shop", true)]
     }
 
     /// The Settings screen with every part of the factory's listed: two
@@ -266,13 +258,12 @@ pub(crate) mod tests {
         assert_eq!(
             lines[Setting::ALL.len()..],
             [
-                Line::Project("docs".into()),
                 Line::Routine("review-on-commit".into()),
                 Line::Routine("heal-incident".into()),
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
             ],
-            "not the default project, no server that needs nothing, no file"
+            "no project, no server that needs nothing, no file"
         );
     }
 
@@ -397,7 +388,12 @@ pub(crate) mod tests {
         );
         let effects = heard(&mut app, "routine.disabled");
         assert!(effects.contains(&App::load_routines()), "{effects:?}");
-        for kind in ["project.linked", "project.default_set", "project.unlinked"] {
+        for kind in [
+            "project.made",
+            "project.changed",
+            "folder.linked",
+            "folder.unlinked",
+        ] {
             let effects = heard(&mut app, kind);
             // The list here, the header, and the folder `!` runs in.
             for load in [

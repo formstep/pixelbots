@@ -40,6 +40,7 @@ mod tools;
 mod trust;
 mod upkeep;
 mod workflows;
+mod workplaces;
 mod workspace;
 mod worktrees;
 

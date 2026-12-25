@@ -86,7 +86,7 @@ async fn said(request: Request, session: &Session) -> Option<(Msg, Option<String
         }
     };
     let refused = match &msg {
-        Msg::Board(BoardMsg::Changed(Err(why))) | Msg::NotLinked(why) => Some(why.clone()),
+        Msg::Board(BoardMsg::Changed(Err(why))) => Some(why.clone()),
         _ => None,
     };
     Some((msg, refused))
@@ -112,7 +112,6 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
-        Request::MakeDefault(_) => Msg::DefaultProject(Err(why)),
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),
             answer: Err(why),
@@ -158,7 +157,6 @@ async fn call(
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
-        Request::MakeDefault(id) => projects::made_default(client, factory, id).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
         Request::LoadActivity => Msg::Activity(
@@ -204,7 +202,6 @@ async fn call(
         // Made on a connection of its own, and what a form sent: neither
         // comes here, see [`said`] and [`perform`].
         Request::NewFactory(_) | Request::Filled(_) => return Ok(None),
-        Request::LinkProject(folder) => projects::linked(client, factory, &folder).await,
         Request::NewChannel {
             name,
             bots,
@@ -663,13 +660,13 @@ async fn messages(
     Ok(Page::new(found))
 }
 
-/// The project interactive runs work on, if the factory has one.
+/// The main project, which work that names none is for.
 async fn project(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
     let projects: Vec<ProjectInfo> = client
         .call(method::PROJECT_LIST, FactoryParams { factory })
         .await?;
-    let default = projects.into_iter().find(|p| p.default);
-    Ok(Msg::Project(default.map(|p| p.id)))
+    let main = projects.into_iter().find(|p| p.main);
+    Ok(Msg::Project(main.map(|p| p.name)))
 }
 
 /// The factory's projects and their folders, for Settings; why forged
@@ -844,10 +841,6 @@ mod tests {
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),
             Msg::Note(_)
-        ));
-        assert!(matches!(
-            unsent(&Request::MakeDefault("docs".into()), String::new()),
-            Msg::DefaultProject(Err(_))
         ));
     }
 }

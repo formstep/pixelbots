@@ -12,7 +12,7 @@
 //!
 //! Which workflow: the one you named on the card (`/workflow`), else the
 //! factory's one workflow whose `input` is `card` and that can work where
-//! the card is (one in a branch needs the card's project); with none, one
+//! the card is (one in a branch needs its project's folder); with none, one
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
@@ -23,11 +23,11 @@ pub use work::{Ended, Held, Why, Work, own_bot};
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::local::Project;
 use crate::routines;
 use crate::routines::watching::{self, Coming};
 use crate::runs;
 use crate::workflows::Starting;
+use crate::workplaces::Workplaces;
 use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::board::{Column, Who};
@@ -43,12 +43,12 @@ use std::sync::Arc;
 const ALL: &str = "all";
 
 /// What starting a card needs from outside the store: the factory's
-/// config, the projects linked on this Mac, and ids. Taken before the
-/// transaction and moved into it.
+/// config, its projects and where each is worked on, and ids. Taken before
+/// the transaction and moved into it.
 #[derive(Debug)]
 pub struct Starter {
     loaded: Arc<Loaded>,
-    projects: Vec<Project>,
+    places: Workplaces,
     ids: Arc<dyn IdGen>,
     /// Your handle, for the bots' prompts.
     you: Option<Slug>,
@@ -71,7 +71,7 @@ impl Starter {
         Ok(Self {
             runs_routines: watching::run_here(daemon, &loaded.factory),
             loaded,
-            projects: host.local.projects(),
+            places: host.workplaces(),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
             secrets,
@@ -90,22 +90,22 @@ impl Starter {
         }
     }
 
-    /// What a card in Ready on `project`'s board (the factory's own when
-    /// `None`), assigned to `bot`, would start, in words (a workflow, or a
-    /// run of the bot); or why it can't start.
-    pub fn starts(&self, project: Option<&str>, bot: &Slug) -> Result<String, String> {
+    /// What a card in Ready on `project`'s board, assigned to `bot`, would
+    /// start, in words (a workflow, or a run of the bot); or why it can't
+    /// start.
+    pub fn starts(&self, project: &str, bot: &Slug) -> Result<String, String> {
         self.start_said(None, project, bot)
     }
 
     /// What `card` would start for `bot` in Ready, in words, as
     /// [`Starter::starts`]: the workflow named on it counts.
     pub fn starts_card(&self, card: &Card, bot: &Slug) -> Result<String, String> {
-        self.start_said(card.workflow.as_deref(), card.project.as_deref(), bot)
+        self.start_said(card.workflow.as_deref(), &card.project, bot)
     }
 
-    /// The columns of `project`'s board, or of the factory's own if none.
-    pub fn columns(&self, project: Option<&str>) -> &Columns {
-        self.loaded.factory.columns(project)
+    /// The columns of `project`'s board.
+    pub fn columns(&self, project: &str) -> &Columns {
+        self.places.columns(project)
     }
 
     /// The routines that `by` moving `card` to `column` sets off, each
@@ -133,8 +133,7 @@ impl Starter {
         let mut all = watching::set_off(conn, factory, moved)?;
         for start in starts.iter().filter(|s| s.after.is_empty()) {
             let started = cards::get(conn, start.card)?;
-            let project = card.project.as_deref();
-            let working = self.columns(project).first(Column::InProgress);
+            let working = self.columns(&card.project).first(Column::InProgress);
             if let (Some(started), Some(working)) = (started, working) {
                 let moved = Coming {
                     card: &started,
@@ -164,14 +163,9 @@ impl Starter {
         bots.get_key_value(id).map(|(id, _)| id.clone())
     }
 
-    fn start_said(
-        &self,
-        named: Option<&str>,
-        project: Option<&str>,
-        bot: &Slug,
-    ) -> Result<String, String> {
-        self.place(project, bot)?;
-        Ok(match self.workflow(named, project)? {
+    fn start_said(&self, named: Option<&str>, project: &str, bot: &Slug) -> Result<String, String> {
+        let (_, place) = self.place(project, bot)?;
+        Ok(match self.workflow(named, &place)? {
             Some(workflow) => format!("workflow `{workflow}`"),
             None => format!("a run of {bot}"),
         })
@@ -182,7 +176,7 @@ impl Starter {
     /// runs, for [`drive`] once the transaction is in.
     ///
     /// A card that would start but can't (its bot left the factory, or its
-    /// project isn't linked on this Mac) says why: the change is refused
+    /// project's folder isn't linked here) says why: the change is refused
     /// if it's the card changed, else (released by a card it waited for)
     /// it stays in Ready and `#all` is told.
     pub fn after(

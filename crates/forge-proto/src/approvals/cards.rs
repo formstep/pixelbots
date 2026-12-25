@@ -13,9 +13,8 @@ use serde::{Deserialize, Serialize};
 pub struct MoveAsk {
     /// The card's number.
     pub card: u64,
-    /// Its board: a project's, or the factory's own when `None`.
-    #[serde(default)]
-    pub project: Option<String>,
+    /// The project whose board it's on.
+    pub project: String,
     /// Columns of its board, as the ask was made.
     pub from: ColumnInfo,
     pub to: ColumnInfo,
@@ -92,8 +91,7 @@ pub struct EditAsk {
     /// The card's number.
     pub card: u64,
     /// Like [`MoveAsk::project`].
-    #[serde(default)]
-    pub project: Option<String>,
+    pub project: String,
     /// Its title as it is.
     pub title: String,
     #[serde(default)]
@@ -129,7 +127,7 @@ mod tests {
     fn a_move_says_the_whole_card_and_what_it_starts() {
         let moved = MoveAsk {
             card: 61,
-            project: Some("shop".into()),
+            project: "shop".into(),
             from: CardColumn::InProgress.into(),
             to: CardColumn::Done.into(),
             title: "Orders table".into(),
@@ -176,7 +174,7 @@ mod tests {
     fn an_edit_says_each_field_as_it_is_and_would_be() {
         let edited = EditAsk {
             card: 61,
-            project: None,
+            project: "shop".into(),
             title: "Export CSV".into(),
             new_title: Some("Export orders".into()),
             description: None,
@@ -191,7 +189,7 @@ mod tests {
             }),
         };
         let wire = json!({ "kind": "edit",
-            "card": 61, "project": null, "title": "Export CSV", "new_title": "Export orders",
+            "card": 61, "project": "shop", "title": "Export CSV", "new_title": "Export orders",
             "description": null, "labels": { "was": [], "now": ["api"] }, "priority": null,
             "assignee": { "was": { "bot": "qa" }, "now": null } });
         on_the_wire(&AskTarget::Edit(Box::new(edited)), &wire);

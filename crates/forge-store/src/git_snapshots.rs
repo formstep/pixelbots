@@ -23,7 +23,7 @@ pub struct GitSnapshot {
     /// It holds the worktree, which a restore puts back.
     pub files: bool,
     pub run_id: Option<String>,
-    pub project: Option<String>,
+    pub project: String,
     pub restored_at: Option<i64>,
     pub created_at: i64,
 }
@@ -41,7 +41,7 @@ pub struct NewGitSnapshot<'a> {
     pub saved: &'a [Saved],
     pub files: bool,
     pub run_id: Option<&'a str>,
-    pub project: Option<&'a str>,
+    pub project: &'a str,
 }
 
 pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
@@ -163,7 +163,7 @@ mod tests {
                         saved: &saved,
                         files: false,
                         run_id: None,
-                        project: Some("shop"),
+                        project: "shop",
                     },
                 )
             })
@@ -197,8 +197,9 @@ mod tests {
             .write(1, move |tx| {
                 tx.conn().execute(
                     "INSERT INTO git_snapshots
-                         (git_ref, repo, commit_sha, kind, command, saved_refs, created_at)
-                     VALUES ('refs/forge/snapshots/x', '/r', 'c', 'drop_stash', 'git x', ?1, 0)",
+                         (git_ref, repo, commit_sha, kind, command, saved_refs, created_at, project)
+                     VALUES ('refs/forge/snapshots/x', '/r', 'c', 'drop_stash', 'git x', ?1, 0,
+                         'shop')",
                     [old],
                 )?;
                 Ok(())
@@ -232,8 +233,9 @@ mod tests {
                 .write(1, move |tx| {
                     tx.conn().execute(
                         "INSERT INTO git_snapshots
-                             (git_ref, repo, commit_sha, kind, command, saved_refs, created_at)
-                         VALUES ('refs/forge/snapshots/x', '/r', 'c', ?1, 'git x', ?2, 0)",
+                             (git_ref, repo, commit_sha, kind, command, saved_refs, created_at,
+                              project)
+                         VALUES ('refs/forge/snapshots/x', '/r', 'c', ?1, 'git x', ?2, 0, 'shop')",
                         params![kind, saved],
                     )?;
                     Ok(())

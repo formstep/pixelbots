@@ -3,7 +3,7 @@
 use crate::harness::{self, Daemon, MAC, command, event, eventually, git, next_event, runs};
 use crate::routines::{MANY_LOOKS, commit, seen, seen_in, started, with};
 use forge_llm::FakeTurn;
-use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, RunStatus, method};
+use forge_proto::{EventRecord, RunStatus};
 
 /// A command that says it's under way, and stays so for a while.
 const LONG: &str = "touch begun && sleep 3";
@@ -257,19 +257,11 @@ async fn a_commit_is_its_runs_seen_from_another_project_of_its_repository() {
     }
     git(repo.path(), &["add", "-A"]);
     git(repo.path(), &["commit", "-qm", "parts"]);
-    // The first is the default: the developer's run works there.
+    // The developer's run is for the main one, which works in `api`.
     d.link(&repo.path().join("api")).await;
-    let web = ProjectLinkParams {
-        factory: None,
-        project: "web".into(),
-        path: repo.path().join("web").display().to_string(),
-    };
-    let _: ProjectInfo = d
-        .client()
-        .await
-        .call(method::PROJECT_LINK, web)
-        .await
-        .expect("linked");
+    let client = d.client().await;
+    harness::link_folder(&client, "web", &repo.path().join("web")).await;
+    harness::make_project(&client, "web", Some("web")).await;
     seen_in(&d, "web").await;
     let (client, mut notes) = d.watcher().await;
     harness::post(&client, "all", "@developer commit").await;

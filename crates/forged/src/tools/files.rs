@@ -57,7 +57,7 @@ impl FileChange {
         &'a self,
         run_id: &'a str,
         run_subject: &'a str,
-        project: Option<&'a str>,
+        project: &'a str,
     ) -> NewFileChange<'a> {
         NewFileChange {
             run_id,

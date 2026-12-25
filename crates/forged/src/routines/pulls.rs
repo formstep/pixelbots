@@ -1,6 +1,6 @@
 //! Pull requests and their reviews (spec §9.1).
 //!
-//! forged looks at the GitHub repository of each project a routine
+//! forged looks at the GitHub repository of each folder a routine
 //! watches for them, about once a minute, and compares each pull request
 //! GitHub says changed with what it wrote down when it last looked: what
 //! happened in between is what starts routines. The first look only
@@ -15,7 +15,7 @@ use super::movers::Listing;
 use crate::daemon::Daemon;
 use crate::github::{Github, PullRequest, Seen as Since, fetch, token};
 use crate::host::{FactoryHost, Loaded};
-use crate::local::Project;
+use crate::local::Folder;
 use forge_core::Slug;
 use forge_core::github::{self as core, PullState, Repo, Watched, happened};
 use forge_core::routine::{Event, PullEvent, Trigger, What};
@@ -34,7 +34,9 @@ enum ReadsReviews {
 /// A repository as it was looked at, before what it says is written down.
 #[derive(Debug)]
 pub(super) struct Pulls {
-    project: Slug,
+    folder: Slug,
+    /// The projects that work in it, the oldest first.
+    projects: Vec<Slug>,
     repo: Repo,
     cursor: Cursor,
     /// Those GitHub says changed, oldest first, each as it is now.
@@ -54,45 +56,46 @@ pub(super) async fn see(
     let Some(api) = daemon.cfg.github.api.as_deref() else {
         return Ok((Vec::new(), listing));
     };
-    let starts_on = |project: &Project, wanted: &dyn Fn(&[PullEvent]) -> bool| {
+    let starts_on = |projects: &[Slug], wanted: &dyn Fn(&[PullEvent]) -> bool| {
         loaded.factory.routines.values().any(|a| {
             let Trigger::PullRequest { on } = &a.trigger else {
                 return false;
             };
-            wanted(on) && a.project.as_ref().is_none_or(|p| *p == project.id)
+            wanted(on) && a.project.as_ref().is_none_or(|p| projects.contains(p))
         })
     };
     let mut all = Vec::new();
-    for project in host.local.projects() {
-        if !starts_on(&project, &|_| true) {
+    let places = host.workplaces();
+    for (folder, projects) in places.in_use() {
+        if !starts_on(&projects, &|_| true) {
             continue;
         }
-        let Some(repo) = host.local.github(&project.id) else {
+        let Some(repo) = host.local.github(&folder.name) else {
             continue;
         };
         let token = match token::read(&daemon.cfg.secrets, host.id.as_str(), api) {
             Ok(Some(token)) => token,
             Ok(None) => {
-                tracing::warn!(project = %project.id, "GitHub isn't connected on this Mac");
-                listing.unread.push(project.id);
+                tracing::warn!(folder = %folder.name, "GitHub isn't connected on this Mac");
+                listing.unread.push(folder.name.clone());
                 continue;
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the GitHub token can't be read");
-                listing.unread.push(project.id);
+                listing.unread.push(folder.name.clone());
                 continue;
             }
         };
-        let reads = if starts_on(&project, &|on| on.contains(&PullEvent::Reviewed)) {
+        let reads = if starts_on(&projects, &|on| on.contains(&PullEvent::Reviewed)) {
             ReadsReviews::Read
         } else {
             ReadsReviews::Skipped
         };
-        match look_at(daemon, host, api, token, &project, repo, reads).await {
+        match look_at(daemon, host, api, token, (folder, projects), repo, reads).await {
             Ok(pulls) => all.push(pulls),
             Err(e) => {
-                tracing::warn!(project = %project.id, error = %e, "its pull requests can't be looked at");
-                listing.unread.push(project.id);
+                tracing::warn!(folder = %folder.name, error = %e, "its pull requests can't be looked at");
+                listing.unread.push(folder.name.clone());
             }
         }
     }
@@ -101,13 +104,13 @@ pub(super) async fn see(
 
 /// `repo` as it is now: those of its pull requests that changed since the
 /// last look, with their reviews if they're read, and the commits of those
-/// that start something fetched.
+/// that start something fetched into its folder.
 async fn look_at(
     daemon: &Daemon,
     host: &FactoryHost,
     api: &str,
     token: String,
-    project: &Project,
+    (folder, projects): (&Folder, Vec<Slug>),
     repo: Repo,
     reads: ReadsReviews,
 ) -> Result<Pulls, String> {
@@ -194,14 +197,15 @@ async fn look_at(
         changed.push((pull, now));
     }
     match &place {
-        Some(place) => fetch_heads(daemon, project, place, &token, &starting).await,
+        Some(place) => fetch_heads(daemon, folder, place, &token, &starting).await,
         None => {
-            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched");
+            tracing::warn!(folder = %folder.name, "GitHub's git address isn't known, so no pull request's commit is fetched");
         }
     }
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
-        project: project.id.clone(),
+        folder: folder.name.clone(),
+        projects,
         repo,
         cursor,
         changed,
@@ -252,12 +256,12 @@ fn last_given(given: &[crate::github::Review], before: core::Reviews) -> core::R
 }
 
 /// Fetch the commits of the pull requests that start something, if they
-/// aren't in the project yet, from GitHub at `place` with `token`, for their
+/// aren't in the folder yet, from GitHub at `place` with `token`, for their
 /// runs to work on. One that can't be fetched is said, and its run fails
 /// where it can't find it.
 async fn fetch_heads(
     daemon: &Daemon,
-    project: &Project,
+    folder: &Folder,
     place: &fetch::Place,
     token: &str,
     starting: &[(u64, String)],
@@ -265,15 +269,15 @@ async fn fetch_heads(
     if starting.is_empty() {
         return;
     }
-    let env = crate::worktrees::git_env(daemon, &project.path).await;
+    let env = crate::worktrees::git_env(daemon, &folder.path).await;
     let mut missing = Vec::new();
     for (number, head) in starting {
-        if !crate::git::has_commit(&project.path, &env, head).await {
+        if !crate::git::has_commit(&folder.path, &env, head).await {
             missing.push(*number);
         }
     }
-    if let Err(e) = fetch::pulls(&project.path, &env, place, token, &missing).await {
-        tracing::warn!(project = %project.id, error = %e, "pull requests' commits can't be fetched");
+    if let Err(e) = fetch::pulls(&folder.path, &env, place, token, &missing).await {
+        tracing::warn!(folder = %folder.name, error = %e, "pull requests' commits can't be fetched");
     }
 }
 
@@ -282,8 +286,8 @@ impl Pulls {
         self.news
     }
 
-    pub(super) fn project(&self) -> &Slug {
-        &self.project
+    pub(super) fn folder(&self) -> &Slug {
+        &self.folder
     }
 
     /// Write down what was seen; what happened since the last look, unless
@@ -299,10 +303,11 @@ impl Pulls {
                 let since = self.cursor.since.as_deref();
                 for on in events(pull, before.as_ref(), seen, since) {
                     let event = Event {
-                        project: Some(self.project.clone()),
+                        projects: self.projects.clone(),
                         by: None,
                         workflow_of: None,
                         what: What::PullRequest {
+                            folder: self.folder.clone(),
                             number: pull.number,
                             head: seen.head.clone(),
                             on,
@@ -314,7 +319,7 @@ impl Pulls {
                             },
                         },
                     };
-                    causes.push((event, Cause::pull(&self.project, &self.repo, pull, on)));
+                    causes.push((event, Cause::pull(&self.repo, pull, on)));
                 }
             }
             now.push((pull.number, seen.clone()));

@@ -2,8 +2,8 @@
 //! whatever its bot's rules allow, and nothing it does waits for you.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approvals, asked, bot_toml, call, developer_leads, event,
-    eventually, history, next_ask, post, resolve, run_detail, run_to_end, runs,
+    Daemon, MAIN, all_approvals, all_results, approvals, asked, bot_toml, call, developer_leads,
+    event, eventually, history, next_ask, post, resolve, run_detail, run_to_end, runs,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use crate::roll_calls::{SILENT, all_end, said};
@@ -109,7 +109,7 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("OK'd");
-    let new = json!({ "title": "Export", "project": "app" });
+    let new = json!({ "title": "Export", "project": MAIN });
     let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
 
     let calls = calls_that_do_more();

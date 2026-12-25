@@ -87,7 +87,7 @@ pub async fn start(daemon: &Arc<Daemon>, p: SetupStartParams) -> Result<SetupSta
         skill: setup.skill.clone(),
         run_id: daemon.ids.new_uuid().to_string(),
         notice_id: daemon.ids.new_uuid().to_string(),
-        project: host.local.default_project(),
+        places: host.workplaces(),
         you: daemon.me.handle(),
         secrets: redaction::for_factory(daemon, &host).await,
         loaded: Arc::clone(&loaded),

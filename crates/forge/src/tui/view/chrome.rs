@@ -199,8 +199,8 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// What the header names, longest first: the factory and the project runs
-/// work on, if there is one, then what the page is about: the board its
+/// What the header names, longest first: the factory and its main project,
+/// then what the page is about: the board its
 /// project, which may be another than that, every other page the factory. A
 /// board with its name among the others' over it has the factory's too.
 fn places(app: &App) -> Vec<String> {
@@ -211,7 +211,7 @@ fn places(app: &App) -> Vec<String> {
     let columns = app.screen == Screen::Board && app.card_page().is_none();
     let project = match shown {
         _ if columns && app.board.has_others() => None,
-        Some(project) if app.screen == Screen::Board => project,
+        Some(project) if app.screen == Screen::Board => Some(project),
         _ => app.project.clone(),
     };
     let Some(project) = project else {
@@ -538,15 +538,15 @@ mod tests {
         );
     }
 
-    /// The board shows one project's cards, which may not be the project
-    /// runs work on: the header names the one on screen.
+    /// The board shows one project's cards, which may not be the main one's:
+    /// the header names the one on screen.
     #[test]
     fn on_the_board_the_header_names_the_boards_project() {
         use crate::tui::board::{BoardMsg, tests::board};
         let mut app = app();
         app.screen = Screen::Board;
         let mut other = board();
-        other.project = Some("web".into());
+        other.project = "web".into();
         app.update(Msg::Board(BoardMsg::Loaded(other)));
         let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
         assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
@@ -556,7 +556,7 @@ mod tests {
         // it doesn't either.
         app.screen = Screen::Board;
         let mut long = board();
-        long.project = Some("reddit-signals".into());
+        long.project = "reddit-signals".into();
         app.update(Msg::Board(BoardMsg::Loaded(long)));
         for (width, over) in [(120, false), (85, false), (80, true), (60, true)] {
             let shown = screen(&app, width, 24);

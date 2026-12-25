@@ -30,7 +30,7 @@ enum Detail {
     /// The outsiders' marks.
     Marked,
     /// Its id, and the project its run would work in where that isn't the
-    /// default one: it reads and changes the files there.
+    /// main one: it reads and changes the files there.
     Project,
     /// Its id alone.
     Id,
@@ -71,7 +71,7 @@ const SHOWN: [Rung; 4] = [
 ];
 
 /// With details off: each bot's id, its project if it's another than the
-/// default one and the keys, then the ids alone.
+/// main one and the keys, then the ids alone.
 const FOLDED: [Rung; 2] = [
     rung(Detail::Project, Asks::Whole, true),
     rung(Detail::Id, Asks::Whole, false),
@@ -538,7 +538,7 @@ mod tests {
 
     /// Its work changes the files of another project than usual.
     #[test]
-    fn the_confirm_line_names_the_project_when_it_isnt_the_default_one() {
+    fn the_confirm_line_names_the_project_when_it_isnt_the_main_one() {
         let mut app = app();
         app.composer = "@developer fix it like #12".into();
         confirm(&mut app, &["developer"]);

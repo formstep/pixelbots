@@ -5,19 +5,23 @@
 //! `rpc`); it owns the state they share.
 
 use crate::daemon::Daemon;
-use crate::local::Local;
+use crate::local::{Folder, Local};
 use crate::platform::lock::create_private_dir;
 use crate::runs::slots::FactorySlots;
 use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
+use crate::workplaces::Workplaces;
+use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::chat::bot_chat;
-use forge_core::config::{Budgets, Factory, Issue, load_factory_with};
+use forge_core::config::{Budgets, Factory, Issue, left_boards, load_factory, load_factory_with};
 use forge_core::digest::sha256_hex;
+use forge_core::project::first_name;
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::text::in_a_line;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
+use forge_store::projects::{self, Projects};
 use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
 use serde_json::json;
 use std::collections::HashMap;
@@ -47,6 +51,11 @@ pub struct FactoryHost {
     pub store: Store,
     /// This Mac's settings for the factory (`local.toml`).
     pub local: Local,
+    /// The store's projects, as they are since they last changed.
+    projects: RwLock<Arc<Projects>>,
+    /// Held while a project or a folder changes: each change checks the
+    /// other's, so two at once could leave a project without its folder.
+    pub places: tokio::sync::Mutex<()>,
     config: RwLock<Config>,
     /// The newest stored event. Subscribers wake on a change and read the log,
     /// so they never miss or reorder events.
@@ -66,17 +75,41 @@ pub struct FactoryHost {
 impl FactoryHost {
     /// Open the factory's store and load its config. A config that doesn't
     /// validate leaves the factory degraded, never the daemon down.
-    pub async fn open(daemon: &Daemon, id: &str, path: &Path) -> anyhow::Result<Arc<Self>> {
+    ///
+    /// A factory without projects gets its main one here, in `code` if
+    /// that's given, or what it had before the store kept them.
+    pub async fn open(
+        daemon: &Daemon,
+        id: &str,
+        path: &Path,
+        code: Option<Folder>,
+    ) -> anyhow::Result<Arc<Self>> {
         let dir = daemon.factory_dir(id);
         create_private_dir(&dir)?;
         let store = Store::open(&dir.join("forge.db"))?;
-        let local = Local::open(&dir)?;
+        let (local, before) = Local::open(&dir)?;
+        let folder = code.as_ref().map(|code| code.name.clone());
+        let main = main_name(id, path, folder.as_ref()).await?;
+        let was = before.clone().unwrap_or_default();
+        let settle = move |tx: &mut Tx<'_>| {
+            projects::settle(tx, &main, folder.as_ref(), &was)?;
+            projects::all(tx.conn())
+        };
+        let (projects, _) = store.write(daemon.now_ms(), settle).await?;
+        if let Some(Folder { name, path }) = code {
+            local.link(name, path)?;
+        } else if before.is_some() {
+            // The store has them now.
+            local.rewrite()?;
+        }
         let last = store.read(events::last_seq).await?;
         let host = Arc::new(Self {
             id: id.to_string(),
             path: path.to_path_buf(),
             store,
             local,
+            projects: RwLock::new(Arc::new(projects)),
+            places: tokio::sync::Mutex::new(()),
             config: RwLock::new(Config::Degraded("loading".into())),
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
@@ -183,10 +216,16 @@ impl FactoryHost {
         let loaded = tokio::task::spawn_blocking(move || load_factory_with(&path, &verified))
             .await
             .unwrap_or_else(|e| Err(vec![issue("forge.toml", format!("loader crashed: {e}"))]))
-            .and_then(|f| self.check_id(f));
+            .and_then(|f| self.check_id(f))
+            .and_then(|f| self.check_columns(f));
         let factory = match loaded {
             Ok(f) => f,
-            Err(issues) => {
+            Err(mut issues) => {
+                // Said with the main project's name, which its files can't say.
+                if let Some(left) = left_boards(&self.path, Some(&self.projects().main().name)) {
+                    issues.retain(|issue| issue.file != left.file);
+                    issues.push(left);
+                }
                 self.set_degraded(&issues);
                 return Err(issues);
             }
@@ -248,6 +287,17 @@ impl FactoryHost {
         )])
     }
 
+    /// Refuse a routine that waits for a column its project's board hasn't.
+    fn check_columns(&self, factory: Factory) -> Result<Factory, Vec<Issue>> {
+        let projects = self.projects();
+        let columns = |of: &Slug| projects.get(of.as_str()).map(projects::Project::columns);
+        let issues = factory.waits_nowhere(columns);
+        if issues.is_empty() {
+            return Ok(factory);
+        }
+        Err(issues)
+    }
+
     fn set_degraded(&self, issues: &[Issue]) {
         let mut why = issues
             .first()
@@ -283,6 +333,32 @@ impl FactoryHost {
             });
         }
         Ok(value)
+    }
+
+    /// Every project, as it is now.
+    pub fn projects(&self) -> Arc<Projects> {
+        Arc::clone(&self.projects.read().expect("projects lock poisoned"))
+    }
+
+    /// Every project with where it's worked on, as they are now.
+    pub fn workplaces(&self) -> Workplaces {
+        Workplaces::new(self.projects(), self.local.folders())
+    }
+
+    /// Change a project in one transaction, as [`FactoryHost::write`]; hold
+    /// `places` meanwhile.
+    pub async fn write_projects<R: Send + 'static>(
+        &self,
+        now_ms: i64,
+        change: impl FnOnce(&mut Tx<'_>) -> Result<R, StoreError> + Send + 'static,
+    ) -> Result<R, StoreError> {
+        let write = move |tx: &mut Tx<'_>| {
+            let changed = change(tx)?;
+            Ok((changed, projects::all(tx.conn())?))
+        };
+        let (changed, projects) = self.write(now_ms, write).await?;
+        *self.projects.write().expect("projects lock poisoned") = Arc::new(projects);
+        Ok(changed)
     }
 
     pub fn summary(&self) -> FactorySummary {
@@ -349,6 +425,18 @@ impl FactoryHost {
     fn active_runs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<RunControl>>> {
         self.active.lock().expect("active runs lock poisoned")
     }
+}
+
+/// What the first project of the factory `id` at `path` is called: after its
+/// `folder`, or else after the factory.
+async fn main_name(id: &str, path: &Path, folder: Option<&Slug>) -> anyhow::Result<Slug> {
+    let (id, path, folder) = (Slug::new(id)?, path.to_path_buf(), folder.cloned());
+    let named = move || {
+        // One it can't load has no bots to be called like.
+        let loaded = load_factory(&path).ok();
+        first_name(folder.as_ref(), &id, loaded.as_ref())
+    };
+    Ok(tokio::task::spawn_blocking(named).await?)
 }
 
 /// A message from forge itself, posted in `channel`.

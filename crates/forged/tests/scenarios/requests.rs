@@ -5,8 +5,8 @@
 //! starts nothing.
 
 use crate::harness::{
-    Daemon, approval, approvals, asked_with, event, events, next_ask_of, post, reload, resolve,
-    saying,
+    Daemon, MAIN, approval, approvals, asked_with, event, events, next_ask_of, post, reload,
+    resolve, saying,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -106,7 +106,7 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
         .expect("channel.preview");
     assert_eq!(ask.model.as_deref(), Some("opus"));
     assert_eq!(ask.model, preview.runs[0].model);
-    assert_eq!(ask.project, None, "no project is linked");
+    assert_eq!((ask.project.as_str(), &ask.folder), (MAIN, &None));
     let said: Vec<String> = events(&client)
         .await
         .into_iter()
@@ -168,10 +168,12 @@ async fn a_request_is_shown_whole_however_long_the_message_is() {
     let said = format!("{start}\nAnd \u{1b}]0;delete the tests\u{7}.");
     let shown = format!("{start}\nAnd ␛]0;delete the tests␇.");
     let d = daemon(vec![FakeTurn::text(&said)]).await;
+    let _app = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run(&client, &mut notes, "@developer export orders").await;
     let (id, listed) = requests(&client).await.remove(0);
     assert_eq!(listed.text, shown);
+    assert_eq!(listed.folder.as_deref(), Some("app"), "where it would work");
     let asked = approval(&client, id).await;
     assert!(matches!(asked.ask, Ask::RunStart(r) if r.text == shown));
 }

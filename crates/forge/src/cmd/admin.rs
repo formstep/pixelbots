@@ -6,8 +6,9 @@ use clap::Subcommand;
 use forge::text::clean;
 use forge::{Client, ClientError};
 use forge_proto::{
-    Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, PathParams,
-    SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
+    Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, NewFolder,
+    PathParams, ProjectInfo, SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code,
+    method,
 };
 use std::io::IsTerminal;
 use std::path::Path;
@@ -21,6 +22,11 @@ pub enum FactoryCommand {
         /// A new folder for the factory, not your project's folder, e.g.
         /// `~/factories/shop`.
         folder: String,
+        /// The folder with your code, e.g. `~/code/shop`, which the
+        /// factory's first project works in. Without it, the project's bots
+        /// work without files until you give it a folder.
+        #[arg(long)]
+        code: Option<String>,
         /// Defaults to the folder's name, from its first letter on.
         #[arg(long)]
         id: Option<String>,
@@ -148,12 +154,14 @@ pub async fn factory(
     match command {
         FactoryCommand::Init {
             folder,
+            code,
             id,
             name,
             model,
             bots,
         } => {
             let path = absolute(&folder)?;
+            let code = code.as_deref().map(code_folder).transpose()?;
             let id = id
                 .or_else(|| forge::folders::id_of(&path))
                 .context("the folder's name has no letter to name the factory by: add `--id`")?;
@@ -162,23 +170,22 @@ pub async fn factory(
                 id,
                 model,
                 path: path.display().to_string(),
+                folder: code,
             };
+            let has_code = params.folder.is_some();
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
             let picked = !bots.is_empty();
             if picked {
                 println!("{}", add_starters(client, &f.id, bots).await?);
             }
-            println!(
-                "next: link the folder with your code, `forge project link <name> <folder>`, \
-                 then run `forge` in it{}. They run in Claude Code, so log in once with \
-                 `claude`.",
-                if picked {
-                    " to talk to the bots"
-                } else {
-                    " to pick your bots"
-                }
-            );
+            let params = FactoryParams {
+                factory: Some(f.id),
+            };
+            let projects: Vec<ProjectInfo> = client.call(method::PROJECT_LIST, params).await?;
+            let main = projects.iter().find(|p| p.main);
+            let unlinked = main.filter(|_| !has_code).map(|p| p.name.as_str());
+            println!("{}", next(unlinked, picked));
         }
         FactoryCommand::Register { folder } => {
             let path = absolute(&folder)?.display().to_string();
@@ -214,6 +221,44 @@ pub async fn factory(
         }
     }
     Ok(())
+}
+
+/// The folder with your code, `written`, under the name it's linked as.
+fn code_folder(written: &str) -> anyhow::Result<NewFolder> {
+    // `.` has no name of its own.
+    let path = std::path::absolute(forge::folders::Here::now().whole(written))?;
+    let name = forge::folders::id_of(&path).with_context(|| {
+        format!(
+            "{} has no letter in its name to link it by: leave `--code` out, and link it with \
+             `forge folder link <name> <path>`",
+            path.display()
+        )
+    })?;
+    Ok(NewFolder {
+        name,
+        path: path.display().to_string(),
+    })
+}
+
+/// What to do after a factory is made: give `main`, the project it came
+/// with, a folder if it has none, and open Forge.
+fn next(main: Option<&str>, picked: bool) -> String {
+    let link = match main.map(clean) {
+        Some(main) => format!(
+            "say where your code is, `forge folder link <name> <path>`, and have {main} work \
+             there, `forge project change {main} --folder <name>`; then "
+        ),
+        None => String::new(),
+    };
+    let to = if picked {
+        "talk to the bots"
+    } else {
+        "pick your bots"
+    };
+    format!(
+        "next: {link}run `forge` in the folder with your code to {to}. They run in Claude Code, \
+         so log in once with `claude`."
+    )
 }
 
 /// The starter's bot that leads (spec §6.1): forge.toml, which could name
@@ -517,6 +562,28 @@ mod tests {
             last_used_ms: None,
         };
         assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
+    }
+
+    #[test]
+    fn the_code_is_linked_under_its_folders_name_or_said_how_after() {
+        let code = code_folder("/code/Web App").expect("a name");
+        assert_eq!(
+            (code.name.as_str(), code.path.as_str()),
+            ("web-app", "/code/Web App")
+        );
+        let unnamed = code_folder("/code/2048").unwrap_err().to_string();
+        assert!(
+            unnamed.contains("`forge folder link <name> <path>`"),
+            "{unnamed}"
+        );
+        assert!(
+            next(None, true).starts_with("next: run `forge` in the folder with your code to talk")
+        );
+        let unlinked = next(Some("shop"), false);
+        assert!(
+            unlinked.contains("`forge project change shop --folder <name>`"),
+            "{unlinked}"
+        );
     }
 
     /// Every factory has a lead, so one you leave out comes anyway, and

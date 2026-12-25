@@ -35,7 +35,6 @@ mod not_done;
 mod notices;
 mod page_prompt;
 mod panes;
-mod projects;
 mod roll_call;
 mod routines;
 mod screens;
@@ -67,7 +66,7 @@ use ratatui::crossterm::event::{
     Event, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enable_raw_mode};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -582,8 +581,8 @@ async fn complete(
     }
 }
 
-/// Where your `!` commands run: the project you started the TUI in, else
-/// the factory's default project, else where you started it.
+/// Where your `!` commands run: the folder of the project you started the
+/// TUI in, else the main project's, else where you started it.
 async fn shell_folder(session: &Session) -> PathBuf {
     match session.client() {
         Some(client) => shell_folder_from(&client, session.factory()).await,
@@ -598,12 +597,13 @@ async fn shell_folder_from(client: &Client, factory: Option<String>) -> PathBuf 
         .call(method::PROJECT_LIST, FactoryParams { factory })
         .await
         .unwrap_or_default();
-    let path = |p: &ProjectInfo| PathBuf::from(&p.path);
-    projects
+    let path = |p: &ProjectInfo| p.path.as_ref().map(PathBuf::from);
+    let started_in = projects
         .iter()
-        .find(|p| here.starts_with(Path::new(&p.path)))
-        .or_else(|| projects.iter().find(|p| p.default))
-        .map_or(here, path)
+        .filter_map(path)
+        .find(|p| here.starts_with(p));
+    let main = || projects.iter().find(|p| p.main).and_then(path);
+    started_in.or_else(main).unwrap_or(here)
 }
 
 /// A command you ran with `!` and what came of it.

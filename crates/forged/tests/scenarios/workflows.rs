@@ -2,7 +2,7 @@
 //! worktree on a branch of its own, decides what comes next from the run's
 //! attempts, and asks you in its channel when a step can't go on.
 
-use crate::harness::{self, Daemon, git, history};
+use crate::harness::{self, Daemon, MAIN, git, history};
 use crate::routines::project;
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
@@ -120,7 +120,7 @@ async fn a_workflow_runs_its_steps_in_order_on_its_own_branch() {
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     let client = d.client().await;
 
-    let started = start(&client, begin("two", Some("app")))
+    let started = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts");
     assert_eq!(started.branch.as_deref(), Some("forge/two-1"));
@@ -168,7 +168,7 @@ async fn a_step_that_fails_its_attempts_asks_you() {
     d.link(dir.path()).await;
     let client = d.client().await;
 
-    let started = start(&client, begin("one", Some("app")))
+    let started = start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;
@@ -203,36 +203,38 @@ async fn a_workflow_starts_only_as_its_file_says() {
         let client = &client;
         async move { start(client, params).await.expect_err("refused") }
     };
-    let why = refused(begin("three", Some("app"))).await;
+    let why = refused(begin("three", Some(MAIN))).await;
     assert!(
         why.contains("there's no workflow `three` in workflows/"),
         "{why}"
     );
-    let why = refused(begin("two", None)).await;
-    assert!(
-        why.contains("`two` works in a branch of a project: name the project"),
-        "{why}"
-    );
+    for main in [None, Some(MAIN)] {
+        let why = refused(begin("two", main)).await;
+        assert!(
+            why.contains("`two` works in a branch, and the project `test-factory` has no folder"),
+            "{why}"
+        );
+    }
     let why = refused(begin("two", Some("app"))).await;
-    assert!(why.contains("`app` isn't linked on this Mac"), "{why}");
+    assert!(why.contains("there's no project `app`"), "{why}");
     let dir = project();
     d.link(dir.path()).await;
     let nowhere = WorkflowStartParams {
         channel: Some("nowhere".into()),
-        ..begin("two", Some("app"))
+        ..begin("two", Some(MAIN))
     };
     let why = refused(nowhere).await;
     assert!(why.contains("there's no channel #nowhere"), "{why}");
     let from = WorkflowStartParams {
         commit: Some("no-such-commit".into()),
-        ..begin("two", Some("app"))
+        ..begin("two", Some(MAIN))
     };
     let why = refused(from).await;
     assert!(
         why.contains("`no-such-commit` isn't a commit here"),
         "{why}"
     );
-    let why = refused(begin("Two!", Some("app"))).await;
+    let why = refused(begin("Two!", Some(MAIN))).await;
     assert!(why.contains("workflow:"), "{why}");
     // None of them is a run, and no branch was left behind.
     assert!(git(dir.path(), &["branch", "--list", "forge/*"]).is_empty());
@@ -263,7 +265,7 @@ async fn a_step_s_bot_is_held_to_the_rules_of_automated_runs() {
     )
     .await;
 
-    let started = start(&client, begin("one", Some("app")))
+    let started = start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
     let asked = harness::next_ask(&mut notes).await;
@@ -300,7 +302,7 @@ async fn an_unsandboxed_bot_never_works_on_a_workflows_branch() {
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    let started = start(&client, begin("one", Some("app")))
+    let started = start(&client, begin("one", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;
@@ -324,7 +326,7 @@ async fn a_workflow_run_stops_at_its_budget() {
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    let started = start(&client, begin("two", Some("app")))
+    let started = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;
@@ -345,7 +347,7 @@ async fn a_system_step_asks_you_for_now() {
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    let started = start(&client, begin("pr", Some("app")))
+    let started = start(&client, begin("pr", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;
@@ -364,7 +366,7 @@ async fn a_worktree_that_can_t_be_made_asks_you() {
     d.link(dir.path()).await;
     git(dir.path(), &["branch", "forge/two-1"]);
     let client = d.client().await;
-    let started = start(&client, begin("two", Some("app")))
+    let started = start(&client, begin("two", Some(MAIN)))
         .await
         .expect("it starts");
     let paused = until(&client, started.number, WorkflowStatus::Paused).await;
@@ -394,7 +396,7 @@ async fn made_then_stopped() -> (Daemon, tempfile::TempDir, String) {
     d.link(dir.path()).await;
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     let client = d.client().await;
-    let started = start(&client, begin("sys", Some("app")))
+    let started = start(&client, begin("sys", Some(MAIN)))
         .await
         .expect("it starts");
     until(&client, started.number, WorkflowStatus::Paused).await;

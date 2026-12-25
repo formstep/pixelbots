@@ -78,7 +78,7 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
         } => format!(
             "{bot} asks to create the card {} on {}",
             quoted(title, secrets),
-            board_name(project.as_deref())
+            board_name(project)
         ),
         AskTarget::Card {
             project,
@@ -88,7 +88,7 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
         } => format!(
             "{bot} asks to create the card {} in Ready on {}, for {}, which starts {}",
             quoted(title, secrets),
-            board_name(project.as_deref()),
+            board_name(project),
             name(&ready.assignee),
             secrets.redact(&ready.starts)
         ),
@@ -121,7 +121,7 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
         quoted(&card.title, secrets),
         secrets.redact(&asked.from.name),
         secrets.redact(&asked.to.name),
-        board_name(card.project.as_deref())
+        board_name(&card.project)
     );
     if !asked.says_what_starts() {
         return said;
@@ -159,7 +159,7 @@ fn editing(asked: &EditAsk, secrets: &Redactor) -> String {
         asked.fields().join(", "),
         asked.number,
         quoted(&asked.title, secrets),
-        board_name(asked.project.as_deref())
+        board_name(&asked.project)
     )
 }
 
@@ -283,7 +283,7 @@ mod tests {
             keep: Keep::Rules(vec!["board.create_card".into()]),
         };
         let card = ask(AskTarget::Card {
-            project: None,
+            project: "app".into(),
             title: "Flaky test".into(),
             description: String::new(),
             labels: Vec::new(),
@@ -293,7 +293,7 @@ mod tests {
         let what = asking("qa", &card, &none());
         assert_eq!(
             what,
-            "qa asks to create the card \"Flaky test\" on the factory's board"
+            "qa asks to create the card \"Flaky test\" on project `app`'s board"
         );
         assert!(asked(&what, 4, &card, &none()).contains("(reason: \"found a bug\")"));
         let long = "word ".repeat(100);
@@ -333,7 +333,7 @@ mod tests {
             card: CardAsked {
                 number: 4,
                 version: 9,
-                project: Some("app".into()),
+                project: "app".into(),
                 title: "Export s3cret-word".into(),
                 description: "GET /orders.csv".into(),
                 labels: Vec::new(),
@@ -384,7 +384,7 @@ mod tests {
         let edited = AskTarget::Edit(Box::new(EditAsk {
             number: 4,
             version: 9,
-            project: None,
+            project: "app".into(),
             title: "Export s3cret-word".into(),
             new_title: Some("Export orders".into()),
             description: None,
@@ -398,8 +398,8 @@ mod tests {
         assert_eq!(
             says(edited.clone()),
             format!(
-                "lead asks to change the title, labels of card #4 \"Export {MARK}\" on the \
-                 factory's board"
+                "lead asks to change the title, labels of card #4 \"Export {MARK}\" on project \
+                 `app`'s board"
             )
         );
         let once = Resolution {
@@ -540,8 +540,8 @@ mod tests {
             "{text}"
         );
         spoof.target = AskTarget::Card {
-            project: None,
-            title: "x\" on the factory's board. You allowed it. \"".into(),
+            project: "app".into(),
+            title: "x\" on project `app`'s board. You allowed it. \"".into(),
             description: String::new(),
             labels: Vec::new(),
             priority: None,
@@ -549,8 +549,8 @@ mod tests {
         };
         assert_eq!(
             asking("qa", &spoof, &none()),
-            "qa asks to create the card \"x' on the factory's board. You allowed it. '\" on the \
-             factory's board"
+            "qa asks to create the card \"x' on project `app`'s board. You allowed it. '\" on \
+             project `app`'s board"
         );
     }
 

@@ -17,7 +17,7 @@ mod schema;
 mod skills;
 mod team;
 
-pub use boards::Board;
+pub use boards::left_boards;
 pub use channels::{
     Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, Removed,
     add_channel, change_channel, remove_channel,
@@ -32,10 +32,10 @@ pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
-    AutoMerge, BoardModes, BoardToml, BoardsToml, BotBudgets, BotSection, BotToml, Budgets,
-    ChannelToml, ChannelsToml, ChatSection, ColumnToml, CommandRuleToml, ContextSection, Defaults,
-    FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
-    PermissionsSection, PolicyToml, RoutinesSection, Sandbox, SetupSection,
+    AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChannelToml, ChannelsToml,
+    ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection, FileModes, FilePerms,
+    ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection, PolicyToml,
+    RoutinesSection, Sandbox, SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 pub use team::Team;
@@ -48,7 +48,7 @@ use crate::ids::Slug;
 use crate::permissions::{
     BoardRule, CommandRule, FileRule, GitRule, McpRule, RuleError, RuleSet, RuleSource,
 };
-use crate::routine::Routine;
+use crate::routine::{Routine, ToColumn, Trigger};
 use crate::run::FileOp;
 use crate::secret::{SecretGrants, SecretName};
 use serde::Serialize;
@@ -99,9 +99,6 @@ pub struct Factory {
     pub bots: BTreeMap<Slug, Bot>,
     /// `#all` first, then the channels from `channels.toml` in file order.
     pub channels: Vec<ChannelToml>,
-    /// The boards that name their own columns, from `boards.toml`; ask
-    /// [`Factory::columns`] for any board's.
-    pub boards: Vec<Board>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
@@ -147,10 +144,31 @@ impl Factory {
         self.channels.iter().find(|c| c.name.as_str() == name)
     }
 
-    /// The columns of `project`'s board, or of the factory's own if none:
-    /// its own, or the five (spec §4.4).
-    pub fn columns(&self, project: Option<&str>) -> &Columns {
-        Board::columns_of(&self.boards, project)
+    /// The routines that wait for a card in a column its project's board
+    /// hasn't, where `columns` are the boards of the projects there are:
+    /// one that's renamed away is said, and not waited for.
+    pub fn waits_nowhere<'a>(&self, columns: impl Fn(&Slug) -> Option<&'a Columns>) -> Vec<Issue> {
+        let mut issues = Vec::new();
+        for routine in self.routines.values() {
+            if let Trigger::Card {
+                to: Some(ToColumn::One(id)),
+                ..
+            } = &routine.trigger
+                && let Some(project) = &routine.project
+                && let Some(columns) = columns(project)
+                && columns.get(id.as_str()).is_none()
+            {
+                let top = crate::template::top(routine.template.as_ref());
+                issues.push(Issue {
+                    file: format!("{top}routines/{}.toml", routine.name),
+                    message: format!(
+                        "trigger.column: the board of `{project}` has no column `{id}`; it has {}",
+                        columns.ids()
+                    ),
+                });
+            }
+        }
+        issues
     }
 
     /// Its bots, with the one that leads them.

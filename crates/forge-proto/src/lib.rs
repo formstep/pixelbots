@@ -16,6 +16,7 @@ mod methods;
 mod notices;
 pub mod paths;
 mod program;
+mod projects;
 mod reader;
 mod routines;
 mod secrets;
@@ -57,15 +58,18 @@ pub use memory::{
 pub use methods::{
     BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
     HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
-    PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectDefaultParams, ProjectInfo,
-    ProjectLinkParams, ProjectUnlinkParams, RestartParams, RunDelta, RunDetail, RunListParams,
-    RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult,
-    ValidateResult,
+    PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams, RunDelta,
+    RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams,
+    SubscribeResult, ValidateResult,
 };
 pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
+pub use projects::{
+    FolderInfo, FolderLinkParams, FolderUnlinkParams, NewFolder, ProjectChangeParams, ProjectInfo,
+    ProjectNewParams,
+};
 pub use reader::{
     ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
     ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped,
@@ -105,7 +109,11 @@ pub use workflows::{
 pub const PROTOCOL_VERSION: u32 = 23;
 /// The protocol of the oldest client this build's forged still serves.
 ///
-/// 23: an approval may be a `done` (a card whose work ended: is it done?),
+/// 23: a project is one thing (ADR 46), made and changed with
+/// `project.new` and `project.change`; the folders it may work in are
+/// `folder.*`'s, and `project.link`, `.default` and `.unlink` are gone.
+/// Every card, board, run and workflow run names its project.
+/// An approval may be a `done` (a card whose work ended: is it done?),
 /// which an older client can't read; `approval.resolve` takes `words` with
 /// its no, which an older forged refuses.
 /// 22: a card is a place to write in, named `#62` as a channel is by its
@@ -192,6 +200,9 @@ pub mod code {
     /// Not allowed on this connection: a bot's session calls tools and
     /// nothing else, and only a bot's session calls tools.
     pub const FORBIDDEN: i64 = 7;
+    /// The folder with your code that `factory.init` was given won't do;
+    /// nothing was made.
+    pub const INVALID_FOLDER: i64 = 8;
 }
 
 /// What the tests of the wire's shapes ask of a type.

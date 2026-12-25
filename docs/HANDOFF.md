@@ -56,12 +56,12 @@ each time.
   a move that starts work is refused, not asked (both driven with the fake `claude`). This
   factory's own lead (`forge/bots/lead/bot.toml`) has none of them and wasn't changed.
 - `feat/board-columns`: **each board's own columns** (ADR 39, accepted 2026-12-24; protocol 20),
-  in the worktree `.claude/worktrees/working-once`. `boards.toml` names them, `move_card` and
+  in the worktree `.claude/worktrees/working-once`. The project names them (ADR 46), `move_card` and
   routines go by their ids, the board screen shows as many as fit. With it: the arrows go on
   navigating when Waiting opens, `#7` in a chat is a link whichever linked project's board has the
   card, and the bar beside the prompt is gone. It changes the code that limits bots, so it waits for
-  Onur's yes to `main` ("Needs you" in PROGRESS.md). A bot can't propose a change to `boards.toml`
-  yet: `docs/design/board-columns/AskColumns.html` draws how it would.
+  Onur's yes to `main` ("Needs you" in PROGRESS.md). A bot can't propose other columns yet:
+  `docs/design/board-columns/AskColumns.html` draws how it would.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `docs/relay-and-ios-spec`: **the iPhone app and Forge Relay** (ADR 42, accepted 2026-12-24): both

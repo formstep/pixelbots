@@ -9,6 +9,8 @@ use rusqlite::Connection;
 use std::path::Path;
 
 mod steps;
+#[cfg(test)]
+mod to_projects;
 
 use steps::MIGRATIONS;
 pub use steps::SCHEMA_VERSION;
@@ -439,9 +441,9 @@ mod tests {
         }
         conn.pragma_update(None, "user_version", 37).unwrap();
         conn.execute(
-            "INSERT INTO cards (number, column_key, rank, title, description, priority, labels, \
-             blocked_by, version, created_by, created_at, updated_at) \
-             VALUES (1, 'in_progress', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+            "INSERT INTO cards (number, project, column_key, rank, title, description, priority, \
+             labels, blocked_by, version, created_by, created_at, updated_at) \
+             VALUES (1, 'app', 'in_progress', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
             [],
         )
         .unwrap();
@@ -528,9 +530,9 @@ mod tests {
         INSERT INTO automations_paused VALUES (1, 8);
         INSERT INTO consumer_offsets VALUES ('automations', 4);
         INSERT INTO runs (id, number, bot, channel, status, authorization, mode, workspace,
-                root_id, config_snapshot, budget_tokens, created_at, updated_at, automation)
+                root_id, config_snapshot, budget_tokens, created_at, updated_at, automation, project)
             VALUES ('r', 1, 'qa', 'all', 'suspended', 'standing_policy', 'automated', 'none',
-                'r', 's', 1, 1, 1, 'review');
+                'r', 's', 1, 1, 1, 'review', 'app');
         INSERT INTO workflow_runs (id, number, workflow, version, status, config_snapshot, inputs,
                 channel, authorization, root_id, depth, budget_tokens, started_at, updated_at,
                 automation)

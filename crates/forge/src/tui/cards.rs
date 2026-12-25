@@ -270,19 +270,12 @@ mod tests {
         assert_eq!((app.screen, app.board.open), (Screen::Board, None));
     }
 
-    /// Every linked project's cards are links, whichever board is shown.
+    /// Every project's cards are links, whichever board is shown.
     #[test]
     fn a_card_on_another_projects_board_opens_there() {
         let mut app = with_cards();
         let mut boards = shown_tests::boards();
-        for b in &mut boards {
-            match b.project.as_deref() {
-                Some("web") => b.numbers = vec![7, 8],
-                // Not linked here, so there's no board to look at.
-                Some("gone") => b.numbers = vec![9],
-                _ => {}
-            }
-        }
+        boards[2].numbers = vec![7, 8];
         app.update(Msg::Board(BoardMsg::Boards(boards)));
         assert_eq!(app.links("see #7, #61, #9 and #777"), [4..6, 8..11]);
         assert_eq!(app.card_alone("#7"), Some(7));
@@ -301,7 +294,7 @@ mod tests {
         // A change on its way keeps the board it was made on.
         let mut app = with_cards();
         let mut boards = shown_tests::boards();
-        boards[4].numbers = vec![7];
+        boards[2].numbers = vec![7];
         app.update(Msg::Board(BoardMsg::Boards(boards)));
         app.board.awaiting = true;
         app.open_card(7);

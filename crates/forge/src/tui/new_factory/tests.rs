@@ -118,7 +118,7 @@ fn what_forged_wont_do_is_said_in_the_field_to_put_right() {
 }
 
 /// The factory opens on the runtime's next try, which may come before
-/// forged has linked the code: the bots are suggested once, after both.
+/// forged's answer has: the bots are suggested once, after both.
 #[test]
 fn the_bots_are_suggested_once_the_factory_and_its_code_are_there() {
     let suggests = |effects: &[Effect]| {
@@ -142,12 +142,6 @@ fn the_bots_are_suggested_once_the_factory_and_its_code_are_there() {
     assert_eq!(suggests(&app.update(Msg::Bots(Vec::new()))), 0, "not yet");
     assert_eq!(suggests(&app.update(Msg::FactoryMade(Made::All))), 1);
     assert_eq!(suggests(&app.update(Msg::Bots(Vec::new()))), 0, "once");
-
-    let mut app = making();
-    app.update(connected());
-    app.update(Msg::FactoryMade(Made::Unlinked("it's gone".into())));
-    let said = &app.entries().last().expect("a note").text;
-    assert!(said.contains("isn't linked to it: it's gone."), "{said}");
 }
 
 /// A factory made elsewhere meanwhile opens, and the form is gone with

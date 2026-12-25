@@ -44,8 +44,8 @@ use serde_json::json;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     pub number: i64,
-    /// The project's id; `None` for the factory's own board.
-    pub project: Option<String>,
+    /// The project whose board it's on.
+    pub project: String,
     /// What its column acts as: all that a rule reads (ADR 39).
     pub column: Column,
     /// Which column of its board it was put in, where that isn't one of the
@@ -75,7 +75,7 @@ pub struct Card {
 /// A card to make.
 #[derive(Debug, Clone, Copy)]
 pub struct NewCard<'a> {
-    pub project: Option<&'a str>,
+    pub project: &'a str,
     pub column: Column,
     /// Which column of its board, if it names its own.
     pub column_id: Option<&'a ColumnId>,
@@ -99,7 +99,7 @@ pub enum Set<T> {
 }
 
 impl<T: Clone> Set<T> {
-    fn applied(edit: Option<&Self>, current: Option<&T>) -> Option<T> {
+    pub fn applied(edit: Option<&Self>, current: Option<&T>) -> Option<T> {
         match edit {
             None => current.cloned(),
             Some(Self::Clear) => None,
@@ -154,10 +154,10 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
 
 /// The rank after the last card in a column that acts as `column`: a card
 /// whose own is gone is shown among them, in the same order.
-fn end_of(conn: &Connection, project: Option<&str>, column: Column) -> Result<i64> {
+fn end_of(conn: &Connection, project: &str, column: Column) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT COALESCE(MAX(rank), 0) + 1 FROM cards
-         WHERE project IS ?1 AND column_key = ?2",
+         WHERE project = ?1 AND column_key = ?2",
         params![project, column.as_str()],
         |r| r.get(0),
     )?)
@@ -172,7 +172,7 @@ fn check(by: &Who, change: Change) -> Result<()> {
 fn check_blockers(
     conn: &Connection,
     card: Option<i64>,
-    project: Option<&str>,
+    project: &str,
     blocked_by: &[i64],
 ) -> Result<()> {
     let mut seen = Vec::new();
@@ -188,7 +188,7 @@ fn check_blockers(
         }
         seen.push(other);
         let found = found(conn, other)?;
-        if blocked_by.contains(&other) && found.project.as_deref() != project {
+        if blocked_by.contains(&other) && found.project != project {
             return Err(StoreError::Conflict(format!(
                 "card #{other} is on another board"
             )));
@@ -300,14 +300,13 @@ pub fn get(conn: &Connection, number: i64) -> Result<Option<Card>> {
         .optional()?)
 }
 
-/// The cards of a project's board (the factory's with `None`), column by
-/// column, each in its order.
-pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
+/// The cards of a project's board, column by column, each in its order.
+pub fn on_board(conn: &Connection, project: &str) -> Result<Vec<Card>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM cards WHERE project IS ?1 ORDER BY rank, number"
+        "SELECT {COLUMNS} FROM cards WHERE project = ?1 ORDER BY rank, number"
     ))?;
     let mut cards = stmt
-        .query_map(params![project], from_row)?
+        .query_map([project], from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     cards.sort_by_key(|c| Column::ALL.iter().position(|col| *col == c.column));
     Ok(cards)
@@ -390,7 +389,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: By<'_>) ->
         },
     )?;
     if let Some(blocked_by) = &e.blocked_by {
-        check_blockers(tx.conn(), Some(number), card.project.as_deref(), blocked_by)?;
+        check_blockers(tx.conn(), Some(number), &card.project, blocked_by)?;
     }
     let tainted = match by {
         By::Bot(b) if title || description => runs::tainted(tx.conn(), b.run)?,
@@ -461,7 +460,7 @@ fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
         return Ok(card);
     }
     let number = card.number;
-    let rank = end_of(tx.conn(), card.project.as_deref(), to.acts_as())?;
+    let rank = end_of(tx.conn(), &card.project, to.acts_as())?;
     tx.conn().execute(
         "UPDATE cards SET column_key = ?2, column_id = ?3, rank = ?4, version = version + 1,
              updated_at = ?5
@@ -534,7 +533,7 @@ pub(crate) mod testing {
 
     pub fn new<'a>(title: &'a str, column: Column, assignee: Option<&'a Who>) -> NewCard<'a> {
         NewCard {
-            project: Some("shop"),
+            project: "shop",
             column,
             column_id: None,
             title,
@@ -569,11 +568,11 @@ mod tests {
                 make(tx, "Rotate keys", Column::Backlog)?;
                 make(tx, "Audit cookies", Column::Backlog)?;
                 let elsewhere = NewCard {
-                    project: None,
+                    project: "admin",
                     ..new("Elsewhere", Column::Backlog, None)
                 };
                 create(tx, &elsewhere, &Who::You)?;
-                on_board(tx.conn(), Some("shop"))
+                on_board(tx.conn(), "shop")
             })
             .await
             .unwrap();
@@ -837,7 +836,7 @@ mod tests {
                 let elsewhere = create(
                     tx,
                     &NewCard {
-                        project: Some("admin"),
+                        project: "admin",
                         ..new("Elsewhere", Column::Backlog, None)
                     },
                     &Who::You,

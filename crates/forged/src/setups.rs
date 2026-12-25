@@ -10,14 +10,14 @@
 use crate::context::{self, HISTORY_LIMIT, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
+use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::bot_chat;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
+use forge_core::run::{RunMode, RunStatus};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::setups::{self, Setup, State};
@@ -32,7 +32,7 @@ pub struct Starting {
     pub skill: Slug,
     pub run_id: String,
     pub notice_id: String,
-    pub project: Option<Project>,
+    pub places: Workplaces,
     pub you: Option<Slug>,
     pub secrets: Redactor,
 }
@@ -51,15 +51,11 @@ impl Starting {
         let chat = bot_chat(id);
         // It reads its chat as a run you start there would.
         let history = messages::for_bots(tx.conn(), &chat, HISTORY_LIMIT)?;
-        let project = self.project.as_ref();
-        let workspace = if project.is_some() {
-            WorkspaceKind::Checkout
-        } else {
-            WorkspaceKind::None
-        };
-        let place = Place::of(workspace, project.map(|p| p.id.as_str()));
+        let project = self.places.asked_in(tx.conn(), &chat)?;
+        let place = self.places.find(&project).map_err(StoreError::Conflict)?;
         let you = self.you.as_ref().map(Slug::as_str);
-        let seed = context::seed(factory, bot, Some(&chat), &history, place, you);
+        let works = Place::of(place.checkout(), &project);
+        let seed = context::seed(factory, bot, Some(&chat), &history, works, you);
         let request = context::setup(&self.skill);
         let mode = RunMode::Interactive;
         let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
@@ -74,14 +70,14 @@ impl Starting {
                 channel: &chat,
                 authorization: Authorization::System,
                 mode,
-                workspace,
+                workspace: place.checkout(),
                 parent: None,
                 trigger_message: None,
                 config_snapshot: &self.loaded.snapshot,
                 budget_tokens,
                 budget: budget.as_ref(),
-                project: project.map(|p| p.id.as_str()),
-                workspace_path: project.and_then(|p| p.path.to_str()),
+                project: &project,
+                workspace_path: place.path(),
                 card: None,
                 routine: None,
                 at_commit: None,
@@ -397,7 +393,7 @@ mod tests {
             wait_reason: None,
             authorization,
             mode,
-            workspace: WorkspaceKind::None,
+            workspace: forge_core::run::WorkspaceKind::None,
             root_id: "r".into(),
             parent_id: None,
             depth: 0,
@@ -413,7 +409,7 @@ mod tests {
             created_at_ms: 0,
             updated_at_ms: 0,
             finished_at_ms: None,
-            project: None,
+            project: "app".into(),
             workspace_path: None,
             budget: None,
             running_ms: 0,

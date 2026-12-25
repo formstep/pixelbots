@@ -15,8 +15,9 @@ pub use awaited::{
 };
 pub use calls::{
     all_approvals, approval, approval_notices, approvals, asked_by_runs, assert_refused, budget,
-    call, channels, edit_proposal, events, history, not_done, permission, post, refusal, reload,
-    resolve, restore, rpc, run_detail, runs, snapshots, stored_asks, tainted, trust,
+    call, channels, edit_proposal, events, history, link_folder, make_project, not_done,
+    permission, post, refusal, reload, resolve, restore, rpc, run_detail, runs, snapshots,
+    stored_asks, tainted, trust, works_in,
 };
 pub use model::{
     all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
@@ -26,10 +27,8 @@ pub use model::{
 use forge::Client;
 use forge_core::{Clock, SystemClock};
 use forge_llm::{FakeProvider, FakeTurn};
-use forge_proto::{
-    Notification, PathParams, ProjectInfo, ProjectLinkParams, SubscribeParams, SubscribeResult,
-    method,
-};
+use forge_proto::{Notification, PathParams, SubscribeParams, SubscribeResult, method};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,6 +71,10 @@ pub struct Daemon {
 /// The test Mac's name.
 pub const MAC: &str = "test-mac";
 
+/// The testkit factory's main project: registered without a folder, it's
+/// named after the factory.
+pub const MAIN: &str = "test-factory";
+
 /// The real clock, moved ahead as a Mac's is when it wakes: timers didn't
 /// go on meanwhile.
 #[derive(Debug, Default)]
@@ -107,7 +110,8 @@ impl Daemon {
         Self::serve(turns, root, factory).await
     }
 
-    /// Like [`Daemon::start_with`], with a new project linked as `app`.
+    /// Like [`Daemon::start_with`], with its main project working in a new
+    /// folder, `app`.
     pub async fn start_in_app(
         turns: impl IntoIterator<Item = FakeTurn>,
         setup: impl FnOnce(&Path),
@@ -327,27 +331,18 @@ impl Daemon {
             .expect("suspend the run");
     }
 
-    /// Link `dir` as the project `app`; returns its real path.
+    /// Link `dir` as the folder `app`, which the main project works in from
+    /// now on; returns its real path.
     pub async fn link(&self, dir: &Path) -> PathBuf {
-        let linked: ProjectInfo = self
-            .client()
-            .await
-            .call(
-                method::PROJECT_LINK,
-                ProjectLinkParams {
-                    factory: None,
-                    project: "app".into(),
-                    path: dir.display().to_string(),
-                },
-            )
-            .await
-            .expect("link the project");
+        let client = self.client().await;
+        let linked = link_folder(&client, "app", dir).await;
+        works_in(&client, MAIN, "app").await;
         PathBuf::from(linked.path)
     }
 
     /// Another factory on this Mac, `zeta`, which `setup` may change first,
-    /// with `project` linked in it as `app`. Its folder must outlive the
-    /// daemon.
+    /// with `project` linked in it as the folder `app`, where its main
+    /// project works. Its folder must outlive the daemon.
     pub async fn another_factory(
         &self,
         project: &Path,
@@ -360,29 +355,30 @@ impl Daemon {
         setup(other.path());
         let client = self.client().await;
         let path = |at: &Path| at.display().to_string();
-        let folder = PathParams {
-            path: path(other.path()),
-        };
-        let _: serde_json::Value = client
-            .call(method::FACTORY_REGISTER, folder)
-            .await
-            .expect("register");
-        let link = ProjectLinkParams {
-            factory: Some("zeta".into()),
-            project: "app".into(),
-            path: path(project),
-        };
-        let _: ProjectInfo = client
-            .call(method::PROJECT_LINK, link)
-            .await
-            .expect("link the project");
+        let folder = json!({ "name": "app", "path": path(project) });
+        for (method, params) in [
+            (
+                method::FACTORY_REGISTER,
+                json!({ "path": path(other.path()) }),
+            ),
+            (
+                method::FOLDER_LINK,
+                json!({ "factory": "zeta", "folder": folder }),
+            ),
+            (
+                method::PROJECT_CHANGE,
+                json!({ "factory": "zeta", "name": "zeta", "folder": { "to": "app" } }),
+            ),
+        ] {
+            let _: serde_json::Value = call(&client, method, params).await;
+        }
         other
     }
 
-    /// A new project with these files, linked as `app`; it's there as long
-    /// as what's returned.
+    /// A new project folder with these files, linked as `app`, where the main
+    /// project works; it's there as long as what's returned.
     pub async fn new_project(&self, files: &[(&str, &str)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("a project");
+        let dir = tempfile::tempdir().expect("a folder");
         for (path, text) in files {
             forge_testkit::write(dir.path(), path, text);
         }
@@ -390,18 +386,45 @@ impl Daemon {
         dir
     }
 
-    /// Link `dir` as project `app` the way a hand-edited or older
-    /// `local.toml` does, past the checks `project.link` makes: forged
+    /// Make the project `name`, which works in a folder of that name that
+    /// isn't linked on this Mac: forged restarts to read it.
+    pub async fn project_elsewhere(&mut self, name: &str) {
+        self.stop().await;
+        let slug = forge_core::Slug::new(name).expect("a slug");
+        let new = forge_store::projects::NewProject {
+            folder: Some(slug.clone()),
+            name: slug,
+            about: String::new(),
+            columns: None,
+            bots: Vec::new(),
+        };
+        let now = self.clock.now_ms();
+        let make = move |tx: &mut forge_store::Tx<'_>| forge_store::projects::make(tx, &new);
+        self.store().write(now, make).await.expect("the project");
+        self.boot().await;
+    }
+
+    /// Link `dir` as [`Daemon::link`] does, but the way a hand-edited
+    /// `local.toml` does, past the checks `folder.link` makes: forged
     /// restarts to read it.
     pub async fn link_in_local_toml(&mut self, dir: &Path) {
         self.stop().await;
         let local = self.home.path().join("factories/test-factory/local.toml");
         let text = format!(
-            "{}\n[projects.app]\npath = {:?}\n",
+            "{}\n[folders.app]\npath = {:?}\n",
             std::fs::read_to_string(&local).unwrap_or_default(),
             dir.display().to_string()
         );
         std::fs::write(&local, text).expect("write local.toml");
+        let slug = |s| forge_core::Slug::new(s).expect("a slug");
+        let there = forge_store::projects::Change {
+            folder: Some(forge_store::cards::Set::To(slug("app"))),
+            ..forge_store::projects::Change::default()
+        };
+        let named = move |tx: &mut forge_store::Tx<'_>| {
+            forge_store::projects::change(tx, &slug(MAIN), &there)
+        };
+        self.store().write(0, named).await.expect("it works there");
         self.boot().await;
     }
 

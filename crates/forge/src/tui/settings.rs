@@ -11,11 +11,10 @@
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
 //! only here, beyond what their own modules do: switching a routine on
-//! this Mac (`routines`), which project is the default (`projects`) and
-//! a secret's value or a server's connection (`secrets`).
+//! this Mac (`routines`) and a secret's value or a server's connection
+//! (`secrets`).
 
 pub mod lines;
-pub mod projects;
 
 use super::app::{App, Effect, Focus, Screen};
 use super::details::Details;
@@ -24,7 +23,6 @@ use super::view::{self, SettingsWalk};
 use anyhow::Context;
 use forge_proto::ProjectInfo;
 use lines::Line;
-use projects::DefaultProject;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -233,11 +231,9 @@ pub struct Settings {
     pub file: Option<PathBuf>,
     /// The line selected; `App::settings_line` is the one the keys are on.
     pub selected: Line,
-    /// The factory's projects and their folders, once forged listed them,
-    /// or why it couldn't.
+    /// The factory's projects and their folders, the main one first and
+    /// then by name, once forged listed them, or why it couldn't.
     pub projects: Option<Result<Vec<ProjectInfo>, String>>,
-    /// Which of them is the default, as it's changed here.
-    pub default_project: DefaultProject,
     /// Whether `/secrets` opened the screen, to land on the secrets once
     /// they're listed.
     pub to_secrets: bool,
@@ -257,7 +253,6 @@ impl Default for Settings {
             file: None,
             selected: Line::default(),
             projects: None,
-            default_project: DefaultProject::default(),
             to_secrets: false,
             resizing: None,
             read: None,
@@ -347,9 +342,6 @@ impl App {
                 return self.change_setting(*setting);
             }
             (KeyCode::Char('d'), Line::Mac(Setting::Sidebar)) => self.panes.wanted = None,
-            (KeyCode::Enter | KeyCode::Char(' '), Line::Project(id)) => {
-                return self.keep_line_shown(|app| app.ask_for_default(id));
-            }
             (KeyCode::Enter | KeyCode::Char(' '), Line::Routine(name)) => {
                 return self.keep_line_shown(|app| app.routines.switch(name));
             }
@@ -359,6 +351,18 @@ impl App {
             (KeyCode::Char('d'), Line::Secret(_) | Line::Server(_)) => self.ask_to_delete(&line),
             _ => {}
         }
+        Vec::new()
+    }
+
+    /// The projects as they are now, in the order the board has them.
+    pub(in crate::tui) fn projects_listed(
+        &mut self,
+        mut listed: Result<Vec<ProjectInfo>, String>,
+    ) -> Vec<Effect> {
+        if let Ok(projects) = &mut listed {
+            projects.sort_by(|a, b| (!a.main, &a.name).cmp(&(!b.main, &b.name)));
+        }
+        self.keep_line_shown(|app| app.settings.projects = Some(listed));
         Vec::new()
     }
 
@@ -712,7 +716,7 @@ pub(crate) mod tests {
                     assert_eq!(space, (Vec::new(), before(on_factory, &line)));
                     continue;
                 }
-                Line::Mac(_) | Line::Project(_) | Line::Routine(_) => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Routine(_) => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
@@ -827,10 +831,6 @@ pub(crate) mod tests {
             (
                 Line::Mac(Setting::Sidebar),
                 "↑/↓ setting   tab ask   ⏎ change   esc screens",
-            ),
-            (
-                Line::Project("docs".into()),
-                "↑/↓ setting   tab ask   ⏎ make it the default   esc screens",
             ),
             (
                 Line::Routine("review-on-commit".into()),

@@ -210,7 +210,7 @@ mod tests {
             created_at_ms: 0,
             updated_at_ms: 0,
             finished_at_ms: None,
-            project: None,
+            project: "app".into(),
             workspace_path: None,
             budget: None,
             running_ms: 0,

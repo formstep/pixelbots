@@ -111,7 +111,7 @@ impl Agent {
                     )));
                 };
                 let you = you.as_ref().map(forge_core::Slug::as_str);
-                let place = Place::of(asker.workspace, asker.project.as_deref());
+                let place = Place::of(asker.workspace, &asker.project);
                 // Its memories are found for the question.
                 let seed = context::seed(factory, bot, None, &[], place, you);
                 let (to, text) = (&question.bot, &question.text);
@@ -137,7 +137,7 @@ impl Agent {
                         config_snapshot: &loaded.snapshot,
                         budget_tokens,
                         budget: budget.as_ref(),
-                        project: asker.project.as_deref(),
+                        project: &asker.project,
                         workspace_path: asker.workspace_path.as_deref(),
                         card: None,
                         routine: None,
