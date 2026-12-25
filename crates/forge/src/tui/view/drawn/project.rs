@@ -3,19 +3,21 @@
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge a_projects_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge what_isnt_where_you_are_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::{assert_holds, buffer, rows};
-use crate::tui::app::{App, Focus, Msg};
+use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, running};
+use crate::tui::drafts::tests::{refused, sent_from_here, write};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{press, run, type_text};
-use crate::tui::messages::tests::{none_said, unread};
+use crate::tui::messages::tests::{none_said, page, unread};
 use crate::tui::project::Lit;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, cards_of, forty, on, resize};
 use crate::tui::theme::Theme;
-use forge_proto::{CardColumn, RunStatus};
+use forge_proto::{CardColumn, LEAD_CHAT, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
@@ -99,6 +101,55 @@ const STATES: &[State] = &[
     }),
 ];
 
+/// What's said where you are of a message or a card that's elsewhere.
+const ELSEWHERE: &[State] = &[
+    ("Not sent, from the files", || {
+        let mut app = forty();
+        app.show(Screen::Files, Focus::Within);
+        not_sent(app)
+    }),
+    ("Not sent, under the list", || {
+        let mut app = forty();
+        resize(&mut app, SMALLEST);
+        not_sent(app)
+    }),
+    ("Not sent, on a card under the list", || {
+        let mut app = forty();
+        resize(&mut app, SMALLEST);
+        on(&mut app, 83);
+        not_sent(app)
+    }),
+    ("A card that can't be opened from what waits", || {
+        let mut app = forty();
+        resize(&mut app, SMALL);
+        cards_of(&mut app, "shop", Vec::new());
+        app.update(Msg::History {
+            channel: LEAD_CHAT.into(),
+            page: page(LEAD_CHAT, 60, None),
+        });
+        app.go_to_chat(LEAD_CHAT, Focus::Navigating);
+        app.scroll_chat(-20);
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "#80",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        app.open_waiting();
+        settle(&mut app);
+        press(&mut app, KeyCode::Char('o'));
+        app
+    }),
+];
+
+/// `app` once a message from its prompt wasn't sent, and another is begun.
+fn not_sent(mut app: App) -> App {
+    let message = sent_from_here(&mut app, "Keep the comma");
+    write(&mut app, "And the quotes");
+    refused(&mut app, message);
+    app
+}
+
 /// `csv-export`'s four cards, two of which ask you.
 fn four() -> App {
     use CardColumn::{Done, InProgress, Ready};
@@ -135,7 +186,25 @@ fn asks() -> App {
 
 #[test]
 fn a_projects_page_as_drawn() {
-    for (name, state) in STATES {
+    as_drawn(STATES);
+}
+
+#[test]
+fn what_isnt_where_you_are_as_drawn() {
+    as_drawn(ELSEWHERE);
+}
+
+#[test]
+fn every_sketch_is_of_a_state() {
+    for (sketched, ..) in SKETCHES {
+        let mut states = STATES.iter().chain(ELSEWHERE);
+        assert!(states.any(|(name, _)| name == sketched), "{sketched}");
+    }
+}
+
+/// Print each state in every size, and hold it to its sketches.
+fn as_drawn(states: &[State]) {
+    for (name, state) in states {
         for size in [SMALLEST, SMALL, BIG] {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let mut app = state();
@@ -153,12 +222,6 @@ fn a_projects_page_as_drawn() {
                 }
             }
         }
-    }
-    for (sketched, ..) in SKETCHES {
-        assert!(
-            STATES.iter().any(|(name, _)| name == sketched),
-            "{sketched}"
-        );
     }
 }
 
@@ -365,5 +428,29 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         80,
         "── #83 is no longer in shop ────────────────────────────────────────────────────
    Write to developer, and it works on · @ another bot",
+    ),
+    (
+        "Not sent, from the files",
+        60,
+        "── × not sent, it's in Travis's chat: can't reach forged ───
+   And the quotes",
+    ),
+    (
+        "Not sent, from the files",
+        80,
+        "── × not sent, it's in Travis's chat: can't reach forged ───────────────────────
+   And the quotes",
+    ),
+    (
+        "Not sent, under the list",
+        60,
+        "── × not sent, it's in #shop: can't reach forged ───────────
+   And the quotes",
+    ),
+    (
+        "Not sent, on a card under the list",
+        60,
+        "── × not sent, it's on #83: can't reach forged ─────────────
+   And the quotes",
     ),
 ];

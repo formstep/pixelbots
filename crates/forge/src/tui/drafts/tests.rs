@@ -7,7 +7,7 @@ use crate::tui::composer::Outgoing;
 use crate::tui::keys::tests::{ctrl, press, type_text};
 use crate::tui::page_prompt::Said;
 use crate::tui::project::Lit;
-use crate::tui::project::tests::{forty, on};
+use crate::tui::project::tests::{SMALL, SMALLEST, forty, on, resize};
 use crate::tui::view::tests::screen;
 use ratatui::crossterm::event::KeyCode;
 
@@ -24,7 +24,7 @@ pub(crate) fn all(app: &App) -> Vec<(String, String, ComposerMode)> {
 }
 
 /// `words` written in the prompt of the list's lit row, and back on it.
-fn write(app: &mut App, words: &str) {
+pub(crate) fn write(app: &mut App, words: &str) {
     press(app, KeyCode::Tab);
     type_text(app, words);
     press(app, KeyCode::Esc);
@@ -106,6 +106,11 @@ fn a_draft_that_is_there_already_stays_there() {
 /// Sent from the prompt of `place`, and on its way.
 fn sent(app: &mut App, place: Lit, words: &str) -> Outgoing {
     app.light(place);
+    sent_from_here(app, words)
+}
+
+/// Sent from the prompt that's here, and on its way.
+pub(crate) fn sent_from_here(app: &mut App, words: &str) -> Outgoing {
     press(app, KeyCode::Tab);
     type_text(app, words);
     let message = app.outgoing().expect("a message");
@@ -115,7 +120,7 @@ fn sent(app: &mut App, place: Lit, words: &str) -> Outgoing {
     message
 }
 
-fn refused(app: &mut App, message: Outgoing) {
+pub(crate) fn refused(app: &mut App, message: Outgoing) {
     app.update(Msg::Posted {
         message,
         answer: Err("can't reach forged.".into()),
@@ -176,6 +181,46 @@ fn a_message_that_finds_another_draft_in_its_place_is_said_whole() {
             assert_eq!(notes(&mut app, place.clone()), says, "{place:?}");
             assert_eq!(app.composer.text(), "And the quotes", "{place:?}");
         }
+    }
+}
+
+/// Beside the messages the first one's note speaks for itself: the rule goes
+/// on about the draft it stands over.
+#[test]
+fn when_two_messages_arent_posted_the_rule_keeps_to_the_one_in_the_prompt() {
+    let mut app = forty();
+    let first = sent(&mut app, Lit::Name, "Keep the comma");
+    let second = sent(&mut app, Lit::Name, "And the quotes");
+    refused(&mut app, second);
+    refused(&mut app, first);
+    assert_eq!(app.composer.text(), "And the quotes");
+    let why = Said::Refused("can't reach forged.".into());
+    assert_eq!(app.page_said(), Some(&why));
+    let says = ["forge: can't reach forged. You wrote: Keep the comma"];
+    assert_eq!(notes(&mut app, Lit::Name), says);
+}
+
+/// Under 64 columns the list covers what that place says, so the prompt
+/// says where it is, until the place itself is on screen.
+#[test]
+fn a_message_that_finds_another_draft_under_the_list_is_said_on_the_rule() {
+    for (place, at) in [(Lit::Name, "in #shop"), (Lit::Card(83), "on #83")] {
+        let mut app = forty();
+        resize(&mut app, SMALLEST);
+        let message = sent(&mut app, place.clone(), "Keep the comma");
+        write(&mut app, "And the quotes");
+        refused(&mut app, message.clone());
+        let shown = screen(&app, SMALLEST.0, SMALLEST.1);
+        let rule = format!("── × not sent, it's {at}: can't reach forged ─");
+        assert!(shown.contains(&rule), "{shown}");
+        assert_eq!(app.composer.text(), "And the quotes", "{at}");
+
+        resize(&mut app, SMALL);
+        assert_eq!(app.page_said(), None, "{at}: it's said beside the list");
+        resize(&mut app, SMALLEST);
+        assert_eq!(app.page_said(), None, "{at}: and has been");
+        let says = ["forge: can't reach forged. You wrote: Keep the comma"];
+        assert_eq!(notes(&mut app, place.clone()), says, "{at}");
     }
 }
 

@@ -407,6 +407,34 @@ fn a_message_that_is_refused_says_why_as_a_failure() {
     assert!(long.ends_with('…') && long.chars().count() <= 74, "{long}");
 }
 
+/// Over another draft its reason alone would read as that one's: where the
+/// message is comes first, and a narrow window cuts the reason.
+#[test]
+fn a_message_that_is_refused_over_another_draft_says_where_it_is() {
+    use crate::tui::drafts::tests::{sent_from_here, write};
+    let said = |why: &str, size| {
+        let mut app = crate::tui::project::tests::forty();
+        app.show(Screen::Files, Focus::Within);
+        let message = sent_from_here(&mut app, "split it");
+        write(&mut app, "and");
+        let answer = Err(why.into());
+        app.update(Msg::Posted { message, answer });
+        let [rule, text] = prompt(&sized(app, size), &Theme::color(), size);
+        assert_eq!(text, format!("{EDGE}and"));
+        words(&rule)
+    };
+    let whole = "× not sent, it's in Travis's chat: can't reach forged";
+    let gone = "can't reach forged: No such file or directory (os error 2)";
+    for size in [(60, 20), SMALL] {
+        assert_eq!(said("can't reach forged", size), [whole], "{size:?}");
+        let [cut] = &*said(gone, size) else {
+            panic!("one thing");
+        };
+        let place = "× not sent, it's in Travis's chat: can't";
+        assert!(cut.starts_with(place) && cut.ends_with('…'), "{cut}");
+    }
+}
+
 /// Under the list of what you could write, neither the ends of a rule nor
 /// the mark of the picked card stand beside it.
 #[test]

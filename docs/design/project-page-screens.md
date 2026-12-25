@@ -508,10 +508,13 @@ Its columns keep their names and order. What a column acts as decides whether it
   `loading what was said…` only if nothing of the card had loaded.
 - **A message that isn't posted** is the draft again of the place it was for. If you're there the prompt's rule
   says why; else that place does, as `forge: ‹why›`. If another draft is there, that place says
-  `forge: ‹why›. You wrote: ‹text›`, the text whole.
+  `forge: ‹why›. You wrote: ‹text›`, the text whole. A page that shows no messages then says on the prompt's
+  rule `× not sent, it's in Travis's chat: ‹why›`. So does a project's list under 64 columns, which covers them:
+  `it's in #shop`, or `it's on #83` on a card, until your next key on the list or
+  until that place is on screen.
 - **A card that can't be opened** says so in the chat you're in: `the boards are still loading; try again in a
   moment`, `can't open #97: the boards didn't load: ‹why›`, or, once every board is here, `there's no card #97`.
-  Asked for from what waits, it opens that chat, which has room to say it.
+  Asked for from what waits, it opens that chat at its newest message, where the line stands.
 - **An ask that's cut** is cut at the latest where a bot's words go on with a row of nothing but blanks, so no
   words behind them stand alone above the answers.
 

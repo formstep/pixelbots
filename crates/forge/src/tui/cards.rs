@@ -55,11 +55,14 @@ impl App {
                     format!("can't open #{number}: the boards didn't load: {why}")
                 }
             };
-            // Waiting and the board have no place for it.
+            // Waiting and the board have no place for it. The chat may have
+            // been left scrolled up, and the line is its last.
             let effects = if self.screen == Screen::Chat {
                 Vec::new()
             } else {
-                self.show(Screen::Chat, Focus::Navigating)
+                let effects = self.show(Screen::Chat, Focus::Navigating);
+                self.show_newest();
+                effects
             };
             self.note(&why);
             return effects;
@@ -129,7 +132,7 @@ mod tests {
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::projects::tests::{listed, project, shop};
-    use forge_proto::{Actor, CardColumn, CardDetail};
+    use forge_proto::{Actor, CardColumn, CardDetail, LEAD_CHAT};
     use ratatui::crossterm::event::KeyCode;
 
     fn with_cards() -> App {
@@ -352,6 +355,44 @@ mod tests {
             assert!(!app.were_whats_missing("/board"), "{key}");
             assert_ne!(app.focus, Focus::Typing, "{key}");
         }
+    }
+
+    /// Its line is the chat's last, and you may have left the chat scrolled up.
+    #[test]
+    fn from_what_waits_it_is_said_at_the_chats_newest_message() {
+        use crate::tui::keys::asks::tests::{ask, settle};
+        use crate::tui::messages::Place;
+        use crate::tui::messages::tests::page;
+        use crate::tui::project::tests::{SMALL, cards_of, forty, resize};
+        use crate::tui::view::tests::{flat, screen};
+        let mut app = forty();
+        resize(&mut app, SMALL);
+        cards_of(&mut app, "shop", Vec::new());
+        app.update(Msg::History {
+            channel: LEAD_CHAT.into(),
+            page: page(LEAD_CHAT, 60, None),
+        });
+        app.go_to_chat(LEAD_CHAT, Focus::Navigating);
+        app.scroll_chat(-20);
+        let left_at = app.place_here().clone();
+        assert_ne!(left_at, Place::Newest);
+
+        // Within the chat you're reading where you are.
+        app.open_card(97);
+        assert_eq!(*app.place_here(), left_at);
+
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "#80",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        app.open_waiting();
+        settle(&mut app);
+        press(&mut app, KeyCode::Char('o'));
+        let shown = flat(&screen(&app, SMALL.0, SMALL.1));
+        assert!(shown.contains("the boards are still loading"), "{shown}");
+        assert_eq!(*app.place_here(), Place::Newest);
     }
 
     #[test]

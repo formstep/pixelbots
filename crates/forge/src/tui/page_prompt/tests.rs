@@ -554,7 +554,11 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
         message: message.clone(),
         answer: answer.clone(),
     });
-    assert_eq!(refusal(&app), why);
+    let not_sent = Said::NotSent {
+        channel: "shop".into(),
+        why: why.into(),
+    };
+    assert_eq!(app.page_said(), Some(&not_sent), "it isn't about this one");
     assert_eq!(app.composer.text(), "and");
     app.show(Screen::Chat, Focus::Typing);
     let last = app.entries().last().expect("a note");

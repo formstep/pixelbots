@@ -269,6 +269,7 @@ impl App {
     pub(super) fn settled(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
         effects.extend(self.settle_project());
         self.settle_page();
+        self.settle_said();
         effects
     }
 

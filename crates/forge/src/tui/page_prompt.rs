@@ -90,6 +90,9 @@ pub enum Said {
     Wrong(String),
     /// Why it wasn't; what you wrote is still in the prompt.
     Refused(String),
+    /// Why an earlier message wasn't: another draft is in the prompt, and
+    /// the message stands in `channel`, which isn't on screen.
+    NotSent { channel: String, why: String },
     /// `card` was lit in the list of `project` and isn't one of its any more.
     Gone { card: u64, project: String },
 }
@@ -257,6 +260,14 @@ impl App {
         }
     }
 
+    /// A message that wasn't sent speaks for itself once the place it stands
+    /// in is on screen.
+    pub(super) fn settle_said(&mut self) {
+        if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
+            self.unsay();
+        }
+    }
+
     /// Say nothing more of the last `⏎`.
     pub(super) fn unsay(&mut self) {
         self.page_prompt.said = None;
@@ -379,11 +390,12 @@ impl App {
         let Outgoing { channel, text, .. } = sent;
         let here = self.writes_in(&channel);
         if !self.give_back(&channel, &text) {
-            let end = why.trim_end_matches('.');
-            self.note_in(channel, &format!("forge: {end}. You wrote: {text}"));
-            // A page that shows no messages has only its prompt to say it.
-            if here && self.screen != Screen::Chat {
-                self.refuse(why);
+            let why = why.trim_end_matches('.').to_string();
+            let note = format!("forge: {why}. You wrote: {text}");
+            self.note_in(channel.clone(), &note);
+            // Where no messages show, only the prompt can say it.
+            if here && !self.shows_a_place() {
+                self.say_on_page(Said::NotSent { channel, why });
             }
         } else if here {
             self.refuse(why);

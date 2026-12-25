@@ -16,7 +16,7 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::{clean, place as chat_name};
+use forge::text::{at_place, clean, place as chat_name};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
@@ -203,6 +203,12 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         Said::Refused(why) => {
             let (why, style) = failure(why, t);
             return Line::styled(tail_cut(&why, width), style);
+        }
+        // The place first: a narrow window cuts the reason.
+        Said::NotSent { channel, why } => {
+            let at = at_place(channel, &app.leads_chat());
+            let (says, style) = failure(&format!("not sent, it's {at}: {why}"), t);
+            return Line::styled(tail_cut(&says, width), style);
         }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
         Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),

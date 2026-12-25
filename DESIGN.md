@@ -224,7 +224,8 @@ column, so nothing a bot wrote starts a row where a name does.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in #shop`, or `×` and why
-  it wasn't sent. A message that goes to a card names it first: `goes to #80, and starts developer`,
+  it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in Travis's
+  chat: can't reach forged`). A message that goes to a card names it first: `goes to #80, and starts developer`,
   `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
   rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
   before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
