@@ -10,13 +10,13 @@
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title"><i class="sym sym-number"></i>csv-export</span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title"><i class="sym sym-number"></i>csv-export</span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
   <div class="edge-top"></div>
-  <div class="content above-field">
+  <div class="content above-dock">
     <div class="chat">
       <div class="says">
         <div class="who"><span class="spark bot-teal" aria-hidden="true">✺</span><span class="bot-teal">qa</span> <span class="muted">yesterday 15:20</span></div>
-        <div class="fold" role="button"><i class="sym sym-chevron-right"></i>ran 4 commands</div>
+        <div class="fold" role="button"><i class="sym sym-chevron-right"></i><span>ran 4 commands</span></div>
         <p class="md-heading">What I tested</p>
         <div class="table"><span class="th">Browser</span><span class="th">Rows</span><span class="th">Result</span>
           <span>Safari</span><span>10,000</span><span>ok, 2.1 s</span>
@@ -24,19 +24,18 @@
           <span>Firefox</span><span>10,000</span><span>ok, 2.4 s</span></div>
         <ul><li>The file opens in Numbers and in Excel.</li><li>Dates are ISO 8601, in UTC.</li></ul>
         <p>The full log follows.</p>
-        <div class="code-block"><span class="lang">text</span>running 38 tests
-test export::csv::header ... ok
-test export::csv::escapes_quotes ... ok
-test export::csv::streams_in_chunks ... ok
-test export::csv::empty_shop ... ok</div>
+        <!-- 5 of the 40 lines the app shows, so that what follows the block is on the page -->
+        <div class="code-block"><span class="lang">text</span><span class="l">running 38 tests</span><span class="l">test export::csv::header ... ok</span><span class="l">test export::csv::escapes_quotes ... ok</span><span class="l">test export::csv::streams_in_chunks ... ok</span><span class="l">test export::csv::empty_shop ... ok</span></div>
         <div class="show-more" role="button">Show all 212 lines</div>
         <div class="show-more" role="button">Show all 48,210 characters</div>
       </div>
     </div>
   </div>
   <span class="bar-button round to-newest" role="button" aria-label="To the newest message"><i class="sym sym-arrow-down"></i></span>
-  <div class="edge-field"></div>
-  <div class="composer"><div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="sym sym-plus"></i></span><span class="words">Ask Travis</span><span class="field-button send" role="button" aria-label="Send"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div></div>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask Travis, or another bot with @">Ask Travis<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Travis"><span class="spark" aria-hidden="true">✹</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+  </div>
   <div class="home"></div>
 </div>
 </body>

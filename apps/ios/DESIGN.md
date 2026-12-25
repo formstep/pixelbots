@@ -311,9 +311,9 @@ At the top: solid to the lower edge of the bar, or of the reach line under it, a
 below. Over the dock: solid `space-s` above it, clear at `space-2xl`:
 
 - **At the top,** nothing shows through behind the bar's title or between its buttons. What
-  scrolls away is gone by the bar's lower edge. The fade comes with the scrolling: there's none
-  while the list rests at its top, so a first line right under the bar has its whole color, and all
-  of it once the list has scrolled `space-l`.
+  scrolls away is gone by the bar's lower edge. The fade comes with the scrolling. While the list
+  rests at its top there's none, so a first line right under the bar has its whole color. Once the
+  list has scrolled `space-l`, the fade is whole.
 - **Over the dock,** what scrolls is gone before the prompt begins, however tall the prompt has
   grown and also with a line over it. No part of a line stands at the prompt's edge, and nothing
   shows beside or under the prompt and the tabs.
@@ -541,20 +541,20 @@ where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored a
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
 | Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide |
-| Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `bad` with `xmark`, then "Send again" and "Delete" |
+| Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `bad` with `xmark` on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart |
 | A bot's message | `.says` | Body, full width, no bubble. `.who` over it, in every chat: spark, name in the bot's hue (Subheadline semibold), time muted |
-| What a bot did | `.fold` | 44 high to tap. `chevron.right`, "read 3 files, ran 1 command"; Subheadline, muted. Open: `.steps`, one line each, a failed one with `xmark` in `bad` |
+| What a bot did | `.fold` | 44 high to tap. `chevron.right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". Open: `chevron.down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + lead`; a failed step's `xmark`, in `bad`, hangs before its verb |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
-| A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Body semibold in `text`. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
+| A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Body semibold in `text`. A table is Subheadline, a cell one line unless it's wider than the screen's text. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | A block caret after the last word, which never stands on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `diamond.fill` in `accent-fill`, the ask's head, `chevron.right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `photo` and "no longer kept" on `raised` |
-| To the newest | `.to-newest` | A round glass button with `arrow.down`, centered over the prompt, only when you've scrolled up. Not in Travis's chat while something waits: the Waiting mark goes to the same place |
+| To the newest | `.to-newest` | A round glass button with `arrow.down`, centered, `space-m` over the prompt, only when you've scrolled up. Not in Travis's chat while something waits: the Waiting mark goes to the same place |
 
 - **Your bubble is `panel`, not amber.** Amber is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and yours never out of one.
@@ -627,7 +627,9 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   `accent-fill` when there is (`.ready`). The cursor is `text`, and so is the bot you name, in
   semibold.
 - **Attached pictures** stand in the prompt above the text, 68 square, each with a remove button
-  whose tap area is `tap` by `tap`.
+  whose tap area is `tap` by `tap`. They stay while the words under them scroll, so you see what you
+  send. When the largest sizes leave no whole line for the words, the pictures go while you write, and
+  the line over the prompt is only its bot and card: "designer, on #62". VoiceOver reads both whole.
 - **It grows** to six lines, or until its top is `space-s` under the top bar, then scrolls inside.
   At the accessibility sizes the text stands over the two buttons once you write.
 - **At rest at the accessibility sizes,** while you aren't writing, it shows at most the first two
@@ -814,7 +816,7 @@ Draw and build each for every screen. A screen isn't done without them.
 |---|---|
 | First load | The bar, the page's name and the dock at once. Nothing else for 400 ms, then three skeleton rows |
 | Empty | One muted sentence under the page's name that says what would be here and how it comes about |
-| Long | Text over 4,000 characters or a block over 40 lines ends in "Show all 48,210 characters" or "Show all 212 lines". A list over its limit ends in "Show all 37". An ask shows everything |
+| Long | Text over 12,000 characters or a block over 40 lines ends in "Show all 48,210 characters" or "Show all 212 lines". A list over its limit ends in "Show all 37". An ask shows everything |
 | Failed | The Mac's words where the thing would be, with "Try again" when that can help. What was already shown stays |
 | Mac away | The reach line. Content as it stood, counters that would go stale removed, working sparks still, answers and Stop off with "Connect to answer", the prompt on |
 | Not known | A state or a kind the app doesn't know is its word in muted with no mark. An ask it doesn't know says so and sends you to the Mac |
@@ -894,7 +896,7 @@ draft while the prompt rests.
 | The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
-| The asks' sheets, some chats, routines, runs, settings and first run in the new look | Their mockups have the new colors and the old layout. This file holds where they differ | The designer, with their milestones |
+| The asks' sheets, pictures in a chat, routines, runs, settings and first run in the new look | Their mockups have the new colors and the old layout. This file holds where they differ | The designer, with their milestones |
 
 ## The screens
 
@@ -926,16 +928,17 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `travis-loading`, `travis-failed` | The skeleton, the failure | It's the first screen anyone sees: the bar and the dock are there at once. What was shown stays |
 | `travis-empty` | The one sentence | It says what to do first. The prompt is on |
 | `chat` | The newest words, over what waits | Yours in a bubble, the bot's without. Stop is at the trailing edge. "4 waiting" is the last line |
-| `chat-held` | "Not sent yet" under your message | A held message looks sent to nobody: it says so |
-| `chat-ask` | The ask's notice | The notice is the Mac's line for the ask and opens it: no answer is given from the chat |
-| `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways. The count is said |
+| `chat-held` | "Not sent yet" under your message | Travis's chat with the Mac away. A held message says it isn't sent. What a stopped run had written stays, and who stopped it is said |
+| `chat-ask` | The ask's notice | `card-asks` with the fold open. The step that failed has its mark. The notice opens the ask: no answer is given from the chat |
+| `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
 | `project`, `project-long`, `project-long-end` | The Chat row, then the amber diamonds | One list. A card's number is muted, its title isn't and wraps whole. Backlog and Done show five and say how many there are. An empty column is its label alone |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The head and the Chat row are there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |
 | `project-chat`, `project-lines`, `project-chat-empty` | The newest line | Forge's lines are muted with a mark. A bot's words under one are how its message begins |
 | `project-about` | The instructions, whole | Says that every bot follows them here, and who changes them |
-| `project-writing`, `project-pictures` | The pictures | The line over the prompt says which bot sending starts. "from outside" stands under a picture that is. A picture not kept says so |
+| `project-writing` | Your words and the pictures over them | The line over the prompt says which bot sending starts, and on which card |
+| `project-pictures` | The pictures | "from outside" stands under a picture that is. A picture not kept says so |
 | `project-mention` | The bots that can be named | Each chip is 44 high |
 | `picture`, `picture-outside` | The picture, whole | The line under it says a bot made it, and that Forge never asks anything inside one |
 | `ask-question`, `ask-question-words` | The question in its box | Every choice whole. The warning about content from outside stands above the choices |

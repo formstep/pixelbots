@@ -230,8 +230,6 @@ b, strong { font-weight: 600; }
 .content.newest > .reach { margin-bottom: auto; flex: none; }
 .content.newest > .chat { min-height: 0; overflow: hidden; justify-content: flex-end; }
 .content.newest > .chat > * { flex: none; }
-.content.above-field.taller { padding-bottom: calc(var(--foot) + 148px); }   /* a line and the bots' names over the field */
-.content.above-field.tallest { padding-bottom: calc(var(--foot) + 208px); }  /* a line, pictures and two lines of text */
 .content.wide { padding: 0 var(--space-3xl); }
 
 /* The system's tab bar. */
@@ -382,8 +380,9 @@ b, strong { font-weight: 600; }
 .mine { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-s); }
 .bubble { background: var(--panel); border-radius: var(--r-bubble); padding: 10px var(--space-l); line-height: calc(var(--line) + 2px); overflow-wrap: anywhere; }
 .under { color: var(--muted); font: 400 var(--footnote) var(--sans); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px var(--space-m); }
-.under .bad { display: inline-flex; align-items: center; gap: 6px; }
+.under .bad { display: inline-flex; align-items: baseline; gap: 6px; }
 .under .sym { font-size: 0.8em; }
+[data-size^="ax"] .under { row-gap: var(--space-s); }
 .pictures { display: flex; flex-wrap: wrap; gap: 6px; }
 .picture { position: relative; width: 132px; height: 96px; border-radius: var(--r-picture); overflow: hidden; background: var(--raised); border: var(--hair) solid var(--glass-edge); flex: none; }
 .picture.attached { width: 68px; height: 68px; }
@@ -401,7 +400,7 @@ b, strong { font-weight: 600; }
 
 .who .muted { font-weight: 400; }
 [data-size^="ax"] .who { flex-wrap: wrap; gap: 0 var(--space-s); }
-.says ul { padding-left: var(--space-xl); list-style: disc; }
+.says ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
 .says ul ::marker { color: var(--muted); }
 .says code, .bubble code, .md code { font-family: var(--mono); font-size: 0.9em; line-height: 1; color: var(--text); background: var(--panel); border-radius: 6px; padding: 1px 5px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .says a, .md a { color: var(--mark-link); text-decoration: underline; text-underline-offset: 3px; }
@@ -411,14 +410,17 @@ b, strong { font-weight: 600; }
 .fold { display: flex; align-items: baseline; gap: 6px; min-height: var(--tap); padding: var(--space-m) 0; margin: calc(0px - var(--space-m)) 0; color: var(--muted); font: 400 var(--subheadline) var(--sans); }
 .fold .sym { font-size: 0.7em; margin-left: -0.3em; }
 .fold .at { margin-left: auto; }
-.steps { display: flex; flex-direction: column; gap: var(--space-xs); padding-left: var(--space-l); font: 400 var(--subheadline) var(--sans); color: var(--muted); }
+.steps { display: flex; flex-direction: column; gap: var(--space-xs); padding-left: var(--lead); font: 400 var(--subheadline) var(--sans); color: var(--muted); }
+/* The mark of a step that failed hangs before its verb, so the verbs keep one edge. */
+.steps .bad { display: inline-block; width: var(--lead); margin-left: calc(0px - var(--lead)); }
+.steps .bad .sym { font-size: 0.7em; vertical-align: -0.04em; }
 .steps .mono { font-size: 0.92em; overflow-wrap: anywhere; }
 .forge-line { color: var(--muted); font: 400 var(--footnote) var(--sans); }
 .code-block { background: var(--panel); border-radius: var(--r-box); padding: var(--space-m) var(--space-l); font: 400 var(--footnote) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-block .lang { display: block; color: var(--muted); margin-bottom: var(--space-xs); font-family: var(--sans); }
 .code-block .k { color: var(--code-keyword); } .code-block .n { color: var(--code-name); }
 .code-block .s { color: var(--code-string); } .code-block .d { color: var(--code-number); }
-.table { display: grid; grid-template-columns: auto auto 1fr; column-gap: var(--space-l); font: 400 var(--subheadline) var(--sans); }
+.table { display: grid; grid-template-columns: auto auto 1fr; column-gap: var(--space-l); font: 400 var(--subheadline) var(--sans); white-space: nowrap; }   /* wider than the screen, it runs to the screen's edge and scrolls sideways */
 .table .th { font-weight: 600; padding-bottom: var(--space-xs); border-bottom: var(--hair) solid var(--muted); margin-bottom: var(--space-xs); }
 .table span { padding: 2px 0; }
 .live { display: flex; align-items: center; justify-content: space-between; gap: var(--space-m); color: var(--muted); font: 400 var(--subheadline) var(--sans); margin: calc(0px - var(--space-s)) 0; }
@@ -427,7 +429,7 @@ b, strong { font-weight: 600; }
 .ask-notice .sym-diamond-fill { color: var(--accent-fill); font-size: 0.66em; }
 .ask-notice .words { flex: 1; min-width: 0; }
 .ask-notice .sym-chevron-right { color: var(--muted); font-size: 0.8em; opacity: 0.6; }
-.to-newest { position: absolute; left: 50%; margin-left: -22px; bottom: calc(var(--foot) + 64px); z-index: 24; }
+.to-newest { position: absolute; left: 50%; margin-left: -22px; bottom: calc(var(--foot) + var(--dock) + var(--space-m)); z-index: 25; }
 
 /* The message field: the system's text field in a shape of ours, floating over the chat. */
 .composer { position: absolute; left: var(--space-m); right: var(--space-m); bottom: var(--foot); z-index: 24; }
@@ -624,7 +626,7 @@ b, strong { font-weight: 600; }
 
 /* The largest sizes: what stood side by side stacks, and a first-run screen scrolls with its
    buttons in the flow, since they no longer fit under the words. */
-[data-size^="ax"] .live { flex-wrap: wrap; }
+[data-size^="ax"] .live { flex-wrap: wrap; margin-bottom: 0; }
 
 
 [data-size^="ax"] .alone { padding-top: var(--space-l); }
@@ -648,6 +650,8 @@ b, strong { font-weight: 600; }
 
 .dock { position: absolute; left: var(--space-l); right: var(--space-l); bottom: var(--foot); z-index: 24; display: flex; flex-direction: column; gap: var(--space-m); }
 
+/* At xxxLarge the hint takes two lines, but on the widest phone. */
+[data-size="xxxl"]:not([data-device="plus"]):has(.dock .more) { --dock: calc(2 * var(--line) + 34px + var(--space-m) + var(--tap)); }
 .content.above-dock { padding-bottom: calc(var(--foot) + var(--dock) + var(--space-2xl)); }
 /* The largest sizes: a hint without a short form takes two lines. */
 [data-size^="ax"] .screen:not(:has(.dock .more)) .content.newest.above-dock { padding-bottom: calc(var(--foot) + var(--dock) + var(--line) + var(--space-2xl)); }
@@ -782,6 +786,16 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* A chat with the keyboard up: its newest line stands over the prompt and the line above it. */
 .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 3 * var(--line) + 34px + var(--space-m) + 2 * var(--space-2xl)); }
+/* Pictures in the prompt: a row of them, and one more line of text. At the largest sizes nothing of the chat is left. */
+.screen:has(.dock .attachments) .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 4 * var(--line) + 34px + 68px + 2 * var(--space-m) + var(--space-2xl)); }
+.dock .attachments { flex: none; }
+[data-size^="ax"] .screen:has(.dock .attachments) .content.above-keyboard { visibility: hidden; }
+/* The pictures stay and the words scroll, whole lines of them, down to one. */
+[data-size^="ax"] .dock .attachments ~ .line .words { box-sizing: content-box; margin: 11px var(--space-s); padding: 0; flex-basis: calc(100% - 2 * var(--space-s)); max-height: max(var(--line), round(down, var(--h) - var(--top) - var(--bar) - var(--keyboard) - 186px - 2 * var(--line), var(--line))); display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.dock .words .end { flex: none; }
+/* No whole line of words is left: the pictures go while you write, and the line over the prompt is its bot and card. */
+[data-device="se"][data-size="ax5"] .dock .attachments, [data-device="se"][data-size="ax5"] .starts .opening { display: none; }
+[data-size="xxxl"] .screen:has(.dock .attachments) .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 5 * var(--line) + 34px + 68px + 2 * var(--space-m) + var(--space-2xl)); }
 /* With no line over the prompt, the chat comes down to it. */
 .screen:not(:has(.dock .starts, .dock .suggest)) .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 2 * var(--line) + 34px + var(--space-2xl)); }
 /* The prompt leaves less than a line of the chat clear: nothing of it shows. */
