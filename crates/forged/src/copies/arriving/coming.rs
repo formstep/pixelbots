@@ -15,7 +15,7 @@ use crate::git::{copying, step};
 use crate::host::FactoryHost;
 use crate::local::Folder;
 use crate::{redaction, worktrees};
-use forge_core::arrival::{Arrived, Cause, Trouble, YourFiles};
+use forge_core::arrival::{Arrived, Cause, Trouble, Unmarked, YourFiles};
 use forge_store::card_arrivals::{self, Arrival, Step};
 use forge_store::card_copies::{self, Copy};
 use forge_store::{Connection, StoreError, cards};
@@ -368,18 +368,28 @@ impl Coming<'_> {
             let copy = self.recorded().await?;
             let top = Path::new(&copy.path);
             let env = worktrees::wall(self.daemon, top).await;
-            if merging::under_way(top, &env).await.as_ref() == Some(&with) {
-                return Ok(());
+            if merging::under_way(top, &env).await.as_ref() != Some(&with) {
+                step::on(top, &env, &copy.branch).await.map_err(other)?;
+                if let Err(why) = merging::begin(top, &env, &with).await {
+                    let _ = step::restore(top, &env, &copy.tip).await;
+                    return Err(refused("begin the merge in the card's copy")(why));
+                }
             }
-            step::on(top, &env, &copy.branch).await.map_err(other)?;
-            if let Err(why) = merging::begin(top, &env, &with).await {
-                let _ = step::restore(top, &env, &copy.tip).await;
-                return Err(refused("begin the merge in the card's copy")(why));
+            match merging::unsolved(top, &env).await {
+                Ok(unsolved) => Ok(unsolved.into_iter().filter_map(unmarked).collect()),
+                Err(why) => {
+                    // Nobody has worked on it: it's begun again next time.
+                    let _ = step::restore(top, &env, &copy.tip).await;
+                    Err(refused("say what conflicts in the card's copy")(why))
+                }
             }
-            Ok(())
         };
         match begun.await {
-            Ok(()) => Halt::Because(Cause::Conflicts { files, with }),
+            Ok(unmarked) => Halt::Because(Cause::Conflicts {
+                files,
+                with,
+                unmarked,
+            }),
             Err(halt) => halt,
         }
     }
@@ -431,7 +441,7 @@ impl Coming<'_> {
     async fn drop_unsolved(&self, copy: &Copy) -> Result<(), String> {
         let top = Path::new(&copy.path);
         let missed = self.arrival.missed.as_ref();
-        let Some(Cause::Conflicts { files, with }) = missed.map(|missed| &missed.cause) else {
+        let Some(Cause::Conflicts { files, with, .. }) = missed.map(|missed| &missed.cause) else {
             return Ok(());
         };
         let env = worktrees::wall(self.daemon, top).await;
@@ -441,8 +451,9 @@ impl Coming<'_> {
         let unsolved = merging::unsolved(top, &env).await?;
         let mut files = files.clone();
         files.sort();
-        let untouched =
-            |(file, left): (&String, &Unsolved)| left.why == Unsure::Marked && left.path == *file;
+        let untouched = |(file, left): (&String, &Unsolved)| {
+            matches!(left.why, Unsure::Marked | Unsure::Undecided(_)) && left.path == *file
+        };
         if files.len() != unsolved.len() || !files.iter().zip(&unsolved).all(untouched) {
             return Ok(());
         }
@@ -474,6 +485,17 @@ impl Coming<'_> {
             Ok(written.map(drop).ok_or(Halt::Over))
         };
         self.host.write(self.daemon.now_ms(), write).await?
+    }
+}
+
+/// `file` as its bot is told of it, if there's nothing marked in it.
+fn unmarked(file: Unsolved) -> Option<Unmarked> {
+    match file.why {
+        Unsure::Undecided(clash) => Some(Unmarked {
+            path: file.path,
+            clash,
+        }),
+        Unsure::Marked | Unsure::TooLong | Unsure::Unreadable(_) => None,
     }
 }
 

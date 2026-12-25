@@ -174,7 +174,7 @@ fn not_in(cause: Cause) -> NotInWhy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_core::arrival::Trouble;
+    use forge_core::arrival::{Clash, Trouble, Unmarked};
 
     /// A client reads the news of a message from its event in the store and
     /// from `channel.history`: the two are the same to it.
@@ -184,6 +184,10 @@ mod tests {
             Cause::Conflicts {
                 files: vec!["a".into()],
                 with: "aaa".into(),
+                unmarked: vec![Unmarked {
+                    path: "a".into(),
+                    clash: Clash::BothChanged,
+                }],
             },
             Cause::Check {
                 command: "cargo test".into(),

@@ -275,6 +275,7 @@ mod tests {
         Cause::Conflicts {
             files: vec!["a".into()],
             with: "m".into(),
+            unmarked: Vec::new(),
         }
     }
 

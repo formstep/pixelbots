@@ -10,7 +10,7 @@ use crate::git::merging::{self, Unsolved, Unsure};
 use crate::git::{copying, step};
 use crate::host::{FactoryHost, post_notice};
 use crate::worktrees;
-use forge_core::arrival::Cause;
+use forge_core::arrival::{Cause, Clash};
 use forge_core::chat::Place;
 use forge_core::diff::FilesChanged;
 use forge_core::run::RunStatus;
@@ -279,7 +279,7 @@ async fn commit(
     }
     let card = copy.card;
     let yes = host.store.read(move |c| card_arrivals::of_card(c, card));
-    let merging = match solved(top, &env, yes.await?.as_ref()).await {
+    let merging = match solved(top, &env, &copy.onto, yes.await?.as_ref()).await {
         Ok(merging) => merging,
         Err(why) => return Ok(Left::Uncommitted(why)),
     };
@@ -307,10 +307,11 @@ async fn commit(
 /// The commit that what's in the worktree `top` merges, if Forge began that
 /// for its bot to solve ([`super::arriving`]) and it's solved; or why it
 /// can't be committed. Whatever else is being merged there isn't Forge's to
-/// finish.
+/// finish. `onto` is the branch the card goes back to.
 async fn solved(
     top: &Path,
     env: &[(String, String)],
+    onto: &str,
     yes: Option<&Arrival>,
 ) -> Result<Option<String>, String> {
     let Some(with) = merging::under_way(top, env).await else {
@@ -332,32 +333,48 @@ async fn solved(
     if unsolved.is_empty() {
         return Ok(Some(with));
     }
-    Err(not_solved(&unsolved))
+    Err(not_solved(&unsolved, onto))
 }
 
-/// Why a merge with these files isn't committed: `both sides are still
-/// marked in a.rs, b.rs`, and of each that Forge couldn't look through why.
-fn not_solved(unsolved: &[Unsolved]) -> String {
+/// Why a merge of the branch `onto` with these files isn't committed: `both
+/// sides are still marked in a.rs, b.rs`, and of each other file what's true
+/// of it.
+fn not_solved(unsolved: &[Unsolved], onto: &str) -> String {
     let mut marked = Vec::new();
-    let mut unknown = Vec::new();
+    let mut others = Vec::new();
+    let unknown = |path, why| format!("{path} {why}, so Forge can't tell whether it's solved");
     for Unsolved { path, why } in unsolved {
         let path = in_a_line(path);
-        let why = match why {
+        others.push(match why {
             Unsure::Marked => {
                 marked.push(path);
                 continue;
             }
-            Unsure::TooLong => format!("is longer than {} MiB", merging::MOST_READ_MIB),
-            Unsure::Unreadable(why) => format!("can't be read ({why})"),
-        };
-        unknown.push(format!(
-            "{path} {why}, so Forge can't tell whether it's solved"
-        ));
+            Unsure::TooLong => {
+                let why = format!("is longer than {} MiB", merging::MOST_READ_MIB);
+                unknown(path, why)
+            }
+            Unsure::Unreadable(why) => unknown(path, format!("can't be read ({why})")),
+            Unsure::Undecided(clash) => {
+                let what = clashes(&path, *clash, onto);
+                format!("{what}, and nobody has decided what becomes of it")
+            }
+        });
     }
     let marked = (!marked.is_empty())
         .then(|| format!("both sides are still marked in {}", marked.join(", ")));
-    let all: Vec<String> = marked.into_iter().chain(unknown).collect();
+    let all: Vec<String> = marked.into_iter().chain(others).collect();
     all.join("; ")
+}
+
+/// What the branch `onto` and the card did to the file `path`.
+fn clashes(path: &str, clash: Clash, onto: &str) -> String {
+    match clash {
+        Clash::BothChanged => format!("both sides changed {path}, which Git can't merge"),
+        Clash::YoursDeleted => format!("{onto} deleted {path}, which the card changed"),
+        Clash::CardDeleted => format!("the card deleted {path}, which {onto} changed"),
+        Clash::Names => format!("the name of {path} doesn't go with what the other side did"),
+    }
 }
 
 /// The commit whose merge Forge began in the copy of the card of `yes`.
@@ -472,17 +489,29 @@ mod tests {
             why,
         };
         let denied = Unsure::Unreadable(std::io::ErrorKind::PermissionDenied);
-        let says = not_solved(&[
+        let unsolved = [
             of("a.rs", Unsure::Marked),
             of("big.sql", Unsure::TooLong),
             of("c.rs", Unsure::Marked),
             of("d.rs", denied),
-        ]);
+            of("e.png", Unsure::Undecided(Clash::BothChanged)),
+            of("f.rs", Unsure::Undecided(Clash::YoursDeleted)),
+            of("g.rs", Unsure::Undecided(Clash::CardDeleted)),
+            of("h.rs", Unsure::Undecided(Clash::Names)),
+        ];
         assert_eq!(
-            says,
+            not_solved(&unsolved, "main"),
             "both sides are still marked in a.rs, c.rs; \
              big.sql is longer than 16 MiB, so Forge can't tell whether it's solved; \
-             d.rs can't be read (permission denied), so Forge can't tell whether it's solved"
+             d.rs can't be read (permission denied), so Forge can't tell whether it's solved; \
+             both sides changed e.png, which Git can't merge, \
+             and nobody has decided what becomes of it; \
+             main deleted f.rs, which the card changed, \
+             and nobody has decided what becomes of it; \
+             the card deleted g.rs, which main changed, \
+             and nobody has decided what becomes of it; \
+             the name of h.rs doesn't go with what the other side did, \
+             and nobody has decided what becomes of it"
         );
     }
 

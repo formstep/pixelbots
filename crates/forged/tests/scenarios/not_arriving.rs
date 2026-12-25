@@ -7,8 +7,8 @@ use crate::arriving::{Shop, done_ask, way};
 use crate::card_work::FEATURE;
 use crate::copies::{copy_of, folder_of, program};
 use crate::harness::{
-    all_results, approval, approvals, asked_with, eventually, git, link_folder, not_done, reload,
-    resolve, runs, writes,
+    all_results, approval, approvals, asked_with, command, eventually, git, link_folder, not_done,
+    post, reload, resolve, runs, writes,
 };
 use crate::move_cards::card;
 use crate::routines::{commit, project};
@@ -16,6 +16,7 @@ use crate::workflows::workflow;
 use forge_llm::FakeTurn;
 use forge_proto::{Ask, CardColumn, DoneChanged, GrantScope, NotInWhy};
 use serde_json::json;
+use std::path::Path;
 
 /// developer writes `src/lib.rs` as `text`, which it has read.
 fn rewrites(text: &str) -> [FakeTurn; 2] {
@@ -120,10 +121,7 @@ async fn a_file_forge_cant_look_through_is_never_committed() {
         ),
     ] {
         let mut turns = changes("fn card() {}\n", "Renamed.");
-        turns.extend([
-            crate::harness::command("./solve.sh"),
-            FakeTurn::text("Solved."),
-        ]);
+        turns.extend([command("./solve.sh"), FakeTurn::text("Solved.")]);
         let mut shop = Shop::new(turns).await;
         program(shop.at(), "solve.sh", does);
         let asked = shop.finished().await;
@@ -139,6 +137,160 @@ async fn a_file_forge_cant_look_through_is_never_committed() {
         assert_eq!(git(shop.at(), &["rev-parse", "forge/card-1"]), tip);
         assert_eq!(approvals(&shop.client).await, [], "there's no \"done?\"");
     }
+}
+
+/// Card #1 with its work, done by `./solve.sh`, which runs `card`, and your
+/// yes to it after you ran `yours`: they conflict in a file with nothing
+/// marked in it. Its bot goes on with `turns`.
+async fn conflicts_unmarked(
+    (card, yours): (&str, &str),
+    turns: impl IntoIterator<Item = FakeTurn>,
+    setup: impl FnOnce(&Path),
+) -> Shop {
+    let first = [command("./solve.sh"), FakeTurn::text("Changed.")];
+    let mut shop = Shop::with(first.into_iter().chain(turns), |f| {
+        let rule = "commands = [{ rule = \"git add …\", mode = \"always\" }, ";
+        developers_toml(f, "commands = [", rule);
+        setup(f);
+    })
+    .await;
+    commit(shop.at(), "logo.png", "\0one\n");
+    commit(shop.at(), "old.txt", "one\n");
+    program(shop.at(), "solve.sh", card);
+    let asked = shop.finished().await;
+    you_run(&shop, yours);
+    shop.yes(&asked).await;
+    shop
+}
+
+/// Put `with` in the place of `what` in developer's `bot.toml`.
+fn developers_toml(factory: &Path, what: &str, with: &str) {
+    let path = factory.join("bots/developer/bot.toml");
+    let toml = std::fs::read_to_string(&path).expect("bot.toml");
+    assert!(toml.contains(what), "{toml}");
+    std::fs::write(&path, toml.replacen(what, with, 1)).expect("written");
+}
+
+/// You run `line` in your checkout and commit what it did.
+fn you_run(shop: &Shop, line: &str) {
+    let mut sh = std::process::Command::new("/bin/sh");
+    let ran = sh.args(["-c", line]).current_dir(shop.at()).status();
+    assert!(ran.expect("a shell").success(), "{line}");
+    git(shop.at(), &["add", "-A"]);
+    git(shop.at(), &["commit", "-qm", "yours"]);
+}
+
+async fn not_committed(shop: &Shop) -> String {
+    eventually("the card says why", async || {
+        copy_of(&shop.client, 1).await.not_committed
+    })
+    .await
+}
+
+const CARDS_LOGO: &str = "printf '\\0card\\n' > logo.png";
+const YOUR_LOGO: &str = "printf '\\0yours\\n' > logo.png";
+const LOGO_IS_OPEN: &str = "both sides changed logo.png, which Git can't merge, \
+                            and nobody has decided what becomes of it";
+
+/// A binary file that both changed, and one that a side deleted, have no
+/// marks. If its bot leaves such a file alone nothing is committed, and the
+/// card says what's true of it. Once the bot says it stays, it does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_that_leaves_no_marks_is_committed_once_its_decided() {
+    for (sides, file, says, told, kept) in [
+        (
+            (CARDS_LOGO, YOUR_LOGO),
+            "logo.png",
+            LOGO_IS_OPEN,
+            "logo.png (both sides changed it; it's there as the card has it)",
+            "\0card",
+        ),
+        (
+            ("echo card > old.txt", "rm old.txt"),
+            "old.txt",
+            "main deleted old.txt, which the card changed, \
+             and nobody has decided what becomes of it",
+            "old.txt (the branch it goes back to deleted it and the card changed it",
+            "card",
+        ),
+        (
+            ("rm old.txt", "echo yours > old.txt"),
+            "old.txt",
+            "the card deleted old.txt, which main changed, \
+             and nobody has decided what becomes of it",
+            "old.txt (the card deleted it and the branch it goes back to changed it",
+            "yours",
+        ),
+    ] {
+        let turns = [
+            FakeTurn::text("Looks fine."),
+            command(&format!("git add -- {file}")),
+            FakeTurn::text("It stays."),
+        ];
+        let mut shop = conflicts_unmarked(sides, turns, |_| {}).await;
+        assert_eq!(not_committed(&shop).await, says);
+        let was = git(shop.at(), &["rev-parse", "forge/card-1"]);
+        assert_eq!(approvals(&shop.client).await, [], "there's no \"done?\"");
+        assert_ne!(asked_with(&shop.d, told), [""; 0], "its bot is told");
+
+        post(&shop.client, "#1", "@developer keep it").await;
+        shop.asks().await;
+        let parents = git(shop.at(), &["log", "-1", "--format=%P", "forge/card-1"]);
+        assert_eq!(parents, format!("{was} {}", shop.main()), "a merge");
+        let there = format!("forge/card-1:{file}");
+        assert_eq!(git(shop.at(), &["show", &there]), kept);
+    }
+}
+
+/// A bot that's always sandboxed can't write the index, which is in your
+/// repository: it's told to say so, and what you add in the copy counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn you_can_decide_for_a_bot_whose_sandbox_keeps_it_from_that() {
+    let turns = [
+        command("git add -- logo.png"),
+        FakeTurn::text("logo.png is to stay, and I can't add it."),
+        FakeTurn::text("Thanks."),
+    ];
+    let sandboxed = |f: &Path| {
+        let always = "[permissions]\nsandbox = \"always\"\n";
+        developers_toml(f, "[permissions]\n", always);
+    };
+    let mut shop = conflicts_unmarked((CARDS_LOGO, YOUR_LOGO), turns, sandboxed).await;
+    assert_eq!(not_committed(&shop).await, LOGO_IS_OPEN);
+    let at = folder_of(&shop.client, 1).await;
+    git(&at, &["add", "logo.png"]);
+    post(&shop.client, "#1", "@developer I've added it").await;
+    shop.asks().await;
+    let kept = git(shop.at(), &["show", "forge/card-1:logo.png"]);
+    assert_eq!(kept, "\0card");
+}
+
+/// You say to try again where nobody has touched the merge: it's merged
+/// anew, and a file with nothing marked isn't taken for solved.
+#[tokio::test(flavor = "multi_thread")]
+async fn trying_again_decides_nothing() {
+    let turns = [
+        command("git add -- logo.png"),
+        FakeTurn::text("It stays."),
+        FakeTurn::text("never said"),
+    ];
+    let mut shop = conflicts_unmarked((CARDS_LOGO, YOUR_LOGO), turns, |_| {}).await;
+    let asked = shop.asks().await;
+    you_run(&shop, "printf '\\0yours again\\n' > logo.png");
+    let (main, tip) = (shop.main(), git(shop.at(), &["rev-parse", "forge/card-1"]));
+    shop.yes(&asked).await;
+    for nth in [1, 2] {
+        let not = shop.not_in(1, nth).await;
+        let files = vec!["logo.png".to_string()];
+        assert_eq!((not.why, not.again), (NotInWhy::Conflicts { files }, true));
+        let asked = shop.asks().await;
+        nothing_changed(&shop, &main);
+        assert_eq!(git(shop.at(), &["rev-parse", "forge/card-1"]), tip);
+        if nth == 1 {
+            shop.yes(&asked).await;
+        }
+    }
+    assert_eq!(runs(&shop.client).await.len(), 2, "no third try");
 }
 
 /// A check that fails goes to the bot once, with what it printed. The same

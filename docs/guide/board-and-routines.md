@@ -95,7 +95,9 @@ forge card take-back 41
 If it doesn't come in, nothing of yours has changed, and the card says why:
 
 - **It conflicts with your branch, or a check fails:** the card's bot works on it, and Forge asks you
-  again. The second time in a row it asks you first.
+  again. The second time in a row it asks you first. If the card says that nobody has decided what becomes
+  of a file, tell its bot what you want. To keep the file as it is yourself, run `git add <file>` in the
+  card's folder (`cd "$(forge card folder 41)"`) and write to the bot to go on.
 - **A file you changed is in the way:** commit or stash it, and say yes again.
 
 A card you move to Done yourself is only moved: nothing is merged, and its branch stays.

@@ -318,6 +318,176 @@ async fn a_conflict_names_its_files_and_is_left_marked_the_other_way() {
     assert_eq!(parents, format!("{card} {main}"));
 }
 
+/// The card's branch checked out, with `main` being merged into it: `card`
+/// and `main` each change what both began with, `base`.
+async fn merging_main(
+    base: &[(&str, &str)],
+    card: impl FnOnce(&Repo),
+    main: impl FnOnce(&Repo),
+) -> (Repo, Vec<(String, String)>) {
+    let repo = Repo::new();
+    for (path, text) in base {
+        repo.write(path, text);
+    }
+    repo.git(&["add", "-A"]);
+    repo.git(&["commit", "-q", "--allow-empty", "-m", "both begin with it"]);
+    repo.git(&["checkout", "-q", "-b", "card"]);
+    card(&repo);
+    repo.git(&["commit", "-q", "-m", "the card's"]);
+    repo.git(&["checkout", "-q", "main"]);
+    main(&repo);
+    repo.git(&["commit", "-q", "-m", "main's"]);
+    repo.git(&["checkout", "-q", "card"]);
+    let env = repo.env().await;
+    let with = repo.sha("main");
+    begin(&repo.at, &env, &with).await.expect("begun");
+    (repo, env)
+}
+
+fn undecided(path: &str, clash: Clash) -> Unsolved {
+    let (path, why) = (path.into(), Unsure::Undecided(clash));
+    Unsolved { path, why }
+}
+
+/// Nothing is marked in these, so a commit of them as they are would drop
+/// what one side did: each needs somebody to add it, change it or delete
+/// it.
+#[tokio::test]
+async fn a_file_with_nothing_marked_isnt_solved_until_its_decided() {
+    // A side writes this text, or deletes the file.
+    let makes = |path: &'static str, text: Option<&'static str>| {
+        move |repo: &Repo| match text {
+            Some(text) => {
+                repo.write(path, text);
+                repo.git(&["add", path]);
+            }
+            None => drop(repo.git(&["rm", "-q", path])),
+        }
+    };
+    let base = [("logo.png", "\0one\n"), ("old.txt", "one\n")];
+    let (card, main) = (Some("the card's\n"), Some("main's\n"));
+    let binary = (Some("\0the card's\n"), Some("\0main's\n"));
+    for (path, (card, main), clash, left) in [
+        ("logo.png", binary, Clash::BothChanged, "\0the card's\n"),
+        ("old.txt", (card, None), Clash::YoursDeleted, "the card's\n"),
+        ("old.txt", (None, main), Clash::CardDeleted, "main's\n"),
+    ] {
+        let begun = async || merging_main(&base, makes(path, card), makes(path, main)).await;
+        let (repo, env) = begun().await;
+        assert_eq!(repo.read(path), left, "{clash:?}");
+        let at = &repo.at;
+        let open = Ok(vec![undecided(path, clash)]);
+        assert_eq!(unsolved(at, &env).await, open);
+        // Written again as it was, it's as undecided.
+        repo.write(path, left);
+        assert_eq!(unsolved(at, &env).await, open);
+        repo.git(&["add", path]);
+        assert_eq!(unsolved(at, &env).await, Ok(vec![]), "{clash:?}: added");
+
+        let (repo, env) = begun().await;
+        repo.write(path, "\0both\n");
+        let now = unsolved(&repo.at, &env).await;
+        assert_eq!(now, Ok(vec![]), "{clash:?}: changed");
+
+        let (repo, env) = begun().await;
+        std::fs::remove_file(repo.at.join(path)).expect("removed");
+        let now = unsolved(&repo.at, &env).await;
+        assert_eq!(now, Ok(vec![]), "{clash:?}: deleted");
+    }
+}
+
+/// A text file is solved with one side's version too: the merge left it
+/// marked, so somebody chose that.
+#[tokio::test]
+async fn a_marked_file_made_one_sides_is_solved() {
+    let writes = |text: &'static str| {
+        move |repo: &Repo| {
+            repo.write("a.txt", text);
+            repo.git(&["add", "a.txt"]);
+        }
+    };
+    let (repo, env) = merging_main(&[], writes("the card's\n"), writes("main's\n")).await;
+    for solved in ["the card's\n", "main's\n"] {
+        repo.write("a.txt", solved);
+        assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]), "{solved}");
+    }
+}
+
+/// Where Git writes other line ends than it keeps, a file is still as the
+/// merge left it.
+#[tokio::test]
+async fn line_ends_that_git_writes_decide_nothing() {
+    let base = [
+        (".gitattributes", "*.txt text eol=crlf\n"),
+        ("old.txt", "one\n"),
+    ];
+    let card = |repo: &Repo| {
+        repo.write("old.txt", "the card's\r\n");
+        repo.git(&["add", "old.txt"]);
+    };
+    let main = |repo: &Repo| {
+        repo.git(&["rm", "-q", "old.txt"]);
+    };
+    let (repo, env) = merging_main(&base, card, main).await;
+    assert_eq!(repo.read("old.txt"), "the card's\r\n");
+    let left = undecided("old.txt", Clash::YoursDeleted);
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![left]));
+}
+
+/// Links and submodules are never marked either.
+#[tokio::test]
+async fn a_link_or_a_submodule_that_both_changed_is_undecided() {
+    use std::os::unix::fs::symlink;
+    let link = |to: &'static str| {
+        move |repo: &Repo| {
+            symlink(to, repo.at.join("link")).expect("a link");
+            repo.git(&["add", "link"]);
+        }
+    };
+    let (repo, env) = merging_main(&[], link("a.txt"), link("b.txt")).await;
+    let left = undecided("link", Clash::BothChanged);
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![left]));
+    std::fs::remove_file(repo.at.join("link")).expect("removed");
+    symlink("b.txt", repo.at.join("link")).expect("a link");
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]), "it's another");
+
+    let module = |digit: &'static str| {
+        move |repo: &Repo| {
+            let at = format!("160000,{},lib", digit.repeat(40));
+            repo.git(&["update-index", "--add", "--cacheinfo", &at]);
+        }
+    };
+    let (repo, env) = merging_main(&[], module("1"), module("2")).await;
+    let left = undecided("lib", Clash::BothChanged);
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![left]));
+}
+
+/// Both moved a file, each to another place: both places are there and
+/// undecided, and the old one, where nothing is, isn't named.
+#[tokio::test]
+async fn a_file_moved_two_ways_is_undecided_at_both_places() {
+    let moves = |to: &'static str| {
+        move |repo: &Repo| {
+            repo.git(&["mv", "old.txt", to]);
+        }
+    };
+    let base = [("old.txt", "one\ntwo\nthree\n")];
+    let (repo, env) = merging_main(&base, moves("card.txt"), moves("main.txt")).await;
+    let both = ["card.txt", "main.txt"].map(|path| undecided(path, Clash::Names));
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(both.into()));
+    let (main, card) = (repo.sha("main"), repo.sha("card"));
+    let found = merged(&repo.at, &env, &main, &card).await;
+    let files = vec!["card.txt".into(), "main.txt".into()];
+    assert_eq!(found, Ok(Merged::Conflicts(files)));
+
+    // Moved back, it's decided too.
+    for path in ["card.txt", "main.txt"] {
+        std::fs::remove_file(repo.at.join(path)).expect("removed");
+    }
+    repo.write("old.txt", "one\ntwo\nthree\n");
+    assert_eq!(unsolved(&repo.at, &env).await, Ok(vec![]));
+}
+
 /// Merging, writing the merge, moving the branch with the files and merging
 /// the other way: a repository's programs run at none of them.
 #[tokio::test]

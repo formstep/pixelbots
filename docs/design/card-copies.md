@@ -87,7 +87,7 @@ the order of your yeses:
 
 | What goes wrong | What comes of it |
 |---|---|
-| A conflict | Forge merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Forge commits it, and you're asked again |
+| A conflict | Forge merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Forge commits it, and you're asked again. A file Git can't mark (a binary one, or one a side deleted) has to be changed, deleted or added to the index first |
 | A check that fails | The card's bot works on, with what the check said on the card, and you're asked again |
 | The same twice in a row | No third try: the card waits for you |
 | A file you changed is in the way | Nothing is changed. The card names the file, and you're asked again when you like |

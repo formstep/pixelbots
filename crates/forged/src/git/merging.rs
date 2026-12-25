@@ -8,8 +8,10 @@
 //! [`super::safe_env`]. When any of this is done, and what comes of it, is
 //! `copies::arriving`'s.
 
-use super::{copying, git, git_raw, output, step};
-use std::collections::HashSet;
+use super::{copying, git, git_most, git_raw, output, step};
+use forge_core::arrival::Clash;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -33,7 +35,6 @@ pub async fn merged(
         "merge-tree",
         "--write-tree",
         "-z",
-        "--name-only",
         "--no-messages",
         ours,
         theirs,
@@ -45,14 +46,63 @@ pub async fn merged(
         Some(1) => true,
         _ => return Err(super::failed(&args, &out)),
     };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut parts = text.split('\0').filter(|part| !part.is_empty());
-    let tree = parts.next().ok_or("git merged into no tree")?.to_string();
+    let end = out.stdout.iter().position(|b| *b == 0);
+    let (tree, listed) = out.stdout.split_at(end.unwrap_or(out.stdout.len()));
+    if tree.is_empty() {
+        return Err("git merged into no tree".into());
+    }
     Ok(if conflicts {
-        Merged::Conflicts(parts.map(String::from).collect())
+        let mut files = conflicting(listed);
+        files.retain(|_, sides| !sides.is_an_old_name());
+        Merged::Conflicts(files.into_keys().collect())
     } else {
+        let tree = String::from_utf8_lossy(tree).trim().to_string();
         Merged::Fits { tree }
     })
+}
+
+/// What Git keeps of a file that conflicts until it's added.
+#[derive(Debug, Default)]
+struct Sides {
+    /// Whose versions there are: `1` the one both began with, `2` that of
+    /// the branch that's merged into, `3` that of the one that's merged.
+    stages: String,
+    /// It's a submodule, whose commit no file has.
+    module: bool,
+}
+
+impl Sides {
+    /// Whether both sides moved it: what conflicts is at its new names.
+    fn is_an_old_name(&self) -> bool {
+        self.stages == "1"
+    }
+
+    /// What your branch did to it and the card's, which yours is merged
+    /// into.
+    fn clash(&self) -> Clash {
+        match self.stages.as_str() {
+            "23" | "123" => Clash::BothChanged,
+            "12" => Clash::YoursDeleted,
+            "13" => Clash::CardDeleted,
+            _ => Clash::Names,
+        }
+    }
+}
+
+/// The files that conflict, by their path, as Git lists them: for each
+/// version `<mode> <id> <stage>\t<path>` and a NUL.
+fn conflicting(listed: &[u8]) -> BTreeMap<String, Sides> {
+    let mut files: BTreeMap<String, Sides> = BTreeMap::new();
+    for entry in listed.split(|b| *b == 0) {
+        let entry = String::from_utf8_lossy(entry);
+        let Some((version, path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let sides = files.entry(path.to_string()).or_default();
+        sides.stages.extend(version.chars().last());
+        sides.module |= version.starts_with("160000 ");
+    }
+    files
 }
 
 /// Write the commit that merges `theirs` into `ours` as `tree`: Forge's,
@@ -118,7 +168,8 @@ pub struct Unsolved {
     pub why: Unsure,
 }
 
-/// Why a commit of a file could keep the marks of a conflict.
+/// Why a file doesn't count as solved: a commit of it could keep the marks
+/// of a conflict, or lose what one side did without a word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsure {
     /// Both sides are marked in it.
@@ -127,36 +178,70 @@ pub enum Unsure {
     TooLong,
     /// It can't be read, for this reason.
     Unreadable(std::io::ErrorKind),
+    /// Nothing is marked in it, it's as the merge left it, and nobody added
+    /// it to the index.
+    Undecided(Clash),
 }
 
 /// The files of the merge under way in `top` that aren't solved, as far as
-/// Forge can tell: a commit of those could keep the marks.
+/// Forge can tell, by their paths in order.
 pub async fn unsolved(top: &Path, env: &[(String, String)]) -> Result<Vec<Unsolved>, String> {
     // Those the merge left unmerged; `resolve-undo` has them once added.
-    let mut files = HashSet::new();
-    for args in [
-        &["ls-files", "--unmerged", "-z"][..],
-        &["ls-files", "--resolve-undo", "-z"],
-    ] {
-        let listed = git_raw(top, env, args).await?;
-        for entry in listed.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-            // `<mode> <id> <stage>\t<path>`
-            let entry = String::from_utf8_lossy(entry);
-            files.extend(entry.split_once('\t').map(|(_, path)| path.to_string()));
-        }
-    }
-    let top = top.to_path_buf();
-    let look = move || {
-        let looked = files.into_iter().filter_map(|path| {
-            let why = unsure(&top.join(&path))?;
-            Some(Unsolved { path, why })
+    let unmerged = conflicting(&git_raw(top, env, &["ls-files", "--unmerged", "-z"]).await?);
+    let added = conflicting(&git_raw(top, env, &["ls-files", "--resolve-undo", "-z"]).await?);
+    let paths = unmerged.keys().chain(added.keys()).cloned();
+    let (at, paths): (_, BTreeSet<String>) = (top.to_path_buf(), paths.collect());
+    let look = move || -> Vec<(String, Option<Unsure>)> {
+        let looked = paths.into_iter().map(|path| {
+            let why = unsure(&at.join(&path));
+            (path, why)
         });
-        let mut unsolved: Vec<Unsolved> = looked.collect();
-        unsolved.sort_by(|a, b| a.path.cmp(&b.path));
-        unsolved
+        looked.collect()
     };
     let looked = tokio::task::spawn_blocking(look).await;
-    looked.map_err(|e| format!("its files can't be looked through: {e}"))
+    let looked = looked.map_err(|e| format!("its files can't be looked through: {e}"))?;
+    let mut unsolved = Vec::new();
+    for (path, mut why) in looked {
+        if why.is_none()
+            && let Some(sides) = unmerged.get(&path)
+            && !sides.is_an_old_name()
+            && (sides.module || is_as_left(top, env, &path).await?)
+        {
+            why = Some(Unsure::Undecided(sides.clash()));
+        }
+        unsolved.extend(why.map(|why| Unsolved { path, why }));
+    }
+    Ok(unsolved)
+}
+
+/// Whether the file `path` in `top` is what the merge under way wrote there.
+/// One that's gone isn't.
+async fn is_as_left(top: &Path, env: &[(String, String)], path: &str) -> Result<bool, String> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let at = top.join(path);
+    let read = async {
+        let kind = tokio::fs::symlink_metadata(&at).await?.file_type();
+        if kind.is_symlink() {
+            let to = tokio::fs::read_link(&at).await?;
+            return Ok(Some(to.into_os_string().into_vec()));
+        }
+        if !kind.is_file() {
+            return Ok(None);
+        }
+        tokio::fs::read(&at).await.map(Some)
+    };
+    let now = match read.await {
+        Ok(Some(now)) => now,
+        Ok(None) => return Ok(false),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => return Ok(false),
+        Err(e) => return Err(format!("{path} can't be read: {e}")),
+    };
+    // Git keeps the tree of what it wrote, and `--filters` gives a file's
+    // text as it wrote it, line ends too.
+    let left = format!("AUTO_MERGE:{path}");
+    let left = ["cat-file", "--filters", &left];
+    let left = git_most(top, env, &left, now.len()).await?;
+    Ok(left.is_some_and(|left| left == now))
 }
 
 /// Why the file at `path` may have the marks of a conflict in it, if it may:

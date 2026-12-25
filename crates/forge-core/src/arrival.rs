@@ -19,6 +19,10 @@ pub enum Cause {
         /// The commit of yours that's merged into the card's branch, for its
         /// bot to solve them there.
         with: String,
+        /// Those of `files` that Git marked nothing in, for its bot to
+        /// decide.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unmarked: Vec<Unmarked>,
     },
     /// This check didn't pass.
     Check {
@@ -38,6 +42,30 @@ pub enum Cause {
     /// The folder it goes back to isn't linked on this Mac any more.
     Unlinked,
     Other(Trouble),
+}
+
+/// A file that conflicts with nothing marked in it: it's there as one side
+/// has it, and what the other did shows nowhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unmarked {
+    pub path: String,
+    pub clash: Clash,
+}
+
+/// What your branch and the card's did to a file that Git couldn't merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Clash {
+    /// Both changed or made it, and it's no text: the card's is there.
+    BothChanged,
+    /// Yours deleted it and the card's changed it: the card's is there.
+    YoursDeleted,
+    /// The card's deleted it and yours changed it: yours is there.
+    CardDeleted,
+    /// One gave it a name, or a place, that doesn't go with what the other
+    /// did.
+    Names,
 }
 
 /// Anything else that kept a card's work out.
@@ -183,6 +211,7 @@ mod tests {
         Cause::Conflicts {
             files: vec![file.into()],
             with: "aaa".into(),
+            unmarked: Vec::new(),
         }
     }
 
