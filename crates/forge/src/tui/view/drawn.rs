@@ -516,7 +516,7 @@ mod the_chat_screens_as_drawn {
             app
         };
         let shell = "· @ another bot · / commands · ! shell";
-        let asks = "Ask lead for something";
+        let asks = "Ask Travis for something";
         for (open, title) in [
             ("all", "every bot is in it"),
             ("incidents", "with developer, qa, lead"),

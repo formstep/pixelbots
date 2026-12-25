@@ -8,7 +8,7 @@
 
 mod columns;
 
-use super::chrome::{hrule, part, place};
+use super::chrome::{hrule, part};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
@@ -20,7 +20,7 @@ use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
-use forge_proto::{Actor, CardInfo};
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -44,8 +44,8 @@ fn blank(app: &App, area: Rect) -> u16 {
 /// to say: its row is the blank one over the columns, with what a change
 /// said in it.
 fn parts(app: &App, area: Rect) -> [Rect; 5] {
-    let (b, pad) = (&app.board, blank(app, area));
-    let around = if b.has_others() { pad } else { 0 };
+    let pad = blank(app, area);
+    let around = if app.has_other_places() { pad } else { 0 };
     let bottom = if area.height >= STRIP { 5 + pad * 2 } else { 0 };
     Layout::vertical([
         Constraint::Length(around),
@@ -103,23 +103,20 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-/// The shown board's name between the other projects' boards, or with where
-/// it is among them (`2 of 5`) where they don't fit, or while what the last
-/// change came to needs the room. Where there's no other board, its name if
-/// the header has no room for that. How many cards it has, its columns say.
+/// What's picked between everything else there is to pick, or with where it
+/// is among it (`2 of 5`) where that doesn't fit, or while what the last
+/// change came to needs the room. How many cards it has, its columns say.
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
     let (b, area) = (&app.board, inside(title));
     let mut spans = Vec::new();
-    let over = b.has_others() || (b.info.is_some() && place(app, title.width).is_none());
-    if let Some(name) = b.project().filter(|_| over) {
-        let name = Span::styled(clean(name), t.strong);
+    if app.has_other_places() {
         if b.notice.is_none() {
-            spans = in_a_row(app, among_others(b, t, &name), area);
+            spans = in_a_row(app, places(app, t), area);
         }
         if spans.is_empty() {
-            let place = b.place().filter(|_| b.has_others());
+            let place = app.picked_place();
             let place = place.map(|(at, of)| format!(" · {at} of {of}"));
-            spans.push(name);
+            spans.push(Span::styled(clean(app.picked()), t.strong));
             spans.extend(place.map(|place| Span::styled(place, t.muted)));
         }
     }
@@ -138,19 +135,25 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
 /// A board's name and what a click on it goes to.
 type Named = (Target, Span<'static>);
 
-/// The boards in their order, the one that's `shown` by its name and the
-/// others with how many cards they have.
-fn among_others(b: &Board, t: &Theme, shown: &Span<'static>) -> Vec<Named> {
-    let before = b.place().map_or(0, |(at, _)| at - 1);
-    let mut boards: Vec<Named> = b
-        .others()
-        .map(|(project, cards)| {
-            let name = Span::styled(format!("{} {cards}", clean(project)), t.muted);
-            (Target::Board(project.into()), name)
-        })
-        .collect();
-    boards.insert(before, (Target::Screen(Screen::Board), shown.clone()));
-    boards
+/// Everything there is to pick, in its order: what's picked by its name, and
+/// the rest with how many of its cards are left, as the sidebar says it.
+fn places(app: &App, t: &Theme) -> Vec<Named> {
+    let left = |place: &str| match app.projects.named(place) {
+        Some(project) => project.open,
+        None => app.projects.list.iter().map(|project| project.open).sum(),
+    };
+    let named = |place: &str| {
+        if place == app.picked() {
+            let name = Span::styled(clean(place), t.strong);
+            return (Target::Screen(Screen::Board), name);
+        }
+        let name = match left(place) {
+            0 => clean(place),
+            left => format!("{} {left}", clean(place)),
+        };
+        (Target::Board(place.into()), Span::styled(name, t.muted))
+    };
+    app.places().into_iter().map(named).collect()
 }
 
 /// `boards` side by side in `area`, noted for the mouse; none of them where
@@ -183,13 +186,13 @@ fn said(app: &App, state: &State) -> String {
     }
 }
 
-/// A card's state in its run's tone, except that a card whose run is done
-/// is green here, where the runs list mutes it (the mockups mute both).
+/// A card's state in its run's tone, except that one whose run is over
+/// waits for you, as an ask does.
 pub(super) fn state_style(state: &State, t: &Theme) -> Style {
     match state {
         State::Run { status, .. } | State::Workflow { status, .. } => {
             match forge::glyphs::run(*status).tone {
-                StatusTone::Done => t.good,
+                StatusTone::Done => t.accent,
                 tone => t.tone(tone),
             }
         }
@@ -265,8 +268,13 @@ fn run_row(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Option<Row> {
     };
     let own = card.assignee == Some(Actor::Bot(run.bot.clone()));
     let whose = (!own).then_some(run.bot.as_str());
-    let row = labeled("run", state_of(app, &state, whose, t, room), t);
-    Some(row.on(Target::Run(run.number)))
+    let mut said = state_of(app, &state, whose, t, room);
+    if card.column == CardColumn::Done && run.status == RunStatus::Completed {
+        // Once you've said the card is done, nothing waits for you.
+        let glyph = forge::glyphs::run(run.status).glyph;
+        said[0] = Span::styled(said[0].content.replacen('◆', glyph, 1), t.good);
+    }
+    Some(labeled("run", said, t).on(Target::Run(run.number)))
 }
 
 /// A card's workflow, and which cards start when it's done.

@@ -5,7 +5,6 @@
 //! nothing here calls forged for a card it wasn't asked to open.
 
 use super::app::{App, Effect, Focus, Screen};
-use super::board::Notice;
 use super::completion::{Item, Kind, What};
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
@@ -22,7 +21,7 @@ pub fn named(text: &str) -> Vec<(Range<usize>, u64)> {
 impl App {
     /// Whether a board you can look at has card `number`.
     fn known(&self, number: u64) -> bool {
-        self.board.card(number).is_some() || self.board.elsewhere(number).is_some()
+        self.board.project_of(number).is_some()
     }
 
     /// Where `text` names a card there is, which a click opens.
@@ -42,20 +41,10 @@ impl App {
         self.known(number).then_some(number)
     }
 
-    /// Open the page of card `number` on its board, the keys on it.
+    /// Open the page of card `number`, the keys on it. What's picked stays
+    /// picked, also where the card is another project's.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
-        if let Some(project) = self.board.elsewhere(number).map(String::from) {
-            if self.board.awaiting {
-                self.board.notice = Some(Notice::news(format!(
-                    "#{number} is on another board: open it once your change is made"
-                )));
-                return self.show(Screen::Board, Focus::Within);
-            }
-            // Arriving loads it, below.
-            let _ = self.board.show_project(&project);
-        }
         self.board.pick(number);
-        self.board.selected = Some(number);
         self.board.open = Some(number);
         // A card a card names, opened here, still leads back there.
         let back_to = match self.screen {
@@ -130,6 +119,7 @@ mod tests {
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::projects::tests::{listed, project};
+    use forge_proto::{Actor, CardColumn, CardDetail};
     use ratatui::crossterm::event::KeyCode;
 
     fn with_cards() -> App {
@@ -270,8 +260,11 @@ mod tests {
 
     /// Every project's cards are links, whichever board is shown.
     #[test]
-    fn a_card_on_another_projects_board_opens_there() {
+    fn a_card_of_another_project_opens_and_what_was_picked_stays() {
+        use crate::tui::board::tests::{card, shop_board};
         let mut app = with_cards();
+        app.open("shop");
+        app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
         let mut boards = shown_tests::boards();
         boards[2].numbers = vec![7, 8];
         app.update(Msg::Board(BoardMsg::Boards(boards)));
@@ -280,28 +273,29 @@ mod tests {
         assert_eq!(app.card_alone("#9"), None);
 
         let effects = app.open_card(7);
-        assert_eq!(app.screen, Screen::Board);
-        assert_eq!(app.board.project(), Some("web"));
-        assert_eq!((app.board.open, app.board.selected), (Some(7), Some(7)));
-        for call in [BoardCall::Load(Some("web".into())), BoardCall::Open(7)] {
+        assert_eq!((app.screen, app.picked()), (Screen::Board, "shop"));
+        assert_eq!((app.board.open, app.board.selected), (Some(7), Some(64)));
+        for call in [BoardCall::Load("shop".into()), BoardCall::Open(7)] {
             let asked = Effect::Request(Request::Board(call));
             let times = effects.iter().filter(|e| **e == asked).count();
             assert_eq!(times, 1, "{asked:?} in {effects:?}");
         }
-
-        // A change on its way keeps the board it was made on.
-        let mut app = with_cards();
-        let mut boards = shown_tests::boards();
-        boards[2].numbers = vec![7];
-        app.update(Msg::Board(BoardMsg::Boards(boards)));
-        app.board.awaiting = true;
-        app.open_card(7);
-        assert_eq!((app.board.project(), app.board.open), (Some("shop"), None));
-        let said = app.board.notice.as_ref().map(|n| n.text.as_str());
-        assert_eq!(
-            said,
-            Some("#7 is on another board: open it once your change is made")
-        );
+        // Its page has the card from its details; the board never does.
+        let mut its = card(7, CardColumn::InProgress, "Faster search");
+        its.project = "web".into();
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card: its,
+            description_by: Actor::You,
+            columns: Vec::new(),
+            activity: Vec::new(),
+            works: None,
+        }))));
+        assert_eq!(app.board.current().map(|c| c.number), Some(7));
+        assert_eq!(app.board.project_of(7), Some("web"));
+        app.board.pick(7);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
+        assert_eq!(app.board.current().map(|c| c.number), Some(64));
     }
 
     #[test]

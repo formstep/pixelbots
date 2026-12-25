@@ -5,7 +5,7 @@
 //! choosing a card moves no word.
 
 use super::{Theme, said, state_style};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::keys::ASK;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
@@ -15,7 +15,7 @@ use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, off, starts, state};
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{Actor, BoardColumn, BotStatus, CardColumn, CardInfo, RunStatus};
+use forge_proto::{ALL, Actor, BoardColumn, BotStatus, CardColumn, CardInfo, CardRun, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -98,7 +98,8 @@ pub(super) fn columns(
 
 /// What brings a board without a card one: a bot you ask.
 fn asks(app: &App, t: &Theme) -> Row {
-    let who = app.lead().map_or_else(|| "a bot".into(), clean);
+    let who = app.lead();
+    let who = who.map_or_else(|| "a bot".into(), |lead| app.shown_as(lead));
     let asks = Span::styled(format!(" asks {who} for a card"), t.muted);
     Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks])
 }
@@ -273,7 +274,8 @@ fn heading(col: &BoardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row
 }
 
 /// A card: its number and title, on up to `most` rows, then who it's for
-/// and what it's doing; and what of that is whole.
+/// and what it's doing, and among every project's cards its project; and
+/// what of that is whole.
 fn card_rows(
     app: &App,
     card: &CardInfo,
@@ -305,6 +307,11 @@ fn card_rows(
     }
     let (doing, who, run) = who_and_state(app, card, t, text);
     rows.push(Row::new(MARGIN, doing));
+    if app.picked() == ALL {
+        let project = tail_cut(&clean(&card.project), text.saturating_sub(avatar::WIDTH));
+        let project = format!("{}{project}", " ".repeat(avatar::WIDTH));
+        rows.push(Row::text(MARGIN, project, t.muted));
+    }
     rows = rows
         .into_iter()
         .map(|row| row.on(Listed::Card(card.number)))
@@ -322,7 +329,7 @@ fn number_style(card: &CardInfo, t: &Theme) -> Style {
     let stuck = |status| {
         matches!(
             status,
-            RunStatus::Waiting | RunStatus::Failed | RunStatus::Interrupted
+            RunStatus::Waiting | RunStatus::Completed | RunStatus::Failed | RunStatus::Interrupted
         )
     };
     match state(card) {
@@ -361,8 +368,8 @@ fn who_and_state(
     // The line is about a run only where nothing else comes before it, and
     // names a bot only as the one the card is for.
     let of_its_run = card.run.as_ref().is_none_or(|run| {
-        matches!(state, Some(State::Run { .. }))
-            && card.assignee == Some(Actor::Bot(run.bot.clone()))
+        let told = matches!(state, Some(State::Run { .. })) || unsaid(app, card);
+        told && card.assignee == Some(Actor::Bot(run.bot.clone()))
     });
     let Some(state) = state else {
         spans.push(Span::styled(tail_cut(&name, room), t.muted));
@@ -377,6 +384,14 @@ fn who_and_state(
     // That it needs a bot says that it has none.
     let who = both || matches!(state, State::NoBot);
     (spans, who, wide(&words) <= room && of_its_run)
+}
+
+/// Whether `card` is done and its run went well, which its column says:
+/// only the board's details tell of the run then.
+fn unsaid(app: &App, card: &CardInfo) -> bool {
+    let well = |run: &CardRun| run.status == RunStatus::Completed;
+    let details = app.details.shows(Screen::Board);
+    !details && card.column == CardColumn::Done && card.run.as_ref().is_some_and(well)
 }
 
 /// A bot's one-line avatar and a space. It shows what the bot is doing

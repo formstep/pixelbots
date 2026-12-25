@@ -1,11 +1,11 @@
 use super::super::tests::{app, buffer, flat, screen};
 use super::*;
 use crate::tui::app::{Focus, Msg};
-use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{board as cards, card};
-use crate::tui::board::{Notice, shown_tests};
+use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
+use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::tests::press;
-use forge_proto::{BoardColumn, BoardInfo, BotStatus, CardColumn, ColumnInfo, RunStatus, Starts};
+use crate::tui::projects::tests::{listed, project};
+use forge_proto::{BoardColumn, BoardInfo, BotStatus, ColumnInfo, ProjectInfo, Starts};
 use ratatui::crossterm::event::KeyCode;
 
 /// The chat's app gone to the board, loaded with the canvas's cards;
@@ -17,6 +17,7 @@ pub(in crate::tui::view) fn on_board() -> App {
             bot.run = Some(152);
         }
     }
+    app.open("shop");
     app.show(Screen::Board, Focus::Within);
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app
@@ -31,26 +32,82 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
 #[test]
 fn the_other_projects_boards_are_named_around_the_one_shown() {
     let mut app = on_board();
-    app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+    let of = |name: &str, open| ProjectInfo {
+        open,
+        ..project(name, &[])
+    };
+    let main = ProjectInfo {
+        main: true,
+        ..of("docs", 0)
+    };
+    app.update(listed(vec![main, of("web", 3), of("shop", 4)]));
     let title = |app: &App, width| {
         let shown = screen(app, width, 40);
         let mut under = shown.lines().skip(2).map(str::trim);
         under.find(|row| !row.is_empty()).unwrap_or("").to_string()
     };
-    assert_eq!(title(&app, 164), "docs 0   shop   web 3");
+    assert_eq!(title(&app, 164), "all 7   docs   shop   web 3");
     let head = screen(&app, 164, 40);
     let head = head.lines().next().expect("the header");
     assert!(
         !head.contains("shop"),
         "the board's own row names it: {head}"
     );
-    assert_eq!(title(&app, 20), "shop · 2 of 3", "no room");
+    assert_eq!(title(&app, 20), "shop · 3 of 4", "no room");
     app.board.notice = Some(Notice::news("#64 · ready".into()));
-    assert_eq!(title(&app, 164), "shop · 2 of 3   #64 · ready");
-    app.board.step_board(1);
-    let loading = screen(&app, 164, 40);
-    let title = line_with(&loading, "docs 0").trim();
-    assert_eq!(title, "docs 0   shop 5   web", "its count once it's here");
+    assert_eq!(title(&app, 164), "shop · 3 of 4   #64 · ready");
+    app.open("web");
+    assert_eq!(title(&app, 164), "all 7   docs   shop 4   web");
+}
+
+/// With `#all` picked a card says whose it is, in a row of its own that a
+/// short terminal keeps too, and a long name is cut there.
+#[test]
+fn among_every_projects_cards_each_says_its_project() {
+    let mut app = on_board();
+    app.open("all");
+    let mut board = all_cards();
+    let long = "customer-portal-for-the-nordic-wholesale";
+    board.cards[3].project = long.into();
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    for (width, height) in [(80, 24), (120, 40), (164, 40)] {
+        let shown = screen(&app, width, height);
+        let title = shown.lines().skip_while(|row| !row.contains("#64 "));
+        let mut under = title.skip_while(|row| !row.contains(" you"));
+        let its = under.nth(1).unwrap_or_default();
+        assert!(its.starts_with("       shop "), "{width}: {shown}");
+        assert!(shown.contains("customer-porta"), "{width}: {shown}");
+        assert!(!shown.contains(long), "{width}: {shown}");
+    }
+    app.open("shop");
+    app.update(Msg::Board(BoardMsg::Loaded(cards())));
+    let shown = screen(&app, 80, 24);
+    assert!(!shown.contains("\n       shop "), "one project's: {shown}");
+}
+
+/// A card whose run ended waits for your word; one that's done needs none,
+/// and only the details tell of its run.
+#[test]
+fn a_card_whose_run_ended_is_finished_until_its_done() {
+    let mut app = on_board();
+    let mut board = cards();
+    for card in &mut board.cards {
+        if [61, 58].contains(&card.number) {
+            let own = card.clone();
+            *card = crate::tui::board::tests::running(own, 152, RunStatus::Completed);
+        }
+    }
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    let shown = screen(&app, 164, 40);
+    assert_eq!(shown.matches("◆ finished").count(), 1, "{shown}");
+    assert!(!shown.contains("completed"), "{shown}");
+    app.board.pick(58);
+    let shown = screen(&app, 164, 40);
+    assert!(!shown.contains("   run  "), "{shown}");
+    app.switch_details();
+    let shown = screen(&app, 164, 40);
+    assert_eq!(shown.matches("◆ run #152 finished").count(), 1, "{shown}");
+    assert!(shown.contains("run         ✓ run #152 finished"), "{shown}");
 }
 
 /// A board of prospects like the mockup's, `board-columns/Board`.
@@ -81,7 +138,7 @@ pub(in crate::tui::view) fn prospects() -> BoardInfo {
         card
     };
     BoardInfo {
-        project: "prospects".into(),
+        project: "shop".into(),
         cards: vec![
             on(47, 0, "Northwind Accounting"),
             on(42, 1, "Wingtip Onboarding"),
@@ -504,13 +561,15 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     assert!(!others.contains(fills), "{others}");
 }
 
-/// With one board there's no name over the columns, nor rows for one: the
-/// header has it.
+/// With no project there's nothing to pick, and no rows to say what is.
 #[test]
-fn the_columns_of_the_only_board_start_under_one_blank_row() {
-    let shown = screen(&on_board(), 164, 40);
+fn with_nothing_to_pick_the_columns_start_under_one_blank_row() {
+    let mut app = on_board();
+    app.open("all");
+    app.update(listed(Vec::new()));
+    app.update(Msg::Board(BoardMsg::Loaded(all_cards())));
+    let shown = screen(&app, 164, 40);
     let rows: Vec<&str> = shown.lines().take(4).collect();
-    assert!(rows[0].ends_with("acme / shop"), "{shown}");
     assert!(
         rows[2].is_empty() && rows[3].contains("backlog 2"),
         "{shown}"
@@ -566,7 +625,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     app.update(Msg::Disconnected);
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: "shop".into(),
+        project: "all".into(),
         columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));

@@ -489,11 +489,11 @@ impl App {
         let Some(about) = self.page_about() else {
             return Ok(Outgoing::in_chat(&self.current, text));
         };
+        if !matches!(about, About::Card(_)) {
+            self.reads_it(text)?;
+        }
         Ok(Outgoing {
-            channel: match about {
-                About::Card(card) => format!("#{card}"),
-                _ => self.page_chat(text)?,
-            },
+            channel: self.page_place(about),
             text: text.into(),
             about: Some(about),
         })

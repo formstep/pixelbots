@@ -7,12 +7,12 @@
 use super::app::{App, ComposerMode, Screen};
 use super::details::Level;
 use super::messages::{Author, Entry, Place};
-use super::page_prompt::{ALL, About};
+use super::page_prompt::About;
 use super::{roll_call, view};
 use forge::cards::ended;
 use forge::mentions::mentions;
 use forge::works::is_over;
-use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary, WorkflowStatus};
+use forge_proto::{ALL, Actor, CardColumn, CardInfo, RunStatus, RunSummary, WorkflowStatus};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;

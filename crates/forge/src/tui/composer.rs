@@ -4,9 +4,10 @@
 
 mod writing;
 
-use super::page_prompt::{ALL, About};
+use super::page_prompt::About;
 use super::to_card::Plan;
 use forge::mentions::mentions;
+use forge_proto::ALL;
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
 

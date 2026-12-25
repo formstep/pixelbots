@@ -199,30 +199,28 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// What the header names, longest first: the factory and its main project,
-/// then what the page is about: the board its
-/// project, which may be another than that, every other page the factory. A
-/// board with its name among the others' over it has the factory's too.
+/// What the header names, longest first: the factory, and with it a project
+/// where the page doesn't say which one it's about. The sidebar names it
+/// beside the chat, and the row over the board's columns there; an open
+/// card's page has its card's, which may be another than what's picked.
+/// Every other page is the whole factory's, and names the main project after
+/// it where there's room.
 fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return Vec::new();
     };
-    let shown = app.board.info.as_ref().map(|board| board.project.clone());
-    let columns = app.screen == Screen::Board && app.card_page().is_none();
-    let project = match shown {
-        _ if columns && app.board.has_others() => None,
-        Some(project) if app.screen == Screen::Board => Some(project),
-        _ => app.projects.main().map(|main| main.name.clone()),
-    };
-    let Some(project) = project else {
-        return vec![factory.clone()];
-    };
-    let both = format!("{factory} / {project}");
-    let about = match app.screen {
-        Screen::Board => project,
-        _ => factory.clone(),
-    };
-    vec![both, about]
+    let both = |project: &str| format!("{factory} / {project}");
+    let main = || app.projects.main().map(|main| both(&main.name));
+    match (app.screen, app.card_page()) {
+        (Screen::Board, Some(card)) => match app.board.project_of(card) {
+            Some(project) => vec![both(project), project.into()],
+            None => vec![factory.clone()],
+        },
+        (Screen::Files | Screen::Factory | Screen::Settings, _) => {
+            main().into_iter().chain([factory.clone()]).collect()
+        }
+        _ => vec![factory.clone()],
+    }
 }
 
 /// The columns the header of a terminal `width` wide has for them: three
@@ -241,15 +239,10 @@ pub(super) fn place(app: &App, width: u16) -> Option<String> {
     places(app).into_iter().find(|place| wide(place) <= room)
 }
 
-/// Whether the page says itself what the header has no room for: the board
-/// over its columns, which an open card's page hasn't, and the factory over
-/// its list.
+/// Whether the page says itself what the header has no room for: the factory
+/// over its list.
 fn names_its_place(app: &App) -> bool {
-    match app.screen {
-        Screen::Board => app.card_page().is_none(),
-        Screen::Factory => app.factory.part == Part::Overview && !app.factory.open,
-        _ => false,
-    }
+    app.screen == Screen::Factory && app.factory.part == Part::Overview && !app.factory.open
 }
 
 /// The fewest columns that still tell one name from another.
@@ -538,33 +531,45 @@ mod tests {
         );
     }
 
-    /// The board shows one project's cards, which may not be the main one's:
-    /// the header names the one on screen.
+    /// The sidebar names what's picked beside the chat, and the row over the
+    /// columns on the board. A card's page has neither, and its card may be
+    /// of another project than what's picked.
     #[test]
-    fn on_the_board_the_header_names_the_boards_project() {
+    fn the_header_names_a_project_only_where_the_page_doesnt() {
         use crate::tui::board::{BoardMsg, tests::board};
         let mut app = app();
-        app.screen = Screen::Board;
-        let mut other = board();
-        other.project = "web".into();
-        app.update(Msg::Board(BoardMsg::Loaded(other)));
+        let mut cards = board();
+        for card in &mut cards.cards {
+            card.project = "web".into();
+        }
+        app.update(Msg::Board(BoardMsg::Loaded(cards.clone())));
         let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
+        for (page, names) in [
+            (Screen::Chat, "waiting   acme"),
+            (Screen::Board, "waiting   acme"),
+            (Screen::Files, "waiting   acme / shop"),
+        ] {
+            app.screen = page;
+            assert!(header(&app).ends_with(names), "{}", header(&app));
+        }
+        app.open_card(61);
         assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
-        app.screen = Screen::Files;
-        assert!(header(&app).ends_with("acme / shop"), "{}", header(&app));
-        // The project alone where both don't fit, and over the columns where
-        // it doesn't either.
-        app.screen = Screen::Board;
-        let mut long = board();
-        long.project = "reddit-signals".into();
-        app.update(Msg::Board(BoardMsg::Loaded(long)));
-        for (width, over) in [(120, false), (85, false), (80, true), (60, true)] {
+        // The project alone where both don't fit, and cut where it doesn't
+        // either.
+        for card in &mut cards.cards {
+            card.project = "reddit-signals".into();
+        }
+        app.update(Msg::Board(BoardMsg::Loaded(cards)));
+        for (width, names) in [
+            (120, "acme / reddit-signals"),
+            (85, "waiting   reddit-signals"),
+            (80, "waiting   reddit-sign…"),
+        ] {
             let shown = screen(&app, width, 24);
             let header = shown.lines().next().expect("a header");
-            assert_eq!(header.ends_with("reddit-signals"), !over, "{header}");
-            let named = shown.lines().any(|line| line == "   reddit-signals");
-            assert_eq!(named, over, "{width}: {shown}");
+            assert!(header.ends_with(names), "{width}: {header}");
         }
+        app.close_card();
         // Any other page is the factory's, cut where there's no room for it
         // unless the page says it itself.
         let headers = |app: &mut App, width| {

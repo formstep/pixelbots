@@ -34,6 +34,7 @@ mod not_done;
 mod notices;
 mod page_prompt;
 mod panes;
+mod picked;
 mod projects;
 mod roll_call;
 mod routines;

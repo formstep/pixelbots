@@ -394,14 +394,20 @@ pub(crate) mod tests {
 
     #[test]
     fn a_click_on_another_projects_name_shows_its_board() {
-        use crate::tui::board::{BoardMsg, shown_tests::boards};
+        use crate::tui::projects::tests::{listed, project, shop};
         let mut app = crate::tui::keys::board::tests::on_board();
-        app.update(Msg::Board(BoardMsg::Boards(boards())));
+        let web = forge_proto::ProjectInfo {
+            open: 3,
+            ..project("web", &[])
+        };
+        app.update(listed(vec![shop(&[]), web]));
         app.focus = Focus::Navigating;
         let mut app = drawn(app, 164, 40);
         assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
-        assert_eq!(app.board.project(), Some("web"));
-        assert_eq!(app.focus, Focus::Within);
+        assert_eq!((app.picked(), app.current.as_str()), ("web", "web"));
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
+        click_on(&mut app, "all 3");
+        assert_eq!((app.picked(), app.current.as_str()), ("all", "all"));
     }
 
     /// A click selects an ask; only a key answers it, once it has been

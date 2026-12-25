@@ -10,10 +10,8 @@ use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
+use forge_proto::ALL;
 use std::fmt;
-
-/// Everyone's chat, by its name; `@all` in a message names them too.
-pub(super) const ALL: &str = "all";
 
 /// What a message written under a page is about: the page, and what's
 /// picked on it if that has a number. Its last line says so. It holds
@@ -281,37 +279,40 @@ impl App {
         self.say_on_page(Said::Refused(why));
     }
 
-    /// Where `text`, written under a page, goes: to the chat of the one bot
-    /// it names, to the lead's if it names none, and to `#all` for several.
-    pub(super) fn page_chat(&self, text: &str) -> Result<String, String> {
+    /// Where what's written under a page about `about` goes: on the card
+    /// whose page it is, from the board to what's picked, and to `#all`
+    /// from the pages that show the whole factory.
+    pub(super) fn page_place(&self, about: About) -> String {
+        match about {
+            About::Card(card) => format!("#{card}"),
+            About::Board(_) => self.picked().into(),
+            _ => ALL.into(),
+        }
+    }
+
+    /// Why `text`, written under a page that isn't a card's, can't be sent:
+    /// nobody would read it.
+    pub(super) fn reads_it(&self, text: &str) -> Result<(), String> {
         let named: Vec<&str> = mentions(text).into_iter().map(|(_, name)| name).collect();
         // Until forged has listed the bots, it's the one to refuse a name.
         let connected = matches!(self.connection, Connection::Connected { .. });
         let unlisted = self.bots.is_empty() && !connected;
-        let bot = |name: &'_ str| -> Option<String> {
-            let taken = (unlisted && !self.is_you(name)).then_some(name);
-            self.called(name).or(taken).map(String::from)
+        let bot = |name: &str| {
+            name == ALL || self.called(name).is_some() || (unlisted && !self.is_you(name))
         };
-        if named.contains(&ALL) {
-            return Ok(ALL.into());
+        if named.iter().any(|name| bot(name)) {
+            return Ok(());
         }
-        let mut bots: Vec<String> = named.iter().filter_map(|name| bot(name)).collect();
-        bots.sort_unstable();
-        bots.dedup();
-        match bots.as_slice() {
-            [bot] => Ok(format!("@{bot}")),
-            [_, _, ..] => Ok(ALL.into()),
-            // A name nobody has is a slip: the lead isn't who you meant.
-            [] => match named.iter().find(|name| !self.is_you(name)) {
-                Some(nobody) => Err(format!("No bot is called @{nobody}.")),
-                None => match self.lead() {
-                    Some(lead) => Ok(format!("@{lead}")),
-                    None if self.projects.list.is_empty() => {
-                        Err("Name a bot with @: who leads isn't loaded yet.".into())
-                    }
-                    None => Err("Name a bot with @: this factory has no lead.".into()),
-                },
-            },
+        // A name nobody has is a slip: the lead isn't who you meant.
+        if let Some(nobody) = named.iter().find(|name| !self.is_you(name)) {
+            return Err(format!("No bot is called @{nobody}."));
+        }
+        match self.lead() {
+            Some(_) => Ok(()),
+            None if self.projects.list.is_empty() => {
+                Err("Name a bot with @: who leads isn't loaded yet.".into())
+            }
+            None => Err("Name a bot with @: this factory has no lead.".into()),
         }
     }
 

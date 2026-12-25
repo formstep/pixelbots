@@ -542,11 +542,7 @@ pub(crate) mod tests {
             "{}",
             rows[0]
         );
-        assert!(
-            rows[0].ends_with("◆ 0 waiting   acme / shop"),
-            "{}",
-            rows[0]
-        );
+        assert!(rows[0].ends_with("◆ 0 waiting   acme"), "{}", rows[0]);
         assert!(
             rows[1].starts_with("───────────━━━━──"),
             "the current screen is underlined: {}",

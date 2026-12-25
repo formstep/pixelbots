@@ -25,7 +25,13 @@ pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
 pub(super) async fn make(client: &Client, factory: Option<String>, call: BoardCall) -> BoardMsg {
     let reply = match call.clone() {
         BoardCall::Load(project) => client
-            .call(method::BOARD_SHOW, BoardParams { factory, project })
+            .call(
+                method::BOARD_SHOW,
+                BoardParams {
+                    factory,
+                    project: Some(project),
+                },
+            )
             .await
             .map(BoardMsg::Loaded),
         BoardCall::Boards => client
