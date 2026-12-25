@@ -17,9 +17,6 @@ use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
-/// What the first run of #80 did, opened by a click on its line.
-const OPENED: fn() -> App = || clicked(ended_twice(), "· 6 earlier messages", 1);
-
 const STATES: &[State] = &[
     ("a. In Backlog, with a note of yours", in_backlog),
     ("a, while you write", || {
@@ -31,7 +28,7 @@ const STATES: &[State] = &[
     ("b. At work", at_work),
     ("b, with an ask", asking),
     ("c. A run ended, and one before it", ended_twice),
-    ("c, the first run opened", OPENED),
+    ("c, the first run opened", ended_twice),
     ("d. Failed", || broken_off(RunStatus::Failed)),
     ("d. Stopped", || broken_off(RunStatus::Cancelled)),
     ("e. A long text, as the card opens", long_text),
@@ -62,15 +59,17 @@ const STATES: &[State] = &[
         silent(RunStatus::Cancelled, 0)
     }),
     ("Its run ended while you read", followed),
-    ("Its run ended while you read, one click", || {
-        clicked(followed(), STEPS, 1)
-    }),
-    ("Its run ended while you read, two clicks", || {
-        clicked(followed(), STEPS, 2)
-    }),
-    ("Its run ended while you read, three clicks", || {
-        clicked(followed(), STEPS, 3)
-    }),
+    ("Its run ended while you read, one click", followed),
+    ("Its run ended while you read, two clicks", followed),
+    ("Its run ended while you read, three clicks", followed),
+];
+
+/// The lines clicked one after another in some of them.
+const CLICKS: &[(&str, &[&str])] = &[
+    ("c, the first run opened", &["· 6 earlier messages"]),
+    ("Its run ended while you read, one click", &[STEPS]),
+    ("Its run ended while you read, two clicks", &[STEPS; 2]),
+    ("Its run ended while you read, three clicks", &[STEPS; 3]),
 ];
 
 /// The line that counts the steps of #83's run.
@@ -82,26 +81,25 @@ fn followed() -> App {
     app
 }
 
-fn clicked(mut app: App, line: &str, times: usize) -> App {
-    for _ in 0..times {
-        click_on(&mut app, line);
-    }
-    app
-}
-
-/// `state` drawn in a terminal of `size`, where it was opened.
-fn drawn(state: fn() -> App, size: Size, t: &Theme) -> Vec<String> {
+/// The state called `name` drawn in a terminal of `size`.
+fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
+    let state = STATES.iter().find(|(state, _)| *state == name);
+    let (_, state) = state.expect("a state");
     let mut app = state();
     resize(&mut app, size);
+    let clicks = CLICKS.iter().filter(|(state, _)| *state == name);
+    for line in clicks.flat_map(|(_, lines)| *lines) {
+        click_on(&mut app, line);
+    }
     rows(&buffer(&app, t, size.0, size.1))
 }
 
 #[test]
 fn a_cards_page_as_drawn() {
-    for (name, state) in STATES {
+    for (name, _) in STATES {
         for size in [SMALL, BIG] {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
-                let shown = drawn(*state, size, &t);
+                let shown = drawn(name, size, &t);
                 let (width, height) = size;
                 println!("\n== {name}, {width}×{height}, {colors}\n");
                 println!("{}", shown.join("\n"));
@@ -109,10 +107,8 @@ fn a_cards_page_as_drawn() {
         }
     }
     for (name, sketch) in SKETCHES {
-        let state = STATES.iter().find(|(state, _)| state == name);
-        let (_, state) = state.expect("a state");
         for t in [Theme::color(), Theme::plain()] {
-            assert_holds(&drawn(*state, SMALL, &t), sketch, name);
+            assert_holds(&drawn(name, SMALL, &t), sketch, name);
         }
     }
 }

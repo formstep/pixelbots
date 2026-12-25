@@ -53,7 +53,7 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     let Page { app, t, width, .. } = page;
     let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
     let Some(card) = app.board.card(number) else {
-        return alone("this card is gone");
+        return alone("This card is gone.");
     };
     if !app.has_all_of(number) {
         return alone("loading what was said…");

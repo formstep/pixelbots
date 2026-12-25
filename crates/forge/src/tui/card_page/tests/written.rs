@@ -95,6 +95,12 @@ fn the_rule_says_what_only_a_message_that_names_nobody_does() {
     }
     let nobody = "@all asks nobody on a card";
     assert_eq!(says("@all so?").as_deref(), Some(nobody));
+    let nobodys = "no bot called @ghost";
+    assert_eq!(says("@ghost so?").as_deref(), Some(nobodys));
+    assert_eq!(says("@gh"), Some("no bot called @gh".into()));
+    assert_eq!(says("@q"), None, "it may be qa yet");
+    let note = "a note: it starts nobody";
+    assert_eq!(says("@you, look at it").as_deref(), Some(note));
 }
 
 /// Where your message of 14:20 stands: after which text, and its head.
@@ -138,7 +144,8 @@ fn your_message_to_a_bot_at_work_stands_last_until_its_read() {
     assert_shows(&app, (80, 60), "I'll go on.");
 }
 
-/// Only what its own bot is to read waits: not what asks another, nor a stop.
+/// Only what its own bot is to read waits: not what asks another or nobody
+/// at all, nor a stop.
 #[test]
 fn only_what_the_cards_bot_is_to_read_waits() {
     let mut app = at_work();
@@ -150,6 +157,10 @@ fn only_what_the_cards_bot_is_to_read_waits() {
         (6, "@developer please stop now", 1),
         (7, "@developer quote them", 2),
         (8, "and stop quoting numbers", 3),
+        (9, "@all what do you think?", 3),
+        (10, "@ghost what do you think?", 3),
+        (11, "@you, look at this", 3),
+        (12, "@developer, not @ghost", 4),
     ] {
         let said = says(83, seq, at(14, 21), "you", None, text);
         app.update(posted(seq, &said));

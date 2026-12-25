@@ -7,7 +7,7 @@ use super::*;
 use crate::tui::activity::tests::{call, called, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{Effect, Focus, Msg, Request};
-use crate::tui::board::tests::{card, five};
+use crate::tui::board::tests::{card, five, running};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::composer::Posted;
 use crate::tui::keys::asks::tests::{ask, show};
@@ -369,13 +369,8 @@ pub(crate) fn ended_twice() -> App {
 /// d: #83, whose run broke off after four messages, as `status` says.
 pub(crate) fn broken_off(status: RunStatus) -> App {
     let title = "Semicolons, not commas";
-    let mut card = of_leads(83, CardColumn::InProgress, title, at(14, 3), SEMICOLONS);
-    card.run = Some(forge_proto::CardRun {
-        number: 7,
-        bot: "developer".into(),
-        status,
-        wait_reason: None,
-    });
+    let card = of_leads(83, CardColumn::InProgress, title, at(14, 3), SEMICOLONS);
+    let card = running(card, 7, status);
     let until = if status == RunStatus::Failed {
         at(14, 52)
     } else {
@@ -419,6 +414,7 @@ pub(crate) fn silent(status: RunStatus, steps: usize) -> App {
         at(14, 3),
         SEMICOLONS,
     );
+    let card = running(card, 7, status);
     let mut ran = worked(7, 83, status, [at(14, 5), at(14, 40)]);
     ran.error = (status == RunStatus::Failed).then(|| "claude exited with 1".into());
     let mut app = page(vec![card], vec![ran], Vec::new());

@@ -31,6 +31,11 @@ impl App {
         forge::mentions::called(word, &self.bots, self.handle.as_deref())
     }
 
+    /// Whether `name` after an `@`, which calls no bot, is you.
+    pub(super) fn is_you(&self, name: &str) -> bool {
+        name == "you" || self.handle.as_deref() == Some(name)
+    }
+
     /// The bots in the open channel, the lead after those it lists; `None`
     /// when every bot is, and under a page, from where a message goes to
     /// whoever it names.

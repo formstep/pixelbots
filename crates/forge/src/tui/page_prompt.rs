@@ -243,12 +243,11 @@ impl App {
     /// it names, to the lead's if it names none, and to `#all` for several.
     pub(super) fn page_channel(&self, text: &str) -> Result<String, String> {
         let named: Vec<&str> = mentions(text).into_iter().map(|(_, name)| name).collect();
-        let is_you = |name: &str| name == "you" || self.handle.as_deref() == Some(name);
         // Until forged has listed the bots, it's the one to refuse a name.
         let connected = matches!(self.connection, Connection::Connected { .. });
         let unlisted = self.bots.is_empty() && !connected;
         let bot = |name: &'_ str| -> Option<String> {
-            let taken = (unlisted && !is_you(name)).then_some(name);
+            let taken = (unlisted && !self.is_you(name)).then_some(name);
             self.called(name).or(taken).map(String::from)
         };
         if named.contains(&ALL) {
@@ -261,7 +260,7 @@ impl App {
             [bot] => Ok(format!("@{bot}")),
             [_, _, ..] => Ok(ALL.into()),
             // A name nobody has is a slip: the lead isn't who you meant.
-            [] => match named.iter().find(|name| !is_you(name)) {
+            [] => match named.iter().find(|name| !self.is_you(name)) {
                 Some(nobody) => Err(format!("No bot is called @{nobody}.")),
                 None => match self.lead() {
                     Some(lead) => Ok(format!("@{lead}")),

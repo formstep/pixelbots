@@ -38,6 +38,15 @@ pub enum Stage {
     Nobody,
 }
 
+/// Whom a message on a card names.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Named<'a> {
+    bots: Vec<&'a str>,
+    you: bool,
+    /// Names nobody has, and `@all`, which asks nobody there.
+    unknown: Vec<String>,
+}
+
 /// The order a card's messages stand in, by their index in its log.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Order {
@@ -201,14 +210,17 @@ impl App {
         if !message || is_a_stop(text) {
             return None;
         }
-        let named = mentions(text);
-        if named.iter().any(|(_, name)| *name == ALL) {
-            return Self::nobody_on_card(&[ALL.to_string()]);
-        }
-        if named.iter().any(|(_, name)| self.called(name).is_some()) {
+        let named = self.named_in(text);
+        if !named.bots.is_empty() {
             return None;
         }
+        if !named.unknown.is_empty() {
+            // A name you're picking isn't written yet.
+            let written = self.completion().is_none();
+            return Self::nobody_on_card(&named.unknown).filter(|_| written);
+        }
         Some(match self.stage(card)? {
+            _ if named.you => "a note: it starts nobody".into(),
             Stage::Before(_) | Stage::Done => "a note: it starts nobody".into(),
             Stage::Begun(bot) => format!("{bot} works on"),
             Stage::AtWork(bot) => format!("{bot} reads it when its run ends"),
@@ -216,14 +228,25 @@ impl App {
         })
     }
 
-    /// Whether `text` says something to `bot`: it names it, or no bot.
+    /// Whom `text` names, as forged reads what you write on a card (spec
+    /// §6.2).
+    fn named_in(&self, text: &str) -> Named<'_> {
+        let mut named = Named::default();
+        for (_, name) in mentions(text) {
+            match self.called(name) {
+                Some(bot) => named.bots.push(bot),
+                None if self.is_you(name) => named.you = true,
+                None => named.unknown.push(name.to_string()),
+            }
+        }
+        named
+    }
+
+    /// Whether `text` is for `bot`, the card's: it names it, or nobody at
+    /// all. A name that's nobody's is a slip, and your own a note.
     fn is_for(&self, bot: &str, text: &str) -> bool {
-        let named = mentions(text);
-        let mut bots = named
-            .iter()
-            .filter_map(|(_, name)| self.called(name))
-            .peekable();
-        bots.peek().is_none() || bots.any(|named| named == bot)
+        let named = self.named_in(text);
+        named.bots.contains(&bot) || named == Named::default()
     }
 
     /// The order the messages on card `number` stand in. One of yours that

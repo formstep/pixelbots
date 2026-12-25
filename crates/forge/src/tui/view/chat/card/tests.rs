@@ -275,7 +275,7 @@ fn a_card_with_nothing_on_it_says_so_and_one_that_is_gone_too() {
     let rows = rows(&app, SMALL);
     assert_eq!(rows[4..6], ["", "     It has only its title."], "{rows:#?}");
     change(&mut app, |card| card.number = 99);
-    assert!(row_of(&app, SMALL, "this card is gone").is_some());
+    assert!(row_of(&app, SMALL, "This card is gone.").is_some());
 }
 
 /// The boards' names stand over the columns, not over a card: its project
