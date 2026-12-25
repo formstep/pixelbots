@@ -104,9 +104,10 @@ fn ctrl_j_and_k_go_through_the_projects_around_the_ends_past_the_quiet_ones() {
     for (key, name) in [('j', "docs"), ('j', "shop"), ('k', "docs"), ('k', "web")] {
         ctrl(&mut app, key);
         assert_eq!(at(&app), (Screen::Chat, name));
-        assert_eq!(app.focus, Focus::Navigating);
+        assert_eq!(app.focus, Focus::Within, "on the list there too");
     }
     // A draft goes along, and the keys stay in the prompt.
+    press(&mut app, KeyCode::Tab);
     type_text(&mut app, "hi");
     ctrl(&mut app, 'j');
     assert_eq!(at(&app), (Screen::Chat, "docs"));

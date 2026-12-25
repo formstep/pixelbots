@@ -203,9 +203,8 @@ private struct StartsLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             if starts.isBad {
-                Symbol.failed.image
-                    .font(Symbol.failed.font(beside: .subheadline, measures))
-                    .foregroundStyle(Paint.bad)
+                Symbol.failed.drawn(beside: .subheadline, measures)
+                    .foregroundStyle(Paint.failed)
                     .accessibilityHidden(true)
             } else if let bot = starts.bot {
                 InlineSpark(look: sparks[bot], face: .subheadline)

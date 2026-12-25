@@ -2,14 +2,15 @@
 //! screen that has one, whether it shows the machinery under the work
 //! (each step, run and step numbers, paths, tokens) or folds it away.
 //! Every such screen starts with its details off; `v` in a screen's list
-//! switches that screen's, `/details` the chat's, where keys type, and the
-//! Settings screen any one's. The factory page has no switch: it is where
-//! you go for the machinery, so it always shows it, and Waiting never
+//! switches that screen's, `/details` those of the chat you're in, where keys
+//! type, and the Settings screen any one's. The factory page has no switch: it
+//! is where you go for the machinery, so it always shows it, and Waiting never
 //! folds what waits on you. What a screen folds is its view's to decide,
 //! not this module's; keeping the switches on this Mac is `settings`'.
 
 use super::app::{App, Screen};
 use super::commands::{Ran, Refusal};
+use super::keys::KeyMode;
 use std::collections::HashSet;
 
 /// Which screens show their details now.
@@ -38,9 +39,10 @@ impl Details {
     /// the Settings screen lists and `tui.toml` keeps. The factory isn't one:
     /// it always shows its details; nor is Waiting: what waits on you never
     /// folds.
+    /// The projects' is for a project's page and for cards in columns.
     pub const SCREENS: [Screen; 5] = [
         Screen::Chat,
-        Screen::Board,
+        Screen::Projects,
         Screen::Files,
         Screen::Settings,
         Screen::Memory,
@@ -68,39 +70,52 @@ impl Details {
     }
 }
 
-/// Whether `v` in `screen`'s list switches its details: the screens whose
-/// list takes letters (spec §17.3) and that have a switch. The chat's
-/// composer types `v`, so `/details` does it there; the factory and Waiting have
-/// none.
-pub fn switched_by_v(screen: Screen) -> bool {
-    match screen {
-        Screen::Board | Screen::Settings | Screen::Files | Screen::Memory => true,
-        Screen::Chat | Screen::Projects | Screen::Factory | Screen::Waiting => false,
+/// Whether `v` switches details in `mode`: in the lists that take letters
+/// (spec §17.3) of the screens that have a switch, and in a card's text. The
+/// composer types `v`, so `/details` does it there; the overview, the factory
+/// and Waiting have none.
+pub fn switched_by_v(mode: KeyMode) -> bool {
+    match mode {
+        KeyMode::Reading | KeyMode::Within(Screen::Board) => true,
+        KeyMode::Within(Screen::Projects) => false,
+        KeyMode::Within(screen) => Details::SCREENS.contains(&screen),
+        _ => false,
     }
 }
 
 impl App {
-    /// `v`: show or hide the details of the screen on show.
+    /// The switch for what's on show: a project's page and cards in columns
+    /// have the projects'.
+    pub(super) fn details_here(&self) -> Screen {
+        match self.screen {
+            Screen::Board => Screen::Projects,
+            Screen::Chat if self.project_page().is_some() => Screen::Projects,
+            screen => screen,
+        }
+    }
+
+    /// `v`: show or hide the details of what's on show.
     pub(in crate::tui) fn switch_details(&mut self) {
-        self.switch_details_of(self.screen);
+        self.switch_details_of(self.details_here());
     }
 
     /// Show or hide `screen`'s details.
     pub(in crate::tui) fn switch_details_of(&mut self, screen: Screen) {
         self.details.switch(screen);
-        if screen == Screen::Chat {
+        if matches!(screen, Screen::Chat | Screen::Projects) {
             self.folds.details_switched();
         }
     }
 }
 
-/// `/details`: show or hide the chat's details, and say which it is now.
+/// `/details`: show or hide the details of the chat you're in, and say which
+/// it is now.
 pub fn command(app: &mut App, args: &[&str]) -> Ran {
     if !args.is_empty() {
         return Err(Refusal::Words);
     }
-    app.switch_details_of(Screen::Chat);
-    app.note(if app.details.shows(Screen::Chat) {
+    app.switch_details();
+    app.note(if app.details.shows(app.details_here()) {
         "the chat shows its details · /details hides them"
     } else {
         "the chat shows the work without its details · /details shows them"
@@ -112,6 +127,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Ran {
 mod tests {
     use super::Details;
     use crate::tui::app::{Focus, Msg, Part, Screen};
+    use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
@@ -123,18 +139,33 @@ mod tests {
             (Details::SCREENS.iter()).all(|s| !app.details.shows(*s)),
             "every screen starts with its details off"
         );
-        app.show(Screen::Board, Focus::Within);
+        app.show(Screen::Files, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Board));
-        assert!(!app.details.shows(Screen::Files), "only the board's");
+        assert!(app.details.shows(Screen::Files));
+        assert!(!app.details.shows(Screen::Memory), "only the files'");
         press(&mut app, KeyCode::Char('v'));
-        assert!(!app.details.shows(Screen::Board), "again hides them");
+        assert!(!app.details.shows(Screen::Files), "again hides them");
 
-        for screen in [Screen::Board, Screen::Files, Screen::Memory] {
+        for screen in [Screen::Files, Screen::Memory] {
             app.show(screen, Focus::Within);
             press(&mut app, KeyCode::Char('v'));
             assert!(app.details.shows(screen), "{screen:?}");
         }
+    }
+
+    /// A project's cards are one thing to look at, in its list or in
+    /// columns: what you see of them is the same.
+    #[test]
+    fn a_projects_page_and_its_columns_have_one_switch() {
+        let mut app = with_bots();
+        app.open("shop");
+        app.show(Screen::Chat, Focus::Within);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(app.details.shows(Screen::Projects));
+        assert!(!app.details.shows(Screen::Chat), "the lead's has its own");
+        app.show(Screen::Board, Focus::Within);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(!app.details.shows(Screen::Projects));
     }
 
     #[test]
@@ -153,8 +184,6 @@ mod tests {
         assert!(!app.details.shows(Screen::Waiting), "v does nothing there");
         for screen in [
             Screen::Chat,
-            Screen::Projects,
-            Screen::Board,
             Screen::Files,
             Screen::Factory,
             Screen::Settings,
@@ -162,11 +191,15 @@ mod tests {
             Screen::Memory,
         ] {
             assert_eq!(
-                super::switched_by_v(screen),
-                screen != Screen::Chat && Details::SCREENS.contains(&screen),
+                super::switched_by_v(KeyMode::Within(screen)),
+                Details::SCREENS.contains(&screen),
                 "v switches the details a list has, {screen:?}"
             );
         }
+        // The overview shows none, though a project's page does.
+        assert!(!super::switched_by_v(KeyMode::Within(Screen::Projects)));
+        assert!(super::switched_by_v(KeyMode::Within(Screen::Board)));
+        assert!(super::switched_by_v(KeyMode::Reading), "a card's text too");
     }
 
     #[test]
@@ -194,7 +227,7 @@ mod tests {
         assert!(!app.details.shows(Screen::Chat));
         app.show(Screen::Board, Focus::Navigating);
         assert_eq!(press(&mut app, KeyCode::Char('v')), []);
-        assert!(!app.details.shows(Screen::Board), "not from the header");
+        assert!(!app.details.shows(Screen::Projects), "not from the header");
     }
 
     #[test]

@@ -44,6 +44,11 @@ impl App {
         } else {
             self.open_card(card)
         };
+        // It isn't open while the boards load, and the prompt here is another
+        // place's.
+        if self.card_page() != Some(card) {
+            return effects;
+        }
         // Its page shows it again, also if you had put it off.
         self.asks.open_again(id);
         self.write_whats_missing();
@@ -64,7 +69,7 @@ impl App {
         };
         let words = self.composer.take().trim().to_string();
         self.asks.answer(id);
-        self.focus = Focus::Within;
+        self.focus = self.nearest(Focus::Reading);
         self.show_newest();
         let answer = WhatsMissing { id, card, words };
         vec![Effect::Request(Request::WhatsMissing(answer))]

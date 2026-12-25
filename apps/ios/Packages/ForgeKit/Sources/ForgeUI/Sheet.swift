@@ -36,11 +36,14 @@ struct Sheet<Content: View>: View {
             .navigationTitle(title)
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
+                // In the app's face, as a pushed screen's title is. The
+                // system's own would be San Francisco.
+                ToolbarItem(placement: .principal) { SheetTitle(title: title) }
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
                         dismiss()
                     } label: {
-                        Symbol.failed.image
+                        SystemSymbol.close.image
                     }
                     .accessibilityLabel("Close")
                 }
@@ -64,5 +67,30 @@ struct Sheet<Content: View>: View {
     private var detent: PresentationDetent {
         guard let medium, settled > medium else { return .medium }
         return .height(settled)
+    }
+}
+
+/// A sheet's title. Like the bar's own parts it doesn't grow with the text.
+private struct SheetTitle: View {
+    let title: Text
+
+    var body: some View {
+        Sized(title: title)
+            .dynamicTypeSize(.large)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// It measures itself by the size that's set over it.
+    private struct Sized: View {
+        let title: Text
+
+        @Environment(\.measures) private var measures
+
+        var body: some View {
+            title
+                .font(measures.font(.headline))
+                .foregroundStyle(Paint.text)
+                .lineLimit(1)
+        }
     }
 }

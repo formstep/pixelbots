@@ -27,6 +27,9 @@ pub enum Author {
     Forge,
     /// Written by this TUI, not stored anywhere.
     Local,
+    /// Why what was said here didn't load, where it's missing. Of this TUI
+    /// too, and gone once it loads.
+    Unread,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,25 @@ impl Entry {
                 number,
             })),
             _ => self.seq.map(Spot::Message),
+        }
+    }
+}
+
+impl Entry {
+    /// What this TUI itself says at `ts_ms`, stored nowhere.
+    fn ours(kind: Author, text: String, ts_ms: i64) -> Self {
+        Self {
+            id: None,
+            seq: None,
+            author: "forge".into(),
+            kind,
+            text,
+            ts_ms,
+            run_id: None,
+            reply: None,
+            hidden: false,
+            approval: None,
+            news: None,
         }
     }
 }
@@ -202,7 +224,30 @@ impl ChatLog {
             self.older = page.older();
         }
         self.loaded = true;
+        self.entries.retain(|e| e.kind != Author::Unread);
         self.merge(page.messages);
+    }
+
+    /// Its newest page didn't load, and why: said where messages are missing,
+    /// over those that came by themselves, or under what was here when it was
+    /// read again. It stays there until the page loads.
+    fn unread(&mut self, why: &str) {
+        let why = clean(why.trim().trim_end_matches('.'));
+        let said = self.entries.iter_mut().find(|e| e.kind == Author::Unread);
+        if let Some(said) = said {
+            said.text = why;
+        } else if self.loaded {
+            let now = jiff::Timestamp::now().as_millisecond();
+            self.entries.push(Entry::ours(Author::Unread, why, now));
+        } else {
+            // Before anything that has a time.
+            self.entries.insert(0, Entry::ours(Author::Unread, why, 0));
+        }
+    }
+
+    /// Whether its newest page didn't load the last time it was asked for.
+    pub fn is_unread(&self) -> bool {
+        self.entries.iter().any(|e| e.kind == Author::Unread)
     }
 
     /// Start loading the page before the oldest message here, unless one
@@ -256,6 +301,15 @@ impl App {
         let mut effects = self.look_on();
         effects.extend(self.offer_launch());
         effects
+    }
+
+    /// The newest messages of `channel` didn't load, and why.
+    pub(super) fn history_unread(&mut self, channel: String, why: &str) -> Vec<Effect> {
+        if channel == *self.here() {
+            self.sought = None;
+        }
+        self.logs.entry(channel).or_default().unread(why);
+        Vec::new()
     }
 
     /// The messages before those of `channel`, or why they didn't load.
@@ -314,13 +368,13 @@ impl App {
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
-    /// of what you write.
+    /// of what you write or of a project's list.
     fn ends_are_the_places(&self) -> bool {
-        let page = self.card_page().is_some();
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
-            KeyMode::Navigating(_) | KeyMode::Within(_) | KeyMode::Card { .. } => page,
+            KeyMode::Reading => true,
+            KeyMode::Card { .. } => self.project_page().is_some(),
             _ => false,
         }
     }
@@ -340,35 +394,32 @@ impl App {
     /// A line from the TUI itself in the place `channel`.
     pub(super) fn note_in(&mut self, channel: String, text: &str) {
         let log = self.logs.entry(channel).or_default();
-        log.entries.push(Entry {
-            id: None,
-            seq: None,
-            author: "forge".into(),
-            kind: Author::Local,
-            text: text.to_string(),
-            ts_ms: jiff::Timestamp::now().as_millisecond(),
-            run_id: None,
-            reply: None,
-            hidden: false,
-            approval: None,
-            news: None,
-        });
+        let now = jiff::Timestamp::now().as_millisecond();
+        log.entries
+            .push(Entry::ours(Author::Local, text.to_string(), now));
     }
 
-    /// Open a chat at its newest message, loading its history the first
-    /// time. The lead's or a project's is picked, and the board shows its
-    /// cards; another bot's leaves what's picked. The lead's own is the
-    /// lead's chat.
+    /// Open a chat where you left it, the first time at its newest message,
+    /// and load its history then. The lead's or a project's is picked, and
+    /// the board shows its cards; another bot's leaves what's picked. The
+    /// lead's own is the lead's chat.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         let bot = channel.strip_prefix('@');
         let leads = bot.is_some() && bot == self.lead();
         let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
-        self.current = channel.to_string();
-        self.turned = super::side::Turned::default();
-        (self.sought, self.place) = (None, Place::Newest);
+        self.sought = None;
         self.composer.unconfirm();
         self.unsay();
+        if self.current != channel {
+            self.leaving_list();
+            self.leave_card();
+            let place = self.places.remove(channel).unwrap_or_default();
+            let place = std::mem::replace(&mut self.place, place);
+            let left = std::mem::replace(&mut self.current, channel.to_string());
+            self.places.insert(left, place);
+            self.arrived_at_list();
+        }
         let mut effects = if channel.starts_with('@') {
             Vec::new()
         } else {
@@ -379,6 +430,7 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
+        effects.extend(self.settle_project());
         effects
     }
 
@@ -394,15 +446,19 @@ impl App {
         log.filter(|log| log.is_loaded())
     }
 
+    /// The place you're in, once anything of it is here.
+    pub fn log_here(&self) -> Option<&ChatLog> {
+        self.logs.get(&*self.here())
+    }
+
     /// What was said in the place you're in, as far as it's loaded.
     pub fn entries(&self) -> &[Entry] {
-        self.logs.get(&*self.here()).map_or(&[], |l| &l.entries)
+        self.log_here().map_or(&[], |log| &log.entries)
     }
 
     /// What's known of the messages here before the loaded ones.
     pub fn older(&self) -> &Older {
-        let log = self.logs.get(&*self.here());
-        log.map_or(&Older::None, |l| &l.older)
+        self.log_here().map_or(&Older::None, |log| &log.older)
     }
 }
 

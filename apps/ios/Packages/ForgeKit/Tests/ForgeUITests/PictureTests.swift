@@ -38,7 +38,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test(arguments: [
         (Scene.lead, [Paint.botSky]), (.projects, []), (.shop, [.botSky, .botLime]),
         (.csvExport, [.botLime, .botViolet]),
-        (.factory, [.bad, .good, .botLime, .botViolet, .botRose]),
+        (.factory, [.badSoft, .good, .botLime, .botViolet, .botRose]),
     ] as [(Scene, [Paint])])
     func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint]) async throws {
         let session = try await Demo(project: scene.project).session
@@ -125,7 +125,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             $0.size = .accessibility5
         }
         for (setting, lines) in [
-            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2), (tightest, 3),
+            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 3), (tightest, 3),
         ] as [(Setting, CGFloat)] {
             let drawn = try await stage(.projects, session, setting).picture()
             let high = drawn.promptHeight(setting.scheme)
@@ -330,7 +330,12 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 }
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, scene)
-                #expect(drawn.has(.bad, setting.scheme))
+                // Its mark is the soft red of what failed, before the words.
+                let mark = CGRect(
+                    x: Space.margin, y: said.frame.minY, width: Measures(setting.size).lead,
+                    height: Measures(setting.size).subheadline.line)
+                #expect(drawn.has(.badSoft, in: mark, setting.scheme), "\(scene), \(setting.name)")
+                #expect(!drawn.has(.bad, in: mark, setting.scheme), "\(scene), \(setting.name)")
                 #expect(heard.contains { $0.label == stays } || setting.size != .large, "\(scene)")
                 try drawn.keep("\(scene.name)-failed-\(setting.name)")
             }
@@ -485,7 +490,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     /// Amber is only for what asks you here.
-    @Test func whatAsksElsewhereIsAGreyDiamond() throws {
+    @Test func whatAsksElsewhereIsAGreyTray() throws {
         let draw = { (waits: Bool) in
             let label = FactoryLabel(name: "acme", waitsElsewhere: waits)
                 .padding(Space.s)
@@ -497,9 +502,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
         let (with, without) = (try draw(true), try draw(false))
         #expect(!with.has(.accentFill, .dark))
-        // Its square on its corner, the room beside it, and the bar's space.
+        #expect(with.has(.muted, .dark))
+        // The tray's square and the bar's space beside it.
         let wider = CGFloat(with.image.width - without.image.width) / CGFloat(Drawn.scale)
-        #expect(wider >= Fixed.elsewhere + 2 * Fixed.elsewhereRoom)
+        #expect(wider >= Fixed.elsewhere + Space.xs - 1)
     }
 
     /// Between the bar's buttons, over the prompt's edge, and beside and
@@ -613,7 +619,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 // list, which would only be scraps.
                 if name == "writing-long", setting.size != .large {
                     let free = CGRect(
-                        x: 0, y: Stage.bar, width: setting.screen.width, height: 33)
+                        x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
                     #expect(drawn.isOnly(.canvas, in: free, setting.scheme))
                 }
             }
@@ -637,7 +643,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             while ContinuousClock.now < end {}
         }
         try await stage.write()
-        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: 33)
+        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
         #expect(try stage.picture().isOnly(.canvas, in: free))
     }
 
@@ -778,7 +784,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         // The room beside the lead of a row, on the narrowest phone.
         let narrowest = 375 - 2 * Space.margin - Measures(size).lead - Space.m
         let states: [(WaitReason, Paint, Bool)] = [
-            (.permission, .accentFill, true), (.start, .bad, false),
+            (.permission, .accentFill, true), (.start, .badSoft, false),
         ]
         for (reason, paint, isWhole) in states {
             let standing = Standing.of(run: .known(.waiting), waits: .known(reason))
@@ -808,13 +814,13 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     /// The middle of a mark is the middle of the small letters beside it. A
-    /// diamond was drawn about a point too low.
+    /// mark was drawn about a point too low.
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5])
     func aMarkStandsInTheMiddleOfTheSmallLetters(size: DynamicTypeSize) throws {
         for (mark, tone, paints) in [
             (Standing.Mark.asks, Standing.Tone.accent, (Paint.accentFill, Paint.text)),
             (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
-            (.failed, .bad, (.bad, .text)),
+            (.failed, .bad, (.badSoft, .text)),
         ] {
             let words = SecondLineView(line: SecondLine(.status(Standing(mark, "zzz", tone))))
                 .fixedSize()
@@ -833,6 +839,52 @@ struct Scene: Equatable, CustomTestStringConvertible {
             #expect(abs(off) <= 0.5, "\(mark) at \(size): \(off) too low")
         }
     }
+
+    /// The day's numbers end its name's line, where the rows over it have
+    /// their count, and the meter under both is as wide as the row. They
+    /// stood beside the two, halfway down, on a line no other row has.
+    @Test func theDaysTokensEndTheirNamesLine() throws {
+        let width: CGFloat = 362
+        let row = TokensRow(words: "412k of 2M", share: 0.2)
+            .frame(width: width)
+            .background(Paint.canvas)
+            .environment(\.dynamicTypeSize, .large)
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: row)
+        renderer.scale = CGFloat(Drawn.scale)
+        let drawn = try Drawn(#require(renderer.cgImage))
+        let line = Measures(.large).line
+        let end = CGRect(x: width - Space.xxl, y: Space.m, width: Space.xxl, height: line)
+        #expect(drawn.has(.muted, in: end), "the numbers, at the end of the first line")
+        #expect(drawn.has(.text, in: CGRect(x: 0, y: Space.m, width: Space.xxl, height: line)))
+        #expect(
+            !drawn.has(.muted, in: CGRect(x: width - Space.xxl, y: Space.m + line, width: Space.xxl, height: 3)),
+            "and not lower than it")
+        // Under the line, the meter reaches the row's end.
+        let top = Space.m + line + Space.s
+        let under = CGRect(x: width - Space.l, y: top + 2, width: Space.s, height: Fixed.meter - 4)
+        #expect(drawn.isOnly(.raised, in: under))
+    }
+
+    /// At the largest text a count goes under a row's words. An unread dot
+    /// says nothing on a line of its own: it stays at the end of the first.
+    @Test func anUnreadDotStaysOnTheFirstLineAtTheLargestText() async throws {
+        let session = try await Demo(project: nil).session
+        let stage = try await stage(.projects, session, .largest)
+        let row = try #require(
+            try await stage.heard().first { $0.label.hasSuffix("3 cards left, new messages") })
+        let drawn = try stage.picture()
+        let line = Measures(.accessibility3).line
+        let dot = CGRect(
+            x: row.frame.maxX - Fixed.unread, y: row.frame.minY + Space.m, width: Fixed.unread,
+            height: line)
+        #expect(drawn.has(.text, in: dot))
+    }
+
+    /// What a prompt of six lines leaves under the bar at the largest text
+    /// drawn here, less what its own edge takes: a line of the app's face is
+    /// a point higher on a Mac than one of the system's was.
+    private static let leftFree: CGFloat = 28
 
     private static let noCards = """
         {"columns": [{"column": "backlog", "starts": []}], "cards": []}

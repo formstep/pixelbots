@@ -85,12 +85,10 @@ struct SparkView: View {
     }
 }
 
-/// A project's lead: `#` in the sparks' face, smaller and not bold.
+/// A project's lead: the `#` its name has in a bar, no louder than the name.
 struct ProjectLead: View {
-    private static let share: CGFloat = 0.6
-
     var body: some View {
-        Cell(character: "#", paint: .muted, share: Self.share, isBold: false)
+        LeadSymbol(symbol: .project)
     }
 }
 
@@ -98,14 +96,12 @@ struct ProjectLead: View {
 private struct Cell: View {
     let character: Character
     let paint: Paint
-    var share: CGFloat = 1
-    var isBold = true
 
     @Environment(\.measures) private var measures
 
     var body: some View {
         Text(verbatim: String(character))
-            .font(measures.spark(share, isBold: isBold))
+            .font(measures.spark())
             .foregroundStyle(paint)
             .fixedSize()
             .frame(width: measures.lead, height: measures.line)

@@ -3,7 +3,7 @@
 //! sketches among them.
 
 use super::done::{copied, in_a_copy, in_waiting, on_its_card};
-use super::{assert_holds, rows};
+use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
@@ -310,7 +310,10 @@ fn before_it_starts() -> App {
 /// What each says under its title there.
 fn on_the_board() -> App {
     let mut app = asks(|d| missed(d, failed(), true));
-    app.close_card();
+    app.show(
+        crate::tui::app::Screen::Board,
+        crate::tui::app::Focus::Within,
+    );
     let coming = |number, title, now| {
         let mut card = card(number, CardColumn::InProgress, title);
         card.coming = Some(CardComing {
@@ -346,21 +349,29 @@ fn work_on_its_way_in_as_drawn() {
                 let shown = rows(&buffer(&app, &t, size.0, size.1));
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
-                if size == SMALL && colors == "color" {
-                    let of_this = SKETCHES.iter().filter(|(state, _)| state == name);
-                    for (_, sketch) in of_this {
-                        assert_holds(&shown, sketch, name);
-                    }
-                }
             }
         }
+        let shown = in_80_columns(&mut state(), &Theme::color());
+        for (_, sketch) in SKETCHES.iter().filter(|(state, _)| state == name) {
+            assert_holds(&shown, sketch, name);
+        }
     }
+    let mut app = coming(checking());
+    resize(&mut app, SMALL);
+    let shown = rows(&buffer(&app, &Theme::color(), SMALL.0, SMALL.1));
+    assert_holds(&shown, COMING_PROMPT, "its prompt");
     for (name, _) in SKETCHES {
         assert!(STATES.iter().any(|(state, _)| state == name), "{name}");
     }
 }
 
-/// The sketches' rows, as they are at 80×24.
+/// Under the page of a card that comes in, at 80×24.
+const COMING_PROMPT: &str =
+    "   Leave a note: developer reads it if it comes back · @ a bot to ask it
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ scroll   tab write   ^c take back   v steps   esc its cards       ● on";
+
+/// The sketches' rows, in 80 columns.
 const SKETCHES: &[(&str, &str)] = &[
     (
         "Before it starts",
@@ -371,11 +382,7 @@ const SKETCHES: &[(&str, &str)] = &[
         "Comes in",
         "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
      ● comes in… · `cargo test` runs on it and main together
-       main and your files in ~/git/shop are as they were
-────────────────────────────────────────────────────────────────────────────────
-   Leave a note: developer reads it if it comes back · @ a bot to ask it
-────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ scroll   tab write   ^c take back   v steps   esc board           ● on",
+       main and your files in ~/git/shop are as they were",
     ),
     (
         "Not committed, nobody has decided",

@@ -39,6 +39,18 @@ enum Hint: Hashable {
         }
     }
 
+    /// As it's drawn: where it wraps, the `@` keeps to the words it belongs
+    /// with, and never stands on a line alone.
+    func drawn(isLarge: Bool) -> String {
+        let shown = shown(isLarge: isLarge)
+        guard let at = shown.firstIndex(of: "@") else { return shown }
+        let space = "\u{A0}"
+        let held = shown[at...].replacing(" ", with: space)
+        let before = String(shown[..<at])
+        let isLast = shown.index(after: at) == shown.endIndex
+        return (isLast && before.hasSuffix(" ") ? before.dropLast() + space : before) + held
+    }
+
     var spoken: String {
         switch self {
         case .ask(let lead): "Ask \(lead), or another bot with @"
@@ -239,7 +251,7 @@ struct Prompt: View {
             Disc(symbol: .add, spoken: "Add a picture")
             ZStack(alignment: .topLeading) {
                 if isEmpty {
-                    Text(verbatim: hint.shown(isLarge: isLarge))
+                    Text(verbatim: hint.drawn(isLarge: isLarge))
                         .type(.body)
                         .foregroundStyle(Paint.muted)
                         // Never cut: the prompt grows with it.
@@ -386,8 +398,7 @@ private struct Disc: View {
         Button {
             act?()
         } label: {
-            symbol.image
-                .font(.system(size: Fixed.discSymbol, weight: .semibold))
+            symbol.drawn(Fixed.discSymbol)
                 .foregroundStyle(act == nil ? Paint.muted : .onAccent)
                 .frame(width: Fixed.disc, height: Fixed.disc)
                 .background(act == nil ? Paint.raised : .accentFill, in: .circle)

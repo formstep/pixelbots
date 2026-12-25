@@ -94,15 +94,15 @@ struct OutgoingView: View {
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Fixed.markRoom) {
             if isBad {
-                Symbol.failed.image
-                    .font(Symbol.failed.font(beside: .footnote, measures))
+                Symbol.failed.drawn(beside: .footnote, measures)
+                    .foregroundStyle(Paint.failed)
                     .accessibilityHidden(true)
             }
             Text(verbatim: words)
                 .type(.footnote)
                 .multilineTextAlignment(isBad ? .leading : .trailing)
         }
-        .foregroundStyle(isBad ? Paint.bad : .muted)
+        .foregroundStyle(isBad ? Paint.text : .muted)
         if canDelete {
             // Side by side, or one under the other where that's too wide.
             ViewThatFits(in: .horizontal) {
@@ -186,8 +186,7 @@ struct Fold: View {
             Button(action: toggle) {
                 HStack(alignment: .firstTextBaseline, spacing: Fixed.markRoom) {
                     let symbol = isOpen ? Symbol.menu : .opens
-                    symbol.image
-                        .font(symbol.font(beside: .subheadline, measures))
+                    symbol.drawn(beside: .subheadline, measures)
                         .frame(width: Space.m)
                         .accessibilityHidden(true)
                     Text(verbatim: words)
@@ -239,9 +238,8 @@ private struct StepLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Group {
                 if step.isFailed {
-                    Symbol.failed.image
-                        .font(Symbol.failed.font(beside: .subheadline, measures))
-                        .foregroundStyle(Paint.bad)
+                    Symbol.failed.drawn(beside: .subheadline, measures)
+                        .foregroundStyle(Paint.failed)
                 } else {
                     Text(verbatim: " ")
                 }
@@ -295,8 +293,7 @@ struct AskNotice: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Symbol.asks.image
-                .font(Symbol.asks.font(beside: .body, measures))
+            Symbol.asks.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
                 .accessibilityHidden(true)
             words
@@ -362,8 +359,7 @@ struct LiveLine: View {
                 asks = true
             } label: {
                 HStack(spacing: Fixed.markRoom) {
-                    Symbol.stopped.image
-                        .font(Symbol.stopped.font(beside: .subheadline, measures))
+                    Symbol.stopped.drawn(beside: .subheadline, measures)
                         .foregroundStyle(canStop ? Paint.bad : .muted)
                     Text("Stop")
                         .type(.subheadlineSemibold)
@@ -418,8 +414,7 @@ struct WaitingRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Symbol.asks.image
-                .font(Symbol.asks.font(beside: .body, measures))
+            Symbol.asks.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
             Text(verbatim: "\(count) waiting")
                 .type(.body)

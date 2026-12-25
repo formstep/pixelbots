@@ -117,9 +117,12 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.pick_memory(-1),
             KeyCode::Down | KeyCode::Char('j') => self.pick_memory(1),
-            KeyCode::Tab | KeyCode::BackTab | KeyCode::Esc => {
-                return self.show(Screen::Chat, Focus::Navigating);
+            // Its other tab, wherever `/memory` was typed.
+            KeyCode::Tab | KeyCode::BackTab => {
+                let chat = format!("@{}", self.memory.bot);
+                return self.go_to_chat(&chat, Focus::Navigating);
             }
+            KeyCode::Esc => return self.show(Screen::Chat, Focus::Navigating),
             KeyCode::Char('e') => {
                 if let Some(m) = current {
                     return vec![Effect::Edit(Editing::Memory(MemoryEdit {
@@ -218,6 +221,23 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Tab), []);
         assert_eq!(app.screen, Screen::Chat);
         assert_eq!(app.open_memory("nobody"), []);
+    }
+
+    #[test]
+    fn tab_goes_from_a_bots_memory_to_its_chat_and_esc_from_there_to_where_you_asked() {
+        let mut app = with_bots();
+        app.current = "all".into();
+        app.open_memory("developer");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(
+            (app.screen, app.current.as_str()),
+            (Screen::Chat, "@developer")
+        );
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.screen, Screen::Memory);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
     }
 
     #[test]

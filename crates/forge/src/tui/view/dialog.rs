@@ -114,7 +114,7 @@ pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Them
 }
 
 /// What of the page `body` the box is centered in: the chat's pane, beside
-/// a sidebar that stays whole, if that's wide enough.
+/// a project's list that stays whole, if that's wide enough.
 fn stands_in(app: &App, body: Rect) -> Rect {
     if app.screen != Screen::Chat || app.nothing_to_show() {
         return body;

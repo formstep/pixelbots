@@ -4,10 +4,10 @@
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
 in [columns of its own](#columns-of-your-own).
-Open it with the Board tab in the TUI (`/board`). To add, move, assign or edit a card, ask a
-bot: press `tab` and write under the board what you want done with the card you're on. The Board
-tab opens on the main project's board; `p` shows the next project's and `P` the one before.
-Or from a shell:
+In the TUI they're listed on the project's page, in the `projects` tab; `b` there shows them in columns,
+and so does the Board tab (`/board`), where `p` shows the next project's and `P` the one before. To
+add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what you want done
+with the card you're on. Or from a shell:
 
 ```sh
 forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high
@@ -42,8 +42,8 @@ Writing `#41` in a message gives each bot you ask that card to read. If you name
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
 on it there.
 
-**You can write on a card.** In the TUI, open it with `⏎` and press `tab`: the prompt says whether your
-message starts somebody before you send it. Or from a shell:
+**You can write on a card.** In the TUI, go to it in its project's list and press `tab`: the prompt says whether
+your message starts somebody before you send it. Or from a shell:
 
 ```sh
 forge say --card 41 "@qa does the export cope with an empty order?"

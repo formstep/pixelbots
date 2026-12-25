@@ -43,7 +43,7 @@ fn a_long_title_and_many_facts_wrap() {
         card.due = Some("2026-12-31".into());
     });
     assert_eq!(
-        top(&app, (64, 24)),
+        top(&app, (91, 24)),
         [
             "#84 Answer the thread on moving two hundred clients off",
             "spreadsheets by spring",
@@ -53,7 +53,7 @@ fn a_long_title_and_many_facts_wrap() {
     );
     let wide = "backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
                 labels export, orders · due 2026-12-31";
-    assert_eq!(top(&app, BIG)[1..], [wide]);
+    assert_eq!(top(&app, (170, 40))[1..], [wide]);
 }
 
 /// Only the labels give way to a third row, and `v` shows them all.
@@ -169,8 +169,8 @@ fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
     let app = in_backlog();
     let t = Theme::color();
     let drawn = buffer(&app, &t, 80, 24);
-    // `backlog · ✢ developer · waits for #83`, from column 3 on.
-    let fg = |x: u16| Some(drawn[(x, 3)].fg);
+    // `backlog · ✢ developer · waits for #83`, from the page's column 3 on, right of the list.
+    let fg = |x: u16| Some(drawn[(27 + x, 4)].fg);
     assert_eq!(fg(3), t.muted.fg);
     let hue = avatar::hue(&app, &t, "developer").fg;
     assert_eq!((fg(13), fg(15)), (hue, hue));
@@ -281,7 +281,7 @@ fn details_say_who_changed_the_card_and_what_it_said_before() {
     let first = changed(9, 30, &["title", "description"], &was);
     let card = app.board.current().expect("the card").clone();
     detailed(&mut app, &card, vec![first, run, later]);
-    let size = (80, 60);
+    let size = (110, 60);
     assert_eq!(row_of(&app, size, "changed its"), None);
     press(&mut app, KeyCode::Char('v'));
     let row = |words: &str| {
@@ -308,7 +308,7 @@ fn details_say_who_changed_the_card_and_what_it_said_before() {
 }
 
 #[test]
-fn a_card_with_nothing_on_it_says_so_and_one_that_is_gone_too() {
+fn a_card_with_nothing_on_it_says_so() {
     let mut app = at_work();
     app.update(Msg::Runs(Vec::new()));
     app.logs.remove("#83");
@@ -319,21 +319,20 @@ fn a_card_with_nothing_on_it_says_so_and_one_that_is_gone_too() {
         page: crate::tui::messages::Page::new(Vec::new()),
     });
     let rows = rows(&app, SMALL);
-    assert_eq!(rows[4..6], ["", "     It has only its title."], "{rows:#?}");
-    change(&mut app, |card| card.number = 99);
-    assert!(row_of(&app, SMALL, "This card is gone.").is_some());
+    assert_eq!(rows[5..7], ["", "     It has only its title."], "{rows:#?}");
 }
 
-/// The boards' names stand over the columns, not over a card: its project
-/// is in the header.
+/// The boards' names stand over the columns, not over a card: its project's
+/// is over the list beside it.
 #[test]
 fn no_boards_names_stand_over_a_card() {
     use crate::tui::board::shown_tests::boards;
     let mut app = in_backlog();
     app.update(Msg::Board(BoardMsg::Boards(boards())));
-    let rows = rows(&app, (120, 24));
-    assert!(rows[0].ends_with("csv-export"), "{rows:#?}");
-    assert!(rows[2].starts_with("   #84 Export button"), "{rows:#?}");
+    let text = crate::tui::view::tests::screen(&app, 120, 24);
+    let row = text.lines().nth(3).expect("under a blank row");
+    assert!(row.starts_with("   csv-export "), "{text}");
+    assert!(row.contains("│   #84 Export button"), "{text}");
     assert_eq!(
         app.board.current().map(|c| c.column),
         Some(CardColumn::Backlog)

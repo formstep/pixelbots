@@ -3,7 +3,7 @@
 //! it is the view's; what `^c` does with it is `keys::stops`'s.
 
 use super::app::App;
-use forge_proto::{BotInfo, BotStatus, RunStatus, RunSummary};
+use forge_proto::RunSummary;
 use std::collections::HashSet;
 
 /// Whether `run` only reads, for your `@all`.
@@ -26,15 +26,6 @@ impl App {
         let bots: HashSet<&str> = self.roll_call_here().map(|run| run.bot.as_str()).collect();
         bots.len()
     }
-
-    /// Whether `bot` is at work, and only for a roll call: its status says
-    /// nothing of that.
-    pub(super) fn only_reads(&self, bot: &BotInfo) -> bool {
-        let reads = |run: &RunSummary| {
-            run.bot == bot.id && run.status == RunStatus::Running && is_of_one(run)
-        };
-        bot.status != BotStatus::Running && self.runs.iter().any(reads)
-    }
 }
 
 #[cfg(test)]
@@ -42,6 +33,7 @@ pub(super) mod tests {
     use super::*;
     use crate::tui::app::Msg;
     use crate::tui::keys::tests::run;
+    use forge_proto::RunStatus;
 
     /// Run `number`, in which `bot` reads for an `@all` in the chat `place`.
     pub fn reads(number: u64, bot: &str, place: &str, status: RunStatus) -> RunSummary {

@@ -60,10 +60,12 @@ impl Screen {
     }
 
     /// The focus this screen can have that is nearest to `wanted`: the
-    /// chat has no list of its own, Memory and Waiting are only a list, and
-    /// in the list of all projects ←/→ change the screen already.
+    /// lead's chat and a bot's have no list, Memory and Waiting are only a
+    /// list, and in the list of all projects ←/→ change the screen already.
+    /// A project's page is `App::nearest`'s.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
+            (_, Focus::Reading) => self.focus(Focus::Within),
             (Self::Chat, Focus::Within) => Focus::Navigating,
             (Self::Memory | Self::Waiting, _) | (Self::Projects, Focus::Navigating) => {
                 Focus::Within
@@ -114,9 +116,13 @@ pub enum Focus {
     /// Writing in the composer, the chat's or under a page: letters are
     /// text.
     Typing,
-    /// Moving around: ←/→ change the screen, ↑/↓ the project or bot.
+    /// Moving around: ←/→ change the screen.
     Navigating,
     /// In a screen's own list (the board's cards, the runs): arrows move
-    /// in it and letters act on what's selected.
+    /// in it and letters act on what's selected. A project's page has such a
+    /// list too: its cards.
     Within,
+    /// On a project's page, in what stands beside its list: a card's text,
+    /// or an ask.
+    Reading,
 }

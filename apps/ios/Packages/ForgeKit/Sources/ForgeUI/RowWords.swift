@@ -155,12 +155,12 @@ struct Seen {
                 isWhole: true)
         case .failed(let run):
             Told(
-                lead: .symbol(.failed, .bad), title: run.failure(store.leader),
+                lead: .symbol(.failed, .failed), title: run.failure(store.leader),
                 second: SecondLine(.words(words(of: run)), .words(moment.when(run.updatedAtMs))),
                 opens: .run(run.number))
         case .tripped(let routine):
             Told(
-                lead: .symbol(.failed, .bad),
+                lead: .symbol(.failed, .failed),
                 title: "\(inALine(routine.name)) is off after failing",
                 opens: .routine(routine.name))
         case .going(let run):

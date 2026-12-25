@@ -16,7 +16,7 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
   `project-pictures`, `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
 - **The factory is for one product, the shop, and each project is a feature of it:** csv-export,
   order-search, refunds. The project shop is the main one, for what belongs to no feature.
-- **Something waits in another factory too** (notes-app), so acme's name has the grey diamond wherever it
+- **Something waits in another factory too** (notes-app), so acme's name has the grey tray wherever it
   stands, but on the pages of a new or empty factory and on the ones still in the old look.
 
 | File | What it is |

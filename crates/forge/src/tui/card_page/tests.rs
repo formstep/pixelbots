@@ -7,7 +7,7 @@ use super::*;
 use crate::tui::activity::tests::{call, called, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{Effect, Focus, Msg, Request};
-use crate::tui::board::tests::{card, five, running};
+use crate::tui::board::tests::{arrives, card, five, running};
 use crate::tui::board::{BoardCall, BoardMsg, Notice};
 use crate::tui::composer::Posted;
 use crate::tui::keys::asks::tests::{ask, show};
@@ -15,7 +15,7 @@ use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::view::tests::screen;
+use crate::tui::view::tests::{beside_list, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
     BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
@@ -29,6 +29,8 @@ pub(crate) mod written;
 pub(crate) type Size = (u16, u16);
 pub(crate) const SMALL: Size = (80, 24);
 pub(crate) const BIG: Size = (120, 40);
+/// As low as the small one, with room for a card's text on fewer rows.
+const WIDE: Size = (110, 24);
 
 /// `hour:minute` on the clock of whoever runs this, on the sketch's day.
 pub(crate) fn at(hour: i8, minute: i8) -> i64 {
@@ -122,10 +124,8 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
     let opens = cards[0].clone();
     app.open(PROJECT);
     on_the_board(&mut app, cards);
-    app.show(Screen::Board, Focus::Within);
     resize(&mut app, SMALL);
-    app.board.pick(opens.number);
-    press(&mut app, KeyCode::Enter);
+    app.open_card(opens.number);
     detailed(&mut app, &opens, Vec::new());
     app.update(Msg::History {
         channel: format!("#{}", opens.number),
@@ -135,11 +135,12 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
 }
 
 fn on_the_board(app: &mut App, cards: Vec<CardInfo>) {
-    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+    let board = BoardInfo {
         project: PROJECT.into(),
         columns: five(),
         cards,
-    })));
+    };
+    arrives(app, board);
 }
 
 /// The open card's details came, by which its maker wrote what it asks for.
@@ -171,12 +172,21 @@ pub(crate) fn change(app: &mut App, how: impl FnOnce(&mut CardInfo)) {
     detailed(app, &changed, activity.unwrap_or_default());
 }
 
+/// Goes to the lead's tab and back to the card, with nothing kept of where
+/// you were on it.
+pub(crate) fn open_again(app: &mut App) {
+    let number = app.card_page().expect("the open card");
+    app.go_to_chat(forge_proto::LEAD_CHAT, Focus::Typing);
+    app.places.clear();
+    app.open_card(number);
+}
+
 /// Leaves the card and opens it again, and until its details have come the
 /// page says it loads.
 fn reopen(app: &mut App) {
-    let card = app.board.current().expect("the open card").clone();
-    app.close_card();
-    press(app, KeyCode::Enter);
+    let number = app.card_page().expect("the open card");
+    let card = app.board.card(number).expect("it's known").clone();
+    open_again(app);
     let waits = card.version > 1;
     let loading = row_of(app, SMALL, "loading what was said…");
     assert_eq!(loading.is_some(), waits);
@@ -451,9 +461,10 @@ pub(crate) fn long_text() -> App {
     app
 }
 
+/// The rows of the card's page, right of its project's list.
 pub(crate) fn rows(app: &App, size: Size) -> Vec<String> {
     let text = screen(app, size.0, size.1);
-    text.lines().map(String::from).collect()
+    beside_list(&text).into_iter().map(String::from).collect()
 }
 
 /// The row that has `words`, if it's on screen.
@@ -504,7 +515,7 @@ fn a_card_whose_run_has_started_opens_at_its_newest_message() {
     // One that ended counts as well, however little it wrote.
     let mut app = ended_twice();
     reopen(&mut app);
-    assert_shows(&app, SMALL, "cover four countries");
+    assert_shows(&app, SMALL, "do decimal commas.");
     assert_shows(&app, SMALL, ABOVE);
 }
 
@@ -712,14 +723,15 @@ fn a_click_on_a_runs_line_keeps_the_line_on_its_row() {
 #[test]
 fn nothing_is_said_to_be_below_where_all_of_it_shows() {
     let mut app = at_work();
+    resize(&mut app, WIDE);
     ends(&mut app, RunStatus::Completed);
     let line = "2 edits · 3 commands · 9 reads";
     click_on(&mut app, line);
     click_on(&mut app, line);
-    let shown = rows(&app, SMALL);
-    assert_eq!(shown[4..7], ["", "", ""], "{shown:#?}");
-    assert_shows(&app, SMALL, "Keep the comma for the API");
-    assert_eq!(row_of(&app, SMALL, "newer messages"), None, "{shown:#?}");
+    let shown = rows(&app, WIDE);
+    assert_eq!(shown[5..8], ["", "", ""], "{shown:#?}");
+    assert_shows(&app, WIDE, "Keep the comma for the API");
+    assert_eq!(row_of(&app, WIDE, "newer messages"), None, "{shown:#?}");
 }
 
 #[test]
@@ -747,7 +759,7 @@ fn an_ask_on_the_page_is_answered_there() {
         command: Some("cargo test -p export --locked -q".into()),
     };
     assert_eq!(edited, [Effect::Request(resolve)]);
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus, Focus::Reading);
 }
 
 /// An ask is answered where it was asked: another card's, or the chat's,
@@ -786,7 +798,7 @@ fn a_message_sent_from_the_page_lands_on_the_card_though_it_changed_meanwhile() 
     assert_shows(&app, SMALL, "── qa works on ──");
     let effects = press(&mut app, KeyCode::Enter);
     assert_eq!(posts(&effects), ("#84", "And an icon.".into()));
-    assert_eq!((app.focus, app.card_page()), (Focus::Within, Some(84)));
+    assert_eq!((app.focus, app.card_page()), (Focus::Reading, Some(84)));
 
     let stored = says(84, 9, at(9, 50), "you", None, "And an icon.");
     app.update(posted(9, &stored));
@@ -815,31 +827,32 @@ fn a_message_that_names_a_bot_is_confirmed_and_goes_to_the_card() {
 #[test]
 fn what_came_of_a_key_is_said_under_the_facts_until_the_next_one() {
     let mut app = at_work();
-    let before = rows(&app, SMALL);
+    resize(&mut app, WIDE);
+    let before = rows(&app, WIDE);
     let long = "workflow run #3 is held by a step that failed three times, and only your answer \
                 in Waiting lets it go on or ends it";
     app.board.notice = Some(Notice::refusal(long.into()));
-    let after = rows(&app, SMALL);
-    assert_eq!(after[2..4], before[2..4], "the title and the facts");
+    let after = rows(&app, WIDE);
+    assert_eq!(after[3..5], before[3..5], "the title and the facts");
     assert!(
-        after[4].starts_with("   workflow run #3 is held"),
+        after[5].starts_with("   workflow run #3 is held"),
         "{after:#?}"
     );
-    assert!(after[5].contains("ends it"), "{after:#?}");
-    assert_eq!(after[6..], before[6..], "the text gave up a row");
-    let at = Position::new(20, 12);
+    assert!(after[6].contains("ends it"), "{after:#?}");
+    assert_eq!(after[7..], before[7..], "the text gave up a row");
+    let at = Position::new(60, 12);
     app.wheel(Turn { at, notches: -1 });
     app.wheel(Turn { at, notches: 1 });
-    assert_shows(&app, SMALL, "workflow run #3 is held");
+    assert_shows(&app, WIDE, "workflow run #3 is held");
     press(&mut app, KeyCode::Down);
-    assert_eq!(row_of(&app, SMALL, "workflow run #3 is held"), None);
+    assert_eq!(row_of(&app, WIDE, "workflow run #3 is held"), None);
 
     let endless = "a reason that goes on ".repeat(30);
     app.board.notice = Some(Notice::refusal(endless));
-    let after = rows(&app, SMALL);
+    let after = rows(&app, WIDE);
     let said = after.iter().filter(|row| row.contains("goes on"));
     assert_eq!(said.count(), 3);
-    assert!(after[6].ends_with('…'), "{after:#?}");
+    assert!(after[7].ends_with('…'), "{after:#?}");
 }
 
 /// Another card opens on its own newest message, with nothing left of the
@@ -849,7 +862,7 @@ fn a_card_named_on_the_page_opens_in_its_place() {
     let mut app = at_work();
     app.scroll_chat(-3);
     app.board.notice = Some(Notice::news("said".into()));
-    let effects = click_on(&mut app, "#84");
+    let effects = click_on(&mut app, "#84 starts");
     assert_eq!(app.card_page(), Some(84));
     let read = Effect::Request(Request::LoadHistory("#84".into()));
     assert!(effects.contains(&read), "{effects:?}");

@@ -7,7 +7,7 @@ import SwiftUI
 // bar is the system's, and like its own buttons they don't grow with the
 // text: a long press shows the controls large.
 
-/// `◆ 4`, top right: what waits for you in this factory. Its place is empty
+/// The tray and a number, top right: what waits for you in this factory. Its place is empty
 /// when nothing does.
 struct WaitingMark: View {
     let count: Int
@@ -23,7 +23,7 @@ struct WaitingMark: View {
             Label {
                 Text(verbatim: waitForYou(count))
             } icon: {
-                Symbol.asks.image
+                Symbol.asks.drawn(beside: .headline, Measures(.large))
             }
         }
     }
@@ -36,8 +36,7 @@ struct WaitingLabel: View {
 
     var body: some View {
         HStack(spacing: Space.xs) {
-            Symbol.asks.image
-                .font(Symbol.asks.font(beside: .headline, measures))
+            Symbol.asks.drawn(beside: .headline, measures)
                 .foregroundStyle(Paint.accentFill)
             Text(verbatim: "\(count)")
                 .font(measures.font(.headline))
@@ -158,8 +157,7 @@ private struct Parts: View {
                     .font(measures.spark(beside: .headline))
                     .foregroundStyle(spark.paint)
             case .project:
-                Symbol.project.image
-                    .font(Symbol.project.font(beside: .headline, measures))
+                Symbol.project.drawn(beside: .headline, measures)
                     .foregroundStyle(Paint.muted)
             case .words: EmptyView()
             }
@@ -191,7 +189,7 @@ struct FactoryMenu: View {
                     Label {
                         Text("Settings")
                     } icon: {
-                        Symbol.settings.image
+                        SystemSymbol.settings.image
                     }
                 }
             } label: {
@@ -217,7 +215,7 @@ struct FactoryMenu: View {
                 Text(verbatim: under)
             }
             if factory.standing?.mark == .warns {
-                Symbol.warns.image
+                SystemSymbol.warns.image
             }
         }
     }
@@ -249,14 +247,10 @@ struct FactoryLabel: View {
                 .foregroundStyle(Paint.text)
                 .lineLimit(1)
             if waitsElsewhere {
-                RoundedRectangle(cornerRadius: Fixed.elsewhereCorner)
-                    .fill(Paint.muted)
-                    .frame(width: Fixed.elsewhere, height: Fixed.elsewhere)
-                    .rotationEffect(.degrees(45))
-                    .padding(.horizontal, Fixed.elsewhereRoom)
+                Symbol.asks.drawn(Fixed.elsewhere)
+                    .foregroundStyle(Paint.muted)
             }
-            Symbol.menu.image
-                .font(Symbol.menu.font(beside: .headline, measures))
+            Symbol.menu.drawn(beside: .headline, measures)
                 .foregroundStyle(Paint.muted)
         }
     }

@@ -14,6 +14,7 @@ use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
 use super::composer::{Outgoing, Posted};
 use super::details::Details;
+use super::drafts::Drafts;
 use super::factory::{self, FactoryPage};
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
@@ -87,8 +88,10 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
-    /// Where the sidebar's lists were turned to.
-    pub(super) turned: super::side::Turned,
+    /// The lists of the projects' cards, each as you left it.
+    pub(super) lists: super::project::Lists,
+    /// Where a bot's chat was opened from.
+    pub(super) bot_from: super::bot_chat::From,
     /// The page of all projects.
     pub(super) overview: super::overview::Overview,
     /// What the `projects` tab goes back to.
@@ -127,6 +130,8 @@ pub struct App {
     /// The log: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// What you began to write elsewhere.
+    pub(super) drafts: Drafts,
     /// What the prompt under a page keeps besides what you write.
     pub(super) page_prompt: PagePrompt,
     /// Whether you've hidden the prompt: then it's drawn only while you
@@ -137,6 +142,8 @@ pub struct App {
     pub(super) recalled: Option<i64>,
     /// Where the open chat is scrolled to.
     pub place: Place,
+    /// Where the other chats and cards were, by the name of their place.
+    pub(super) places: HashMap<String, Place>,
     /// The mention's message that `o` looks for in it.
     pub(super) sought: Option<super::mentions::Sought>,
     /// What the chats say, as last laid out.
@@ -178,7 +185,7 @@ pub struct App {
     pub shell_folder: Option<PathBuf>,
     /// Which frame what moves on screen is at; a tick is one frame.
     pub frame: usize,
-    /// The terminal's size and how wide you dragged the sidebar.
+    /// The terminal's size and how wide you dragged a project's list.
     pub panes: Panes,
     /// Whether the TUI has the mouse (to drag the divider and scroll);
     /// `/mouse` gives it back to the terminal.
@@ -193,7 +200,8 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
-            turned: super::side::Turned::default(),
+            lists: super::project::Lists::default(),
+            bot_from: super::bot_chat::From::default(),
             overview: super::overview::Overview::default(),
             left_projects: super::tabs::LeftProjects::default(),
             folds: Folds::default(),
@@ -216,10 +224,12 @@ impl Default for App {
             routines: RoutinesTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            drafts: Drafts::default(),
             page_prompt: PagePrompt::default(),
             prompt_off: false,
             recalled: None,
             place: Place::default(),
+            places: HashMap::new(),
             sought: None,
             last_seq: 0,
             asks: Asks::default(),
@@ -251,7 +261,15 @@ impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
         let effects = self.take(msg);
+        self.settled(effects)
+    }
+
+    /// What's asked for once a key, the mouse or forged did something: that,
+    /// and what the page you're on now needs.
+    pub(super) fn settled(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
+        effects.extend(self.settle_project());
         self.settle_page();
+        self.settle_said();
         effects
     }
 
@@ -283,6 +301,7 @@ impl App {
                 Vec::new()
             }
             Msg::History { channel, page } => self.history(channel, page),
+            Msg::HistoryUnread { channel, why } => self.history_unread(channel, &why),
             Msg::Older { channel, answer } => self.older_came(channel, answer),
             Msg::Bots(bots) => self.bots_loaded(bots),
             Msg::Runs(runs) => self.runs_listed(runs),
@@ -341,6 +360,7 @@ impl App {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
+            Msg::Rested => self.read_lit(),
             Msg::ReadAgain => self.out_of_date(),
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
@@ -358,12 +378,12 @@ impl App {
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
-    /// rows that kept its messages in place go, and under the sidebar's
-    /// width a width being changed is dropped, as the sidebar is.
+    /// rows that kept its messages in place go, and where a project's list has
+    /// no width of its own one being changed is dropped.
     fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
         let was = (self.panes.width, self.panes.height);
         (self.panes.width, self.panes.height) = (width, height);
-        if width < super::panes::SIDEBAR_FROM {
+        if width < super::panes::LIST_FROM {
             self.settings.resizing = None;
         }
         if was != (width, height)
@@ -465,7 +485,7 @@ impl App {
     pub fn drawn(&mut self, at: Instant) {
         let room = self.panes.height >= CARD_HEIGHT;
         // A dialog over it hides it: it settles once that's gone.
-        let room = room && self.dialog.is_none();
+        let room = room && self.dialog.is_none() && !self.list_covers();
         let card = self.card().or_else(|| self.saying_whats_missing());
         let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
@@ -524,8 +544,11 @@ impl App {
         let writing = message.about.is_none() || self.focus == Focus::Typing;
         let still = writing && self.outgoing().as_ref() == Ok(&message);
         match answer {
-            Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
             Err(why) if still => self.refuse(why),
+            // It's a draft there. Changed since, its next `⏎` asks anew.
+            Err(why) if !self.writes_in(&message.channel) => {
+                self.note_in(message.channel, &format!("forge: {why}"));
+            }
             Ok(preview) if still => {
                 let mentions = preview.mentioned && !preview.runs.is_empty();
                 let card = message.page_card();
@@ -547,7 +570,7 @@ impl App {
         self.keep_plan(&message);
         self.composer.take();
         if message.about.is_some() {
-            self.focus = Focus::Within;
+            self.focus = self.nearest(Focus::Reading);
         }
         if message.channel == *self.here() {
             self.show_newest();
@@ -561,12 +584,12 @@ impl App {
 
     /// What came of a message you posted. One from the chat shows there
     /// itself, so only what's wrong is said, and where it is if it went to
-    /// a card.
+    /// a card. One that wasn't posted is yours to send again.
     fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
         match (message.about, answer) {
             (Some(about), answer) => self.posted_from_page(about, message, answer),
             (None, Ok(posted)) => self.posted_from_chat(&message, &posted),
-            (None, Err(why)) => self.note(&format!("forge: {why}")),
+            (None, Err(why)) => self.not_posted(message, why),
         }
         Vec::new()
     }
@@ -630,14 +653,14 @@ impl App {
                 Effect::Request(Request::LoadShellFolder),
                 Effect::Request(Request::LoadAsks),
             ],
-            // The sidebar and the overview say of each project how much is
-            // left and whether it asks you.
+            // The overview says of each project how much is left and whether
+            // it asks you.
             kind if kind.starts_with("card.") => vec![Effect::Request(Request::LoadProjects)],
             kind if kind.starts_with("approval.") => vec![
                 Effect::Request(Request::LoadAsks),
                 Effect::Request(Request::LoadProjects),
             ],
-            // The sidebar counts each bot's waiting notes.
+            // The factory page counts each bot's waiting notes.
             "note.sent" | "note.delivered" | "note.returned" => {
                 vec![Effect::Request(Request::LoadBots)]
             }
@@ -752,8 +775,9 @@ impl App {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
         // In a terminal too short for a card, none settles.
         let room = self.panes.height >= CARD_HEIGHT;
+        let asks = self.card().is_some() && !self.list_covers();
         let settling = room
-            && ((self.card().is_some() && self.live_card().is_none())
+            && ((asks && self.live_card().is_none())
                 || self.install_form().is_some_and(|f| {
                     matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
                 })
@@ -785,7 +809,7 @@ impl App {
     fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
         self.asks.take(asks);
         if matches!(self.composer, Composer::AskEdit { id, .. } if self.asks.get(id).is_none()) {
-            self.composer = Composer::default();
+            self.take_draft_back();
         }
     }
 
@@ -794,10 +818,12 @@ impl App {
         self.waiting_items().len()
     }
 
-    /// The ask that takes the keys: the oldest one in the place you're in
-    /// that you haven't put off (spec §17.3, focused card). Not while you're
-    /// writing a message, so a `y` you type never answers an ask that just
-    /// came in.
+    /// The ask that's shown: the oldest one in the place you're in that you
+    /// haven't put off (spec §17.3, focused card). On a project's page it
+    /// stands whatever you do there, and has the keys once you go into it
+    /// ([`App::ask_has_keys`]). Elsewhere it has them as it shows, and so not
+    /// while you're writing a message: a `y` you type never answers an ask
+    /// that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
         if self.screen == Screen::Waiting {
             return self.waiting_ask();
@@ -805,23 +831,19 @@ impl App {
         // A form is where the chat's card goes, and yours to finish.
         let form =
             self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
-        if self.card_page().is_none() {
-            let room = self.card_room() && !form;
-            return room.then(|| self.asks.card_in(&self.here())).flatten();
-        }
-        if self.saying_whats_missing().is_some() {
+        if form && self.card_page().is_none() || self.saying_whats_missing().is_some() {
             return None;
         }
-        // What you began to say is missing is kept, and its ask stays.
-        let within = self.focus != Focus::Typing;
-        let ask = self.asks.card_in(&self.here());
-        ask.filter(|a| !self.is_drafting() || (within && matches!(a.ask, Ask::Done(_))))
+        let shows = self.project_page().is_some() || self.card_room();
+        shows.then(|| self.asks.card_in(&self.here())).flatten()
     }
 
-    /// Whether the chat has room for a card or a form: it's on screen and
-    /// you aren't writing a draft.
+    /// Whether the chat has room for a card or a form: it's on screen, with
+    /// the keys on it, and you aren't writing a draft.
     pub fn card_room(&self) -> bool {
-        self.screen == Screen::Chat && !self.is_drafting()
+        let beside = self.card_page().is_some()
+            || (self.project_page().is_some() && self.focus == Focus::Within);
+        self.screen == Screen::Chat && !beside && !self.is_drafting()
     }
 
     /// Whether you're writing something to send.

@@ -709,7 +709,7 @@ fn the_picked_answer_is_marked_and_alone() {
     );
 }
 
-/// What waits on you has the same sign as in the sidebar and the header.
+/// What waits on you has the same sign as in the header.
 #[test]
 fn an_asks_title_has_the_sign_of_what_waits() {
     let mut app = app();

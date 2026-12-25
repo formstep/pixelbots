@@ -107,7 +107,7 @@ fn the_rule_says_what_only_a_message_that_names_nobody_does() {
 
 /// Where your message of 14:20 stands: after which text, and its head.
 fn yours(app: &App) -> (String, String) {
-    let rows = rows(app, (80, 60));
+    let rows = rows(app, (110, 60));
     let at = rows.iter().position(|row| row.contains("▌ you 14:20"));
     let at = at.expect("yours");
     let before = rows[..at].iter().rfind(|row| row.contains("│ "));
@@ -144,6 +144,17 @@ fn your_message_to_a_bot_at_work_stands_last_until_its_read() {
     app.update(posted(5, &then));
     assert_eq!(yours(&app), (read, head.into()));
     assert_shows(&app, (80, 60), "I'll go on.");
+}
+
+/// Beside the list of a small terminal there's no room to say who reads it:
+/// the facts over the page do.
+#[test]
+fn a_narrow_page_says_only_when_your_message_is_read() {
+    let mut app = at_work();
+    assert_shows(&app, SMALL, "   ▌ you 14:20 · read when its run ends\n");
+    resize(&mut app, BIG);
+    let whole = "   ▌ you 14:20 · developer reads it when its run ends\n";
+    assert_shows(&app, BIG, whole);
 }
 
 /// Only what its own bot is to read waits: not what asks another or nobody
@@ -368,7 +379,9 @@ fn head_in(status: WorkflowStatus, then: &[RunSummary]) -> Option<String> {
         unread.len() <= 1,
         "only what came since it began: {unread:?}"
     );
-    unread.pop().map(|(_, says)| says)
+    unread
+        .pop()
+        .map(|(_, it)| format!("{} reads it {}", it.bot, it.when))
 }
 
 /// What you write while the workflow is at anything stays unread until a

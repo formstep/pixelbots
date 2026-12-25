@@ -16,7 +16,7 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::{clean, place as chat_name};
+use forge::text::{at_place, clean, place as chat_name};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
@@ -204,8 +204,18 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let (why, style) = failure(why, t);
             return Line::styled(tail_cut(&why, width), style);
         }
+        // The place first: a narrow window cuts the reason.
+        Said::NotSent { channel, why } => {
+            let at = at_place(channel, &app.leads_chat());
+            let (says, style) = failure(&format!("not sent, it's {at}: {why}"), t);
+            return Line::styled(tail_cut(&says, width), style);
+        }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
         Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),
+        Said::Gone { card, project } => {
+            let gone = format!("#{card} is no longer in {}", clean(project));
+            return Line::styled(tail_cut(&gone, width), t.muted);
+        }
         Said::Sent { channel, posted } => (channel, posted),
     };
     let place = chat_name(channel, &app.leads_chat());
@@ -299,12 +309,7 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         return format!("@ a bot to ask it{card}");
     };
     if about == About::Projects {
-        let another = if app.bots.len() == 1 {
-            ""
-        } else {
-            " · @ another bot"
-        };
-        return format!("Ask {lead} for something{another} · / commands");
+        return for_something(app, &lead);
     }
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
@@ -312,6 +317,33 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         return format!("Ask {lead}{of}");
     }
     format!("Ask {lead}{of} · @ another bot")
+}
+
+/// What you could write in a project's own chat, which its lead reads: with
+/// no card in it, what brings it one.
+pub(super) fn in_a_project(app: &App) -> String {
+    let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
+        return "Ask for something · @ a bot · / commands".into();
+    };
+    let board = app.board.info.as_ref();
+    if board.is_some_and(|board| board.cards.is_empty()) {
+        return format!("Ask {lead} for a card{}", another_bot(app));
+    }
+    for_something(app, &lead)
+}
+
+fn for_something(app: &App, lead: &str) -> String {
+    let another = another_bot(app);
+    format!("Ask {lead} for something{another} · / commands")
+}
+
+/// That another bot can be asked, where there's one.
+fn another_bot(app: &App) -> &'static str {
+    if app.bots.len() == 1 {
+        ""
+    } else {
+        " · @ another bot"
+    }
 }
 
 /// What a message on a card does that's at `stage`.

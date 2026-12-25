@@ -1,10 +1,10 @@
 //! The factory's projects as the TUI knows them (spec §6.1): which there
-//! are, what each is about and which bots are in it. The overview and the
-//! sidebar list them, the header names the main one, and Settings says
+//! are, what each is about and which bots are in it. The overview lists
+//! them, the header names the main one, and Settings says
 //! where their folders are. forged makes and changes them; the TUI only
 //! asks for the list again when one is.
 
-use super::app::{App, Effect, Focus, Screen, board};
+use super::app::{App, Effect, Screen, board};
 use forge_proto::ProjectInfo;
 
 /// The projects, and how the last time they were asked for went.
@@ -48,10 +48,7 @@ impl App {
         let mut effects = Vec::new();
         // There's nothing to choose between.
         if self.screen == Screen::Projects && !self.has_overview() {
-            effects.extend(self.all_projects(match self.focus {
-                Focus::Typing => Focus::Typing,
-                Focus::Navigating | Focus::Within => Focus::Navigating,
-            }));
+            effects.extend(self.all_projects(self.focus));
         }
         if had_one || !self.has_other_boards() {
             effects.extend(board(self.board.turn_to(&self.board_of_picked())));
@@ -106,7 +103,8 @@ pub(crate) mod tests {
         let mut app = with_bots();
         let old = project("old", &[]);
         app.update(listed(vec![old, shop(&[]), project("new", &[])]));
-        assert_eq!(app.sidebar_rows(), ["shop", "new", "old", "@developer"]);
+        let names: Vec<&str> = app.projects.list.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["shop", "new", "old"]);
         assert_eq!(app.projects.main().map(|p| p.name.as_str()), Some("shop"));
     }
 

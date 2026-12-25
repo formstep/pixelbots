@@ -53,7 +53,7 @@ struct FailureLine: View {
     var body: some View {
         let line = measures.subheadline.line
         HStack(alignment: .top, spacing: Space.m) {
-            LeadSymbol(symbol: .failed, paint: .bad)
+            LeadSymbol(symbol: .failed, paint: .failed)
                 .frame(height: line)
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {

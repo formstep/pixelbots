@@ -529,11 +529,9 @@ fn what_came_of_a_post_is_said_in_the_chat_only_when_something_is_wrong() {
         unknown: vec!["ghost".into(), "qa2".into()],
         ..Posted::default()
     }));
-    assert_eq!(
-        came(Err("the message is too long".into())),
-        [
-            "no bot called @ghost, @qa2",
-            "forge: the message is too long"
-        ]
-    );
+    let unknown = ["no bot called @ghost, @qa2"];
+    assert_eq!(came(Err("the message is too long".into())), unknown);
+    let why = crate::tui::page_prompt::Said::Refused("the message is too long".into());
+    assert_eq!(app.page_said(), Some(&why), "over what you wrote");
+    assert_eq!(app.composer.text(), "@lead hi");
 }

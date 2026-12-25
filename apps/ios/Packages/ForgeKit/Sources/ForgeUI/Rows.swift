@@ -2,9 +2,11 @@ import ForgeText
 import SwiftUI
 
 /// The one line of every list: a lead, text, and what trails. At the
-/// accessibility sizes what trails goes under the text.
+/// accessibility sizes what trails goes under the text, but for a mark
+/// that says nothing alone: that stays at the end of the first line.
 struct Row<Lead: View, Main: View, Tail: View>: View {
     var hasLead = true
+    var tailIsAMark = false
     @ViewBuilder var lead: Lead
     @ViewBuilder var main: Main
     @ViewBuilder var tail: Tail
@@ -13,21 +15,23 @@ struct Row<Lead: View, Main: View, Tail: View>: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        HStack(spacing: Space.m) {
+        let isUnder = size.isAccessibilitySize && !tailIsAMark
+        let isLarge = size.isAccessibilitySize
+        HStack(alignment: isLarge ? .top : .center, spacing: Space.m) {
             HStack(alignment: .top, spacing: Space.m) {
                 if hasLead {
                     lead.frame(width: measures.lead, height: measures.line)
                 }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     main
-                    if size.isAccessibilitySize {
+                    if isUnder {
                         tail
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !size.isAccessibilitySize {
-                tail
+            if !isUnder {
+                tail.frame(minHeight: isLarge ? measures.line : nil)
             }
         }
         .padding(.vertical, Space.m)
@@ -59,7 +63,7 @@ struct RowText: View {
     }
 }
 
-/// `chevron.right`, only where rows that open something stand beside one
+/// `caret-right`, only where rows that open something stand beside one
 /// that doesn't. At the accessibility sizes it goes.
 struct Opens: View {
     @Environment(\.measures) private var measures
@@ -67,8 +71,7 @@ struct Opens: View {
 
     var body: some View {
         if !size.isAccessibilitySize {
-            Symbol.opens.image
-                .font(Symbol.opens.font(beside: .subheadline, measures))
+            Symbol.opens.drawn(beside: .subheadline, measures)
                 .foregroundStyle(Paint.muted)
                 .opacity(Fixed.opens)
                 .accessibilityHidden(true)
@@ -81,17 +84,12 @@ struct LeadSymbol: View {
     let symbol: Symbol
     var paint = Paint.muted
 
-    /// Against a spark's character. The mockups' 0.66 is a box with room
-    /// around the drawing; a symbol's own size has none.
-    private static let share: CGFloat = 0.5
-
     @Environment(\.measures) private var measures
 
     var body: some View {
-        symbol.image
-            // They share a column with bold sparks.
-            .font(.system(size: measures.leadSize * Self.share, weight: .semibold))
+        symbol.drawn(measures.leadSize * symbol.leadShare)
             .foregroundStyle(paint)
+            .fixedSize()
             .frame(width: measures.lead, height: measures.line)
             .accessibilityHidden(true)
     }

@@ -1128,6 +1128,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     ones is folded into that list. A project still opens as its chat with the sidebar, and `board` is still a
     tab: cards #148 and #149. forged reads `from projects` and `from projects · #61` as a page's line, so a stop
     sent from there is a stop. Its words are in the spec's §6.1, §6.4 and §17, in DESIGN.md and in PRODUCT.md.
+  - **A project is one page, 2: its cards beside its chat** (card #148, ADR 54; no change to the protocol, the
+    database or what bots may do). A project's list has its name and its cards by column; at its right stands
+    the project's chat, or the card that's lit, whose page and ask open in place. A card's number opens it
+    there, from anywhere. `esc` goes one level out, so where a card was opened from is no longer kept. Each
+    project, each card and the lead's chat has a draft of its own. The sidebar is gone, and with it its list
+    of bots: another bot's chat opens with `tab` from its memory (`/memory qa`). `b` opens the board tab, which
+    stays until card #149 has the columns on the page; until then the header at 80 columns has no room for
+    the factory's name. Its words are in the spec's §6.1 and §17, in DESIGN.md, PRODUCT.md and the guide.
+    Each place says when what was said there loads or didn't, and a message that wasn't posted is its draft
+    again. An ask that's too tall is cut before words a bot set apart with blanks.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

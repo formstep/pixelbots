@@ -35,6 +35,9 @@ struct SecondLineView: View {
         text
             .type(.subheadline)
             .foregroundStyle(Paint.muted)
+            // A mark is a character of the icons' font, which has no name
+            // to read: the line is read by its words.
+            .accessibilityLabel(Text(verbatim: line.spoken))
     }
 
     private var text: Text {
@@ -63,10 +66,8 @@ extension Text {
         let word = Text(verbatim: said).foregroundStyle(Paint(wordOf: standing.tone))
         guard let mark = standing.mark else { return word }
         let symbol = Symbol(mark)
-        let image = Text(symbol.image)
-            .font(symbol.font(marking: face, measures))
-            .baselineOffset(measures.scale(face).size * symbol.rise)
-            .foregroundStyle(Paint(markOf: standing.tone))
+        let image = symbol.drawn(marking: face, measures)
+            .foregroundStyle(Paint(markOf: standing))
         return Text("\(image)\u{A0}\(word)")
     }
 }

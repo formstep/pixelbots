@@ -53,22 +53,22 @@ const TOP: &str = "   This Mac
    with your team.
 
  › details on the chat         off
-   details on the board        off
+   details on projects         off
    details on files            off
    details on settings         off
    details on a bot's memory   off
    colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
-   the sidebar's width         26 columns, by the terminal's width
+   the list's width            26 columns, by the terminal's width
 
    Details are each step, run and step numbers, ids, paths and tokens.
    v shows or hides them on their own screen too.";
 
 const WIDTH: &str = "   the prompt                  shown
- › the sidebar's width         ‹ 28 columns ›
+ › the list's width            ‹ 28 columns ›
 
-   The chat keeps 51 columns in this terminal; 16 to 35 fit here.
+   The right side keeps 51 columns in this terminal; 16 to 35 fit here.
 
    Projects";
 
@@ -123,10 +123,10 @@ const WIDE: &str = "   Routines on this Mac
 const SMALL: &str = "   colors                      on
  › the mouse                   Forge takes it
    the prompt                  shown
-   the sidebar's width         hidden under 64 columns
+   the list's width            hidden under 64 columns
 
-   Taken, the wheel scrolls and you drag the sidebar's
-   edge in the chat.
+   Taken, the wheel scrolls and you drag the edge of a
+   project's list.
    Given back, a drag selects text. /mouse switches it
    too.";
 
@@ -247,18 +247,19 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn changing_the_sidebars_width() {
+    fn changing_the_lists_width() {
         let mut app = sketched();
-        select(&mut app, &Line::Mac(Setting::Sidebar));
-        let before = print("the sidebar's width picked", &mut app, (80, 24));
+        select(&mut app, &Line::Mac(Setting::ListWidth));
+        let before = print("the list's width picked", &mut app, (80, 24));
         for drawn in before {
-            let words = "   The chat's list of projects and bots; under 64 columns it hides.";
+            let words =
+                "   A project's cards, beside its chat; under 64 columns one of the two shows.";
             assert!(has(&drawn, words), "{}", drawn.join("\n"));
         }
         press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Right);
-        for drawn in print("changing the sidebar's width", &mut app, (80, 24)) {
+        for drawn in print("changing the list's width", &mut app, (80, 24)) {
             assert_holds(&drawn, WIDTH, "changing the width");
             let footer = drawn.last().expect("a footer");
             assert!(
@@ -270,14 +271,14 @@ mod the_settings_screens_as_drawn {
             press(&mut app, KeyCode::Left);
         }
         for drawn in print("changing the width, at 16 columns", &mut app, (80, 24)) {
-            let row = " › the sidebar's width           16 columns ›";
+            let row = " › the list's width              16 columns ›";
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
         }
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
         for drawn in print("a width you set", &mut app, (80, 24)) {
-            let row = " › the sidebar's width         18 columns, as you set it";
+            let row = " › the list's width            18 columns, as you set it";
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
             let footer = drawn.last().expect("a footer");
             assert!(
@@ -384,7 +385,7 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn at_60_columns_the_sidebar_is_hidden_and_the_help_wraps() {
+    fn at_60_columns_the_list_is_hidden_and_the_help_wraps() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::Mouse));
         for drawn in print("the mouse picked", &mut app, (60, 20)) {
@@ -459,7 +460,7 @@ mod the_settings_screens_as_drawn {
     fn loading_and_cant_list() {
         let mut app = on_settings();
         app.projects = crate::tui::projects::Projects::default();
-        select(&mut app, &Line::Mac(Setting::Sidebar));
+        select(&mut app, &Line::Mac(Setting::ListWidth));
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
         }

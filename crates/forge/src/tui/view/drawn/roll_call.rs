@@ -401,12 +401,6 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     app.show(Screen::Board, Focus::Within);
     let said = footer(&app, WIDE);
     assert!(said.ends_with(counted), "{said}");
-    app.open("shop");
-    app.show(Screen::Chat, Focus::Typing);
-    let drawn = rows(&buffer(&app, &Theme::color(), WIDE.0, WIDE.1));
-    let row = drawn.iter().find(|row| row.contains("·✢· developer"));
-    let row = row.expect("developer, at work");
-    assert!(row.contains("  working "), "{row}");
 }
 
 /// On the factory page a run's line says how long it has gone on.

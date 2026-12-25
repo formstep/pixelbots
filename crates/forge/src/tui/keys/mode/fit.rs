@@ -12,8 +12,9 @@ use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
-use crate::tui::keys::tests::{crowded, press, run, with_bots};
+use crate::tui::keys::tests::{press, run, with_bots};
 use crate::tui::overview::tests as overview;
+use crate::tui::project::tests::forty;
 use crate::tui::settings::lines::tests::{on_factory, project};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
@@ -26,7 +27,7 @@ const SHORT: u16 = 24;
 /// Taller than anything the fixtures hold.
 const TALL: u16 = 400;
 /// The most times a key is pressed while looking for a row.
-const PRESSES: usize = 80;
+const PRESSES: usize = 250;
 
 /// Which of a fixture's two drawings an entry of [`HIDDEN`] is about.
 #[derive(Clone, Copy)]
@@ -64,7 +65,7 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "in the settings, changing the sidebar's width",
+        "in the settings, changing the list's width",
         Details::Both,
         "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
          gives ↑/↓ back",
@@ -117,12 +118,9 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    let dividers: Vec<usize> = rows[1]
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| *s == "┬")
-        .map(|(at, _)| at)
-        .collect();
+    // The line under the open tab covers the mark of one that starts there.
+    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && rows[2][*at] == "│");
+    let dividers: Vec<usize> = (0..usize::from(WIDTH)).filter(starts).collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
     let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
@@ -184,7 +182,7 @@ fn app(fixture: fn() -> App, on: bool, height: u16) -> App {
         width: WIDTH,
         height,
     });
-    if on != app.details.shows(app.screen) {
+    if on != app.details.shows(app.details_here()) {
         app.switch_details();
     }
     app
@@ -440,10 +438,10 @@ fn marks_a_line(app: &App) -> bool {
 /// Apps of this test's own, each with more than 24 rows hold.
 const TALL_FIXTURES: &[Fixture] = &[
     ("a chat of 40 messages", long_chat),
-    ("a sidebar of 11 projects and 30 bots", crowded),
-    ("moving in a sidebar of 11 projects and 30 bots", || {
-        let mut app = crowded();
-        app.focus = Focus::Navigating;
+    ("a project's list of 40 cards", forty),
+    ("writing beside a list of 40 cards", || {
+        let mut app = forty();
+        app.focus = Focus::Typing;
         app
     }),
     ("all of 14 projects", overview::many),

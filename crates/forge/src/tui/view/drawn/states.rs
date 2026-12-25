@@ -1,19 +1,19 @@
 //! States of a screen that only a person looking at the pages needs
 //! (`pages`): a chat full of runs, a day of runs with one's steps, what a
-//! bot remembers, the log, many projects and bots, and screens with
+//! bot remembers, the log, a project of many cards, and screens with
 //! nothing on them yet.
 
 use super::*;
 use crate::tui::activity::tests::called;
 use crate::tui::factory::Item;
 use crate::tui::memory::tests::{listed, memory};
+use crate::tui::project::tests::forty;
 use crate::tui::routines::RoutineCall;
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::routines::results::{UNREACHED, failed, fifteen, pause};
 use crate::tui::view::tests::step;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, EventRecord, RunDetail, RunSummary, StepKind, StepStatus,
-    Visibility,
+    BoardInfo, EventRecord, RunDetail, RunSummary, StepKind, StepStatus, Visibility,
 };
 
 /// What `author` wrote in the lead's chat, a bot in run `run`.
@@ -214,33 +214,6 @@ fn remembered() -> App {
     app
 }
 
-/// 12 projects and 30 bots, more than a sidebar holds, some at work.
-fn many() -> App {
-    let mut app = crowded();
-    let bot = |n: u64| BotInfo {
-        id: format!("bot-{n}"),
-        name: format!("bot-{n}"),
-        description: String::new(),
-        status: match n {
-            9 | 21 => BotStatus::Running,
-            22 => BotStatus::Queued,
-            _ => BotStatus::Idle,
-        },
-        run: matches!(n, 9 | 21 | 22).then_some(n),
-        card: None,
-        notes: 0,
-    };
-    app.update(Msg::Bots((1..=30).map(bot).collect()));
-    say(
-        &mut app,
-        1,
-        ("you", "you"),
-        None,
-        "Who can take the export endpoint?",
-    );
-    app
-}
-
 /// The factory page with run `number` picked and its steps read.
 fn read(number: u64) -> App {
     let mut app = on(&Item::Run(number), (164, 44));
@@ -375,11 +348,14 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
     opened.folds.switch("r1");
     let mut nothing_waits = app();
     nothing_waits.open_waiting();
+    let mut on_83 = forty();
+    crate::tui::project::tests::on(&mut on_83, 83);
     vec![
         ("chat-runs", ran()),
         ("chat-runs-details", detailed),
         ("chat-runs-opened", opened),
-        ("chat-crowded", many()),
+        ("project", forty()),
+        ("project-card", on_83),
         ("runs-day", day_of_runs()),
         ("runs-log", logged()),
         ("memory", remembered()),

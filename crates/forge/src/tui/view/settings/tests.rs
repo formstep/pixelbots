@@ -186,7 +186,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
             width: 80,
             height: 24,
         });
-        select(&mut app, Setting::Sidebar);
+        select(&mut app, Setting::ListWidth);
         press(&mut app, KeyCode::Down);
         app
     };
@@ -213,7 +213,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     }
     press(&mut app, KeyCode::Up);
     assert!(crate::tui::view::settings_picked_shown(&app), "back to it");
-    assert_eq!(app.settings_line(), Line::Mac(Setting::Sidebar));
+    assert_eq!(app.settings_line(), Line::Mac(Setting::ListWidth));
 }
 
 /// Spec §17.2's one layout: headings, sentences, names and what's said of
@@ -298,7 +298,7 @@ fn the_settings_screen_lists_this_macs_display() {
         (" ", "the mouse", "Forge takes it"),
         (
             " ",
-            "the sidebar's width",
+            "the list's width",
             "26 columns, by the terminal's width",
         ),
     ] {
@@ -365,7 +365,7 @@ fn the_settings_screen_lists_this_macs_display() {
     assert!(
         has_row(
             &text,
-            &row(" ", "the sidebar's width", "34 columns, as you set it")
+            &row(" ", "the list's width", "34 columns, as you set it")
         ),
         "{text}"
     );
@@ -376,17 +376,18 @@ fn the_settings_screen_lists_this_macs_display() {
 }
 
 #[test]
-fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() {
+fn changing_the_lists_width_shows_it_between_the_arrows_that_still_move_it() {
     let mut app = on_settings();
-    select(&mut app, Setting::Sidebar);
+    select(&mut app, Setting::ListWidth);
     let text = sized(&mut app, 80, 24);
     let words = flat(&text);
     assert!(
-        words.contains("The chat's list of projects and bots; under 64 columns it hides."),
+        words
+            .contains("A project's cards, beside its chat; under 64 columns one of the two shows."),
         "{text}"
     );
     assert!(
-        words.contains("Dragging its edge in the chat changes it too."),
+        words.contains("Dragging its edge changes it too."),
         "{text}"
     );
     press(&mut app, KeyCode::Enter);
@@ -394,11 +395,12 @@ fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() 
     press(&mut app, KeyCode::Right);
     let text = screen(&app, 80, 24);
     assert!(
-        has_row(&text, &row("›", "the sidebar's width", "‹ 28 columns ›")),
+        has_row(&text, &row("›", "the list's width", "‹ 28 columns ›")),
         "{text}"
     );
     assert!(
-        flat(&text).contains("The chat keeps 51 columns in this terminal; 16 to 35 fit here."),
+        flat(&text)
+            .contains("The right side keeps 51 columns in this terminal; 16 to 35 fit here."),
         "{text}"
     );
     for _ in 0..40 {
@@ -406,7 +408,7 @@ fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() 
     }
     let text = screen(&app, 80, 24);
     assert!(
-        has_row(&text, &row("›", "the sidebar's width", "  16 columns ›")),
+        has_row(&text, &row("›", "the list's width", "  16 columns ›")),
         "the closed side's arrow left blank: {text}"
     );
     for _ in 0..40 {
@@ -414,7 +416,7 @@ fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() 
     }
     let text = screen(&app, 80, 24);
     assert!(
-        text.contains(&row("›", "the sidebar's width", "‹ 35 columns")),
+        text.contains(&row("›", "the list's width", "‹ 35 columns")),
         "{text}"
     );
 
@@ -422,7 +424,7 @@ fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() 
     let mut app = on_settings();
     let text = sized(&mut app, 60, 20);
     assert!(
-        flat(&text).contains("the sidebar's width hidden under 64 columns"),
+        flat(&text).contains("the list's width hidden under 64 columns"),
         "{text}"
     );
 }

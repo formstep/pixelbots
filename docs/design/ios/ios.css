@@ -15,6 +15,9 @@
    never from the numbers here. Symbols are drawn as masks and named after the SF Symbol they
    stand for (.sym-chevron-left is chevron.left). */
 
+/* The app's sans, from the app's own file: its license lies beside it. */
+@font-face { font-family: "Figtree"; font-weight: 300 900; src: url("../../../apps/ios/Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree/Figtree[wght].ttf") format("truetype"); }
+
 :root {
   /* color, dark */
   --canvas: #181818;
@@ -31,6 +34,7 @@
   --on-accent: #181818;
   --good: #86C79A;
   --bad: #E39187;
+  --bad-soft: #C79A94;
   --bot-sky: #7FB4E0;
   --bot-violet: #B79BE8;
   --bot-teal: #6FC7C1;
@@ -54,12 +58,14 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 
   /* type: Apple's text styles at the size "large" */
-  --sans: -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --sans: "Figtree", -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;   /* a page's name, and what's read at length */
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --spark: Menlo, ui-monospace, monospace;   /* the face of a bot's spark: the terminal's cell, bold */
   --largetitle: 34px/41px;
   --title1: 28px/34px;
   --title2: 22px/28px;
+  --reading: 17px/24px;
   --title3: 20px/25px;
   --body: 17px/22px;
   --callout: 16px/21px;
@@ -117,6 +123,7 @@
   --on-accent: #1A1A1A;
   --good: #1B6E3F;
   --bad: #AD3527;
+  --bad-soft: #854F49;
   --bot-sky: #1B659F;
   --bot-violet: #6646BC;
   --bot-teal: #15716A;
@@ -136,9 +143,9 @@
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
 }
 
-[data-size="xxxl"] { --largetitle: 40px/48px; --title2: 28px/34px; --title3: 26px/32px; --body: 23px/29px; --callout: 22px/28px; --subheadline: 21px/28px; --footnote: 19px/24px; --caption: 18px/23px; --title1: 34px/41px; --line: 29px; --lead-size: 36px; --lead: 24px; }
-[data-size="ax3"]  { --largetitle: 52px/61px; --title2: 44px/52px; --title3: 43px/51px; --body: 40px/48px; --callout: 38px/46px; --subheadline: 36px/43px; --footnote: 33px/40px; --caption: 32px/39px; --title1: 48px/57px; --line: 48px; --lead-size: 48px; --lead: 32px; }
-[data-size="ax5"]  { --largetitle: 60px/70px; --title2: 56px/66px; --title3: 55px/65px; --body: 53px/62px; --callout: 51px/60px; --subheadline: 49px/58px; --footnote: 44px/52px; --caption: 43px/51px; --title1: 58px/68px; --line: 62px; --lead-size: 56px; --lead: 38px; }
+[data-size="xxxl"] { --largetitle: 40px/48px; --title2: 28px/34px; --title3: 26px/32px; --body: 23px/29px; --reading: 23px/31px; --callout: 22px/28px; --subheadline: 21px/28px; --footnote: 19px/24px; --caption: 18px/23px; --title1: 34px/41px; --line: 29px; --lead-size: 36px; --lead: 24px; }
+[data-size="ax3"]  { --largetitle: 52px/61px; --title2: 44px/52px; --title3: 43px/51px; --body: 40px/48px; --reading: 40px/50px; --callout: 38px/46px; --subheadline: 36px/43px; --footnote: 33px/40px; --caption: 32px/39px; --title1: 48px/57px; --line: 48px; --lead-size: 48px; --lead: 32px; }
+[data-size="ax5"]  { --largetitle: 60px/70px; --title2: 56px/66px; --title3: 55px/65px; --body: 53px/62px; --reading: 53px/64px; --callout: 51px/60px; --subheadline: 49px/58px; --footnote: 44px/52px; --caption: 43px/51px; --title1: 58px/68px; --line: 62px; --lead-size: 56px; --lead: 38px; }
 
 * { box-sizing: border-box; }
 
@@ -162,10 +169,11 @@ b, strong { font-weight: 600; }
 
 .largetitle  { font: 700 var(--largetitle) var(--sans); }
 .title1      { font: 700 var(--title1) var(--sans); text-wrap: balance; letter-spacing: -0.01em; }
-.title2      { font: 700 var(--title2) var(--sans); text-wrap: balance; }
+.title2      { font: 700 var(--title2) var(--serif); text-wrap: balance; }
 .title3      { font: 600 var(--title3) var(--sans); text-wrap: balance; }
 .headline    { font: 600 var(--body) var(--sans); }
 .body        { font: 400 var(--body) var(--sans); }
+.reading     { font: 400 var(--reading) var(--serif); }
 .callout     { font: 400 var(--callout) var(--sans); }
 .subheadline { font: 400 var(--subheadline) var(--sans); }
 .footnote    { font: 400 var(--footnote) var(--sans); }
@@ -219,7 +227,7 @@ b, strong { font-weight: 600; }
 .factory-button { max-width: 180px; font-weight: 400; }
 .factory-button .name { overflow: hidden; text-overflow: ellipsis; }
 .waiting-mark { color: var(--text); }
-.waiting-mark .sym { font-size: 12px; color: var(--accent-fill); }
+.waiting-mark .sym { font-size: 14px; color: var(--accent-fill); }
 .bar-gap { width: var(--tap); flex: none; }
 
 /* The scrolling part of a screen, under the top bar. */
@@ -235,7 +243,7 @@ b, strong { font-weight: 600; }
 /* The system's tab bar. */
 .tabbar { position: absolute; left: 21px; right: 21px; bottom: var(--foot); height: 62px; z-index: 25; padding: 4px; border-radius: 31px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--glass); border: var(--hair) solid var(--glass-edge); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: var(--shadow); }
 .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 27px; color: var(--muted); font: 500 10px/12px var(--sans); }
-.tab .sym { font-size: 24px; }
+.tab .sym { font-size: 26px; }
 .tab.on { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
 
 /* Where content runs under a floating bar it fades: the system's scroll edge effect. */
@@ -245,6 +253,8 @@ b, strong { font-weight: 600; }
 
 /* ---------- symbols: masks, colored by the text around them. Each stands for an SF Symbol. */
 
+/* The app draws Phosphor's icons (Bold and Fill, apps/ios/DESIGN.md, Symbols); these masks are the
+   mockups' older drawings, after SF Symbols, and keep their names. */
 .sym { display: inline-block; flex: none; width: 1em; height: 1em; background: currentColor; -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; vertical-align: -0.14em; }
 
 .sym-chevron-left { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 5l-7 7 7 7'/%3E%3C/svg%3E"); }
@@ -255,7 +265,8 @@ b, strong { font-weight: 600; }
 .sym-xmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M6.5 6.5l11 11M17.5 6.5l-11 11'/%3E%3C/svg%3E"); }
 .sym-checkmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.8l4.5 4.5L19 7'/%3E%3C/svg%3E"); }
 .sym-circle-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3C/svg%3E"); }
-.sym-diamond-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l10 10-10 10L2 12z'/%3E%3C/svg%3E"); }
+/* What waits for you: Phosphor's tray, as the app draws it. The class keeps the name of the diamond it was. */
+.sym-diamond-fill, .elsewhere { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M208,28H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28Zm-4,24v92H179.31a19.86,19.86,0,0,0-14.14,5.86L147,168H109L90.83,149.86A19.86,19.86,0,0,0,76.69,144H52V52ZM52,204V168H75l18.14,18.14A19.86,19.86,0,0,0,107.31,192h41.38a19.86,19.86,0,0,0,14.14-5.86L181,168h23v36Z'/%3E%3C/svg%3E"); }
 .sym-stop-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5' y='5' width='14' height='14' rx='3'/%3E%3C/svg%3E"); }
 .sym-exclamationmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 4.5v9.5M12 19.4v.1'/%3E%3C/svg%3E"); }
 .sym-ellipsis { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2.2'/%3E%3Ccircle cx='12' cy='12' r='2.2'/%3E%3Ccircle cx='19' cy='12' r='2.2'/%3E%3C/svg%3E"); }
@@ -336,6 +347,7 @@ b, strong { font-weight: 600; }
 .status { white-space: nowrap; color: var(--muted); }
 .status .sym { font-size: 0.72em; vertical-align: -0.07em; margin-right: 0.4em; }
 .status .sym-xmark, .status .sym-checkmark { font-size: 0.8em; vertical-align: -0.08em; }
+.status .sym-diamond-fill { font-size: 1em; vertical-align: -0.13em; }
 .status.asks { color: var(--text); }
 .status.works { color: var(--muted); }
 .status.failed, .status.stopped { color: var(--text); }
@@ -380,7 +392,8 @@ b, strong { font-weight: 600; }
 .mine { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-s); }
 .bubble { background: var(--panel); border-radius: var(--r-bubble); padding: 10px var(--space-l); line-height: calc(var(--line) + 2px); overflow-wrap: anywhere; }
 .under { color: var(--muted); font: 400 var(--footnote) var(--sans); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px var(--space-m); }
-.under .bad { display: inline-flex; align-items: baseline; gap: 6px; }
+.under .bad { display: inline-flex; align-items: baseline; gap: 6px; color: var(--text); }
+.under .bad .sym { color: var(--bad-soft); }
 .under .sym { font-size: 0.8em; }
 [data-size^="ax"] .under { row-gap: var(--space-s); }
 .pictures { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -426,7 +439,7 @@ b, strong { font-weight: 600; }
 .live { display: flex; align-items: center; justify-content: space-between; gap: var(--space-m); color: var(--muted); font: 400 var(--subheadline) var(--sans); margin: calc(0px - var(--space-s)) 0; }
 .caret { display: inline-block; width: 0.45em; height: 1em; border-radius: 2px; background: var(--text); vertical-align: -0.16em; margin-left: 3px; margin-right: calc(-0.45em - 3px); }
 .ask-notice { display: flex; align-items: center; gap: var(--space-m); min-height: var(--control); padding: var(--space-m) var(--space-l); border-radius: var(--r-box); background: var(--panel); }
-.ask-notice .sym-diamond-fill { color: var(--accent-fill); font-size: 0.66em; }
+.ask-notice .sym-diamond-fill { color: var(--accent-fill); font-size: 0.86em; }
 .ask-notice .words { flex: 1; min-width: 0; }
 .ask-notice .sym-chevron-right { color: var(--muted); font-size: 0.8em; opacity: 0.6; }
 .to-newest { position: absolute; left: 50%; margin-left: -22px; bottom: calc(var(--foot) + var(--dock) + var(--space-m)); z-index: 25; }
@@ -464,7 +477,7 @@ b, strong { font-weight: 600; }
 
 .ask { display: flex; flex-direction: column; gap: var(--space-l); padding-top: var(--space-xs); }
 .ask-head { overflow-wrap: anywhere; display: flex; gap: var(--space-m); align-items: baseline; font: 600 var(--title3) var(--sans); }
-.ask-head .sym-diamond-fill { color: var(--accent-fill); font-size: 0.55em; vertical-align: 0.1em; }
+.ask-head .sym-diamond-fill { color: var(--accent-fill); font-size: 0.8em; vertical-align: -0.02em; }
 .warning { display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
 .warning .sym { color: var(--bad); font-size: 0.86em; vertical-align: -0.08em; }
 .box { background: var(--canvas); border-radius: var(--r-box); padding: var(--space-m) 14px; display: flex; flex-direction: column; gap: var(--space-m); }
@@ -497,8 +510,8 @@ b, strong { font-weight: 600; }
 .choice.writing { align-items: flex-end; padding: 2px 2px 2px var(--space-l); border-color: var(--text); color: var(--text); }
 .choice.writing .words { flex: 1; padding: 12px 0; }
 .under-answers { font: 400 var(--footnote) var(--sans); color: var(--muted); }
-.under-answers.refused { color: var(--bad); display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
-.under-answers.refused .sym { font-size: 0.8em; }
+.under-answers.refused { color: var(--text); display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
+.under-answers.refused .sym { font-size: 0.8em; color: var(--bad-soft); }
 .on-mac { display: flex; gap: var(--space-m); align-items: flex-start; font: 400 var(--subheadline) var(--sans); color: var(--muted); }
 .on-mac .sym { font-size: 1.3em; color: var(--text); margin-top: 0.05em; }
 .on-mac b { display: block; color: var(--text); }
@@ -636,13 +649,14 @@ b, strong { font-weight: 600; }
 [data-size^="ax"] .row-tail { overflow-wrap: anywhere; min-width: 0; }
 [data-size^="ax"] .alone .lede { max-width: 100%; overflow-wrap: anywhere; }
 
-.row-lead.bad { color: var(--bad); }
+.row-lead.bad { color: var(--bad-soft); }   /* what failed, in every place: red halfway to grey */
 
 .status.asks .sym { color: var(--accent-fill); }
 
 .status.works .sym { color: var(--good); }
 
-.status.failed .sym, .status.stopped .sym { color: var(--bad); }
+.status.stopped .sym { color: var(--bad); }
+.status.failed .sym { color: var(--bad-soft); }
 
 .bubble code { background: var(--raised); }
 
@@ -666,11 +680,11 @@ b, strong { font-weight: 600; }
 /* Three symbols, no bar. Each is a tap of 64 by 44; the chosen one is filled, on a capsule. */
 .tabs { display: flex; justify-content: center; gap: var(--space-l); height: var(--tap); }
 .tabs .tab { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 0; width: 64px; height: var(--tap); border-radius: 22px; color: var(--muted); background: transparent; }
-.tabs .tab .sym { font-size: 24px; }
+.tabs .tab .sym { font-size: 26px; }
 .tabs .tab.on { color: var(--text); background: var(--raised); }
 
 /* The page's name, in the page. */
-.page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--sans); }
+.page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--serif); }
 .page-name + .section-label { margin-top: var(--space-m); }
 
 /* A list's lead is one cell: the spark, or a place's # in the same face. */
@@ -724,7 +738,7 @@ html[data-device="se"] { --keyboard: 260px; }
 [data-theme="light"] .keyboard { background: var(--raised); }
 [data-theme="light"] .keys i { background: var(--field); }
 
-.failure > .sym { color: var(--bad); font-size: 0.9em; margin-top: 0.2em; }
+.failure > .sym { color: var(--bad-soft); font-size: 0.9em; margin-top: 0.2em; }
 
 /* A failure in a list: "Try again" is 44 high to tap and takes the room of one line. */
 .failure .row-lead { height: 1lh; }
@@ -739,7 +753,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .show-more.in-list { padding-left: calc(var(--lead) + var(--space-m)); }
 
 /* Asks wait in a factory that isn't shown: the sign of an ask, grey as it isn't here. A square of 6 on its corner. */
-.elsewhere { width: 6px; height: 6px; margin: 0 1px; border-radius: 1px; background: var(--muted); transform: rotate(45deg); flex: none; }
+.elsewhere { width: 13px; height: 13px; background: var(--muted); -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; flex: none; }
 
 /* After sending from a tab: the whole line is tapped and opens the chat. */
 .dock .starts.sent { align-items: center; min-height: var(--tap); margin: 0 var(--space-xs) calc(0px - var(--space-m)); }
@@ -827,7 +841,7 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* The lead's tab is its spark, in the tabs' greys. The dot says it wrote something new. */
 .tabs .tab { position: relative; }
-.tabs .tab .spark { font-size: 30px; translate: 0 -2px; }   /* Menlo draws it 2 under the middle of its line */
+.tabs .tab .spark { font-size: 44px; translate: 0 -3px; }   /* as heavy as the icons beside it; Menlo draws it 3 under the middle of its line */
 .tabs .tab .unread { position: absolute; left: 44px; top: 8px; }
 
 /* The lead's chat is a tab's first screen: the factory's name gives way to the title in the middle. */

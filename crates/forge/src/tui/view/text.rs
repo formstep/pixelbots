@@ -112,6 +112,17 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     out
 }
 
+/// `mark` and `text` in rows `width` wide, those after the first set in
+/// under its words.
+pub(super) fn wrap_under(mark: &str, text: &str, width: usize) -> Vec<String> {
+    let under = " ".repeat(wide(mark));
+    let lines = wrap(text, width.saturating_sub(wide(mark)).max(1));
+    let before = std::iter::once(mark).chain(std::iter::repeat(under.as_str()));
+    let rows = before.zip(lines);
+    rows.map(|(before, line)| format!("{before}{line}"))
+        .collect()
+}
+
 /// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
 pub(super) fn lasted(ms: i64) -> String {
     match ms / 1_000 {

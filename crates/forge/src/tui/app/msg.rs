@@ -48,6 +48,11 @@ pub enum Msg {
         channel: String,
         page: Page,
     },
+    /// A chat's newest messages can't be read, as this says.
+    HistoryUnread {
+        channel: String,
+        why: String,
+    },
     /// The messages of a chat before the loaded ones, or why they
     /// didn't load.
     Older {
@@ -107,6 +112,8 @@ pub enum Msg {
     Filled(Box<Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
+    /// The keys rested on a card ([`App::rested_at`](super::App::rested_at)).
+    Rested,
     /// Time passed while something on screen goes out of date
     /// ([`App::out_of_date`](super::App::out_of_date)).
     ReadAgain,

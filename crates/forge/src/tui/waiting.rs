@@ -208,7 +208,7 @@ impl App {
     }
 
     /// `o`: a mention's message, or where anything else arose: its card on
-    /// the board, or its chat.
+    /// its project's page, or its chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         if let Item::Ask(id) = item
             && matches!(self.asks.get(id).map(|a| &a.ask), Some(Ask::Mention(_)))
@@ -219,11 +219,10 @@ impl App {
         if let Some(card) = place.as_deref().and_then(card_of) {
             return self.open_card(card);
         }
-        let mut effects = self.show(Screen::Chat, Focus::Navigating);
-        if let Some(place) = place {
-            effects.extend(self.open(&place));
+        match place {
+            Some(place) => self.read_in(&place),
+            None => self.show(Screen::Chat, Focus::Navigating),
         }
-        effects
     }
 
     /// Where `item` arose, if it's still known.
@@ -531,10 +530,11 @@ mod tests {
     #[test]
     fn o_opens_the_card_an_ask_or_a_run_is_on() {
         let on_a_card = |app: &mut App| {
+            crate::tui::board::tests::arrives(app, crate::tui::board::tests::board());
             press(app, KeyCode::Tab);
             assert!(hint_line(app).contains("o its card"), "{}", hint_line(app));
             press(app, KeyCode::Char('o'));
-            assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+            assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
         };
         on_a_card(&mut waiting_on(
             vec![ask(3, "#61", "cargo test", &["cargo test"])],

@@ -10,6 +10,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
     case accentFill = "accent-fill"
     case onAccent = "on-accent"
     case good, bad
+    case badSoft = "bad-soft"
     case botSky = "bot-sky"
     case botViolet = "bot-violet"
     case botTeal = "bot-teal"
@@ -39,6 +40,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .onAccent: (0x181818, 0x1A1A1A)
         case .good: (0x86C79A, 0x1B6E3F)
         case .bad: (0xE39187, 0xAD3527)
+        case .badSoft: (0xC79A94, 0x854F49)
         case .botSky: (0x7FB4E0, 0x1B659F)
         case .botViolet: (0xB79BE8, 0x6646BC)
         case .botTeal: (0x6FC7C1, 0x15716A)
@@ -81,7 +83,15 @@ enum Paint: String, CaseIterable, ShapeStyle {
             }
     }
 
-    /// A state's mark, which alone has its color.
+    /// A state's mark, which alone has its color. What failed has its own,
+    /// a softer red, in every place.
+    init(markOf standing: Standing) {
+        self = standing.mark == .failed ? Self.failed : Paint(markOf: standing.tone)
+    }
+
+    /// The one color of the mark of what failed, wherever it stands.
+    static let failed = Paint.badSoft
+
     init(markOf tone: Standing.Tone) {
         self =
             switch tone {

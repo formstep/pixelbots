@@ -109,9 +109,14 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)
 }
 
+/// The icons are DESIGN.md's by name (IconTests has what each is in its
+/// font), and what the system draws is this system's own.
 @Test func theSymbolsAreDesignMdsAndThisSystemsOwn() throws {
     let design = try Repository.text("apps/ios/DESIGN.md")
     for symbol in Symbol.allCases {
+        #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
+    }
+    for symbol in SystemSymbol.allCases {
         #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
         #expect(NSImage(systemSymbolName: symbol.rawValue, accessibilityDescription: nil) != nil)
     }
@@ -182,6 +187,7 @@ private struct Rule {
         for (scale, name) in [
             (measures.title2, "title2"), (measures.body, "body"),
             (measures.subheadline, "subheadline"), (measures.footnote, "footnote"),
+            (measures.scale(.reading), "reading"),
         ] {
             #expect(try [scale.size, scale.line] == rule.points("--\(name)"), "\(name), \(size)")
         }
@@ -194,8 +200,7 @@ private struct Rule {
     #expect(try Rule(".unread").points("width") == [Fixed.unread])
     let elsewhere = try Rule(".elsewhere")
     #expect(try elsewhere.points("width") == [Fixed.elsewhere])
-    #expect(try elsewhere.points("margin") == [Fixed.elsewhereRoom])
-    #expect(try elsewhere.points("border-radius") == [Fixed.elsewhereCorner])
+    #expect(try elsewhere.points("height") == [Fixed.elsewhere])
     #expect(try Rule(".meter").points("height") == [Fixed.meter])
     #expect(try Rule(".field-button .disc").points("width") == [Fixed.disc])
     #expect(try Rule(".tabs .tab").points("width") == [Fixed.tab])

@@ -132,15 +132,38 @@ struct FactoryScreen: View {
     }
 
     private func tokens(_ today: TokensToday) -> some View {
+        TokensRow(words: today.words, share: today.share)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Tokens today, \(today.aloud)")
+    }
+}
+
+/// The day's tokens: the numbers end the name's line, as a count ends the
+/// rows over it, and the meter is as wide as both. At the accessibility
+/// sizes they go under it.
+struct TokensRow: View {
+    let words: String
+    let share: Double
+
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
         Row(hasLead: false) {
         } main: {
-            RowText(title: Text("Tokens today"))
-            Meter(share: today.share)
+            if size.isAccessibilitySize {
+                RowText(title: Text("Tokens today"))
+                Meter(share: share)
+                TailText(words: words)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                    RowText(title: Text("Tokens today"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TailText(words: words)
+                }
+                Meter(share: share)
+            }
         } tail: {
-            TailText(words: today.words)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tokens today, \(today.aloud)")
     }
 }
 

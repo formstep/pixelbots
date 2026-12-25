@@ -17,7 +17,7 @@ pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
         BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
         // Offers only: none to offer until it's there.
         BoardCall::Workflows => BoardMsg::Workflows(Vec::new()),
-        BoardCall::Boards => BoardMsg::Boards(Vec::new()),
+        BoardCall::Boards => BoardMsg::Unlisted(why),
     }
 }
 

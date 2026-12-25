@@ -160,6 +160,11 @@ impl Asks {
         self.picked = Some((id, answers[next]));
     }
 
+    /// No answer is picked any more.
+    pub fn unpick(&mut self) {
+        self.picked = None;
+    }
+
     /// The screen was drawn at `at` with `card` on it: a card first shown
     /// now starts settling.
     pub fn drawn(&mut self, card: Option<u64>, at: Instant) {

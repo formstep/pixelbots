@@ -92,7 +92,8 @@ mod tests {
         ends(&mut app, RunStatus::Completed);
         assert_eq!(app.out_of_date(), []);
         let mut app = at_work();
-        app.close_card();
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Home);
         assert_eq!(app.out_of_date(), []);
     }
 }

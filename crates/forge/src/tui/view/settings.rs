@@ -17,7 +17,7 @@ use super::rows::{Row, paint_targets};
 use super::text::wrap;
 use super::{PICKED, Theme};
 use crate::tui::app::{App, Screen};
-use crate::tui::panes::{SIDEBAR_FROM, SIDEBAR_MIN, widest};
+use crate::tui::panes::{LIST_FROM, LIST_MIN, widest};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::spots::Listed;
@@ -291,7 +291,7 @@ impl Page {
     /// if it fits there, else under it. Nothing is cut.
     fn laid(&self, t: &Theme, name: &str, value: &[Value], picked: bool) -> Vec<Row> {
         let room = self.text_width().saturating_sub(VALUE).max(1);
-        // A value that fits keeps its spaces: the sidebar's closed arrow.
+        // a value that fits keeps its spaces: the closed arrow of the list's width.
         let fitted = |text: &str| {
             let text = clean(text);
             if wide(&text) <= room && !text.contains('\n') {
@@ -385,7 +385,7 @@ fn name(setting: Setting) -> String {
         Setting::Colors => "colors".into(),
         Setting::Mouse => "the mouse".into(),
         Setting::Prompt => "the prompt".into(),
-        Setting::Sidebar => "the sidebar's width".into(),
+        Setting::ListWidth => "the list's width".into(),
     }
 }
 
@@ -394,13 +394,14 @@ fn place(screen: Screen) -> &'static str {
     match screen {
         Screen::Chat => "the chat",
         Screen::Board => "the board",
+        Screen::Projects => "projects",
         Screen::Memory => "a bot's memory",
         Screen::Factory => "the factory",
-        Screen::Projects | Screen::Files | Screen::Settings | Screen::Waiting => screen.name(),
+        Screen::Files | Screen::Settings | Screen::Waiting => screen.name(),
     }
 }
 
-/// What a setting is now, in words: while the sidebar's width is being
+/// What a setting is now, in words: while the list's width is being
 /// changed, between the arrows that can still change it, in the accent.
 fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
@@ -412,12 +413,12 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
         Setting::Mouse => "the terminal has it".into(),
         Setting::Prompt if app.prompt_off => "hidden until you write".into(),
         Setting::Prompt => "shown".into(),
-        Setting::Sidebar if !app.changeable(setting) => {
-            format!("hidden under {SIDEBAR_FROM} columns")
+        Setting::ListWidth if !app.changeable(setting) => {
+            format!("hidden under {LIST_FROM} columns")
         }
-        Setting::Sidebar => match (app.resizing(), app.panes.wanted) {
+        Setting::ListWidth => match (app.resizing(), app.panes.wanted) {
             (Some(width), _) => {
-                let narrower = if width > SIDEBAR_MIN { "‹" } else { " " };
+                let narrower = if width > LIST_MIN { "‹" } else { " " };
                 let wider = if width < widest(app.panes.width) {
                     "›"
                 } else {
@@ -425,8 +426,8 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
                 };
                 return (format!("{narrower} {width} columns {wider}"), t.accent);
             }
-            (None, Some(_)) => format!("{} columns, as you set it", app.panes.sidebar()),
-            (None, None) => format!("{} columns, by the terminal's width", app.panes.sidebar()),
+            (None, Some(_)) => format!("{} columns, as you set it", app.panes.list()),
+            (None, None) => format!("{} columns, by the terminal's width", app.panes.list()),
         },
     };
     (text, t.text)
@@ -443,28 +444,28 @@ fn help(app: &App, setting: Setting) -> Vec<String> {
             &["Off, the screen has no color at all; a status still has its glyph and its word."]
         }
         Setting::Mouse => &[
-            "Taken, the wheel scrolls and you drag the sidebar's edge in the chat.",
+            "Taken, the wheel scrolls and you drag the edge of a project's list.",
             "Given back, a drag selects text. /mouse switches it too.",
         ],
         Setting::Prompt => &[
             "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
             "⇧tab hides and shows it too.",
         ],
-        Setting::Sidebar => {
+        Setting::ListWidth => {
             if let Some(width) = app.resizing() {
                 let chat = app.panes.width.saturating_sub(width + 1);
                 let widest = widest(app.panes.width);
                 return vec![format!(
-                    "The chat keeps {chat} columns in this terminal; {SIDEBAR_MIN} to \
+                    "The right side keeps {chat} columns in this terminal; {LIST_MIN} to \
                      {widest} fit here."
                 )];
             }
             return vec![
                 format!(
-                    "The chat's list of projects and bots; under {SIDEBAR_FROM} columns it \
-                     hides."
+                    "A project's cards, beside its chat; under {LIST_FROM} columns one of \
+                     the two shows."
                 ),
-                "Dragging its edge in the chat changes it too.".into(),
+                "Dragging its edge changes it too.".into(),
             ];
         }
     };

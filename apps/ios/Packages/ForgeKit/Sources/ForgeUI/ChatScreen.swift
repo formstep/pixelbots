@@ -562,8 +562,7 @@ private struct NewestButton: View {
 
     var body: some View {
         Button(action: act) {
-            Symbol.newest.image
-                .font(.system(size: Fixed.discSymbol, weight: .medium))
+            Symbol.newest.drawn(Fixed.discSymbol)
                 .foregroundStyle(Paint.text)
                 .frame(width: Space.tap, height: Space.tap)
                 .contentShape(.circle)
@@ -605,8 +604,7 @@ private struct ChatReach: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     let symbol = isOpen ? Symbol.menu : .opens
-                    symbol.image
-                        .font(symbol.font(beside: .subheadline, measures))
+                    symbol.drawn(beside: .subheadline, measures)
                         .foregroundStyle(Paint.muted)
                 }
                 .padding(.vertical, Space.m)
