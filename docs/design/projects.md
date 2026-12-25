@@ -191,11 +191,16 @@ open card, and to `#all` from files, the factory page and settings.
 - No line for a start: the sidebar shows who is on what.
 - Bots aren't given these lines. Travis looks up how things are.
 
-**Travis's own message.** At one moment only: when a project's last open card is done. He says what came
-out of it, what's left and where to look, or nothing if that isn't worth a message. Never in the main
-project, where small things end all the time. It's the same kind of run as in an `@all`, with one bot:
+**Travis's own message** in a project's chat comes at one moment only: when its last open card is done. He
+says what came out of it, what's left and where to look, or nothing if that isn't worth a message. Never
+in the main project, where small things end all the time. It's the same kind of run as in an `@all`, with one bot:
 it only reads, asks nothing, and writes one message or none (built for `@all`). `reports = false` in
 `forge.toml` switches it off.
+
+**While the work goes on, too** (Onur, 2026-12-25; card #153, not built). In his own chat he also writes,
+unasked, when a card is finished, when something went wrong or takes clearly longer than he told you, and
+when he needs an answer from you. A few plain sentences: what changed, what comes next and whether
+anything waits for you. If nothing changed for you, he writes nothing. A setting switches it off.
 
 Everything else you get by asking him. A weekly summary is a routine, if you want one.
 
