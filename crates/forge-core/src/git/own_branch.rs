@@ -20,7 +20,7 @@ pub(super) fn writes_elsewhere(sub: &str, args: &Args<'_>, branch: &str) -> Opti
         "worktree" => args.words.first().map(ToString::to_string),
         "tag" if !args.has("list") => args.words.first().map(ToString::to_string),
         "branch" if !args.has("list") => branch_command(args, &own),
-        "checkout" | "switch" => checked_out(args, &own),
+        "checkout" | "switch" => checked_out(sub, args, &own),
         "fetch" | "pull" => fetched(args, &own),
         "push" => pushed(args, &own),
         "rebase" => rebased(args, &own),
@@ -89,9 +89,8 @@ fn branch_command(args: &Args<'_>, own: &Own<'_>) -> Option<String> {
         .map(ToString::to_string)
 }
 
-/// A branch `checkout` or `switch` makes or moves, or another worktree's it
-/// goes on.
-fn checked_out(args: &Args<'_>, own: &Own<'_>) -> Option<String> {
+/// A branch `sub`, `checkout` or `switch`, makes, moves or goes on.
+fn checked_out(sub: &str, args: &Args<'_>, own: &Own<'_>) -> Option<String> {
     let made = args.options.iter().find_map(|o| {
         let makes = matches!(o.spec.short, Some('b' | 'B' | 'c' | 'C'))
             || matches!(o.spec.long, "orphan" | "create" | "force-create");
@@ -106,8 +105,14 @@ fn checked_out(args: &Args<'_>, own: &Own<'_>) -> Option<String> {
     if tracks && !named {
         return Some("--track".into());
     }
-    let shares = args.may_have("ignore-other-worktrees");
-    shares.then(|| "--ignore-other-worktrees".into())
+    if args.may_have("ignore-other-worktrees") {
+        return Some("--ignore-other-worktrees".into());
+    }
+    // `switch` takes only a branch, which the next commit would write;
+    // `checkout` may as well name a file or a commit.
+    let goes_on = sub == "switch" && !named && !args.has("detach") && !args.has_short('d');
+    let to = args.words.first().filter(|to| goes_on && **to != own.0);
+    to.map(ToString::to_string)
 }
 
 /// Where a fetch writes, but for remote-tracking refs.
@@ -196,6 +201,9 @@ mod tests {
             "git checkout --orphan topic",
             "git checkout -t origin/topic",
             "git checkout --ignore-other-worktrees main",
+            "git switch main",
+            "git switch -",
+            "git switch --guess topic",
             "git switch -c topic",
             "git switch -C main",
             "git switch --create=topic",
@@ -274,8 +282,10 @@ mod tests {
             "git checkout HEAD~1",
             "git checkout forge/card-80",
             "git checkout -B forge/card-80",
+            "git switch forge/card-80",
             "git switch -C forge/card-80 HEAD~1",
             "git switch --detach HEAD~1",
+            "git switch -d main",
             "git worktree list",
             "git merge main",
             "git rebase main",
