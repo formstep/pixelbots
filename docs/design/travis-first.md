@@ -66,6 +66,34 @@ instructions, and what it may do.
 **A new factory starts with Travis and nobody else.** He reads your code, if you let him, asks what you
 want help with, and proposes the first bots. The form with bots to tick goes.
 
+## What bots share between projects
+
+Onur, 2026-12-25: "I want the projects to be like for each feature in that repo. […] when I start a new
+project, I want the bots to have fresh context, but they can still have the memory and other stuff from
+the other bots in the different projects. […] Travis should be like the one that is orchestrating if one of
+the bots finds a nice thing."
+
+A factory is for one product, and its projects are that product's features. Another product has a factory
+of its own.
+
+| | |
+|---|---|
+| **Fresh in each project** | The session, the chat, the cards. Each run starts a new session already (built), and a bot is given only its own project's chat |
+| **Shared by all projects** | The bots and what each remembers, the glossary, the decisions (ADRs), skills (built) |
+| **New: a memory says where it's from** | "from csv-export", so that a choice made for one feature isn't taken for a rule in another |
+| **New: findings go through Travis** | Below |
+
+**A finding.** A bot that learns something others should know leaves it for Travis, as a note. When its
+card's run has ended, Travis reads the notes in one short run and does one of three things:
+
+- passes it on, as a note, to the bots it concerns, who read it when they next start;
+- proposes a decision (ADR) or a term, if it should hold for everyone, and you say yes;
+- leaves it.
+
+He says so in the project's chat only if you should know. Passing on starts no bot and changes no rule. A
+finding from a run that read something from outside keeps its mark on every note that carries it, and
+can't become a decision without that being said in the ask.
+
 ## What goes
 
 | Today | After |
@@ -93,9 +121,7 @@ A bot that proposes bots is code that limits bots. Each refusal gets a test, and
 
 ## Decided here, not asked
 
-- **One team.** Bots stay in the factory, and a project picks its own from them. A developer for each
-  project would mean the same instructions and permissions in many places, and it would start every
-  project having learned nothing. In a project you only see and talk to its bots.
+- **One team.** See [What bots share](#what-bots-share-between-projects).
 - **The main project stays.** It's an ordinary project, named after your code, where small things go.
 
 ## What Onur decided
@@ -113,4 +139,5 @@ After step 3c is in, each on its own card:
 | 5 | Travis proposes projects, as planned, with instructions |
 | 5b | Travis proposes bots. Setup interviews and the bots' forms go |
 | 5c | Chats with single bots go |
+| 5d | Findings go through Travis, and a memory says which project it's from |
 | 8 | First launch is Travis's first conversation |
