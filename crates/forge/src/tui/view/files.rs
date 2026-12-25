@@ -8,16 +8,17 @@ use super::chrome::{Grip, edge, hrule};
 use super::links::note_links;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
+use super::text::{tail_cut, wrap, wrap_whole};
 use super::words::Words;
 use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
-use crate::tui::files::{Collection, FilesTab, kind_name};
+use crate::tui::files::{Collection, kind_name};
 use crate::tui::spots::{List, Listed, Pane, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
+use forge::when::day;
 use forge_proto::ArtifactInfo;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -43,7 +44,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        let listing = listing(tab, t, list.width, level);
+        let listing = listing(app, t, list.width, level);
         listing.draw(frame, app, t, List::Files, list);
         let read = detail_rows(app, t, detail, level, &listing.shown(list.height));
         paint_targets(frame, &app.spots, detail, &read);
@@ -69,7 +70,7 @@ fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
         [body, Rect::ZERO, Rect::ZERO]
     } else {
         // The list keeps what it needs, up to half; the file goes below.
-        let listed = listing(tab, t, body.width, level).rows.len();
+        let listed = listing(app, t, body.width, level).rows.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
         Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
@@ -92,8 +93,8 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     let t = Theme::plain();
     let level = app.details.level(Screen::Files);
     let [list, _, detail] = panes(app, &t, area, level);
-    let shown = listing(tab, &t, list.width, level).shown(list.height);
-    let head = head_rows(a, &t, detail, level, &shown).len();
+    let shown = listing(app, &t, list.width, level).shown(list.height);
+    let head = head_rows(app, a, &t, detail, level, &shown).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
     let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
@@ -101,14 +102,15 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
 }
 
 /// The list, in a pane `width` wide.
-fn listing(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> Listing {
+fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
+    let tab = &app.files;
     let across = width;
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
     let mut rows = Vec::new();
     let (mut picked, mut starts) = (0..0, Vec::new());
     let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
-        let made = made(a, level);
+        let made = made(app, a, level);
         starts.push(rows.len());
         if Some(a.id) == selected {
             picked = rows.len()..rows.len() + 1;
@@ -186,11 +188,8 @@ fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row
 
 /// Who made a file and when, as far as Forge knows; with details, in which
 /// run too, or that its file isn't committed yet.
-fn made(a: &ArtifactInfo, level: Level) -> String {
-    let when = a.at_ms.and_then(day).and_then(|d| {
-        let today = day(jiff::Timestamp::now().as_millisecond())?;
-        Some(day_label(d, today))
-    });
+fn made(app: &App, a: &ArtifactInfo, level: Level) -> String {
+    let when = a.at_ms.map(|at| day(at, app.now_ms));
     let mut parts = Vec::from_iter(a.by.as_deref().map(clean));
     if let Some(run) = a.run.filter(|_| level == Level::Details) {
         parts.push(format!("run #{run}"));
@@ -220,7 +219,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
             .map(|line| Row::text(0, line, t.muted))
             .collect();
     };
-    let mut rows = head_rows(a, t, area, level, shown);
+    let mut rows = head_rows(app, a, t, area, level, shown);
     match tab.text() {
         None => rows.push(Row::text(0, "Loading…", t.muted)),
         Some(Err(why)) => rows.extend(
@@ -277,7 +276,14 @@ fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -
 /// What the selected file is, over its text: its title, then its kind where
 /// the title doesn't name it, and who made it and when, unless its line in the
 /// list has `shown` that whole; with details, where it is too.
-fn head_rows(a: &ArtifactInfo, t: &Theme, area: Rect, level: Level, shown: &Shown) -> Vec<Row> {
+fn head_rows(
+    app: &App,
+    a: &ArtifactInfo,
+    t: &Theme,
+    area: Rect,
+    level: Level,
+    shown: &Shown,
+) -> Vec<Row> {
     let width = usize::from(area.width);
     let most = usize::from(area.height).saturating_sub(TEXT);
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
@@ -285,7 +291,7 @@ fn head_rows(a: &ArtifactInfo, t: &Theme, area: Rect, level: Level, shown: &Show
         .map(|l| Row::text(0, l, t.strong))
         .collect();
     let kind = Some(kind_name(a.kind)).filter(|kind| !a.title.eq_ignore_ascii_case(kind));
-    let made = Some(made(a, level)).filter(|made| !shown.says(made));
+    let made = Some(made(app, a, level)).filter(|made| !shown.says(made));
     let facts = kind.into_iter().chain(made.as_deref());
     let facts = facts.chain(a.pinned.then_some("pinned"));
     let facts = facts.collect::<Vec<_>>().join(" · ");

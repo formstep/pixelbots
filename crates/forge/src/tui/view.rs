@@ -39,7 +39,6 @@ mod words;
 
 pub use reading::Reading;
 pub use settings::Walk as SettingsWalk;
-pub(in crate::tui) use text::day;
 
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;

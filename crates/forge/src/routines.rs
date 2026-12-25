@@ -3,12 +3,11 @@
 //! when it's due next.
 
 use crate::text::clean;
+use crate::when::near;
 use forge_proto::{
     FireOutcome, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineStarted,
     RoutineSwitch, RoutinesPaused,
 };
-use jiff::civil::Date;
-use jiff::tz::TimeZone;
 
 /// What letting them all start again did.
 pub const RESUMED: &str = "Routines start their bots again.";
@@ -157,53 +156,10 @@ pub fn times(routine: &RoutineInfo, now_ms: i64) -> String {
     parts.join(" · ")
 }
 
-/// A time near now on this Mac's clock: `11:17` today, `tomorrow 02:00`,
-/// `fri 17:45` within a week, else `dec 24 09:00`.
-pub fn near(at_ms: i64, now_ms: i64) -> String {
-    let zoned = |ms| {
-        let at = jiff::Timestamp::from_millisecond(ms).unwrap_or_default();
-        at.to_zoned(TimeZone::system())
-    };
-    let (at, now) = (zoned(at_ms), zoned(now_ms));
-    let time = at.strftime("%H:%M");
-    match day(at.date(), now.date()) {
-        Some(day) => format!("{day} {time}"),
-        None => time.to_string(),
-    }
-}
-
-/// A day as it's said on `today`; nothing for today itself.
-fn day(day: Date, today: Date) -> Option<String> {
-    let away = (day - today).get_days();
-    Some(match away {
-        0 => return None,
-        -1 => "yesterday".into(),
-        1 => "tomorrow".into(),
-        2..=6 => day.strftime("%a").to_string().to_lowercase(),
-        _ => day.strftime("%b %-d").to_string().to_lowercase(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use forge_proto::{FiredRun, RunStatus};
-    use jiff::civil::date;
-
-    #[test]
-    fn a_day_is_said_as_seen_from_today() {
-        let today = date(2026, 12, 17);
-        for (on, said) in [
-            (date(2026, 12, 17), None),
-            (date(2026, 12, 16), Some("yesterday")),
-            (date(2026, 12, 18), Some("tomorrow")),
-            (date(2026, 12, 20), Some("sun")),
-            (date(2026, 12, 24), Some("dec 24")),
-            (date(2026, 12, 13), Some("dec 13")),
-        ] {
-            assert_eq!(day(on, today).as_deref(), said, "{on}");
-        }
-    }
 
     #[test]
     fn what_came_of_an_event_says_the_run_or_why_there_is_none() {

@@ -7,7 +7,7 @@
 
 mod overview;
 
-pub use overview::{Group, Grouped, has_ended, is_spent};
+pub use overview::{Group, Grouped, has_ended};
 
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::routines::RoutineCall;
@@ -105,8 +105,7 @@ impl App {
     pub fn items_of(&self, part: Part) -> Vec<Item> {
         match part {
             Part::Overview => {
-                let now = jiff::Timestamp::now().as_millisecond();
-                let groups = self.overview(now).into_iter();
+                let groups = self.overview().into_iter();
                 groups.flat_map(|group| group.items).collect()
             }
             Part::Bots => {

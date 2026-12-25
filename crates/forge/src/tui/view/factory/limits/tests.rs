@@ -32,6 +32,7 @@ fn claude(at_ms: i64, change: impl FnOnce(&mut ProviderLimits, &mut LimitsRead))
 
 fn told(limits: Result<UsageLimits, String>) -> App {
     let mut app = acme();
+    app.now_ms = now();
     app.factory.limits = None;
     app.update(Msg::Limits(limits));
     app
@@ -46,7 +47,7 @@ fn waits(app: &mut App, runs: usize) {
 }
 
 fn drawn(app: &App, width: usize) -> String {
-    let rows = rows(app, &Theme::plain(), width, now());
+    let rows = rows(app, &Theme::plain(), width);
     let rows = rows.iter().map(|row| row.line.to_string());
     let rows: Vec<String> = rows.map(|row| row.trim_end().to_owned()).collect();
     rows.join("\n")
@@ -65,7 +66,7 @@ fn under_the_title(app: &App) -> String {
 /// The words in `style` of all the rows.
 fn styled(app: &App, style: impl Fn(&Theme) -> Style) -> Vec<String> {
     let t = Theme::color();
-    let rows = rows(app, &t, WIDTH, now());
+    let rows = rows(app, &t, WIDTH);
     let spans = rows.iter().flat_map(|row| &row.line.spans);
     let of_it = spans.filter(|span| span.style == style(&t));
     let words = of_it.map(|span| span.content.trim().to_owned());
@@ -81,7 +82,7 @@ session                                                47%  tomorrow 01:00
 week                                                   49%       tue 10:00
 week, Fable                                            41%       tue 10:00";
     assert_eq!(under_the_title(&app), sketch);
-    assert_eq!(warning(&app, now()), None);
+    assert_eq!(warning(&app), None);
     assert_eq!(styled(&app, |t| t.strong), ["Your limits", "Claude"]);
     assert!(styled(&app, |t| t.muted).contains(&"47%".into()));
     assert!(styled(&app, |t| t.accent).is_empty());
@@ -103,7 +104,7 @@ fn from_90_percent_its_nearly_used_and_from_100_reached() {
         let name = format!("session{says}");
         let row = format!("{name:<49}{used:>9}{:>16}", "tomorrow 01:00");
         assert_eq!(rows.lines().nth(1), Some(row.as_str()), "{rows}");
-        assert_eq!(warning(&app, now()), warns, "{percent}");
+        assert_eq!(warning(&app), warns, "{percent}");
         let accent: Vec<String> = match says.strip_prefix(" · ") {
             Some(says) => vec![says.into(), used],
             None => Vec::new(),
@@ -119,7 +120,7 @@ fn the_list_warns_of_the_furthest_limit() {
         read.limits[0].percent = 100;
         read.limits[1].percent = 95;
     });
-    assert_eq!(warning(&app, now()), Some("! at a limit"));
+    assert_eq!(warning(&app), Some("! at a limit"));
 }
 
 #[test]
@@ -199,7 +200,7 @@ session                                                             passed
 week                                                   49%       tue 10:00
 week, Fable                                            41%       tue 10:00";
     assert_eq!(under_the_title(&app), sketch);
-    assert_eq!(warning(&app, now()), None);
+    assert_eq!(warning(&app), None);
 }
 
 #[test]

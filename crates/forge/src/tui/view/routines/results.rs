@@ -31,7 +31,7 @@ pub(in crate::tui::view) fn name(n: usize) -> String {
     format!("routine-{n}")
 }
 
-/// What last happened to each routine, now.
+/// What last happened to each routine, now by the clock of a new [`App`].
 pub(in crate::tui::view) fn fired() -> RoutineFire {
     RoutineFire {
         event: "commit c41e7a2".into(),
@@ -41,7 +41,7 @@ pub(in crate::tui::view) fn fired() -> RoutineFire {
             status: RunStatus::Completed,
         }),
         workflow_run: None,
-        fired_at_ms: jiff::Timestamp::now().as_millisecond(),
+        fired_at_ms: 0,
     }
 }
 

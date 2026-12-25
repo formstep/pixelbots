@@ -4,6 +4,7 @@ use crate::launch::{self, LABEL};
 use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
+use forge::when::date_and_clock;
 use forge::{Client, ClientError};
 use forge_proto::{
     Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, NewFolder,
@@ -383,14 +384,8 @@ fn secret_line(s: &SecretInfo) -> String {
         .iter()
         .map(|u| clean(&format!("{}: {}", u.bot, u.commands.join(", "))))
         .collect();
-    let when = s.last_used_ms.and_then(|ms| {
-        let t = jiff::Timestamp::from_millisecond(ms).ok()?;
-        let local = t.to_zoned(jiff::tz::TimeZone::system());
-        Some(format!(
-            " · last given {}",
-            local.strftime("%Y-%m-%d %H:%M")
-        ))
-    });
+    let when = s.last_used_ms;
+    let when = when.map(|at| format!(" · last given {}", date_and_clock(at)));
     let unset = if s.set { "" } else { " · not set here" };
     format!(
         "{mark} {}  {}{unset}{}",

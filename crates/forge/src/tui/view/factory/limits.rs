@@ -8,8 +8,8 @@ use crate::tui::view::Theme;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap};
 use forge::columns::wide;
-use forge::routines::near;
 use forge::text::flowing;
+use forge::when::near;
 use forge_proto::{ProviderLimits, RunStatus, UsageLimit, WaitReason};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -53,16 +53,17 @@ fn level(limit: &UsageLimit, now: i64) -> Option<Level> {
 }
 
 /// What the list's line warns of, if a limit is all but used.
-pub(super) fn warning(app: &App, now: i64) -> Option<&'static str> {
+pub(super) fn warning(app: &App) -> Option<&'static str> {
     let read = app.factory.limits().iter().filter_map(|p| p.read.as_ref());
     let levels = read.flat_map(|read| &read.limits);
-    Some(match levels.filter_map(|limit| level(limit, now)).max()? {
+    let levels = levels.filter_map(|limit| level(limit, app.now_ms));
+    Some(match levels.max()? {
         Level::Near => "! near a limit",
         Level::Reached => "! at a limit",
     })
 }
 
-pub(super) fn rows(app: &App, t: &Theme, width: usize, now: i64) -> Vec<Row> {
+pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let title = "Your limits";
     let about = " · all your use counts, also outside Forge";
     let about = tail_cut(about, width.saturating_sub(wide(title)));
@@ -70,6 +71,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize, now: i64) -> Vec<Row> {
         0,
         vec![Span::styled(title, t.strong), Span::styled(about, t.muted)],
     )];
+    let now = app.now_ms;
     let said = Said { t, width, now };
     match &app.factory.limits {
         None => {

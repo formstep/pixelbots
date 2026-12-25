@@ -184,6 +184,9 @@ pub struct App {
     pub handle: Option<String>,
     /// The folder your `!` commands run in, once forged said.
     pub shell_folder: Option<PathBuf>,
+    /// The time now, as the runtime last told it: nothing here, and nothing
+    /// that's drawn, reads the clock itself.
+    pub now_ms: i64,
     /// Which frame what moves on screen is at; a tick is one frame.
     pub frame: usize,
     /// The terminal's size and how wide you dragged a project's list.
@@ -250,6 +253,7 @@ impl Default for App {
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
+            now_ms: 0,
             frame: 0,
             panes: Panes::default(),
             mouse_captured: true,

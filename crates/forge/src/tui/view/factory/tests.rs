@@ -224,10 +224,11 @@ fn day_of_work(now: i64) -> Vec<RunSummary> {
 /// What the newest run came to, as its bot wrote it.
 pub(super) const REVIEWED: &str = "The commit is **fine** as it is.\n\n- `core.rs` has a test now.";
 
-/// A factory at work, the keys in its page's first list.
+/// A factory at work at noon, the keys in its page's first list.
 pub(in crate::tui) fn acme() -> App {
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = noon();
     let mut app = crate::tui::view::tests::app();
+    app.now_ms = now;
     let mut lead = bot("lead", BotStatus::Idle, None);
     lead.description = "Plans the work and hands it on.".into();
     let mut developer = bot("developer", BotStatus::Running, Some(152));
@@ -261,7 +262,7 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     app.update(Msg::Resized { width, height });
     app.pick_item_of_factory(item.clone());
     if let Item::Routine(name) = item {
-        let now = jiff::Timestamp::now().as_millisecond();
+        let now = app.now_ms;
         let fires = vec![started(153, now), started(149, now)];
         let happened = RoutinesMsg::Happened(name.clone(), fires);
         app.update(Msg::Routines(happened));
@@ -681,8 +682,7 @@ fn a_run_has_one_time_on_every_page() {
     let mut app = on(&bot_named("developer"), WIDE);
     let run = app.run_numbered(149).expect("listed");
     let (asked, ended) = (run.created_at_ms, run.updated_at_ms);
-    let now = jiff::Timestamp::now().as_millisecond();
-    let [asked, ended] = [asked, ended].map(|at| forge::routines::near(at, now));
+    let [asked, ended] = [asked, ended].map(|at| forge::when::near(at, app.now_ms));
     let its = |app: &App| {
         let text = screen(app, WIDE.0, WIDE.1);
         let line = text.lines().find(|line| line.contains("#149"));

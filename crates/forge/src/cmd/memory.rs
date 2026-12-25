@@ -5,6 +5,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::text::clean;
+use forge::when::now_ms;
 use forge_proto::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
     MemoryUpdateParams, method,
@@ -77,8 +78,7 @@ pub async fn memory(
             print!("{}", listed(&bot, &found));
         }
         MemoryCommand::Search { bot, words, days } => {
-            let now_ms = jiff::Timestamp::now().as_millisecond();
-            let since_ms = days.map(|d| now_ms - i64::from(d) * 86_400_000);
+            let since_ms = days.map(|d| now_ms() - i64::from(d) * 86_400_000);
             let found: MemoryList = client
                 .call(
                     method::MEMORY_SEARCH,

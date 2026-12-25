@@ -5,13 +5,13 @@
 
 use super::counted;
 use crate::tui::app::App;
-use crate::tui::factory::is_spent;
 use crate::tui::view::Theme;
 use crate::tui::view::avatar;
 use crate::tui::view::panes::Shown;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{cell, day, lasted, short_count, tail_cut, wrap};
+use crate::tui::view::text::{cell, short_count, tail_cut, wrap};
 use forge::text::clean;
+use forge::when::{lasted, weekday};
 use forge_proto::{RoutineSwitch, UsageSummary, Used, UsedInDay};
 use ratatui::text::Span;
 
@@ -38,7 +38,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize, shown: &Shown) -> (Vec<Ro
         Some(Ok(usage)) => usage,
     };
     let today = usage.today.tokens;
-    if is_spent(usage, jiff::Timestamp::now().as_millisecond()) {
+    if app.budget_spent() {
         say(
             "Routines start nothing more today: the budget is used.",
             t.accent,
@@ -227,8 +227,7 @@ impl Table<'_> {
             let what = if i == last {
                 "today".to_string()
             } else {
-                let on = day(on.from_ms).unwrap_or_default();
-                on.strftime("%a %b %-d").to_string().to_lowercase()
+                weekday(on.from_ms)
             };
             let share = percent(on.used.tokens, usage.daily_tokens).unwrap_or_default();
             let cells = [(short_count(on.used.tokens), TOKENS), (share, BUDGET)];

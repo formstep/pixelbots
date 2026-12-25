@@ -1,10 +1,9 @@
 //! Text fitted to columns, counted as it's drawn (see [`forge::columns`]):
-//! wrapping, cutting, clock times and short forms of paths and counts.
-//! Nothing here knows what the text is about.
+//! wrapping, cutting and short forms of counts. Nothing here knows what the
+//! text is about.
 
 use crate::tui::spots::Broken;
 use forge::columns::{drawn, wide};
-pub(super) use forge::text::clock;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -67,16 +66,6 @@ pub(super) fn left_out(above: usize, below: usize) -> String {
     counts.join(" · ")
 }
 
-pub(super) fn clock_seconds(ts_ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ts_ms)
-        .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%H:%M:%S")
-                .to_string()
-        })
-        .unwrap_or_default()
-}
-
 /// Wrap text to `width` columns at spaces, splitting words that don't fit.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
@@ -121,32 +110,6 @@ pub(super) fn wrap_under(mark: &str, text: &str, width: usize) -> Vec<String> {
     let rows = before.zip(lines);
     rows.map(|(before, line)| format!("{before}{line}"))
         .collect()
-}
-
-/// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
-pub(super) fn lasted(ms: i64) -> String {
-    match ms / 1_000 {
-        s @ ..60 => format!("{} s", s.max(0)),
-        s @ 60..3_600 => format!("{} min", s / 60),
-        s => format!("{} h", s / 3_600),
-    }
-}
-
-/// The day `ts_ms` falls on, on this Mac's clock.
-pub(in crate::tui) fn day(ts_ms: i64) -> Option<jiff::civil::Date> {
-    let at = jiff::Timestamp::from_millisecond(ts_ms).ok()?;
-    Some(at.to_zoned(jiff::tz::TimeZone::system()).date())
-}
-
-/// A day as a heading: `today`, `yesterday`, or `dec 12`.
-pub(super) fn day_label(day: jiff::civil::Date, today: jiff::civil::Date) -> String {
-    if day == today {
-        "today".into()
-    } else if today.yesterday().is_ok_and(|y| y == day) {
-        "yesterday".into()
-    } else {
-        day.strftime("%b %-d").to_string().to_lowercase()
-    }
 }
 
 /// A count in few digits: `96`, `2.4k`, `31k`, `1.2M`.
@@ -372,17 +335,6 @@ mod tests {
             "⚠️…",
             "two columns each, and the mark"
         );
-    }
-
-    #[test]
-    fn days_read_as_today_yesterday_or_a_date() {
-        let today = jiff::civil::date(2026, 12, 15);
-        assert_eq!(day_label(today, today), "today");
-        assert_eq!(
-            day_label(jiff::civil::date(2026, 12, 14), today),
-            "yesterday"
-        );
-        assert_eq!(day_label(jiff::civil::date(2026, 12, 3), today), "dec 3");
     }
 
     #[test]

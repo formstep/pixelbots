@@ -10,8 +10,9 @@ use super::{HANG, Theme};
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, wrap, wrap_whole};
+use crate::tui::view::text::{wrap, wrap_whole};
 use crate::tui::view::words::{bar, mine};
+use forge::when::clock;
 use ratatui::style::Modifier;
 use ratatui::text::Span;
 

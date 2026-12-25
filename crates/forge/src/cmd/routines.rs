@@ -4,9 +4,10 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::routines::{
-    RESUME_IN_SHELL, came_of, near, none_start, starts, switch, switched_off, switched_on, times,
+    RESUME_IN_SHELL, came_of, none_start, starts, switch, switched_off, switched_on, times,
 };
 use forge::text::clean;
+use forge::when::{near, now_ms};
 use forge_proto::{
     FactoryParams, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo, RoutineList,
     RoutineParams, RoutineStarted, RoutinesPaused, method,
@@ -79,7 +80,7 @@ async fn list(client: &Client, factory: Option<String>) -> anyhow::Result<()> {
         println!("No routines: each is a file in routines/.");
         return Ok(());
     }
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = now_ms();
     for a in &list.routines {
         println!("{}", line(a, now));
     }
@@ -101,7 +102,7 @@ async fn show(client: &Client, factory: Option<String>, name: String) -> anyhow:
         limit: 10,
     };
     let fires: Vec<RoutineFire> = client.call(method::ROUTINE_HISTORY, params).await?;
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = now_ms();
     for line in shown(&a, &fires, now) {
         println!("{line}");
     }

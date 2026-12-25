@@ -2,7 +2,7 @@
 //! what waits on you, the footer with the keys valid right now and the
 //! daemon's state, and the thin rules between the parts of a screen.
 
-use super::text::{clock, tail_cut};
+use super::text::tail_cut;
 use super::{Theme, avatar};
 use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, hints};
@@ -12,6 +12,7 @@ use crate::tui::spots::Target;
 use crate::tui::tabs::Tab;
 use forge::columns::wide;
 use forge::text::{clean, place as chat_name};
+use forge::when::clock;
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};

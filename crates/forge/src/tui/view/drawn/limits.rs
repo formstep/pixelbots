@@ -9,7 +9,7 @@ use super::{assert_holds, buffer, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::theme::Theme;
-use crate::tui::view::factory::tests::{limits, on};
+use crate::tui::view::factory::tests::{limits, noon as now, on};
 use crate::tui::view::tests::flat;
 use forge_proto::{LimitsRead, ProviderLimits, RunStatus, UsageLimit, WaitReason};
 
@@ -134,10 +134,6 @@ const STATES: &[State] = &[
         &["week, Fable 41%", "Codex used resets session 12%"],
     ),
 ];
-
-fn now() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
 
 fn today() -> jiff::civil::Date {
     jiff::Zoned::now().date()

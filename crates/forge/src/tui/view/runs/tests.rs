@@ -546,8 +546,8 @@ fn a_run_far_down_the_list_says_why_it_failed_too() {
 #[test]
 fn a_run_that_ended_another_day_says_which() {
     const DAY: i64 = 86_400_000;
-    let now = jiff::Timestamp::now().as_millisecond();
     let mut app = app();
+    let now = app.now_ms;
     app.open_part(Part::Runs);
     let mut long = run(5, "all", RunStatus::Completed);
     long.created_at_ms = now - DAY;
@@ -563,8 +563,8 @@ fn a_run_that_ended_another_day_says_which() {
 /// One that stands still says since when, unless that's when it was asked.
 #[test]
 fn a_run_that_waits_says_since_when_once() {
-    let now = jiff::Timestamp::now().as_millisecond();
     let mut app = app();
+    let now = app.now_ms;
     app.open_part(Part::Runs);
     let mut waits = run(5, "all", RunStatus::Waiting);
     waits.wait_reason = Some(WaitReason::Question);
@@ -574,7 +574,7 @@ fn a_run_that_waits_says_since_when_once() {
     assert!(!text.contains("since "), "{text}");
     waits.created_at_ms = now - 7_200_000;
     app.update(Msg::Runs(vec![waits]));
-    let since = format!("since {}", forge::routines::near(now, now));
+    let since = format!("since {}", forge::when::near(now, now));
     let text = screen(&app, 80, 40);
     assert!(text.contains(&since), "{since}: {text}");
 }
