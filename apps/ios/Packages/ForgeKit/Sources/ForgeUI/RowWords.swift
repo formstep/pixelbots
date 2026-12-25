@@ -47,16 +47,7 @@ struct Seen {
         }
     }
 
-    /// The lead's on the first tab, where its row is its chat's: only what
-    /// was asked there asks you, and another bot may have. Its own state is
-    /// on its row under Bots.
-    func second(ofLead lead: BotInfo) -> SecondLine {
-        if store.asksInLeadsChat { return SecondLine(Self.asks) }
-        if lead.status == .known(.running) { return second(of: lead) }
-        return SecondLine(.words(inALine(lead.description)))
-    }
-
-    private static let asks = Standing.of(bot: .known(.waiting)).map(SecondLine.Part.status)
+    private static let asks = SecondLine.Part.status(.asksYou)
 
     func lead(of bot: BotInfo) -> Lead {
         spark(bot.id, works: bot.status == .known(.running))
@@ -85,15 +76,22 @@ struct Seen {
             .words(moment.day(project.lastAtMs)), project.start.map(SecondLine.Part.words))
     }
 
-    // MARK: The board
+    /// What stands under a project's chat: that something which arose there,
+    /// and on no card, asks you; else how the newest message begins. None
+    /// before anything was said.
+    func second(ofChat project: String) -> SecondLine? {
+        if store.asks(in: project) { return SecondLine(Self.asks) }
+        return newest(of: store[newest: project].value ?? [], store.leader)
+            .map { SecondLine(.words($0)) }
+    }
 
-    /// Who a card is for, how its run stands, what holds it, and among the
-    /// cards of all projects whose it is.
-    func second(of card: CardInfo, amongAll: Bool = false) -> SecondLine {
+    // MARK: Its cards
+
+    /// Who a card is for, how its run stands, and what holds it.
+    func second(of card: CardInfo) -> SecondLine {
         var line = SecondLine(
             .words(assignee(card.assignee)), card.standing.map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
-        if amongAll { line.parts.append(.words(inALine(card.project))) }
         return line
     }
 
@@ -142,12 +140,12 @@ struct Seen {
                 isWhole: true)
         case .failed(let run):
             Told(
-                lead: .symbol(.failed, .bad), title: run.failure(store.leader),
+                lead: .symbol(.failed, .failed), title: run.failure(store.leader),
                 second: SecondLine(.words(words(of: run)), .words(moment.when(run.updatedAtMs))),
                 opens: .run(run.number))
         case .tripped(let routine):
             Told(
-                lead: .symbol(.failed, .bad),
+                lead: .symbol(.failed, .failed),
                 title: "\(inALine(routine.name)) is off after failing",
                 opens: .routine(routine.name))
         case .going(let run):
@@ -232,10 +230,10 @@ struct LeadView: View {
 
 /// A screen a row opens.
 enum Place: Hashable {
-    /// The lead's chat.
-    case lead
-    /// A project's, by its name.
+    /// A project's page, by its name.
     case project(String)
+    /// And its chat.
+    case chat(String)
     case quiet
     case card(Int)
     /// By its id.

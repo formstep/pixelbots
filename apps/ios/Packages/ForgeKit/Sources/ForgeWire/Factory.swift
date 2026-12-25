@@ -21,6 +21,8 @@ public struct ProjectInfo: Decodable, Hashable, Sendable {
     public var name: String
     /// Its instructions, which every bot follows there.
     public var about: String
+    /// The bots that read its chat, beside the lead.
+    public var bots: [String]
     /// The bot that answers what names none, the same in every project: the
     /// lead, if the factory has one.
     public var answers: String?
@@ -32,6 +34,9 @@ public struct ProjectInfo: Decodable, Hashable, Sendable {
     public var lastAtMs: Int
     /// Whether nothing goes on there.
     public var quiet: Bool
+    /// The name of the folder its bots work in; without one they work
+    /// without files.
+    public var folder: String?
     /// The one that work which names none is for. One is, always.
     public var main: Bool
 }

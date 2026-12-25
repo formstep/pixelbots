@@ -60,12 +60,60 @@
       "folder": "shop", "path": "/Users/you/code/shop", "columns": null, "main": false
     },
     {
-      "name": "csv-export", "about": "The export of orders as CSV.",
-      "bots": ["developer", "designer"], "answers": "lead", "open": 3, "waits": true,
+      "name": "csv-export",
+      "about": "Customers can export their orders as CSV, so that their bookkeeping opens them without work by hand.\n\nSemicolons, not commas.",
+      "bots": ["developer", "designer", "qa"], "answers": "lead", "open": 3, "waits": true,
       "last_at_ms": 1798108260000, "quiet": false, "folder": "shop", "path": "/Users/you/code/shop",
       "columns": null, "main": false
     }
   ],
+  "channel.history": {
+    "shop": [
+      {
+        "seq": 640, "id": "01JFW6ZK3T0000000000000640", "channel": "shop", "author": "developer",
+        "author_kind": "bot",
+        "text": "The retry waits 2, 10 and 60 seconds now, and gives up after the third.",
+        "ts_ms": 1797868800000, "run_id": "01JFW6ZK3T0000000000000139", "reply": 1,
+        "visibility": "all", "approval": null, "news": null
+      }
+    ],
+    "csv-export": [
+      {
+        "seq": 812, "id": "01JFW6ZK3T0000000000000812", "channel": "csv-export", "author": "forge",
+        "author_kind": "forge", "text": "#58 done · developer", "ts_ms": 1798039200000,
+        "run_id": "01JFW6ZK3T0000000000000147", "reply": null, "visibility": "all",
+        "approval": null, "news": null
+      },
+      {
+        "seq": 870, "id": "01JFW6ZK3T0000000000000870", "channel": "csv-export", "author": "you",
+        "author_kind": "you", "text": "Excel here needs semicolons, not commas.",
+        "ts_ms": 1798103460000, "run_id": null, "reply": null, "visibility": "all",
+        "approval": null, "news": null
+      },
+      {
+        "seq": 874, "id": "01JFW6ZK3T0000000000000874", "channel": "csv-export", "author": "lead",
+        "author_kind": "bot", "text": "I put it on #61. #62 and #63 aren't touched by it.",
+        "ts_ms": 1798103520000, "run_id": "01JFW6ZK3T0000000000000146", "reply": 1,
+        "visibility": "all", "approval": null, "news": null
+      },
+      {
+        "seq": 888, "id": "01JFW6ZK3T0000000000000888", "channel": "csv-export", "author": "forge",
+        "author_kind": "forge", "text": "designer asks you on #62", "ts_ms": 1798107600000,
+        "run_id": "01JFW6ZK3T0000000000000150", "reply": null, "visibility": "all",
+        "approval": { "asks": { "id": 41, "what": "designer asks which mock to build for #62" } },
+        "news": null
+      },
+      {
+        "seq": 896, "id": "01JFW6ZK3T0000000000000896", "channel": "csv-export", "author": "forge",
+        "author_kind": "forge", "text": "developer asks you on #61", "ts_ms": 1798108260000,
+        "run_id": "01JFW6ZK3T0000000000000151", "reply": null, "visibility": "all",
+        "approval": {
+          "asks": { "id": 42, "what": "developer asks to run `cargo test --workspace --locked`" }
+        },
+        "news": null
+      }
+    ]
+  },
   "run.list": [
     {
       "number": 152, "id": "01JFW6ZK3T0000000000000152", "bot": "ops", "channel": "@ops",

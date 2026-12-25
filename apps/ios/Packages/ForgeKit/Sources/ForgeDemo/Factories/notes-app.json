@@ -12,6 +12,7 @@
       "columns": null, "main": true
     }
   ],
+  "channel.history": {},
   "run.list": [
     {
       "number": 7, "id": "01JFW6ZK3T0000000000000007", "bot": "writer", "channel": "@writer",

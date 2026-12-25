@@ -2,31 +2,33 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// The SF Symbols of apps/ios/DESIGN.md these screens use.
+/// The icons of apps/ios/DESIGN.md these screens draw: one family, Phosphor,
+/// at one weight. Each is a character of its font, so it stands in a line of
+/// text as a letter does. A case's value is Phosphor's name for it, with
+/// `-fill` where it's the filled cut.
 enum Symbol: String, CaseIterable {
-    case chats = "bubble.left.and.bubble.right"
-    case chatsChosen = "bubble.left.and.bubble.right.fill"
-    case board = "rectangle.split.3x1"
-    case boardChosen = "rectangle.split.3x1.fill"
-    case factory = "building.2"
-    case factoryChosen = "building.2.fill"
-    case asks = "diamond.fill"
-    case goes = "circle.fill"
-    case done = "checkmark"
-    case failed = "xmark"
-    case stopped = "stop.fill"
-    case warns = "exclamationmark"
-    case opens = "chevron.right"
-    case menu = "chevron.down"
-    case noBot = "circle.dashed"
-    case project = "number"
-    case macAway = "moon.fill"
-    case relayAway = "network.slash"
-    case offline = "wifi.slash"
+    case chat = "chats"
+    case chatChosen = "chats-fill"
+    case projects = "kanban"
+    case projectsChosen = "kanban-fill"
+    case factory = "factory"
+    case factoryChosen = "factory-fill"
+    case asks = "tray"
+    case goes = "circle-fill"
+    case done = "check"
+    case failed = "warning-circle"
+    case stopped = "stop-fill"
+    case warns = "exclamation-mark"
+    case opens = "caret-right"
+    case menu = "caret-down"
+    case noBot = "circle-dashed"
+    case project = "hash"
+    case macAway = "moon-fill"
+    case relayAway = "cloud-slash"
+    case offline = "wifi-slash"
     case tooMany = "clock"
-    case settings = "gearshape"
     case add = "plus"
-    case send = "arrow.up"
+    case send = "arrow-up"
 
     init(_ mark: Standing.Mark) {
         self =
@@ -50,45 +52,121 @@ enum Symbol: String, CaseIterable {
             }
     }
 
-    var image: Image {
-        Image(systemName: rawValue)
+    /// The filled cut: the chosen tab, and the marks of a state that read at
+    /// a small size only when they're filled.
+    var isFilled: Bool {
+        rawValue.hasSuffix(Self.filled)
     }
 
-    /// A symbol made of lines looks thinner than the words beside it at
-    /// their weight. The others have the text's.
-    private var weight: Font.Weight? {
+    private static let filled = "-fill"
+
+    /// Its character, the same in both of Phosphor's fonts, as version
+    /// 2.1.2 has them.
+    var glyph: Unicode.Scalar {
         switch self {
-        case .failed, .done, .opens, .menu: .semibold
-        default: nil
+        case .chat, .chatChosen: "\u{E17C}"
+        case .projects, .projectsChosen: "\u{EB54}"
+        case .factory, .factoryChosen: "\u{E760}"
+        case .asks: "\u{E4AA}"
+        case .goes: "\u{E18A}"
+        case .done: "\u{E182}"
+        case .failed: "\u{E4E2}"
+        case .stopped: "\u{E46C}"
+        case .warns: "\u{EE44}"
+        case .opens: "\u{E13A}"
+        case .menu: "\u{E136}"
+        case .noBot: "\u{E602}"
+        case .project: "\u{E2A2}"
+        case .macAway: "\u{E330}"
+        case .relayAway: "\u{E1B6}"
+        case .offline: "\u{E4F2}"
+        case .tooMany: "\u{E19A}"
+        case .add: "\u{E3D4}"
+        case .send: "\u{E08E}"
         }
+    }
+
+    /// The font it's a character of.
+    var face: String {
+        isFilled ? Faces.filledIcons : Faces.icons
+    }
+
+    /// At a size of its own, which doesn't grow with the text. VoiceOver
+    /// passes over it: a word beside it, or its button's label, says it.
+    func drawn(_ size: CGFloat) -> Text {
+        text.font(Self.font(face, fixedSize: size))
     }
 
     /// As it's drawn beside words of that style.
-    func font(beside face: Typeface, _ measures: Measures) -> Font {
-        let font = measures.font(face).scaled(by: share)
-        return weight.map(font.weight) ?? font
+    func drawn(beside face: Typeface, _ measures: Measures) -> Text {
+        text.font(measures.icon(self.face, face, share: share))
     }
 
-    /// How large it's drawn in a line of text, against the text: a line that
-    /// makes a mark needs more room than a filled one.
-    private var share: CGFloat {
+    /// As the mark of a state is drawn, before its word: its middle in the
+    /// middle of the small letters.
+    func drawn(marking face: Typeface, _ measures: Measures) -> Text {
+        drawn(beside: face, measures).baselineOffset(measures.scale(face).size * rise)
+    }
+
+    private var text: Text {
+        // Read as nothing: its character has no name.
+        let silent: Text = Text(verbatim: String(glyph)).accessibilityLabel(Text(verbatim: ""))
+        return silent
+    }
+
+    static func font(_ face: String, fixedSize: CGFloat) -> Font {
+        Faces.register()
+        return .custom(face, fixedSize: fixedSize)
+    }
+
+    /// How large its square is against the text beside it. Each fills
+    /// another part of the square, and a line that makes a mark needs more
+    /// room than a filled one.
+    var share: CGFloat {
         switch self {
-        case .failed, .done: 0.74
-        case .opens: 0.6
-        case .menu: 0.48
-        case .goes: 0.43
-        case .stopped: 0.5
-        default: 0.6
+        case .asks: 1
+        case .failed: 0.86
+        case .done: 0.8
+        case .opens: 0.78
+        case .stopped, .menu, .project: 0.66
+        case .goes: 0.54
+        default: 0.8
         }
     }
 
-    /// How far a small mark is raised to stand in the middle of the words,
-    /// against the text.
+    /// How large its square is in a row's lead, against a spark's
+    /// character: a picture fills the column, a mark is as heavy as a spark.
+    var leadShare: CGFloat {
+        switch self {
+        case .done, .warns: 0.56
+        case .failed: 0.68
+        case .noBot: 0.62
+        case .project: 0.5
+        default: 0.7
+        }
+    }
+
+    /// How far the mark of a state is raised, against the text, to have its
+    /// middle in the middle of the small letters beside it. The font puts
+    /// the middle of every icon's square at one height over the line.
     var rise: CGFloat {
-        switch self {
-        case .goes, .stopped: 0.13
-        case .menu: 0.09
-        default: 0
-        }
+        Self.smallMiddle - Self.squareMiddle * share
+    }
+
+    /// Half of how high a small letter of the sans is, and how far the
+    /// middle of an icon's square is over the line, each against its size.
+    private static let smallMiddle: CGFloat = 0.25
+    private static let squareMiddle: CGFloat = 0.4375
+}
+
+/// The symbols of what the system draws itself: a menu's rows and a sheet's
+/// button. They're SF Symbols, as everything else in those is the system's.
+enum SystemSymbol: String, CaseIterable {
+    case settings = "gearshape"
+    case warns = "exclamationmark"
+    case close = "xmark"
+
+    var image: Image {
+        Image(systemName: rawValue)
     }
 }

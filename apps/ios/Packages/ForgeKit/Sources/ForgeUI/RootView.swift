@@ -3,21 +3,6 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-enum Tabs: String, CaseIterable {
-    case chats = "Chats"
-    case board = "Board"
-    case factory = "Factory"
-
-    /// Filled when it's the one in front.
-    func symbol(isChosen: Bool) -> Symbol {
-        switch self {
-        case .chats: isChosen ? .chatsChosen : .chats
-        case .board: isChosen ? .boardChosen : .board
-        case .factory: isChosen ? .factoryChosen : .factory
-        }
-    }
-}
-
 /// The app: three tabs, each with its own place, and the bar's two controls
 /// over them (docs/spec-ios.md §2).
 public struct RootView: View {
@@ -25,6 +10,9 @@ public struct RootView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
+    /// The screen's width, and the width of the title on the lead's tab.
+    @State private var wide: CGFloat = 0
+    @State private var title: CGFloat = 0
 
     public init(session: Session) {
         self.session = session
@@ -42,10 +30,22 @@ public struct RootView: View {
         .monospacedDigit()
         .tint(Paint.text)
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
+        .background { measure }
         .environment(whereabouts)
+        .environment(\.leadTab, LeadTab(session.shown))
         .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
+    }
+
+    /// The title as wide as it is by itself: in a bar it can't be measured,
+    /// since one that doesn't fit isn't there.
+    private var measure: some View {
+        BarTitleView(title: BarTitle(.lead, in: session.shown) ?? .words(LeadTab.unknown))
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { title = $0 }
+            .hidden()
     }
 
     /// The reach line is read when it comes.
@@ -58,18 +58,27 @@ public struct RootView: View {
     private func stack(_ tab: Tabs) -> some View {
         let path = Binding(
             get: { whereabouts.open[tab] ?? [] }, set: { whereabouts.open[tab] = $0 })
+        let shown = BarTitle(tab, in: session.shown)
+        let room = BarRoom(wide: wide, title: shown == nil ? nil : title)
         return NavigationStack(path: path) {
             FirstScreen(session: session, tab: tab)
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
-                        FactoryMenu(session: session) { showsSettings = true }
+                        FactoryMenu(session: session, most: room.mostFactory) { showsSettings = true }
                     }
+                    if let shown {
+                        ToolbarItem(placement: .principal) {
+                            Narrowed(width: room.mostTitle) { BarTitleView(title: shown) }
+                        }
+                    }
+                    // In the lead's chat it's for what's out of view. What
+                    // waits comes into it with the chat (card #145).
                     waiting
                 }
                 .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { place in
-                    let title = session.shown.flatMap { BarTitle(place, in: $0) }
+                    let title = BarTitle(place)
                     PushedScreen(session: session, place: place, tab: tab)
                         // What the back button's own menu calls it.
                         .navigationTitle(Text(verbatim: title?.words ?? ""))
@@ -78,8 +87,7 @@ public struct RootView: View {
                             if let title {
                                 ToolbarItem(placement: .principal) { BarTitleView(title: title) }
                             }
-                            // It would open the chat it stands in.
-                            if place != .lead { waiting }
+                            waiting
                         }
                         .hidesSystemTabs()
                 }
@@ -103,8 +111,8 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .chats: ChatsScreen(session: session, store: store)
-            case .board: BoardScreen(session: session, store: store)
+            case .lead: LeadScreen(session: session, store: store)
+            case .projects: ProjectsScreen(session: session, store: store)
             case .factory: FactoryScreen(session: session, store: store)
             }
         } else {
@@ -120,10 +128,30 @@ struct PushedScreen: View {
     let tab: Tabs
 
     var body: some View {
-        if place == .quiet, let store = session.shown {
-            QuietScreen(session: session, store: store, tab: tab)
-        } else {
-            NotBuilt()
+        switch (place, session.shown) {
+        case (.quiet, let store?): QuietScreen(session: session, store: store, tab: tab)
+        case (.project(let name), let store?):
+            ProjectScreen(session: session, store: store, name: name, tab: tab)
+        default: NotBuilt()
+        }
+    }
+}
+
+/// Stands for the lead's chat and what waits at its end (docs/spec-ios.md
+/// §5.3, §5.6), which card #145 builds. Its tab, its bar and its prompt are
+/// there.
+private struct LeadScreen: View {
+    let session: Session
+    let store: FactoryStore
+
+    var body: some View {
+        Page(
+            session, store, .lead, needs: [.bots, .projects, .asks],
+            problems: [store.projects.problem, store.bots.problem, store.asks.problem],
+            isRead: true
+        ) { _ in
+        } content: { _ in
+            EmptyLine("This screen isn't built yet.")
         }
     }
 }
@@ -137,7 +165,7 @@ private struct BeforeFactories: View {
         // Once it's known that there's no factory, nobody would get it.
         let hint = session.factories.value == nil ? Hint(.unknown, bots: nil) : nil
         Scrolling(session: session, tab: tab, hint: hint) {
-            PageName(tab: tab)
+            if tab != .lead { PageName(tab) }
             if let problem = session.factories.problem {
                 FailureLine(words: flowing(problem)) { session.retry([]) }
             } else if session.factories.value != nil {
@@ -168,34 +196,9 @@ private struct NotBuilt: View {
 private struct SettingsSheet: View {
     let session: Session
 
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let reach = session.reach {
-                        ReachLine(reach: reach, calendar: session.clock.calendar)
-                    }
-                    EmptyLine("This screen isn't built yet.")
-                }
-                .padding(.horizontal, Space.margin)
-            }
-            .navigationTitle("Settings")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Symbol.failed.image
-                    }
-                    .accessibilityLabel("Close")
-                }
-            }
+        Sheet(session: session, title: Text("Settings")) {
+            EmptyLine("This screen isn't built yet.")
         }
-        .presentationBackground(Paint.panel)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }

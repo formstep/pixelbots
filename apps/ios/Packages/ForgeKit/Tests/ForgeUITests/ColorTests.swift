@@ -109,9 +109,14 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)
 }
 
+/// The icons are DESIGN.md's by name (IconTests has what each is in its
+/// font), and what the system draws is this system's own.
 @Test func theSymbolsAreDesignMdsAndThisSystemsOwn() throws {
     let design = try Repository.text("apps/ios/DESIGN.md")
     for symbol in Symbol.allCases {
+        #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
+    }
+    for symbol in SystemSymbol.allCases {
         #expect(design.contains("`\(symbol.rawValue)`"), "\(symbol)")
         #expect(NSImage(systemSymbolName: symbol.rawValue, accessibilityDescription: nil) != nil)
     }
@@ -181,7 +186,8 @@ private struct Rule {
         #expect(try [measures.line] == rule.points("--line"), "\(size)")
         for (scale, name) in [
             (measures.title2, "title2"), (measures.body, "body"),
-            (measures.subheadline, "subheadline"),
+            (measures.subheadline, "subheadline"), (measures.footnote, "footnote"),
+            (measures.scale(.reading), "reading"),
         ] {
             #expect(try [scale.size, scale.line] == rule.points("--\(name)"), "\(name), \(size)")
         }
@@ -192,10 +198,18 @@ private struct Rule {
 
 @Test func whatDoesntGrowIsTheStylesheets() throws {
     #expect(try Rule(".unread").points("width") == [Fixed.unread])
-    #expect(try Rule(".elsewhere").points("width") == [Fixed.elsewhere])
+    let elsewhere = try Rule(".elsewhere")
+    #expect(try elsewhere.points("width") == [Fixed.elsewhere])
+    #expect(try elsewhere.points("height") == [Fixed.elsewhere])
     #expect(try Rule(".meter").points("height") == [Fixed.meter])
     #expect(try Rule(".field-button .disc").points("width") == [Fixed.disc])
     #expect(try Rule(".tabs .tab").points("width") == [Fixed.tab])
+    let spark = try Rule(".tabs .tab .spark")
+    #expect(try spark.points("font-size") == [Fixed.tabSpark])
+    #expect(try spark.points("translate") == [Fixed.tabSparkRise])
+    let dot = try Rule(".tabs .tab .unread")
+    #expect(try dot.points("left") + dot.points("top") == [Fixed.tabDot.width, Fixed.tabDot.height])
+    #expect(try Rule(".facts").text.contains("grid-template-columns: \(Fixed.factName)em 1fr"))
 }
 
 /// A size or a color belongs in the tokens: a view has none of its own.

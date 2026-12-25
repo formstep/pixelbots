@@ -49,6 +49,12 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels.contains { Self.isNear($0, hex) }
     }
 
+    /// The same of an area.
+    func has(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
+        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        return pixels(area).contains { Self.isNear($0, hex) }
+    }
+
     /// Whether an area is of one color and nothing shows in it.
     func isOnly(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
         let hex = scheme == .dark ? paint.values.dark : paint.values.light
@@ -58,6 +64,11 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// Whether two pictures show the same in the same places.
     func looksLike(_ other: Drawn) -> Bool {
         pixels.elementsEqual(other.pixels, by: Self.isNear)
+    }
+
+    /// The same of an area.
+    func looksLike(_ other: Drawn, in area: CGRect) -> Bool {
+        pixels(area).elementsEqual(other.pixels(area), by: Self.isNear)
     }
 
     /// How high the prompt is, with its outline. It's read between the plus

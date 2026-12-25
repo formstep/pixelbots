@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ isn't there any more.": {},
+    "About": {},
     "Add a picture": {},
     "Close": {},
     "No cards yet.": {},
@@ -11,6 +13,8 @@
     "Nothing is going on. Tell %@ what you want built.": {},
     "Send": {},
     "Settings": {},
+    "These are the project's instructions: every bot follows them here.": {},
+    "These are the project's instructions: every bot follows them here. Ask %@ to change them.": {},
     "This screen isn't built yet.": {},
     "Tokens today": {},
     "Tokens today, %@": {},

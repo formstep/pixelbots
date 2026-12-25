@@ -51,6 +51,7 @@ struct Setting {
 private struct Phone<Screen: View>: View {
     let session: Session
     let setting: Setting
+    let tab: Tabs
     /// What a row opened. None on a tab's first screen.
     let place: Place?
     @ViewBuilder let screen: Screen
@@ -75,7 +76,7 @@ private struct Phone<Screen: View>: View {
                     }
                 }
                 .overlay {
-                    if let place, let store = session.shown, let title = BarTitle(place, in: store) {
+                    if let title {
                         BarTitleView(title: title)
                     }
                 }
@@ -89,6 +90,11 @@ private struct Phone<Screen: View>: View {
                     Rectangle().fill(Paint.panel).frame(height: setting.foot)
                 }
             }
+            .environment(\.leadTab, LeadTab(session.shown))
+    }
+
+    private var title: BarTitle? {
+        if let place { BarTitle(place) } else { BarTitle(tab, in: session.shown) }
     }
 
     private func glass(@ViewBuilder _ label: () -> some View) -> some View {
@@ -119,7 +125,7 @@ final class Stage {
         _ screen: some View, of session: Session, _ setting: Setting = .dark,
         _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil
     ) async throws {
-        let page = Phone(session: session, setting: setting, place: place) { screen }
+        let page = Phone(session: session, setting: setting, tab: whereabouts.tab, place: place) { screen }
             .frame(width: setting.screen.width, height: setting.screen.height)
             .background(Paint.canvas)
             .ignoresSafeArea()

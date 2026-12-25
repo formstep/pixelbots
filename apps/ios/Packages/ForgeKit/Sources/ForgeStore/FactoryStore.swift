@@ -7,8 +7,9 @@ import Observation
 /// Something a screen shows, and one request to forged.
 public enum Need: Hashable, Sendable {
     case bots, projects, runs, asks, boards, routines, usage
-    /// One project's, or `BoardParams.all`; none is the main one's.
-    case board(project: String?)
+    case board(project: String)
+    /// The newest messages of a chat, for how the newest begins.
+    case newest(in: String)
 
     /// Whether it changes without an event that says so: what the day used,
     /// and how a card's run stands (docs/spec-ios.md §8.4 has none for
@@ -16,7 +17,7 @@ public enum Need: Hashable, Sendable {
     var goesStale: Bool {
         switch self {
         case .usage, .board: true
-        case .bots, .projects, .runs, .asks, .boards, .routines: false
+        case .bots, .projects, .runs, .asks, .boards, .routines, .newest: false
         }
     }
 }
@@ -37,10 +38,10 @@ public final class FactoryStore: Identifiable {
     public private(set) var boards = Loaded<[BoardSummary]>()
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
-    private var shownBoards: [String?: Loaded<BoardInfo>] = [:]
-    /// The project whose board is open, or `BoardParams.all`; none until
-    /// forged says which it shows first.
-    public private(set) var openBoard: String?
+    /// By project.
+    private var shownBoards: [String: Loaded<BoardInfo>] = [:]
+    /// By chat, the oldest first.
+    private var newestIn: [String: Loaded<[MessageInfo]>] = [:]
 
     /// The newest message in each chat this phone was told of, and the
     /// newest it had when it was last open, by event number.
@@ -48,6 +49,8 @@ public final class FactoryStore: Identifiable {
     private var read: [String: Int] = [:]
 
     private static let most = 50
+    /// Enough to find one that somebody wrote among Forge's.
+    private static let mostNewest = 5
     private static let fresh: TimeInterval = 60
 
     @ObservationIgnored private let link: any Link
@@ -85,25 +88,21 @@ public final class FactoryStore: Identifiable {
         needs.forEach(ask)
     }
 
-    public private(set) subscript(board project: String?) -> Loaded<BoardInfo> {
+    public private(set) subscript(board project: String) -> Loaded<BoardInfo> {
         get { shownBoards[project] ?? Loaded() }
         set { shownBoards[project] = newValue }
     }
 
-    public func open(board project: String?) {
-        openBoard = project
+    public private(set) subscript(newest channel: String) -> Loaded<[MessageInfo]> {
+        get { newestIn[channel] ?? Loaded() }
+        set { newestIn[channel] = newValue }
     }
 
-    /// What the menu of boards holds: every project's on one, then each
-    /// project's that isn't quiet. A quiet one stays while it's open, last.
-    /// Empty where there's nothing to choose.
-    public var openableBoards: [String] {
-        guard let all = projects.value, all.count > 1 else { return [] }
-        let open = quietProjects.filter { $0.name == openBoard }
-        return [BoardParams.all] + (busyProjects + open).map(\.name)
+    public func project(_ name: String) -> ProjectInfo? {
+        projects.value?.first { $0.name == name }
     }
 
-    /// The projects on the first tab: the main one, then the newest.
+    /// The projects on their tab: the main one, then the newest.
     public var busyProjects: [ProjectInfo] {
         let busy = (projects.value ?? []).reversed().filter { !$0.quiet }
         return busy.filter(\.main) + busy.filter { !$0.main }
@@ -123,11 +122,10 @@ public final class FactoryStore: Identifiable {
         if case .bot(let bot) = leader { bot } else { nil }
     }
 
-    /// Whether something that arose in the lead's chat waits for you,
-    /// whoever asked.
-    public var asksInLeadsChat: Bool {
-        let leader = leader
-        return (asks.value ?? []).contains { $0.channel.map(leader.isChat) ?? false }
+    /// Whether something that arose in a chat itself waits for you, and not
+    /// on a card of its project.
+    public func asks(in channel: String) -> Bool {
+        (asks.value ?? []).contains { $0.channel == channel }
     }
 
     /// Whether the lead's chat has something new since it was last open.
@@ -211,10 +209,16 @@ public final class FactoryStore: Identifiable {
         case "card": boards(ofCard: event.about("card").flatMap { Int($0) }).union([.projects])
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
-        case "message": quietProjects.contains { $0.name == event.about("channel") } ? [.projects] : []
+        case "message": written(in: event.about("channel"))
         case "routine": [.routines]
         default: []
         }
+    }
+
+    private func written(in channel: String?) -> Set<Need> {
+        guard let channel else { return [] }
+        let wakes = quietProjects.contains { $0.name == channel }
+        return Set([.newest(in: channel)]).union(wakes ? [.projects] : [])
     }
 
     /// A card on no board this phone has read is new, or was moved: which
@@ -224,7 +228,7 @@ public final class FactoryStore: Identifiable {
             boards.value?.first { $0.numbers.contains(number) }
         }
         if let holding {
-            return [.board(project: holding.project), .board(project: BoardParams.all)]
+            return [.board(project: holding.project)]
         }
         return Set(shownBoards.keys.map { Need.board(project: $0) }).union([.boards])
     }
@@ -277,8 +281,10 @@ public final class FactoryStore: Identifiable {
             await load(need, \.[board: project]) {
                 try await $0.call(.boardShow, board)
             }
-            if project == nil {
-                nameFirstBoard()
+        case .newest(let channel):
+            let newest = HistoryParams(factory: id, channel: channel, limit: Self.mostNewest)
+            await load(need, \.[newest: channel]) {
+                try await $0.call(.channelHistory, newest)
             }
         }
     }
@@ -297,18 +303,6 @@ public final class FactoryStore: Identifiable {
         } catch {
             self[keyPath: path].problem = "Your Mac didn't answer."
         }
-    }
-
-    /// Asked for no project, forged says whose board it showed: from here
-    /// on it's that project's.
-    private func nameFirstBoard() {
-        guard let project = shownBoards[nil]?.value?.project else { return }
-        shownBoards[project] = shownBoards.removeValue(forKey: nil)
-        readAt[.board(project: project)] = readAt.removeValue(forKey: .board(project: nil))
-        if front.remove(.board(project: nil)) != nil {
-            front.insert(.board(project: project))
-        }
-        openBoard = openBoard ?? project
     }
 
     /// Waits until nothing is being asked for.

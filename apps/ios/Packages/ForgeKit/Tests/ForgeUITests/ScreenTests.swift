@@ -1,9 +1,9 @@
-import ForgeText
 import Foundation
 import SwiftUI
 import Testing
 
 @testable import ForgeStore
+@testable import ForgeText
 @testable import ForgeUI
 @testable import ForgeWire
 
@@ -32,19 +32,17 @@ private func drawn(_ lead: Lead) -> String {
 
 @MainActor
 @Suite struct MadeUpFactory {
-    @Test func theChatsReadAsInTheMockup() async throws {
+    @Test func theProjectsReadAsInTheMockup() async throws {
         let demo = try await Demo()
         let (seen, store) = (demo.seen(), demo.store)
-        let lead = try #require(store.lead)
-        #expect(lead.name == "Travis" && drawn(seen.lead(of: lead)) == "✹")
-        #expect(store.waiting == 4 && !store.asksInLeadsChat, "none of them arose there")
-        #expect(drawn(seen.second(ofLead: lead)) == "Plans the work and writes the cards")
+        let lead = LeadTab(store)
+        #expect(lead.name == "Travis" && lead.look?.center == "✹" && !lead.isNew)
+        #expect(store.waiting == 4)
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
-                "2 cards left", "diamond.fill asks you · 3 cards left",
+                "2 cards left", "tray asks you · 3 cards left",
                 "Find an order by its customer",
             ])
-        #expect(!store.hasNewsInLeadsChat)
         #expect(["shop", "csv-export", "order-search"].map(store.hasNews) == [false, true, false])
         #expect(
             store.quietProjects.map { "\($0.name): \(drawn(seen.second(ofQuiet: $0)) ?? "")" } == [
@@ -67,55 +65,52 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             bots.map { drawn(demo.seen().second(of: $0)) } == [
                 "Plans the work and writes the cards",
-                "diamond.fill asks you · to run a command",
-                "diamond.fill asks you · which mock to build for #62",
+                "tray asks you · to run a command",
+                "tray asks you · which mock to build for #62",
                 "Reads every change before it lands",
                 "Tests what the others built",
-                "circle.fill working · 2 min",
+                "circle-fill working · 2 min",
             ])
     }
 
-    @Test func theBoardReadsAsInTheMockup() async throws {
-        let demo = try await Demo()
-        let screen = BoardScreen(session: demo.session, store: demo.store)
-        #expect(screen.project == "shop", "the main one's comes first")
-        #expect(screen.choices.map(\.name) == ["All", "shop", "csv-export", "order-search"])
-        #expect(screen.choices.map(\.isChosen) == [false, true, false, false])
-        screen.choices[2].choose()
-        #expect(screen.project == "csv-export")
+    @Test func aProjectReadsAsInTheMockup() async throws {
+        let demo = try await Demo(project: "csv-export")
+        #expect(!demo.store.asks(in: "csv-export"), "its cards ask, and not its chat")
+        #expect(drawn(demo.seen().second(ofChat: "csv-export"))
+                == "Travis: I put it on #61. #62 and #63 aren't touched by it.")
         let board = try #require(demo.store[board: "csv-export"].value)
         let columns = BoardList(board).columns
         #expect(columns.map(\.name) == ["Backlog", "Ready", "In progress", "Review", "Done"])
         #expect(columns.map { $0.cards.map(\.number) } == [[], [63], [61, 62], [], [58]])
+        let cards = columns.flatMap(\.cards)
+        #expect(cards.map { drawn(demo.seen().lead(of: $0)) } == ["✢", "✢", "❋", "✢"])
         #expect(
-            columns.flatMap(\.cards).map { drawn(demo.seen().second(of: $0)) } == [
-                "developer · waits for #61", "developer · diamond.fill asks you",
-                "designer · diamond.fill asks you", "developer",
+            cards.map { drawn(demo.seen().second(of: $0)) } == [
+                "developer · waits for #61", "developer · tray asks you",
+                "designer · tray asks you", "developer",
+            ])
+        let project = try #require(demo.store.project("csv-export"))
+        let about = About(project: project, leader: demo.store.leader)
+        #expect(
+            about.facts.map { "\($0.name): \($0.value)" } == [
+                "bots: Travis, developer, designer, qa", "in: the folder shop on your Mac",
             ])
     }
 
-    @Test func theBoardOfAllReadsAsInTheMockup() async throws {
-        let demo = try await Demo(board: BoardParams.all)
-        let screen = BoardScreen(session: demo.session, store: demo.store)
-        #expect(screen.project == "All")
-        #expect(screen.choices.map(\.isChosen) == [true, false, false, false])
-        let columns = BoardList(try #require(demo.store[board: BoardParams.all].value)).columns
+    @Test func theMainProjectReadsAsOnTheMac() async throws {
+        let demo = try await Demo()
         #expect(
-            columns.map { "\($0.name) \($0.cards.count)" }
-                == ["Backlog 2", "Ready 2", "In progress 2", "Review 1", "Done 1"])
+            drawn(demo.seen().second(ofChat: "shop"))
+                == "developer: The retry waits 2, 10 and 60 seconds now, and gives up after the third.")
+        let columns = BoardList(try #require(demo.store[board: "shop"].value)).columns
+        #expect(columns.map { $0.cards.map(\.number) } == [[64, 65], [66], [], [59], []])
         let cards = columns.flatMap(\.cards)
-        #expect(cards.map(\.number) == [64, 65, 63, 66, 61, 62, 59, 58])
         #expect(
-            cards.map { drawn(demo.seen().lead(of: $0)) } == [
-                "✹", "circle.dashed muted", "✢", "circle.dashed muted", "✢", "❋", "✢", "✢",
-            ])
+            cards.map { drawn(demo.seen().lead(of: $0)) }
+                == ["✹", "circle-dashed muted", "circle-dashed muted", "✢"])
         #expect(
-            cards.map { drawn(demo.seen().second(of: $0, amongAll: true)) } == [
-                "Travis · shop", "no bot yet · shop", "developer · waits for #61 · csv-export",
-                "no bot yet · shop", "developer · diamond.fill asks you · csv-export",
-                "designer · diamond.fill asks you · csv-export", "developer · shop",
-                "developer · csv-export",
-            ])
+            cards.map { drawn(demo.seen().second(of: $0)) }
+                == ["Travis", "no bot yet", "no bot yet", "developer"])
     }
 
     @Test func theFactorysPageReadsAsInTheMockup() async throws {
@@ -137,12 +132,12 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             lines(false) == [
                 "Needs a look",
-                "xmark bad | qa failed: playwright exited 1 | Check the export in Safari · yesterday 16:02",
-                "xmark bad | heal-incident is off after failing",
+                "warning-circle bad-soft | qa failed: playwright exited 1 | Check the export in Safari · yesterday 16:02",
+                "warning-circle bad-soft | heal-incident is off after failing",
                 "Now",
-                "❋ | #62 Export button | designer · diamond.fill asks you · 24 min",
-                "✢ | #61 Export endpoint GET /orders.csv | developer · diamond.fill asks you · 13 min",
-                "✷ working | The docs site shows a 404 on /export. Find out why. | ops · circle.fill working · 2 min",
+                "❋ | #62 Export button | designer · tray asks you · 24 min",
+                "✢ | #61 Export endpoint GET /orders.csv | developer · tray asks you · 13 min",
+                "✷ working | The docs site shows a 404 on /export. Find out why. | ops · circle-fill working · 2 min",
                 "Next",
                 "✹ | board-summary | Travis · 17:45",
                 "✺ | nightly-e2e | qa · tomorrow 02:00",
@@ -150,7 +145,7 @@ private func drawn(_ lead: Lead) -> String {
                 "✹ | The board has 2 cards in progress and nothing blocked. | Travis · board-summary · yesterday 17:45",
                 "✢ | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
-        #expect(lines(true)[4] == "❋ | #62 Export button | designer · diamond.fill asks you")
+        #expect(lines(true)[4] == "❋ | #62 Export button | designer · tray asks you")
         let usage = try #require(demo.store.usage.value)
         #expect(TokensToday(usage).words == "412k of 2M")
     }
@@ -171,11 +166,10 @@ private func drawn(_ lead: Lead) -> String {
         let demo = try await Demo(factory: "notes-app")
         #expect(demo.store.waiting == 1)
         let writer = try #require(demo.store.bots.value?.first)
-        #expect(drawn(demo.seen().second(of: writer)) == "diamond.fill asks you · to go on")
+        #expect(drawn(demo.seen().second(of: writer)) == "tray asks you · to go on")
         #expect(demo.store.leader == .nobody, "it has no lead")
-        let screen = BoardScreen(session: demo.session, store: demo.store)
-        #expect(screen.project == "notes-app")
-        #expect(screen.choices.isEmpty, "with one project there's nothing to choose")
+        #expect(LeadTab(demo.store) == LeadTab(name: "#all"), "two bubbles, and no spark")
+        #expect(demo.seen().second(ofChat: "notes-app") == nil, "nothing was said yet")
         #expect(
             demo.store.projects.value.map { $0.map { demo.seen().second(of: $0) } } == [nil],
             "no cards, no instructions, nothing that asks: one line")
@@ -185,42 +179,26 @@ private func drawn(_ lead: Lead) -> String {
 /// What a row says of states the made-up factory isn't in.
 @MainActor
 @Suite struct OtherStates {
-    /// Its row on the first tab is its chat's: what others ask elsewhere
-    /// isn't said there, nor a state that isn't "working".
-    @Test func theLeadsRowSaysWhatItsChatAsks() async throws {
-        let ask = { (channel: String) in
-            StagedLink(answers: [
+    /// What asks on a card of it, or in another chat, isn't said on the row
+    /// of its own.
+    @Test func aProjectsChatSaysWhatAsksInIt() async throws {
+        for (channel, isIts) in [
+            (#""shop""#, true), (#""all""#, false), (#""@lead""#, false), ("null", false),
+            (#""csv-export""#, false), ("\"#59\"", false),
+        ] {
+            let link = StagedLink(answers: [
                 .approvalList: """
                 [{"id": 1, "status": "pending", "run": 9, "requested_by": "qa",
                   "channel": \(channel), "ask": {"kind": "budget"}, "created_at_ms": 0}]
-                """
+                """,
+                .channelHistory: """
+                [{"author": "you", "author_kind": "you", "text": "Go on.", "approval": null}]
+                """,
             ])
+            let demo = try await Demo(link: link)
+            let said = drawn(demo.seen().second(ofChat: "shop"))
+            #expect(said == (isIts ? "tray asks you" : "You: Go on."), "\(channel)")
         }
-        for (channel, isIts) in [
-            (#""all""#, true), (#""@lead""#, true), ("null", false), (#""shop""#, false),
-            (#""@qa""#, false),
-        ] {
-            let demo = try await Demo(link: ask(channel))
-            let lead = try #require(demo.store.lead)
-            let said = drawn(demo.seen().second(ofLead: lead))
-            #expect(
-                said == (isIts ? "diamond.fill asks you" : "Plans the work and writes the cards"),
-                "\(channel)")
-        }
-        let demo = try await Demo()
-        var lead = try #require(demo.store.lead)
-        lead.run = 152
-        for (status, said) in [
-            (BotStatus.running, "circle.fill working · 2 min"),
-            (.queued, "Plans the work and writes the cards"),
-            (.interrupted, "Plans the work and writes the cards"),
-            (.waiting, "Plans the work and writes the cards"),
-        ] {
-            lead.status = .known(status)
-            #expect(drawn(demo.seen().second(ofLead: lead)) == said, "\(status)")
-        }
-        lead.status = .known(.running)
-        #expect(drawn(demo.seen(isAway: true).second(ofLead: lead)) == "circle.fill working")
     }
 
     @Test func aProjectSaysOnlyWhatThereIs() async throws {
@@ -228,11 +206,13 @@ private func drawn(_ lead: Lead) -> String {
         var project = try #require(demo.store.projects.value?.last)
         let says = { drawn(demo.seen().second(of: project)) }
         (project.waits, project.open) = (true, 1)
-        #expect(says() == "diamond.fill asks you · 1 card left")
+        #expect(says() == "tray asks you · 1 card left")
         project.open = 0
-        #expect(says() == "diamond.fill asks you", "and not what it's about")
+        #expect(says() == "tray asks you", "and not what it's about")
         project.waits = false
-        #expect(says() == "The export of orders as CSV.")
+        #expect(
+            says() == "Customers can export their orders as CSV, so that their bookkeeping opens "
+                + "them without work by hand.")
         project.about = " \n"
         #expect(says() == nil)
         #expect(drawn(demo.seen().second(ofQuiet: project)) == "24 December")
@@ -241,13 +221,16 @@ private func drawn(_ lead: Lead) -> String {
     /// apps/ios/DESIGN.md, "Bars and materials": what stands in the middle.
     @Test func aPushedScreensBarSaysWhatItIs() async throws {
         let store = try await Demo().store
-        let title = { (place: Place) in BarTitle(place, in: store) }
-        guard case .lead(let spark, "Travis") = title(.lead) else {
+        let title = { (place: Place) in BarTitle(place) }
+        guard case .lead(let spark, "Travis") = BarTitle(.lead, in: store) else {
             Issue.record("the lead's spark and name")
             return
         }
         #expect(spark.look?.center == "✹")
+        #expect(BarTitle(.projects, in: store) == nil, "its page says its name")
+        #expect(BarTitle(.factory, in: store) == nil)
         #expect(title(.project("csv-export")) == .project("csv-export"))
+        #expect(title(.chat("csv-export")) == .project("csv-export"))
         #expect(title(.project("a\u{202E}b")) == .project("a⟨U+202E⟩b"))
         #expect(title(.card(61)) == .words("#61"))
         #expect(
@@ -262,24 +245,73 @@ private func drawn(_ lead: Lead) -> String {
         link.refuse(.projectList, "not now")
         let early = try await Demo(link: link).store
         #expect(BarTitle(.lead, in: early) == .words("The lead"), "until its name is known")
+        #expect(BarTitle(.lead, in: nil) == .words("The lead"))
+        #expect(LeadTab(early) == LeadTab(name: "The lead"), "two bubbles until then")
     }
 
-    @Test func theWaitingMarkOpensTheLeadsChatOnTheTabYoureOn() {
+    /// The system drops a title that doesn't fit, or folds the bar: so the
+    /// factory's name is given only the room there is.
+    @Test func theFactorysNameGivesWayToTheLeads() {
+        // As iOS 27.3 has a phone's bar: a button begins 16 from the edge,
+        // with 10 before and after what's in it.
+        for wide in [CGFloat(375), 393, 402, 440] {
+            let lead = BarRoom(wide: wide, title: 66)
+            let button = 16 + 20 + lead.mostFactory
+            #expect(button + Space.s == (wide - 66) / 2, "up to the title in the middle")
+            #expect(lead.mostTitle > 66, "which is whole")
+            let long = BarRoom(wide: wide, title: 900)
+            #expect(long.mostFactory == Space.tap && long.mostTitle < wide - 2 * 80)
+            let none = BarRoom(wide: wide)
+            #expect(none.mostFactory > lead.mostFactory, "without one, up to the mark")
+            #expect(16 + 20 + none.mostFactory < wide - 64)
+        }
+        #expect(BarRoom().mostFactory == 0 && BarRoom().mostTitle == 0)
+    }
+
+    @Test func theBarDoesntGrowWithTheText() {
+        let width = { (size: DynamicTypeSize, label: any View) in
+            NSHostingView(rootView: AnyView(label).environment(\.dynamicTypeSize, size))
+                .fittingSize.width
+        }
+        let spark = Spark(look: Sparks(bots: ["lead"])["lead"])
+        for title in [BarTitle.lead(spark, "Travis"), .project("csv-export"), .words("#61")] {
+            let views = BarTitleView(title: title)
+            #expect(width(.large, views) == width(.accessibility5, views), "\(title.words)")
+        }
+    }
+
+    @Test func aNarrowedNameTakesNoMoreThanItNeeds() {
+        let width = { (most: CGFloat) in
+            NSHostingView(
+                rootView: Narrowed(width: most) {
+                    FactoryLabel(name: "acme-storefront", waitsElsewhere: true)
+                }
+            ).fittingSize.width
+        }
+        let whole = width(1_000)
+        #expect(whole < 200 && width(whole) == whole)
+        #expect(width(90) <= 90)
+    }
+
+    @Test func theWaitingMarkOpensTheLeadsTabAndLeavesTheOneYoureOn() {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.board)
+        whereabouts.push(.run(1))
+        whereabouts.tap(.projects)
         whereabouts.push(.card(62))
         whereabouts.openLead()
-        #expect(whereabouts.open == [.board: [.card(62), .lead]])
+        #expect(whereabouts.tab == .lead)
+        #expect(whereabouts.open == [.lead: [], .projects: [.card(62)]])
         whereabouts.openLead()
-        #expect(whereabouts.open == [.board: [.card(62), .lead]], "once")
+        #expect(whereabouts.open == [.lead: [], .projects: [.card(62)]])
+        #expect(whereabouts.toTop == [:], "it isn't a tap on the tab in front")
     }
 
     @Test func aBotSaysItsStateWithAMarkAndAWord() async throws {
         let demo = try await Demo()
         var bot = try #require(demo.store.bots.value)[5]
         for (status, said) in [
-            (Word<BotStatus>.known(.queued), "circle.fill queued · 2 min"),
-            (.known(.interrupted), "stop.fill interrupted"), (.other("dreaming"), "dreaming"),
+            (Word<BotStatus>.known(.queued), "circle-fill queued · 2 min"),
+            (.known(.interrupted), "stop-fill interrupted"), (.other("dreaming"), "dreaming"),
         ] {
             bot.status = status
             #expect(drawn(demo.seen().second(of: bot)) == said)
@@ -287,7 +319,7 @@ private func drawn(_ lead: Lead) -> String {
         }
         // An ask this app can't name is only said to be one.
         bot.status = .known(.waiting)
-        #expect(drawn(demo.seen().second(of: bot)) == "diamond.fill asks you")
+        #expect(drawn(demo.seen().second(of: bot)) == "tray asks you")
     }
 
     /// DESIGN.md's table of a status: the color is in the mark, not in the
@@ -300,13 +332,24 @@ private func drawn(_ lead: Lead) -> String {
         #expect(paints(.bad) == [.bad, .text])
     }
 
+    /// What failed has one mark in one color, the soft red, wherever it
+    /// stands, and its words say it: the full red is left to what stopped
+    /// and to a warning.
+    @Test func whatFailedHasOneColorAndSaysSoInWords() {
+        let failed = Standing(.failed, "failed", .bad)
+        #expect(Paint(markOf: failed) == .badSoft && Paint.failed == .badSoft)
+        #expect(Paint(wordOf: failed.tone) == .text, "the word is what's read")
+        #expect(Paint(markOf: Standing(.stopped, "stopped", .bad)) == .bad)
+        #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
+    }
+
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.last)
         run.status = .known(.cancelled)
         let told = demo.seen().told(.ended(run))
         #expect(told.name == "#58 Paginate GET /orders")
-        #expect(drawn(told.second) == "developer · stop.fill stopped · yesterday 15:20")
+        #expect(drawn(told.second) == "developer · stop-fill stopped · yesterday 15:20")
         #expect(told.opens == .run(147))
     }
 
@@ -327,11 +370,11 @@ private func drawn(_ lead: Lead) -> String {
         #expect(drawn(told.second) == "workflow fix · 10:44")
         #expect(told.lead == .none, "a workflow has no spark")
         var card = CardInfo(
-            number: 1, project: "shop", column: .known(.ready), title: "x", priority: .known(.normal),
+            number: 1, column: .known(.ready), title: "x", priority: .known(.normal),
             updatedAtMs: 0)
         for (assignee, lead, said) in [
-            (Actor.you, "circle.dashed muted", "you"), (.forge, "circle.dashed muted", "Forge"),
-            (.other("robot"), "circle.dashed muted", "robot"), (.bot("ghost"), "·", "ghost"),
+            (Actor.you, "circle-dashed muted", "you"), (.forge, "circle-dashed muted", "Forge"),
+            (.other("robot"), "circle-dashed muted", "robot"), (.bot("ghost"), "·", "ghost"),
         ] {
             card.assignee = assignee
             #expect(drawn(seen.lead(of: card)) == lead)
@@ -341,19 +384,21 @@ private func drawn(_ lead: Lead) -> String {
 
     @Test func aTapOnTheTabInFrontGoesToItsFirstScreenAndThenToItsTop() {
         let whereabouts = Whereabouts()
+        #expect(whereabouts.tab == .lead, "where what waits for you stands")
+        whereabouts.tap(.projects)
         whereabouts.push(.project("shop"))
-        whereabouts.tap(.board)
+        whereabouts.tap(.factory)
         whereabouts.push(.card(62))
-        #expect(whereabouts.tab == .board)
+        #expect(whereabouts.tab == .factory)
         #expect(
-            whereabouts.open == [.chats: [.project("shop")], .board: [.card(62)]],
+            whereabouts.open == [.projects: [.project("shop")], .factory: [.card(62)]],
             "each tab keeps its place")
-        whereabouts.tap(.board)
-        #expect(whereabouts.open[.board] == [])
+        whereabouts.tap(.factory)
+        #expect(whereabouts.open[.factory] == [])
         #expect(whereabouts.toTop == [:], "where it was left")
-        whereabouts.tap(.board)
-        #expect(whereabouts.toTop == [.board: 1])
-        #expect(whereabouts.open[.chats] == [.project("shop")])
+        whereabouts.tap(.factory)
+        #expect(whereabouts.toTop == [.factory: 1])
+        #expect(whereabouts.open[.projects] == [.project("shop")])
         whereabouts.show("acme")
         #expect(whereabouts.open == [:])
     }
@@ -363,7 +408,7 @@ private func drawn(_ lead: Lead) -> String {
         whereabouts.draft = "@ops"
         whereabouts.show("acme")
         #expect(whereabouts.draft == "@ops", "written before the first factory came")
-        whereabouts.tap(.board)
+        whereabouts.tap(.projects)
         whereabouts.push(.card(62))
         #expect(whereabouts.draft == "@ops")
         whereabouts.show("notes-app")
@@ -437,7 +482,7 @@ private func drawn(_ lead: Lead) -> String {
         let bots = try #require(demo.store.bots.value)
         let run = try #require(demo.store.runs.value?.first)
         let away = demo.seen(isAway: true)
-        #expect(drawn(away.second(of: bots[5])) == "circle.fill working", "and no minutes")
+        #expect(drawn(away.second(of: bots[5])) == "circle-fill working", "and no minutes")
         let still = [
             away.lead(of: bots[5]), away.told(.going(run)).lead, demo.seen().told(.ended(run)).lead,
         ]
@@ -476,10 +521,10 @@ private func drawn(_ lead: Lead) -> String {
     let bad = "a\u{202E}b"
     let bot = BotInfo(id: bad, name: bad, description: bad, status: .known(.idle))
     let project = ProjectInfo(
-        name: bad, about: bad, answers: nil, open: 0, waits: false, lastAtMs: 0, quiet: false,
-        main: false)
+        name: bad, about: bad, bots: [bad], answers: nil, open: 0, waits: false, lastAtMs: 0,
+        quiet: false, folder: bad, main: false)
     let card = CardInfo(
-        number: 1, project: bad, column: .known(.ready), title: bad, priority: .known(.normal),
+        number: 1, column: .known(.ready), title: bad, priority: .known(.normal),
         updatedAtMs: 0)
     var run = RunSummary(
         number: 1, bot: bad, channel: bad, status: .known(.failed), createdAtMs: 0,
@@ -501,10 +546,12 @@ private func drawn(_ lead: Lead) -> String {
     ]
     let told = lines.map(seen.told).flatMap { [$0.title, $0.second?.spoken].compactMap(\.self) }
     let others = [
-        seen.second(of: bot), seen.second(ofLead: bot), seen.second(of: project),
-        seen.second(ofQuiet: project), seen.second(of: card, amongAll: true),
+        seen.second(of: bot), seen.second(of: project), seen.second(ofQuiet: project),
+        seen.second(of: BotInfo(id: "x", name: "x", description: "x", status: .other(bad))),
     ]
-    for words in told + others.map({ $0?.spoken ?? "" }) {
+    let about = About(project: project, leader: .bot(bot)).facts.map(\.value)
+    let title = [inALine(card.title), LeadTab(name: inALine(bot.name)).name]
+    for words in told + others.map({ $0?.spoken ?? "" }) + about + title + project.paragraphs {
         #expect(words.contains("a⟨U+202E⟩b") && !words.unicodeScalars.contains("\u{202E}"))
     }
 }

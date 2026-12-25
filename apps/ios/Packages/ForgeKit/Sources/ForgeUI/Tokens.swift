@@ -8,20 +8,23 @@ import SwiftUI
 enum Typeface: CaseIterable {
     /// A page's name.
     case title2
-    /// Whose page it is, after its name.
-    case title2Regular
     case headline
     case body
     case subheadline
     /// A text button's.
     case subheadlineSemibold
+    /// Forge's words under what they're about.
+    case footnote
+    /// What was written to be read: a project's instructions, a bot's reply.
+    case reading
 
     fileprivate var style: Font.TextStyle {
         switch self {
-        case .title2, .title2Regular: .title2
+        case .title2: .title2
         case .headline: .headline
-        case .body: .body
+        case .body, .reading: .body
         case .subheadline, .subheadlineSemibold: .subheadline
+        case .footnote: .footnote
         }
     }
 
@@ -29,8 +32,14 @@ enum Typeface: CaseIterable {
         switch self {
         case .title2: .bold
         case .headline, .subheadlineSemibold: .semibold
-        case .title2Regular, .body, .subheadline: .regular
+        case .body, .subheadline, .footnote, .reading: .regular
         }
+    }
+
+    /// The system's serif, New York, where words are read at length and for
+    /// a page's name. Everything else is the sans.
+    fileprivate var isSerif: Bool {
+        self == .reading || self == .title2
     }
 }
 
@@ -63,8 +72,8 @@ enum Corner {
 enum Fixed {
     /// Something new in a chat.
     static let unread: CGFloat = 8
-    /// Asks wait in a factory that isn't shown.
-    static let elsewhere: CGFloat = 6
+    /// Asks wait in a factory that isn't shown: the tray's square.
+    static let elsewhere: CGFloat = 13
     static let meter: CGFloat = 6
     /// The prompt's height with one line.
     static let prompt: CGFloat = 56
@@ -72,10 +81,23 @@ enum Fixed {
     static let promptWords: CGFloat = 11
     /// The disc of a button in the prompt, and the symbol on it.
     static let disc: CGFloat = 36
-    static let discSymbol: CGFloat = 17
+    static let discSymbol: CGFloat = 20
     /// How wide a tab is, and the size of its symbol.
     static let tab: CGFloat = 64
-    static let tabSymbol: CGFloat = 17
+    static let tabSymbol: CGFloat = 26
+    /// The lead's spark in its tab, and how far it's raised: Menlo draws it
+    /// under the middle of its line.
+    static let tabSpark: CGFloat = 44
+    static let tabSparkRise: CGFloat = 3
+    /// Where the dot stands in the lead's tab, from its top leading corner.
+    static let tabDot = CGSize(width: 44, height: 8)
+    /// What the system's bar puts between a button's edge and its label, and
+    /// the room of the Waiting mark with what's around it, as iOS 27.3 has
+    /// them.
+    static let barButton: CGFloat = 10
+    static let barMark: CGFloat = 80
+    /// How wide the column of the facts' names is, in ems.
+    static let factName: CGFloat = 4.6
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
@@ -94,11 +116,16 @@ struct Measures {
     let title2: Scale
     let body: Scale
     let subheadline: Scale
+    let footnote: Scale
+
+    /// Whether Bold Text is on: each face is then the next heavier one.
+    let isBold: Bool
 
     /// The height of a line of Body, which a row's lead is centered on.
     var line: CGFloat { body.line }
 
-    init(_ size: DynamicTypeSize) {
+    init(_ size: DynamicTypeSize, isBold: Bool = false) {
+        self.isBold = isBold
         let sizes = DynamicTypeSize.allCases
         let at = sizes.firstIndex(of: size) ?? 0
         let known: [DynamicTypeSize] = [.large, .xxxLarge, .accessibility3, .accessibility5]
@@ -114,13 +141,20 @@ struct Measures {
         title2 = Scale(size: between([22, 28, 44, 56]), line: between([28, 34, 52, 66]))
         body = Scale(size: between([17, 23, 40, 53]), line: between([22, 29, 48, 62]))
         subheadline = Scale(size: between([15, 21, 36, 49]), line: between([20, 28, 43, 58]))
+        footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
     }
+
+    /// What a line of text that's read at length has more than a row's: 24
+    /// for 22 at Large.
+    private static let readingRoom: CGFloat = 2
 
     func scale(_ face: Typeface) -> Scale {
         switch face {
-        case .title2, .title2Regular: title2
+        case .title2: title2
         case .headline, .body: body
+        case .reading: Scale(size: body.size, line: body.line + Self.readingRoom)
         case .subheadline, .subheadlineSemibold: subheadline
+        case .footnote: footnote
         }
     }
 
@@ -128,24 +162,49 @@ struct Measures {
     /// don't grow, so there, where only tests run, it's drawn at the size a
     /// phone has.
     func font(_ face: Typeface) -> Font {
-        let font = isPhone ? Font.system(face.style) : .system(size: scale(face).size)
-        return font.weight(face.weight)
+        if face.isSerif {
+            let font =
+                isPhone
+                ? Font.system(face.style, design: .serif)
+                : .system(size: scale(face).size, design: .serif)
+            return font.weight(face.weight)
+        }
+        Faces.register()
+        let name = Faces.name(face.weight, isBold: isBold)
+        // It grows as the system's text style does.
+        return isPhone
+            ? .custom(name, size: Measures(.large).scale(face).size, relativeTo: face.style)
+            : .custom(name, fixedSize: scale(face).size)
+    }
+
+    /// The icons' font beside words of a style, an icon's square `share` of
+    /// their size. It grows as they do.
+    func icon(_ name: String, _ face: Typeface, share: CGFloat) -> Font {
+        Faces.register()
+        return isPhone
+            ? .custom(name, size: Measures(.large).scale(face).size * share, relativeTo: face.style)
+            : .custom(name, fixedSize: scale(face).size * share)
     }
 
     /// The face of a spark, in the terminal's cell.
-    func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
-        .custom(isBold ? "Menlo-Bold" : "Menlo-Regular", fixedSize: leadSize * share)
+    func spark() -> Font {
+        Self.spark(leadSize)
     }
 
     /// A spark beside a name in running text: Menlo draws them small.
     func spark(beside face: Typeface) -> Font {
-        .custom("Menlo-Bold", fixedSize: scale(face).size * 1.4)
+        Self.spark(scale(face).size * 1.4)
+    }
+
+    /// A spark of a size that doesn't grow.
+    static func spark(_ size: CGFloat) -> Font {
+        .custom("Menlo-Bold", fixedSize: size)
     }
 }
 
 extension EnvironmentValues {
     var measures: Measures {
-        Measures(dynamicTypeSize)
+        Measures(dynamicTypeSize, isBold: legibilityWeight == .bold)
     }
 }
 

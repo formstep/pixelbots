@@ -26,6 +26,18 @@ enum Hint: Hashable {
         }
     }
 
+    /// As it's drawn: where it wraps, the `@` keeps to the words it belongs
+    /// with, and never stands on a line alone.
+    func drawn(isLarge: Bool) -> String {
+        let shown = shown(isLarge: isLarge)
+        guard let at = shown.firstIndex(of: "@") else { return shown }
+        let space = "\u{A0}"
+        let held = shown[at...].replacing(" ", with: space)
+        let before = String(shown[..<at])
+        let isLast = shown.index(after: at) == shown.endIndex
+        return (isLast && before.hasSuffix(" ") ? before.dropLast() + space : before) + held
+    }
+
     var spoken: String {
         switch self {
         case .ask(let lead): "Ask \(lead), or another bot with @"
@@ -109,47 +121,6 @@ struct Dock: View {
     }
 }
 
-// MARK: The tabs
-
-private struct TabRow: View {
-    @Environment(Whereabouts.self) private var whereabouts
-
-    var body: some View {
-        HStack(spacing: Space.l) {
-            ForEach(Tabs.allCases, id: \.self) { tab in
-                button(tab, isChosen: tab == whereabouts.tab)
-            }
-        }
-        // The capsule doesn't slide.
-        .animation(nil, value: whereabouts.tab)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isTabBar)
-    }
-
-    private func button(_ tab: Tabs, isChosen: Bool) -> some View {
-        Button {
-            whereabouts.tap(tab)
-        } label: {
-            tab.symbol(isChosen: isChosen).image
-                .font(.system(size: Fixed.tabSymbol, weight: .medium))
-                .foregroundStyle(isChosen ? Paint.text : .muted)
-                .frame(width: Fixed.tab, height: Space.tap)
-                .background(isChosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: tab.rawValue))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .accessibilityShowsLargeContentViewer {
-            Label {
-                Text(verbatim: tab.rawValue)
-            } icon: {
-                tab.symbol(isChosen: isChosen).image
-            }
-        }
-    }
-}
-
 // MARK: The prompt
 
 /// Takes text. Sending it, and the pictures behind the plus, come with the
@@ -185,7 +156,7 @@ struct Prompt: View {
             Disc(symbol: .add, spoken: "Add a picture")
             ZStack(alignment: .topLeading) {
                 if isEmpty {
-                    Text(verbatim: hint.shown(isLarge: isLarge))
+                    Text(verbatim: hint.drawn(isLarge: isLarge))
                         .type(.body)
                         .foregroundStyle(Paint.muted)
                         // Never cut: the prompt grows with it.
@@ -325,8 +296,7 @@ private struct Disc: View {
     var body: some View {
         Button {
         } label: {
-            symbol.image
-                .font(.system(size: Fixed.discSymbol, weight: .semibold))
+            symbol.drawn(Fixed.discSymbol)
                 .foregroundStyle(Paint.muted)
                 .frame(width: Fixed.disc, height: Fixed.disc)
                 .background(Paint.raised, in: .circle)

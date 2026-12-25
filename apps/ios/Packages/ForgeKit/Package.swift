@@ -19,7 +19,10 @@ let package = Package(
         .target(
             name: "ForgeDemo", dependencies: ["ForgeLink"],
             resources: [.process("Factories")]),
-        .target(name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"]),
+        .target(
+            name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"],
+            // The typeface and its license, as they came.
+            resources: [.copy("Fonts")]),
         // The repository's own files, which the tests hold the code against.
         .target(name: "Repository", path: "Tests/Repository"),
         .testTarget(name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository"]),

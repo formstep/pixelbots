@@ -6,6 +6,7 @@ public enum Method: String, Sendable, CaseIterable {
     case subscribe = "session.subscribe"
     case botList = "bot.list"
     case projectList = "project.list"
+    case channelHistory = "channel.history"
     case runList = "run.list"
     case approvalList = "approval.list"
     case boardList = "board.list"
@@ -52,16 +53,26 @@ public struct ListParams: Codable, Hashable, Sendable {
 }
 
 public struct BoardParams: Codable, Hashable, Sendable {
-    /// Names every project's cards on one board. No project is called so.
-    public static let all = "all"
-
     public var factory: String
-    /// None is the main project's board.
-    public var project: String?
+    public var project: String
 
-    public init(factory: String, project: String?) {
+    public init(factory: String, project: String) {
         self.factory = factory
         self.project = project
+    }
+}
+
+/// The newest messages of a chat.
+public struct HistoryParams: Codable, Hashable, Sendable {
+    public var factory: String
+    /// The place: a project's name, for one.
+    public var channel: String
+    public var limit: Int
+
+    public init(factory: String, channel: String, limit: Int) {
+        self.factory = factory
+        self.channel = channel
+        self.limit = limit
     }
 }
 

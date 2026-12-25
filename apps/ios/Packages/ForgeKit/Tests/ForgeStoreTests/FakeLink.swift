@@ -72,6 +72,7 @@ final class FakeLink: Link {
         let json = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? [String: Any]
         let words: [String?] = [
             method.rawValue, json?["factory"] as? String, json?["project"] as? String,
+            json?["channel"] as? String,
             (json?["since_seq"] as? Int).map { "since \($0)" },
             json?["deltas"] as? Bool == true ? "deltas" : nil,
         ]
