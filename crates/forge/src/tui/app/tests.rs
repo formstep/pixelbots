@@ -420,18 +420,45 @@ fn frames_pass_only_while_something_moves() {
     assert!(app.animating(), "a reply being written moves too");
 }
 
+/// What the app does for an event of `kind` that says nothing more.
+fn heard(app: &mut App, kind: &str) -> Vec<Effect> {
+    app.update(Msg::Event(EventRecord {
+        seq: 1,
+        factory: "acme".into(),
+        ts_ms: 1,
+        kind: kind.into(),
+        subject: String::new(),
+        data: json!({}),
+    }))
+}
+
+/// A bot's request for work says where it would work, and what keeps it
+/// from starting: linking the folder makes that warning go.
+#[test]
+fn an_open_ask_is_read_again_when_a_project_or_a_folder_changes() {
+    for screen in [
+        Screen::Chat,
+        Screen::Board,
+        Screen::Factory,
+        Screen::Waiting,
+        Screen::Files,
+        Screen::Memory,
+        Screen::Settings,
+    ] {
+        let mut app = App::default();
+        app.show(screen, Focus::Navigating);
+        for kind in ["folder.linked", "folder.unlinked", "project.changed"] {
+            let effects = heard(&mut app, kind);
+            assert!(
+                effects.contains(&Effect::Request(Request::LoadAsks)),
+                "{kind} on {screen:?}: {effects:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_screen_on_show_loads_again_what_an_event_changes() {
-    let heard = |app: &mut App, kind: &str| {
-        app.update(Msg::Event(EventRecord {
-            seq: 1,
-            factory: "acme".into(),
-            ts_ms: 1,
-            kind: kind.into(),
-            subject: String::new(),
-            data: json!({}),
-        }))
-    };
     let files = App::load_files();
     let listed = [
         Effect::Request(Request::LoadChannels),

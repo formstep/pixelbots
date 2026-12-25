@@ -7,16 +7,16 @@ use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
     Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changed_words, changes,
-    description_words, edited_words, given_words, if_kept, start_words, starts_tainted, starts_who,
-    stays_words, what, whole_text, write_words,
+    description_words, edited_words, given_words, if_kept, start_warning, start_words,
+    starts_tainted, starts_who, stays_words, what, whole_text, works_in, write_words,
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, not_starting, waiting_line};
 use forge::text::{Out, clean, one_line, printed};
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, DiffLine, DoneAsk, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
-    ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
+    Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
+    Ask, AskTarget, DiffKind, DiffLine, DoneAsk, EditAsk, FileOp, GrantScope, Keep, MoveAsk,
+    PermissionAsk, ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -319,7 +319,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.push(format!("  says:    {}", set_in(&m.text)));
             out.extend(m.tainted.then(|| OUTSIDE.into()));
         }
-        Ask::RunStart(r) => out.extend(run_start(r)),
+        Ask::RunStart(r) => out.extend(run_start(r, a.status)),
         Ask::Trust(t) => {
             if t.stale {
                 out.push("  stale:   it changed again since; trusting it is refused".into());
@@ -418,18 +418,24 @@ fn edited(e: &EditAsk, a: &ApprovalInfo) -> Vec<String> {
 const OUTSIDE: &str = "  trust:   the run that wrote it had read content from outside";
 
 /// A bot's request for work: the message the other bot would read, whole,
-/// then what would start.
-fn run_start(r: &RunStartAsk) -> Vec<String> {
+/// what makes a yes fail while it waits for one, then what would start.
+fn run_start(r: &RunStartAsk, status: ApprovalStatus) -> Vec<String> {
+    let mut out = vec![format!("  says:    {}", set_in(&r.text))];
+    if status == ApprovalStatus::Pending {
+        let mut sign = "! ";
+        for line in start_warning(r) {
+            out.push(format!("  {sign}{line}"));
+            sign = "  ";
+        }
+    }
     let model = r.model.as_deref().map_or("its default model".into(), clean);
-    let mut out = vec![
-        format!("  says:    {}", set_in(&r.text)),
-        format!(
-            "  starts:  {} on {model}, for {}",
-            clean(&r.bot),
-            clean(&r.project)
-        ),
-        format!("  in:      {}", forge::asks::works_in(r)),
-    ];
+    let project = r.project.as_deref().map(|p| format!(", for {}", clean(p)));
+    out.push(format!(
+        "  starts:  {} on {model}{}",
+        clean(&r.bot),
+        project.unwrap_or_default()
+    ));
+    out.extend(works_in(r).map(|folder| format!("  in:      {folder}")));
     out.extend(r.tainted.then(|| OUTSIDE.into()));
     out
 }

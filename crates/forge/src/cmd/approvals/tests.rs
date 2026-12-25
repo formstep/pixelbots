@@ -4,8 +4,8 @@ use super::*;
 use crate::cmd::fake_forged::{self, ok};
 use crate::replies::tests::{piece, reply};
 use forge_proto::{
-    ApprovalStatus, BriefAsk, Budget, BudgetAsk, CardColumn, EventRecord, MessageInfo,
-    Notification, Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
+    AskedFolder, BriefAsk, Budget, BudgetAsk, CardColumn, EventRecord, MessageInfo, Notification,
+    Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
 };
 use serde_json::{Value, json};
 
@@ -476,8 +476,11 @@ fn what_a_bot_asks_another_is_shown_whole_with_what_would_start() {
         text: text.into(),
         trust: forge_proto::Trust::Bot,
         model: Some("opus".into()),
-        project: "csv-export".into(),
-        folder: Some("shop".into()),
+        project: Some("csv-export".into()),
+        folder: Some(AskedFolder {
+            name: "shop".into(),
+            linked: true,
+        }),
         tainted: true,
     });
     assert_eq!(
@@ -490,15 +493,6 @@ fn what_a_bot_asks_another_is_shown_whole_with_what_would_start() {
             "  answers: once (start it) · deny (start nothing)",
         ]
     );
-    let Ask::RunStart(start) = &mut asked.ask else {
-        panic!("a request for work");
-    };
-    start.folder = None;
-    let none = show(&asked);
-    assert!(
-        none.contains(&"  in:      no folder: csv-export has none".to_string()),
-        "{none:?}"
-    );
     asked.ask = Ask::Mention(forge_proto::MentionAsk {
         bot: "qa".into(),
         channel: "all".into(),
@@ -510,6 +504,62 @@ fn what_a_bot_asks_another_is_shown_whole_with_what_would_start() {
     assert_eq!(
         show(&asked)[1..],
         [says, "  answers: once (seen) · deny (dismiss it)"]
+    );
+}
+
+/// Said as the ask's card says it, before what would start; once it's
+/// answered, nothing is left to fail.
+#[test]
+fn a_request_for_work_says_what_keeps_it_from_starting() {
+    let asked = |project: Option<&str>, linked: Option<bool>| ApprovalInfo {
+        ask: Ask::RunStart(RunStartAsk {
+            bot: "qa".into(),
+            by: "developer".into(),
+            channel: "all".into(),
+            run: 3,
+            text: "@qa test it.".into(),
+            trust: forge_proto::Trust::Bot,
+            model: Some("opus".into()),
+            project: project.map(String::from),
+            folder: linked.map(|linked| AskedFolder {
+                name: "shop".into(),
+                linked,
+            }),
+            tainted: false,
+        }),
+        ..board_ask(AskTarget::Comment {
+            card: 4,
+            text: String::new(),
+        })
+    };
+    let facts = |asked: &ApprovalInfo| {
+        let shown = show(asked);
+        let answers = shown.iter().position(|l| l.starts_with("  answers:"));
+        shown[2..answers.expect("its answers")].to_vec()
+    };
+    let starts = "  starts:  qa on opus, for csv-export";
+    let mut elsewhere = asked(Some("csv-export"), Some(false));
+    assert_eq!(
+        facts(&elsewhere),
+        [
+            "  ! It can't start: the folder shop isn't linked on this Mac.",
+            "    `forge folder link shop <path>` links it.",
+            starts,
+            "  in:      the folder shop",
+        ]
+    );
+    elsewhere.status = ApprovalStatus::Rejected;
+    assert_eq!(facts(&elsewhere), [starts, "  in:      the folder shop"]);
+    assert_eq!(
+        facts(&asked(Some("csv-export"), None)),
+        [starts, "  in:      no folder: csv-export has none"]
+    );
+    assert_eq!(
+        facts(&asked(None, None)),
+        [
+            "  ! Forge can't read which project this is for.",
+            "  starts:  qa on opus",
+        ]
     );
 }
 

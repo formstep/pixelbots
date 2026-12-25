@@ -14,10 +14,14 @@ use super::rows::Row;
 use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::spots::Broken;
-use forge::asks::{Act, Answer, Proposed, ProposedKind, trust_words, whole_text};
+use forge::asks::{
+    Act, Answer, Proposed, ProposedKind, start_warning, trust_words, whole_text, works_in,
+};
 use forge::columns::{cut, wide};
 use forge::text::{at_place, clean, closed_up};
-use forge_proto::{ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, TrustAsk};
+use forge_proto::{
+    ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
+};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
@@ -620,27 +624,7 @@ fn built<'t>(
             };
             mention::mention(&mut card, m, app.where_stands(m), a.created_at_ms, does);
         }
-        Ask::RunStart(r) => {
-            let (bot, by) = (clean(&r.bot), clean(&r.by));
-            let place = at_place(&r.channel);
-            let title = format!("{by} asks {bot} for work {place}");
-            let on = match r.model.as_deref() {
-                Some(model) => format!(" on {}", clean(model)),
-                None => String::new(),
-            };
-            let facts = [
-                ("starts", format!("{bot}{on} {place}")),
-                ("in", forge::asks::works_in(r)),
-                ("reads it", format!("as {by}'s words, not yours")),
-            ];
-            let why = format!(
-                "! {by} had read content from outside: {bot} would count as having read it too"
-            );
-            let why = r.tainted.then_some(why.as_str());
-            about(&mut card, &title, why);
-            card.quote(&r.text);
-            yes_no(&mut card, &facts);
-        }
+        Ask::RunStart(r) => run_start(&mut card, r),
         Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
         Ask::Brief(b) => proposed(&mut card, a, &b.into()),
@@ -661,6 +645,36 @@ fn built<'t>(
         return built(app, a, t, width, Room::Tight, most, says);
     }
     card
+}
+
+/// A bot's request for work: its message, what makes a yes fail, then what
+/// would start, for which project and where.
+fn run_start(card: &mut Card<'_>, r: &RunStartAsk) {
+    let (bot, by) = (clean(&r.bot), clean(&r.by));
+    let place = at_place(&r.channel);
+    let title = format!("{by} asks {bot} for work {place}");
+    let why =
+        format!("! {by} had read content from outside: {bot} would count as having read it too");
+    about(card, &title, r.tainted.then_some(why.as_str()));
+    card.quote(&r.text);
+    card.stay();
+    card.gap();
+    let bad = card.t.bad;
+    let mut sign = "! ";
+    for line in start_warning(r) {
+        card.wrapped(vec![Span::styled(sign, bad)], &[(&line, bad)]);
+        sign = "  ";
+    }
+    let on = r.model.as_deref().map(|m| format!(" on {}", clean(m)));
+    let on = on.unwrap_or_default();
+    let project = r.project.as_deref().map(|p| format!(", for {}", clean(p)));
+    let project = project.unwrap_or_default();
+    let mut facts = vec![("starts", format!("{bot}{on} {place}{project}"))];
+    facts.extend(works_in(r).map(|folder| ("in", folder)));
+    facts.push(("reads it", format!("as {by}'s words, not yours")));
+    card.facts(&facts);
+    card.gap();
+    card.answers();
 }
 
 /// The most of a tool's description an ask shows.

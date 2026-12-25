@@ -320,16 +320,25 @@ pub struct RunStartAsk {
     /// The model the bot would run on, as a confirm line says it.
     #[serde(default)]
     pub model: Option<String>,
-    /// The project the run would be for.
-    pub project: String,
-    /// The folder it would work in, by its name; without one it works
-    /// without files.
+    /// The project the run would be for; none when forged can't read which.
     #[serde(default)]
-    pub folder: Option<String>,
+    pub project: Option<String>,
+    /// The folder it would work in; without one it works without files.
+    #[serde(default)]
+    pub folder: Option<AskedFolder>,
     /// The run had read untrusted content when it wrote the message: shown
     /// as `!`.
     #[serde(default)]
     pub tainted: bool,
+}
+
+/// The folder a run that's asked for would work in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskedFolder {
+    pub name: String,
+    /// Whether it's linked on this Mac: a run can't start in one that isn't.
+    pub linked: bool,
 }
 
 /// Rules an `always for the team` answer proposes for a bot's `bot.toml`.

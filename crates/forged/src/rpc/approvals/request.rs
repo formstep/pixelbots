@@ -16,13 +16,13 @@ use crate::runs::{self, Start};
 use forge_core::approval::{Resolution, RunStartAsk, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::run::RunMode;
-use forge_proto::{ApprovalInfo, code};
+use forge_proto::{ApprovalInfo, AskedFolder, code};
 use forge_store::approvals::{self, Approval};
 use std::sync::Arc;
 
 /// What a run start would start, as a confirm line says it: the model the
 /// bot runs on, the project it's for and the folder it works in, as they
-/// are now.
+/// are now. A project that can't be read is left out.
 pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked: &RunStartAsk) {
     let forge_proto::Ask::RunStart(ask) = &mut shown.ask else {
         return;
@@ -33,13 +33,21 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, asked
         ask.model = crate::context::model(&loaded.factory, bot);
     }
     let (places, channel) = (host.workplaces(), asked.channel.clone());
-    let read = move |c: &forge_store::Connection| places.asked_in(c, &channel);
+    let read = move |c: &forge_store::Connection| {
+        let project = places.asked_in(c, &channel)?;
+        Ok((project, places))
+    };
     match host.store.read(read).await {
-        Ok(project) => {
-            let projects = host.projects();
-            let folder = projects.get(&project).and_then(|p| p.folder.as_ref());
-            ask.folder = folder.map(ToString::to_string);
-            ask.project = project;
+        Ok((project, places)) => {
+            let folder = places
+                .projects()
+                .get(&project)
+                .and_then(|p| p.folder.as_ref());
+            ask.folder = folder.map(|name| AskedFolder {
+                name: name.to_string(),
+                linked: places.linked(name).is_some(),
+            });
+            ask.project = Some(project);
         }
         Err(e) => tracing::error!(error = %e, "a bot's request's project can't be read"),
     }

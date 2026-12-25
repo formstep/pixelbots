@@ -91,12 +91,31 @@ pub fn what(a: &ApprovalInfo) -> String {
 }
 
 /// Where the run that a request for work would start works: `your checkout
-/// of shop`.
-pub fn works_in(r: &RunStartAsk) -> String {
-    match &r.folder {
-        Some(folder) => format!("your checkout of {}", clean(folder)),
-        None => format!("no folder: {} has none", clean(&r.project)),
+/// of shop`. Nothing when Forge can't read which project it's for.
+pub fn works_in(r: &RunStartAsk) -> Option<String> {
+    let project = r.project.as_ref()?;
+    Some(match &r.folder {
+        Some(folder) if folder.linked => format!("your checkout of {}", clean(&folder.name)),
+        Some(folder) => format!("the folder {}", clean(&folder.name)),
+        None => format!("no folder: {} has none", clean(project)),
+    })
+}
+
+/// What's wrong with a request for work before you answer it, a line each:
+/// why it can't start and what helps, or that Forge can't say which project
+/// it's for.
+pub fn start_warning(r: &RunStartAsk) -> Vec<String> {
+    if r.project.is_none() {
+        return vec!["Forge can't read which project this is for.".into()];
     }
+    let Some(folder) = r.folder.as_ref().filter(|folder| !folder.linked) else {
+        return Vec::new();
+    };
+    let name = clean(&folder.name);
+    vec![
+        format!("It can't start: the folder {name} isn't linked on this Mac."),
+        format!("`forge folder link {name} <path>` links it."),
+    ]
 }
 
 /// A gate in Forge's words: ``workflow `feature` #3 waits for your OK at
