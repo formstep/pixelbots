@@ -678,7 +678,8 @@ impl Channel {
     pub fn received(&mut self, bytes: &[u8]) -> Result<(), Error>;
     /// The next WebSocket message to send, at most 65,536 bytes; `None` when there is none.
     pub fn to_send(&mut self) -> Option<Vec<u8>>;
-    /// Queue one line of the protocol. An error before the handshake is done.
+    /// Queue one line of the protocol. An error before the handshake is done, and `Full` when more
+    /// than 16 MiB would wait to be sent with it.
     pub fn send_line(&mut self, line: &str) -> Result<(), Error>;
     /// The next whole line from the peer, without its newline. `Closed` once the peer has ended the
     /// connection as TLS does and every line was taken; while it's `None`, a socket that ends was cut.
@@ -704,7 +705,8 @@ pub trait Signs: Send + Sync + std::fmt::Debug {
 the phone's Secure Enclave for the handshake's signature and the private key is never in the app's
 memory. On iOS `sign` is `SecKeyCreateSignature` with `.ecdsaSignatureMessageX962SHA256`, which
 hashes with SHA-256 and gives DER, the form TLS wants. `Error` has the cases a caller acts on:
-`WrongKey`, `Handshake`, `NotOpen`, `LineTooLong`, `NotText`, `Closed`, `Signing`.
+`WrongKey`, `Handshake`, `NotOpen`, `LineTooLong`, `NotText`, `Full`, `Closed`, `Signing`. A line
+that's `Full` wasn't taken, in whole or in part, and the channel goes on.
 
 **Where it sits.** `forged` depends on it with `link`. The client `forge` doesn't: forged hands it
 the pairing code's text, and the client only draws it. Its row in forge-rust-style's table:
@@ -748,7 +750,7 @@ func answerMessage(mac: Data, factory: String, approval: UInt64, answer: PhoneAn
                    shown: Data, requestId: String) throws -> Data                              // §6.2
 
 enum PhoneError: Error {                            // UniFFI writes an error's cases with a capital
-    case WrongKey, Handshake(String), NotOpen, LineTooLong, NotText, Closed, Signing,
+    case WrongKey, Handshake(String), NotOpen, LineTooLong, NotText, Full, Closed, Signing,
          BadCode(String), BadValue(String)
 }
 
@@ -974,7 +976,11 @@ log and in `forge phone list`.
 - **On connecting** forged sends `doors`. For each `open` from the relay it makes a
   `Channel::mac`, expecting the key of the phone whose door it is, or any key on the pairing door,
   and a task that serves it (`serving.rs`). Bytes for the relay go through one bounded queue, so a
-  slow relay slows the phones' tasks and not forged.
+  slow relay slows the phones' tasks and not forged. A phone's task puts all its channel has to
+  send in that queue before it gives the channel the next line, so no more than one line waits
+  there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel and tells
+  the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell that an
+  answer or an event is missing. The phone connects again and asks for what it missed.
 - **Sleep, a changed network, a restart.** A pong that doesn't come, or a timer that fires late,
   ends the connection, and forged connects again
   ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). After a restart forged
@@ -1137,6 +1143,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | What | Limit | Past it |
 |---|---|---|
 | A line, either way | 6 MiB | the connection ends |
+| What waits to be sent in its channel | 16 MiB | the channel is closed ([§5.2](#52-the-connection-out)) |
 | Connections | one; the newer wins | the older channel is closed |
 | Requests not yet answered | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |

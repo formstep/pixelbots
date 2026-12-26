@@ -7,7 +7,7 @@ mod other_end;
 
 use forge_phone::keys::{KeyHash, MacKey, PublicKey, SignError, Signs};
 use forge_phone::relay::PIECE;
-use forge_phone::{Channel, Error, LINE, Peer};
+use forge_phone::{Channel, Error, LINE, Peer, WAITING};
 use forge_testkit::random;
 use other_end::{Alpn, OtherEnd, Shows};
 use rustls::HandshakeKind;
@@ -139,6 +139,41 @@ fn the_longest_line_goes_through_in_pieces_and_a_longer_one_is_refused() {
     phone.send_line("shorter").unwrap();
     assert_eq!(talk(&mut phone, &mut mac), (Ok(()), Ok(())));
     assert_eq!(mac.next_line(), Ok(Some("shorter".to_string())));
+}
+
+/// An end that sends slower than it's given lines keeps [`WAITING`] bytes
+/// and no more. The line that's refused isn't sent in part.
+#[test]
+fn refuses_a_line_while_too_much_waits_to_be_sent() {
+    for length in [LINE, 16_384, 100] {
+        let line = "x".repeat(length);
+        let (mut phone, mut mac) = Pair::new().open();
+        let mut taken = 0;
+        let refused = loop {
+            match mac.send_line(&line) {
+                Ok(()) => taken += 1,
+                Err(why) => break why,
+            }
+        };
+        assert_eq!(refused, Error::Full);
+        assert!(mac.is_open());
+
+        let pieces: Vec<_> = std::iter::from_fn(|| mac.to_send()).collect();
+        let waited: usize = pieces.iter().map(Vec::len).sum();
+        assert!(waited <= WAITING, "{waited} bytes waited");
+        let one_more = waited + waited / taken;
+        assert!(one_more > WAITING, "{waited} bytes and no room");
+        // Once they're sent there's room again.
+        mac.send_line("last").unwrap();
+        for piece in pieces {
+            phone.received(&piece).unwrap();
+        }
+        assert_eq!(talk(&mut phone, &mut mac), (Ok(()), Ok(())));
+        for _ in 0..taken {
+            assert!(phone.next_line() == Ok(Some(line.clone())));
+        }
+        assert_eq!(phone.next_line(), Ok(Some("last".to_string())));
+    }
 }
 
 #[test]

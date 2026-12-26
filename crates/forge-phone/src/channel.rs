@@ -8,6 +8,7 @@ use crate::keys::{KeyHash, MacKey, PublicKey, SignError, Signs};
 use crate::relay::PIECE;
 use crate::tls::{self, PROTOCOL, Peer};
 use rustls::{CertificateError, Connection, OtherError};
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::{Read, Write};
 use std::ops::Range;
@@ -15,6 +16,10 @@ use std::sync::Arc;
 
 /// The bytes of the longest line, without its newline.
 pub const LINE: usize = 6 << 20;
+
+/// The most bytes that wait to be sent, but for the little TLS puts around
+/// the last line: two of the longest lines, and room for shorter ones.
+pub const WAITING: usize = 16 << 20;
 
 /// Why a channel does nothing more, or not what it was asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -31,6 +36,9 @@ pub enum Error {
     LineTooLong,
     #[error("a line isn't one line of text")]
     NotText,
+    /// The line wasn't taken; it can be once what waits was sent.
+    #[error("too much waits to be sent")]
+    Full,
     /// An end closed it as TLS does. A socket that stops without it was cut.
     #[error("the connection is closed")]
     Closed,
@@ -48,6 +56,9 @@ pub struct Channel {
     /// Boxed, as it's large and a channel is handed around.
     tls: Box<Connection>,
     lines: Lines,
+    /// What TLS made that no message took yet. It's kept here, as rustls
+    /// doesn't say how much it holds.
+    waiting: VecDeque<u8>,
     /// The handshake is done and both ends speak the same protocol.
     open: bool,
     /// This end said it's closing.
@@ -70,11 +81,13 @@ impl Channel {
 
     fn new(tls: Result<Connection, rustls::Error>) -> Result<Self, Error> {
         let mut tls = tls.map_err(|why| meant(&why))?;
-        // Whoever sends lines waits for the socket to take them.
+        // Past its limit rustls would take a part of a line. `send_line` has
+        // a limit of its own, for whole ones.
         tls.set_buffer_limit(None);
         Ok(Self {
             tls: Box::new(tls),
             lines: Lines::default(),
+            waiting: VecDeque::new(),
             open: false,
             closing: false,
             left: false,
@@ -115,21 +128,26 @@ impl Channel {
     /// The next WebSocket message to send, at most [`PIECE`] bytes; `None`
     /// when there is none.
     pub fn to_send(&mut self) -> Option<Vec<u8>> {
-        if !self.tls.wants_write() {
-            return None;
+        self.collect();
+        let length = self.waiting.len().min(PIECE);
+        let piece: Vec<u8> = self.waiting.drain(..length).collect();
+        if self.waiting.is_empty() {
+            // A channel lives for hours; its longest line's room needn't.
+            self.waiting.shrink_to(PIECE);
         }
-        let mut piece = vec![0; PIECE];
-        let mut room = piece.as_mut_slice();
-        while self.tls.wants_write() && !room.is_empty() {
-            let written = self.tls.write_tls(&mut room);
-            written.expect("memory takes what there is room for");
-        }
-        let left = room.len();
-        piece.truncate(PIECE - left);
-        Some(piece)
+        (!piece.is_empty()).then_some(piece)
     }
 
-    /// Queue one line of the protocol. An error before the handshake is done.
+    fn collect(&mut self) {
+        while self.tls.wants_write() {
+            let written = self.tls.write_tls(&mut self.waiting);
+            written.expect("memory takes all of it");
+        }
+    }
+
+    /// Queue one line of the protocol. An error before the handshake is
+    /// done, and [`Error::Full`] when more than [`WAITING`] bytes would wait
+    /// with it: send what [`to_send`](Self::to_send) gives first.
     pub fn send_line(&mut self, line: &str) -> Result<(), Error> {
         self.not_failed()?;
         if self.closing || self.left {
@@ -143,6 +161,10 @@ impl Channel {
         }
         if line.contains('\n') {
             return Err(Error::NotText);
+        }
+        self.collect();
+        if self.waiting.len() + line.len() >= WAITING {
+            return Err(Error::Full);
         }
         let written = self.tls.writer().write_all(format!("{line}\n").as_bytes());
         written.expect("rustls keeps what it's given, without a limit");

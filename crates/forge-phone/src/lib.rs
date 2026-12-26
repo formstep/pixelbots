@@ -16,5 +16,5 @@ pub mod pairing;
 pub mod relay;
 mod tls;
 
-pub use channel::{Channel, Error, LINE};
+pub use channel::{Channel, Error, LINE, WAITING};
 pub use tls::Peer;

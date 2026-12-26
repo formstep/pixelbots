@@ -91,6 +91,12 @@ fn a_phone_and_its_mac_exchange_lines() {
     assert_eq!(phone.send_line("two\nlines"), Err(PhoneError::NotText));
     let long = "x".repeat(forge_phone::LINE + 1);
     assert_eq!(phone.send_line(&long), Err(PhoneError::LineTooLong));
+    let longest = "x".repeat(forge_phone::LINE);
+    let sent = [(); 3].map(|()| phone.send_line(&longest));
+    assert_eq!(sent, [Ok(()), Ok(()), Err(PhoneError::Full)]);
+    talk(&phone, &mut mac).unwrap();
+    let heard = std::iter::from_fn(|| mac.next_line().unwrap());
+    assert_eq!(heard.count(), 2);
 
     mac.close();
     talk(&phone, &mut mac).unwrap();

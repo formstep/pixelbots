@@ -31,6 +31,8 @@ pub enum PhoneError {
     LineTooLong,
     #[error("a line isn't one line of text")]
     NotText,
+    #[error("too much waits to be sent")]
+    Full,
     #[error("the connection is closed")]
     Closed,
     #[error("this end's key didn't sign")]
@@ -51,6 +53,7 @@ impl From<Error> for PhoneError {
             Error::NotOpen => Self::NotOpen,
             Error::LineTooLong => Self::LineTooLong,
             Error::NotText => Self::NotText,
+            Error::Full => Self::Full,
             Error::Closed => Self::Closed,
             Error::Signing => Self::Signing,
         }
