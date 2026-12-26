@@ -98,8 +98,6 @@ pub struct App {
     pub(super) moves: Moves,
     /// A bot's page.
     pub(super) work: super::work::WorkPage,
-    /// The bot whose setup is open, as forged last said.
-    pub(super) setup_open: Option<String>,
     /// Which runs stand whole in a chat, and which show their steps.
     pub(super) folds: Folds,
     pub connection: Connection,
@@ -213,7 +211,6 @@ impl Default for App {
             pages: super::project::Pages::default(),
             moves: Moves::default(),
             work: super::work::WorkPage::default(),
-            setup_open: None,
             folds: Folds::default(),
             connection: Connection::Connecting,
             projects: Projects::default(),
@@ -485,7 +482,6 @@ impl App {
             Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
-            Effect::Request(Request::Setup(super::setups::SetupCall::Open)),
         ];
         // The chat names cards (`#62`) and completes them, so the board
         // is loaded with everything else and kept current from then on.
@@ -632,7 +628,6 @@ impl App {
             "message.posted" => {
                 let mut effects = Vec::new();
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
-                    effects.extend(Self::setup_heard(&m));
                     // Written in, a quiet project is one no more.
                     let project = self.projects.named(&m.channel);
                     if project.is_some_and(|project| project.quiet) {
@@ -843,13 +838,14 @@ impl App {
     }
 
     /// The ask that's shown: the oldest one in the place you're in that you
-    /// haven't put off (spec §17.3, focused card). On a card's page it stands
+    /// haven't put off (spec §17.3, focused card), and on Waiting the lit one
+    /// while it's whole in view. On a card's page it stands
     /// as you write too, and has the keys while you don't. In a chat it has
     /// them as it shows, and so isn't there while you're writing a message: a
     /// `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
         let shows = match self.screen {
-            Screen::Waiting => return self.waiting_ask(),
+            Screen::Waiting => return self.waiting_ask().filter(|_| self.lit_is_whole()),
             Screen::Card => self.saying_whats_missing().is_none(),
             // A form is where the chat's card goes, and yours to finish.
             // The factory's has none: what waits there stands on Waiting.

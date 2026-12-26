@@ -99,25 +99,6 @@ impl App {
         }
     }
 
-    /// `bot`'s setup is over, and what you began to answer it is for its page
-    /// now, under any draft there. Is it in the prompt, it stays in it.
-    pub(super) fn keep_answer_to_setup(&mut self, bot: &str) {
-        let (was, now) = (format!("@{bot}"), draft_for(LEAD_CHAT, Some(bot)));
-        if self.drafts.of == was {
-            self.composer.unconfirm();
-            let begun = self.composer.text().to_string();
-            self.drafts.of.clone_from(&now);
-            if let Some(earlier) = self.drafts.kept.remove(&now) {
-                self.composer = earlier;
-                if !begun.is_empty() {
-                    self.add_to_draft(&now, &begun);
-                }
-            }
-        } else if let Some(begun) = self.drafts.kept.remove(&was) {
-            self.add_to_draft(&now, begun.text());
-        }
-    }
-
     fn turn_drafts_to(&mut self, here: String) {
         self.composer.unconfirm();
         let draft = self.drafts.kept.remove(&here).unwrap_or_default();

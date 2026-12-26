@@ -231,6 +231,17 @@ pub fn project_file_reading(app: &App) -> Reading {
     project::files::reading(app, page(app))
 }
 
+/// Whether Waiting shows all of its lit item, as it's laid out now.
+pub fn waiting_lit_is_whole(app: &App) -> bool {
+    waiting::lit_is_whole(app, page(app))
+}
+
+/// The next item of Waiting, down or up from the one it's laid out around,
+/// that doesn't show whole.
+pub fn waiting_next_folded(app: &App, down: bool) -> Option<super::waiting::Item> {
+    waiting::next_folded(app, page(app), down)
+}
+
 /// Whether the terminal has room for the sidebar beside the page.
 pub fn has_sidebar(app: &App) -> bool {
     app.panes.width >= sidebar::SHOWN_FROM

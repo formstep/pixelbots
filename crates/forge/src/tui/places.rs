@@ -35,9 +35,6 @@ pub enum View {
     /// What a bot works on, in every project.
     Work,
     Memory,
-    /// The chat a bot's open setup asks you in, there only as long as that
-    /// is open.
-    Setup,
     /// What goes on in the factory.
     Activity,
     /// What the factory's work used.
@@ -53,7 +50,6 @@ impl View {
             Self::About => "about",
             Self::Work => "work",
             Self::Memory => "memory",
-            Self::Setup => "setup",
             Self::Activity => "activity",
             Self::Used => "used",
         }
@@ -106,11 +102,7 @@ impl App {
                 let first = [View::Board, View::Chat].into_iter();
                 first.chain(files).chain([View::About]).collect()
             }
-            Place::Bot(bot) => {
-                let setup = self.shows_setup_of(bot).then_some(View::Setup);
-                let first = [View::Work, View::Memory].into_iter();
-                first.chain(setup).collect()
-            }
+            Place::Bot(_) => vec![View::Work, View::Memory],
             // What there is to see comes with the factory.
             Place::Factory if self.connection == Connection::NoFactory => Vec::new(),
             Place::Factory => vec![View::Chat, View::Activity, View::Used],
@@ -127,7 +119,6 @@ impl App {
             Screen::Factory => Place::Factory,
             Screen::Work | Screen::Memory => Place::Bot(self.work.bot.clone()),
             Screen::Chat if self.current == LEAD_CHAT => Place::Factory,
-            Screen::Chat if self.setup_shown().is_some() => Place::Bot(self.work.bot.clone()),
             Screen::Chat
             | Screen::Project
             | Screen::Card
@@ -147,7 +138,6 @@ impl App {
             Screen::Memory => View::Memory,
             Screen::Factory if self.factory.part == Part::Used => View::Used,
             Screen::Factory => View::Activity,
-            Screen::Chat if self.setup_shown().is_some() => View::Setup,
             Screen::Chat => View::Chat,
             Screen::Waiting | Screen::Knowledge | Screen::Settings => return None,
         };

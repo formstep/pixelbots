@@ -136,8 +136,11 @@ struct Card<'t> {
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
-    /// The rows of each part of a command's ask that can give way.
+    /// The rows of each part that can give way on its own.
     parts: Vec<(Part, Range<usize>)>,
+    /// The rows of its warnings: they stay for as long as anything else can
+    /// go but the answers.
+    warns: Vec<usize>,
     /// The first row of the answers themselves. When what stays can't all
     /// be shown, what goes before them is left out, not cut: no part of a
     /// rule a bot's words make stands alone above them.
@@ -168,6 +171,7 @@ impl<'t> Card<'t> {
             padded: None,
             stays: 0,
             parts: Vec::new(),
+            warns: Vec::new(),
             answers: None,
             takes: Vec::new(),
             picked: None,
@@ -265,6 +269,18 @@ impl<'t> Card<'t> {
         self.wrapped(Vec::new(), parts);
     }
 
+    /// What to know before you answer, that Forge warns of.
+    fn warning(&mut self, says: &str) {
+        self.warning_beside(Vec::new(), says);
+    }
+
+    fn warning_beside(&mut self, lead: Vec<Span<'static>>, says: &str) {
+        self.close();
+        let from = self.rows.len();
+        self.wrapped(lead, &[(says, self.t.bad)]);
+        self.warns.extend(from..self.rows.len());
+    }
+
     /// The answers it takes, each by its key. None is marked: Forge
     /// recommends no answer to an ask that isn't a permission's.
     fn answers(&mut self) {
@@ -290,8 +306,12 @@ impl<'t> Card<'t> {
         let mark = Span::styled(mark, self.t.accent);
         let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
         self.wrapped(vec![mark, key], parts);
-        for also in &answer.also {
-            self.beside(&[(also, self.t.text)]);
+        if !answer.also.is_empty() {
+            self.giving(Part::Also, |card| {
+                for also in &answer.also {
+                    card.beside(&[(also, card.t.text)]);
+                }
+            });
         }
         if picked {
             self.lit = from..self.rows.len();
@@ -770,7 +790,7 @@ fn run_start(card: &mut Card<'_>, r: &RunStartAsk, leads: &str) {
     let bad = card.t.bad;
     let mut sign = "! ";
     for line in start_warning(r) {
-        card.wrapped(vec![Span::styled(sign, bad)], &[(&line, bad)]);
+        card.warning_beside(vec![Span::styled(sign, bad)], &line);
         sign = "  ";
     }
     let on = r.model.as_deref().map(|m| format!(" on {}", clean(m)));
@@ -845,7 +865,7 @@ fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
     if trust.stale {
         let stale = "! It changed again since you were asked: trusting it is refused, and Forge \
                      asks about it as it is now.";
-        card.text(&[(stale, card.t.bad)]);
+        card.warning(stale);
     }
     let why = "It decides what bots may do; the change isn't in the factory's last commit.";
     card.stay();
@@ -884,7 +904,6 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
             "writes it there, numbered then, uncommitted: commit and push it to share it",
         ),
     };
-    let t = card.t;
     let from = "! from a run that read content from outside";
     about(card, &p.title(), p.tainted.then_some(from));
     card.named("reason", p.reason);
@@ -893,7 +912,7 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     card.stay();
     card.gap();
     if p.stale {
-        card.text(&[(&stale, t.bad)]);
+        card.warning(&stale);
         card.gap();
     }
     accepting(card, p.file, what);
@@ -937,7 +956,7 @@ fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
 fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
     card.title(title);
     if let Some(warn) = warn {
-        card.text(&[(warn, card.t.bad)]);
+        card.warning(warn);
     }
     card.gap();
 }

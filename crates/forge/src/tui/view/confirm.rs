@@ -497,18 +497,12 @@ mod tests {
         assert_eq!(line, "starts developer · asks 1 more: it only reads");
     }
 
-    /// `@all` in a bot's own chat, where its setup asks you, is an ordinary
-    /// run, and so is one for every bot you name.
+    /// Every bot you name beside `@all` has an ordinary run.
     #[test]
     fn with_no_roll_call_the_line_is_the_one_it_was() {
         let mut app = app();
-        let starts = "starts developer · ⏎ start · esc edit";
         let line = line_for(&mut app, "@all @developer go", &["developer"], 80);
-        assert_eq!(line, starts);
-        let started = crate::tui::setups::SetupMsg::Started("developer".into());
-        app.update(Msg::Setup(started));
-        let line = line_for(&mut app, "@all go", &["developer"], 80);
-        assert_eq!(line, starts);
+        assert_eq!(line, "starts developer · ⏎ start · esc edit");
     }
 
     #[test]

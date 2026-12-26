@@ -15,11 +15,13 @@ use crate::tui::messages::{Author, ChatLog, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
-use forge_proto::{EventRecord, RunStatus, RunSummary};
+use forge_proto::{EventRecord, LEAD_CHAT, RunStatus, RunSummary};
 use std::collections::HashMap;
 
 /// What stands for what was said until it's here.
 const LOADING: &str = "loading…";
+/// The same once it's known that nothing was.
+const NOTHING_YET: &str = "Nothing here yet.";
 
 /// How long after a bot last said who it is its next message says it again,
 /// so a long run's messages still tell when they came.
@@ -111,14 +113,20 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     talk.flow
 }
 
-/// What stands in the messages' place while there are none: nothing once
-/// that's known, as the prompt says who you can write to.
+/// What stands where the messages would begin while there are none: whether
+/// they load or nothing was said yet, unless a form, an ask or a bot at work
+/// already shows that something goes on.
 fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
     let form = app.launch_form().is_some() || app.install_form().is_some();
-    if form || app.log_here().is_some_and(ChatLog::is_loaded) {
+    let loaded = app.log_here().is_some_and(ChatLog::is_loaded);
+    // Also one that makes room for what you write. The factory's chat has none.
+    let asked = || app.current != LEAD_CHAT && app.asks.card_in(&app.here()).is_some();
+    let at_work = || working(app).next().is_some() || app.readers_here() > 0;
+    if form || (loaded && (asked() || at_work())) {
         return Flow::of(Vec::new());
     }
-    let lines = wrap(LOADING, width).into_iter();
+    let says = if loaded { NOTHING_YET } else { LOADING };
+    let lines = wrap(says, width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
 }
 

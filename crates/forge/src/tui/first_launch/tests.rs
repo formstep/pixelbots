@@ -567,6 +567,29 @@ fn a_command_typed_over_the_form_is_the_composers() {
     assert!(said.contains("/starter"), "{said}");
 }
 
+/// An ask that comes while the form is on screen was never seen, so it takes
+/// no key until it has been on screen once the form is gone.
+#[test]
+fn an_ask_that_came_behind_the_form_waits_to_be_seen() {
+    use crate::tui::keys::asks::tests::ask;
+    use crate::tui::keys::tests::{in_shop, type_text};
+    let mut app = in_shop();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 40,
+    });
+    type_text(&mut app, "/starter");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.launch.is_some());
+    app.update(Msg::Asks(vec![ask(3, "shop", "cargo test", &["x"])]));
+    settle(&mut app);
+    assert!(app.card().is_none());
+    press(&mut app, KeyCode::Esc);
+    app.open("shop");
+    assert!(app.card().is_some());
+    assert_eq!(app.live_card(), None, "not seen yet");
+}
+
 /// In a terminal too short for a card the form never settles: keys are
 /// the composer's, and nothing ticks for it.
 #[test]

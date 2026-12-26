@@ -1,6 +1,7 @@
 //! Waiting (spec §10.4, §17.2; "Waiting" in docs/design/sidebar-screens.md):
 //! everything that waits on you, the oldest first, each whole or only its
-//! first row. The lit one is always whole. The others open around it, those
+//! first row. The lit one is whole, or in its place what the wheel opened
+//! since your last key. The others open around it, those
 //! after it first, as far as the page has room, and what has none even for
 //! its first row is counted. What one looks like is `item`'s.
 
@@ -36,29 +37,10 @@ enum Form {
 }
 
 pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let items = app.waiting_items();
-    // Beside the places nothing is above it; else it starts right under the
-    // header's rule.
-    let top = u16::from(area.x > 0).min(area.height);
-    let ground = Rect {
-        x: area.x + (MARGIN - PAD),
-        y: area.y + top,
-        width: area.width.saturating_sub(PAD).min(WIDEST),
-        height: area.height - top,
-    };
-    let selected = app.waiting_selected();
-    let Some(at) = items.iter().position(|item| Some(*item) == selected) else {
+    let ground = ground(area);
+    let Some(page) = Page::of(app, t, ground) else {
         let nothing = Row::text(PAD, "Nothing waits for you.", t.muted);
         return paint(frame, ground, &[nothing]);
-    };
-    let drawn = |(n, item): (usize, &Item)| Drawn::new(app, t, *item, n == at, ground.width);
-    let drawn: Vec<_> = items.iter().enumerate().map(drawn).collect();
-    let page = Page {
-        t,
-        items: &items,
-        drawn: &drawn,
-        at,
-        height: ground.height.into(),
     };
     let rows = page.rows(&page.forms());
     app.spots.pane(ground, Pane::List);
@@ -66,19 +48,74 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     note_links(app, t, ground, &rows);
 }
 
+/// Whether the lit item is whole in the page's `area`.
+pub(super) fn lit_is_whole(app: &App, area: Rect) -> bool {
+    let t = Theme::plain();
+    let lit = app.waiting_selected();
+    Page::of(app, &t, ground(area)).is_some_and(|page| {
+        let at = page.items.iter().position(|item| Some(*item) == lit);
+        at.is_some_and(|at| page.forms()[at] == Form::Whole)
+    })
+}
+
+/// The next item after the one the page in `area` is laid out around, or
+/// before it, that isn't whole there.
+pub(super) fn next_folded(app: &App, area: Rect, down: bool) -> Option<Item> {
+    let t = Theme::plain();
+    let page = Page::of(app, &t, ground(area))?;
+    let forms = page.forms();
+    let folded = |n: &usize| forms[*n] != Form::Whole;
+    let next = if down {
+        (page.at + 1..forms.len()).find(folded)
+    } else {
+        (0..page.at).rev().find(folded)
+    };
+    next.map(|n| page.items[n])
+}
+
+/// Where the items stand in the page's `area`.
+fn ground(area: Rect) -> Rect {
+    // Beside the places nothing is above it; else it starts right under the
+    // header's rule.
+    let top = u16::from(area.x > 0).min(area.height);
+    Rect {
+        x: area.x + (MARGIN - PAD),
+        y: area.y + top,
+        width: area.width.saturating_sub(PAD).min(WIDEST),
+        height: area.height - top,
+    }
+}
+
 /// The items and the room there is for them.
 struct Page<'a> {
     t: &'a Theme,
-    items: &'a [Item],
-    drawn: &'a [Drawn<'a>],
-    /// The lit one.
+    items: Vec<Item>,
+    drawn: Vec<Drawn<'a>>,
+    /// The one that's whole before any other: the lit one, or what the wheel
+    /// opened.
     at: usize,
     height: usize,
 }
 
-impl Page<'_> {
-    /// How much of each item shows: the lit one whole, then the first rows of
-    /// as many as fit, those after it first, then those whole that still do.
+impl<'a> Page<'a> {
+    /// The page on this `ground`; none while nothing waits.
+    fn of(app: &'a App, t: &'a Theme, ground: Rect) -> Option<Self> {
+        let items = app.waiting_items();
+        let (lit, opened) = (app.waiting_selected(), app.waiting_opened());
+        let at = items.iter().position(|item| Some(*item) == opened)?;
+        let drawn = |item: &Item| Drawn::new(app, t, *item, Some(*item) == lit, ground.width);
+        Some(Self {
+            t,
+            drawn: items.iter().map(drawn).collect(),
+            items,
+            at,
+            height: ground.height.into(),
+        })
+    }
+
+    /// How much of each item shows: the one at `at` whole, then the first rows
+    /// of as many as fit, those after it first, then those whole that still
+    /// do.
     fn forms(&self) -> Vec<Form> {
         let mut forms = vec![Form::Out; self.items.len()];
         forms[self.at] = Form::Whole;

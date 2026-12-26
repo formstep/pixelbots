@@ -280,26 +280,29 @@ fn a_card_whose_run_ended_is_finished_until_its_done() {
     assert!(!shown.contains("◆ finished"), "{shown}");
 }
 
-/// The light reaches across its column, a cell wider than a quarter of 162.
+/// The light reaches from the page's edge across its column, a cell wider
+/// than a quarter of the page is with the blank ones between them.
 #[test]
 fn choosing_a_card_lights_it_across_its_column_and_moves_no_word() {
-    let mut app = on_board();
-    let t = Theme::color();
-    let unmarked = |app: &App| {
-        let shown = screen(app, 191, 44).replace('›', " ");
-        let rows = shown.lines().skip_while(|l| !l.contains("backlog 2"));
-        rows.take(12).map(str::to_string).collect::<Vec<_>>()
-    };
-    let first = unmarked(&app);
-    let shown = screen(&app, 191, 44);
-    let y = shown.lines().position(|l| l.contains("› #64"));
-    let y = u16::try_from(y.expect("#64")).expect("on the screen");
-    let painted = buffer(&app, &t, 191, 44);
-    let lit = |x: u16| Some(painted[(x, y)].bg) == t.picked.bg;
-    assert_eq!([30, 69, 71].map(lit), [true, true, false]);
-    for key in [KeyCode::Down, KeyCode::Right, KeyCode::Right] {
-        press(&mut app, key);
-        assert_eq!(unmarked(&app), first);
+    for (width, last) in [(191, 69), (164, 62)] {
+        let mut app = on_board();
+        let t = Theme::color();
+        let unmarked = |app: &App| {
+            let shown = screen(app, width, 44).replace('›', " ");
+            let rows = shown.lines().skip_while(|l| !l.contains("backlog 2"));
+            rows.take(12).map(str::to_string).collect::<Vec<_>>()
+        };
+        let first = unmarked(&app);
+        let shown = screen(&app, width, 44);
+        let y = shown.lines().position(|l| l.contains("› #64"));
+        let y = u16::try_from(y.expect("#64")).expect("on the screen");
+        let painted = buffer(&app, &t, width, 44);
+        let lit = |x: u16| Some(painted[(x, y)].bg) == t.picked.bg;
+        assert_eq!([30, last, last + 2].map(lit), [true, true, false]);
+        for key in [KeyCode::Down, KeyCode::Right, KeyCode::Right] {
+            press(&mut app, key);
+            assert_eq!(unmarked(&app), first);
+        }
     }
 }
 

@@ -36,8 +36,7 @@ impl App {
             self.screen,
             Screen::Project | Screen::Card | Screen::ProjectFiles | Screen::About | Screen::Chat
         );
-        let its = its && self.current != LEAD_CHAT && self.setup_shown().is_none();
-        its.then_some(self.current.as_str())
+        (its && self.current != LEAD_CHAT).then_some(self.current.as_str())
     }
 
     /// The card the keys are on, on a project's board. With the keys out of

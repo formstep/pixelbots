@@ -9,10 +9,10 @@ use crate::tui::card_page::tests::{BIG, SMALL, ended_twice, resize};
 use crate::tui::keys::asks::tests::{mention_ask, settle, show};
 use crate::tui::not_done::tests::{asked, but, done_ask, saying, waiting};
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::buffer;
+use crate::tui::view::tests::{buffer, flat};
 use forge_proto::{
-    BranchFile, CardCopy, CardWorks, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile,
-    FilesChanged, LineCount, StaysAsk, YourFiles,
+    Ask, BranchFile, CardCopy, CardWorks, ComesIn, DidntComeIn, DoneAsk, DoneBranch, DoneChanged,
+    EditedFile, FilesChanged, LineCount, NotInWhy, StaysAsk, Trouble, YourFiles,
 };
 
 type State = (&'static str, fn() -> App);
@@ -198,17 +198,74 @@ fn a_finished_card_with_no_room_for_its_message_as_drawn() {
     assert_eq!(sign.map(|cell| cell.fg), accent, "the line's color");
 }
 
+/// Whatever goes for want of room, its warnings and its answers don't.
+#[test]
+fn a_finished_cards_warnings_show_at_every_height() {
+    // Three warnings need a row more than two.
+    type Way = (fn(&mut DoneAsk), u16);
+    let ways: [Way; 3] = [(much, 13), (much_in_a_copy, 13), (not_in_yet, 14)];
+    for (how, lowest) in ways {
+        for (width, from) in [(80, lowest), (60, 20), (164, 20)] {
+            for height in from..=44 {
+                let mut app = in_waiting(how);
+                resize(&mut app, (width, height));
+                let shown = rows(&buffer(&app, &Theme::color(), width, height));
+                let says = flat(&shown.join("\n"));
+                for warns in warnings(how) {
+                    assert!(
+                        says.contains(&format!("! {warns}")),
+                        "{width}×{height}: no {warns:?}:\n{}",
+                        shown.join("\n")
+                    );
+                }
+                assert!(says.contains("n not yet"), "{width}×{height}: {says}");
+            }
+        }
+    }
+}
+
+/// What `how` makes an ask warn of.
+fn warnings(how: fn(&mut DoneAsk)) -> Vec<&'static str> {
+    let asked = but(done_ask(31), how);
+    let Ask::Done(d) = &asked.ask else {
+        panic!("it asks whether a card is done")
+    };
+    let mut warns = vec!["developer had read content from outside"];
+    warns.extend(d.changed.map(|_| "What it starts has changed since."));
+    if d.missed.is_some() {
+        warns.extend(["It didn't come in at", "A file is in the way."]);
+    }
+    warns
+}
+
+/// [`much_in_a_copy`], whose work didn't come in.
+fn not_in_yet(d: &mut DoneAsk) {
+    much_in_a_copy(d);
+    d.changed = None;
+    d.missed = Some(DidntComeIn {
+        onto: "main".into(),
+        why: NotInWhy::Other(Trouble {
+            said: "A file is in the way".into(),
+            to_do: None,
+            printed: None,
+            moved: false,
+        }),
+        at_ms: 1,
+        again: false,
+    });
+}
+
 const MUCH_IN_A_COPY: &str = "       ◆ finished. Is it done?
        ⋯ its message: ⏎ opens card #80
        ! What it starts has changed since. This is how it is now.
        ! developer had read content from outside
        changed  crates/export/src/csv.rs  +84 -3
                 crates/export/src/date.rs  +31 -0
+                crates/export/tests/csv.rs  +41 -2
        ⋯ 4 more lines · forge approval show 31
          y  done · brings it into main if `cargo test` passes
             your files in ~/git/shop change with it
             then starts developer on #83
-            #84 stays in Ready: it has no bot
          n  not yet · say what's missing, and developer works on";
 
 const NO_ROOM: &[(&str, u16, &str)] = &[
@@ -258,6 +315,21 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
+        "What stays in Ready goes first",
+        18,
+        "       ◆ finished. Is it done?
+       ⋯ its message: ⏎ opens card #80
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+                crates/export/tests/csv.rs  +41 -2
+                crates/export/tests/country_1.rs  +0 -12 · deleted
+       ⋯ 3 more lines · forge approval show 31
+         y  done · starts developer on #83
+         n  not yet · say what's missing, and developer works on",
+    ),
+    (
         "A cut ask gives its line a row",
         17,
         "       ◆ finished. Is it done?
@@ -266,9 +338,22 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
        ! developer had read content from outside
        edited   crates/export/src/csv.rs  +84 -3
                 crates/export/src/date.rs  +31 -0
+                crates/export/tests/csv.rs  +41 -2
        ⋯ 4 more lines · forge approval show 31
          y  done · starts developer on #83
-            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on",
+    ),
+    (
+        "Then the files go, from the last",
+        16,
+        "       ◆ finished. Is it done?
+       ⋯ its message: ⏎ opens card #80
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+       ⋯ 5 more lines · forge approval show 31
+         y  done · starts developer on #83
          n  not yet · say what's missing, and developer works on",
     ),
     (
@@ -276,10 +361,20 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
         13,
         "       ◆ finished. Is it done?
        ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
        ⋯ 7 more lines · forge approval show 31
          y  done · starts developer on #83
-            #84 stays in Ready: it has no bot
          n  not yet · say what's missing, and developer works on",
+    ),
+    (
+        "All of it has room",
+        33,
+        "       ◆ finished. Is it done?
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3",
     ),
 ];
 

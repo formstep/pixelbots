@@ -27,9 +27,7 @@ Nine drawings were made with Onur that day, and accepted as they stand
 5. What waits is a place of its own again. Each ask stands there whole and is answered there. It can still be
    answered where it arose, and it's still Forge's words, never the lead's (ADR 53, points 3 and 4).
 6. A message written on a bot's page goes to the factory's chat with that bot addressed, and the answer stands
-   there. Chats with single bots don't come back (ADR 51). One exception: while a bot's setup is open, its page
-   has a view `setup` with that chat, since forged asks and reads the answers there. It goes when the setup is
-   done or put off. (Added while card #196 was built, for Onur to confirm.)
+   there. Chats with single bots don't come back (ADR 51).
 7. The sidebar shows from 110 columns. Under that it's hidden, and `esc` opens it.
 8. The lead is shown as `lead`, like every other bot by its id.
 9. The iPhone has three tabs: what waits, the projects, the bots.

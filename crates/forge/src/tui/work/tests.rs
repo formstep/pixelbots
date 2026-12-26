@@ -88,6 +88,18 @@ fn work_without_a_card_has_a_row_until_it_ends() {
     assert!(!all.concat().contains(&Item::Run(22)));
 }
 
+/// A bot that reads for your `@all` may have nothing to say.
+#[test]
+fn a_roll_call_is_no_work_of_a_bots() {
+    use crate::tui::roll_call::tests::reads;
+    let mut app = at_work();
+    let before: Vec<_> = shown(&app).into_iter().map(|(_, items)| items).collect();
+    let reads = [LEAD_CHAT, "shop"].map(|chat| reads(21, "developer", chat, RunStatus::Running));
+    app.update(Msg::Runs(reads.into()));
+    let after: Vec<_> = shown(&app).into_iter().map(|(_, items)| items).collect();
+    assert_eq!(after, before);
+}
+
 #[test]
 fn enter_opens_a_card_and_the_rest_of_what_is_done() {
     let mut app = at_work();

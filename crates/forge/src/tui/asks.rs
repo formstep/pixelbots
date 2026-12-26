@@ -163,7 +163,6 @@ impl Asks {
     }
 
     /// Forget when the card was first shown, as if it just came.
-    #[cfg(test)]
     pub fn unseen(&mut self) {
         self.shown = None;
     }

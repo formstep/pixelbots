@@ -46,6 +46,11 @@ fn reads(effect: &Effect) -> bool {
     )
 }
 
+/// What the wheel leaves as it is besides: which ask your keys answer.
+fn lit(app: &App) -> Option<crate::tui::waiting::Item> {
+    app.waiting_selected()
+}
+
 /// What the mouse leaves as it is: what you wrote, the asks, the board's
 /// cards and the settings.
 fn kept(app: &App) -> String {
@@ -76,7 +81,7 @@ fn the_wheel_only_looks_wherever_it_turns() {
         for (name, mut app) in screens() {
             app.update(Msg::Resized { width, height });
             screen(&app, width, height);
-            let before = (kept(&app), keys_at(&app));
+            let before = (kept(&app), keys_at(&app), lit(&app));
             // Every part of a screen is wider and taller than this.
             for at in cells(width, height).filter(|at| at.x % 7 == 0 && at.y % 2 == 0) {
                 for notches in [-1, 2, -3, 1] {
@@ -84,7 +89,8 @@ fn the_wheel_only_looks_wherever_it_turns() {
                     assert!(effects.iter().all(reads), "{name} {at}: {effects:?}");
                 }
             }
-            assert_eq!((kept(&app), keys_at(&app)), before, "{name} at {width}");
+            let after = (kept(&app), keys_at(&app), lit(&app));
+            assert_eq!(after, before, "{name} at {width}");
         }
     }
 }

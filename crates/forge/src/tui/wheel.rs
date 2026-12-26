@@ -1,7 +1,8 @@
 //! The wheel (spec §17.3): it scrolls the text the pointer is on, and
-//! moves through the list it's on as `↑`/`↓` do, on every screen. It never
-//! leaves a list and never changes what the keys act for, so turning it
-//! can't make a letter you type an answer.
+//! moves through the list it's on as `↑`/`↓` do. On Waiting it lights no
+//! other item and only opens it. It never leaves a list and never changes
+//! which ask the keys answer, so turning it can't make a letter you type
+//! an answer.
 
 use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
@@ -94,8 +95,7 @@ impl App {
                 self.read_on(|reading| reading.moved(by * NOTCH));
             }
             Screen::Knowledge => return self.step_document(by),
-            Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
-            // The item in full, which its keys act on, stays.
+            Screen::Waiting if pane == Some(Pane::List) => self.wheel_waiting(by),
             Screen::Waiting => {}
             Screen::Work => self.step_work(by),
             Screen::Memory => self.pick_memory(by),
@@ -344,27 +344,22 @@ mod tests {
         assert_ne!(app.board.current().map(|card| card.number), card);
     }
 
-    /// An ask reached with the wheel waits as one reached with a key does
-    /// before a letter answers it.
+    /// Over the sidebar and over Waiting's page the lit ask stays lit; what
+    /// its keys do then is told in `waiting::opened`.
     #[test]
-    fn an_ask_it_reaches_settles_before_a_key_answers_it() {
+    fn it_lights_no_other_ask() {
         let mut app = with_bots();
-        app.update(Msg::Asks(vec![
-            ask(1, "all", "cargo test", &[]),
-            ask(2, "all", "cargo doc", &[]),
-        ]));
+        let asks = (1..=4).map(|id| ask(id, "all", "cargo test", &[]));
+        app.update(Msg::Asks(asks.collect()));
         app.open_waiting();
         crate::tui::keys::asks::tests::settle(&mut app);
         let first = app.live_card().expect("an ask");
-        let mut app = sized(app, 120, 40);
+        let mut app = sized(app, 120, 30);
         turn(&mut app, (5, 5), 1);
         assert_eq!(app.live_card(), Some(first), "over the sidebar it's left");
-        turn(&mut app, (60, 20), 1);
-        assert_ne!(
-            app.waiting_selected(),
-            Some(crate::tui::waiting::Item::Ask(first))
-        );
-        assert_eq!(app.live_card(), None);
-        assert!(press(&mut app, KeyCode::Char('y')).is_empty());
+        turn(&mut app, (60, 15), 3);
+        let lit = app.waiting_selected();
+        assert_eq!(lit, Some(crate::tui::waiting::Item::Ask(first)));
+        assert_eq!(app.live_card(), None, "it isn't in view");
     }
 }

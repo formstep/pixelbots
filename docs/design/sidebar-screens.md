@@ -183,11 +183,13 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │   unassigned                                                                                                  #71 Log in with a code
                              │                                                                                                               ▙█▟ developer
                              │   #105 Remember the last
-                             │        printer                                                                                                ↓ 13 more
-                             │   ▚█▞ mobile
+                             │        printer                                                                                                #13 Long done
+                             │   ▚█▞ mobile                                                                                                  unassigned
                              │
-                             │   ↓ 3 more
-[3 blank rows]
+                             │   #106 An idea                                                                                                #12 Long done
+                             │   unassigned                                                                                                  unassigned
+                             │
+                             │   ↓ 2 more                                                                                                    ↓ 11 more
                              ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                              │
                              │   Write to shop · @ a bot · / commands
@@ -197,8 +199,8 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 
 - **A long title wraps** onto a second row, under its first word. That settles the open point at 160 columns:
-  a card is a row taller, nothing is cut, and the drawing's eight cards still fit. Without blank rows between
-  the cards a title has one row where its column wouldn't fit otherwise, as today.
+  a card is a row taller, nothing is cut, and a column counts only the cards that don't fit. Without blank
+  rows between the cards a title has one row where its column wouldn't fit otherwise, as today.
 - **The columns** share the page's width as they do today: at least 24 cells each and at most 40, 3 blank
   cells before a card's words and 1 after. A column without cards isn't there.
 - **A card's second row** is the face, 1 cell, and its state, or its bot's name where it has none.
@@ -230,7 +232,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ────────────────────────────────────────────────────────────
    Then start #88 as soon as #83 is in▏
 ────────────────────────────────────────────────────────────
-   ⏎ send to shop   esc then ←/→ view                ● on
+   ⏎ send to shop   esc then ←/→ view       ● Forge is on
 ```
 80×24
 ```
@@ -333,11 +335,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **The bars stay,** though the drawing in a browser has none: `│` before each row of a bot's words, `▌` before
   each of yours (spec §8.4, §17.1). A bot could write a line that looks like yours or Forge's without them.
 - **No clock** after a name, as drawn. It's there with `/details`.
-- **A short chat ends at the prompt:** its blank rows are above the first message. That holds for a project's chat,
-  the factory's and a bot's `setup`. A card's page and the welcome form start at the top. From 30 rows up one blank
-  row stands between the last message and the prompt's rule.
+- **A short chat ends at the prompt:** its blank rows are above the first message. That holds for a project's chat
+  and the factory's. A card's page and the welcome form start at the top. From 30 rows up one blank row stands
+  between the last message and the prompt's rule.
 - **Everything else** in a chat is as it's built: Forge's lines, asks, folds, `↑ previous message`.
-- **Empty:** the page is blank, and the prompt says `Write to shop · @ a bot · / commands`.
+- **Empty:** `Nothing here yet.`, `muted`, where `loading…` stood, and the prompt says
+  `Write to shop · @ a bot · / commands`. An ask, a form or a bot at work takes its place.
 
 ## 3. A bot's work
 
@@ -357,8 +360,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    │ The payment sandbox answered 503 three times. I
    │ stopped there, and nothing was charged.
      · 1 edit · 4 commands · × 1 failed
-   ↓ 13 more
 
+   ↓ 13 more
 ────────────────────────────────────────────────────────────
    Write to developer in the factory's chat
 ────────────────────────────────────────────────────────────
@@ -422,7 +425,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Write to developer in the factory's chat · it reads it when its run ends
+                             │   Write to developer in the factory's chat · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   v details                                        ● Forge is on
 ```
@@ -480,15 +483,6 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **A run in an old chat with one bot** leads to the bot's page: from Waiting the footer says `⏎ open developer`, and
   `work` opens with that run's row lit if it has one. An interrupted run's row reads like a failed one, with the
   state `interrupted`. `/memory developer` opens that bot's `memory`.
-- **An open setup** gives the bot a last view, `setup`: its own chat, where forged asks and reads the answers,
-  drawn as any chat, at the newest message. `/setup qa` opens it with the keys in the prompt once the setup has
-  started, and `←/→` reaches it like any view. The lead never has it: its setup is in the factory's chat.
-  - The empty prompt says `Answer qa's setup · /setup qa later puts it off`, and where that doesn't fit only
-    `Answer qa's setup`. The footer says `⏎ send to qa's setup`. `work` and `memory` still write to the
-    factory's chat.
-  - Done or put off, it stays until you leave it, then it's gone from the header and the page opens on `work`.
-    From the moment it closes the prompt writes to the factory's chat and says so. A draft stays in the prompt
-    and is never sent by itself. A setup whose run failed is still open.
 
 ## 4. Waiting
 
@@ -501,7 +495,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        $ cargo test --workspace --locked
        in       ~/code/shop
        reason   check the export
-       as you, on this Mac
+       as       you, on this Mac
        1  allow once
        2  allow for this run · recommended
        3  always allow `cargo test …` for qa, on this Mac
@@ -524,7 +518,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        $ cargo test --workspace --locked
        in       ~/code/shop
        reason   check the export
-       as you, on this Mac
+       as       you, on this Mac
          1  allow once
          2  allow for this run · recommended
          3  always allow `cargo test …` for qa, on this Mac
@@ -550,7 +544,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    shop           ◆ asks you │       $ cargo test --workspace --locked
    checkout       ◆ asks you │       in       ~/code/shop
    mobile till               │       reason   check the export
-                             │       as you, on this Mac
+                             │       as       you, on this Mac
    bots                      │         1  allow once
    ▟█▙ lead                  │         2  allow for this run · recommended
    ▙█▟ developer             │         3  always allow `cargo test …` for qa, on this Mac
@@ -570,8 +564,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │   ▛▀▜ designer · checkout · #40 Apple Pay on the web
                              │       ◆ asks you
                              │       │ Which button goes on the cart page?
-                             │         1  black, as Apple's guide shows it
-                             │         2  white with an outline, as the other buttons
+                             │         y  seen
+                             │         n  dismiss it
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │   Write to qa about #85 · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
@@ -595,6 +589,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   alone, and opens whole once lit. Those without room for that are counted: `↓ 2 more`, `↑ 1 more`.
 - **A lit ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
   more lines · forge approval show 7`.
+- **The wheel** opens the next ask that isn't whole, and lights none. The lit one takes keys only while it's whole in
+  view. An answer or `⏎` before that only brings it back.
 - **What an ask holds is what its card shows today,** no less: the command, its folder and secrets, warnings after
   `!`, the files a finished card changed, and every row of what `y` does.
 - **A bot's words** have `│` before them here too, its question and its last message.
@@ -636,7 +632,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ────────────────────────────────────────────────────────────
    Yes, make it▏
 ────────────────────────────────────────────────────────────
-   ⏎ send to lead   esc then ←/→ view                ● on
+   ⏎ send to lead   esc then ←/→ view       ● Forge is on
 ```
 80×24
 ```

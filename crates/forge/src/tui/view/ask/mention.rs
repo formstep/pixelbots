@@ -22,8 +22,10 @@ pub(super) fn asks(card: &mut Card<'_>, m: &MentionAsk) {
 /// That what the bot says may not be its own, if it read from outside.
 fn warn_of_outside(card: &mut Card<'_>, m: &MentionAsk) {
     if m.tainted {
-        let why = format!("! {} had read content from outside", clean(&m.bot));
-        card.text(&[(&why, card.t.bad)]);
+        card.warning(&format!(
+            "! {} had read content from outside",
+            clean(&m.bot)
+        ));
     }
 }
 

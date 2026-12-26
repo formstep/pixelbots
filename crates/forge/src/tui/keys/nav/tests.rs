@@ -191,6 +191,35 @@ fn a_letter_out_of_the_page_does_nothing() {
     assert_eq!(at(&app), (in_project("shop"), Some(View::Board)));
 }
 
+/// In the page they're its own: they change the column, and never the place
+/// or its view, nor on a card or on an ask that takes the keys.
+#[test]
+fn in_the_page_the_arrows_leave_neither_the_place_nor_its_view() {
+    use crate::tui::keys::asks::tests::{ask, settle};
+    let mut app = crate::tui::keys::project::tests::on_board();
+    let board = at(&app);
+    let both = [KeyCode::Right, KeyCode::Left];
+    for key in both.into_iter().flat_map(|key| [key; 9]) {
+        press(&mut app, key);
+        assert_eq!((at(&app), app.keys_on()), (board.clone(), Focus::Within));
+    }
+    press(&mut app, KeyCode::Enter);
+    for key in both {
+        press(&mut app, key);
+        assert_eq!(app.screen, Screen::Card);
+    }
+
+    let mut app = with_bots();
+    app.update(Msg::Asks(vec![ask(7, "all", "cargo test", &["x"])]));
+    app.open_waiting();
+    settle(&mut app);
+    for key in both {
+        assert_eq!(press(&mut app, key), []);
+        assert_eq!(app.screen, Screen::Waiting);
+        assert!(app.live_card().is_some(), "the ask is still asked");
+    }
+}
+
 /// Its chat isn't in view there.
 #[test]
 fn page_keys_do_nothing_on_a_projects_board() {

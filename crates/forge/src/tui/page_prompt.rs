@@ -202,9 +202,6 @@ impl App {
             return None;
         }
         match self.screen {
-            // Once its setup is over, what you write there is for the bot, as
-            // on its other pages.
-            Screen::Chat if self.setup_shown() != self.setup_answered() => Some(About::Bot),
             Screen::Chat => None,
             Screen::Waiting => Some(About::Waiting(self.waiting_selected())),
             Screen::Work | Screen::Memory => Some(About::Bot),

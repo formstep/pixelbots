@@ -465,7 +465,7 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
             let shown = right(&app);
             let page = shown[2..].iter().take_while(|row| !row.starts_with('─'));
             let page: String = page.map(String::as_str).collect();
-            assert_eq!(page.trim(), "", "a chat with nothing in it is blank");
+            assert_eq!(page.trim(), "Nothing here yet.");
         }
     }
 }

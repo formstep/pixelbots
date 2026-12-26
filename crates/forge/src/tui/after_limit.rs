@@ -59,7 +59,8 @@ impl App {
     /// whole: Waiting's item starts settling when it's first there, and again
     /// once it counts a run more.
     pub(super) fn may_go_on_drawn(&mut self, shown: bool, at: Instant) {
-        let shown = shown && self.waiting_selected() == Some(Item::GoOn);
+        let lit = self.waiting_selected() == Some(Item::GoOn);
+        let shown = shown && lit && self.lit_is_whole();
         let runs = may_go_on(&self.runs).into_iter().map(|run| run.number);
         let runs: Vec<u64> = runs.filter(|_| shown).collect();
         self.after_limit.drawn = match self.after_limit.drawn.take() {
@@ -67,6 +68,11 @@ impl App {
             Some((was, since)) if runs.iter().all(|run| was.contains(run)) => Some((runs, since)),
             _ => Some((runs, at)),
         };
+    }
+
+    /// Forget when Waiting's item was first drawn, as if it just came.
+    pub(super) fn go_on_unseen(&mut self) {
+        self.after_limit.drawn = None;
     }
 
     /// `y` on Waiting's item: the runs it counted go on, and none that came

@@ -119,7 +119,6 @@ fn placeholder(app: &App, width: usize) -> String {
     match app.page_about() {
         Some(about) => page_prompt::placeholder(app, about, width),
         None if app.in_project().is_some() => page_prompt::in_a_project(app),
-        None if app.setup_answered().is_some() => page_prompt::to_the_setup(app),
         None => page_prompt::to_the_lead(app, "", " · / commands"),
     }
 }

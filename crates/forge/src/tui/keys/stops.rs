@@ -24,6 +24,10 @@ impl App {
         let Some(stops) = self.to_stop() else {
             return Vec::new();
         };
+        // On Waiting none stops that you don't see.
+        if self.back_to_the_lit() {
+            return Vec::new();
+        }
         // On a card what goes on with it is in view.
         if self.screen == Screen::Chat
             && let Stops::Run(number) = &stops

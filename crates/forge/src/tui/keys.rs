@@ -94,6 +94,7 @@ impl App {
         let held = self.moves.held.take();
         let mut effects = held.map_or_else(Vec::new, Held::loads);
         let done = self.handle(key);
+        self.back_to_the_lit();
         if self.moves.held.is_some() {
             effects.clear();
         }

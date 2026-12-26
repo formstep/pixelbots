@@ -1167,7 +1167,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     sidebar, a bot's `work` and Waiting as a page come, by
     [design/sidebar-screens.md](design/sidebar-screens.md) (the TUI's `the_places_as_drawn` and
     `every_other_page_as_drawn`). A bot's `instructions`, `permissions` and `skills` wait until forged sends
-    them, the faces for card #195. Its words are in the spec's §6.1, §6.3, §10.4 and §17, DESIGN.md, PRODUCT.md
+    them, the faces for card #195. Its words are in the spec's §6.1, §10.4 and §17, DESIGN.md, PRODUCT.md
     and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git

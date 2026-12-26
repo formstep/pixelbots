@@ -6,6 +6,7 @@
 use super::app::{App, Effect, Focus};
 use super::memory::MemoryTab;
 use super::places::{Place, View};
+use super::roll_call;
 use forge::cards::{State, ended, shown, state};
 use forge_proto::{Actor, BotInfo, BotStatus, CardColumn, CardInfo, RunStatus, RunSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -174,7 +175,9 @@ impl App {
         let alone = |run: &&RunSummary| {
             let there = self.projects.named(&run.channel);
             let there = there.map(|project| project.name.as_str());
-            run.bot == bot && run.card.is_none() && !ended(run.status) && there == project
+            // Reading for a roll call is no work (spec §17.2).
+            let works = !ended(run.status) && !roll_call::is_of_one(run);
+            run.bot == bot && run.card.is_none() && works && there == project
         };
         tasks.extend(self.runs.iter().filter(alone).map(Task::Run));
         // The cards done last come last on the board.

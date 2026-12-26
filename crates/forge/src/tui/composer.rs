@@ -15,7 +15,7 @@ pub use writing::{Breaks, Edit, Step, Writing};
 /// Enter: what's previewed is what you confirm, and what's posted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outgoing {
-    /// `all`, a project, or `@bot` for a bot's chat.
+    /// `all`, a project, or a card (`#80`).
     pub channel: String,
     /// What you wrote.
     pub text: String,
@@ -77,7 +77,7 @@ impl Outgoing {
         let named = mentioned
             .iter()
             .any(|(_, name)| *name == bot || called(name) == Some(bot));
-        !self.channel.starts_with('@') && all && !named
+        all && !named
     }
 
     /// What's posted: what you wrote, after the bot it's for where you name

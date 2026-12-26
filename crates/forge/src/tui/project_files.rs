@@ -143,9 +143,9 @@ impl App {
     }
 
     /// The project whose files the runs of the open chat write: its own, and
-    /// in the factory's chat or a bot's setup the main one, once that's known.
+    /// in the factory's chat the main one, once that's known.
     pub(super) fn written_for(&self) -> Option<&str> {
-        if self.current == LEAD_CHAT || self.current.starts_with('@') {
+        if self.current == LEAD_CHAT {
             return self.projects.main().map(|project| project.name.as_str());
         }
         Some(&self.current)

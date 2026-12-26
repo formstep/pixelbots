@@ -370,8 +370,8 @@ fn a_shell_command_shows_in_a_block_with_how_it_ended() {
     assert!(!text.contains("[exit code"), "{text}");
 }
 
-/// The prompt says it, so the page is blank once it's known that nothing
-/// was said.
+/// Once it's known that nothing was said the page says that, where it said
+/// that it loads, unless an ask or a bot at work stands there.
 #[test]
 fn an_empty_chat_says_who_reads_what_you_write() {
     let mut app = app();
@@ -388,12 +388,32 @@ fn an_empty_chat_says_who_reads_what_you_write() {
         ),
     ] {
         app.open(chat);
-        let text = flat(&screen(&app, 120, 32));
-        let loads = format!("{views} loading… {asks}");
-        assert!(text.starts_with(&loads), "{text}");
+        let says = |app: &App, says: &str| {
+            let text = flat(&screen(app, 120, 32));
+            let all = format!("{views} {says} {asks}").replace("  ", " ");
+            assert!(text.starts_with(&all), "{says:?}: {text}");
+        };
+        let row_of = |app: &App, says: &str| {
+            let text = screen(app, 80, 24);
+            let row = format!("       {says}");
+            let at = text.lines().position(|line| line.trim_end() == row);
+            at.unwrap_or_else(|| panic!("no {says:?}: {text}"))
+        };
+        says(&app, "loading…");
+        let loaded_at = row_of(&app, "loading…");
+        assert_eq!(loaded_at, 2, "right under the header");
         crate::tui::messages::tests::none_said(&mut app, chat);
-        let text = flat(&screen(&app, 120, 32));
-        assert!(text.starts_with(&format!("{views} {asks}")), "{text}");
+        says(&app, "Nothing here yet.");
+        assert_eq!(row_of(&app, "Nothing here yet."), loaded_at);
+
+        app.update(Msg::Runs(vec![run(1, chat, RunStatus::Running)]));
+        says(&app, "");
+        app.update(Msg::Runs(Vec::new()));
+        show(&mut app, vec![ask(7, chat, "cargo test", &["cargo test"])]);
+        let text = screen(&app, 120, 32);
+        let says = text.contains("Nothing here yet.");
+        assert_eq!(says, chat == "all", "its asks stand on Waiting: {text}");
+        app.update(Msg::Asks(Vec::new()));
     }
 }
 

@@ -338,14 +338,12 @@ fn the_files_are_asked_for_when_theyre_needed() {
         "the other's stay its own"
     );
     assert!(app.open("shop").contains(&list_of("shop")), "old by now");
-    // What's written in the lead's chat and a bot's is the main project's.
+    // What's written in the factory's chat is the main project's.
     app.open("csv-export");
-    for chat in [LEAD_CHAT, "@qa"] {
-        assert!(app.open(chat).contains(&list_of("shop")), "{chat}");
-        assert_eq!(app.update(changed("shop")), [list_of("shop")], "{chat}");
-        assert_eq!(app.update(changed("csv-export")), [], "{chat}");
-        assert!(app.files_of_project().is_empty(), "{chat} is no project");
-    }
+    assert!(app.open(LEAD_CHAT).contains(&list_of("shop")));
+    assert_eq!(app.update(changed("shop")), [list_of("shop")]);
+    assert_eq!(app.update(changed("csv-export")), []);
+    assert!(app.files_of_project().is_empty(), "it's no project");
     app.open("shop");
     let back = app.update(Msg::Connected {
         daemon: "0.1.0".into(),

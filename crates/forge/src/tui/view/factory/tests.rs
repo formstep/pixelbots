@@ -253,8 +253,10 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     app
 }
 
-/// The page is 164 columns wide beside the sidebar.
-pub(super) const WIDE: (u16, u16) = (194, 44);
+/// Beside the sidebar the page has 134 columns.
+pub(super) const WIDE: (u16, u16) = (164, 44);
+/// And here 164, with room in the list for what the detail beside it says.
+pub(super) const WIDEST: (u16, u16) = (194, 44);
 pub(super) const NARROW: (u16, u16) = (80, 40);
 
 /// The page with `item` picked, and in its detail's place if it's narrow.
@@ -294,15 +296,31 @@ fn each_list_has_all_there_are_with_what_each_is_doing() {
             ],
         ),
     ] {
-        for size in [NARROW, WIDE] {
-            let mut app = acme();
-            let (width, height) = size;
-            app.update(Msg::Resized { width, height });
-            app.open_part(part);
-            let text = screen(&app, width, height);
-            in_order(&text, &lines);
+        for size in [NARROW, WIDE, WIDEST] {
+            let text = listed(part, size);
+            if (part, size) == (Part::Routines, WIDE) {
+                // What starts each is in the detail beside them.
+                let lines = [
+                    "activity · routines",
+                    "review-on-commit on",
+                    "× heal-incident off after failing",
+                    "nightly-e2e next tomorrow",
+                    "board-summary off",
+                ];
+                in_order(&text, &lines);
+            } else {
+                in_order(&text, &lines);
+            }
         }
     }
+}
+
+/// The list `part` of [`acme`] in a terminal `size` big.
+fn listed(part: Part, (width, height): (u16, u16)) -> String {
+    let mut app = acme();
+    app.update(Msg::Resized { width, height });
+    app.open_part(part);
+    screen(&app, width, height)
 }
 
 /// Each of `all` stands on a row of `text` under the one before it.
@@ -409,24 +427,32 @@ fn a_mondays_table_has_todays_row() {
 /// its line or in its detail.
 #[test]
 fn a_paused_routine_isnt_said_to_be_on() {
-    let mut app = on(&Item::Routine("nightly-e2e".into()), WIDE);
-    app.open_part(Part::Routines);
     // As it's drawn: the list and the detail stand side by side.
     let shows = |app: &App, all: &[&str]| {
-        let text = screen(app, WIDE.0, WIDE.1);
+        let text = screen(app, app.panes.width, app.panes.height);
         for said in all {
             assert!(text.contains(said), "{said}: {text}");
         }
         text
     };
-    shows(&app, &["on a commit to main   on ", "next "]);
-    let mut list = app.routines.list.clone().expect("listed");
-    list.paused_at_ms = Some(5);
-    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
-    let paused = ["every night at 02:00  paused", "off after failing"];
-    let text = shows(&app, &paused);
-    for gone in ["on a commit to main   on ", "next "] {
-        assert!(!text.contains(gone), "{gone}: {text}");
+    for (size, is_on, paused) in [
+        (
+            WIDEST,
+            "on a commit to main   on ",
+            "every night at 02:00  paused",
+        ),
+        (WIDE, "review-on-commit  on ", "nightly-e2e       paused"),
+    ] {
+        let mut app = on(&Item::Routine("nightly-e2e".into()), size);
+        app.open_part(Part::Routines);
+        shows(&app, &[is_on, "next "]);
+        let mut list = app.routines.list.clone().expect("listed");
+        list.paused_at_ms = Some(5);
+        app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+        let text = shows(&app, &[paused, "off after failing"]);
+        for gone in [is_on, "next "] {
+            assert!(!text.contains(gone), "{gone}: {text}");
+        }
     }
 }
 

@@ -183,9 +183,6 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
 
 /// `⏎` on a message: whom or what it goes to.
 fn sends_to(app: &App) -> std::borrow::Cow<'static, str> {
-    if let Some(bot) = app.setup_answered() {
-        return format!("send to {}'s setup", clean(bot)).into();
-    }
     let to = match app.page_about() {
         // The page or the prompt's rule says it.
         Some(About::Bot) => Some(app.work.bot.as_str()),
@@ -518,18 +515,33 @@ fn waiting(app: &App) -> Vec<Hint> {
     if app.waiting() > 1 {
         keys.push(Hint::new("↑/↓", "ask"));
     }
+    // Until it's whole in view its keys only bring it back.
+    let whole = app.lit_is_whole();
     match (app.waiting_selected(), app.card()) {
+        _ if !whole => {}
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.push(Hint::new("^c", "stop it")),
         (Some(Item::GoOn), _) => keys.push(Hint::new("y", "go on")),
         (Some(Item::Ask(_)), Some(card)) => keys.extend(answered_by(app, &card.ask)),
         _ => {}
     }
-    let opens = app.waiting_selected().and_then(|item| opens(app, item));
-    keys.extend(opens.map(|what| Hint::new("⏎", format!("open {what}"))));
+    let does = app.waiting_selected().and_then(|item| {
+        if whole {
+            opens(app, item).map(|what| format!("open {what}"))
+        } else {
+            Some(format!("back to {}", its_name(app, item)))
+        }
+    });
+    keys.extend(does.map(|does| Hint::new("⏎", does)));
     keys.push(hint::to_prompt(app));
     keys.push(hint::out(app));
     keys
+}
+
+/// What `item` is called where it isn't in view: its card, if it's on one.
+fn its_name(app: &App, item: Item) -> String {
+    let card = app.arose_in(item).and_then(card_of);
+    card.map_or("the ask".into(), |card| format!("#{card}"))
 }
 
 /// The keys of the answers to the lit ask, which its card says each of:

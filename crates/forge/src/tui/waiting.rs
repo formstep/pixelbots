@@ -11,7 +11,9 @@
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
 //! takes its place is new on screen, and its card settles before it takes
-//! a key (spec §17.3).
+//! a key (spec §17.3). What the wheel opens beside it is `opened`'s.
+
+mod opened;
 
 use crate::tui::app::{App, Effect, Focus, Request};
 use crate::tui::mentions::Stands;
@@ -40,6 +42,8 @@ pub enum Item {
 pub struct Selection {
     picked: Option<Item>,
     place: usize,
+    /// The one the wheel opened since your last key.
+    opened: Option<Item>,
 }
 
 impl App {
@@ -103,8 +107,11 @@ impl App {
     }
 
     /// A key of the selected item's own: what it offers, else an answer its
-    /// ask's card shows.
+    /// ask's card shows. While it isn't whole in view they only bring it back.
     fn item_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if self.back_to_the_lit() {
+            return Vec::new();
+        }
         match (key.code, self.waiting_selected()) {
             (KeyCode::Char('y'), Some(Item::GoOn)) => self.let_them_go_on(),
             (_, Some(Item::GoOn)) => Vec::new(),
@@ -134,6 +141,7 @@ impl App {
         self.waiting_at = Selection {
             picked: Some(items[next]),
             place: next,
+            opened: None,
         };
         Vec::new()
     }
@@ -145,6 +153,7 @@ impl App {
             self.waiting_at = Selection {
                 picked: Some(item),
                 place,
+                opened: None,
             };
         }
     }

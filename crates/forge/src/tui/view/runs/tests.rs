@@ -54,8 +54,8 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         if height == 40 {
             // Under 30 rows the list keeps a third: run #5's second line
             // is below it there.
-            let waits = "the factory's chat · shop · waits: que";
-            assert!(text.contains(waits), "{text}");
+            let waits = "from the factory's chat · waits: question";
+            assert!(text.contains(waits), "its project is left out: {text}");
         }
         let asks = "Write to lead about run #7";
         let said = text.matches("run #7").count() - text.matches(asks).count();
@@ -465,18 +465,56 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
         width: 164,
         height: 40,
     });
-    let whole = "documentation-writer · from #release-notes-for-customers · storefront · waits: \
-                 question";
+    // Its line says only what it waits for: the rest didn't fit whole.
+    let whole = "documentation-writer · from #release-notes-for-customers · storefront";
     let text = screen(&app, 164, 40);
     assert!(flat(&text).contains(whole), "{text}");
+    assert_eq!(text.matches("waits: question").count(), 2, "each: {text}");
     press(&mut app, KeyCode::Down);
     let text = screen(&app, 164, 40);
-    assert_eq!(text.matches("waits: question").count(), 1, "{text}");
+    assert_eq!(text.matches("waits: question").count(), 2, "each: {text}");
     assert_eq!(
         text.matches("waiting ").count(),
         3,
         "header and lines: {text}"
     );
+}
+
+/// The list leaves out whole parts of a run's second line, never the end of
+/// one: its project first, then where it came from.
+#[test]
+fn a_run_whose_second_line_is_too_long_leaves_out_whole_parts() {
+    let line = |channel: &str, project: &str, tainted: bool| {
+        let mut app = app();
+        app.open_part(Part::Runs);
+        let mut waits = run(5, channel, RunStatus::Waiting);
+        waits.wait_reason = Some(WaitReason::Question);
+        waits.project = project.into();
+        waits.tainted = tainted;
+        app.update(Msg::Runs(vec![waits]));
+        let text = screen(&app, 60, 24);
+        let rows: Vec<&str> = text.lines().collect();
+        let at = rows.iter().position(|row| row.contains("run #5 "));
+        rows[at.expect("its line") + 1].trim().to_owned()
+    };
+    for (channel, project, tainted, says) in [
+        ("ops", "shop", false, "from #ops · shop · waits: question"),
+        (
+            "all",
+            "shop",
+            false,
+            "from the factory's chat · waits: question",
+        ),
+        ("all", "shop", true, "waits: question · ! tainted"),
+        (
+            "ops",
+            "customer-portal",
+            true,
+            "from #ops · waits: question · ! tainted",
+        ),
+    ] {
+        assert_eq!(line(channel, project, tainted), says);
+    }
 }
 
 /// However long a run's second line is, what it waits for is said whole, and

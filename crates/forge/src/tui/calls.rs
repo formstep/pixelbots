@@ -410,10 +410,6 @@ async fn knowledge(
 /// A call for `/setup`; what forged refused is said as it said it.
 async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
     let reply = match call {
-        SetupCall::Open => {
-            let list = client.call(method::SETUP_LIST, SetupListParams { factory });
-            return SetupMsg::Open(list.await.ok());
-        }
         SetupCall::List => client
             .call(method::SETUP_LIST, SetupListParams { factory })
             .await
@@ -421,7 +417,7 @@ async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> Set
         SetupCall::Start(bot) => client
             .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
             .await
-            .map(|s| SetupMsg::Started(s.run.bot)),
+            .map(|_| SetupMsg::Started),
         SetupCall::Later(bot) => client
             .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
             .await

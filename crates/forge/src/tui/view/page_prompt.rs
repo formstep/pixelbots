@@ -306,13 +306,6 @@ pub(super) fn in_a_project(app: &App) -> String {
     format!("Write to {project}{} · / commands", a_bot(app))
 }
 
-/// What you could write where a bot's open setup asks you, and how to put
-/// that off.
-pub(super) fn to_the_setup(app: &App) -> String {
-    let bot = clean(&app.work.bot);
-    format!("Answer {bot}'s setup · /setup {bot} later puts it off")
-}
-
 /// What you could write to the factory's lead, `about` something, and what
 /// else there is to say of it.
 pub(super) fn to_the_lead(app: &App, about: &str, more: &str) -> String {

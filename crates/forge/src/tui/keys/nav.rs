@@ -107,6 +107,7 @@ impl App {
             self.leave_card();
         }
         self.moves.turned = false;
+        self.back_to_the_lit();
         self.focus = screen.focus(focus);
         std::mem::replace(&mut self.screen, screen)
     }
@@ -159,7 +160,6 @@ impl App {
         view: Option<View>,
         focus: Focus,
     ) -> Vec<Effect> {
-        let setup;
         let (screen, chat) = match (place, view) {
             (Place::Waiting, _) => (Screen::Waiting, Some(LEAD_CHAT)),
             (Place::Knowledge, _) => (Screen::Knowledge, None),
@@ -171,11 +171,6 @@ impl App {
             // What it works on is in every project, and what you write to it
             // stands in the factory's chat.
             (Place::Bot(_), Some(View::Memory)) => (Screen::Memory, Some(LEAD_CHAT)),
-            // Its setup asks and reads the answers in its own chat.
-            (Place::Bot(bot), Some(View::Setup)) => {
-                setup = format!("@{bot}");
-                (Screen::Chat, Some(setup.as_str()))
-            }
             (Place::Bot(_), _) => (Screen::Work, Some(LEAD_CHAT)),
             (Place::Project(name), view) => {
                 let screen = match view {
