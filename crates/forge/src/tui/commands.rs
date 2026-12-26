@@ -416,8 +416,8 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 10] = [
-    "esc, then ←/→ change the screen (the lead, projects, knowledge, factory, settings); \
-     ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
+    "←/→ change the screen (the lead, projects, knowledge, factory, settings) from any list, \
+     and from the lead's chat after esc; ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
     "a project has its chat, what it's about, and its cards in columns: the arrows move \
      between them, ⏎ opens one, and esc leads back, and then to all projects",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest",

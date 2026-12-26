@@ -27,6 +27,11 @@ fn what_waits() -> Hint {
     Hint::new("tab", "what waits")
 }
 
+/// How the arrows leave a list. The header's tabs say it too.
+fn to_other_tabs() -> Hint {
+    hint::screens().going(Goes::Next)
+}
+
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
     let mode = app.key_mode();
@@ -76,7 +81,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys
         }
         KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
-        KeyMode::Navigating(screen) => navigating(app, screen),
+        KeyMode::Navigating(_) => in_a_chat(app),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Project => project::page_hints(app),
             Screen::Card => project::card_hints(app),
@@ -224,31 +229,6 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     }
 }
 
-/// Moving around: the arrows first, then how to get back to work; under a
-/// page `tab` writes.
-fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
-    let down = match screen {
-        Screen::Chat => return in_a_chat(app),
-        Screen::Factory => Some(app.factory.part.name()),
-        Screen::Knowledge => Some("documents"),
-        Screen::Settings => Some("settings"),
-        // They're a list, and nothing beside it to go around in.
-        Screen::Projects
-        | Screen::Project
-        | Screen::Card
-        | Screen::ProjectFiles
-        | Screen::About
-        | Screen::Waiting
-        | Screen::Memory => None,
-    };
-    let mut keys = vec![hint::screens()];
-    keys.extend(down.map(|to| Hint::new("↓", to)));
-    if app.has_page_prompt() {
-        keys.extend(hint::prompt(app));
-    }
-    keys
-}
-
 /// Moving around from the lead's chat or a bot's: the arrows scroll. In the
 /// lead's `tab` opens what waits; in a bot's `esc` goes back to where you
 /// opened it, and `tab` opens its memory.
@@ -284,8 +264,7 @@ fn projects(app: &App) -> Vec<Hint> {
         keys.push(Hint::new("⏎", "open"));
     }
     keys.extend(hint::prompt(app));
-    // They have another way there: the header's tabs.
-    keys.push(hint::screens().going(Goes::Next));
+    keys.push(to_other_tabs());
     keys
 }
 
@@ -301,14 +280,16 @@ fn memory(app: &App) -> Vec<Hint> {
         keys.extend([("e", "edit"), ("d", "delete")]);
     }
     keys.extend([("a", "add"), ("u", order), ("tab", "chat"), ("esc", "back")]);
-    fixed(&keys)
+    let mut keys = fixed(&keys);
+    keys.push(to_other_tabs());
+    keys
 }
 
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value or disconnects a server. `space`
 /// and `s` do as `⏎` where they switch or set, unsaid. A value is typed
-/// hidden. While `↑`/`↓` read past the selected line, only they and `esc`
-/// are said.
+/// hidden. While `↑`/`↓` read past the selected line, only they and the
+/// way out are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
@@ -321,7 +302,7 @@ fn settings(app: &App) -> Vec<Hint> {
     }
     // Nothing acts on a line you've read past.
     if !crate::tui::view::settings_picked_shown(app) {
-        hints.push(Hint::new("esc", "screens"));
+        hints.push(to_other_tabs());
         return hints;
     }
     let mut keys = Vec::new();
@@ -354,8 +335,8 @@ fn settings(app: &App) -> Vec<Hint> {
         (_, Some(SecretItem::Server(_))) => keys.push(("⏎", "connect")),
         _ => {}
     }
-    keys.push(("esc", "screens"));
     hints.extend(fixed(&keys));
+    hints.push(to_other_tabs());
     hints
 }
 
@@ -406,14 +387,12 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
     keys
 }
 
-/// Around the screens with no factory: the chat asks for one, Settings has
-/// the app's own look, and the others have nothing to step into.
+/// Around the screens with no factory: the chat asks for one, and the others
+/// but Settings have nothing to show.
 fn no_factory(app: &App) -> Vec<Hint> {
     let mut keys = vec![hint::screens()];
-    match app.screen {
-        Screen::Chat => keys.push(Hint::new("⏎", "make a factory")),
-        Screen::Settings => keys.push(Hint::new("↓", "settings")),
-        _ => {}
+    if app.screen == Screen::Chat {
+        keys.push(Hint::new("⏎", "make a factory"));
     }
     keys.extend(hint::hides(app));
     keys
@@ -492,7 +471,7 @@ fn knowledge(app: &App) -> Vec<Hint> {
         };
         keys.push(Hint::new("t", group));
     }
-    keys.push(Hint::new("esc", "screens"));
+    keys.push(to_other_tabs());
     keys
 }
 
@@ -539,10 +518,11 @@ fn list(app: &App) -> Vec<Hint> {
     if app.can_pause() {
         keys.push(("p", "pause all"));
     }
-    if !app.factory.open {
-        keys.push(("esc", if page { "factory" } else { "screens" }));
+    if page && !app.factory.open {
+        keys.push(("esc", "factory"));
     }
     hints.extend(fixed(&keys));
+    hints.push(to_other_tabs());
     hints
 }
 
@@ -567,6 +547,7 @@ fn log(app: &App) -> Vec<Hint> {
     let mut keys = fixed(&[("↑/↓", "move")]);
     keys.extend(hint::prompt(app));
     keys.extend(fixed(&[("f", "find"), ("esc", esc)]));
+    keys.push(to_other_tabs());
     keys
 }
 
@@ -585,6 +566,7 @@ fn runs(app: &App) -> Vec<Hint> {
         _ => {}
     }
     keys.push(Hint::new("esc", app.factory.back.name()));
+    keys.push(to_other_tabs());
     keys
 }
 
@@ -597,6 +579,10 @@ fn waiting(app: &App) -> Vec<Hint> {
     }
     keys.extend(waiting_item(app));
     keys.push(Hint::new("esc", "back to the chat"));
+    // An ask that has the keys has them too.
+    if app.waiting_ask().is_none() {
+        keys.push(to_other_tabs());
+    }
     keys
 }
 
@@ -765,7 +751,7 @@ mod tests {
             app.update(Msg::Runs(vec![run(1, "all", status)]));
             let all = format!(
                 "↑/↓ run · tab ask · ⇧tab hide · {keys}esc factory · \
-                 / commands · ! shell"
+                 ←/→ screens · / commands · ! shell"
             );
             assert_eq!(hint_line(&app), all, "{status:?}");
         }

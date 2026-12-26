@@ -4,7 +4,7 @@
 
 use super::text::tail_cut;
 use super::{Theme, avatar};
-use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
+use crate::tui::app::{App, Build, Connection, Part, Screen};
 use crate::tui::keys::{Goes, Hint, hints};
 use crate::tui::looking::Search;
 use crate::tui::roll_call;
@@ -24,9 +24,6 @@ use ratatui::text::{Line, Span};
 const MARGIN: usize = super::MARGIN as usize;
 
 /// The header, and the rule under it with the current tab underlined.
-/// While you navigate, the current tab stands between `‹` and `›`: that's
-/// what ←/→ move. They have a column of the gaps beside it, so nothing
-/// moves.
 pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, rule: Rect) {
     let width = usize::from(line.width);
     let fitted = Fitted::of(app, width);
@@ -46,11 +43,6 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
             let under = part(rule, at, wide);
             let bar = "━".repeat(usize::from(under.width));
             frame.render_widget(Span::styled(bar, t.accent), under);
-        }
-        if current && app.focus == Focus::Navigating {
-            frame.buffer_mut().set_style(own, t.picked);
-            frame.render_widget(Span::styled("‹", t.accent), part(line, at - 1, 1));
-            frame.render_widget(Span::styled("›", t.accent), part(line, at + wide, 1));
         }
         let spot = part(tabs, at - beside, wide + 2 * beside);
         app.spots.note(spot, Target::Tab(tab));
@@ -544,45 +536,33 @@ pub(super) fn edge(frame: &mut Frame<'_>, area: Rect) {
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
-    use crate::tui::app::{Effect, Msg};
+    use crate::tui::app::{Effect, Focus, Msg};
     use crate::tui::keys::tests::run;
     use crate::tui::projects::tests::{listed, project, shop};
     use forge_proto::{BotInfo, BotStatus};
 
+    /// Only its rule tells the current tab: nothing in the header changes as
+    /// you leave the prompt.
     #[test]
-    fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
+    fn the_header_is_the_same_out_of_the_prompt() {
         let mut app = app();
-        let typing = screen(&app, 100, 24);
-        assert!(
-            typing.starts_with("   ✹ Travis  projects  knowledge  factory"),
-            "{typing}"
-        );
+        let header = |app: &App, t: &Theme| {
+            let drawn = buffer(app, t, 100, 24);
+            drawn.content()[..200].to_vec()
+        };
+        let color = Theme::color();
+        let writing = [&color, &Theme::plain()].map(|t| header(&app, t));
         app.focus = Focus::Navigating;
+        assert_eq!([&color, &Theme::plain()].map(|t| header(&app, t)), writing);
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  ‹✹ Travis› projects  knowledge  factory"),
+            text.starts_with("   ✹ Travis  projects  knowledge  factory"),
             "{text}"
         );
+        let footer = text.lines().last().expect("a footer");
         assert!(
-            text.lines()
-                .last()
-                .unwrap()
-                .starts_with("   ←/→ screens   ⏎ or type to write  "),
-            "{text}"
-        );
-        app.screen = Screen::Factory;
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.starts_with("   ✹ Travis  projects  knowledge ‹factory›"),
-            "nothing else moves: {text}"
-        );
-        assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
-        let plain = buffer(&app, &Theme::plain(), 100, 24);
-        assert!(
-            plain[(34, 0)]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED),
-            "without color the tab is reversed"
+            footer.starts_with("   ←/→ screens   ⏎ or type to write  "),
+            "{footer}"
         );
     }
 

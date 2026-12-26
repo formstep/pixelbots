@@ -498,12 +498,10 @@ fn the_selected_run_stays_selected_when_another_starts() {
         Msg::Runs(runs.collect())
     };
     let mut app = App::default();
-    app.open_part(Part::Runs);
-    app.focus = Focus::Navigating;
     app.update(list(&[2, 1]));
     app.update(list(&[3, 2, 1]));
     assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");
-    app.focus = Focus::Within;
+    app.open_part(Part::Runs);
     app.update(list(&[4, 3, 2, 1]));
     assert_eq!(app.runs[app.run_cursor].number, 3);
     app.update(list(&[4]));

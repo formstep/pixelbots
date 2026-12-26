@@ -301,7 +301,6 @@ impl App {
             return Vec::new();
         }
         match (key.code, &line) {
-            (KeyCode::Esc, _) => self.step_out(),
             (KeyCode::Up | KeyCode::Char('k'), _) => self.walk_on(false),
             (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
@@ -334,8 +333,7 @@ impl App {
     }
 
     /// `↓` (`down`) or `↑`: the next line or the one before, or on through
-    /// rows no line stands on that haven't been shown yet; up from the
-    /// first line and the page's top, the header again.
+    /// rows no line stands on that haven't been shown yet.
     fn walk_on(&mut self, down: bool) {
         let walk = view::settings_walk(self, down);
         self.walk(walk, if down { 1 } else { -1 });
@@ -349,7 +347,6 @@ impl App {
                 self.settings.read = None;
             }
             SettingsWalk::Read(top) => self.settings.read = Some(top),
-            SettingsWalk::Out => self.step_out(),
             SettingsWalk::Stay => {}
         }
     }
@@ -598,8 +595,11 @@ pub(crate) mod tests {
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Navigating, "up from the top");
+        for key in [KeyCode::Up, KeyCode::Esc] {
+            press(&mut app, key);
+            assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+            assert_eq!(app.settings_line(), Line::default(), "it stays there");
+        }
     }
 
     #[test]
@@ -639,31 +639,31 @@ pub(crate) mod tests {
         let rows = [
             (
                 Line::Mac(Setting::Details),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   tab ask   ⏎ give it back   esc screens",
+                "↑/↓ setting   tab ask   ⏎ give it back   ←/→ screens",
             ),
             (
                 Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
             ),
             (
                 Line::Routine("heal-incident".into()),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   tab ask   ⏎ replace   d delete   esc screens",
+                "↑/↓ setting   tab ask   ⏎ replace   d delete   ←/→ screens",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   tab ask   ⏎ connect   esc screens",
+                "↑/↓ setting   tab ask   ⏎ connect   ←/→ screens",
             ),
         ];
         for (line, footer) in rows {
@@ -675,18 +675,18 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ take it   esc screens"
+            "↑/↓ setting   tab ask   ⏎ take it   ←/→ screens"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ set   esc screens"
+            "↑/↓ setting   tab ask   ⏎ set   ←/→ screens"
         );
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   esc screens"
+            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   ←/→ screens"
         );
     }
 }

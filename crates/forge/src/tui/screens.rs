@@ -49,11 +49,6 @@ impl Screen {
         }
     }
 
-    /// Whether it has a list of its own for the keys to step into.
-    pub fn has_list(self) -> bool {
-        self != Self::Chat
-    }
-
     /// Whether all it shows is a factory's: the chat asks for the first
     /// one, and Settings has the app's own look too.
     pub fn of_a_factory(self) -> bool {
@@ -61,16 +56,13 @@ impl Screen {
     }
 
     /// The focus this screen can have that is nearest to `wanted`: a chat
-    /// has no list, Memory and Waiting are only a list, and from the
-    /// projects' pages ←/→ change the screen already.
+    /// has no list, and every other screen is one, which ←/→ leave for
+    /// another tab. Memory and Waiting are only that.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Memory | Self::Waiting, _)
-            | (
-                Self::Projects | Self::Project | Self::Card | Self::ProjectFiles | Self::About,
-                Focus::Navigating,
-            ) => Focus::Within,
+            (Self::Chat, wanted) => wanted,
+            (Self::Memory | Self::Waiting, _) | (_, Focus::Navigating) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
@@ -117,10 +109,11 @@ pub enum Focus {
     /// Writing in the composer, the chat's or under a page: letters are
     /// text.
     Typing,
-    /// Moving around: ←/→ change the screen.
+    /// Out of a chat's prompt: ↑/↓ scroll what's said, and ←/→ change the
+    /// tab. No other screen has it.
     Navigating,
     /// In a screen's own list or text (a project's cards, the runs, what's
-    /// said on a card): arrows move in it and letters act on what's
-    /// selected.
+    /// said on a card): ↑/↓ move in it, ←/→ change the tab and
+    /// letters act on what's selected.
     Within,
 }

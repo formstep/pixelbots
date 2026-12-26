@@ -90,8 +90,6 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.step_overview(1),
             KeyCode::Home => self.step_overview(isize::MIN),
             KeyCode::End => self.step_overview(isize::MAX),
-            KeyCode::Left => return self.step_tab(-1),
-            KeyCode::Right => return self.step_tab(1),
             KeyCode::Enter => return self.open_lit_project(),
             _ => {}
         }

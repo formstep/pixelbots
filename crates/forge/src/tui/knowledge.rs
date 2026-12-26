@@ -195,11 +195,7 @@ impl App {
 
     /// A key in the Knowledge screen's list.
     pub(super) fn knowledge_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let at = self.document_at();
         match key.code {
-            KeyCode::Esc => self.step_out(),
-            // Up from the first document is the header again.
-            KeyCode::Up | KeyCode::Char('k') if at == 0 => self.step_out(),
             KeyCode::Up | KeyCode::Char('k') => return self.step_document(-1),
             KeyCode::Down | KeyCode::Char('j') => return self.step_document(1),
             KeyCode::Char(' ') => {
@@ -338,10 +334,8 @@ pub(crate) mod tests {
     #[test]
     fn arrows_pick_a_document_and_space_pins_it() {
         let mut app = with_bots();
-        app.show(Screen::Knowledge, Focus::Navigating);
+        app.show(Screen::Knowledge, Focus::Within);
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.focus, Focus::Within);
         let effects = app.key(KeyEvent::from(KeyCode::Down));
         assert_eq!(requests(&effects), [KnowledgeCall::Get(2)]);
         let effects = app.key(KeyEvent::from(KeyCode::Char(' ')));
@@ -365,8 +359,11 @@ pub(crate) mod tests {
                 pinned: false
             }]
         );
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Navigating, "up from the first");
+        for key in [KeyCode::Up, KeyCode::Esc] {
+            press(&mut app, key);
+            assert_eq!((app.screen, app.focus), (Screen::Knowledge, Focus::Within));
+        }
+        assert_eq!(app.knowledge.current().map(|a| a.id), Some(2), "the first");
     }
 
     #[test]

@@ -69,15 +69,15 @@ pub enum Walk {
     /// Leave the selection where it is and show the page from this row:
     /// rows no line stands on haven't been shown on the way yet.
     Read(usize),
-    /// Up from the first line, with the page's top shown: the header.
-    Out,
-    /// The page's end is shown, and no line follows.
+    /// The page's end is shown, and no line follows; or its top, and none
+    /// comes before.
     Stay,
 }
 
 /// What `↓` (`down`) or `↑` does with the Settings screen in the body
 /// `area`. Down, it reads on by a screen less 2 rows while the next line's
-/// view would skip rows below this view, or after the last line until the
+/// view would skip rows below this view, while what's said of this line goes
+/// on below it, or after the last line until the
 /// page's end shows; it reads on too while the selected line is below the
 /// view. Up mirrors it: it reads back while the selected line is above the
 /// view, or while the line before's view would skip rows above this one,
@@ -87,7 +87,7 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     let (width, height) = size(area);
     let (page, top) = shown(app, &t, (width, height));
     let Some(Range { start, .. }) = page.picked else {
-        return if down { Walk::Stay } else { Walk::Out };
+        return Walk::Stay;
     };
     let step = height.saturating_sub(2).max(1);
     let lines = app.settings_lines();
@@ -101,8 +101,12 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     if down {
         let last_top = page.rows.len().saturating_sub(height);
         let next = at.and_then(|at| lines.get(at + 1));
+        let cut = page
+            .help
+            .as_ref()
+            .is_some_and(|help| help.end > top + height);
         let unread = match next {
-            _ if start >= top + height => true,
+            _ if start >= top + height || cut => true,
             Some(next) => view_of(next).0 > shown_end,
             None => top < last_top,
         };
@@ -123,7 +127,7 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     match (unread, before) {
         (true, _) => Walk::Read(top.saturating_sub(step)),
         (false, Some(_)) => Walk::Move,
-        (false, None) => Walk::Out,
+        (false, None) => Walk::Stay,
     }
 }
 
@@ -407,6 +411,7 @@ fn help(setting: Setting) -> &'static [&'static str] {
         Setting::Details => &[
             "Each step, run and step numbers, ids, paths and tokens, on every screen.",
             "v shows or hides them in any list, and /details in a chat.",
+            "The factory page always shows them.",
         ],
         Setting::Colors => {
             &["Off, the screen has no color at all; a status still has its glyph and its word."]

@@ -91,7 +91,7 @@ fn seen(app: &App, seen: &mut std::collections::HashSet<String>) {
 }
 
 /// Spec §17.2: ↓ from the first line to the page's end shows every row of
-/// it, and ↑ from there back to the header does too, at heights from 10
+/// it, and ↑ from there back does too, at heights from 10
 /// rows over the prompt, where only rows no line stands on lie between some lines.
 #[test]
 fn walking_down_and_back_up_shows_every_row_at_any_height() {
@@ -116,23 +116,17 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
                     let (page, _) = page_text(&app);
                     let mut rows = std::collections::HashSet::new();
                     if code == KeyCode::Down {
-                        // ↑ on the first line reads up to the page's top,
-                        // then leaves for the header; ↓ comes back.
+                        // ↑ on the first line reads up to the page's top.
                         seen(&app, &mut rows);
                         press(&mut app, KeyCode::Up);
                         seen(&app, &mut rows);
-                        if app.focus != Focus::Within {
-                            press(&mut app, KeyCode::Down);
-                        }
                     }
                     for _ in 0..200 {
                         seen(&app, &mut rows);
-                        let before = (app.settings_line(), app.settings.read, app.focus);
+                        let before = (app.settings_line(), app.settings.read);
                         let (_, was) = page_text(&app);
                         press(&mut app, code);
-                        if (app.settings_line(), app.settings.read, app.focus) == before
-                            || app.focus != Focus::Within
-                        {
+                        if (app.settings_line(), app.settings.read) == before {
                             break;
                         }
                         if app.settings.read.is_some() && app.settings.read != before.1 {
@@ -195,7 +189,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     assert!(!crate::tui::view::settings_picked_shown(&app));
     assert_eq!(
         hint_line(&app),
-        "↑/↓ setting · tab ask · ⇧tab hide · esc screens · / commands · ! shell"
+        "↑/↓ setting · tab ask · ⇧tab hide · ←/→ screens · / commands · ! shell"
     );
     for key in [
         KeyCode::Enter,
@@ -299,38 +293,23 @@ fn the_settings_screen_lists_this_macs_display() {
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
     // At 66 columns the five tabs fit 2 apart beside what waits on you;
     // narrower, they close up, then the count's word goes.
-    for (focus, width, tabs) in [
+    for (width, tabs) in [
         (
-            Focus::Within,
             66,
             "   ✹ lead  projects  knowledge  factory  settings   ◆ 0 waiting",
         ),
         (
-            Focus::Navigating,
-            66,
-            "   ✹ lead  projects  knowledge  factory ‹settings›  ◆ 0 waiting",
-        ),
-        (
-            Focus::Navigating,
-            61,
-            "   ✹ lead projects knowledge factory‹settings› ◆ 0 waiting",
-        ),
-        (
-            Focus::Within,
             61,
             "   ✹ lead projects knowledge factory settings  ◆ 0 waiting",
         ),
         (
-            Focus::Within,
             58,
             "   ✹ lead projects knowledge factory settings       ◆ 0",
         ),
     ] {
-        app.focus = focus;
         let narrow = screen(&app, width, 20);
         assert_eq!(narrow.lines().next(), Some(tabs), "{narrow}");
     }
-    app.focus = Focus::Within;
 
     press(&mut app, KeyCode::Enter);
     select(&mut app, Setting::Mouse);

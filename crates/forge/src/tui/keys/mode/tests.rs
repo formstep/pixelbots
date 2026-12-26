@@ -88,8 +88,8 @@ pub(super) fn on(screen: Screen, focus: Focus) -> App {
     app
 }
 
-fn knowledge(focus: Focus) -> App {
-    let mut app = on(Screen::Knowledge, focus);
+fn knowledge() -> App {
+    let mut app = on(Screen::Knowledge, Focus::Within);
     app.update(Msg::Knowledge(KnowledgeMsg::Listed(documents())));
     app.update(Msg::Knowledge(KnowledgeMsg::Shown {
         id: 1,
@@ -344,7 +344,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         prompts::written(prompts::on_an_open_card(), "split it")
     }),
     ("under the knowledge, a message", || {
-        prompts::written(knowledge(Focus::Within), "split it")
+        prompts::written(knowledge(), "split it")
     }),
     ("under the runs, a message", || {
         prompts::written(runs(Part::Runs), "again")
@@ -386,11 +386,6 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app.current = "@developer".into();
         app
     }),
-    ("navigating the knowledge", || knowledge(Focus::Navigating)),
-    ("navigating runs", || on(Screen::Factory, Focus::Navigating)),
-    ("navigating settings", || {
-        on(Screen::Settings, Focus::Navigating)
-    }),
     ("navigating the chat, its prompt hidden", || {
         hidden(on(Screen::Chat, Focus::Navigating))
     }),
@@ -402,9 +397,10 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("in the board's cards, the prompt hidden", || {
         hidden(on_board())
     }),
-    ("in the knowledge, the prompt hidden", || {
-        hidden(knowledge(Focus::Within))
-    }),
+    (
+        "in the knowledge, the prompt hidden",
+        || hidden(knowledge()),
+    ),
     ("under the hidden board, a message", || {
         prompts::written(hidden(on_board()), "split it")
     }),
@@ -462,7 +458,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         show(&mut app, vec![ask(7, "#64", "ls", &["ls"])]);
         app
     }),
-    ("in the knowledge", || knowledge(Focus::Within)),
+    ("in the knowledge", knowledge),
     ("in the runs", || runs(Part::Runs)),
     ("in the runs, a run of 40 steps", || {
         let mut app = runs(Part::Runs);
@@ -862,12 +858,8 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
-    for screen in [
-        Screen::Chat,
-        Screen::Knowledge,
-        Screen::Factory,
-        Screen::Settings,
-    ] {
+    // Without a factory any other screen has only the way to the next.
+    for screen in [Screen::Chat, Screen::Projects] {
         assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
     }
     for screen in [

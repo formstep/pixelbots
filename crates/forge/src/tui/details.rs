@@ -55,7 +55,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Ran {
     app.switch_details();
     app.note(match app.details {
         Level::Details => "details show on every screen · /details hides them",
-        Level::Overview => "details are hidden on every screen · /details shows them",
+        Level::Overview => "details are hidden · /details shows them",
     });
     Ok(Vec::new())
 }
@@ -119,14 +119,15 @@ mod tests {
     }
 
     #[test]
-    fn v_is_a_letter_while_typing_and_nothing_while_navigating() {
+    fn v_is_a_letter_in_a_chat_in_its_prompt_or_out_of_it() {
         let mut app = with_bots();
         type_text(&mut app, "v");
         assert_eq!(app.composer.text(), "v", "typed");
         assert!(!app.details.shown());
-        app.show(Screen::Knowledge, Focus::Navigating);
-        assert_eq!(press(&mut app, KeyCode::Char('v')), []);
-        assert!(!app.details.shown(), "not from the header");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('v'));
+        assert_eq!(app.composer.text(), "vv");
+        assert!(!app.details.shown());
     }
 
     #[test]
@@ -134,10 +135,7 @@ mod tests {
         let mut app = with_bots();
         for (shown, says) in [
             (true, "details show on every screen · /details hides them"),
-            (
-                false,
-                "details are hidden on every screen · /details shows them",
-            ),
+            (false, "details are hidden · /details shows them"),
         ] {
             type_text(&mut app, "/details");
             press(&mut app, KeyCode::Enter);

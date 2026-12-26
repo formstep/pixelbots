@@ -412,12 +412,6 @@ impl App {
         match key.code {
             KeyCode::Esc if self.factory.open => self.factory.open = false,
             KeyCode::Esc if self.factory.part != Part::Overview => return self.leave_part(),
-            KeyCode::Esc => self.step_out(),
-            // Up from the first one is the header again.
-            KeyCode::Char('k') | KeyCode::Up if self.at_in(&self.factory_items()) == 0 => {
-                self.factory.open = false;
-                self.step_out();
-            }
             KeyCode::Char('k') | KeyCode::Up => return self.step_factory(-1),
             KeyCode::Char('j') | KeyCode::Down => return self.step_factory(1),
             KeyCode::Enter => return self.open_factory_item(),

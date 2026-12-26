@@ -59,7 +59,8 @@ const TOP: &str = "   This Mac
    go on after a limit         on
 
    Each step, run and step numbers, ids, paths and tokens, on every screen.
-   v shows or hides them in any list, and /details in a chat.";
+   v shows or hides them in any list, and /details in a chat.
+   The factory page always shows them.";
 
 const ROUTINE: &str = "   shop                        main
    docs
@@ -203,7 +204,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens"),
                 "{footer}"
             );
         }
@@ -308,7 +309,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   ←/→ screens"),
                 "{footer}"
             );
         }

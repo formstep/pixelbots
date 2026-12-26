@@ -297,7 +297,7 @@ mod tests {
 
     fn on_knowledge() -> crate::tui::app::App {
         let mut app = with_bots();
-        app.show(Screen::Knowledge, Focus::Navigating);
+        app.show(Screen::Knowledge, Focus::Within);
         app
     }
 
@@ -309,7 +309,6 @@ mod tests {
         let mut listed = knowledge();
         listed[0].path = "know\u{1b}[2Jledge/GLOSSARY.md".into();
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
-        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('t'));
         let shot = screen(&app, 80, 24);
         assert!(shot.lines().any(|row| row.trim() == "knowledge/"), "{shot}");
@@ -320,7 +319,6 @@ mod tests {
     fn the_last_file_by_folder_hides_no_row_of_a_list_that_fits() {
         let mut app = on_knowledge();
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
-        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('t'));
         for _ in 0..3 {
             press(&mut app, KeyCode::Down);
@@ -380,7 +378,7 @@ mod tests {
             "CSV export",
             "decision",
             "One writer thread.",
-            "↓ documents",
+            "↑/↓ documents",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -401,7 +399,6 @@ mod tests {
         }
         app.switch_details();
 
-        press(&mut app, KeyCode::Down);
         let shot = screen(&app, 164, 40);
         for said in [
             "↑/↓ documents",
@@ -556,7 +553,6 @@ mod tests {
             id: 1,
             text: Ok(long),
         }));
-        press(&mut app, KeyCode::Down);
         // Its path shows with the details.
         app.switch_details();
         let shot = screen(&app, 90, 26);
