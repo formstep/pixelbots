@@ -6,8 +6,8 @@
 
 use crate::git::{GIT_OPEN, repo};
 use crate::harness::{
-    Daemon, all_approvals, bot_toml, command, event, git, last_results, next_ask_id, next_ask_of,
-    permission, post, resolve, run_detail,
+    Daemon, all_approvals, asked_with, bot_toml, command, event, git, last_results, next_ask_id,
+    next_ask_of, permission, post, resolve, run_detail,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -75,6 +75,10 @@ async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next
         .await
         .expect("approved");
     event(&mut notes, "run.completed", "run:2").await;
+    let read = asked_with(&d, "approved the request of the bot `developer`");
+    assert_eq!(read.len(), 1);
+    let given = read[0].matches("please check the plan").count();
+    assert_eq!(given, 1, "only fenced: {}", read[0]);
     let two = run_detail(&client, 2).await.run;
     assert!(two.tainted);
     assert_eq!(

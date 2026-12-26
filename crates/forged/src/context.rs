@@ -33,7 +33,8 @@ use forge_store::messages::Message;
 use forge_store::projects::Projects;
 use std::fmt::Write as _;
 
-/// How many recent messages of its chat a turn includes.
+/// How many recent messages of its chat a run starts from. The one that asked
+/// it comes on top if it's older.
 pub const HISTORY_LIMIT: u32 = 30;
 /// The most memories a run starts with.
 pub const MEMORY_LIMIT: u32 = 8;

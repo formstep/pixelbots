@@ -345,7 +345,7 @@ mod tests {
     }
 
     async fn said(host: &FactoryHost, channel: &'static str) -> Vec<String> {
-        let read = host.store.read(|c| messages::for_bots(c, channel, 20));
+        let read = host.store.read(|c| messages::history(c, channel, None, 20));
         let said = read.await.expect("read").into_iter();
         said.map(|m| m.text).collect()
     }

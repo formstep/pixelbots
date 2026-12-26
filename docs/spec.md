@@ -329,6 +329,8 @@ Every message has a visibility: **everyone** (bots in the chat may read it) or *
 
 Every bot is in the lead's chat; a project's bots and the lead are in its chat; another bot's chat has only its bot. A bot asked in a chat it isn't in reads only the message that asked it.
 
+**What a run reads of its chat** is the newest 30 messages as it starts; Forge's notices aren't given to it and don't count. It always gets the message that asked it: if more than 30 came after it while the run waited, that one is added before them, once, and it taints the run as it would among them (§16.1). A message hidden from bots stays hidden from the run it started, and a bot's request you approved is given fenced and only so (§5.5).
+
 **Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice where the run writes; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning only yourself starts nothing either: it's read, not answered.
 
 ### 6.3 Setting up a bot
