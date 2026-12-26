@@ -320,6 +320,8 @@ import Testing
         #expect(store.bots.problem == unread)
         #expect(store.chat(.lead).problem == unread)
         #expect(store.bots.value?.count == 6)
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
         try await world.connect()
         #expect(world.session.factories.problem == unread)
         world.link.fail(.botList, nil)
