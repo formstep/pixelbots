@@ -112,8 +112,13 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open tab covers the mark of one that starts there.
-    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && rows[2][*at] == "│");
+    // The line under the open tab covers the mark of one that starts there:
+    // it runs down to the mark at its end, as the edge of a message doesn't.
+    let ends = |at: usize| {
+        let mut down = rows[2..].iter().map(|row| row[at].as_str());
+        rows[2][at] == "│" && down.find(|cell| *cell != "│") == Some("┴")
+    };
+    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && ends(*at));
     let dividers: Vec<usize> = (0..usize::from(WIDTH)).filter(starts).collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];

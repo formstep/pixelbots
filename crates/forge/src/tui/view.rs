@@ -592,13 +592,13 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("   forge   ✹ Travis  projects  files  factory  settings"),
+            rows[0].starts_with("   ✹ Travis  projects  files  factory  settings"),
             "{}",
             rows[0]
         );
         assert!(rows[0].ends_with("◆ 0 waiting   acme"), "{}", rows[0]);
         assert!(
-            rows[1].starts_with("─────────────────────━━━━━━━━──"),
+            rows[1].starts_with("─────────────━━━━━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
