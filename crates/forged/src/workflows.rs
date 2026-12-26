@@ -19,7 +19,8 @@ use crate::board::{self, Starter};
 use crate::context::{self, Failed, Work, said};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::runs::{self, opening::Opening};
+use crate::runs;
+use crate::runs::opening::{Basis, Opening};
 use crate::workplaces::Workplaces;
 use crate::{git, worktrees};
 use forge_core::Slug;
@@ -525,8 +526,7 @@ impl Engine {
             at_commit: None,
             workflow: Some(run),
         };
-        let started = runs::queue(tx, new, opening.messages())?;
-        opening.opened(tx, &started.id, started.number)?;
+        let started = opening.queue(tx, new)?;
         workflow_runs::start_attempt(tx, run, step.key.as_str(), attempt, Some(&started.id))?;
         Ok(Some(started))
     }
@@ -600,12 +600,17 @@ impl Engine {
         attempts: &[Attempt],
         ready: &Ready<'_>,
     ) -> Result<Opening, StoreError> {
-        let work = Work::on(&self.projects, &run.project, ready.workspace);
-        let you = self.you.as_ref().map(Slug::as_str);
-        let seed = context::seed(&self.loaded.factory, ready.config, &[], work, you);
-        let (bot, mode) = (ready.bot.as_str(), RunMode::WorkflowStep);
-        let mut opening =
-            Opening::new(tx.conn(), seed, bot, ready.instruction, mode, &self.secrets)?;
+        let basis = Basis {
+            factory: &self.loaded.factory,
+            bot: ready.config,
+            mode: RunMode::WorkflowStep,
+            work: Work::on(&self.projects, &run.project, ready.workspace),
+            you: self.you.as_ref(),
+            history: &[],
+            request: ready.instruction,
+            secrets: &self.secrets,
+        };
+        let mut opening = Opening::of(tx.conn(), &basis)?;
         let before = said_before(tx, step, attempts)?;
         let failed = attempts
             .last()
