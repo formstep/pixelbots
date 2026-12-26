@@ -132,10 +132,6 @@ public final class ChatStore {
     /// Whether the first read is over, however it went.
     public var isSettled: Bool { !pages.isEmpty || problem != nil }
 
-    /// The oldest message of the first read, by its number. Those before it
-    /// come as you scroll up.
-    public private(set) var opensAt = 0
-
     /// What's written here, the oldest first. Where one place's older
     /// messages aren't read yet, the other's from before those wait too, or
     /// there'd be a hole nobody sees.
@@ -164,7 +160,6 @@ public final class ChatStore {
     /// The newest messages of a place. Where they don't reach what was
     /// there, that goes: what's between isn't known.
     func take(newest messages: [MessageInfo], of place: String, limit: Int) {
-        let isFirst = pages[place] == nil
         let had = pages[place] ?? Page()
         let isWhole = messages.count < limit
         let first = messages.first?.seq ?? 0
@@ -176,7 +171,6 @@ public final class ChatStore {
             pages[place] = Page(
                 messages: kept + messages, hasOlder: kept.isEmpty || had.hasOlder)
         }
-        if isFirst || !meets { opensAt = self.messages.first?.seq ?? 0 }
         came(messages)
     }
 

@@ -4,30 +4,38 @@ import SwiftUI
 // A bot's message as the Mac's reader reads it (docs/spec-ios.md §8.6): each
 // line, code block and table is a view of its own.
 
-/// A bot's words. It's read anew only when they change.
+/// A bot's words, whole. They're read anew only when they change.
 struct MarkdownView: View, Equatable {
     let text: String
-    /// Whether more of it comes: then a caret stands after its last word.
-    var isWriting = false
     /// The cards it may name, which open.
     var cards: Set<Int> = []
 
     var body: some View {
-        let markup = Markup(marked(text, .many), isWriting ? .writing : .whole)
-        let parts = MarkdownPart.all(of: markup)
-        // Until a code block has a character it's after the words before it.
-        let caret = isWriting ? parts.lastIndex { !$0.block.isEmptyFence } : nil
+        let reading = Reading(text)
+        MarkdownPiece(reading: reading, parts: 0..<reading.parts.count, cards: cards)
+    }
+}
+
+/// Some of a reading's parts, one under the other. With the piece before it
+/// right over it, it's as if they were one.
+struct MarkdownPiece: View, Equatable {
+    let reading: Reading
+    let parts: Range<Int>
+    var cards: Set<Int> = []
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
-                view(part, of: markup, hasCaret: at == caret)
-                    .padding(.top, part.gap)
+            ForEach(parts, id: \.self) { at in
+                view(reading.parts[at], hasCaret: at == reading.caret)
+                    .padding(.top, reading.parts[at].gap)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func view(_ part: MarkdownPart, of markup: Markup, hasCaret: Bool) -> some View {
+    private func view(_ part: MarkdownPart, hasCaret: Bool) -> some View {
+        let markup = reading.markup
         switch part.block {
         case .line(let line):
             LineView(markup: markup, line: line, level: part.level, cards: cards, hasCaret: hasCaret)
@@ -38,7 +46,7 @@ struct MarkdownView: View, Equatable {
 }
 
 extension Markup.Block {
-    fileprivate var isEmptyFence: Bool {
+    var isEmptyFence: Bool {
         if case .fence(let fence) = self { fence.code.allSatisfy(\.isEmpty) } else { false }
     }
 }
@@ -96,11 +104,22 @@ private struct LineView: View {
     let cards: Set<Int>
     let hasCaret: Bool
 
+    // Never the whole environment: something in it changes at each turn of
+    // the chat, and every line of it would be made anew.
     @Environment(\.measures) private var measures
-    @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let ink = Ink(markup: markup, cards: cards, environment: environment)
+        let words = words(Ink(markup: markup, cards: cards, measures: measures, scheme: scheme))
+        // A question on every line would cost a long chat more than its words.
+        if words.runs.contains(where: { $0.link != nil }) {
+            line(words).modifier(AsksToOpen())
+        } else {
+            line(words)
+        }
+    }
+
+    private func line(_ words: AttributedString) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             if let marker {
                 Text(verbatim: marker)
@@ -113,7 +132,6 @@ private struct LineView: View {
                     .frame(height: Space.hair)
                     .accessibilityHidden(true)
             } else {
-                let words = words(ink)
                 let paint = line.quote == nil ? Paint.text : .muted
                 // What's still being written can't be selected: the caret
                 // would be copied, and heard, with it.
@@ -128,7 +146,6 @@ private struct LineView: View {
         }
         .type(.reading)
         .tint(Paint.markLink)
-        .modifier(AsksToOpen())
         .padding(.leading, CGFloat(level) * Space.xl)
         .padding(.leading, CGFloat(line.quote?.levels ?? 0) * Space.m)
         .overlay(alignment: .leading) {
@@ -180,7 +197,8 @@ extension Text {
 struct Ink {
     let markup: Markup
     let cards: Set<Int>
-    let environment: EnvironmentValues
+    let measures: Measures
+    let scheme: ColorScheme
 
     /// What a tap on a card's number opens, as an address.
     private static let card = "forge-card"
@@ -190,7 +208,7 @@ struct Ink {
         url.scheme == card ? Int(url.absoluteString.dropFirst(card.count + 1)) : nil
     }
 
-    private func color(_ paint: Paint) -> Color { paint.resolve(in: environment) }
+    private func color(_ paint: Paint) -> Color { paint.color(scheme) }
 
     /// `trims` drops the space after a list item's marker.
     func words(
@@ -214,7 +232,7 @@ struct Ink {
                 part.foregroundColor = color(.markLink)
                 part.link = address(after: at, in: pieces)
             case .code:
-                part.font = environment.measures.mono(face, share: Fixed.codeShare)
+                part.font = measures.mono(face, share: Fixed.codeShare)
                 part.backgroundColor = color(.panel)
             case .marker, .mark, .address: part.foregroundColor = color(.muted)
             case .blank, .ticks: break
@@ -226,7 +244,6 @@ struct Ink {
 
     /// The sans has no italic here, so a table's words stand upright.
     private func font(_ face: Typeface, _ look: Markup.Look) -> Font {
-        let measures = environment.measures
         let font = look.bold ? measures.strong(face) : measures.font(face)
         return look.italic && face.isSerif ? font.italic() : font
     }
@@ -246,6 +263,7 @@ struct Ink {
 
     /// The cards it names open.
     private func naming(_ part: AttributedString, in text: String) -> AttributedString {
+        guard text.contains("#") else { return part }
         var part = part
         for found in held(text).matches(of: /(?:^|[^\w&\/])(#([0-9]+))\b/) {
             guard let number = Int(found.2), cards.contains(number),
@@ -299,7 +317,7 @@ private struct AsksToOpen: ViewModifier {
 
 /// A code block: colored where its language is known, wrapped, and cut after
 /// 40 lines until all of it is asked for.
-private struct CodeBlock: View {
+struct CodeBlock: View {
     let markup: Markup
     let fence: Markup.Fence
     /// Whether more of it comes.
@@ -307,9 +325,9 @@ private struct CodeBlock: View {
 
     @State private var isWhole = false
     @Environment(\.measures) private var measures
-    @Environment(\.self) private var environment
+    @Environment(\.colorScheme) private var scheme
 
-    private static let most = 40
+    static let most = 40
 
     var body: some View {
         // The line that's about to come isn't there yet.
@@ -364,7 +382,7 @@ private struct CodeBlock: View {
             var out = AttributedString()
             for stretch in syntax.line(markup.text(at)) {
                 var part = AttributedString(String(decoding: line[stretch.at], as: UTF8.self))
-                part.foregroundColor = Paint(stretch.part).resolve(in: environment)
+                part.foregroundColor = Paint(stretch.part).color(scheme)
                 out += part
             }
             // A line with nothing on it is as high as the others.
@@ -435,7 +453,8 @@ private struct TableView: View {
     let cards: Set<Int>
 
     @State private var wide: CGFloat = 0
-    @Environment(\.self) private var environment
+    @Environment(\.measures) private var measures
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -463,7 +482,7 @@ private struct TableView: View {
     }
 
     private func row(_ cells: [Markup.Cell]) -> some View {
-        let ink = Ink(markup: markup, cards: cards, environment: environment)
+        let ink = Ink(markup: markup, cards: cards, measures: measures, scheme: scheme)
         return GridRow {
             ForEach(Array(table.columns.enumerated()), id: \.offset) { at, align in
                 Narrowed(width: max(wide - Space.margin - Space.margin, 0)) {

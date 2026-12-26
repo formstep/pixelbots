@@ -25,6 +25,9 @@ struct ChatScreen: View {
     /// much of the fade under them there is.
     @State private var head: CGFloat = 0
     @State private var faded: CGFloat = 0
+    /// The first row of those laid out whole.
+    @State private var opensWith: ChatRow.ID?
+    @State private var readings = Readings()
     /// How wide the text is.
     @State private var wide: CGFloat = 0
     /// What the Mac said of a stop it didn't do.
@@ -114,13 +117,14 @@ struct ChatScreen: View {
     private func screen(_ seen: Seen) -> some View {
         let isPinned = !size.isAccessibilitySize
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.xxl) {
-                if !isPinned, let card, !isGone { cardHead(card, seen) }
+            // Each thing has the room to the next under it, as the pieces of
+            // a long message have none between them.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !isPinned, let card, !isGone { cardHead(card, seen).apart() }
                 content(seen)
             }
             .padding(.horizontal, Space.margin)
             .padding(.top, Space.s)
-            .padding(.bottom, Space.xxl)
         }
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot. The
@@ -168,7 +172,7 @@ struct ChatScreen: View {
         }
         .docked(hint, writer, under: head, isWriting: $isWriting)
         .background(Paint.canvas)
-        .environment(\.openURL, OpenURLAction { open($0) })
+        .modifier(OpensCards(talk: talk))
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
             // What you just wrote is what you want to see.
@@ -193,13 +197,6 @@ struct ChatScreen: View {
     private func toEnd() {
         follows = true
         withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .bottom) }
-    }
-
-    /// A card's number opens the card. An address was asked about by then.
-    private func open(_ url: URL) -> OpenURLAction.Result {
-        guard let number = Ink.card(of: url) else { return .systemAction }
-        if talk != .card(number) { whereabouts.push(.card(number)) }
-        return .handled
     }
 
     @ViewBuilder
@@ -238,33 +235,35 @@ struct ChatScreen: View {
     @ViewBuilder
     private func content(_ seen: Seen) -> some View {
         if isGone, case .card(let number) = talk {
-            EmptyLine("Card #\(String(number)) isn't there any more.")
+            EmptyLine("Card #\(String(number)) isn't there any more.").apart()
         } else if !chat.isSettled {
-            if session.reach == nil { Skeleton() }
+            if session.reach == nil { Skeleton().apart() }
         } else {
             if let card { asksFor(card, seen) }
             let messages = chat.messages
             let lines = chatLines(
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
-            let recent = lines.firstIndex { ($0.seq ?? 0) >= chat.opensAt } ?? 0
+            let rows = ChatRow.all(lines) { reading($0, seen) }
+            let recent = rows.firstIndex { $0.id == opensWith } ?? rows.opening
             // The day over it goes with it.
-            let from = recent > 0 && lines[recent - 1].isDay ? recent - 1 : recent
-            if isShort, card?.card.description?.isEmpty ?? true { nothing }
-            ForEach(Array(lines[..<from])) { line in
-                // One view for each line, so that a long chat isn't built
-                // whole to count them.
-                VStack(alignment: .leading, spacing: Space.xxl) {
-                    view(line, lines, messages, seen)
+            let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
+            if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
+            ForEach(Array(rows[..<from])) { row in
+                view(row, lines, messages, seen)
+            }
+            // The last ones, as many as fill the screen, are one row, laid
+            // out whole: a lazy stack guesses a long message's height from
+            // the short ones, and a chat that opens at its end then opens on
+            // nothing.
+            VStack(alignment: .leading, spacing: 0) {
+                newest(Array(rows[from...])) { row in
+                    view(row, lines, messages, seen)
                 }
             }
-            // What it opens with is one row, laid out whole: a lazy stack
-            // guesses a long message's height from the short ones, and a
-            // chat that opens at its end then opens on nothing.
-            VStack(alignment: .leading, spacing: Space.xxl) {
-                newest(Array(lines[from...])) { line in
-                    view(line, lines, messages, seen)
-                }
+            // They stay the same ones while it's open, so that nothing moves.
+            .onChange(of: rows.indices.contains(recent) ? rows[recent].id : nil, initial: true) {
+                opensWith = $1
             }
         }
     }
@@ -273,10 +272,10 @@ struct ChatScreen: View {
     /// a word, and what waits.
     @ViewBuilder
     private func newest(
-        _ lines: [ChatLine], @ViewBuilder _ view: @escaping (ChatLine) -> some View
+        _ rows: [ChatRow], @ViewBuilder _ view: @escaping (ChatRow) -> some View
     ) -> some View {
-        let atEnd = Array(lines.suffix(while: \.isNamed))
-        ForEach(Array(lines.dropLast(atEnd.count)), content: view)
+        let atEnd = Array(rows.suffix(while: \.line.isNamed))
+        ForEach(Array(rows.dropLast(atEnd.count)), content: view)
         ForEach(chat.outgoing) { message in
             OutgoingView(
                 message: message, bots: bots, wide: wide, isConnected: store.isConnected
@@ -285,10 +284,12 @@ struct ChatScreen: View {
             } delete: {
                 chat.delete(message.id)
             }
+            .apart()
         }
         ForEach(atEnd, content: view)
         if waiting > 0 {
             WaitingRow(count: waiting)
+                .apart()
                 .onScrollVisibilityChange { whereabouts.seesWaiting = $0 }
         }
     }
@@ -305,28 +306,78 @@ struct ChatScreen: View {
     @ViewBuilder
     private func asksFor(_ detail: CardDetail, _ seen: Seen) -> some View {
         if let words = detail.card.description, !words.isEmpty {
-            switch detail.descriptionBy {
-            case .you: Bubble(text: words, bots: bots, wide: wide)
-            case .bot(let bot):
-                VStack(alignment: .leading, spacing: Space.m) {
-                    Who(name: store.leader.shown(bot), look: seen.sparks[bot],
-                        time: detail.card.createdAtMs.map(seen.moment.when))
-                    MarkdownView(text: words, cards: cards).equatable()
+            if case .you = detail.descriptionBy {
+                Bubble(text: words, bots: bots, wide: wide).apart()
+            } else {
+                let reading = readings.of("asks for", words)
+                ForEach(reading.pieces, id: \.self) { parts in
+                    VStack(alignment: .leading, spacing: Space.m) {
+                        if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
+                            Who(name: store.leader.shown(bot), look: seen.sparks[bot],
+                                time: detail.card.createdAtMs.map(seen.moment.when))
+                        }
+                        MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
+                    }
+                    .apart(parts == reading.pieces.last)
                 }
-            case .forge, .other: MarkdownView(text: words, cards: cards).equatable()
             }
+        }
+    }
+
+    /// What a bot wrote in it, read.
+    private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
+        switch line {
+        case .bots(let message, _): return readings.of(line.id, message.text, most: Self.longest)
+        case .writing(let id):
+            let reply = chat.replies.first { $0.id == id }
+            return reply.map {
+                readings.of(id, $0.text, isWriting: goesOn($0) && !seen.isAway)
+            }
+        default: return nil
+        }
+    }
+
+    /// One view for each row, so that a long chat isn't built whole to count
+    /// them.
+    private func view(
+        _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxl) {
+            if let reading = row.reading {
+                piece(row, of: reading, messages, seen)
+            } else {
+                view(row.line, lines, seen)
+            }
+        }
+        .apart(row.isLast)
+    }
+
+    /// Some of what a bot wrote: over the first who it is, under the last how
+    /// it ended.
+    private func piece(
+        _ row: ChatRow, of reading: Reading, _ messages: [MessageInfo], _ seen: Seen
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if row.isFirst {
+                VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
+                    .padding(.bottom, Space.m)
+            }
+            MarkdownPiece(reading: reading, parts: reading.pieces[row.piece], cards: cards)
+                .equatable()
+            if row.isLast { foot(row.line, reading, seen) }
+        }
+        .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
+            if isSeen { wantSteps(of: row.line) }
         }
     }
 
     @ViewBuilder
     private func view(
-        _ line: ChatLine, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen
+        _ line: ChatLine, _ lines: [ChatLine], _ seen: Seen
     ) -> some View {
         switch line {
-        case .writing(let id):
-            if let reply = chat.replies.first(where: { $0.id == id }) {
-                writing(reply, messages, seen)
-            }
+        // Those are a bot's words, in pieces.
+        case .writing, .bots: EmptyView()
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
@@ -344,7 +395,6 @@ struct ChatScreen: View {
                         .multilineTextAlignment(.trailing)
                 }
             }
-        case .bots(let message, let earlier): said(message, earlier, messages, seen)
         case .forges(let message): ForgeLine(words: flowing(message.text))
         case .asks(_, _, let what): AskNotice(what: what)
         case .ended(let run):
@@ -357,64 +407,57 @@ struct ChatScreen: View {
         }
     }
 
-    private func said(
-        _ message: MessageInfo, _ earlier: [MessageInfo], _ messages: [MessageInfo], _ seen: Seen
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Space.m) {
+    /// Who wrote it and when, and what it did before.
+    @ViewBuilder
+    private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
+        if case .bots(let message, let earlier) = line {
             Who(
                 name: store.leader.shown(message.author), look: seen.sparks[message.author],
                 time: seen.moment.when(message.tsMs))
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
-            words(message)
-        }
-        .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
-            if isSeen { wantSteps(of: message.runId) }
-        }
-    }
-
-    @ViewBuilder
-    private func words(_ message: MessageInfo) -> some View {
-        let count = message.text.count
-        let isLong = count > Self.longest
-        let text = isLong ? String(message.text.prefix(Self.longest)) : message.text
-        VStack(alignment: .leading, spacing: 0) {
-            MarkdownView(text: text, cards: cards).equatable()
-            if isLong {
-                Button {
-                    whereabouts.push(.message(talk, message.id))
-                } label: {
-                    ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func writing(
-        _ reply: Reply, _ messages: [MessageInfo], _ seen: Seen
-    ) -> some View {
-        let run = runs.first { $0.id == reply.runId }
-        // Nobody knows how a run goes on that isn't listed yet.
-        let goesOn = run?.isActive ?? true
-        return VStack(alignment: .leading, spacing: Space.m) {
+        } else if let reply = reply(in: line) {
             Who(
                 name: store.leader.shown(reply.bot), look: seen.sparks[reply.bot],
-                time: run.map { seen.moment.when($0.createdAtMs) },
-                isWriting: goesOn && !seen.isAway)
+                time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
+                isWriting: goesOn(reply) && !seen.isAway)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
-            MarkdownView(text: reply.text, isWriting: goesOn && !seen.isAway, cards: cards)
-                .equatable()
-            if let run, run.endedShort {
-                ForgeLine(
-                    standing: run.standing,
-                    words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment))
+        }
+    }
+
+    /// The way to the rest of a message that's cut, and how a reply ended
+    /// that was never finished.
+    @ViewBuilder
+    private func foot(_ line: ChatLine, _ reading: Reading, _ seen: Seen) -> some View {
+        if case .bots(let message, _) = line, let count = reading.cutFrom {
+            Button {
+                whereabouts.push(.message(talk, message.id))
+            } label: {
+                ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
             }
+            .buttonStyle(.plain)
+        } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
+            ForgeLine(
+                standing: run.standing,
+                words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
+            )
+            .padding(.top, Space.m)
         }
-        .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
-            if isSeen { store.want(.run(reply.run)) }
-        }
+    }
+
+    private func reply(in line: ChatLine) -> Reply? {
+        guard case .writing(let id) = line else { return nil }
+        return chat.replies.first { $0.id == id }
+    }
+
+    private func run(of reply: Reply) -> RunSummary? {
+        runs.first { $0.id == reply.runId }
+    }
+
+    /// Nobody knows how a run goes on that isn't listed yet.
+    private func goesOn(_ reply: Reply) -> Bool {
+        run(of: reply)?.isActive ?? true
     }
 
     @ViewBuilder
@@ -434,10 +477,12 @@ struct ChatScreen: View {
         }
     }
 
-    private func wantSteps(of run: String?) {
-        guard let run, let number = store.runs.value?.first(where: { $0.id == run })?.number
+    private func wantSteps(of line: ChatLine) {
+        if let reply = reply(in: line) { store.want(.run(reply.run)) }
+        guard case .bots(let message, _) = line, let id = message.runId,
+            let run = store.runs.value?.first(where: { $0.id == id })
         else { return }
-        store.want(.run(number))
+        store.want(.run(run.number))
     }
 
     /// `isSaid` is whether a notice over it says already that it asks you.
@@ -489,6 +534,13 @@ enum Forges {
     static let english = Locale(identifier: "en_US")
 }
 
+extension View {
+    /// The room between two things in a chat, under the one before.
+    fileprivate func apart(_ isApart: Bool = true) -> some View {
+        padding(.bottom, isApart ? Space.xxl : 0)
+    }
+}
+
 extension Array {
     /// The last of them that are all so.
     fileprivate func suffix(while isSo: (Element) -> Bool) -> ArraySlice<Element> {
@@ -516,14 +568,6 @@ extension ScrollGeometry {
 }
 
 extension ChatLine {
-    /// The number of its message, if it's one.
-    fileprivate var seq: Int? {
-        switch self {
-        case .yours(let message), .forges(let message), .bots(let message, _): message.seq
-        case .day, .writing, .live, .asks, .ended: nil
-        }
-    }
-
     fileprivate var isDay: Bool {
         if case .day = self { true } else { false }
     }
@@ -543,6 +587,23 @@ extension Seen {
     func next(after card: CardInfo) -> Int? {
         let cards = card.project.flatMap { store[board: $0].value?.cards } ?? []
         return cards.first { ($0.waitsFor ?? []).contains(card.number) }?.number
+    }
+}
+
+/// A card's number opens the card. An address was asked about by then. It's
+/// a view of its own because every link of the chat is made anew with it.
+private struct OpensCards: ViewModifier {
+    let talk: Talk
+    @Environment(Whereabouts.self) private var whereabouts
+
+    func body(content: Content) -> some View {
+        content.environment(
+            \.openURL,
+            OpenURLAction { url in
+                guard let number = Ink.card(of: url) else { return .systemAction }
+                if talk != .card(number) { whereabouts.push(.card(number)) }
+                return .handled
+            })
     }
 }
 

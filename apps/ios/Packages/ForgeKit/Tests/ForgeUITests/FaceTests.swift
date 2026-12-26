@@ -123,7 +123,7 @@ private func width(_ text: String, _ font: CTFont) -> CGFloat {
     let fonts = { (text: String, face: Typeface) -> [Font?] in
         let markup = Markup(text, .whole)
         guard case .line(let line)? = markup.blocks.first else { return [] }
-        let ink = Ink(markup: markup, cards: [], environment: environment)
+        let ink = Ink(markup: markup, cards: [], measures: measures, scheme: .dark)
         return ink.words(line.pieces, in: face).runs.map(\.font)
     }
     #expect(fonts("words", .reading) == [measures.font(.reading)])

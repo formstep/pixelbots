@@ -63,7 +63,11 @@ enum Paint: String, CaseIterable, ShapeStyle {
     }
 
     func resolve(in environment: EnvironmentValues) -> Color {
-        let isDark = environment.colorScheme == .dark
+        color(environment.colorScheme)
+    }
+
+    func color(_ scheme: ColorScheme) -> Color {
+        let isDark = scheme == .dark
         let hex = isDark ? values.dark : values.light
         let part = { (shift: UInt32) in Double(hex >> shift & 0xFF) / 255 }
         return Color(

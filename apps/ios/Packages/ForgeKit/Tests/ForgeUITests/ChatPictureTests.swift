@@ -200,6 +200,38 @@ import Testing
         }
     }
 
+    /// The rows over the first ones are made as you come to them, higher or
+    /// lower than was guessed: what you're reading moves as far as your
+    /// finger does, and no further.
+    @Test func whatYouReadStaysInItsPlaceAsYouScrollUp() async throws {
+        let words = "Twelve words that go on and on until the message is long. "
+        let messages = (1...30).map { at in
+            let text = (0..<(at % 5 * 6 + 1)).map { part in
+                "Line \(at).\(part). " + String(repeating: words, count: part % 4) + "\\n\\n- one\\n- two"
+            }.joined(separator: "\\n\\n")
+            return """
+                {"seq": \(at), "id": "m\(at)", "channel": "@qa", "ts_ms": 1798109000000,
+                 "author": "qa", "author_kind": "bot", "approval": null, "text": "\(text)"}
+                """
+        }
+        let link = StagedLink(answers: [
+            .channelHistory: "[\(messages.joined(separator: ","))]", .approvalList: "[]",
+            .runList: "[]",
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        let stage = try await stage(.old("qa"), demo.session)
+        let screen = Setting.dark.screen.height
+        for step in 1...12 {
+            let before = try await stage.heard().filter {
+                $0.label.hasPrefix("Line ") && (Stage.bar..<screen / 2).contains($0.frame.minY)
+            }
+            let mark = try #require(before.first, "step \(step)")
+            try await stage.scrollUp(by: 300)
+            let after = try #require(try await stage.heard().first { $0.label == mark.label })
+            #expect(abs(after.frame.minY - mark.frame.minY - 300) < 1, "step \(step): \(mark.label.prefix(12))")
+        }
+    }
+
     private func expectAtEnd(_ stage: Stage, _ setting: Setting, _ when: String) async throws {
         let heard = try await stage.heard()
         let last = try #require(

@@ -133,7 +133,7 @@ enum Fixed {
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
 /// AX3 and AX5; a size between two of them is between their numbers.
-struct Measures {
+struct Measures: Equatable {
     /// A text style's size and the height of its line.
     struct Scale: Equatable {
         let size: CGFloat
