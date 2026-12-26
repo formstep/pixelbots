@@ -1,6 +1,7 @@
 # 53. What waits for you stands in the lead's chat
 
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Not built. Adds to ADR 50 and 51.
+ADR 58 changes points 1, 2 and 5.
 
 ## Context
 
