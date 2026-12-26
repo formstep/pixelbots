@@ -3,8 +3,9 @@
 //! leaves a list and never changes what the keys act for, so turning it
 //! can't make a letter you type an answer.
 
-use super::app::{App, Effect, Focus, Part, Screen};
+use super::app::{App, Effect, Part, Screen};
 use super::keys::KeyMode;
+use super::project::At;
 use super::spots::Pane;
 use super::view::{self, SettingsWalk};
 use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
@@ -73,17 +74,9 @@ impl App {
         let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
         match self.screen {
             _ if pane == Some(Pane::Completions) => self.pick_completion(by),
-            // A project's list. What stands at the right stays while the
-            // keys are there: the list only shows more of itself.
-            Screen::Chat if pane == Some(Pane::List) => match self.focus {
-                Focus::Within => self.step_list(by),
-                _ => self.turn_list(by * NOTCH),
-            },
-            Screen::Chat => return self.scroll_chat(by * NOTCH),
-            Screen::Board => match pane {
-                Some(Pane::Column(column)) => self.board.step_in(column, by),
-                _ => self.board.step_card(by),
-            },
+            Screen::Chat | Screen::Card => return self.scroll_chat(by * NOTCH),
+            Screen::Project => self.wheel_project(by, pane),
+            Screen::About => self.read_about(by * NOTCH),
             Screen::Factory => return self.wheel_factory(by, pane),
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
             Screen::Files => return self.step_file(by),
@@ -95,6 +88,20 @@ impl App {
             Screen::Settings => self.wheel_settings(by),
         }
         Vec::new()
+    }
+
+    /// Over a column the keys are its, and move down its cards; elsewhere
+    /// they go row by row.
+    fn wheel_project(&mut self, by: isize, pane: Option<Pane>) {
+        let Some(Pane::Column(column)) = pane else {
+            return self.step_page(by);
+        };
+        if self.card_at().is_some() && self.board.column == column {
+            self.board.step_card(by);
+        } else {
+            self.board.pick_column(column);
+            self.go_at(At::Cards);
+        }
     }
 
     fn wheel_factory(&mut self, by: isize, pane: Option<Pane>) -> Vec<Effect> {
@@ -130,10 +137,10 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request};
+    use crate::tui::app::{Focus, Msg, Request};
     use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::ask;
-    use crate::tui::keys::board::tests::on_board;
+    use crate::tui::keys::project::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::messages::Place;
     use crate::tui::messages::tests::opened;
@@ -164,37 +171,6 @@ mod tests {
         assert_eq!(app.place, up);
         turn(&mut app, (60, 10), 2);
         assert_eq!(app.place, Place::Newest);
-    }
-
-    /// With the keys on a project's list it moves what's lit. With them at
-    /// the right only the list moves, so what you read there stays, and the
-    /// next arrow on the list brings what's lit back into view.
-    #[test]
-    fn over_a_projects_list_it_turns_the_page_only_while_the_keys_are_there() {
-        use crate::tui::project::Lit;
-        use crate::tui::project::tests::{column, forty, on};
-        let mut app = sized(forty(), 80, 24);
-        let list = |app: &App| -> Vec<String> {
-            let shot = screen(app, 80, 24);
-            let row = |row: &str| row.chars().take(26).collect();
-            shot.lines().map(row).collect()
-        };
-        let shows = |app: &App, words: &str| list(app).iter().any(|row| row.contains(words));
-        on(&mut app, 83);
-        turn(&mut app, (5, 12), 1);
-        assert_eq!(app.lit(), &Lit::Card(84));
-
-        press(&mut app, KeyCode::Enter);
-        app.open_rest(column("done"));
-        app.light(Lit::Card(84));
-        let place = app.place.clone();
-        turn(&mut app, (5, 12), 9);
-        assert_eq!((app.lit(), &app.place), (&Lit::Card(84), &place));
-        assert!(!shows(&app, "#84"), "{:?}", list(&app));
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.lit(), &Lit::Card(83));
-        assert!(shows(&app, "#83"), "{:?}", list(&app));
     }
 
     /// The files' list moves on, the file beside it is read on.
@@ -289,16 +265,22 @@ mod tests {
         );
     }
 
-    /// Over another column the wheel first takes the keys there, then moves
-    /// down its cards.
+    /// Over another column the wheel first takes the keys there, as low as
+    /// they were, then moves down its cards; over the rows it goes through
+    /// them.
     #[test]
-    fn on_the_board_it_goes_down_the_column_under_it() {
-        let mut app = sized(on_board(), 164, 40);
-        let over = |at: u16| (164 / 5 * at + 5, 10);
-        for at in 0..5 {
-            turn(&mut app, over(at), 1);
-            assert_eq!(app.board.column, usize::from(at));
+    fn on_a_projects_page_it_goes_down_whats_under_it() {
+        use crate::tui::project::tests::forty;
+        let mut app = sized(forty(), 164, 40);
+        for (column, first, next) in [(0, 97, 98), (2, 84, 85), (4, 77, 75)] {
+            for card in [first, next] {
+                turn(&mut app, (33 * column + 5, 14), 1);
+                assert_eq!(app.card_at(), Some(card));
+            }
         }
+        app.go_at(At::Chat);
+        turn(&mut app, (5, 5), 1);
+        assert_eq!(app.at(), At::About);
     }
 
     /// Beside the list of commands it scrolls the chat; a trackpad still
@@ -316,7 +298,7 @@ mod tests {
 
         // A click picks the one it's on, in either column, and runs none.
         let mut app = sized(app, 164, 44);
-        for name in ["/quit", "/board", "/help"] {
+        for name in ["/quit", "/projects", "/help"] {
             let effects = crate::tui::mouse::tests::click_on(&mut app, name);
             assert_eq!(effects, [], "{name}");
             let list = app.completion().expect("the commands");
@@ -345,7 +327,7 @@ mod tests {
         turn(&mut app, (20, 18), 1);
         assert_eq!(picked(&app), 1);
         assert_eq!(app.board.current().map(|card| card.number), card);
-        turn(&mut app, (10, 6), 1);
+        turn(&mut app, (10, 9), 1);
         assert_eq!(picked(&app), 1);
         assert_ne!(app.board.current().map(|card| card.number), card);
     }

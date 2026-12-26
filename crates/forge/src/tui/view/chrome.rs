@@ -95,7 +95,6 @@ fn tab_name(app: &App, t: &Theme, tab: Tab, lead: usize, current: bool) -> Line<
             return Line::from(vec![spark, Span::raw(" "), Span::styled(name, style)]);
         }
         Tab::Projects => Screen::Projects.name(),
-        Tab::Board => Screen::Board.name(),
         Tab::Files => Screen::Files.name(),
         Tab::Factory => Screen::Factory.name(),
         Tab::Settings => Screen::Settings.name(),
@@ -257,11 +256,9 @@ fn waiting(app: &App, t: &Theme, says: Count) -> Vec<Span<'static>> {
 }
 
 /// What the header names, longest first: the factory, and with it a project
-/// where the page doesn't say which one it's about. A project's page has its
-/// name over its cards, and the board over its columns, where there's more
-/// than one board.
-/// Every other page is the whole factory's, and names the main project after
-/// it where there's room.
+/// where the page doesn't say which one it's about. A project's pages have
+/// its name on top. Those that show the whole factory name the main project
+/// after it where there's room.
 fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return Vec::new();
@@ -269,9 +266,7 @@ fn places(app: &App) -> Vec<String> {
     let both = |project: &str| format!("{factory} / {project}");
     let main = || app.projects.main().map(|main| both(&main.name));
     match app.screen {
-        // Over the only board no row says whose it is.
-        Screen::Board if app.has_other_boards() => vec![factory.clone()],
-        Screen::Board | Screen::Files | Screen::Factory | Screen::Settings => {
+        Screen::Files | Screen::Factory | Screen::Settings => {
             main().into_iter().chain([factory.clone()]).collect()
         }
         _ => vec![factory.clone()],
@@ -512,17 +507,10 @@ pub(super) fn hrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
     );
 }
 
-/// Whether the edge of a pane is held with the mouse, to drag it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Grip {
-    Free,
-    Held,
-}
-
 /// The edge of a list beside the page, in `area`'s first column: only space,
 /// with the row picked lit up to it. Without color it's a line, joined to
-/// the rules it meets above and below. It's lit while it's held.
-pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
+/// the rules it meets above and below.
+pub(super) fn edge(frame: &mut Frame<'_>, area: Rect) {
     let buffer = frame.buffer_mut();
     let mut line = false;
     for y in area.y..area.bottom() {
@@ -531,10 +519,7 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
         let background = beside.unwrap_or(Color::Reset);
         line |= background == Color::Reset;
         if let Some(cell) = buffer.cell_mut(Position::new(area.x, y)) {
-            let style = match grip {
-                Grip::Free => Style::new().fg(background).bg(background),
-                Grip::Held => Theme::solid(t.accent),
-            };
+            let style = Style::new().fg(background).bg(background);
             cell.set_symbol("│").set_style(style);
         }
     }
@@ -561,13 +546,13 @@ mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("   forge   ✹ Travis  projects  board  files  factory"),
+            typing.starts_with("   forge   ✹ Travis  projects  files  factory"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge  ‹✹ Travis› projects  board  files  factory"),
+            text.starts_with("   forge  ‹✹ Travis› projects  files  factory"),
             "{text}"
         );
         assert!(
@@ -580,33 +565,29 @@ mod tests {
         app.screen = Screen::Factory;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge   ✹ Travis  projects  board  files ‹factory›"),
+            text.starts_with("   forge   ✹ Travis  projects  files ‹factory›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(45, 0)]
+            plain[(38, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
         );
     }
 
-    /// A project's page has its name over its cards, and the board over its
-    /// columns.
     #[test]
     fn the_header_names_a_project_only_where_the_page_doesnt() {
         let mut app = app();
-        app.screen = Screen::Board;
-        let one = screen(&app, 120, 32);
-        assert!(one.lines().next().unwrap().ends_with("acme / shop"));
         app.update(listed(vec![shop(&[]), project("web", &[])]));
         app.open("shop");
         let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
         for (page, names) in [
             (Screen::Chat, "waiting   acme"),
-            (Screen::Board, "waiting   acme"),
+            (Screen::Project, "waiting   acme"),
+            (Screen::About, "waiting   acme"),
             (Screen::Files, "waiting   acme / shop"),
         ] {
             app.screen = page;
@@ -629,8 +610,8 @@ mod tests {
             *factory = "reddit-signals".into();
         }
         let cut = "reddit-sign…";
-        assert_eq!(headers(&mut app, 94), ["", cut, cut]);
-        assert_eq!(headers(&mut app, 80), ["", "", ""]);
+        assert_eq!(headers(&mut app, 87), ["", cut, cut]);
+        assert_eq!(headers(&mut app, 73), ["", "", ""]);
     }
 
     /// Down to the narrowest terminal every tab but the lead's keeps its
@@ -648,19 +629,19 @@ mod tests {
         });
         app.update(Msg::Bots(bots));
         for (width, starts, count) in [
-            (83, "   forge   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
-            (82, "   forge   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (77, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (69, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
-            (65, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
-            (60, "   ✹ Bartholo… projects ", "  ◆ 0"),
+            (76, "   forge   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
+            (75, "   forge   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (71, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (63, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
+            (59, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
+            (54, "   ✹ Bartholo… projects ", "  ◆ 0"),
         ] {
             let shown = screen(&app, width, 20);
             let header = shown.lines().next().expect("a header");
             assert!(header.starts_with(starts), "{width}: {header}");
             assert!(header.ends_with(count), "{width}: {header}");
             let rest = header.split_whitespace().collect::<Vec<_>>().join(" ");
-            let tabs = "projects board files factory settings ◆ 0";
+            let tabs = "projects files factory settings ◆ 0";
             assert!(rest.contains(tabs), "{width}: {header}");
         }
     }
@@ -744,7 +725,7 @@ mod tests {
             let footer = text.lines().last().unwrap();
             assert!(footer.ends_with(says), "{footer}");
         }
-        app.show(Screen::Board, Focus::Navigating);
+        app.go_to_project("shop");
         let text = flat(&screen(&app, 80, 24));
         assert!(
             text.contains("Another version of Forge runs now."),
@@ -827,7 +808,7 @@ mod tests {
             ("shop", Screen::Chat, true, true),
             ("shop", Screen::Memory, true, true),
             ("shop", Screen::Factory, true, false),
-            ("shop", Screen::Board, true, true),
+            ("shop", Screen::Project, true, true),
             ("shop", Screen::Settings, true, true),
         ] {
             app.open(chat);

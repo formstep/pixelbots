@@ -13,15 +13,16 @@ use crate::tui::install::tests::{preview, shown};
 use crate::tui::keys::asks::tests::{
     ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_in,
 };
-use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::hint::Hint;
 use crate::tui::keys::hints;
+use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{press, run, type_text, with_bots};
 use crate::tui::memory::tests::{listed, memory};
 use crate::tui::new_factory::tests::{asked, naming};
 use crate::tui::not_done::tests as done;
 use crate::tui::overview::tests as overview;
 use crate::tui::page_prompt::tests as prompts;
+use crate::tui::project::At;
 use crate::tui::secrets::tests::on_secrets;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -200,8 +201,14 @@ pub(crate) fn worked() -> App {
     app
 }
 
-/// A card open on the board with its activity loaded, which the board's
-/// details fold away.
+/// `shop`'s page, one of two projects', with the keys on its `row`.
+fn on_a_row(row: At) -> App {
+    let mut app = on_board();
+    app.go_at(row);
+    app
+}
+
+/// A card open with its activity loaded, which its details fold away.
 fn opened() -> App {
     use crate::tui::board::BoardMsg;
     let mut app = on_board();
@@ -371,8 +378,6 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app
     }),
     ("in all projects", overview::on_projects),
-    ("in all projects, on the quiet ones", overview::on_quiet),
-    ("in all projects, on a quiet one", overview::on_a_quiet_one),
     ("under all projects, a message", || {
         prompts::written(overview::on_projects(), "again")
     }),
@@ -380,9 +385,6 @@ pub(super) const FIXTURES: &[Fixture] = &[
         let mut app = on(Screen::Chat, Focus::Navigating);
         app.current = "@developer".into();
         app
-    }),
-    ("navigating the board", || {
-        on(Screen::Board, Focus::Navigating)
     }),
     ("navigating files", || files(Focus::Navigating)),
     ("navigating runs", || on(Screen::Factory, Focus::Navigating)),
@@ -409,7 +411,20 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("under the hidden board, after a message", || {
         prompts::sent_from(hidden(on_board()))
     }),
-    ("in the board's cards", on_board),
+    ("on the row of a project's chat", || on_a_row(At::Chat)),
+    ("on the row of what a project is about", || {
+        on_a_row(At::About)
+    }),
+    ("in what a project is about", || {
+        let mut app = on_a_row(At::About);
+        press(&mut app, KeyCode::Enter);
+        app
+    }),
+    ("in the board's cards", || {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Right);
+        app
+    }),
     ("in an open card", || {
         let mut app = on_board();
         press(&mut app, KeyCode::Enter);
@@ -467,18 +482,6 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("in the settings, on the prompt, hidden", || {
         let mut app = on_settings();
         select(&mut app, Setting::Prompt);
-        press(&mut app, KeyCode::Enter);
-        app
-    }),
-    ("in the settings, on the list's width", || {
-        let mut app = on_settings();
-        app.panes.wanted = Some(40);
-        select(&mut app, Setting::ListWidth);
-        app
-    }),
-    ("in the settings, changing the list's width", || {
-        let mut app = on_settings();
-        select(&mut app, Setting::ListWidth);
         press(&mut app, KeyCode::Enter);
         app
     }),
@@ -591,9 +594,9 @@ pub(super) const FIXTURES: &[Fixture] = &[
         press(&mut app, KeyCode::Enter);
         app
     }),
-    ("no factory yet, on the board", || {
+    ("no factory yet, on all projects", || {
         let mut app = asked();
-        app.show(Screen::Board, Focus::Within);
+        app.show(Screen::Projects, Focus::Within);
         app
     }),
     ("no factory yet, around the screens", || {
@@ -840,7 +843,6 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
     for screen in [
         Screen::Chat,
-        Screen::Board,
         Screen::Files,
         Screen::Factory,
         Screen::Settings,
@@ -849,7 +851,9 @@ fn the_fixtures_cover_every_mode() {
     }
     for screen in [
         Screen::Projects,
-        Screen::Board,
+        Screen::Project,
+        Screen::Card,
+        Screen::About,
         Screen::Files,
         Screen::Factory,
         Screen::Settings,

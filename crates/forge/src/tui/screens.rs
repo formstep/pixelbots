@@ -9,7 +9,12 @@ pub enum Screen {
     Chat,
     /// All projects (ADR 54).
     Projects,
-    Board,
+    /// A project's page: its rows, and its cards in columns.
+    Project,
+    /// A card of it, over the whole width.
+    Card,
+    /// What the project is about, over the whole width.
+    About,
     /// What there is to read (spec §10.2).
     Files,
     /// The factory's bots, routines, runs and connections, and what the
@@ -30,7 +35,9 @@ impl Screen {
         match self {
             Self::Chat => "chat",
             Self::Projects => "projects",
-            Self::Board => "board",
+            Self::Project => "project",
+            Self::Card => "card",
+            Self::About => "about",
             Self::Files => "files",
             Self::Factory => "factory",
             Self::Settings => "settings",
@@ -41,16 +48,7 @@ impl Screen {
 
     /// Whether it has a list of its own for the keys to step into.
     pub fn has_list(self) -> bool {
-        match self {
-            Self::Projects
-            | Self::Board
-            | Self::Files
-            | Self::Factory
-            | Self::Settings
-            | Self::Waiting
-            | Self::Memory => true,
-            Self::Chat => false,
-        }
+        self != Self::Chat
     }
 
     /// Whether all it shows is a factory's: the chat asks for the first
@@ -59,15 +57,14 @@ impl Screen {
         !matches!(self, Self::Chat | Self::Settings)
     }
 
-    /// The focus this screen can have that is nearest to `wanted`: the
-    /// lead's chat and a bot's have no list, Memory and Waiting are only a
-    /// list, and in the list of all projects ←/→ change the screen already.
-    /// A project's page is `App::nearest`'s.
+    /// The focus this screen can have that is nearest to `wanted`: a chat
+    /// has no list, Memory and Waiting are only a list, and from the
+    /// projects' pages ←/→ change the screen already.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
-            (_, Focus::Reading) => self.focus(Focus::Within),
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Memory | Self::Waiting, _) | (Self::Projects, Focus::Navigating) => {
+            (Self::Memory | Self::Waiting, _)
+            | (Self::Projects | Self::Project | Self::Card | Self::About, Focus::Navigating) => {
                 Focus::Within
             }
             (_, wanted) => wanted,
@@ -118,11 +115,8 @@ pub enum Focus {
     Typing,
     /// Moving around: ←/→ change the screen.
     Navigating,
-    /// In a screen's own list (the board's cards, the runs): arrows move
-    /// in it and letters act on what's selected. A project's page has such a
-    /// list too: its cards.
+    /// In a screen's own list or text (a project's cards, the runs, what's
+    /// said on a card): arrows move in it and letters act on what's
+    /// selected.
     Within,
-    /// On a project's page, in what stands beside its list: a card's text,
-    /// or an ask.
-    Reading,
 }

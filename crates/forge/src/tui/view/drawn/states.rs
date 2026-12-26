@@ -12,9 +12,7 @@ use crate::tui::routines::RoutineCall;
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::routines::results::{UNREACHED, failed, fifteen, pause};
 use crate::tui::view::tests::step;
-use forge_proto::{
-    BoardInfo, EventRecord, RunDetail, RunSummary, StepKind, StepStatus, Visibility,
-};
+use forge_proto::{EventRecord, RunDetail, RunSummary, StepKind, StepStatus, Visibility};
 
 /// What `author` wrote in the lead's chat, a bot in run `run`.
 fn say(app: &mut App, seq: i64, (author, kind): (&str, &str), run: Option<&str>, text: &str) {
@@ -337,11 +335,11 @@ fn empty(screen: Screen, loaded: Msg) -> App {
 
 /// Each of them by its page's name.
 pub(super) fn states() -> Vec<(&'static str, App)> {
-    let board = BoardInfo {
-        project: "shop".into(),
-        columns: crate::tui::board::tests::five(),
-        cards: Vec::new(),
-    };
+    let mut no_cards = forty();
+    crate::tui::project::tests::cards_of(&mut no_cards, "shop", Vec::new());
+    let mut about = forty();
+    about.go_at(crate::tui::project::At::About);
+    about.open_at();
     let mut detailed = ran();
     detailed.switch_details();
     let mut opened = ran();
@@ -349,22 +347,20 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
     let mut nothing_waits = app();
     nothing_waits.open_waiting();
     let mut on_83 = forty();
-    crate::tui::project::tests::on(&mut on_83, 83);
+    crate::tui::project::tests::read(&mut on_83, 83);
     vec![
         ("chat-runs", ran()),
         ("chat-runs-details", detailed),
         ("chat-runs-opened", opened),
         ("project", forty()),
         ("project-card", on_83),
+        ("project-about", about),
         ("runs-day", day_of_runs()),
         ("runs-log", logged()),
         ("memory", remembered()),
         ("waiting-many", long_waiting()),
         ("waiting-empty", nothing_waits),
-        (
-            "board-empty",
-            empty(Screen::Board, Msg::Board(BoardMsg::Loaded(board))),
-        ),
+        ("project-empty", no_cards),
         (
             "files-empty",
             empty(Screen::Files, Msg::Files(FilesMsg::Listed(Vec::new()))),

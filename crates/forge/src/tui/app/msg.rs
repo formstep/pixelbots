@@ -115,8 +115,6 @@ pub enum Msg {
     Filled(Box<Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
-    /// The keys rested on a card ([`App::rested_at`](super::App::rested_at)).
-    Rested,
     /// Time passed while something on screen goes out of date
     /// ([`App::out_of_date`](super::App::out_of_date)).
     ReadAgain,

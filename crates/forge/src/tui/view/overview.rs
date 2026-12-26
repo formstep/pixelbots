@@ -1,22 +1,17 @@
 //! The page of all projects (spec §17.2, ADR 54): a block of two or three
 //! rows for each, with what it's about if that's written down, its cards by
-//! column, who's at work on what and that it asks you, then how many are
-//! quiet, or each of those on a row of its own.
-//!
-//! It scrolls by whole blocks. What's out of view is counted under them, and
-//! the row of the quiet ones stays at the end.
+//! column, who's at work on what and that it asks you. It scrolls by whole
+//! blocks, and what's out of view is counted under them.
 
 use super::links::{link, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{left_out, tail_cut, wrap};
-use super::{MARGIN, PICKED, Theme, avatar, inside, roomy};
-use crate::tui::app::{App, Connection, Focus};
-use crate::tui::overview::{Entry, Quiet};
+use super::text::{left_out, tail_cut, wrap_under};
+use super::{MARGIN, Theme, avatar, inside, lit, roomy};
+use crate::tui::app::{App, Connection};
 use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::cards;
 use forge::columns::wide;
 use forge::text::clean;
-use forge::when::{clock, date, day};
 use forge_proto::{BotInfo, BotStatus, ProjectInfo};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -24,7 +19,7 @@ use ratatui::text::Span;
 use std::ops::Range;
 
 /// The width from which a block isn't as wide as the screen, and says more
-/// than one bot and when the project was last used.
+/// than one bot.
 const WIDE: u16 = 120;
 /// How wide a block is from there on.
 const BLOCK: u16 = 106;
@@ -32,60 +27,49 @@ const BLOCK: u16 = 106;
 const NARROW: u16 = 64;
 /// The fewest cells between the two sides of a row.
 const APART: usize = 2;
-/// The most rows of one block: what's under the page gives way to it.
+/// The most rows of one block: the row under them gives way to it.
 const LEAST: usize = 3;
 
 type Spans = Vec<Span<'static>>;
 
 pub(super) fn overview(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let entries = app.overview_entries();
-    if entries.is_empty() {
-        let mut rows = vec![Row::blank(); pad(app, area)];
+    let projects = app.overview_projects();
+    let mut rows = vec![Row::blank(); pad(app, area)];
+    if projects.is_empty() {
         rows.extend(nothing(app, t, usize::from(inside(area).width)));
         return paint(frame, area, &rows);
     }
-    let laid = Laid::of(app, &entries, area);
+    let laid = Laid::of(app, &projects, area);
     app.spots.scrolled(List::Overview, laid.shown.start);
-    let across = across(area.width);
     let at = app.overview_at();
-    let mut rows = Vec::new();
-    for (i, entry) in entries.iter().enumerate() {
-        if !laid.shown.contains(&i) {
-            continue;
-        }
-        let its = entry_rows(app, t, entry, area.width);
-        rows.extend(if at == Some(i) {
-            lit(app, t, its, across)
+    let mut blocks = Vec::new();
+    for (i, project) in projects
+        .iter()
+        .enumerate()
+        .take(laid.shown.end)
+        .skip(laid.shown.start)
+    {
+        let its = block(app, t, project, area.width);
+        blocks.extend(if at == Some(i) {
+            lit(app, t, its, across(area.width))
         } else {
             its
         });
-        if matches!(entry, Entry::Project(_)) {
-            rows.push(Row::blank());
-        }
+        blocks.push(Row::blank());
     }
-    rows.truncate(laid.room);
+    blocks.truncate(laid.room);
+    rows.extend(blocks);
     if laid.counted {
-        rows.extend(rest(&entries, &laid.shown, t));
+        rows.push(rest(&projects, &laid.shown, t));
     }
-    if let Some(last) = laid.last {
-        let its = entry_rows(app, t, &entries[last], area.width);
-        rows.extend(if at == Some(last) {
-            lit(app, t, its, across)
-        } else {
-            its
-        });
-    }
-    let mut all = vec![Row::blank(); pad(app, area)];
-    all.extend(rows);
-    paint_targets(frame, &app.spots, area, &all);
-    note_links(app, t, area, &all);
+    paint_targets(frame, &app.spots, area, &rows);
+    note_links(app, t, area, &rows);
     app.spots.pane(area, Pane::List);
 }
 
-/// How many entries are in view, as the page is laid out now.
+/// How many projects are in view, as the page is laid out now.
 pub(super) fn shown(app: &App, area: Rect) -> usize {
-    let laid = Laid::of(app, &app.overview_entries(), area);
-    laid.shown.len()
+    Laid::of(app, &app.overview_projects(), area).shown.len()
 }
 
 /// The blank rows on top.
@@ -98,64 +82,41 @@ fn across(width: u16) -> u16 {
     if width < WIDE { width } else { BLOCK }
 }
 
-/// Which of the entries are in view.
+/// Which of the projects are in view.
 struct Laid {
-    /// Those that scroll.
     shown: Range<usize>,
     /// The rows they have.
     room: usize,
     /// Whether a row under them counts the others.
     counted: bool,
-    /// The row that counts the quiet ones, where it's the last: it stays.
-    last: Option<usize>,
 }
 
 impl Laid {
-    fn of(app: &App, entries: &[Entry<'_>], area: Rect) -> Self {
+    fn of(app: &App, projects: &[&ProjectInfo], area: Rect) -> Self {
         let room = usize::from(area.height).saturating_sub(pad(app, area));
-        let folded = app.overview_quiet() == Quiet::Counted;
-        let last = entries.len().checked_sub(1);
-        let last = last.filter(|at| folded && matches!(entries[*at], Entry::Quiet(_)));
-        let heights: Vec<usize> = (entries[..last.unwrap_or(entries.len())].iter())
-            .map(height)
-            .collect();
-        let under = usize::from(last.is_some());
-        let all: usize = heights.iter().sum();
-        // The blank row after the last block parts it from what follows.
-        let blank = last.is_none() && matches!(entries.last(), Some(Entry::Project(_)));
-        if all + under <= room + usize::from(blank) {
+        // A blank row after each parts it from the next: the last needs none.
+        let height = |project: &&ProjectInfo| 3 + usize::from(about(project).is_some());
+        let heights: Vec<usize> = projects.iter().map(height).collect();
+        if heights.iter().sum::<usize>() <= room + 1 {
             return Self {
                 shown: 0..heights.len(),
                 room,
                 counted: false,
-                last,
             };
         }
-        let spare = room.saturating_sub(LEAST);
-        let last = last.filter(|_| spare > 0);
-        let counted = spare > usize::from(last.is_some());
-        let room = room - usize::from(last.is_some()) - usize::from(counted);
+        let counted = room > LEAST;
+        let room = room - usize::from(counted);
         let at = app.overview_at().unwrap_or(0);
-        let at = at.min(heights.len().saturating_sub(1));
         let top = app.spots.last_top(List::Overview);
         Self {
             shown: window(&heights, at, top, room),
             room,
             counted,
-            last,
         }
     }
 }
 
-/// The rows an entry takes, a blank one after a block with them.
-fn height(entry: &Entry<'_>) -> usize {
-    match entry {
-        Entry::Project(project) => 3 + usize::from(about(project).is_some()),
-        Entry::Quiet(_) | Entry::QuietProject(_) => 1,
-    }
-}
-
-/// Which entries of these `heights` show in `room` rows: from `top` on, or as
+/// Which projects of these `heights` show in `room` rows: from `top` on, or as
 /// little from there as brings the one `at` into view whole. The end leaves
 /// no room unused, and one shows at least.
 fn window(heights: &[usize], at: usize, top: usize, room: usize) -> Range<usize> {
@@ -181,70 +142,23 @@ fn window(heights: &[usize], at: usize, top: usize, room: usize) -> Range<usize>
     top..top + 1 + after.count()
 }
 
-/// `rows` as those of the entry that's lit; its first is marked while the
-/// keys are on the list.
-fn lit(app: &App, t: &Theme, rows: Vec<Row>, across: u16) -> Vec<Row> {
-    let marked = app.focus != Focus::Typing;
-    let rows = rows.into_iter().enumerate().map(|(i, row)| {
-        let row = if marked && i == 0 {
-            row.marked(PICKED, t.accent)
-        } else {
-            row
-        };
-        row.fill(0, across, t.picked)
-    });
-    rows.collect()
-}
-
 /// How many projects are out of view, and that one of them asks you. A click
 /// goes on down, and back up from the end.
-fn rest(entries: &[Entry<'_>], shown: &Range<usize>, t: &Theme) -> Option<Row> {
-    let hidden = |part: &[Entry<'_>]| {
-        let projects = part.iter().filter_map(|entry| match entry {
-            Entry::Project(project) | Entry::QuietProject(project) => Some(project.waits),
-            Entry::Quiet(_) => None,
-        });
-        let waits: Vec<bool> = projects.collect();
-        (waits.len(), waits.contains(&true))
-    };
-    let (above, above_asks) = hidden(&entries[..shown.start]);
-    let (below, below_asks) = hidden(&entries[shown.end..]);
-    if above + below == 0 {
-        return None;
-    }
-    let mut spans = vec![Span::styled(left_out(above, below), t.muted)];
-    if above_asks || below_asks {
+fn rest(projects: &[&ProjectInfo], shown: &Range<usize>, t: &Theme) -> Row {
+    let (above, below) = (&projects[..shown.start], &projects[shown.end..]);
+    let mut spans = vec![Span::styled(left_out(above.len(), below.len()), t.muted)];
+    if above.iter().chain(below).any(|project| project.waits) {
         spans.extend([Span::raw("   "), Span::styled("asks you", t.accent)]);
     }
     let page = shown.len().max(1).cast_signed();
-    let page = if below > 0 { page } else { -page };
-    Some(Row::new(MARGIN, spans).on(Target::More(page)))
-}
-
-/// The rows of `entry` in a page `width` columns wide.
-fn entry_rows(app: &App, t: &Theme, entry: &Entry<'_>, width: u16) -> Vec<Row> {
-    let room = usize::from(across(width).saturating_sub(MARGIN * 2));
-    let rows = match entry {
-        Entry::Project(project) => block(app, t, project, width, room),
-        Entry::Quiet(count) => vec![Row::text(MARGIN, format!("{count} quiet"), t.muted)],
-        Entry::QuietProject(project) => {
-            let used = used_on(app, project).map(|day| Span::styled(day, t.muted));
-            let right = Vec::from_iter(used);
-            let name = tail_cut(&clean(&project.name), left_of(&right, room));
-            vec![Row::new(
-                MARGIN,
-                apart(vec![Span::styled(name, t.text)], right, room),
-            )]
-        }
-    };
-    let rows = rows.into_iter();
-    rows.map(|row| row.on(Listed::Overview(entry.lit())))
-        .collect()
+    let page = if below.is_empty() { -page } else { page };
+    Row::new(MARGIN, spans).on(Target::More(page))
 }
 
 /// A project: its name and that it asks you, what it's about if that's
 /// written down, and its cards with who's at work on them.
-fn block(app: &App, t: &Theme, project: &ProjectInfo, width: u16, room: usize) -> Vec<Row> {
+fn block(app: &App, t: &Theme, project: &ProjectInfo, width: u16) -> Vec<Row> {
+    let room = usize::from(across(width).saturating_sub(MARGIN * 2));
     let asks = Span::styled("◆ asks you", t.accent);
     let asks = Vec::from_iter(project.waits.then_some(asks));
     let name = tail_cut(&clean(&project.name), left_of(&asks, room));
@@ -256,7 +170,9 @@ fn block(app: &App, t: &Theme, project: &ProjectInfo, width: u16, room: usize) -
     let mut rows = vec![name];
     rows.extend(about);
     rows.push(facts(app, t, project, width, room));
-    rows
+    let rows = rows.into_iter();
+    rows.map(|row| row.on(Listed::Overview(project.name.clone())))
+        .collect()
 }
 
 /// What `project` is about, on one line; none where nothing is written.
@@ -289,29 +205,32 @@ fn apart(mut left: Spans, right: Spans, room: usize) -> Spans {
 }
 
 /// Its cards by column, and at the right who's at work on which. Where they
-/// don't fit, what stands at the right says less, down to one bot, and then
-/// the last columns go; in a narrow terminal the cards keep their room.
+/// don't fit, fewer bots stand there, down to one, and then the last columns
+/// go; in a narrow terminal the cards keep their room.
 fn facts(app: &App, t: &Theme, project: &ProjectInfo, width: u16, room: usize) -> Row {
     let counts = counts(app, project);
     let style = if counts.is_some() { t.text } else { t.muted };
     let counts = counts.unwrap_or_else(|| vec!["no cards yet".into()]);
     let said = |many: usize| counts[..many].join(" · ");
-    let mut many = counts.len();
-    let mut rights = rights(app, t, project, width);
-    let fits = |many: usize, right: &Right| wide(&said(many)) <= left_of(&right.spans, room);
-    let whole = rights.iter().position(|right| fits(many, right));
-    let right = match whole {
-        Some(at) => rights.swap_remove(at),
-        None if width < NARROW => Right::default(),
-        None => rights.pop().unwrap_or_default(),
+    let at_work = at_work(app, project);
+    let mut bots = if width < WIDE { 1 } else { at_work.len() }.min(at_work.len());
+    let fits = |many: usize, bots: usize| {
+        let right = on_cards(app, t, &at_work[..bots], width);
+        wide(&said(many)) <= left_of(&right, room)
     };
-    while many > 0 && !fits(many, &right) {
+    let mut many = counts.len();
+    let least = usize::from(width >= NARROW);
+    while bots > least && !fits(many, bots) {
+        bots -= 1;
+    }
+    while many > 0 && !fits(many, bots) {
         many -= 1;
     }
     let left = vec![Span::styled(said(many), style)];
-    let row = Row::new(MARGIN, apart(left, right.spans, room));
-    let bots = right.bots.iter();
-    bots.fold(row, |row, bot| row.saying_work_of(bot))
+    let right = on_cards(app, t, &at_work[..bots], width);
+    let row = Row::new(MARGIN, apart(left, right, room));
+    let bots = at_work[..bots].iter();
+    bots.fold(row, |row, (bot, _)| row.saying_work_of(&bot.id))
 }
 
 /// How many cards are in each column that has any: `ready 1`. None of a
@@ -328,79 +247,30 @@ fn counts(app: &App, project: &ProjectInfo) -> Option<Vec<String>> {
     (!held.is_empty()).then_some(held)
 }
 
-/// What can stand at the right edge of a project's last row.
-#[derive(Default)]
-struct Right {
-    spans: Spans,
-    /// The bots it says the work of.
-    bots: Vec<String>,
-}
-
-/// What stands there, the most first and then what's left as there's less
-/// room for it.
-fn rights(app: &App, t: &Theme, project: &ProjectInfo, width: u16) -> Vec<Right> {
-    let is_wide = width >= WIDE;
-    let when = last_used(app, project).filter(|_| is_wide);
-    let when = when.map(|when| Span::styled(when, t.muted));
-    let dot = || Span::styled(" · ", t.muted);
-    let at_work = at_work(app, project);
-    // Half of the row at most, so that a long name leaves the cards some.
-    let most = usize::from(width) / 2;
-    let most_bots = if is_wide { at_work.len() } else { 1 };
-    let of = |many: usize| {
-        let its = &at_work[..many.min(at_work.len())];
-        let mut spans = Vec::new();
-        for (bot, card) in its {
-            if !spans.is_empty() {
-                spans.push(dot());
-            }
-            spans.extend(on_card(app, t, bot, *card, most));
+/// `✢ developer on #61`, for each of `at_work`. A name has half of the page
+/// at most, so that a long one leaves the cards some: it's cut, never the
+/// card. The spark turns while the bot works, and is still while it asks you.
+fn on_cards(app: &App, t: &Theme, at_work: &[(&BotInfo, u64)], width: u16) -> Spans {
+    let mut spans = Vec::new();
+    for (bot, card) in at_work {
+        if !spans.is_empty() {
+            spans.push(Span::styled(" · ", t.muted));
         }
-        Right {
-            spans,
-            bots: its.iter().map(|(bot, _)| bot.id.clone()).collect(),
-        }
-    };
-    let mut rights: Vec<Right> = if !at_work.is_empty() {
-        (1..=most_bots).rev().map(of).collect()
-    } else if has_bots(app, project) {
-        vec![Right::default()]
-    } else {
-        vec![Right {
-            spans: vec![Span::styled("no bot yet", t.muted)],
-            bots: Vec::new(),
-        }]
-    };
-    if let Some(when) = when {
-        let mut first = Right {
-            spans: rights[0].spans.clone(),
-            bots: rights[0].bots.clone(),
-        };
-        if !first.spans.is_empty() {
-            first.spans.push(dot());
-        }
-        first.spans.push(when);
-        rights.insert(0, first);
+        let card = format!("#{card}");
+        let taken = wide("✢  on ") + wide(&card);
+        let most = (usize::from(width) / 2).saturating_sub(taken);
+        let name = tail_cut(&app.shown_as(&bot.id), most);
+        spans.extend([
+            if bot.status == BotStatus::Running {
+                avatar::mark_writing(app, t, &bot.id)
+            } else {
+                avatar::mark(app, t, &bot.id)
+            },
+            Span::styled(format!(" {name} on "), t.muted),
+            Span::styled(card, link(t)),
+        ]);
     }
-    rights
-}
-
-/// `✢ developer on #61` in `most` columns: the name is cut, never the card.
-/// The spark turns while the bot works, and is still while it asks you.
-fn on_card(app: &App, t: &Theme, bot: &BotInfo, card: u64, most: usize) -> Spans {
-    let card = format!("#{card}");
-    let taken = wide("✢  on ") + wide(&card);
-    let name = tail_cut(&app.shown_as(&bot.id), most.saturating_sub(taken));
-    let spark = if bot.status == BotStatus::Running {
-        avatar::mark_writing(app, t, &bot.id)
-    } else {
-        avatar::mark(app, t, &bot.id)
-    };
-    vec![
-        spark,
-        Span::styled(format!(" {name} on "), t.muted),
-        Span::styled(card, link(t)),
-    ]
+    spans
 }
 
 /// The bots at work on cards of `project` or asking you about one, each with
@@ -413,27 +283,6 @@ fn at_work<'a>(app: &'a App, project: &ProjectInfo) -> Vec<(&'a BotInfo, u64)> {
         .collect();
     at_work.sort_by_key(|(_, card)| *card);
     at_work
-}
-
-/// Whether a bot but the lead, who is in every project, is in `project`.
-fn has_bots(app: &App, project: &ProjectInfo) -> bool {
-    let lead = app.lead();
-    project.bots.iter().any(|bot| Some(bot.as_str()) != lead)
-}
-
-/// When a project was last used: the time today, else the day.
-fn last_used(app: &App, project: &ProjectInfo) -> Option<String> {
-    let at = project.last_at_ms;
-    if at > 0 && date(at) == date(app.now_ms) {
-        return Some(clock(at));
-    }
-    used_on(app, project)
-}
-
-/// The day a project was last used.
-fn used_on(app: &App, project: &ProjectInfo) -> Option<String> {
-    let at = project.last_at_ms;
-    (at > 0).then(|| day(at, app.now_ms))
 }
 
 /// What the page says while it has no project to list. Why they didn't load
@@ -455,13 +304,8 @@ fn nothing(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         (_, Some(Err(why))) => ("× ", clean(why), t.bad),
         (_, Some(Ok(()))) => ("", "no projects yet".into(), t.muted),
     };
-    let indent = " ".repeat(wide(mark));
-    let lines = wrap(&text, width.saturating_sub(wide(mark)).max(1));
-    let rows = lines.iter().enumerate().map(|(i, line)| {
-        let before = if i == 0 { mark } else { &indent };
-        Row::text(MARGIN, format!("{before}{line}"), style)
-    });
-    rows.collect()
+    let lines = wrap_under(mark, &text, width).into_iter();
+    lines.map(|line| Row::text(MARGIN, line, style)).collect()
 }
 
 #[cfg(test)]

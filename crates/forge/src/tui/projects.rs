@@ -43,16 +43,13 @@ impl App {
         &mut self,
         listed: Result<Vec<ProjectInfo>, String>,
     ) -> Vec<Effect> {
-        let had_one = self.projects.list.len() == 1;
-        self.keep_overview(|app| app.keep_line_shown(|app| app.projects.take(listed)));
+        self.keep_line_shown(|app| app.projects.take(listed));
         let mut effects = Vec::new();
         // There's nothing to choose between.
         if self.screen == Screen::Projects && !self.has_overview() {
-            effects.extend(self.all_projects(self.focus));
+            effects.extend(self.all_projects());
         }
-        if had_one || !self.has_other_boards() {
-            effects.extend(board(self.board.turn_to(&self.board_of_picked())));
-        }
+        effects.extend(board(self.board.turn_to(&self.board_of_picked())));
         effects.extend(self.lead_known());
         effects.extend(self.offer_launch());
         effects

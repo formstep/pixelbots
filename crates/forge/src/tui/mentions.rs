@@ -3,7 +3,7 @@
 //! page at a time, and a scroll, an answer or leaving the chat ends that.
 //! What the mention's card and Waiting say of it is the view's to draw.
 
-use super::app::{App, Effect};
+use super::app::{App, Effect, Focus};
 use super::messages::{Older, Place};
 use super::view;
 use forge::mentions::mentions;
@@ -115,7 +115,7 @@ impl App {
         };
         let mut effects = Vec::new();
         if !self.shows_a_place() {
-            effects = self.read_in(&sought.channel);
+            effects = self.go_to_chat(&sought.channel, Focus::Navigating);
         } else if self.sought.take().is_some_and(|before| before == sought) {
             return effects;
         }
@@ -184,7 +184,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Request, Screen};
+    use crate::tui::app::{Msg, Request, Screen};
     use crate::tui::keys::asks::tests::{mention_ask, settle, show, written_in};
     use crate::tui::keys::tests::{hint_line, press};
     use crate::tui::messages::tests::{SIZES, older, opened, page};
@@ -448,7 +448,7 @@ mod tests {
             app.show(place, Focus::Within);
             settle(&mut app);
             press(&mut app, KeyCode::Char('o'));
-            assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+            assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
 
             let mut app = opened(300, SMALL);
             show(&mut app, vec![mention_ask(8)]);

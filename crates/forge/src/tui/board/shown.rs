@@ -1,7 +1,8 @@
-//! Which board the screen shows (spec §10.1): a project's, or the one of
-//! every project's cards. `crate::tui::picked` says which.
+//! Which board is loaded (spec §10.1): a project's, or the one of every
+//! project's cards, whose names the lead's chat knows. `crate::tui::picked`
+//! says which.
 
-use super::{Board, BoardCall};
+use super::{Board, BoardCall, Kept};
 use forge_proto::{BoardInfo, CardInfo};
 
 impl Board {
@@ -11,8 +12,9 @@ impl Board {
             return Vec::new();
         }
         self.leave_cards();
-        if let Some(as_it_was) = self.kept.remove(picked) {
-            self.loaded(as_it_was);
+        if let Some(kept) = self.kept.remove(picked) {
+            (self.column, self.selected) = (kept.column, kept.selected);
+            self.info = Some(kept.info);
         }
         self.turn_to(picked)
     }
@@ -63,11 +65,16 @@ impl Board {
     /// Nothing of the board before stays on screen or under the keys: it's
     /// kept for when you're back.
     fn leave_cards(&mut self) {
+        let (column, selected) = (self.column, self.selected);
         if let Some(info) = self.info.take() {
-            self.kept.insert(info.project.clone(), info);
+            let kept = Kept {
+                info,
+                column,
+                selected,
+            };
+            self.kept.insert(kept.info.project.clone(), kept);
         }
-        self.selected = None;
-        self.column = 0;
+        (self.column, self.selected) = (0, None);
         self.open = None;
         self.detail = None;
         self.place = None;

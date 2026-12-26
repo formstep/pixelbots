@@ -268,7 +268,6 @@ async fn event_loop(
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
-            () = reach(app.rested_at()) => Some(Input::App(Msg::Rested)),
             _ = again.tick(), if !app.out_of_date().is_empty() => Some(Input::App(Msg::ReadAgain)),
         };
         let Some(first_input) = next else {
@@ -356,14 +355,6 @@ fn every(period: Duration) -> tokio::time::Interval {
     ticks
 }
 
-/// Wait until `at`, or for ever where there's no such time.
-async fn reach(at: Option<Instant>) {
-    match at {
-        Some(at) => tokio::time::sleep_until(at.into()).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// The app as it opens: this Mac's display, read once (and written again
 /// whenever it changes), at the terminal's size, with the mouse if the
 /// display takes it.
@@ -382,11 +373,10 @@ fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
 }
 
 /// Write the app's display to `tui.toml` if it changed: at once, so a
-/// crash keeps it, but not in the middle of a drag; what went wrong is a
-/// note.
+/// crash keeps it; what went wrong is a note.
 fn keep_display(app: &mut App, kept: &mut settings::Kept) {
     let now = app.display();
-    if app.panes.dragging || !kept.differs(&now) {
+    if !kept.differs(&now) {
         return;
     }
     // A small file, but a write all the same: off the async threads.

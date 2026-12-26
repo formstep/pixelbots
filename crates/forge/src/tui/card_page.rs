@@ -1,6 +1,5 @@
-//! A card's page (spec §17.2): the card lit in a project's list is a place
-//! like the project's chat, and stands beside the list as that does, drawn
-//! with the chat's own rows. Here is
+//! A card's page (spec §17.2): a card is a place like a project's chat, and
+//! is drawn with the chat's own rows. Here is
 //! which place the screen shows and where that's scrolled to, what a message
 //! of yours on the card does, and which of them its bot has yet to read.
 //! How it looks is `view::chat::card`'s.
@@ -9,7 +8,6 @@ use super::app::{App, ComposerMode, Screen};
 use super::details::Level;
 use super::messages::{Author, Entry, Place};
 use super::page_prompt::About;
-use super::project::Right;
 use super::{roll_call, view};
 use forge::cards::ended;
 use forge::mentions::mentions;
@@ -95,36 +93,30 @@ pub struct Order {
 }
 
 impl App {
-    /// The card whose page is on screen: the one lit in its project's list.
-    /// No card doesn't mean the chat is there: that's [`App::right`]'s to
-    /// say.
+    /// The card whose page is on screen.
     pub fn card_page(&self) -> Option<u64> {
-        match self.right()? {
-            Right::Card(card) => Some(card),
-            Right::Chat => None,
-        }
+        self.board.open.filter(|_| self.screen == Screen::Card)
     }
 
     /// Whether the screen shows a place's messages: the open chat's or a
     /// card's.
     pub fn shows_a_place(&self) -> bool {
-        self.screen == Screen::Chat && !self.list_covers()
+        matches!(self.screen, Screen::Chat | Screen::Card)
     }
 
     /// The place you're in: the card whose page is on screen, or else the
     /// open chat.
     pub fn here(&self) -> Cow<'_, str> {
-        match self.right() {
-            Some(Right::Card(card)) => Cow::Owned(format!("#{card}")),
-            Some(Right::Chat) | None => Cow::Borrowed(&self.current),
+        match self.card_page() {
+            Some(card) => Cow::Owned(format!("#{card}")),
+            None => Cow::Borrowed(&self.current),
         }
     }
 
     /// Where the place you're in is scrolled to.
     pub fn place_here(&self) -> &Place {
-        let card = match self.right() {
-            Some(Right::Card(card)) => card,
-            Some(Right::Chat) | None => return &self.place,
+        let Some(card) = self.card_page() else {
+            return &self.place;
         };
         let opens = if self.has_started(card) {
             &NEWEST
@@ -136,9 +128,9 @@ impl App {
 
     /// Scroll the place you're in to `place`.
     pub(super) fn go_to(&mut self, place: Place) {
-        match self.right() {
-            Some(Right::Card(_)) => self.board.place = Some(place),
-            Some(Right::Chat) | None => self.place = place,
+        match self.card_page() {
+            Some(_) => self.board.place = Some(place),
+            None => self.place = place,
         }
     }
 
@@ -151,6 +143,7 @@ impl App {
     /// nothing of the one before on it.
     pub(super) fn enter_card(&mut self, number: u64) {
         self.leave_card();
+        self.board.pick(number);
         self.board.open = Some(number);
         self.board.place = self.places.remove(&format!("#{number}"));
         self.folds.left();

@@ -300,8 +300,8 @@ fn the_line_that_counts_breaks_only_before_its_command() {
 #[test]
 fn a_cards_facts_give_way_to_its_ask() {
     let facts = "in progress · ✢ developer";
-    for (reason, height, stay) in [("why", 20, false), ("why", 21, true), ("why", 24, true)] {
-        let mut app = asking_as_you("cargo test", "cargo test", reason);
+    for (height, stay) in [(20, false), (21, false), (22, true), (24, true)] {
+        let mut app = asking_as_you("cargo test", "cargo test", "why");
         resize(&mut app, (60, height));
         let text = screen(&app, 60, height);
         assert!(text.contains("#83 Semicolons, not commas"), "{text}");

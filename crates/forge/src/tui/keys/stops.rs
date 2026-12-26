@@ -3,7 +3,6 @@
 
 use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::board::BoardCall;
-use crate::tui::project::Right;
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
 use forge_proto::{BotStatus, LEAD_CHAT, RunStatus};
@@ -25,12 +24,10 @@ impl App {
         let Some(stops) = self.to_stop() else {
             return Vec::new();
         };
-        let in_a_chat = match self.right() {
-            // What goes on with it is in view.
-            Some(Right::Card(_)) => false,
-            Some(Right::Chat) | None => self.screen == Screen::Chat,
-        };
-        if in_a_chat && let Stops::Run(number) = &stops {
+        // On a card what goes on with it is in view.
+        if self.screen == Screen::Chat
+            && let Stops::Run(number) = &stops
+        {
             self.stopping = Some((*number, self.current.clone()));
         }
         let request = match stops {
@@ -84,35 +81,34 @@ impl App {
         said.collect::<Vec<_>>().join(", ")
     }
 
-    /// What ^c stops: the selected run on the factory page, the work of the
-    /// card that's lit or selected on its way in, or else its run, else
-    /// the newest live run in the open chat or on the open card, or the roll
-    /// call there when nothing else goes on.
+    /// What ^c stops: the selected run on the factory page, the open card's
+    /// work on its way in, or else its run, else the newest live run in the
+    /// open chat or on the open card, or the roll call there when nothing
+    /// else goes on.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
         let run = match self.screen {
             Screen::Factory => {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())?.number
             }
-            Screen::Chat => {
-                let on_card = match self.right() {
-                    Some(Right::Card(_)) => self.to_stop_on_card(),
-                    Some(Right::Chat) | None => None,
-                };
-                return on_card.or_else(|| self.to_stop_here());
-            }
-            Screen::Board => return self.to_stop_on_card(),
+            Screen::Chat => return self.to_stop_here(),
+            Screen::Card => return self.to_stop_on_card().or_else(|| self.to_stop_here()),
             Screen::Waiting => match self.waiting_selected()? {
                 Item::Starting(number) => number,
                 _ => return None,
             },
-            Screen::Projects | Screen::Files | Screen::Settings | Screen::Memory => return None,
+            Screen::Projects
+            | Screen::Project
+            | Screen::About
+            | Screen::Files
+            | Screen::Settings
+            | Screen::Memory => return None,
         };
         Some(Stops::Run(run))
     }
 
-    /// What `^c` stops of the lit or selected card's work: its way in comes
-    /// before its run.
+    /// What `^c` stops of the open card's work: its way in comes before its
+    /// run.
     fn to_stop_on_card(&self) -> Option<Stops> {
         let coming = self.board.coming().map(Stops::ComingIn);
         coming.or_else(|| self.board.live_run().map(Stops::Run))
@@ -172,7 +168,7 @@ mod tests {
             press(app, KeyCode::Tab);
             let line = hint_line(app);
             assert!(line.contains(&format!("^c {in_prompt} · ")), "{line}");
-            press(app, KeyCode::Esc);
+            app.focus = Focus::Within;
         };
         named(&mut app, "take back", "take back");
         let back = Request::Board(BoardCall::TakeBack(83));
@@ -183,24 +179,6 @@ mod tests {
         app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(card)))));
         named(&mut app, "stop", "stop run");
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(7))]);
-
-        // From the project's list and its columns too.
-        for way in [&[KeyCode::Esc][..], &[KeyCode::Esc, KeyCode::Char('b')]] {
-            let mut app = at_work();
-            change(&mut app, |card| {
-                card.coming = Some(forge_proto::CardComing {
-                    onto: "main".into(),
-                    folder: "/code/shop".into(),
-                    files: forge_proto::YourFiles::Along,
-                    now: forge_proto::ComingNow::After(80),
-                });
-            });
-            for key in way {
-                press(&mut app, *key);
-            }
-            assert_eq!(app.focus, Focus::Within);
-            assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back.clone())]);
-        }
     }
 
     /// It stops the run in the chat, and says who goes on with a card of the

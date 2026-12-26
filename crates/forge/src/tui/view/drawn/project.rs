@@ -1,4 +1,5 @@
-//! A project's page (docs/design/project-page-screens.md, parts 1 to 4),
+//! A project's page, and what opens from it over the whole width: its chat,
+//! what it's about and a card (docs/design/terminal-after-review-screens.md),
 //! beside the sketch's rows. To print it:
 //!
 //! ```sh
@@ -7,91 +8,109 @@
 //! ```
 
 use super::{assert_holds, buffer, rows};
+use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{card, running};
 use crate::tui::drafts::tests::{refused, sent_from_here, write};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{press, run, type_text};
 use crate::tui::messages::tests::{none_said, page, unread};
-use crate::tui::project::Lit;
-use crate::tui::project::tests::{BIG, SMALL, SMALLEST, cards_of, forty, on, resize};
+use crate::tui::project::At;
+use crate::tui::project::tests::{BIG, SMALL, SMALLEST, cards_of, forty, on, read, resize};
+use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
-use forge_proto::{CardColumn, LEAD_CHAT, RunStatus};
+use forge_proto::{ApprovalInfo, LEAD_CHAT, ProjectInfo, RunStatus, RunSummary};
 use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
 const STATES: &[State] = &[
-    ("Forty cards", || {
-        let mut app = forty();
-        on(&mut app, 83);
+    ("Forty cards, as it opens", said),
+    ("Forty cards, a card lit", || {
+        let mut app = said();
+        asks(&mut app, "#85");
+        on(&mut app, 85);
         app
     }),
-    ("Forty cards, at the end", || {
-        let mut app = forty();
+    ("Forty cards, at a column's end", || {
+        let mut app = said();
+        on(&mut app, 79);
         press(&mut app, KeyCode::End);
         app
     }),
-    ("In a card's text", || {
-        let mut app = forty();
-        on(&mut app, 83);
-        press(&mut app, KeyCode::Enter);
+    ("Something asks in its chat", || {
+        let mut app = said();
+        asks(&mut app, "shop");
         app
     }),
-    ("Its prompt", || {
-        let mut app = forty();
+    ("Its columns named by the project", || {
+        let mut app = said();
+        let prospects = crate::tui::view::project::tests::prospects();
+        app.update(Msg::Board(BoardMsg::Loaded(prospects)));
+        app
+    }),
+    ("A card, opened", || {
+        let mut app = said();
+        read(&mut app, 83);
+        app
+    }),
+    ("Writing on a card", || {
+        let mut app = said();
+        read(&mut app, 83);
         press(&mut app, KeyCode::Tab);
         app
     }),
-    ("A card asks", asks),
-    ("In a card's ask", || {
-        let mut app = asks();
+    ("A card that asks, opened", || {
+        let mut app = said();
+        read(&mut app, 85);
+        asks(&mut app, "#85");
+        app
+    }),
+    ("Its chat", || {
+        let mut app = said();
         press(&mut app, KeyCode::Enter);
         app
     }),
-    ("Four cards", four),
+    ("What it's about", || {
+        let mut app = said();
+        app.go_at(At::About);
+        press(&mut app, KeyCode::Enter);
+        app
+    }),
     ("No cards", || {
-        let mut app = forty();
-        app.go_to_chat("csv-export", Focus::Within);
+        let mut app = in_csv_export();
         cards_of(&mut app, "csv-export", Vec::new());
         none_said(&mut app, "csv-export");
         app
     }),
-    ("Loading", || {
-        let mut app = forty();
-        app.go_to_chat("csv-export", Focus::Within);
-        app
-    }),
+    ("Loading", in_csv_export),
     ("Failed", || {
-        let mut app = forty();
-        app.go_to_chat("csv-export", Focus::Within);
+        let mut app = in_csv_export();
         let why = "the database is busy";
         app.update(Msg::Board(BoardMsg::Failed(why.into())));
         unread(&mut app, "csv-export", why);
         app
     }),
     ("What was said on a card failed", || {
-        let mut app = forty();
-        app.light(Lit::Card(83));
+        let mut app = said();
+        read(&mut app, 83);
         unread(&mut app, "#83", "the database is busy");
         app
     }),
     ("Forge off, a card lit", || {
-        let mut app = forty();
+        let mut app = said();
         on(&mut app, 83);
         app.update(Msg::Disconnected);
         app
     }),
     ("Forge off", || {
-        let mut app = forty();
-        app.go_to_chat("csv-export", Focus::Within);
+        let mut app = in_csv_export();
         app.update(Msg::Disconnected);
         app
     }),
-    ("The lit card is gone", || {
-        let mut app = forty();
-        on(&mut app, 83);
+    ("The open card is gone", || {
+        let mut app = said();
+        read(&mut app, 83);
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "Keep the comma");
         let mut cards = app.board.info.clone().expect("its board").cards;
@@ -104,24 +123,18 @@ const STATES: &[State] = &[
 /// What's said where you are of a message or a card that's elsewhere.
 const ELSEWHERE: &[State] = &[
     ("Not sent, from the files", || {
-        let mut app = forty();
+        let mut app = said();
         app.show(Screen::Files, Focus::Within);
         not_sent(app)
     }),
-    ("Not sent, under the list", || {
-        let mut app = forty();
-        resize(&mut app, SMALLEST);
-        not_sent(app)
-    }),
-    ("Not sent, on a card under the list", || {
-        let mut app = forty();
-        resize(&mut app, SMALLEST);
-        on(&mut app, 83);
+    ("Not sent, from its page", || not_sent(said())),
+    ("Not sent, on a card", || {
+        let mut app = said();
+        read(&mut app, 83);
         not_sent(app)
     }),
     ("A card that can't be opened from what waits", || {
-        let mut app = forty();
-        resize(&mut app, SMALL);
+        let mut app = said();
         cards_of(&mut app, "shop", Vec::new());
         app.update(Msg::History {
             channel: LEAD_CHAT.into(),
@@ -129,12 +142,7 @@ const ELSEWHERE: &[State] = &[
         });
         app.go_to_chat(LEAD_CHAT, Focus::Navigating);
         app.scroll_chat(-20);
-        app.update(Msg::Asks(vec![ask(
-            7,
-            "#80",
-            "cargo test",
-            &["cargo test"],
-        )]));
+        app.update(Msg::Asks(vec![command("#80")]));
         app.open_waiting();
         settle(&mut app);
         press(&mut app, KeyCode::Char('o'));
@@ -142,45 +150,72 @@ const ELSEWHERE: &[State] = &[
     }),
 ];
 
+/// `shop` with its forty cards, what it's about, and what was said there.
+fn said() -> App {
+    let mut app = forty();
+    let ids = ["developer", "designer", "qa", "reviewer", "ios-developer"];
+    let about = "What belongs to no feature: small fixes, and the upkeep of the shop \
+                 itself.\n\nPrices are kept in the smallest coin, never as decimals.\nA receipt \
+                 that was printed never changes.";
+    app.update(listed(vec![
+        project("csv-export", &ids),
+        ProjectInfo {
+            about: about.into(),
+            ..shop(&ids)
+        },
+    ]));
+    none_said(&mut app, "shop");
+    let said = [
+        ("you", "you", "Excel here needs semicolons, not commas."),
+        (
+            "lead",
+            "bot",
+            "Semicolons are on #83 now, and #88 waits for it.",
+        ),
+    ];
+    for (seq, (author, kind, text)) in (1..).zip(said) {
+        app.update(posted(seq, &message(seq, "shop", author, kind, text)));
+    }
+    app.update(Msg::Runs(at_work()));
+    app
+}
+
+/// The runs of the two cards that are worked on.
+fn at_work() -> Vec<RunSummary> {
+    let on = |id, card, bot: &str| RunSummary {
+        bot: bot.into(),
+        ..run(id, card, RunStatus::Running)
+    };
+    vec![on(2, "#83", "developer"), on(3, "#86", "ios-developer")]
+}
+
+fn in_csv_export() -> App {
+    let mut app = forty();
+    app.go_to_project("csv-export");
+    app
+}
+
+fn command(chat: &str) -> ApprovalInfo {
+    let command = "cargo test --workspace --locked";
+    let mut asked = ask(7, chat, command, &["cargo test …"]);
+    asked.requested_by = "qa".into();
+    asked
+}
+
+/// qa asks in `chat` to run a command.
+fn asks(app: &mut App, chat: &str) {
+    let mut runs = at_work();
+    runs.push(run(1, chat, RunStatus::Waiting));
+    app.update(Msg::Runs(runs));
+    app.update(Msg::Asks(vec![command(chat)]));
+    settle(app);
+}
+
 /// `app` once a message from its prompt wasn't sent, and another is begun.
 fn not_sent(mut app: App) -> App {
     let message = sent_from_here(&mut app, "Keep the comma");
     write(&mut app, "And the quotes");
     refused(&mut app, message);
-    app
-}
-
-/// `csv-export`'s four cards, two of which ask you.
-fn four() -> App {
-    use CardColumn::{Done, InProgress, Ready};
-    let mut app = forty();
-    app.go_to_chat("csv-export", Focus::Within);
-    let mut waits = card(63, Ready, "Document the CSV columns");
-    (waits.blocked_by, waits.waits_for) = (vec![61], vec![61]);
-    let works =
-        |number, title| running(card(number, InProgress, title), number, RunStatus::Waiting);
-    let mut button = works(62, "Export button");
-    button.assignee = Some(forge_proto::Actor::Bot("designer".into()));
-    cards_of(
-        &mut app,
-        "csv-export",
-        vec![
-            waits,
-            works(61, "Export endpoint GET /orders.csv"),
-            button,
-            card(58, Done, "Paginate GET /orders"),
-        ],
-    );
-    app
-}
-
-fn asks() -> App {
-    let mut app = four();
-    on(&mut app, 61);
-    let command = "cargo test --workspace --locked";
-    app.update(Msg::Runs(vec![run(1, "#61", RunStatus::Waiting)]));
-    app.update(Msg::Asks(vec![ask(7, "#61", command, &["cargo test …"])]));
-    settle(&mut app);
     app
 }
 
@@ -213,244 +248,133 @@ fn as_drawn(states: &[State]) {
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
                 let of_this = SKETCHES.iter().filter(|sketch| sketch.0 == *name);
-                // Without color the list's edge joins the rule under it, and
-                // an ask's box has an edge.
-                let same = |text: &str| text.replace('┴', "─").replace("│   │ ", "│     ");
-                let shown: Vec<String> = shown.iter().map(|row| same(row)).collect();
                 for (_, _, sketch) in of_this.filter(|sketch| sketch.1 == size.0) {
-                    assert_holds(&shown, &same(sketch), name);
+                    assert_holds(&shown, sketch, name);
                 }
             }
         }
     }
 }
 
-/// The sketch's rows of a state, in a terminal this wide. Where they reach
-/// over both sides, the text at the right is this fixture's.
+/// The sketch's rows of a state, in a terminal this wide. A bot at work has
+/// the first shape its spark turns through.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
-        "Forty cards",
+        "Forty cards, as it opens",
+        80,
+        "   shop
+ › chat     ✹ Travis · Semicolons are on #83 now, and #88 waits for it.
+   about    What belongs to no feature: small fixes, and the upkeep of the s…
+
+   ‹ backlog 11                                                     done 21 ›
+   ready 3                    in progress 4              review 1
+   #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
+    ✢  waits for #83              commas                     an order
+   #90 Unpair a lost phone     ✢  ● working               ✽  ◆ finished
+    ✶  waits for #86          #84 Retry a failed
+   #91 Faster search              payment
+    ✢  waits for #83           ✢  × failed
+                              #85 Check the file in
+                                  Excel
+                               ❋  ◆ asks you
+                              #86 Pair on the same
+                                  network
+                               ✢  ● working
+────────────────────────────────────────────────────────────────────────────────
+   Ask Travis for something · @ another bot · / commands
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   ⏎ open   tab ask   esc projects   ←/→ screens     ● Forge is on",
+    ),
+    (
+        "Forty cards, a card lit",
         60,
         "   shop
-   backlog 11
-   #97 Gift cards                                     ✺
-   #98 Dark mode for the till                         ✺
-   #99 Print a receipt twice
-   8 more
-   ready 3
-   #88 Tax rates for 2026                             ✢
-   #90 Unpair a lost phone                            ✶
-   #91 Faster search                                  ✢
-   in progress 4
- › #83 Semicolons, not commas                         ✢ ●
-   #84 Retry a failed payment                         ✢ ×
-   ↓ 24 more   asks you
+   chat     ✹ Travis · Semicolons are on #83 now, and…
+   about    What belongs to no feature: small fixes, and…
+   ‹ backlog 11 · ready 3                       done 21 ›
+   in progress 4                 review 1
+   #83 Semicolons, not commas    #80 Refund a part of an
+    ✢  ● working                     order
+   #84 Retry a failed payment     ✽  ◆ finished
+    ✢  × failed
+ › #85 Check the file in Exc…
+    ❋  ◆ asks you
+   #86 Pair on the same netw…
+    ✢  ● working
+
 ────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
+   Ask Travis about #85 · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ card   ⏎ read   ^c stop   esc projects        ● on",
+   ↑/↓ card   ←/→ column   ⏎ open   esc projects     ● on",
     ),
     (
-        "Forty cards",
+        "Forty cards, a card lit",
+        164,
+        "   backlog 11                       ready 3                          in progress 4                    review 1                         done 21
+
+   #97 Gift cards                   #88 Tax rates for 2026           #83 Semicolons, not commas       #80 Refund a part of an order    #79 Paginate GET /orders
+    ✺  designer                      ✢  waits for #83                 ✢  ● working                     ✽  ◆ finished                    ✢  developer
+
+   #98 Dark mode for the till       #90 Unpair a lost phone          #84 Retry a failed payment                                        #78 Export endpoint
+    ✺  designer                      ✶  waits for #86                 ✢  × failed                                                       ✢  developer
+
+   #99 Print a receipt twice        #91 Faster search              › #85 Check the file in Excel                                       #77 Search by customer
+   unassigned                        ✢  waits for #83                 ❋  ◆ asks you                                                     ❋  qa",
+    ),
+    (
+        "Forty cards, a card lit",
+        164,
+        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   ⇧tab hide   esc projects   v details                                                 ● Forge is on · 2 bots working",
+    ),
+    (
+        "A card that asks, opened",
         80,
-        "   shop                   │   #83 Semicolons, not commas
-   backlog 11             │   in progress · ✢ developer · then #88, #91 start
-   #97 Gift cards     ✺   │
-   #98 Dark mode for… ✺   │   ▌ you 01:00
-   #99 Print a recei…     │   ▌ Excel in German and Norwegian opens a CSV
-   8 more                 │   ▌ with commas as one column. Shops there need
-   ready 3                │   ▌ semicolons; the others keep their commas.
-   #88 Tax rates for… ✢   │
-   #90 Unpair a lost… ✶   │   ✢ developer 01:00
-   #91 Faster search  ✢   │   │ I'll start with the writer.
-   in progress 4          │
- › #83 Semicolons, n… ✢ ● │
-   #84 Retry a faile… ✢ × │
-   #85 Check the fil… ❋ ◆ │
-   #86 Pair on the s… ✢ ● │
-   review 1               │
-   #80 Refund a part… ✽ ◆ │
-   ↓ 21 more              │
-────────────────────────────────────────────────────────────────────────────────",
-    ),
-    (
-        "Forty cards",
-        80,
-        "   ↑/↓ card   ⏎ read   tab write   ^c stop   b columns   esc projects    ● on",
-    ),
-    (
-        "Forty cards",
-        120,
-        "   ready 3                                    │
-   #88 Tax rates for 2026                 ✢   │
-   #90 Unpair a lost phone                ✶   │
-   #91 Faster search                      ✢   │
-                                              │
-   in progress 4                              │
- › #83 Semicolons, not commas             ✢ ● │
-   #84 Retry a failed payment             ✢ × │
-   #85 Check the file in Excel            ❋ ◆ │
-   #86 Pair on the same network           ✢ ● │
-                                              │
-   review 1                                   │
-   #80 Refund a part of an order          ✽ ◆ │
-                                              │
-   done 21                                    │
-   #79 Paginate GET /orders               ✢   │
-   #78 Export endpoint                    ✢   │
-   #77 Search by customer                 ❋   │
-   #75 A receipt by mail                  ✢   │
-   #74 Pair once, stay paired             ✶   │
-   16 more                                    │",
-    ),
-    (
-        "Forty cards, at the end",
-        60,
-        " › 18 more
-   ↑ 14 more
-────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands
-────────────────────────────────────────────────────────────
-   ↑/↓ card   ⏎ show them   esc projects             ● on",
-    ),
-    (
-        "Forty cards, at the end",
-        80,
-        "   ready 3                │
-   #88 Tax rates for… ✢   │
-   #90 Unpair a lost… ✶   │
-   #91 Faster search  ✢   │
-   in progress 4          │
-   #83 Semicolons, n… ✢ ● │
-   #84 Retry a faile… ✢ × │
-   #85 Check the fil… ❋ ◆ │
-   #86 Pair on the s… ✢ ● │
-   review 1               │
-   #80 Refund a part… ✽ ◆ │
-   done 21                │
-   #79 Paginate GET … ✢   │
-   #78 Export endpoi… ✢   │
-   #77 Search by cus… ❋   │
- › 18 more                │
-   ↑ 11 more              │",
-    ),
-    (
-        "A card asks",
-        80,
-        "                          │   #61 Export endpoint GET /orders.csv
-   csv-export             │   in progress · ✢ developer · then #63 starts
-                          │
-   backlog 0              │   │ I'll start with the writer.
-                          │
-   ready 1                │     ◆ developer wants to run a command
-   #63 Document the … ✢   │     $ cargo test --workspace --locked
-                          │     in       /code/shop
-   in progress 2          │     reason   check the fix
- › #61 Export endpoi… ✢ ◆ │     as       you, on this Mac
-   #62 Export button  ✺ ◆ │       1  allow once
-                          │       2  allow for this run · recommended
-   review 0               │       3  always allow `cargo test …` for
-                          │          developer, on this Mac
-   done 1                 │       4  always allow, and share with the team
-   #58 Paginate GET … ✢   │          · proposes developer's bot.toml
-                          │       n  deny
-                          │       e  edit the command first",
-    ),
-    (
-        "A card asks",
-        80,
-        "   ↑/↓ card   ⏎ answer   tab write   ^c stop   b columns   esc projects  ● on",
-    ),
-    (
-        "In a card's ask",
-        80,
-        "   ↑/↓ pick   1–4 allow   n deny   e edit command   esc its cards        ● on",
-    ),
-    (
-        "In a card's ask",
-        60,
-        "       n  deny
+        "       1  allow once
+       2  allow for this run · recommended
+       3  always allow `cargo test …` for qa, on this Mac
+       4  always allow, and share with the team · proposes qa's bot.toml
+       n  deny
        e  edit the command first
-────────────────────────────────────────────────────────────
-   Write to developer: it reads it when its run ends
-────────────────────────────────────────────────────────────
-   ↑/↓ pick   esc its cards                          ● on",
+────────────────────────────────────────────────────────────────────────────────
+   Write to qa: it reads it when its run ends · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc back         ● on",
+    ),
+    (
+        "Its chat",
+        80,
+        "   shop · chat
+
+   ▌ you 01:00
+   ▌ Excel here needs semicolons, not commas.
+
+   ✹ Travis 01:00
+   │ Semicolons are on #83 now, and #88 waits for it.",
+    ),
+    (
+        "What it's about",
+        80,
+        "   shop · about
+   folder   /code/shop
+   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer
+            ✶ ios-developer
+
+   What belongs to no feature: small fixes, and the upkeep of the shop
+   itself.
+
+   Prices are kept in the smallest coin, never as decimals.
+   A receipt that was printed never changes.",
+    ),
+    (
+        "What it's about",
+        80,
+        "   Ask Travis about shop, or to change it · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on",
     ),
     (
         "No cards",
         80,
-        "                          │
- › csv-export             │     Nothing here yet.
-                          │
-   backlog 0              │
-                          │
-   ready 0                │
-                          │
-   in progress 0          │
-                          │
-   review 0               │
-                          │
-   done 0                 │",
-    ),
-    ("No cards", 80, "   Ask Travis for a card · @ another bot"),
-    (
-        "Loading",
-        80,
-        " › csv-export             │     loading what was said…
-   loading…               │",
-    ),
-    (
-        "Failed",
-        80,
-        " › csv-export             │     × what was said didn't load: the database is
-   × can't read the       │       busy
-     board: the           │
-     database is busy     │",
-    ),
-    (
-        "Forge off, a card lit",
-        80,
-        "   ↑/↓ card   ⏎ read   esc projects          × Forge is off · waiting for it…",
-    ),
-    (
-        "Forge off, a card lit",
-        60,
-        "   ↑/↓ card   ⏎ read   tab write   esc projects     × off",
-    ),
-    (
-        "Forge off",
-        120,
-        "   Forge stopped, and is starting again.      │
-   The cards come back with it.               │",
-    ),
-    (
-        "The lit card is gone",
-        80,
-        "── #83 is no longer in shop ────────────────────────────────────────────────────
-   Write to developer, and it works on · @ another bot",
-    ),
-    (
-        "Not sent, from the files",
-        60,
-        "── × not sent, it's in Travis's chat: can't reach forged ───
-   And the quotes",
-    ),
-    (
-        "Not sent, from the files",
-        80,
-        "── × not sent, it's in Travis's chat: can't reach forged ───────────────────────
-   And the quotes",
-    ),
-    (
-        "Not sent, under the list",
-        60,
-        "── × not sent, it's in #shop: can't reach forged ───────────
-   And the quotes",
-    ),
-    (
-        "Not sent, on a card under the list",
-        60,
-        "── × not sent, it's on #83: can't reach forged ─────────────
-   And the quotes",
+        "   Ask Travis for a card · @ another bot",
     ),
 ];

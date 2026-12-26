@@ -1,17 +1,12 @@
 //! What's picked (spec §17.2): the lead's chat or one project. A bot's own
 //! chat is opened over it: what you came from stays picked.
 //!
-//! The board shows what's picked in the chat: a project's cards, or every
-//! project's with the lead's chat picked. `p` steps through the boards
-//! there: a project's is picked in the chat too, `all` picks nothing there,
-//! as it's a view and no place. With one project there's one board.
-//!
-//! A project nobody has used for a while is quiet, as forged says: it's
-//! listed only while it's picked, and the overview (`overview`) has the
-//! others.
+//! The cards the TUI has loaded are the picked project's, or every project's
+//! with the lead's chat picked, where any card can be named. With one project
+//! they are the same.
 
-use super::app::{App, Effect};
-use forge_proto::{ALL, LEAD_CHAT, ProjectInfo};
+use super::app::{App, Effect, board};
+use forge_proto::{ALL, LEAD_CHAT};
 
 impl App {
     /// The lead's chat, or the picked project's name.
@@ -19,34 +14,7 @@ impl App {
         &self.picked
     }
 
-    /// The projects that aren't quiet, and the one that's picked.
-    fn listed_projects(&self) -> impl Iterator<Item = &ProjectInfo> {
-        let listed = |project: &&ProjectInfo| !project.quiet || project.name == self.picked();
-        self.projects.list.iter().filter(listed)
-    }
-
-    /// The boards there are: every project's cards, then each listed
-    /// project's.
-    pub fn boards(&self) -> Vec<&str> {
-        let projects = self.listed_projects().map(|project| project.name.as_str());
-        std::iter::once(ALL).chain(projects).collect()
-    }
-
-    /// Where the board shown is among them, from one, and how many there
-    /// are; none while the projects aren't loaded.
-    pub fn board_among(&self) -> Option<(usize, usize)> {
-        let boards = self.boards();
-        let at = boards.iter().position(|name| *name == self.board.picked)?;
-        Some((at + 1, boards.len()))
-    }
-
-    /// Whether there's more than one board: with one project, every
-    /// project's cards are its own.
-    pub fn has_other_boards(&self) -> bool {
-        self.projects.list.len() > 1
-    }
-
-    /// The board of what's picked in the chat.
+    /// The board of what's picked.
     pub(super) fn board_of_picked(&self) -> String {
         match self.projects.list.as_slice() {
             [only] => only.name.clone(),
@@ -55,155 +23,64 @@ impl App {
         }
     }
 
-    /// Show the board of what's picked, if another one is shown.
+    /// Load the board of what's picked, if another one is loaded; the card
+    /// that was open keeps its place.
     pub(super) fn show_board_of_picked(&mut self) -> Vec<Effect> {
         let picked = self.board_of_picked();
-        self.turn_board(&picked)
-    }
-
-    /// `p` and `P` on the board: the board `by` further, around the ends.
-    pub(super) fn step_board(&mut self, by: isize) -> Vec<Effect> {
-        if !self.has_other_boards() {
-            return Vec::new();
+        if self.board.picked != picked {
+            self.leave_card();
         }
-        let boards = self.boards();
-        let at = boards.iter().position(|name| *name == self.board.picked);
-        let at = at.unwrap_or(0).cast_signed();
-        let to = (at + by).rem_euclid(boards.len().cast_signed());
-        let name = boards[to.cast_unsigned()].to_string();
-        self.show_board(&name)
-    }
-
-    /// Show the board `name`: a project's, which is picked in the chat too,
-    /// or every project's.
-    pub(super) fn show_board(&mut self, name: &str) -> Vec<Effect> {
-        if name == ALL {
-            self.turn_board(ALL)
-        } else {
-            self.open(name)
-        }
+        board(self.board.show(&picked))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request, Screen};
+    use crate::tui::app::{Msg, Request};
     use crate::tui::board::BoardCall;
-    use crate::tui::keys::board::tests::on_board;
-    use crate::tui::keys::tests::{ctrl, press, with_bots};
+    use crate::tui::keys::tests::with_bots;
     use crate::tui::projects::tests::{listed, project, shop};
-    use ratatui::crossterm::event::KeyCode;
 
-    /// `shop`, `web` and `docs`, which is `quiet` or not.
-    fn three(quiet: bool) -> Msg {
-        let docs = ProjectInfo {
-            quiet,
-            ..project("docs", &[])
-        };
-        listed(vec![docs, shop(&["developer"]), project("web", &[])])
+    fn two() -> Msg {
+        listed(vec![shop(&["developer"]), project("web", &[])])
     }
 
-    fn loads(project: &str) -> [Effect; 2] {
-        let history = Request::LoadHistory(project.into());
-        [Request::Board(BoardCall::Load(project.into())), history].map(Effect::Request)
-    }
-
-    /// A project's board is picked in the chat too, and every project's
-    /// leaves the chat where it is.
-    #[test]
-    fn p_on_the_board_shows_the_next_one_and_a_projects_picks_it_in_the_chat() {
-        let mut app = on_board();
-        app.update(three(false));
-        for (key, shown, picked) in [
-            ('p', "web", "web"),
-            ('p', "docs", "docs"),
-            ('p', "all", "docs"),
-            ('p', "shop", "shop"),
-            ('P', "all", "shop"),
-            ('P', "docs", "docs"),
-        ] {
-            press(&mut app, KeyCode::Char(key));
-            assert_eq!((app.screen, &*app.board.picked), (Screen::Board, shown));
-            assert_eq!((app.picked(), app.current.as_str()), (picked, picked));
-        }
-        let effects = press(&mut app, KeyCode::Char('P'));
-        for load in loads("web") {
-            // Read before, a chat isn't read again.
-            let once = usize::from(!matches!(
-                load,
-                Effect::Request(Request::LoadHistory(_)) if app.logs.contains_key("web")
-            ));
-            let times = effects.iter().filter(|e| **e == load).count();
-            assert_eq!(times, once, "{load:?} in {effects:?}");
-        }
+    fn load(project: &str) -> Effect {
+        Effect::Request(Request::Board(BoardCall::Load(project.into())))
     }
 
     #[test]
-    fn a_project_opened_in_the_chat_is_the_boards_too_and_a_bots_chat_keeps_it() {
+    fn the_cards_are_the_open_projects_and_a_bots_chat_keeps_them() {
         let mut app = with_bots();
         app.board.visit();
-        app.update(three(false));
+        app.update(two());
         assert_eq!((app.picked(), &*app.board.picked), (LEAD_CHAT, ALL));
-        let effects = ctrl(&mut app, 'j');
-        for load in loads("shop") {
-            assert!(effects.contains(&load), "{load:?} in {effects:?}");
-        }
+        let effects = app.go_to_project("shop");
+        assert!(effects.contains(&load("shop")), "{effects:?}");
         assert_eq!(app.picked(), "shop");
         app.open("@developer");
         assert_eq!((app.picked(), app.current.as_str()), ("shop", "@developer"));
-        // Back in what was picked all along, its board is there.
+        // Back in what was picked all along, its cards are there.
         let effects = app.open("shop");
-        assert!(
-            !effects.contains(&loads("shop")[0]),
-            "already here: {effects:?}"
-        );
+        assert!(!effects.contains(&load("shop")), "{effects:?}");
         app.open(LEAD_CHAT);
         assert_eq!((app.picked(), &*app.board.picked), (LEAD_CHAT, ALL));
     }
 
-    /// One that gets quiet while you're in it stays until you leave.
-    #[test]
-    fn a_quiet_project_is_passed_over_unless_its_picked() {
-        let mut app = with_bots();
-        app.update(three(true));
-        let names = |app: &App| -> Vec<String> {
-            let listed = app.listed_projects();
-            listed.map(|project| project.name.clone()).collect()
-        };
-        assert_eq!(names(&app), ["shop", "web"]);
-        app.open("docs");
-        assert_eq!(names(&app), ["shop", "web", "docs"]);
-        assert_eq!(app.board_among(), Some((4, 4)));
-        app.open("web");
-        assert_eq!(names(&app), ["shop", "web"]);
-        app.update(three(false));
-        assert_eq!(names(&app), ["shop", "web", "docs"], "it woke");
-    }
-
-    /// With one project there's one board, whatever is picked in the chat,
-    /// and a second one brings `all`.
+    /// With one project there's one board, whatever is picked, and a second
+    /// one brings `all`.
     #[test]
     fn the_only_projects_board_is_the_one_there_is() {
         let mut app = with_bots();
         app.board.visit();
         app.open(LEAD_CHAT);
         assert_eq!((app.picked(), &*app.board.picked), (LEAD_CHAT, "shop"));
-        assert!(!app.has_other_boards());
-        app.screen = Screen::Board;
-        assert_eq!(press(&mut app, KeyCode::Char('p')), []);
-        app.open("shop");
-        assert_eq!(app.board.picked, "shop");
-
-        app.open(LEAD_CHAT);
-        let effects = app.update(three(false));
+        let effects = app.update(two());
         assert_eq!(app.board.picked, ALL);
-        let load = Request::Board(BoardCall::Load(ALL.into()));
-        assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
-        // Listed again, the board you went to stays.
+        assert!(effects.contains(&load(ALL)), "{effects:?}");
         app.open("web");
-        app.show_board(ALL);
-        app.update(three(false));
-        assert_eq!((app.picked(), &*app.board.picked), ("web", ALL));
+        app.update(two());
+        assert_eq!((app.picked(), &*app.board.picked), ("web", "web"));
     }
 }

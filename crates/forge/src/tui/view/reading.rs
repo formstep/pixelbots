@@ -1,7 +1,7 @@
-//! What's picked on the factory page in the rows there are for it: from its
-//! top, with what last happened in view under that, and then as far on as
-//! you've read. Which row that is, the page keeps; how far it goes is laid
-//! out here.
+//! What's picked on the factory page, or what a project is about, in the rows
+//! there are for it: from its top, with what last happened in view under
+//! that, and then as far on as you've read. Which row that is, the page
+//! keeps; how far it goes is laid out here.
 
 use super::Theme;
 use super::rows::Row;

@@ -4,7 +4,7 @@
 //! A file's path, its run and that it isn't committed yet show with the
 //! Files screen's details (spec §17.1).
 
-use super::chrome::{Grip, edge, hrule};
+use super::chrome::{edge, hrule};
 use super::links::note_links;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
@@ -52,7 +52,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         app.spots.pane(detail, Pane::Text);
     }
     if beside {
-        edge(frame, t, rule, Grip::Free);
+        edge(frame, rule);
     } else if tab.list.is_some() {
         hrule(frame, t, rule);
     }

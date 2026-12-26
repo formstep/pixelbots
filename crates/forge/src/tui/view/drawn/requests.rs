@@ -20,29 +20,28 @@ fn assert_drawn(name: &str, asked: RunStartAsk, sketches: [&str; 2]) {
     show(&mut app, vec![other("qa", Ask::RunStart(asked))]);
     for (size, sketch) in [SMALL_SIZE, BIG].into_iter().zip(sketches) {
         for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
-            let whole = rows(&buffer(&app, &t, size.0, size.1)).join("\n");
-            println!("\n== {name}, {}×{}, {colors}\n{whole}", size.0, size.1);
-            assert_holds(&pane(&app, &t, size), sketch, name);
+            let shown = rows(&buffer(&app, &t, size.0, size.1));
+            println!("\n== {name}, {}×{}, {colors}", size.0, size.1);
+            println!("{}", shown.join("\n"));
+            assert_holds(&shown, sketch, name);
         }
     }
 }
 
 #[test]
 fn for_a_project_whose_folder_is_linked() {
-    let small = "\
-│     starts developer on sonnet in #shop, for
-│     csv-export · in your checkout of shop ·
-│     reads it as qa's words, not yours
-│       y  start it
-│       n  start nothing";
-    let big = "\
-│
-│     starts   developer on sonnet in #shop, for csv-export
-│     in       your checkout of shop
-│     reads it as qa's words, not yours
-│
-│       y  start it
-│       n  start nothing";
+    let small = "     \
+     starts developer on sonnet in #shop, for csv-export · in your checkout
+     of shop · reads it as qa's words, not yours
+       y  start it
+       n  start nothing";
+    let big = "
+     starts   developer on sonnet in #shop, for csv-export
+     in       your checkout of shop
+     reads it as qa's words, not yours
+
+       y  start it
+       n  start nothing";
     assert_drawn("a linked folder", request_for_work(), [small, big]);
 }
 
@@ -55,25 +54,22 @@ fn for_a_project_whose_folder_isnt_linked_here() {
         }),
         ..request_for_work()
     };
-    let small = "\
-│     ! It can't start: the folder shop isn't
-│       linked on this Mac.
-│       `forge folder link shop <path>` links it.
-│     starts developer on sonnet in #shop, for
-│     csv-export · in the folder shop · reads it
-│     as qa's words, not yours
-│       y  start it
-│       n  start nothing";
-    let big = "\
-│
-│     ! It can't start: the folder shop isn't linked on this Mac.
-│       `forge folder link shop <path>` links it.
-│     starts   developer on sonnet in #shop, for csv-export
-│     in       the folder shop
-│     reads it as qa's words, not yours
-│
-│       y  start it
-│       n  start nothing";
+    let small = "     \
+     ! It can't start: the folder shop isn't linked on this Mac.
+       `forge folder link shop <path>` links it.
+     starts developer on sonnet in #shop, for csv-export · in the folder
+     shop · reads it as qa's words, not yours
+       y  start it
+       n  start nothing";
+    let big = "
+     ! It can't start: the folder shop isn't linked on this Mac.
+       `forge folder link shop <path>` links it.
+     starts   developer on sonnet in #shop, for csv-export
+     in       the folder shop
+     reads it as qa's words, not yours
+
+       y  start it
+       n  start nothing";
     assert_drawn("a folder not on this Mac", asked, [small, big]);
 }
 
@@ -83,20 +79,18 @@ fn for_a_project_without_a_folder() {
         folder: None,
         ..request_for_work()
     };
-    let small = "\
-│     starts developer on sonnet in #shop, for
-│     csv-export · in no folder: csv-export has
-│     none · reads it as qa's words, not yours
-│       y  start it
-│       n  start nothing";
-    let big = "\
-│
-│     starts   developer on sonnet in #shop, for csv-export
-│     in       no folder: csv-export has none
-│     reads it as qa's words, not yours
-│
-│       y  start it
-│       n  start nothing";
+    let small = "     \
+     starts developer on sonnet in #shop, for csv-export · in no folder:
+     csv-export has none · reads it as qa's words, not yours
+       y  start it
+       n  start nothing";
+    let big = "
+     starts   developer on sonnet in #shop, for csv-export
+     in       no folder: csv-export has none
+     reads it as qa's words, not yours
+
+       y  start it
+       n  start nothing";
     assert_drawn("no folder", asked, [small, big]);
 }
 
@@ -107,20 +101,18 @@ fn for_a_project_forge_cant_read() {
         folder: None,
         ..request_for_work()
     };
-    let small = "\
-│     ! Forge can't read which project this is
-│       for.
-│     starts   developer on sonnet in #shop
-│     reads it as qa's words, not yours
-│       y  start it
-│       n  start nothing";
-    let big = "\
-│
-│     ! Forge can't read which project this is for.
-│     starts   developer on sonnet in #shop
-│     reads it as qa's words, not yours
-│
-│       y  start it
-│       n  start nothing";
+    let small = "     \
+     ! Forge can't read which project this is for.
+     starts   developer on sonnet in #shop
+     reads it as qa's words, not yours
+       y  start it
+       n  start nothing";
+    let big = "
+     ! Forge can't read which project this is for.
+     starts   developer on sonnet in #shop
+     reads it as qa's words, not yours
+
+       y  start it
+       n  start nothing";
     assert_drawn("no project", asked, [small, big]);
 }

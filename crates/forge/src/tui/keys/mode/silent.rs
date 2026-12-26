@@ -47,9 +47,8 @@ fn is_text(key: KeyEvent) -> bool {
 
 const SILENT: &[Silent] = &[
     Silent {
-        why: "they work everywhere: ^q is named while you move around, and ^j/^k while you write \
-              in a project",
-        keys: "^j ^k ^q",
+        why: "they work everywhere: ^q is named while you move around, and `/help` has ^o",
+        keys: "^o ^q",
         at: |_| true,
     },
     Silent {
@@ -92,11 +91,11 @@ const SILENT: &[Silent] = &[
     },
     Silent {
         why: "↑/↓ and ←/→ do the same",
-        keys: "h j k l ^h ^l",
+        keys: "h j k l",
         at: |app| {
             matches!(
                 mode(app),
-                KeyMode::Within(_) | KeyMode::Reading | KeyMode::Entering(Screen::Settings)
+                KeyMode::Within(_) | KeyMode::Entering(Screen::Settings)
             )
         },
     },
@@ -111,14 +110,14 @@ const SILENT: &[Silent] = &[
         at: |app| {
             matches!(
                 mode(app),
-                KeyMode::Reading | KeyMode::Navigating(Screen::Chat)
+                KeyMode::Within(Screen::Card | Screen::About) | KeyMode::Navigating(Screen::Chat)
             )
         },
     },
     Silent {
         why: "Settings has the switch of each screen's details",
         keys: "v",
-        at: |app| matches!(mode(app), KeyMode::Within(_) | KeyMode::Reading),
+        at: |app| matches!(mode(app), KeyMode::Within(_)),
     },
     Silent {
         why: "↓ does the same",
@@ -141,34 +140,31 @@ const SILENT: &[Silent] = &[
         at: |app| {
             matches!(
                 mode(app),
-                KeyMode::Card { .. } | KeyMode::Install { .. } | KeyMode::Within(Screen::Projects)
+                KeyMode::Card { .. }
+                    | KeyMode::Install { .. }
+                    | KeyMode::Within(Screen::Projects | Screen::Project)
             )
         },
     },
     Silent {
-        why: "on a card that nothing goes on with, they say so",
-        keys: "space o",
-        at: |app| matches!(mode(app), KeyMode::Within(Screen::Board) | KeyMode::Reading),
+        why: "a shell line starts there as anywhere, and its footer has keys enough of its own",
+        keys: "!",
+        at: |app| mode(app) == KeyMode::Within(Screen::Project),
     },
     Silent {
-        why: "`p` the other way",
-        keys: "P",
-        at: |app| mode(app) == KeyMode::Within(Screen::Board),
+        why: "on a card that nothing goes on with, it says so",
+        keys: "space",
+        at: |app| mode(app) == KeyMode::Within(Screen::Card),
     },
     Silent {
-        why: "a card's page leaves it to its list",
-        keys: "b",
-        at: |app| mode(app) == KeyMode::Reading,
+        why: "they do on a card that asks what they do on any, and the ask's own keys come first",
+        keys: "space v",
+        at: |app| app.screen == Screen::Card && matches!(mode(app), KeyMode::Card { .. }),
     },
     Silent {
         why: "⏎ does the same",
         keys: "space s",
         at: |app| mode(app) == KeyMode::Within(Screen::Settings),
-    },
-    Silent {
-        why: "⏎ on the project's name does the same",
-        keys: "tab",
-        at: |app| mode(app) == KeyMode::Within(Screen::Chat),
     },
     Silent {
         why: "on a run that isn't interrupted, forged says why not, or a warning asks first",

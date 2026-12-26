@@ -146,17 +146,6 @@ fn your_message_to_a_bot_at_work_stands_last_until_its_read() {
     assert_shows(&app, (80, 60), "I'll go on.");
 }
 
-/// Beside the list of a small terminal there's no room to say who reads it:
-/// the facts over the page do.
-#[test]
-fn a_narrow_page_says_only_when_your_message_is_read() {
-    let mut app = at_work();
-    assert_shows(&app, SMALL, "   ▌ you 14:20 · read when its run ends\n");
-    resize(&mut app, BIG);
-    let whole = "   ▌ you 14:20 · developer reads it when its run ends\n";
-    assert_shows(&app, BIG, whole);
-}
-
 /// Only what its own bot is to read waits: not what asks another or nobody
 /// at all, nor a stop.
 #[test]

@@ -1,7 +1,7 @@
 //! A card's page in each of its states (docs/design/project-screens.md,
 //! part 1), the rows of the sketch among them.
 
-use super::{BESIDE_80, assert_holds, in_80_columns, rows};
+use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::card_page::tests::unopened::{unopened, unopened_at_length};
 use crate::tui::card_page::tests::written::{
@@ -155,19 +155,16 @@ fn a_cards_page_as_drawn() {
     }
     for t in [Theme::color(), Theme::plain()] {
         for (name, sketch) in SKETCHES {
-            let shown = in_80_columns(&mut state(name, BESIDE_80), &t);
+            let shown = in_80_columns(&mut state(name, SMALL), &t);
             assert_holds(&shown, sketch, name);
         }
         for (name, sketch) in PROMPTS {
-            // Without color the list's edge joins the rule under it.
-            let shown = drawn(name, SMALL, &t).into_iter();
-            let shown: Vec<_> = shown.map(|row| row.replace('┴', "─")).collect();
-            assert_holds(&shown, sketch, name);
+            assert_holds(&drawn(name, SMALL, &t), sketch, name);
         }
     }
 }
 
-/// The rows under a page, which reach under its project's list too, at 80×24.
+/// The rows under a page, at 80×24.
 const PROMPTS: &[(&str, &str)] = &[
     (
         "a, while you write",
@@ -187,7 +184,7 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "a. In Backlog, with a note of yours",
         "   #84 Export button on the orders page
-   backlog · ✢ developer · waits for #83
+   csv-export · backlog · ✢ developer · waits for #83
 
    ✹ lead 09:12
    │ A button over the list of orders that downloads what the list shows,
@@ -204,7 +201,7 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "b. At work",
         "   #83 Semicolons, not commas
-   in progress · ✢ developer · then #84 starts
+   csv-export · in progress · ✢ developer · then #84 starts
 
    ✹ lead 14:03
    │ Excel in German and Norwegian opens a CSV with commas as one column.
@@ -224,7 +221,7 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "c. A run ended, and one before it",
         "   #80 Export endpoint GET /orders.csv
-   in progress · ✢ developer · then #83 starts
+   csv-export · in progress · ✢ developer · then #83 starts
    … what it asks for is above · home
    │ • It streams: a shop may have 200,000 orders
    │ • Only the shop's owner may call it
@@ -272,7 +269,7 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "e. A long text, after home",
         "   #83 Semicolons, not commas
-   in progress · ✢ developer · then #84 starts
+   csv-export · in progress · ✢ developer · then #84 starts
 ",
     ),
     (

@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// shell line as they do anywhere.
 fn everywhere(key: KeyEvent) -> bool {
     match key.modifiers {
-        KeyModifiers::CONTROL => matches!(key.code, KeyCode::Char('c' | 'q' | 'j' | 'k')),
+        KeyModifiers::CONTROL => matches!(key.code, KeyCode::Char('c' | 'o' | 'q')),
         _ => matches!(key.code, KeyCode::Char('/' | '!')),
     }
 }

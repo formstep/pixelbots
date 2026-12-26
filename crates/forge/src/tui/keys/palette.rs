@@ -195,7 +195,7 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for _ in 0..7 {
+        for _ in 0..6 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Up);
@@ -228,7 +228,7 @@ mod tests {
             "opened again at the top"
         );
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.screen, Screen::Board, "the first one runs");
+        assert_eq!(app.screen, Screen::Project, "the first one runs");
 
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(
@@ -236,7 +236,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..7 {
+        for _ in 0..6 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

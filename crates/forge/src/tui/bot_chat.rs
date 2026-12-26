@@ -36,11 +36,14 @@ impl App {
     pub(super) fn leave_bot_chat(&mut self) -> Vec<Effect> {
         match self.bot_from {
             From::Waiting => self.open_waiting(),
+            From::Picked if self.picked() == LEAD_CHAT => {
+                self.go_to_chat(LEAD_CHAT, Focus::Navigating)
+            }
             From::Picked => {
                 let picked = self.picked().to_string();
-                self.go_to_chat(&picked, Focus::Within)
+                self.go_to_project(&picked)
             }
-            From::Elsewhere => self.all_projects(Focus::Within),
+            From::Elsewhere => self.all_projects(),
         }
     }
 
@@ -53,7 +56,7 @@ impl App {
                 lead.map_or("the lead".into(), Cow::Owned)
             }
             From::Elsewhere if self.has_overview() => "projects".into(),
-            From::Picked | From::Elsewhere => "its cards".into(),
+            From::Picked | From::Elsewhere => "its project".into(),
         }
     }
 }

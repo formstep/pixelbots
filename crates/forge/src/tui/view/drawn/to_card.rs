@@ -1,5 +1,5 @@
 //! A message that goes to a card, as you confirm it and once it's sent, from
-//! the lead's chat, a bot's chat and the board.
+//! the lead's chat, a bot's chat and a project's page.
 
 use super::rows;
 use crate::tui::app::{App, Msg};
@@ -27,7 +27,7 @@ fn written(name: &str) -> (App, u64) {
 
 #[test]
 fn a_message_to_a_card_as_drawn() {
-    for from in ["the lead's chat", "a bot's chat", "the board"] {
+    for from in ["the lead's chat", "a bot's chat", "a project"] {
         for comes in ALL_COMES {
             let (mut asked, card) = written(from);
             enter(&mut asked, preview(comes, card));

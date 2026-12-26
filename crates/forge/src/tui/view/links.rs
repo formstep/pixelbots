@@ -16,12 +16,8 @@ pub(super) fn link(t: &Theme) -> Style {
     t.accent.add_modifier(Modifier::UNDERLINED)
 }
 
-/// Forge's own `text` cut to `room` columns, the cards it names as links.
-pub(super) fn linked(app: &App, text: &str, t: &Theme, room: usize) -> Vec<Span<'static>> {
-    linked_in(app, (text, t.text), t, room)
-}
-
-/// [`linked`], what isn't a link in `style`.
+/// Forge's own `text` cut to `room` columns, the cards it names as links and
+/// the rest in `style`.
 pub(super) fn linked_in(
     app: &App,
     (text, style): (&str, Style),
@@ -72,13 +68,13 @@ pub(super) fn note_links_in(app: &App, t: &Theme, area: Rect, line: &Line<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::view::board::tests::on_board;
+    use crate::tui::keys::project::tests::on_board;
 
     #[test]
     fn a_number_cut_in_two_or_not_on_the_board_is_no_link() {
         let (app, t) = (on_board(), Theme::color());
         let links = |text: &str, room: usize| -> Vec<String> {
-            let spans = linked(&app, text, &t, room);
+            let spans = linked_in(&app, (text, t.text), &t, room);
             let shown: String = spans.iter().map(|s| s.content.as_ref()).collect();
             assert_eq!(shown, tail_cut(text, room));
             let links = spans.into_iter().filter(|s| s.style == link(&t));

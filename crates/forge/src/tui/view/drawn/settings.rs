@@ -1,8 +1,8 @@
 //! The Settings screen as drawn (card #71, designer's sketch for card #73):
 //! each frame of the sketch at its size, in color and with `NO_COLOR`, and
-//! the rows the sketch leaves to words: a width at its end, a width you
-//! set, a long secret's name, a server that needs nothing and failed, the
-//! parts while they load or can't be listed; the projects, with what's
+//! the rows the sketch leaves to words: a long secret's name, a server that
+//! needs nothing and failed, the parts while they load or can't be listed;
+//! the projects, with what's
 //! said of each one's folder (card #117); and what came of `⏎` on the last
 //! line of a long list (card #82, designer's sketch for #87).
 
@@ -60,17 +60,9 @@ const TOP: &str = "   This Mac
    colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
-   the list's width            26 columns, by the terminal's width
 
    Details are each step, run and step numbers, ids, paths and tokens.
    v shows or hides them on their own screen too.";
-
-const WIDTH: &str = "   the prompt                  shown
- › the list's width            ‹ 28 columns ›
-
-   The right side keeps 51 columns in this terminal; 16 to 35 fit here.
-
-   Projects";
 
 const ROUTINE: &str = "   shop                        main
    docs
@@ -123,12 +115,7 @@ const WIDE: &str = "   Routines on this Mac
 const SMALL: &str = "   colors                      on
  › the mouse                   Forge takes it
    the prompt                  shown
-   the list's width            hidden under 64 columns
-
-   Taken, the wheel scrolls and you drag the edge of a
-   project's list.
-   Given back, a drag selects text. /mouse switches it
-   too.";
+";
 
 const ROUTINE_HELP: &str = "
    On a commit to main, it starts reviewer.
@@ -246,48 +233,6 @@ mod the_settings_screens_as_drawn {
         }
     }
 
-    #[test]
-    fn changing_the_lists_width() {
-        let mut app = sketched();
-        select(&mut app, &Line::Mac(Setting::ListWidth));
-        let before = print("the list's width picked", &mut app, (80, 24));
-        for drawn in before {
-            let words =
-                "   A project's cards, beside its chat; under 64 columns one of the two shows.";
-            assert!(has(&drawn, words), "{}", drawn.join("\n"));
-        }
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Right);
-        for drawn in print("changing the list's width", &mut app, (80, 24)) {
-            assert_holds(&drawn, WIDTH, "changing the width");
-            let footer = drawn.last().expect("a footer");
-            assert!(
-                footer.starts_with("   ←/→ narrower, wider   ⏎ keep   esc put back"),
-                "{footer}"
-            );
-        }
-        for _ in 0..20 {
-            press(&mut app, KeyCode::Left);
-        }
-        for drawn in print("changing the width, at 16 columns", &mut app, (80, 24)) {
-            let row = " › the list's width              16 columns ›";
-            assert!(has(&drawn, row), "{}", drawn.join("\n"));
-        }
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Enter);
-        for drawn in print("a width you set", &mut app, (80, 24)) {
-            let row = " › the list's width            18 columns, as you set it";
-            assert!(has(&drawn, row), "{}", drawn.join("\n"));
-            let footer = drawn.last().expect("a footer");
-            assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ change   d terminal's width"),
-                "{footer}"
-            );
-        }
-    }
-
     /// The projects as designer had them for card #117, read only: the main
     /// one first and the others by name; a folder that isn't on this Mac is
     /// said with details on or off.
@@ -385,7 +330,7 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn at_60_columns_the_list_is_hidden_and_the_help_wraps() {
+    fn at_60_columns_the_help_wraps() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::Mouse));
         for drawn in print("the mouse picked", &mut app, (60, 20)) {
@@ -460,7 +405,7 @@ mod the_settings_screens_as_drawn {
     fn loading_and_cant_list() {
         let mut app = on_settings();
         app.projects = crate::tui::projects::Projects::default();
-        select(&mut app, &Line::Mac(Setting::ListWidth));
+        select(&mut app, &Line::Mac(Setting::Prompt));
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
         }
