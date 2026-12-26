@@ -141,9 +141,10 @@ pub async fn resolve(
             format!("approval {} is already {}", p.id, approval.status),
         ));
     }
-    if p.words.is_some() && !matches!(approval.ask, Ask::Done(_)) {
+    // Nobody would read them on another: you'd think its bot had.
+    if p.words.is_some() && !matches!(approval.ask, Ask::Permission(_) | Ask::Done(_)) {
         return Err(Failure::invalid(
-            "only an ask whether a card is done takes words",
+            "only an ask for permission, or whether a card is done, takes words",
         ));
     }
     match &approval.ask {

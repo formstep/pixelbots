@@ -535,8 +535,10 @@ pub struct ApprovalResolveParams {
     /// The command as you edited it; it runs instead, checked again.
     #[serde(default)]
     pub command: Option<String>,
-    /// What's missing, with a `deny` of whether a card is done: it's
-    /// written on the card as your message, and its bot works on.
+    /// Your words with a `deny`. Of a permission ask, why, which the bot
+    /// reads in the call's result. Of whether a card is done, what's
+    /// missing: it's written on the card as your message, and its bot works
+    /// on. A yes, or an ask of another kind, is refused with them.
     #[serde(default)]
     pub words: Option<String>,
 }

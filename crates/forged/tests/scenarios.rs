@@ -106,6 +106,8 @@ mod move_cards;
 mod move_sets_off;
 #[path = "scenarios/moved_routines.rs"]
 mod moved_routines;
+#[path = "scenarios/no_with_words.rs"]
+mod no_with_words;
 #[path = "scenarios/not_arriving.rs"]
 mod not_arriving;
 #[path = "scenarios/not_committed.rs"]

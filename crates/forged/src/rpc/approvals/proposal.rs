@@ -164,6 +164,7 @@ async fn proposed(
         answer: GrantScope::Team,
         command: None,
         rules: ask.rules.clone(),
+        words: None,
     };
     let grants = permission::grants(asked, &resolution);
     if grants.is_empty() {

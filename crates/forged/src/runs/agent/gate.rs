@@ -244,9 +244,7 @@ impl Agent {
                 decision.source = Some(DecidedBy::You);
                 decision.matched_rule = None;
                 Ok(Gate::now(Settle::Refuse {
-                    text: "You denied this; nothing was run. Don't try it another way; \
-                           ask in the chat if you need it."
-                        .into(),
+                    text: said_no(approval.as_ref()),
                     decision: Some(decision),
                 }))
             }
@@ -637,6 +635,18 @@ impl Agent {
                 ),
             ),
         })
+    }
+}
+
+/// What the bot is told of your no to `approval`: your words, which may say
+/// what to do instead, or not to try it another way.
+fn said_no(approval: Option<&approvals::Approval>) -> String {
+    let resolution = approval.and_then(|a| a.resolution.as_ref());
+    match resolution.and_then(|r| r.words.as_deref()) {
+        Some(words) => format!("The person said no: {words}"),
+        None => "You denied this; nothing was run. Don't try it another way; ask in the chat if \
+                 you need it."
+            .into(),
     }
 }
 
