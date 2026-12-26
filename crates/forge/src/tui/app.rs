@@ -26,6 +26,7 @@ use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
 use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
+use super::project_files::ProjectFiles;
 use super::projects::Projects;
 use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
@@ -37,8 +38,8 @@ use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
-    ApprovalInfo, Ask, BotInfo, Check, EventRecord, LEAD_CHAT, MessageInfo, PostPreview,
-    RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, Ask, BotInfo, Check, EventRecord, FileChanged, LEAD_CHAT, MessageInfo,
+    PostPreview, RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -168,6 +169,8 @@ pub struct App {
     pub secrets: SecretsPage,
     /// The Files screen.
     pub files: FilesTab,
+    /// The files the projects' bots write.
+    pub(super) project_files: ProjectFiles,
     /// `/install`'s form, while it's open.
     pub install: Option<InstallForm>,
     /// What Forge asks while there's no factory.
@@ -241,6 +244,7 @@ impl Default for App {
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
+            project_files: ProjectFiles::default(),
             install: None,
             new_factory: None,
             launch: None,
@@ -352,6 +356,7 @@ impl App {
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
+            Msg::ProjectFiles(msg) => self.project_files_msg(msg),
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
@@ -478,6 +483,7 @@ impl App {
         // is loaded with everything else and kept current from then on.
         effects.extend(board(self.board.visit()));
         effects.extend(self.board.open.map(Self::read_card));
+        effects.extend(Self::load_files_of(&self.current));
         effects.extend(self.factory_reconnected());
         effects
     }
@@ -643,6 +649,7 @@ impl App {
                 }
                 Vec::new()
             }
+            FileChanged::KIND => self.file_changed(&e),
             // Who leads, and so answers in each project, is the factory's.
             "factory.loaded" => vec![
                 Effect::Request(Request::LoadProjects),
@@ -699,6 +706,7 @@ impl App {
             | Screen::Projects
             | Screen::Project
             | Screen::Card
+            | Screen::ProjectFiles
             | Screen::About
             | Screen::Factory
             | Screen::Waiting
@@ -772,9 +780,9 @@ impl App {
     }
 
     /// Whether anything on screen moves: a bot at work, a reply being
-    /// written, how long a run has gone on, or a card or a form in the chat
-    /// settling, whose keys the footer names once it has. Only then does the
-    /// runtime tick.
+    /// written, how long a run has gone on, a card or a form in the chat
+    /// settling, whose keys the footer names once it has, or a file's text
+    /// that takes long enough to say so soon. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
         // In a terminal too short for a card, none settles.
@@ -793,6 +801,7 @@ impl App {
             || self.replies.writing().next().is_some()
             || settling
             || timed
+            || self.will_say_file_loads()
     }
 
     /// Bots working right now, for the footer: each once, though it reads

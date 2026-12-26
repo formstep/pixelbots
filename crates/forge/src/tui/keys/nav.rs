@@ -29,6 +29,7 @@ impl App {
                 self.show_part(self.factory.part)
             }
             Screen::Files => vec![Self::load_files()],
+            Screen::ProjectFiles => self.load_files_page(),
             Screen::Settings => self.load_settings(),
             Screen::Chat
             | Screen::Projects
@@ -99,27 +100,26 @@ impl App {
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): the file on the Files screen; a page of all
-    /// projects; what a project is about; on the factory page a page of
-    /// what's picked, or of the selected run's steps; else what was said on
-    /// the open card or in the chat.
+    /// projects, or of a project's file; what a project is about; on the
+    /// factory page a page of what's picked, or of the selected run's steps;
+    /// else what was said on the open card or in the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
             return Vec::new();
         }
+        let page = if by > 0 {
+            Reading::next_page
+        } else {
+            Reading::page_back
+        };
         match self.screen {
             Screen::Files => self.read_on(by),
             Screen::Projects => self.page_overview(by),
             Screen::Project => {}
+            Screen::ProjectFiles => self.read_file_on(page),
             Screen::About => self.read_about(by),
-            Screen::Factory if self.factory.part.is_list() => {
-                let page = if by > 0 {
-                    Reading::next_page
-                } else {
-                    Reading::page_back
-                };
-                self.read_picked(page);
-            }
+            Screen::Factory if self.factory.part.is_list() => self.read_picked(page),
             Screen::Factory if crate::tui::view::steps_scroll(self) => {
                 self.steps_from = crate::tui::view::steps_paged(self, by > 0);
             }

@@ -76,6 +76,10 @@ impl App {
             _ if pane == Some(Pane::Completions) => self.pick_completion(by),
             Screen::Chat | Screen::Card => return self.scroll_chat(by * NOTCH),
             Screen::Project => self.wheel_project(by, pane),
+            Screen::ProjectFiles if pane == Some(Pane::Text) => {
+                self.read_file_on(|reading| reading.moved(by * NOTCH));
+            }
+            Screen::ProjectFiles => return self.step_project_file(by),
             Screen::About => self.read_about(by * NOTCH),
             Screen::Factory => return self.wheel_factory(by, pane),
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),

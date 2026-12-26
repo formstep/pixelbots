@@ -166,13 +166,21 @@ mod tests {
         }
     }
 
-    /// A paired phone is refused them until the relay's spec lists them.
-    #[test]
-    fn a_paired_phone_may_not_call_them_yet() {
+    /// A paired phone is refused what the relay's spec doesn't list.
+    #[track_caller]
+    fn a_phone_is_refused(file: &str) {
         let listed = crate::testing::what_a_phone_may_call();
         assert!(listed.contains(&method::ARTIFACT_GET), "{listed:?}");
-        for file in [method::FILE_LIST, method::FILE_GET] {
-            assert!(!listed.contains(&file), "{listed:?}");
-        }
+        assert!(!listed.contains(&file), "{listed:?}");
+    }
+
+    #[test]
+    fn a_paired_phone_may_not_list_them_yet() {
+        a_phone_is_refused(method::FILE_LIST);
+    }
+
+    #[test]
+    fn a_paired_phone_may_not_read_one_yet() {
+        a_phone_is_refused(method::FILE_GET);
     }
 }

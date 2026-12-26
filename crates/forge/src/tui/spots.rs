@@ -71,6 +71,8 @@ pub enum Listed {
     Column(usize),
     Card(u64),
     File(u64),
+    /// A file of the open project, by its number.
+    ProjectFile(u64),
     Run(u64),
     /// An event in the log, by its sequence number.
     Event(i64),
@@ -118,6 +120,8 @@ pub enum List {
     Memories,
     /// The projects of the page of them all.
     Overview,
+    /// The files of the open project.
+    ProjectFiles,
     Runs,
     Waiting,
 }

@@ -8,6 +8,7 @@ use crate::tui::app::{Effect, Request};
 use crate::tui::board::BoardCall;
 use crate::tui::files::FilesCall;
 use crate::tui::mouse::tests::click;
+use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::view::tests::screen;
@@ -34,6 +35,7 @@ fn reads(effect: &Effect) -> bool {
                         | BoardCall::Workflows
                 )
                 | Request::Files(FilesCall::Get(_) | FilesCall::List)
+                | Request::ProjectFiles(ProjectFilesCall::List(_) | ProjectFilesCall::Read { .. })
                 | Request::Routines(RoutineCall::Load | RoutineCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)
         )

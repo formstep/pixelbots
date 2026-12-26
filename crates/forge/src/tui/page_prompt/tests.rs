@@ -83,6 +83,16 @@ pub(crate) fn on_files() -> App {
     app
 }
 
+/// `shop`'s files, the first of them longer than the screen.
+pub(crate) fn on_project_files() -> App {
+    use crate::tui::project_files::tests::{four, listed, open, sends};
+    let mut app = on_board();
+    listed(&mut app, four());
+    open(&mut app);
+    sends(&mut app, &"- a line\n".repeat(60));
+    app
+}
+
 pub(crate) fn confirming() -> App {
     let mut app = written(on_board(), "@developer split it");
     confirm(&mut app, &["developer"]);
@@ -107,9 +117,14 @@ pub(crate) fn refused() -> App {
 type Page = (&'static str, fn() -> App, &'static str);
 
 /// Every page whose prompt asks a bot about it.
-pub(crate) const PAGES: [Page; 7] = [
+pub(crate) const PAGES: [Page; 8] = [
     ("all projects", on_projects, "from projects"),
     ("a project", on_board, "from projects · #64"),
+    (
+        "a project's files",
+        on_project_files,
+        "from projects · file 7",
+    ),
     ("files", on_files, "from files"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
     ("routines", || runs(Part::Overview), "from factory"),
@@ -153,6 +168,7 @@ fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
     let examples = examples! {
         About::Projects => [About::Projects],
         About::Project(_) => [About::Project(Some(61))],
+        About::ProjectFile(_) => [About::ProjectFile(7)],
         About::Card(_) => [About::Card(64)],
         About::Files => [About::Files],
         About::Factory => [About::Factory],
@@ -273,7 +289,8 @@ fn a_message_goes_into_the_project_or_to_the_lead_from_the_whole_factorys_pages(
         ("mail erik@developer.example", true),
     ] {
         for (name, page, _) in PAGES {
-            let place = if name == "a project" { "shop" } else { "all" };
+            let in_shop = name.starts_with("a project");
+            let place = if in_shop { "shop" } else { "all" };
             let mut app = page();
             app.handle = Some("onur".into());
             let wanted = if sent {
@@ -339,7 +356,8 @@ fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
 fn what_is_posted_ends_with_the_page_and_the_number_of_what_is_picked() {
     for (name, page, about) in PAGES {
         let mut app = written(page(), "look at it");
-        let place = if name == "a project" { "shop" } else { "all" };
+        let in_shop = name.starts_with("a project");
+        let place = if in_shop { "shop" } else { "all" };
         assert_eq!(
             asked(&press(&mut app, KeyCode::Enter)),
             (place, format!("look at it\n{about}")),

@@ -114,8 +114,8 @@ Space is counted in cells across and rows down.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
-- **A project's page** has its name, the rows `chat` and `about` with what's in them, then its cards in
-  columns. The project's and the columns' names are bold, the rows' names muted. The row or the card
+- **A project's page** has its name, the rows `chat`, `files` (once it has some) and `about` with what's in
+  them, then its cards in columns. The project's and the columns' names are bold, the rows' names muted. The row or the card
   the keys are on is lit.
 - **The columns** share every cell of the width, up to 40 each, the first ones taking what an even split
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
@@ -129,6 +129,9 @@ Space is counted in cells across and rows down.
 - **Files** names only the groups that hold something. A file's head is its title and one muted line of
   facts (`spec · pinned`), so a small window keeps its rows for what you read. Who made it and when is
   on its line in the list.
+- **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
+  to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
+  content, and is never cut. Over the text, and staying there, stands why.
 - **Two panes side by side:** a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. Without color it's a line.
 - **The chat** has a margin of 3 cells on each side. At the top of a project's stands whose it is
@@ -228,11 +231,12 @@ column, so nothing a bot wrote starts a row where a name does.
   answers are in Travis's chat`. One alone is named. While you confirm, the wording, the keys and the named
   bots' details give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
-  words at the left are cut first. It names no screen, since the header does. On a card's own page it
-  isn't there: the title says it. In the chat, `↓ newer messages` stands on the same rule, and left
-  of it `↑ previous message`, which goes to your own message before what's on screen. It has a place
-  of its own, so neither moves when the other goes. It's there whole or not at all, and at the
-  newest message only while none of yours starts on screen.
+  words at the left are cut first. It names no screen, since the header does. A project's file has
+  no number there: its row stays lit while you write. On a card's own page it isn't there: the title
+  says it. In the chat, `↓ newer messages` stands on the same rule, and left of it `↑ previous
+  message`, which goes to your own message before what's on screen. It has a place of its own, so
+  neither moves when the other goes. It's there whole or not at all, and at the newest message only
+  while none of yours starts on screen.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask Travis about #61 · @
   another bot`). In a project's chat and the lead's it names Travis (`Ask Travis for something · @ another
   bot`); `@ another bot` goes while there's none. The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are

@@ -213,6 +213,11 @@ pub fn about_reading(app: &App) -> Reading {
     project::about::reading(app, page(app))
 }
 
+/// Which rows of the lit file of the open project show, as it's laid out now.
+pub fn project_file_reading(app: &App) -> Reading {
+    project::files::reading(app, page(app))
+}
+
 /// How many projects the page of them all shows, as it's laid out now.
 pub fn overview_shown(app: &App) -> usize {
     overview::shown(app, page(app))
@@ -385,6 +390,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect;
     page_prompt::over(frame, app, t, parts, |frame, page| match app.screen {
         Screen::Chat | Screen::Card => chat::chat(frame, app, t, page),
         Screen::Project => project::project(frame, app, t, page),
+        Screen::ProjectFiles => project::files::files(frame, app, t, page),
         Screen::About => project::about::about(frame, app, t, page),
         Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),

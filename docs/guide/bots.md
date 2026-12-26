@@ -103,8 +103,8 @@ The `projects` tab lists all projects: what each is about, its cards by column, 
 and whether one asks you something. `⏎` opens one. Projects nobody has touched for three days stand last. With one project the tab opens
 on it.
 
-A project is one page: its cards in columns, and over them the rows `chat` and `about`. The arrows move,
-`⏎` opens its chat, what it's about or a card, and `esc` goes back to the page and from there to all
+A project is one page: its cards in columns, and over them the rows `chat`, `files` once it has
+some, and `about`. The arrows move, `⏎` opens its chat, its files, what it's about or a card, and `esc` goes back to the page and from there to all
 projects. On an open card `tab` writes on it; on the page it asks the lead. What you began to write stays
 with its card or its chat.
 
@@ -160,7 +160,8 @@ forge memory list docs-writer --least-used
 A project's bots can also keep files for it, such as a list or a plan, that every bot working in
 that project reads and writes without asking you. They're in no folder and not in Git: Forge keeps
 them on your Mac, with their older versions. One marked `!` was written after its bot read
-something from outside. Read them with:
+something from outside. Read them under `files` on the project's page, or from a shell, where you
+can see an older version too:
 
 ```sh
 forge file list docs

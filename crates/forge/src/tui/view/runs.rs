@@ -81,11 +81,8 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         }
     }
     Listing {
-        held: Vec::new(),
-        rows,
         picked: selected..selected + 2,
-        cut: None,
-        starts: Vec::new(),
+        ..Listing::unpicked(rows)
     }
 }
 

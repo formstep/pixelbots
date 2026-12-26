@@ -4,6 +4,7 @@
 use super::hint::{self, Goes, Hint, TAKE_BACK, fixed};
 use super::mode::KeyMode;
 use super::project;
+use super::project_files;
 use super::stops::Stops;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::completion::What;
@@ -78,6 +79,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Project => project::page_hints(app),
             Screen::Card => project::card_hints(app),
+            Screen::ProjectFiles => project_files::hints(app),
             Screen::About => project::about_hints(app),
             Screen::Factory => factory(app),
             Screen::Memory => memory(app),
@@ -90,8 +92,12 @@ pub fn hints(app: &App) -> Vec<Hint> {
         },
     };
     // The empty composer names both, so a narrow footer needn't. A project's
-    // page has keys enough of its own, and `about` its own two.
-    let of_its_own = matches!(app.screen, Screen::Project | Screen::About);
+    // page has keys enough of its own, and its files and `about` say the two
+    // themselves.
+    let of_its_own = matches!(
+        app.screen,
+        Screen::Project | Screen::ProjectFiles | Screen::About
+    );
     if mode.commands_and_shell() && !of_its_own {
         // The empty prompt under all projects says the first one too.
         let said = app.screen == Screen::Projects && crate::tui::view::prompt_names_commands(app);
@@ -229,6 +235,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         Screen::Projects
         | Screen::Project
         | Screen::Card
+        | Screen::ProjectFiles
         | Screen::About
         | Screen::Waiting
         | Screen::Memory => None,

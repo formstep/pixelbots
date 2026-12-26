@@ -177,6 +177,10 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let gone = format!("#{card} is no longer in {}", clean(project));
             return Line::styled(tail_cut(&gone, width), t.muted);
         }
+        Said::FileRemoved => {
+            let says = "that file was removed · its versions stay 30 days";
+            return Line::styled(tail_cut(says, width), t.muted);
+        }
         Said::Sent { channel, posted } => (channel, posted),
     };
     let place = chat_name(channel, &app.leads_chat());
@@ -262,7 +266,9 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
         About::Project(None) if app.screen == Screen::About => {
             format!(" about {}, or to change it", clean(&app.current))
         }
+        About::Project(None) if app.screen == Screen::ProjectFiles => " for something".into(),
         About::Project(None) => return in_a_project(app),
+        About::ProjectFile(_) => " about this file".into(),
         _ => about
             .picked()
             .map_or_else(String::new, |picked| format!(" about {picked}")),

@@ -1,9 +1,11 @@
-//! A project's page (spec §17.2, ADR 54): its name, the rows `chat` and
-//! `about` with what's newest in them, and its cards in [`columns`] under
-//! those. What it's about, opened, is [`about`]'s to draw.
+//! A project's page (spec §17.2, ADR 54): its name, the rows `chat`, `files`
+//! and `about` with what's newest in them, and its cards in [`columns`] under
+//! those. Its files and what it's about, opened, are [`files`]' and
+//! [`about`]'s to draw.
 
 pub(super) mod about;
 mod columns;
+pub(super) mod files;
 
 use super::rows::{Row, paint_targets};
 use super::text::{tail_cut, tail_cut_whole, wrap_under};
@@ -33,10 +35,14 @@ pub(super) fn project(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.push(name(app, t, width));
     rows.extend(vec![Row::blank(); pad]);
     let room = width.saturating_sub(NAME);
-    for (at, name, says) in [
-        (At::Chat, "chat", chat(app, t, room)),
-        (At::About, "about", vec![about_in_short(app, t, room)]),
-    ] {
+    for at in app.rows_of_project() {
+        let (name, says) = match at {
+            At::Chat => ("chat", chat(app, t, room)),
+            At::Files => ("files", files::in_short(app, t, room)),
+            At::About => ("about", vec![about_in_short(app, t, room)]),
+            // They stand under the rows.
+            At::Cards => continue,
+        };
         let mut spans = vec![Span::styled(format!("{name:<NAME$}"), t.muted)];
         spans.extend(says);
         let row = vec![Row::new(MARGIN, spans).on(Listed::Row(at))];

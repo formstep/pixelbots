@@ -415,6 +415,22 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("on the row of what a project is about", || {
         on_a_row(At::About)
     }),
+    ("on the row of a project's files", || {
+        let mut app = prompts::on_project_files();
+        press(&mut app, KeyCode::Esc);
+        app
+    }),
+    ("in a project's files", prompts::on_project_files),
+    ("in a project's files, which can't be listed", || {
+        use crate::tui::project_files::tests::{open, unlisted};
+        let mut app = crate::tui::project::tests::forty();
+        unlisted(&mut app, "the database is busy");
+        open(&mut app);
+        app
+    }),
+    ("under a project's files, a message", || {
+        prompts::written(prompts::on_project_files(), "split it")
+    }),
     ("in what a project is about", || {
         let mut app = on_a_row(At::About);
         press(&mut app, KeyCode::Enter);
@@ -858,6 +874,7 @@ fn the_fixtures_cover_every_mode() {
         Screen::Projects,
         Screen::Project,
         Screen::Card,
+        Screen::ProjectFiles,
         Screen::About,
         Screen::Files,
         Screen::Factory,
