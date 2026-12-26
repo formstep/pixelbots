@@ -43,7 +43,7 @@ pub const PAGE_LINES: [&str; 9] = [
     "from projects",
     "from projects · #61",
     "from projects · file 7",
-    "from files",
+    "from knowledge",
     "from factory",
     "from factory · runs",
     "from factory · run #152",

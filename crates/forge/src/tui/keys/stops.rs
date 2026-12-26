@@ -101,7 +101,7 @@ impl App {
             | Screen::Project
             | Screen::ProjectFiles
             | Screen::About
-            | Screen::Files
+            | Screen::Knowledge
             | Screen::Settings
             | Screen::Memory => return None,
         };

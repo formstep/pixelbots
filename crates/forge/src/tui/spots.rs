@@ -72,7 +72,8 @@ pub enum Listed {
     /// A column of a project's cards, from the left.
     Column(usize),
     Card(u64),
-    File(u64),
+    /// A document on the Knowledge screen, by its id.
+    Document(u64),
     /// A file of the open project, by its number.
     ProjectFile(u64),
     Run(u64),
@@ -115,9 +116,9 @@ pub enum List {
     /// offers.
     Choices(usize),
     Factory,
-    Files,
     /// The lines of the form open over the page.
     Form,
+    Knowledge,
     Log,
     Memories,
     /// The projects of the page of them all.

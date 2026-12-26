@@ -103,7 +103,7 @@ fn tab_name(app: &App, t: &Theme, tab: Tab, lead: usize, current: bool) -> Line<
             return Line::from(vec![spark, Span::raw(" "), Span::styled(name, style)]);
         }
         Tab::Projects => Screen::Projects.name(),
-        Tab::Files => Screen::Files.name(),
+        Tab::Knowledge => Screen::Knowledge.name(),
         Tab::Factory => Screen::Factory.name(),
         Tab::Settings => Screen::Settings.name(),
     };
@@ -254,9 +254,9 @@ fn waiting(app: &App, t: &Theme, says: Count) -> Vec<Span<'static>> {
 }
 
 /// What the header names, longest first: the factory, and with it a project
-/// where the page doesn't say which one it's about. A project's pages have
-/// its name on top. Those that show the whole factory name the main project
-/// after it where there's room.
+/// where the page has a part that's one's own: the factory page and Settings
+/// name the main one after it where there's room. A project's pages have its
+/// name on top, and what's on the Knowledge screen is of them all.
 fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return Vec::new();
@@ -264,9 +264,7 @@ fn places(app: &App) -> Vec<String> {
     let both = |project: &str| format!("{factory} / {project}");
     let main = || app.projects.main().map(|main| both(&main.name));
     match app.screen {
-        Screen::Files | Screen::Factory | Screen::Settings => {
-            main().into_iter().chain([factory.clone()]).collect()
-        }
+        Screen::Factory | Screen::Settings => main().into_iter().chain([factory.clone()]).collect(),
         _ => vec![factory.clone()],
     }
 }
@@ -556,13 +554,13 @@ mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("   ✹ Travis  projects  files  factory"),
+            typing.starts_with("   ✹ Travis  projects  knowledge  factory"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  ‹✹ Travis› projects  files  factory"),
+            text.starts_with("  ‹✹ Travis› projects  knowledge  factory"),
             "{text}"
         );
         assert!(
@@ -575,13 +573,13 @@ mod tests {
         app.screen = Screen::Factory;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   ✹ Travis  projects  files ‹factory›"),
+            text.starts_with("   ✹ Travis  projects  knowledge ‹factory›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(30, 0)]
+            plain[(34, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
@@ -599,7 +597,9 @@ mod tests {
             (Screen::Project, "waiting   acme"),
             (Screen::About, "waiting   acme"),
             (Screen::ProjectFiles, "waiting   acme"),
-            (Screen::Files, "waiting   acme / shop"),
+            (Screen::Knowledge, "waiting   acme"),
+            (Screen::Factory, "waiting   acme / shop"),
+            (Screen::Settings, "waiting   acme / shop"),
         ] {
             app.screen = page;
             assert!(header(&app).ends_with(names), "{}", header(&app));
@@ -607,7 +607,7 @@ mod tests {
         // Any other page is the factory's, cut where there's no room for it
         // unless the page says it itself.
         let headers = |app: &mut App, width| {
-            [Screen::Factory, Screen::Chat, Screen::Files].map(|page| {
+            [Screen::Factory, Screen::Chat, Screen::Settings].map(|page| {
                 app.show(page, Focus::Within);
                 let shown = screen(app, width, 24);
                 let header = shown.lines().next().expect("a header");
@@ -616,13 +616,13 @@ mod tests {
             })
         };
         app.projects.list[0].name = "reddit-signals".into();
-        assert_eq!(headers(&mut app, 86), ["acme"; 3]);
+        assert_eq!(headers(&mut app, 90), ["acme"; 3]);
         if let Connection::Connected { factory, .. } = &mut app.connection {
             *factory = "reddit-signals".into();
         }
         let cut = "reddit-sign…";
-        assert_eq!(headers(&mut app, 79), ["", cut, cut]);
-        assert_eq!(headers(&mut app, 65), ["", "", ""]);
+        assert_eq!(headers(&mut app, 83), ["", cut, cut]);
+        assert_eq!(headers(&mut app, 69), ["", "", ""]);
     }
 
     /// The key goes first, then the project, then the factory's name; the
@@ -634,7 +634,7 @@ mod tests {
         let mut app = app();
         app.projects.list[0].name = "forge".into();
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Settings, Focus::Within);
         let named = |app: &mut App, name: &str| {
             if let Connection::Connected { factory, .. } = &mut app.connection {
                 *factory = name.into();
@@ -647,23 +647,23 @@ mod tests {
         };
         named(&mut app, "forge-dev");
         for (width, says) in [
-            (87, "◆ 1 waiting ^o   forge-dev / forge"),
-            (86, "◆ 1 waiting   forge-dev / forge"),
-            (84, "◆ 1 waiting   forge-dev / forge"),
-            (83, "◆ 1 waiting ^o   forge-dev"),
-            (78, "◆ 1 waiting   forge-dev"),
-            (75, "◆ 1 waiting   forge-d…"),
-            (74, "◆ 1 waiting ^o"),
+            (91, "◆ 1 waiting ^o   forge-dev / forge"),
+            (90, "◆ 1 waiting   forge-dev / forge"),
+            (88, "◆ 1 waiting   forge-dev / forge"),
+            (87, "◆ 1 waiting ^o   forge-dev"),
+            (82, "◆ 1 waiting   forge-dev"),
+            (79, "◆ 1 waiting   forge-d…"),
+            (78, "◆ 1 waiting ^o"),
+            (69, "◆ 1 waiting"),
+            (66, "◆ 1 waiting ^o"),
             (65, "◆ 1 waiting"),
-            (62, "◆ 1 waiting ^o"),
-            (61, "◆ 1 waiting"),
-            (58, "◆ 1 ^o"),
-            (53, "◆ 1"),
+            (62, "◆ 1 ^o"),
+            (57, "◆ 1"),
         ] {
             assert_eq!(right(&app, width), says, "{width}");
         }
         named(&mut app, "web");
-        assert_eq!(right(&app, 58), "◆ 1 ^o", "the name went before the word");
+        assert_eq!(right(&app, 62), "◆ 1 ^o", "the name went before the word");
     }
 
     /// It's named where it leads somewhere: while something waits, and not
@@ -676,7 +676,7 @@ mod tests {
             let shown = screen(app, 120, 24);
             shown.lines().next().expect("a header").contains("^o")
         };
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         assert!(!has_key(&app), "nothing waits");
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         assert!(has_key(&app));
@@ -708,19 +708,19 @@ mod tests {
         });
         app.update(Msg::Bots(bots));
         for (width, starts, count) in [
-            (68, "   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
-            (67, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (64, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (63, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
-            (59, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
-            (54, "   ✹ Bartholo… projects ", "  ◆ 0"),
+            (72, "   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
+            (71, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (68, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (67, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
+            (63, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
+            (58, "   ✹ Bartholo… projects ", "  ◆ 0"),
         ] {
             let shown = screen(&app, width, 20);
             let header = shown.lines().next().expect("a header");
             assert!(header.starts_with(starts), "{width}: {header}");
             assert!(header.ends_with(count), "{width}: {header}");
             let rest = header.split_whitespace().collect::<Vec<_>>().join(" ");
-            let tabs = "projects files factory settings ◆ 0";
+            let tabs = "projects knowledge factory settings ◆ 0";
             assert!(rest.contains(tabs), "{width}: {header}");
         }
     }
@@ -737,7 +737,7 @@ mod tests {
             app.focus = focus;
             let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
             assert!(!header.contains("git"), "{header}");
-            assert!(header.contains("files  factory"), "{header}");
+            assert!(header.contains("knowledge  factory"), "{header}");
         }
         let names = Tab::ALL.map(|tab| tab_name(&app, &Theme::plain(), tab, 40, false));
         assert!(names.iter().all(|name| name.to_string() != "git"));

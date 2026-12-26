@@ -3,7 +3,7 @@
 //! written after its run read untrusted content has `!` before its name
 //! wherever that stands, which is never cut off, and its text says why.
 
-use super::super::files::text_rows;
+use super::super::knowledge::text_rows;
 use super::super::links::{linked_in, note_links};
 use super::super::panes::{Listing, Panes, Shown};
 use super::super::reading::{Reading, Whole};
@@ -255,7 +255,7 @@ fn text(app: &App, t: &Theme, file: &FileInfo, area: Rect) -> Whole {
         }
         Some(Ok(read)) => {
             let width = usize::from(area.width);
-            text_rows(app, Some(&file.name), &read.text, t, width)
+            text_rows(app, &file.name, &read.text, t, width)
         }
     };
     Whole::new(rows, Vec::new())

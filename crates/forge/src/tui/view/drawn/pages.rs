@@ -106,16 +106,16 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         app.show(screen, Focus::Within);
         app
     };
-    let files = || {
-        let mut files = on(Screen::Files);
-        files.update(Msg::Files(FilesMsg::Listed(
-            crate::tui::files::tests::knowledge(),
+    let knowledge = || {
+        let mut app = on(Screen::Knowledge);
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(
+            crate::tui::knowledge::tests::knowledge(),
         )));
-        files.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(REPORT.into()),
         }));
-        files
+        app
     };
     let mut own_columns = on_board();
     let prospects = crate::tui::view::project::tests::prospects();
@@ -146,7 +146,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("project-lit", on_board()),
         ("project-own-columns", own_columns),
         ("card", card),
-        ("files", files()),
+        ("knowledge", knowledge()),
         (
             "project-files",
             crate::tui::page_prompt::tests::on_project_files(),
@@ -179,7 +179,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     screens.extend(states::states());
     screens.extend(asks::asked());
     screens.extend(states::factory());
-    screens.extend(prompts::prompts(on_board, files(), acme()));
+    screens.extend(prompts::prompts(on_board, knowledge(), acme()));
     screens.extend(prompts::hidden(on_board(), talked()));
     screens
 }

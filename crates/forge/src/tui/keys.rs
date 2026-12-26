@@ -228,7 +228,7 @@ impl App {
                 Screen::Factory => self.factory_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Settings => self.settings_key(key),
-                Screen::Files => self.files_key(key),
+                Screen::Knowledge => self.knowledge_key(key),
                 Screen::Waiting => self.waiting_key(key),
                 Screen::Projects => self.overview_key(key),
                 // It has no list for the keys to be in.

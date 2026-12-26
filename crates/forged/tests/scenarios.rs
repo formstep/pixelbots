@@ -50,8 +50,6 @@ mod cut_short;
 mod done_asks;
 #[path = "scenarios/env_commands.rs"]
 mod env_commands;
-#[path = "scenarios/files.rs"]
-mod files;
 #[path = "scenarios/gates.rs"]
 mod gates;
 #[path = "scenarios/git.rs"]
@@ -68,6 +66,8 @@ mod harness;
 mod held;
 #[path = "scenarios/installing.rs"]
 mod installing;
+#[path = "scenarios/knowledge.rs"]
+mod knowledge;
 #[path = "scenarios/knowledge_proposals.rs"]
 mod knowledge_proposals;
 #[path = "scenarios/lead.rs"]

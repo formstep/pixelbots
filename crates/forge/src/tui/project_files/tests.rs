@@ -596,7 +596,7 @@ fn a_message_from_a_file_names_no_card() {
         About::ProjectFile(7),
         About::Runs(Some(7)),
         About::Card(7),
-        About::Files,
+        About::Knowledge,
     ] {
         assert_eq!(from(about).page_card(), None, "{about:?}");
     }

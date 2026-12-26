@@ -271,7 +271,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('s'));
         type_text(&mut app, "sk");
         assert!(app.secrets.entering.is_some());
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         let effects = app.show(Screen::Settings, Focus::Navigating);
         assert_eq!(
             effects,
@@ -363,7 +363,7 @@ pub(crate) mod tests {
                 assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
             }
         }
-        app.show(Screen::Files, Focus::Navigating);
+        app.show(Screen::Knowledge, Focus::Navigating);
         let effects = heard(&mut app, "routine.disabled");
         assert!(!effects.contains(&App::load_routines()), "{effects:?}");
     }

@@ -428,7 +428,7 @@ fn an_open_ask_is_read_again_when_a_project_or_a_folder_changes() {
         Screen::Card,
         Screen::Factory,
         Screen::Waiting,
-        Screen::Files,
+        Screen::Knowledge,
         Screen::Memory,
         Screen::Settings,
     ] {
@@ -446,7 +446,7 @@ fn an_open_ask_is_read_again_when_a_project_or_a_folder_changes() {
 
 #[test]
 fn the_screen_on_show_loads_again_what_an_event_changes() {
-    let files = App::load_files();
+    let knowledge = App::load_knowledge();
     let listed = [
         Effect::Request(Request::LoadProjects),
         Effect::Request(Request::LoadBots),
@@ -456,12 +456,12 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     assert_eq!(heard(&mut app, "factory.loaded"), listed);
     assert_eq!(heard(&mut app, "memory.saved"), []);
 
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     assert_eq!(
         heard(&mut app, "artifact.pinned"),
-        std::slice::from_ref(&files)
+        std::slice::from_ref(&knowledge)
     );
-    let mut loaded = vec![files];
+    let mut loaded = vec![knowledge];
     loaded.extend(listed);
     assert_eq!(heard(&mut app, "factory.loaded"), loaded);
 

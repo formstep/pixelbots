@@ -339,7 +339,7 @@ fn where_you_were_waits_for_you() {
     read(&mut app, 85);
     app.go_to(at(3));
     press(&mut app, KeyCode::Esc);
-    for tab in [Tab::Files, Tab::Settings, Tab::Factory] {
+    for tab in [Tab::Knowledge, Tab::Settings, Tab::Factory] {
         app.go_to_tab(tab, Focus::Within);
         app.go_to_tab(Tab::Projects, Focus::Within);
         assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(85)));

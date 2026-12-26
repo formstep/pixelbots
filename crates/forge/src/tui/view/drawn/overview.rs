@@ -166,7 +166,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Four projects",
         60,
-        "   ✹ Travis projects files factory settings   ◆ 0 waiting
+        "   ✹ Travis projects knowledge factory settings       ◆ 0
 ────────────━━━━━━━━────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.
@@ -190,7 +190,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Four projects",
         80,
-        "   ✹ Travis  projects  files  factory  settings            ◆ 0 waiting   acme
+        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 0 waiting   acme
 ─────────────━━━━━━━━───────────────────────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.

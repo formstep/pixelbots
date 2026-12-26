@@ -154,15 +154,15 @@ fn one_of_each() -> Vec<FakeTurn> {
     ]
 }
 
-/// Pin the factory's glossary, as you would on its Files page.
+/// Pin the factory's glossary, as you would on the `knowledge` tab.
 async fn pin_the_glossary(client: &Client) {
-    let files: Vec<ArtifactInfo> = client
+    let documents: Vec<ArtifactInfo> = client
         .call(method::ARTIFACT_LIST, ArtifactListParams { factory: None })
         .await
         .expect("artifact.list");
-    let glossary = files
+    let glossary = documents
         .iter()
-        .find(|a| a.path.as_deref() == Some("knowledge/GLOSSARY.md"))
+        .find(|a| a.path == "knowledge/GLOSSARY.md")
         .expect("the glossary is listed");
     let pinned: ArtifactInfo = client
         .call(

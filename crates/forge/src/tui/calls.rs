@@ -12,9 +12,9 @@ use super::activity;
 use super::app::{Msg, Request};
 use super::board::BoardMsg;
 use super::dialog::form::Answered;
-use super::files::{FilesCall, FilesMsg};
 use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
+use super::knowledge::{KnowledgeCall, KnowledgeMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
 use super::not_done::WhatsMissing;
@@ -231,7 +231,7 @@ async fn call(
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
-        Request::Files(call) => Msg::Files(files(client, factory, call).await?),
+        Request::Knowledge(call) => Msg::Knowledge(knowledge(client, factory, call).await?),
         Request::ProjectFiles(call) => project_files::make(client, factory, call).await,
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
@@ -369,20 +369,20 @@ async fn secrets(
     })
 }
 
-/// A call for the Files screen. A pin answers with the list as it is
-/// then; a file forged won't show answers with why.
-async fn files(
+/// A call for the Knowledge screen. A pin answers with the list as it is
+/// then; a document forged can't read answers with why.
+async fn knowledge(
     client: &Client,
     factory: Option<String>,
-    call: FilesCall,
-) -> Result<FilesMsg, forge::ClientError> {
+    call: KnowledgeCall,
+) -> Result<KnowledgeMsg, forge::ClientError> {
     let list = |factory| ArtifactListParams { factory };
     match call {
-        FilesCall::List => {
+        KnowledgeCall::List => {
             let listed = client.call(method::ARTIFACT_LIST, list(factory)).await?;
-            Ok(FilesMsg::Listed(listed))
+            Ok(KnowledgeMsg::Listed(listed))
         }
-        FilesCall::Pin { id, pinned } => {
+        KnowledgeCall::Pin { id, pinned } => {
             let params = ArtifactPinParams {
                 factory: factory.clone(),
                 id,
@@ -390,9 +390,9 @@ async fn files(
             };
             let _: ArtifactInfo = client.call(method::ARTIFACT_PIN, params).await?;
             let listed = client.call(method::ARTIFACT_LIST, list(factory)).await?;
-            Ok(FilesMsg::Listed(listed))
+            Ok(KnowledgeMsg::Listed(listed))
         }
-        FilesCall::Get(id) => {
+        KnowledgeCall::Get(id) => {
             let params = ArtifactParams { factory, id };
             let text = match client
                 .call::<_, ArtifactDetail>(method::ARTIFACT_GET, params)
@@ -402,7 +402,7 @@ async fn files(
                 Err(forge::ClientError::Rpc(why)) => Err(why.message),
                 Err(e) => return Err(e),
             };
-            Ok(FilesMsg::Shown { id, text })
+            Ok(KnowledgeMsg::Shown { id, text })
         }
     }
 }
@@ -798,7 +798,7 @@ mod tests {
         let from_a_page = Outgoing {
             channel: "@lead".into(),
             text: "split it".into(),
-            about: Some(About::Files),
+            about: Some(About::Knowledge),
         };
         for message in [from_a_page, Outgoing::in_chat("shop", "split it")] {
             assert!(matches!(

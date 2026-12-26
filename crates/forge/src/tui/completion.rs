@@ -493,7 +493,7 @@ mod tests {
         let others = ["@developer", "@all", "@you"].map(String::from).to_vec();
         let factory = "every bot in the factory";
         assert_eq!(offers(&mut app), (others.clone(), factory.into()));
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         assert_eq!(offers(&mut app), (others, factory.into()), "sent there");
         app.show(Screen::Chat, Focus::Typing);
         for open in ["shop", "@developer"] {

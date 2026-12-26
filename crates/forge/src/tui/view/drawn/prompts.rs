@@ -28,10 +28,14 @@ pub(super) fn sent_as(page: App, text: &str, answer: Result<Posted, String>) -> 
     app
 }
 
-/// `board`, `files` and `runs` with what you write under them. A message
+/// `board`, `knowledge` and `runs` with what you write under them. A message
 /// that waits for you to confirm it isn't among them: leaving its page
 /// makes it a draft again, and a click may leave.
-pub(super) fn prompts(board: impl Fn() -> App, files: App, runs: App) -> Vec<(&'static str, App)> {
+pub(super) fn prompts(
+    board: impl Fn() -> App,
+    knowledge: App,
+    runs: App,
+) -> Vec<(&'static str, App)> {
     let started = Posted {
         bots: vec!["lead".into()],
         ..Posted::default()
@@ -42,7 +46,7 @@ pub(super) fn prompts(board: impl Fn() -> App, files: App, runs: App) -> Vec<(&'
         ("board-prompt", typed(board(), "move it to review")),
         ("board-prompt-names", typed(board(), "@")),
         ("board-sent", sent(board(), Ok(started))),
-        ("files-prompt", typed(files, long)),
+        ("knowledge-prompt", typed(knowledge, long)),
         (
             "runs-prompt-refused",
             sent(runs, Err("the message is too long".into())),

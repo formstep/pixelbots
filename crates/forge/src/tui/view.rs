@@ -13,9 +13,9 @@ mod dialog;
 mod drawn;
 pub(super) mod factory;
 mod field;
-mod files;
 mod first_launch;
 mod install;
+mod knowledge;
 mod links;
 mod log;
 mod memory;
@@ -235,10 +235,10 @@ pub fn factory_reading(app: &App) -> Option<Reading> {
     factory::reading(app, page(app))
 }
 
-/// The most rows of the selected file you can have read past on the Files
-/// screen, as it's laid out now.
-pub fn file_read_most(app: &App) -> usize {
-    files::read_most(app, page(app))
+/// Which rows of the selected document on the Knowledge screen show, as it's
+/// laid out now.
+pub fn document_reading(app: &App) -> Reading {
+    knowledge::reading(app, page(app))
 }
 
 /// The columns your text has in the composer, as the screen is laid out
@@ -393,7 +393,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect;
         Screen::ProjectFiles => project::files::files(frame, app, t, page),
         Screen::About => project::about::about(frame, app, t, page),
         Screen::Factory => factory::factory(frame, app, t, page),
-        Screen::Files => files::files(frame, app, t, page),
+        Screen::Knowledge => knowledge::knowledge(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
         Screen::Projects => overview::overview(frame, app, t, page),
         Screen::Memory => memory::memory(frame, app, t, page),
@@ -611,7 +611,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("   ✹ Travis  projects  files  factory  settings"),
+            rows[0].starts_with("   ✹ Travis  projects  knowledge  factory  settings"),
             "{}",
             rows[0]
         );

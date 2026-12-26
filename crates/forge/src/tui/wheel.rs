@@ -82,8 +82,10 @@ impl App {
             Screen::ProjectFiles => return self.step_project_file(by),
             Screen::About => self.read_about(by * NOTCH),
             Screen::Factory => return self.wheel_factory(by, pane),
-            Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
-            Screen::Files => return self.step_file(by),
+            Screen::Knowledge if pane == Some(Pane::Text) => {
+                self.read_on(|reading| reading.moved(by * NOTCH));
+            }
+            Screen::Knowledge => return self.step_document(by),
             Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
             // The item in full, which its keys act on, stays.
             Screen::Waiting => {}
@@ -142,10 +144,10 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::{Focus, Msg, Request};
-    use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::ask;
     use crate::tui::keys::project::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
+    use crate::tui::knowledge::{KnowledgeCall, KnowledgeMsg, tests::knowledge};
     use crate::tui::messages::Place;
     use crate::tui::messages::tests::opened;
     use crate::tui::view::tests::screen;
@@ -177,37 +179,39 @@ mod tests {
         assert_eq!(app.place, Place::Newest);
     }
 
-    /// The files' list moves on, the file beside it is read on.
+    /// The documents' list moves on, the one beside it is read on.
     #[test]
     fn it_turns_what_the_pointer_is_on() {
         let mut app = with_bots();
-        app.show(Screen::Files, Focus::Navigating);
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.show(Screen::Knowledge, Focus::Navigating);
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let text = "a line\n\n".repeat(100);
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(text),
         }));
         let mut app = sized(app, 164, 40);
-        let first = app.files.current().map(|a| a.id);
+        let first = app.knowledge.current().map(|a| a.id);
 
         assert!(turn(&mut app, (100, 20), 2).is_empty());
-        assert_eq!(app.files.current().map(|a| a.id), first);
-        assert_eq!(app.files.scroll, 6);
+        assert_eq!(app.knowledge.current().map(|a| a.id), first);
+        assert_eq!(app.knowledge.scroll, 6);
         // A click on the row that counts what's out of view turns it too.
         crate::tui::mouse::tests::click_on(&mut app, "more lines · pgdn");
-        let down = app.files.scroll;
+        let down = app.knowledge.scroll;
         assert!(down > 20, "about a page: {down}");
         crate::tui::mouse::tests::click_on(&mut app, "lines above · pgup");
-        assert_eq!(app.files.scroll, 6);
+        assert_eq!(app.knowledge.scroll, 6);
 
-        // Two notches in one turn: one file is asked for, not two.
+        // Two notches in one turn: one document is asked for, not two.
         let effects = turn(&mut app, (10, 20), 2);
-        let asked = app.files.current().expect("a file").id;
+        let asked = app.knowledge.current().expect("a document").id;
         assert_ne!(Some(asked), first);
         assert_eq!(
             effects,
-            [Effect::Request(Request::Files(FilesCall::Get(asked)))]
+            [Effect::Request(Request::Knowledge(KnowledgeCall::Get(
+                asked
+            )))]
         );
         assert_eq!(app.focus, Focus::Navigating, "the keys are where they were");
     }

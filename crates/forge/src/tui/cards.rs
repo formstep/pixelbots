@@ -241,7 +241,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             (Screen::Waiting, Focus::Within),
             (Screen::Project, Focus::Within),
-            (Screen::Files, Focus::Within),
+            (Screen::Knowledge, Focus::Within),
         ] {
             app.show(screen, focus);
             app.open_card(63);
@@ -343,7 +343,7 @@ mod tests {
             let shown = flat(&screen(&app, 80, 24));
             assert!(shown.contains("the boards are still loading"), "{shown}");
             // What you write here next isn't what's missing on that card.
-            assert!(!app.were_whats_missing("/files"), "{key}");
+            assert!(!app.were_whats_missing("/knowledge"), "{key}");
             assert_ne!(app.focus, Focus::Typing, "{key}");
         }
     }

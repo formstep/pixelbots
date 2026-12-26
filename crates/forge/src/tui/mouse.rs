@@ -109,7 +109,7 @@ impl App {
                 self.go_at(At::Cards);
             }
             Listed::Card(card) => return self.click_card(card, was),
-            Listed::File(file) => return self.pick_file(file),
+            Listed::Document(id) => return self.pick_document(id),
             Listed::ProjectFile(file) => return self.light_file(file),
             Listed::Run(run) => return self.pick_run(run),
             Listed::Event(seq) => self.log.pick(seq),
@@ -145,9 +145,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, Request};
     use crate::tui::factory;
-    use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::{ask, settle, show};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
+    use crate::tui::knowledge::{KnowledgeCall, KnowledgeMsg, tests::knowledge};
     use crate::tui::panes::Panes;
     use crate::tui::view::tests::screen;
     use crate::tui::waiting::Item;
@@ -218,8 +218,11 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
-        click_target(&mut app, Target::Tab(Tab::Files));
-        assert_eq!((app.screen, app.focus), (Screen::Files, Focus::Navigating));
+        click_target(&mut app, Target::Tab(Tab::Knowledge));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Knowledge, Focus::Navigating)
+        );
         click_target(&mut app, Target::Tab(Tab::Lead));
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
         assert_eq!(app.composer.text(), "half a thought");
@@ -254,14 +257,14 @@ pub(crate) mod tests {
     #[test]
     fn a_click_in_a_list_selects_and_a_second_opens() {
         let mut app = with_bots();
-        app.show(Screen::Files, Focus::Navigating);
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.show(Screen::Knowledge, Focus::Navigating);
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let mut app = drawn(app, 164, 40);
         let last = knowledge().last().map(|a| (a.id, a.title.clone()));
-        let (id, title) = last.expect("a file");
+        let (id, title) = last.expect("a document");
         assert_eq!(
             click_on(&mut app, &title),
-            [Effect::Request(Request::Files(FilesCall::Get(id)))]
+            [Effect::Request(Request::Knowledge(KnowledgeCall::Get(id)))]
         );
         assert_eq!(app.focus, Focus::Within, "the keys act on it now");
 

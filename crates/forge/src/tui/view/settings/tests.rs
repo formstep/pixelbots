@@ -285,13 +285,13 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   ✹ lead  projects  files  factory  settings"),
+        text.starts_with("   ✹ lead  projects  knowledge  factory  settings"),
         "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [
         ("›", "details on the chat", "off"),
-        (" ", "details on files", "off"),
+        (" ", "details on knowledge", "off"),
         (" ", "details on a bot's memory", "off"),
         (" ", "colors", "on"),
         (" ", "the mouse", "Forge takes it"),
@@ -303,33 +303,33 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 62 columns the five tabs fit 2 apart beside what waits on you;
+    // At 66 columns the five tabs fit 2 apart beside what waits on you;
     // narrower, they close up, then the count's word goes.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            62,
-            "   ✹ lead  projects  files  factory  settings   ◆ 0 waiting",
+            66,
+            "   ✹ lead  projects  knowledge  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            62,
-            "   ✹ lead  projects  files  factory ‹settings›  ◆ 0 waiting",
+            66,
+            "   ✹ lead  projects  knowledge  factory ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            57,
-            "   ✹ lead projects files factory‹settings› ◆ 0 waiting",
+            61,
+            "   ✹ lead projects knowledge factory‹settings› ◆ 0 waiting",
         ),
         (
             Focus::Within,
-            57,
-            "   ✹ lead projects files factory settings  ◆ 0 waiting",
+            61,
+            "   ✹ lead projects knowledge factory settings  ◆ 0 waiting",
         ),
         (
             Focus::Within,
-            54,
-            "   ✹ lead projects files factory settings       ◆ 0",
+            58,
+            "   ✹ lead projects knowledge factory settings       ◆ 0",
         ),
     ] {
         app.focus = focus;

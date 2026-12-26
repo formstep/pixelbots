@@ -4,7 +4,7 @@ Drawn by designer for card #164, accepted by Onur on 2026-12-25 with ADR 55.
 [terminal-after-review-screens.md](terminal-after-review-screens.md) (2026-12-26) holds where it says something
 else: a project's files are built as drawn there (card #171), with part 6's states here where they still have a
 place, and no older versions on the screen. A project's routines and use are two rows of `about` there, and
-the line under a bot's message is built as part 3 ends (both card #172). The `knowledge` tab isn't built yet.
+the line under a bot's message is built as part 3 ends (both card #172). The `knowledge` tab is built as part 5 says (card #170).
 The widths of the
 lists, texts and footers were counted by a script and the full screens put together by hand, so the build
 prints them in a test.
@@ -341,11 +341,14 @@ today by bot
 
 ## 5. The `knowledge` tab
 
+Built by card #170, and corrected here to what designer and developer agreed on its prints. To print it in all
+its states: `cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1`.
+
 80×24:
 
 ```
-   forge   ✹ Travis  projects  knowledge  factory  settings       ◆ 3 waiting
-───────────────────────────────━━━━━━━━━────────────────────────────────────────
+   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
+───────────────────────━━━━━━━━━────────────────────────────────────────────────
    Documents
  › Glossary                                         domain-expert · yesterday
    Product                                                      Onur · dec 21
@@ -363,17 +366,17 @@ today by bot
    Term      Meaning
    ────────  ────────────────────────────────────────────────────────────────
    Order     What one customer buys at once, paid or not.
-   … 7 more lines · pgdn
+   … 10 more lines · pgdn
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands
+   Ask Travis · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ documents   space pin   pgup/pgdn read   t by folder     ● Forge is on
+   ↑/↓ documents   tab ask   space pin   pgup/pgdn read   t by folder    ● on
 ```
 
 60×20:
 
 ```
-   ✹ Travis projects knowledge factory settings       ◆ 3
+   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
 ─────────────────────━━━━━━━━━──────────────────────────────
    Documents
  › Glossary                     domain-expert · yesterday
@@ -388,18 +391,18 @@ today by bot
    The words of the shop, and what each one means.
 
    Term      Meaning
-   … 12 more lines · pgdn
+   … 17 more lines · pgdn
 ────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands
+   Ask Travis · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ documents   space pin   pgup/pgdn read        ● on
+   ↑/↓ documents   tab ask   space pin               ● on
 ```
 
 164×44, the header and the page. Blank rows, the prompt and the footer follow as in part 1:
 
 ```
-   forge   ✹ Travis  projects  knowledge  factory  settings                                                                                 ◆ 3 waiting ^o   acme
-───────────────────────────────━━━━━━━━━────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ✹ Travis  projects  knowledge  factory  settings                                                                                         ◆ 3 waiting ^o   acme
+───────────────────────━━━━━━━━━────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
    Documents                                                        Glossary
  › Glossary                         domain-expert · yesterday
@@ -426,8 +429,12 @@ today by bot
 - **Stays:** the list, the keys, the pins, the text beside the list from 110 columns and under it below that.
 - **Groups:** `Pinned`, `Documents`, `Decisions`, `Specs`. `Knowledge` would say the tab's name twice. `Made by runs` and `Brought in` go: no run and no screen puts anything there today, and later that's a project's.
 - **A document's kind** stands over its text only while it's pinned, since else its group says it.
-- **Empty:** `The factory's glossary, its decisions and its specs show here once it has some.`, as now.
-- **The header:** `knowledge` is 4 cells longer than `files`. So at 80 columns the factory's name goes on every page, and at 60 the word `waiting`. That's the header's existing order. This tab names the factory without a project, since it's about all of them.
+- **Product and design** are `PRODUCT.md` and `DESIGN.md` at the top of the main project's folder, by exactly these names. They're always called `Product` and `Design`, after the glossary.
+- **What a line can't hold** it leaves out by whole facts, and then the head over the text says them all. With details on the head has the path too, and what isn't committed says `not committed`.
+- **`pgdn` and `pgup`** go by what shows, and keep one row of it.
+- **By folder** (`t`) the factory's folders come first and the project's own last, its two documents by their files' names.
+- **Empty:** `The factory's glossary, its decisions and its specs show here once it has some.`, as now. Under 110 columns no second rule stands under it.
+- **The header:** `knowledge` is 4 cells longer than `files`. At 60 the word `waiting` goes for it. That's the header's existing order. This tab names the factory without a project, since it's about all of them.
 
 ## 6. Other states
 

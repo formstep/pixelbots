@@ -403,22 +403,22 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
 const SKETCHES: &[(&str, &str)] = &[
     (
         "The lead's chat",
-        "   ✹ Travis  projects  files  factory  settings            ◆ 0 waiting   acme
+        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 0 waiting   acme
 ───━━━━━━━━─────────────────────────────────────────────────────────────────────
      Nothing here yet.",
     ),
     (
         "The lead works",
-        "   ✢ Travis  projects  files  factory  settings            ◆ 0 waiting   acme",
+        "   ✢ Travis  projects  knowledge  factory  settings        ◆ 0 waiting   acme",
     ),
     (
         "Something asks in the lead's chat, in a project",
-        "   ✹ Travis  projects  files  factory  settings         ◆ 1 waiting ^o   acme
+        "   ✹ Travis  projects  knowledge  factory  settings     ◆ 1 waiting ^o   acme
 ─────────────━━━━━━━━───────────────────────────────────────────────────────────",
     ),
     (
         "The same, in the lead's chat",
-        "   ✹ Travis  projects  files  factory  settings            ◆ 1 waiting   acme
+        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 1 waiting   acme
 ───━━━━━━━━─────────────────────────────────────────────────────────────────────
      Nothing here yet.",
     ),

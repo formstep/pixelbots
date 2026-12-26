@@ -4,7 +4,7 @@ Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
 it, the projects page and their keys. Card #171 built `files`, card #172 `routines` and `used`, card
-#184 the header, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
+#184 the header, card #170 the `knowledge` tab, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
 the rest, and corrects the older documents as it does.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
@@ -17,7 +17,7 @@ What isn't drawn here isn't wanted: leave it out, or ask.
 
 ## The header
 
-Built by card #184, with `files` until the tab is `knowledge`. **Every older drawing** in this folder has the
+Built by card #184, and with `knowledge` by card #170. **Every older drawing** in this folder has the
 word `forge` at the left of this row. It's gone at every size: the tabs start at the margin, and nothing else in
 those drawings changes by it. They aren't redrawn. To print the header:
 `cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1`.

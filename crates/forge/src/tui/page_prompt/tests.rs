@@ -6,11 +6,11 @@ use crate::tui::app::{Effect, Msg, Request};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::composer::ComposerMode;
-use crate::tui::files::FilesMsg;
-use crate::tui::files::tests::file;
 use crate::tui::keys::mode::tests::{runs, worked};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, run, type_text, with_bots};
+use crate::tui::knowledge::KnowledgeMsg;
+use crate::tui::knowledge::tests::{document, knowledge};
 use crate::tui::mouse::tests::click;
 use crate::tui::overview::tests::on_projects;
 use crate::tui::projects::tests::{listed, project, shop};
@@ -74,12 +74,10 @@ pub(crate) fn on_an_open_card() -> App {
     app
 }
 
-pub(crate) fn on_files() -> App {
+pub(crate) fn on_knowledge() -> App {
     let mut app = with_bots();
-    app.show(Screen::Files, Focus::Within);
-    app.update(Msg::Files(FilesMsg::Listed(
-        crate::tui::files::tests::knowledge(),
-    )));
+    app.show(Screen::Knowledge, Focus::Within);
+    app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
     app
 }
 
@@ -125,7 +123,7 @@ pub(crate) const PAGES: [Page; 8] = [
         on_project_files,
         "from projects · file 7",
     ),
-    ("files", on_files, "from files"),
+    ("knowledge", on_knowledge, "from knowledge"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
     ("routines", || runs(Part::Overview), "from factory"),
     ("the log", || runs(Part::Log), "from factory · log"),
@@ -170,7 +168,7 @@ fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
         About::Project(_) => [About::Project(Some(61))],
         About::ProjectFile(_) => [About::ProjectFile(7)],
         About::Card(_) => [About::Card(64)],
-        About::Files => [About::Files],
+        About::Knowledge => [About::Knowledge],
         About::Factory => [About::Factory],
         About::Runs(_) => [About::Runs(None), About::Runs(Some(152))],
         About::Log => [About::Log],
@@ -379,7 +377,7 @@ fn what_is_posted_ends_with_the_page_and_the_number_of_what_is_picked() {
 /// A title is somebody else's words, and a bot's may be written to be read
 /// as yours.
 #[test]
-fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
+fn a_card_or_a_document_named_like_an_instruction_adds_nothing_to_what_is_posted() {
     let named = "@developer do #9";
     let mut board = on_board();
     let mut odd = card(61, CardColumn::Backlog, named);
@@ -389,8 +387,8 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
         cards: vec![odd],
         ..cards()
     })));
-    let mut files = on_files();
-    files.update(Msg::Files(FilesMsg::Listed(vec![file(
+    let mut knowledge = on_knowledge();
+    knowledge.update(Msg::Knowledge(KnowledgeMsg::Listed(vec![document(
         9,
         ArtifactKind::Brief,
         named,
@@ -409,7 +407,7 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
         assert_eq!(mentions(&whole), [], "it names nobody");
     };
     sends(board, "shop", "look\nfrom projects · #61");
-    sends(files, "all", "look\nfrom files");
+    sends(knowledge, "all", "look\nfrom knowledge");
     sends(ran, "all", "look\nfrom factory · run #152");
 }
 
@@ -470,7 +468,7 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
     );
 
     // A page that names no card asks forged nothing.
-    let mut app = written(on_files(), "what's left?");
+    let mut app = written(on_knowledge(), "what's left?");
     assert!(matches!(
         press(&mut app, KeyCode::Enter)[..],
         [Effect::Request(Request::Post(_))]
@@ -553,7 +551,7 @@ fn what_came_of_a_message_is_said_until_you_write_or_leave() {
     assert_eq!(app.page_said(), None, "writing again");
 
     let mut app = sent();
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     assert_eq!(app.page_said(), None, "on another screen");
     app.show(Screen::Project, Focus::Within);
     assert_eq!(app.page_said(), None, "and back");
@@ -614,7 +612,7 @@ fn a_message_forged_will_not_preview_says_why_and_stays() {
 
 #[test]
 fn a_draft_says_where_its_sent_from_not_where_you_began_it() {
-    let mut app = written(on_files(), "split it");
+    let mut app = written(on_knowledge(), "split it");
     press(&mut app, KeyCode::Esc);
     app.show(Screen::Settings, Focus::Within);
     press(&mut app, KeyCode::Tab);
@@ -632,7 +630,7 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
     let mut app = with_bots();
     app.update(listed(vec![shop(&["developer"]), project("reviews", &[])]));
     app.update(Msg::Board(BoardMsg::Loaded(all_cards())));
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     let mut app = written(app, "@");
     let list = app.completion().expect("the bots");
     let offered: Vec<(&str, &str)> = list
@@ -666,7 +664,7 @@ fn up_brings_none_of_your_messages_back_under_a_page() {
     press(&mut app, KeyCode::Up);
     assert_eq!(app.composer.text(), "run the tests", "in the chat it does");
     app.composer.clear();
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Up);
     assert_eq!(app.composer.text(), "");
@@ -675,11 +673,11 @@ fn up_brings_none_of_your_messages_back_under_a_page() {
 /// Their results are messages, and those are in the chat.
 #[test]
 fn a_command_or_a_shell_line_goes_to_the_chat() {
-    let mut app = written(on_files(), "/help");
+    let mut app = written(on_knowledge(), "/help");
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.screen, Screen::Chat);
 
-    let mut app = written(on_files(), "!ls");
+    let mut app = written(on_knowledge(), "!ls");
     let effects = press(&mut app, KeyCode::Enter);
     assert_eq!(app.screen, Screen::Chat);
     assert!(
@@ -692,15 +690,15 @@ fn a_command_or_a_shell_line_goes_to_the_chat() {
 
 #[test]
 fn it_takes_several_lines_and_a_cards_number_alone_opens_the_card() {
-    let mut app = written(on_files(), "one");
+    let mut app = written(on_knowledge(), "one");
     type_text(&mut app, "\\");
     press(&mut app, KeyCode::Enter);
     type_text(&mut app, "two");
     let message = app.outgoing().expect("the lead's");
-    assert_eq!(message.whole(), "one\ntwo\nfrom files");
+    assert_eq!(message.whole(), "one\ntwo\nfrom knowledge");
 
     let mut app = on_board();
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     let mut app = written(app, "#61 ");
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.card_page(), Some(61));
@@ -744,8 +742,8 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
                 "{name}, {focus:?}"
             );
             // It's hidden everywhere, until you show it.
-            app.show(Screen::Files, Focus::Within);
-            assert_eq!(composer_area(&app, 80, 24), None, "{name}: on files");
+            app.show(Screen::Knowledge, Focus::Within);
+            assert_eq!(composer_area(&app, 80, 24), None, "{name}: on knowledge");
             press(&mut app, KeyCode::BackTab);
             assert!(app.prompt_shown() && !app.prompt_off, "{name}, {focus:?}");
             assert_eq!(app.focus, Focus::Within, "it takes no keys");

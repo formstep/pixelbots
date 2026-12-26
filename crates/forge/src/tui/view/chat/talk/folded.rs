@@ -109,7 +109,7 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
             app.open("shop");
         },
         |app| {
-            app.show(Screen::Files, Focus::Within);
+            app.show(Screen::Knowledge, Focus::Within);
             app.show(Screen::Chat, Focus::Typing);
         },
     ];
@@ -191,7 +191,7 @@ fn a_place_at_a_folded_message_holds() {
     let clock = app.logs["shop"].spot_of("m20").expect("the message");
     app.place = crate::tui::view::place_of(&app, &clock);
     app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     app.show(Screen::Chat, Focus::Typing);
     let text = screen(&app, 120, 32);
     assert!(!text.contains("It's the clock."), "{text}");

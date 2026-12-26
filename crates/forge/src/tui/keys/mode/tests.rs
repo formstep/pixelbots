@@ -6,8 +6,6 @@
 use super::KeyMode;
 use crate::tui::app::{App, ComposerMode, Focus, Msg, Part, Screen};
 use crate::tui::completion::What;
-use crate::tui::files::FilesMsg;
-use crate::tui::files::tests::knowledge;
 use crate::tui::first_launch::tests::{answering, asking, picking};
 use crate::tui::install::tests::{preview, shown};
 use crate::tui::keys::asks::tests::{
@@ -17,6 +15,8 @@ use crate::tui::keys::hint::Hint;
 use crate::tui::keys::hints;
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{press, run, type_text, with_bots};
+use crate::tui::knowledge::KnowledgeMsg;
+use crate::tui::knowledge::tests::knowledge as documents;
 use crate::tui::memory::tests::{listed, memory};
 use crate::tui::new_factory::tests::{asked, naming};
 use crate::tui::not_done::tests as done;
@@ -88,10 +88,10 @@ pub(super) fn on(screen: Screen, focus: Focus) -> App {
     app
 }
 
-fn files(focus: Focus) -> App {
-    let mut app = on(Screen::Files, focus);
-    app.update(Msg::Files(FilesMsg::Listed(knowledge())));
-    app.update(Msg::Files(FilesMsg::Shown {
+fn knowledge(focus: Focus) -> App {
+    let mut app = on(Screen::Knowledge, focus);
+    app.update(Msg::Knowledge(KnowledgeMsg::Listed(documents())));
+    app.update(Msg::Knowledge(KnowledgeMsg::Shown {
         id: 1,
         text: Ok("# Glossary\n".repeat(40)),
     }));
@@ -343,8 +343,8 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("under an open card, a message", || {
         prompts::written(prompts::on_an_open_card(), "split it")
     }),
-    ("under files, a message", || {
-        prompts::written(files(Focus::Within), "split it")
+    ("under the knowledge, a message", || {
+        prompts::written(knowledge(Focus::Within), "split it")
     }),
     ("under the runs, a message", || {
         prompts::written(runs(Part::Runs), "again")
@@ -386,7 +386,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app.current = "@developer".into();
         app
     }),
-    ("navigating files", || files(Focus::Navigating)),
+    ("navigating the knowledge", || knowledge(Focus::Navigating)),
     ("navigating runs", || on(Screen::Factory, Focus::Navigating)),
     ("navigating settings", || {
         on(Screen::Settings, Focus::Navigating)
@@ -402,8 +402,8 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("in the board's cards, the prompt hidden", || {
         hidden(on_board())
     }),
-    ("in files, the prompt hidden", || {
-        hidden(files(Focus::Within))
+    ("in the knowledge, the prompt hidden", || {
+        hidden(knowledge(Focus::Within))
     }),
     ("under the hidden board, a message", || {
         prompts::written(hidden(on_board()), "split it")
@@ -462,7 +462,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         show(&mut app, vec![ask(7, "#64", "ls", &["ls"])]);
         app
     }),
-    ("in files", || files(Focus::Within)),
+    ("in the knowledge", || knowledge(Focus::Within)),
     ("in the runs", || runs(Part::Runs)),
     ("in the runs, a run of 40 steps", || {
         let mut app = runs(Part::Runs);
@@ -864,7 +864,7 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
     for screen in [
         Screen::Chat,
-        Screen::Files,
+        Screen::Knowledge,
         Screen::Factory,
         Screen::Settings,
     ] {
@@ -876,7 +876,7 @@ fn the_fixtures_cover_every_mode() {
         Screen::Card,
         Screen::ProjectFiles,
         Screen::About,
-        Screen::Files,
+        Screen::Knowledge,
         Screen::Factory,
         Screen::Settings,
         Screen::Waiting,

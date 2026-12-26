@@ -122,9 +122,9 @@ const STATES: &[State] = &[
 
 /// What's said where you are of a message or a card that's elsewhere.
 const ELSEWHERE: &[State] = &[
-    ("Not sent, from the files", || {
+    ("Not sent, from the knowledge", || {
         let mut app = said();
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         not_sent(app)
     }),
     ("Not sent, from its page", || not_sent(said())),
@@ -381,13 +381,13 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   Ask Travis for a card · @ another bot",
     ),
     (
-        "Not sent, from the files",
+        "Not sent, from the knowledge",
         60,
         "── × not sent, it's in Travis's chat: can't reach forged ───
    And the quotes",
     ),
     (
-        "Not sent, from the files",
+        "Not sent, from the knowledge",
         80,
         "── × not sent, it's in Travis's chat: can't reach forged ───────────────────────
    And the quotes",

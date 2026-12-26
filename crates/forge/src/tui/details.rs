@@ -43,7 +43,7 @@ impl Details {
     pub const SCREENS: [Screen; 5] = [
         Screen::Chat,
         Screen::Projects,
-        Screen::Files,
+        Screen::Knowledge,
         Screen::Settings,
         Screen::Memory,
     ];
@@ -137,14 +137,14 @@ mod tests {
             (Details::SCREENS.iter()).all(|s| !app.details.shows(*s)),
             "every screen starts with its details off"
         );
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Files));
-        assert!(!app.details.shows(Screen::Memory), "only the files'");
+        assert!(app.details.shows(Screen::Knowledge));
+        assert!(!app.details.shows(Screen::Memory), "only the documents'");
         press(&mut app, KeyCode::Char('v'));
-        assert!(!app.details.shows(Screen::Files), "again hides them");
+        assert!(!app.details.shows(Screen::Knowledge), "again hides them");
 
-        for screen in [Screen::Files, Screen::Memory] {
+        for screen in [Screen::Knowledge, Screen::Memory] {
             app.show(screen, Focus::Within);
             press(&mut app, KeyCode::Char('v'));
             assert!(app.details.shows(screen), "{screen:?}");
@@ -180,7 +180,7 @@ mod tests {
         assert!(!app.details.shows(Screen::Waiting), "v does nothing there");
         for screen in [
             Screen::Chat,
-            Screen::Files,
+            Screen::Knowledge,
             Screen::Factory,
             Screen::Settings,
             Screen::Waiting,
@@ -227,9 +227,9 @@ mod tests {
         type_text(&mut app, "v");
         assert_eq!(app.composer.text(), "v", "typed");
         assert!(!app.details.shows(Screen::Chat));
-        app.show(Screen::Files, Focus::Navigating);
+        app.show(Screen::Knowledge, Focus::Navigating);
         assert_eq!(press(&mut app, KeyCode::Char('v')), []);
-        assert!(!app.details.shows(Screen::Files), "not from the header");
+        assert!(!app.details.shows(Screen::Knowledge), "not from the header");
     }
 
     #[test]

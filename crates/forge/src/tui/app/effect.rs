@@ -3,9 +3,9 @@
 
 use crate::tui::board::BoardCall;
 use crate::tui::composer::Outgoing;
-use crate::tui::files::FilesCall;
 use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
+use crate::tui::knowledge::KnowledgeCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
 use crate::tui::not_done::WhatsMissing;
@@ -138,8 +138,8 @@ pub enum Request {
     /// The secrets and servers Settings lists, a value set or deleted, or
     /// a server connected.
     Secrets(SecretCall),
-    /// The Files screen's list, a file's text, or a pin.
-    Files(FilesCall),
+    /// The Knowledge screen's list, a document's text, or a pin.
+    Knowledge(KnowledgeCall),
     /// A project's files, or the text of one.
     ProjectFiles(ProjectFilesCall),
     Board(BoardCall),
