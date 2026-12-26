@@ -8,9 +8,9 @@ use crate::tui::install::TemplateCall;
 use crate::tui::knowledge::KnowledgeCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
-use crate::tui::not_done::WhatsMissing;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
+use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
 use forge_proto::{GrantScope, MacSettings};
@@ -106,8 +106,11 @@ pub enum Request {
         answer: GrantScope,
         command: Option<String>,
     },
-    /// Answer the ask whether a card is done with what's missing.
-    WhatsMissing(WhatsMissing),
+    /// Say no to an ask and why, with the command as you edited it.
+    SayNo {
+        no: No,
+        command: Option<String>,
+    },
     /// Replace a skill change's text with yours.
     EditProposal {
         id: u64,

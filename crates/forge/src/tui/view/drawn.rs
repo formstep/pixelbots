@@ -71,6 +71,7 @@ mod projects;
 mod prompts;
 mod requests;
 mod roll_call;
+mod saying_no;
 mod settings;
 mod sidebar;
 mod small;
@@ -256,7 +257,7 @@ const PLAIN: &str = r#"     │ • `cargo test` fails in `checkout::retry` one 
        3  always allow `cargo test …` for developer, on this Mac
        4  always allow, and share with the team · proposes developer's
           bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
 
 
@@ -313,7 +314,7 @@ const SMALL: &str = r"       forge 01:00 · run #1 ended
        3  always allow `cargo test …` for developer, on this Mac
        4  always allow, and share with the team · proposes developer's
           bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
 ────────────────────────────────────────────────────────────────────────────────";
 
@@ -356,7 +357,7 @@ const FILE: &str = r"     ◆ developer wants to write a file
        3  always allow `files.write` for developer, on this Mac
        4  always allow, and share with the team · proposes developer's
           bot.toml
-       n  deny
+       n  deny · say why if you like
 ";
 
 const SMALL_FILE: &str = r"       ◆ wants to write a file
@@ -375,7 +376,7 @@ const SMALL_FILE: &str = r"       ◆ wants to write a file
          3  always allow `files.write` for developer, on this Mac
          4  always allow, and share with the team · proposes developer's
             bot.toml
-         n  deny";
+         n  deny · say why if you like";
 
 /// `app` with its chat's details on.
 fn detailed(mut app: App) -> App {

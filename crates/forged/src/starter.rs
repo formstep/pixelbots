@@ -97,7 +97,7 @@ mod tests {
         assert_eq!(f.forge.defaults.model, None);
         assert_eq!(f.bots.len(), 1, "first launch suggests the others");
         assert_eq!(f.team().lead.as_str(), "lead");
-        assert_eq!(f.bots["lead"].config.bot.name, "Travis");
+        assert_eq!(f.bots["lead"].config.bot.name, "Lead");
     }
 
     #[test]

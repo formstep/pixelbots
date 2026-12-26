@@ -11,7 +11,7 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::text::{LEADS_CHAT, at_place, clean};
+use forge::text::{at_place, clean};
 use forge_proto::{BotInfo, LEAD_CHAT};
 
 /// What an item of the list is, which is how the list draws it.
@@ -95,9 +95,7 @@ impl App {
     /// The list, while the composer holds something it can complete.
     pub fn completion(&self) -> Option<Completion> {
         let composes = self.screen == Screen::Chat || self.has_page_prompt();
-        // What's missing on a card is words, and none of them starts a bot.
-        let words = self.saying_whats_missing().is_some();
-        if !composes || self.focus() != Focus::Typing || words {
+        if !composes || self.focus() != Focus::Typing {
             return None;
         }
         let Composer::Draft(writing) = &self.composer else {
@@ -334,7 +332,7 @@ fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
                 "{} · {} · {}",
                 clean(&r.bot),
                 r.status,
-                at_place(&r.channel, LEADS_CHAT)
+                at_place(&r.channel)
             ),
             kind: Kind::Word,
         })

@@ -407,7 +407,7 @@ async fn the_leads_setup_is_in_its_chat_and_goes_on_with_what_names_nobody() {
     let refused = start(&client, "developer")
         .await
         .expect_err("one at a time");
-    let answer_it = "lead's setup is open: answer it in the lead's chat, or";
+    let answer_it = "lead's setup is open: answer it in the factory's chat, or";
     assert!(refused.message.contains(answer_it), "{refused:?}");
 
     for (n, text, part) in [(1, "@developer hi", false), (2, "The export.", true)] {

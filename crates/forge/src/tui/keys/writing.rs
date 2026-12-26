@@ -18,7 +18,7 @@ enum Sent {
 impl App {
     /// A key that changes the text or moves in it, the same whatever the
     /// composer holds.
-    pub(super) fn write(&mut self, key: KeyEvent) {
+    pub(in crate::tui) fn write(&mut self, key: KeyEvent) {
         match Edit::of(key) {
             Some(Edit::Go(step)) => self.composer.go(step),
             Some(Edit::Delete(step)) => self.composer.delete(step),
@@ -31,7 +31,7 @@ impl App {
     /// Whether this `⏎` starts a new line instead of sending: with alt or
     /// shift where the terminal says so, or after a `\`, which works in any
     /// terminal.
-    pub(super) fn starts_a_line(&self, key: KeyEvent) -> bool {
+    pub(in crate::tui) fn starts_a_line(&self, key: KeyEvent) -> bool {
         let held = KeyModifiers::ALT | KeyModifiers::SHIFT;
         key.modifiers.intersects(held) || self.after_a_backslash()
     }
@@ -43,7 +43,7 @@ impl App {
     }
 
     /// Start a line; the `\` that asked for it goes.
-    pub(super) fn new_line(&mut self) {
+    pub(in crate::tui) fn new_line(&mut self) {
         if self.after_a_backslash() {
             self.composer.delete(Step::Left);
         }
@@ -52,7 +52,7 @@ impl App {
 
     /// Move `by` rows in the text as it's drawn; `false` when there's no
     /// row there.
-    pub(super) fn step_row(&mut self, by: isize) -> bool {
+    pub(in crate::tui) fn step_row(&mut self, by: isize) -> bool {
         let width = view::composer_width(self);
         self.composer.step_row(by, width)
     }

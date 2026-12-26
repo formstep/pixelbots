@@ -142,7 +142,7 @@ async fn a_roll_call_is_told_when_to_speak() {
     roll_call(&d, &client, &mut notes).await;
     let told = told(&d, "qa");
     for says in [
-        "the person asked every bot in the lead's chat at once",
+        "the person asked every bot in the factory's chat at once",
         "The bots don't see each other's answers",
         "about your own work",
         "work of yours that was finished or went wrong lately, a problem that holds you up, or \

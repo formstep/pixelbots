@@ -14,7 +14,7 @@ use forge::asks::{
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, may_go_on, not_starting, waiting_line};
-use forge::text::{LEADS_CHAT, Out, clean, printed};
+use forge::text::{Out, clean, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
     Ask, AskTarget, DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
@@ -43,6 +43,11 @@ pub enum ApprovalCommand {
         /// Run this command instead of the one asked; it's checked again.
         #[arg(long)]
         command: Option<String>,
+        /// Say why, with `deny`: the bot reads it as its call's result. Of
+        /// whether a card is done, what's missing: it's written on the card
+        /// as your message, and its bot works on.
+        #[arg(long, value_name = "WORDS")]
+        say: Option<String>,
     },
     /// Print the text a skill change, or a file a bot asks to write, would
     /// have.
@@ -103,13 +108,14 @@ pub async fn approval(
             id,
             answer,
             command,
+            say,
         } => {
             let answer = ApprovalResolveParams {
                 factory,
                 id,
                 answer: answer.into(),
                 command,
-                words: None,
+                words: say,
             };
             resolve(&mut client, answer, std::io::stdout()).await?;
         }
@@ -194,7 +200,7 @@ pub async fn held_files(client: &Client, factory: Option<String>) -> anyhow::Res
             format!(
                 "! {what}; that waits for your yes: `forge approval show {id}{of}` shows it, \
                  `forge approval resolve {id} once{of}` applies it",
-                what = what(a, LEADS_CHAT),
+                what = what(a),
                 id = a.id
             )
         })
@@ -234,7 +240,7 @@ pub fn line(a: &ApprovalInfo) -> String {
         a.id,
         a.status,
         clean(&a.requested_by),
-        what(a, LEADS_CHAT)
+        what(a)
     )
 }
 

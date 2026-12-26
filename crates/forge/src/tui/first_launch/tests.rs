@@ -80,10 +80,10 @@ fn step(app: &App) -> Step {
     app.launch.as_ref().expect("the form").step
 }
 
-/// The factory's bots, loaded: Travis, who leads, and nobody else.
-pub(crate) fn travis_alone() -> Msg {
+/// The factory's bots, loaded: the lead and nobody else.
+pub(crate) fn lead_alone() -> Msg {
     let mut lead = with_bots().bots.remove(0);
-    lead.name = "Travis".into();
+    lead.name = "Lead".into();
     Msg::Bots(vec![lead])
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn chat(said: Vec<MessageInfo>) -> Msg {
     }
 }
 
-/// A factory where Travis is alone and nothing has been said, and what
+/// A factory where the lead is alone and nothing has been said, and what
 /// loading that asked for.
 fn new_factory() -> (App, Vec<StarterCall>) {
     let mut app = App::default();
@@ -103,13 +103,13 @@ fn new_factory() -> (App, Vec<StarterCall>) {
         width: 120,
         height: 40,
     });
-    app.update(travis_alone());
+    app.update(lead_alone());
     app.update(listed(vec![shop(&[])]));
     let opened = app.update(chat(Vec::new()));
     (app, calls(&opened))
 }
 
-/// A factory where Travis is alone, its form asking whether to read
+/// A factory where the lead is alone, its form asking whether to read
 /// `/code/shop`.
 pub(crate) fn asking() -> App {
     let (mut app, opened) = new_factory();
@@ -224,11 +224,7 @@ fn the_question_takes_no_key_until_seen() {
 /// It opens whichever of the three comes last, and never before all have.
 #[test]
 fn it_opens_once_the_lead_is_known_to_be_alone_and_unspoken_to() {
-    let load: [fn() -> Msg; 3] = [
-        travis_alone,
-        || listed(vec![shop(&[])]),
-        || chat(Vec::new()),
-    ];
+    let load: [fn() -> Msg; 3] = [lead_alone, || listed(vec![shop(&[])]), || chat(Vec::new())];
     for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
         let mut app = App::default();
         let opened = order.map(|at| calls(&app.update(load[at]())).len());
@@ -245,15 +241,15 @@ fn it_stays_away_where_somebody_has_spoken_or_another_bot_is() {
         calls(&app.update(bots)).len()
     };
     let said = |author, kind| vec![message(1, "all", author, kind, "hello")];
-    assert_eq!(opens(travis_alone(), said("forge", "forge")), 1);
-    assert_eq!(opens(travis_alone(), said("you", "you")), 0);
-    assert_eq!(opens(travis_alone(), said("lead", "bot")), 0);
+    assert_eq!(opens(lead_alone(), said("forge", "forge")), 1);
+    assert_eq!(opens(lead_alone(), said("you", "you")), 0);
+    assert_eq!(opens(lead_alone(), said("lead", "bot")), 0);
     assert_eq!(opens(Msg::Bots(with_bots().bots), Vec::new()), 0);
     let without_the_lead = with_bots().bots.split_off(1);
     assert_eq!(opens(Msg::Bots(without_the_lead), Vec::new()), 0);
 }
 
-/// Travis answers what you write to him, so the form is over then.
+/// The lead answers what you write to it, so the form is over then.
 #[test]
 fn a_message_to_the_lead_closes_it_but_not_while_bots_are_added() {
     let write = |app: &mut App| {
@@ -282,7 +278,7 @@ fn it_opens_by_itself_once() {
     let mut app = asking();
     press(&mut app, KeyCode::Esc);
     assert!(app.launch.is_none());
-    assert!(calls(&app.update(travis_alone())).is_empty());
+    assert!(calls(&app.update(lead_alone())).is_empty());
     // /starter brings it back.
     type_text(&mut app, "/starter");
     assert_eq!(

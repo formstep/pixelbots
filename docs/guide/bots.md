@@ -108,8 +108,8 @@ On an open card `tab` writes on it; on the board it writes to the project. A bot
 every project and its `memory`. What you write on its page goes to the factory's chat, to that bot.
 What you began to write stays with its card, its bot or its chat.
 
-Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
-shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. On a bot's page
+Mention the bots you want, by id (`@qa`) or by the `name` in their `bot.toml`, and they answer. Forge
+shows every bot by its id, the lead as `lead`. It first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. On a bot's page
 you needn't mention it.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is

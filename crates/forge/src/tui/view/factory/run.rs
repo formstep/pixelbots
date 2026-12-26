@@ -16,7 +16,7 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::runs::{became, number_width, step, tainted, took};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::words::{HANG, Words};
-use forge::text::{LEADS_CHAT, clean, flowing};
+use forge::text::{clean, flowing};
 use forge_proto::{Ask, RunStatus, RunSummary};
 
 /// Run `run`, but for what its line in the list has `shown`.
@@ -65,7 +65,7 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
             Ask::Permission(_) => "asks to",
             _ => "asks",
         };
-        say(label, &forge::asks::what(ask, LEADS_CHAT));
+        say(label, &forge::asks::what(ask));
     }
     if let Some(routine) = &run.routine {
         say("routine", routine);

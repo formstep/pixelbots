@@ -55,7 +55,7 @@ mod tests {
         }
     }
 
-    /// Travis's chat at noon, with `runs`.
+    /// The factory's chat at noon, with `runs`.
     fn at_noon(runs: Vec<RunSummary>) -> App {
         let mut app = app();
         app.now_ms = noon();

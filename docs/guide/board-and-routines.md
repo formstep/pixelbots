@@ -25,8 +25,8 @@ bot's you ask.
 **Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
 the card and in Waiting, with what the bot said last, the files it changed and what your yes would
 do. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
-and the cards that waited for it start. `n` puts you in the card's
-prompt: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
+and the cards that waited for it start. `n` puts you in the
+prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
 
 ```sh
 forge approval show 31
@@ -115,7 +115,7 @@ own in the bot's `bot.toml`, and asks you where the rule is left out:
 # bots/lead/bot.toml
 [bot]
 id = "lead"
-name = "Travis"
+name = "Lead"
 description = "Turns requests into specs and cards"
 
 [permissions]

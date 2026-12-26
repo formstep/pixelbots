@@ -113,7 +113,7 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
     if open.bot != bot {
         let other = &open.bot;
         let chat = match factory.team().own_chat(other) {
-            Place::Lead => "the lead's chat".to_string(),
+            Place::Lead => "the factory's chat".to_string(),
             own @ (Place::Bot(_) | Place::Project(_) | Place::Card(_)) => own.to_string(),
         };
         return Err(StoreError::Conflict(format!(
@@ -137,7 +137,7 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
 }
 
 /// Whether `run` may be part of its bot's setup: in the bot's own chat (the
-/// lead's is the lead's chat), a run you talk to, started by forged's setup
+/// lead's is the factory's), a run you talk to, started by forged's setup
 /// or by your message there. Routines, questions, workflow steps and a card's
 /// work never are.
 pub fn may_be_part(team: Team<'_>, run: &Run) -> bool {

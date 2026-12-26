@@ -65,9 +65,10 @@ impl App {
     }
 
     /// `esc` on a card: its project's board, with the keys on it.
-    pub(super) fn back_to_project(&mut self) -> Vec<Effect> {
+    pub(super) fn back_to_project(&mut self) {
         self.asks.unpick();
-        self.show(Screen::Project, Focus::Within)
+        self.turn_to(Screen::Project, Focus::Within);
+        self.settle_project();
     }
 
     /// Open the card the keys are on, on a project's board.
@@ -100,8 +101,13 @@ impl App {
     pub(super) fn settle_project(&mut self) {
         let gone = self.card_page().filter(|card| self.board.is_gone(*card));
         if let Some(card) = gone {
-            self.turn_to(Screen::Project, Focus::Within);
-            self.pages.left_you = Some(Instant::now());
+            // Out of the page you were writing nothing on it.
+            if self.out_of_the_page() {
+                self.turn_to(Screen::Project, self.focus());
+            } else {
+                self.turn_to(Screen::Project, Focus::Within);
+                self.pages.left_you = Some(Instant::now());
+            }
             self.settle_draft();
             let project = self.current.clone();
             self.say_on_page(Said::Gone { card, project });

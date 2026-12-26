@@ -223,7 +223,11 @@ column, so nothing a bot wrote starts a row where a name does.
   footer's words do. The cursor is in it while the keys are the prompt's own, and only then. It grows with what you write, up to a third of the body and 12 rows at
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
   you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
-  screen above. The places, where they have the screen to themselves, have none.
+  screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
+  a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
+  write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
+  your words in a line where it stood. On Waiting, where that line isn't in view, the rule says where:
+  "your words are on #80".
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why
@@ -276,7 +280,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
   `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
   for each thing it does: the branch it comes into and the check it has to pass, what happens to your
-  own files, and every card and bot it starts. `n` hands the keys to the card's prompt. The bot's last
+  own files, and every card and bot it starts. `n` takes your words first (see Prompt). The bot's last
   message stands once, above it.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says

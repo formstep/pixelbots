@@ -284,6 +284,32 @@ fn from_a_place_that_goes_you_come_to_the_next_and_the_rule_says_which_went() {
     assert_eq!(app.place_lit(), Place::Knowledge);
 }
 
+/// Under 110 columns the place after the last bot has no views, and the
+/// places over it would cover what went and where your draft is.
+#[test]
+fn in_a_narrow_terminal_what_went_is_said_on_a_page_you_see() {
+    use crate::tui::view::tests::screen;
+    let last_bot_goes = |app: &mut App| {
+        app.go_to_place(&Place::Bot("developer".into()), app.focus());
+        let rest = app.bots.iter().filter(|bot| bot.id != "developer").cloned();
+        let rest = rest.collect();
+        app.update(Msg::Bots(rest));
+        assert_eq!(app.place_lit(), Place::Knowledge);
+    };
+    for focus in [Focus::Navigating, Focus::Within] {
+        let mut app = on_shop(80);
+        app.go_to_place(&Place::Bot("developer".into()), focus);
+        last_bot_goes(&mut app);
+        assert_eq!(app.focus(), Focus::Within, "from {focus:?}");
+        let shown = screen(&app, 80, 32);
+        assert!(shown.contains("developer isn't there any more"), "{shown}");
+    }
+    let mut app = on_shop(80);
+    app.put_keys(Focus::Places);
+    last_bot_goes(&mut app);
+    assert_eq!(app.focus(), Focus::Places, "the keys were there");
+}
+
 #[test]
 fn a_letter_out_of_the_page_does_nothing() {
     let mut app = on_shop(120);

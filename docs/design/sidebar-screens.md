@@ -501,7 +501,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        3  always allow `cargo test …` for qa, on this Mac
        4  always allow, and share with the team ·
           proposes qa's bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
        ↓ 2 more
 ────────────────────────────────────────────────────────────
@@ -523,7 +523,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
          2  allow for this run · recommended
          3  always allow `cargo test …` for qa, on this Mac
          4  always allow, and share with the team · proposes qa's bot.toml
-         n  deny
+         n  deny · say why if you like
          e  edit the command first
 
    ▜█▛ reviewer · shop · #80 Refund a part of an order
@@ -549,7 +549,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    ▟█▙ lead                  │         2  allow for this run · recommended
    ▙█▟ developer             │         3  always allow `cargo test …` for qa, on this Mac
    ▚█▞ mobile                │         4  always allow, and share with the team · proposes qa's bot.toml
-   ▛█▜ qa                    │         n  deny
+   ▛█▜ qa                    │         n  deny · say why if you like
    ▜█▛ reviewer              │         e  edit the command first
    ▛▀▜ designer              │
                              │   ▜█▛ reviewer · shop · #80 Refund a part of an order

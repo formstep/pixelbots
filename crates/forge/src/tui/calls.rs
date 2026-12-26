@@ -17,8 +17,8 @@ use super::install::{self, TemplateCall, TemplateMsg};
 use super::knowledge::{KnowledgeCall, KnowledgeMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
-use super::not_done::WhatsMissing;
 use super::routines::{RoutineCall, RoutinesMsg};
+use super::saying_no::No;
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
@@ -100,8 +100,8 @@ fn unsent(request: &Request, why: String) -> Msg {
             id: *id,
             reply: Err(why),
         },
-        Request::WhatsMissing(answer) => Msg::WhatsMissingRefused {
-            answer: answer.clone(),
+        Request::SayNo { no, .. } => Msg::NoRefused {
+            no: no.clone(),
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
@@ -196,8 +196,8 @@ async fn call(
             };
             return Ok(Some(resolve(client, params).await));
         }
-        Request::WhatsMissing(answer) => {
-            return Ok(Some(whats_missing(client, factory, answer).await));
+        Request::SayNo { no, command } => {
+            return Ok(Some(say_no(client, factory, no, command).await));
         }
         Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
         Request::GitRestore(id) => {
@@ -699,26 +699,21 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
     }
 }
 
-/// Say what's missing on a card that isn't done; a refusal gives your words
-/// back.
-async fn whats_missing(client: &Client, factory: Option<String>, answer: WhatsMissing) -> Msg {
+/// Say no to an ask and why; a refusal gives your words back.
+async fn say_no(client: &Client, factory: Option<String>, no: No, command: Option<String>) -> Msg {
+    let id = no.to.id;
     let params = ApprovalResolveParams {
         factory,
-        id: answer.id,
+        id,
         answer: GrantScope::Deny,
-        command: None,
-        words: Some(answer.words.clone()),
+        command,
+        words: Some(no.words.clone()),
     };
-    let taken: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
-    match taken {
-        Ok(_) => Msg::Answered {
-            id: answer.id,
-            reply: Ok(()),
-        },
-        Err(why) => Msg::WhatsMissingRefused {
-            answer,
-            why: why.to_string(),
-        },
+    match resolve(client, params).await {
+        Msg::Answered {
+            reply: Err(why), ..
+        } => Msg::NoRefused { no, why },
+        taken => taken,
     }
 }
 
@@ -771,6 +766,7 @@ mod tests {
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
     use crate::tui::project_files::{ProjectFilesCall, ProjectFilesMsg};
+    use crate::tui::saying_no::NoTo;
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {
@@ -786,14 +782,18 @@ mod tests {
                 reply: Err(_)
             }
         ));
-        let answer = WhatsMissing {
-            id: 7,
-            card: 80,
+        let asked = crate::tui::not_done::tests::done_ask(7);
+        let no = No {
+            to: NoTo::of(&asked).expect("it takes words"),
             words: "the header".into(),
         };
+        let answer = Request::SayNo {
+            no: no.clone(),
+            command: None,
+        };
         assert!(matches!(
-            unsent(&Request::WhatsMissing(answer.clone()), String::new()),
-            Msg::WhatsMissingRefused { answer: kept, .. } if kept == answer
+            unsent(&answer, String::new()),
+            Msg::NoRefused { no: kept, .. } if kept == no
         ));
         let from_a_page = Outgoing {
             channel: "@lead".into(),

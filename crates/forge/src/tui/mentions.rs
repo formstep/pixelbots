@@ -379,7 +379,7 @@ mod tests {
         let before = chat(&app);
         press(&mut app, KeyCode::Char('o'));
         older_in(&mut app, "shop", Ok(page("shop", 300, Some(101))));
-        let says = format!("   {} isn't in #shop  ", message_of());
+        let says = format!("   {} isn't in shop's chat  ", message_of());
         assert!(footer(&app).starts_with(&says), "{}", footer(&app));
         assert_eq!(chat(&app), before);
         // It's said until you do something else, which still does it.

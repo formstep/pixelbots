@@ -222,6 +222,9 @@ fn an_opened_card_whose_run_may_go_on_takes_y_and_stops_it() {
     app.put_keys(Focus::Within);
     let footer = hint_line(&app);
     assert!(footer.contains("y go on · ^c stop it"), "{footer}");
+    app.drawn(Instant::now());
+    assert_eq!(press(&mut app, KeyCode::Char('y')), [], "just come up");
+    settle(&mut app);
     assert_eq!(press(&mut app, KeyCode::Char('y')), let_go(&[7]));
     assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(7))]);
     // In the prompt a `y` is one you write.

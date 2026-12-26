@@ -33,6 +33,7 @@ Before merging, review the diff with
   | `forge-store` | `forge-core`, rusqlite, tokio (`sync` only) |
   | `forge-llm` | reqwest, tokio |
   | `forge-mcp` | `forge-core` |
+  | `forge-phone` | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with `link`: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Forge; without `link` no clock and no I/O |
   | `forged` | everything above |
   | `forge` | `forge-proto` only, never the daemon's internals |
   | `forge-testkit` | dev-only helpers |
@@ -99,7 +100,8 @@ Before merging, review the diff with
 ## Safety
 
 - `unsafe_code = "forbid"` for the whole workspace. System calls go through `nix` or the
-  standard library.
+  standard library. `apps/ios/phone` is outside the workspace because UniFFI writes `unsafe`;
+  nobody writes any there by hand (`unsafe_code = "deny"` there).
 - The code that limits bots (spec §22.2: permissions, command parser, platform, trust, secrets,
   protocol) changes only with a test for every case it refuses. Deny tests are never removed or
   weakened, and these paths are never auto-merged.

@@ -3,7 +3,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::text::{LEADS_CHAT, clean, place, short};
+use forge::text::{clean, place, short};
 use forge::when::{near, now_ms};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
@@ -172,7 +172,7 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
     if let Some(why) = &r.error {
         let _ = write!(text, "\n  why     {}", clean(why));
     }
-    let _ = write!(text, "\n  in      {}", place(&r.channel, LEADS_CHAT));
+    let _ = write!(text, "\n  in      {}", place(&r.channel));
     let _ = write!(text, "\n  project {}", clean(&r.project));
     if let Some(card) = r.card {
         let _ = write!(text, "\n  card    #{card}");

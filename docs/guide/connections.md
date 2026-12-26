@@ -16,7 +16,7 @@ forge project list
 `--columns` for [a board with columns of its own](board-and-routines.md#columns-of-your-own).
 
 **The main project** is made with the factory, and named after the folder with your code. What you
-ask in the lead's chat, or in a bot's own, is for the main project; work for a card is for the
+ask in the factory's chat, or on a bot's page, is for the main project; work for a card is for the
 project its card is in. Work already started keeps its project.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your

@@ -280,8 +280,7 @@ impl Parts {
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
         let form = app.install_form().is_some() || app.launch_form().is_some();
-        let ask = app.card().or_else(|| app.saying_whats_missing());
-        let ask = ask.filter(|_| !form);
+        let ask = app.card().filter(|_| !form);
         if let Some(card) = app.card_page() {
             head.extend(card::title(app, t, card, width));
             // An ask that needs their rows to be whole has them.

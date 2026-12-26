@@ -23,13 +23,23 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge::text::{LEADS_CHAT, card_of, clean};
+use forge::text::{card_of, clean, place};
 use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
     match app.key_mode() {
         KeyMode::AskEdit(_) => vec![Hint::new("⏎", "keep edit"), hint::way_out("drop edit")],
+        KeyMode::SayingNo(_) => {
+            // Gone, the ask takes no answer any more.
+            let does = app.saying_no_to().map(|ask| match ask.ask {
+                Ask::Done(_) => "send",
+                _ => "deny",
+            });
+            let mut keys = Vec::from_iter(does.map(|does| Hint::new("⏎", does)));
+            keys.push(hint::way_out("back"));
+            keys
+        }
         KeyMode::Card { .. } => {
             let mut keys = fixed(&[("↑/↓", "pick")]);
             if let Some(card) = app.card() {
@@ -140,9 +150,6 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     } else {
         hint::way_out("then ←/→ view").or("back")
     };
-    if app.saying_whats_missing().is_some() {
-        return vec![Hint::new("⏎", "send"), out];
-    }
     match mode {
         ComposerMode::Shell => vec![
             Hint::new("⏎", "run in your shell"),
@@ -566,16 +573,11 @@ fn answered_by(ask: &Ask) -> Option<Hint> {
 
 /// Where `item` arose, as `⏎` opens it; none if that's in several places.
 fn opens(app: &App, item: Item) -> Option<String> {
-    let place = match item {
+    let at = match item {
         Item::GoOn => return None,
         item => app.arose_in(item).unwrap_or(LEAD_CHAT),
     };
-    Some(match (card_of(place), place.strip_prefix('@')) {
-        (Some(card), _) => format!("#{card}"),
-        (None, Some(bot)) => clean(bot),
-        (None, None) if place == LEAD_CHAT => LEADS_CHAT.into(),
-        (None, None) => format!("{}'s chat", clean(place)),
-    })
+    Some(at.strip_prefix('@').map_or_else(|| place(at), clean))
 }
 
 /// `o` on what's about a card, which its own words name too.

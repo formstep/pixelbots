@@ -357,22 +357,19 @@ mod tests {
         use crate::tui::keys::asks::tests::{ask, settle};
         use crate::tui::project::tests::{cards_of, forty};
         use crate::tui::view::tests::{flat, screen};
-        for key in [KeyCode::Enter, KeyCode::Char('n')] {
+        for asked in [
+            ask(7, "#80", "cargo test", &["cargo test"]),
+            crate::tui::not_done::tests::done_ask(7),
+        ] {
             let mut app = forty();
             cards_of(&mut app, "shop", Vec::new());
-            let asked = match key {
-                KeyCode::Enter => ask(7, "#80", "cargo test", &["cargo test"]),
-                _ => crate::tui::not_done::tests::done_ask(7),
-            };
             app.update(Msg::Asks(vec![asked]));
             app.open_waiting();
             settle(&mut app);
-            press(&mut app, key);
+            press(&mut app, KeyCode::Enter);
             let shown = flat(&screen(&app, 80, 24));
             assert!(shown.contains("the boards are still loading"), "{shown}");
-            // What you write here next isn't what's missing on that card.
-            assert!(!app.were_whats_missing("/knowledge"), "{key}");
-            assert_ne!(app.focus(), Focus::Typing, "{key}");
+            assert_ne!(app.focus(), Focus::Typing);
         }
     }
 

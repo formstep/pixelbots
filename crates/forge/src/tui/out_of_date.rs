@@ -16,8 +16,10 @@ impl App {
         if !matches!(self.connection, Connection::Connected { .. }) {
             return Vec::new();
         }
-        let asked = self.card().or_else(|| self.saying_whats_missing());
-        let branch = asked.and_then(whether_done).and_then(|d| d.branch.as_ref());
+        let branch = self
+            .card()
+            .and_then(whether_done)
+            .and_then(|d| d.branch.as_ref());
         let comes_in = branch.is_some_and(|branch| branch.comes_in.is_some());
         let asks = comes_in.then_some(Request::LoadAsks);
         let page = self.card_page().filter(|_| {

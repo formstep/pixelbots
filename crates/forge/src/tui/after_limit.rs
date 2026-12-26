@@ -58,6 +58,15 @@ impl App {
         go_on.into_iter().collect()
     }
 
+    /// `y` on a card's page: its run goes on, if it asks whether it may and
+    /// that has settled, as on Waiting.
+    pub(super) fn let_it_go_on_here(&self) -> Vec<Effect> {
+        let asked = |run: &u64| self.asked_to_go_on().is_some_and(|runs| runs.contains(run));
+        let run = self.may_go_on_here().filter(asked);
+        let go_on = run.map(|run| Effect::Request(Request::GoOn(vec![run])));
+        go_on.into_iter().collect()
+    }
+
     /// The open card's run, if it asks whether it may go on: its page is in
     /// view, and `y` there says it may.
     pub(super) fn may_go_on_here(&self) -> Option<u64> {

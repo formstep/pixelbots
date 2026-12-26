@@ -98,7 +98,7 @@ pub(super) struct Go {
 pub(super) struct Decided {
     pub(super) check: Check,
     /// Why it can't run as things are now, whatever the rules or you say,
-    /// if it can't. A `never` and your denial are told first.
+    /// if it can't. A `never` is told first.
     pub(super) stops: Option<String>,
     /// What it needs permission for, and the line or path.
     pub(super) capability: Capability,
@@ -140,10 +140,24 @@ pub(super) enum Ready {
 }
 
 impl Agent {
-    /// What the gate decides for a call the model made: the bot's own
-    /// tools need no permission, a question is settled by itself, and the
-    /// rest are decided by the rules or your answer.
+    /// What the gate decides for a call the model made: your no to it stands,
+    /// the bot's own tools need no permission, a question is settled by
+    /// itself, and the rest are decided by the rules or your yes.
     pub(super) async fn gated(&mut self, key: &str, call: &ToolCall) -> Result<Gate, StoreError> {
+        let k = key.to_string();
+        let approval = self
+            .host
+            .store
+            .read(move |c| approvals::by_call(c, &k))
+            .await?;
+        // Before the call is read or checked again: whatever has changed
+        // since you were asked, the bot is told what you said.
+        if let Some(no) = approval
+            .as_ref()
+            .filter(|a| a.status == ApprovalStatus::Rejected)
+        {
+            return self.denied(no).await;
+        }
         let offered = self.offered().await?;
         let parsed = Call::parse_offered(&call.name, &call.arguments, &offered);
         // A run that only answers reads, and does nothing else (spec §5.5,
@@ -161,12 +175,32 @@ impl Agent {
         Ok(match parsed {
             Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
             Ok(Call::Ask(args)) => self.question(key, &args).await?,
-            Ok(parsed) => self.gate(key, call, parsed).await?,
+            Ok(parsed) => self.gate(key, call, parsed, approval).await?,
             Err(why) => Gate::now(Settle::Refuse {
                 text: why,
                 decision: None,
             }),
         })
+    }
+
+    /// Refuse the call you said `no` to, decided by you as it was asked.
+    async fn denied(&self, no: &approvals::Approval) -> Result<Gate, StoreError> {
+        let run_id = self.run.id.clone();
+        let decisions = self
+            .host
+            .store
+            .read(move |c| permission_decisions::for_run(c, &run_id))
+            .await?;
+        let asked = decisions.into_iter().find(|d| d.approval_id == Some(no.id));
+        Ok(Gate::now(Settle::Refuse {
+            text: said_no(no),
+            decision: asked.map(|asked| permission_decisions::Decision {
+                outcome: Verdict::Deny,
+                source: Some(DecidedBy::You),
+                matched_rule: None,
+                ..asked
+            }),
+        }))
     }
 
     /// Why this run may not call `tool`, if that's only for the factory's
@@ -176,12 +210,17 @@ impl Agent {
         (leads_only && !overview::leads(&self.loaded.factory, &self.run)).then_some(NOT_THE_LEAD)
     }
 
-    /// Decide a checked call: by the rules in force, or by your answer to
-    /// this very call. An answer covers only the call it was asked for; a
-    /// `never` refuses without asking, even after an answer, and a denial
-    /// refuses even if the rules now allow the call.
-    async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
-        let (approval, call, args, edited) = self.answered(key, raw, call).await?;
+    /// Decide a call you haven't said no to: by the rules in force, or by
+    /// your answer to this very call, `approval`. A yes covers only the call
+    /// it was asked for, and a `never` refuses even after one.
+    async fn gate(
+        &self,
+        key: &str,
+        raw: &ToolCall,
+        call: Call,
+        approval: Option<approvals::Approval>,
+    ) -> Result<Gate, StoreError> {
+        let (call, args, edited) = as_answered(raw, call, approval.as_ref());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let cant_run = |text: String| {
             Gate::now(Settle::Refuse {
@@ -229,27 +268,14 @@ impl Agent {
         let uncovered = self
             .uncovered(approval.as_ref(), &decided, edited, &secrets)
             .await;
-        // A `never` refuses even after an answer, and your denial of this
-        // call stands even if the rules came to allow it while it waited.
-        match (
-            &decided.check,
-            approval.as_ref().map(|a| (a.status, &a.ask)),
-        ) {
+        // A no doesn't come this far (see `gated`); were it to, it refuses
+        // here too. A `never` refuses even after a yes.
+        match (&decided.check, approval.as_ref().map(|a| (a.status, a))) {
+            (_, Some((ApprovalStatus::Rejected, no))) => self.denied(no).await,
             (Check::Deny(text), _) => Ok(Gate::now(Settle::Refuse {
                 text: text.clone(),
                 decision: Some(decision),
             })),
-            (_, Some((ApprovalStatus::Rejected, _))) => {
-                decision.outcome = Verdict::Deny;
-                decision.source = Some(DecidedBy::You);
-                decision.matched_rule = None;
-                Ok(Gate::now(Settle::Refuse {
-                    text: "You denied this; nothing was run. Don't try it another way; \
-                           ask in the chat if you need it."
-                        .into(),
-                    decision: Some(decision),
-                }))
-            }
             _ if decided.stops.is_some() => Ok(cant_run(decided.stops.clone().unwrap_or_default())),
             _ if uncovered.is_some() => Ok(Gate::now(Settle::Refuse {
                 text: uncovered.unwrap_or_default(),
@@ -316,37 +342,6 @@ impl Agent {
             Some(unnamed) => Some(unnamed),
             None => self.acts_elsewhere(ask, decided, secrets).await,
         }
-    }
-
-    /// Your answer to this call, if you gave one, and the call as it then
-    /// runs: with your edited command in place of the bot's, checked like
-    /// any other.
-    async fn answered(
-        &self,
-        key: &str,
-        raw: &ToolCall,
-        call: Call,
-    ) -> Result<(Option<approvals::Approval>, Call, String, bool), StoreError> {
-        let k = key.to_string();
-        let approval = self
-            .host
-            .store
-            .read(move |c| approvals::by_call(c, &k))
-            .await?;
-        let approved = approval
-            .as_ref()
-            .filter(|a| a.status == ApprovalStatus::Approved);
-        let edit = approved
-            .and_then(|a| a.resolution.as_ref())
-            .and_then(|r| r.command.clone());
-        Ok(match (call, edit) {
-            (Call::Command(mut a), Some(edited)) => {
-                a.command = edited;
-                let args = edited_args(&raw.arguments, &a.command);
-                (approval, Call::Command(a), args, true)
-            }
-            (call, _) => (approval, call, raw.arguments.clone(), false),
-        })
     }
 
     /// Check a call where it would act (on disk: paths, redirects, the
@@ -637,6 +632,39 @@ impl Agent {
                 ),
             ),
         })
+    }
+}
+
+/// The call as it runs after your answer, its arguments as stored, and
+/// whether you edited it: with your edited command in place of the bot's,
+/// checked like any other.
+fn as_answered(
+    raw: &ToolCall,
+    call: Call,
+    approval: Option<&approvals::Approval>,
+) -> (Call, String, bool) {
+    let edit = approval
+        .filter(|a| a.status == ApprovalStatus::Approved)
+        .and_then(|a| a.resolution.as_ref())
+        .and_then(|r| r.command.clone());
+    match (call, edit) {
+        (Call::Command(mut a), Some(edited)) => {
+            a.command = edited;
+            let args = edited_args(&raw.arguments, &a.command);
+            (Call::Command(a), args, true)
+        }
+        (call, _) => (call, raw.arguments.clone(), false),
+    }
+}
+
+/// What the bot is told of your `no`: your words, which may say what to do
+/// instead, or not to try it another way.
+fn said_no(no: &approvals::Approval) -> String {
+    match no.resolution.as_ref().and_then(|r| r.words.as_deref()) {
+        Some(words) => format!("The person said no: {words}"),
+        None => "You denied this; nothing was run. Don't try it another way; ask in the chat if \
+                 you need it."
+            .into(),
     }
 }
 
