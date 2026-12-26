@@ -312,6 +312,7 @@ column, so nothing a bot wrote starts a row where a name does.
   of whose it is, and why the line is there. Times stand in one column within a group. Coral says
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
+  What waits for your Claude limit to reset asks you nothing: `waits for Claude`, muted, without a mark.
 - **Your limits** (the usage page): what your account has used of each provider's limits, a table for each,
   over one of what the factory used each day this week. The title says once that all your use counts. A limit from 90% says
   `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent; the factory
