@@ -420,6 +420,7 @@ Agreed with designer as it was built:
 - **Loading or failed:** the heading without its column heads, and `loading…` or `× can't be read: ‹why›` under it, nothing more.
 - **A routine that switched itself off** is said after the failed runs where the list isn't beside: `2 runs failed · 1 routine switched itself off`.
 - **Where the page is cut** the rows keep their order: today's total isn't said again on top.
+- **A wide budget:** `of 1000000M a day` gets the columns it needs, and the tokens move left with their head, so a blank always stands between two columns. Where there's no room left the title or the day is cut with `…`, never a number.
 - **Styles:** `Used in this factory` is `strong`, the numbers and column heads `muted`.
 - **A full week** still fits whole at 80×24.
 

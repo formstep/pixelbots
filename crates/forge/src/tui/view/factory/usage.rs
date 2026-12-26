@@ -18,7 +18,8 @@ use ratatui::text::Span;
 
 const TITLE: &str = "Used in this factory";
 
-/// The columns after a day.
+/// The columns after a day; the budget's is wider where its head or a day's
+/// share needs it.
 const TOKENS: usize = 9;
 const BUDGET: usize = 16;
 
@@ -121,9 +122,17 @@ impl Table<'_> {
         let Some((today, before)) = usage.week.split_last() else {
             return Vec::new();
         };
+        let head = format!("of {} a day", short_count(usage.daily_tokens));
+        let share = |on| percent(on, usage.daily_tokens).unwrap_or_default();
+        let shares = usage.week.iter().map(|on| wide(&share(on.used.tokens)));
+        // A blank before the widest.
+        let budget = shares.fold(wide(&head), usize::max) + 1;
+        let budget = budget.max(BUDGET);
+        let cells = |tokens: &str, of: &str| format!("{tokens:>TOKENS$}{of:>budget$}");
         let day = |on: &UsedInDay, name: &str| {
-            let share = percent(on.used.tokens, usage.daily_tokens).unwrap_or_default();
-            self.row(name, self.t.text, &short_count(on.used.tokens), &share)
+            let used = on.used.tokens;
+            let cells = cells(&short_count(used), &share(used));
+            self.row(name, self.t.text, &cells)
         };
         let mut days: Vec<Row> = before
             .iter()
@@ -133,16 +142,15 @@ impl Table<'_> {
             days.push(day(today, "today"));
         }
         if !days.is_empty() {
-            let budget = format!("of {} a day", short_count(usage.daily_tokens));
-            days.insert(0, self.row(TITLE, self.t.strong, "tokens", &budget));
+            days.insert(0, self.row(TITLE, self.t.strong, &cells("tokens", &head)));
         }
         days
     }
 
-    /// `what`, and its two cells at the right edge, whose blank columns it
-    /// may take where there are no others.
-    fn row(&self, what: &str, style: Style, tokens: &str, budget: &str) -> Row {
-        let cells = format!("{tokens:>TOKENS$}{budget:>BUDGET$}");
+    /// `what`, and its two `cells` at the right edge, whose blank columns it
+    /// may take where there are no others. Then `what` is cut: the numbers
+    /// stay whole.
+    fn row(&self, what: &str, style: Style, cells: &str) -> Row {
         let cells = cells.trim_start();
         let room = self.width.saturating_sub(wide(cells));
         let what = tail_cut(what, room.saturating_sub(1));

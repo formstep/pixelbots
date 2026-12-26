@@ -16,7 +16,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The columns after a limit's name. What's used ends where the tokens end
-/// in the week's table under it.
+/// in the week's table under it, unless the budget there takes more columns.
 const USED: usize = 9;
 const RESETS: usize = 16;
 

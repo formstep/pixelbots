@@ -12,6 +12,8 @@ use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{a_week_of, noon, on};
+use crate::tui::view::tests::flat;
+use forge::columns::wide;
 use forge::when::weekday;
 use forge_proto::UsageSummary;
 
@@ -75,6 +77,62 @@ fn the_usage_page_as_drawn() {
                     let page = shown.iter().map(|row| row.chars().skip(from).collect());
                     assert_holds(&page.collect::<Vec<_>>(), sketch, name);
                 }
+            }
+        }
+    }
+}
+
+/// The budget's column takes what it needs, whether its head or a day's
+/// share is the widest, and the tokens' column stays straight.
+#[test]
+fn a_blank_stands_between_the_columns_whatever_the_numbers_are() {
+    const MOST: u64 = u64::MAX;
+    let usual = 1_300_000;
+    for (budget, used, head, day) in [
+        (2_000_000, usual, "of 2M a day", "1.3M 65%"),
+        (10_000_000_000, usual, "of 10000M a day", "1.3M <1%"),
+        (100_000_000_000, usual, "of 100000M a day", "1.3M <1%"),
+        (1_000_000_000_000, usual, "of 1000000M a day", "1.3M <1%"),
+        (
+            MOST,
+            MOST,
+            "of 18446744073709M a day",
+            "18446744073709M 100%",
+        ),
+        (
+            1,
+            MOST,
+            "of 1 a day",
+            "18446744073709M 1844674407370955161500%",
+        ),
+    ] {
+        for size in SIZES {
+            for t in [Theme::color(), Theme::plain()] {
+                let mut usage = a_week_of(3);
+                usage.daily_tokens = budget;
+                usage.week[0].used.tokens = used;
+                let mut app = on(&Item::Usage, size);
+                told(&mut app, usage);
+                app.pick_item_of_factory(Item::Usage);
+                app.factory.open = size.0 < 164;
+                let shown = rows(&buffer(&app, &t, size.0, size.1));
+                let at = shown
+                    .iter()
+                    .position(|r| r.contains("Used in this factory"));
+                let at = at.unwrap_or_else(|| panic!("{size:?}: no whole title"));
+                let (heads, first) = (&shown[at], &shown[at + 1]);
+                let title = format!("Used in this factory tokens {head}");
+                assert!(
+                    flat(heads).trim_end().ends_with(&title),
+                    "{size:?}: {heads}"
+                );
+                assert!(flat(first).trim_end().ends_with(day), "{size:?}: {first}");
+                let ends = |row: &str, cell: &str| {
+                    let (before, _) = row.rsplit_once(cell).expect("its cell");
+                    wide(before) + wide(cell)
+                };
+                let tokens = day.split(' ').next().expect("its tokens");
+                assert_eq!(ends(heads, "tokens"), ends(first, tokens), "{size:?}");
             }
         }
     }

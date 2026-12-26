@@ -579,7 +579,7 @@ async fn routine_call(
     Ok(RoutinesMsg::Did(asked, note))
 }
 
-/// The newest runs.
+/// The newest runs, and every older one that hasn't ended.
 async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
     let params = RunListParams {
         factory,
