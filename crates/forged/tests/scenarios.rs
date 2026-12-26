@@ -44,6 +44,8 @@ mod change_cards;
 mod commands;
 #[path = "scenarios/copies.rs"]
 mod copies;
+#[path = "scenarios/copy_turns.rs"]
+mod copy_turns;
 #[path = "scenarios/cut_short.rs"]
 mod cut_short;
 #[path = "scenarios/done_asks.rs"]

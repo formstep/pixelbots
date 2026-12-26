@@ -45,9 +45,23 @@ pub fn told_of_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
 /// The event log orders the two: each message and each run is in it, in the
 /// transaction that made it.
 pub fn yours_since(conn: &Connection, number: i64, subject: &str) -> Result<Vec<Message>> {
+    since(conn, number, subject, "you")
+}
+
+/// What bots said on card `number` since `subject` came to be, as
+/// [`yours_since`] has what you wrote, and as [`told_of_card`] has it: of
+/// each run its last reply only.
+pub fn bots_since(conn: &Connection, number: i64, subject: &str) -> Result<Vec<Message>> {
+    let told = told_of_card(conn, number)?;
+    let mut since = since(conn, number, subject, "bot")?;
+    since.retain(|message| told.iter().any(|told| told.id == message.id));
+    Ok(since)
+}
+
+fn since(conn: &Connection, number: i64, subject: &str, author_kind: &str) -> Result<Vec<Message>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM messages
-         WHERE author_kind = 'you' AND visibility = ?2 AND id IN
+         WHERE author_kind = ?5 AND visibility = ?2 AND id IN
              (SELECT json_extract(data, '$.id') FROM events
               WHERE subject = ?3 AND +kind = 'message.posted'
                   AND seq > (SELECT MIN(seq) FROM events WHERE subject = ?4))
@@ -57,7 +71,7 @@ pub fn yours_since(conn: &Connection, number: i64, subject: &str) -> Result<Vec<
     let place = Place::Card(number).to_string();
     let posted = format!("channel:{place}");
     let all = Visibility::All.as_str();
-    let rows = st.query_map(params![place, all, posted, subject], from_row)?;
+    let rows = st.query_map(params![place, all, posted, subject, author_kind], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -151,6 +165,9 @@ mod tests {
                 insert(tx, post("newer", &on, YOU))?;
                 let since = yours_since(tx.conn(), n, &format!("run:{}", run.number))?;
                 assert!(yours_since(tx.conn(), n, "run:99")?.is_empty(), "no run");
+                let bots = bots_since(tx.conn(), n, &format!("run:{}", run.number))?;
+                let bots: Vec<_> = bots.iter().map(|m| m.id.as_str()).collect();
+                assert_eq!(bots, ["a bot's"]);
                 Ok(since)
             })
             .await

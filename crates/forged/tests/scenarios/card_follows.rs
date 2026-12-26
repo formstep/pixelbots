@@ -35,7 +35,7 @@ async fn at_work(client: &Client, notes: &mut UnboundedReceiver<Notification>) -
 }
 
 /// Answer an ask with no, so that its run goes on to its end.
-async fn go_on(client: &Client, ask: u64) {
+pub async fn go_on(client: &Client, ask: u64) {
     resolve(client, ask, GrantScope::Deny, None)
         .await
         .expect("the answer is taken");
