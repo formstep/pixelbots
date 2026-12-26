@@ -1,29 +1,53 @@
-//! A run's Claude Code session (ADR 0006): `claude` started headless with
-//! Forge's tools and nothing else, its event stream read, and ended by its
-//! process group.
+//! Claude Code, as Forge runs it (ADR 0006): where `claude` is, how each
+//! session of it starts, what one says it has, and how a run's ends. What's
+//! special to it stands here and in [`events`]; a run's driver knows none
+//! of it.
 //!
-//! The session runs in an empty folder of the run's own, never the
-//! workspace, with none of your settings, plugins, hooks or `CLAUDE.md`, and
-//! without API keys in its environment, so your subscription is used. Its
-//! only tools are Forge's, served by `forged mcp`; the first event is
-//! checked for anything else.
+//! There are two sessions: a bot's run ([`Session`]) and the one that reads
+//! your limits ([`ask_usage`], ADR 0056). Both start in [`spawn`], in an
+//! empty folder of their own, never the workspace, with none of your
+//! settings, plugins, hooks or `CLAUDE.md`, and without API keys in their
+//! environment, so your subscription is used. A run's only tools are
+//! Forge's, served by `forged mcp`; the other has none. The first event says
+//! what a session [`Has`], and it's checked for anything else.
+
+mod events;
+
+pub use events::{Event, Usage};
 
 use crate::bridge;
+use crate::daemon::Daemon;
 use crate::platform::process;
+use events::Events;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdout, Command};
 
-/// The name Forge's MCP server has in a session; its tools are
-/// `mcp__forge__<tool>`.
-pub const SERVER: &str = "forge";
+/// The name Forge's MCP server has in a session.
+const SERVER: &str = "forge";
+
+/// What stands before the name of each of its tools in Claude Code.
+const OURS: &str = "mcp__forge__";
+
+/// Whether a tool of Forge's can be called `name` in Claude Code, which
+/// takes 64 characters with what it puts before it, and only these.
+pub fn takes(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    OURS.len() + name.len() <= 64 && name.chars().all(plain)
+}
+
+/// The name Claude Code has for Forge's tool `name`.
+pub fn tool(name: &str) -> String {
+    format!("{OURS}{name}")
+}
 
 /// The most of `claude`'s stderr kept to say why a session failed.
 const STDERR_TAIL: usize = 4000;
@@ -37,82 +61,95 @@ pub enum Start {
     Resume(String),
 }
 
-/// Everything a session is started with.
+/// What any session is started with.
 #[derive(Debug)]
-pub struct Launch<'a> {
-    /// `claude`, or a stand-in.
+pub struct Surroundings<'a> {
+    /// `claude`, or a stand-in ([`find`]).
     pub program: &'a Path,
-    /// `forged`, which serves Forge's tools as `forged mcp`.
-    pub bridge: &'a Path,
-    pub socket: &'a Path,
-    pub token: &'a str,
-    /// The run's own empty folder.
+    /// The session's own empty folder.
     pub dir: &'a Path,
-    pub start: Start,
-    pub system_prompt: &'a str,
-    pub model: Option<&'a str>,
     /// Your login environment.
     pub login: &'a BTreeMap<String, String>,
     /// Variables to set on top (the fake `claude`'s, in tests).
     pub extra_env: &'a [(String, String)],
+}
+
+/// Everything a run's session is started with.
+#[derive(Debug)]
+pub struct Launch<'a> {
+    pub surroundings: Surroundings<'a>,
+    /// `forged`, which serves Forge's tools as `forged mcp`.
+    pub bridge: &'a Path,
+    pub socket: &'a Path,
+    pub token: &'a str,
+    pub start: Start,
+    pub system_prompt: &'a str,
+    pub model: Option<&'a str>,
     /// The session's first message.
     pub message: &'a str,
 }
 
-/// The arguments `claude` gets. Every flag that keeps the session to
-/// Forge's tools is here, and the fake `claude` refuses to start without
-/// them.
-pub fn args(launch: &Launch<'_>, config: &Path) -> Vec<String> {
-    let mut args: Vec<String> = [
-        "-p",
-        "--output-format",
-        "stream-json",
+/// How every session says what it does.
+const SAYS: &[&str] = &["--output-format", "stream-json", "--verbose"];
+
+/// What keeps every session to what Forge gives it. The fake `claude`
+/// doesn't start if one of these is missing.
+const CLOSED: &[&str] = &[
+    // No built-in tools: no Bash, no Edit, no web.
+    "--tools",
+    "",
+    // Only the MCP servers Forge names: no `.mcp.json`, none of yours.
+    "--strict-mcp-config",
+    // None of your settings: no hooks, plugins or permission rules.
+    "--setting-sources",
+    "",
+    // Nothing asks: Forge does the asking.
+    "--permission-mode",
+    "dontAsk",
+    "--permission-prompts",
+    "none",
+];
+
+/// The arguments of a session: its `prompt`, unless it's told it on its
+/// stdin, and its `own`, among those every session has.
+fn args(prompt: Option<&str>, own: Vec<String>) -> Vec<String> {
+    let given = |args: &[&str]| args.iter().copied().map(String::from).collect::<Vec<_>>();
+    let mut args = vec!["-p".to_string()];
+    args.extend(prompt.map(String::from));
+    args.extend(given(SAYS));
+    args.extend(own);
+    args.extend(given(CLOSED));
+    args
+}
+
+/// The arguments of a run's session, whose MCP config is at `config`.
+fn run_args(launch: &Launch<'_>, config: &Path) -> Vec<String> {
+    let mut own: Vec<String> = [
         "--input-format",
         "stream-json",
-        "--verbose",
         "--include-partial-messages",
-        // No built-in tools: no Bash, no Edit, no web.
-        "--tools",
-        "",
-        // Only the MCP servers named here: no `.mcp.json`, none of yours.
-        "--strict-mcp-config",
+        "--disable-slash-commands",
         "--mcp-config",
     ]
     .map(String::from)
     .to_vec();
-    args.push(config.display().to_string());
-    args.extend(
-        [
-            // None of your settings: no hooks, plugins or permission rules.
-            "--setting-sources",
-            "",
-            "--disable-slash-commands",
-            // Nothing asks: Forge does the asking.
-            "--permission-mode",
-            "dontAsk",
-            "--permission-prompts",
-            "none",
-            "--allowedTools",
-            "mcp__forge__*",
-            "--system-prompt",
-        ]
-        .map(String::from),
-    );
-    args.push(launch.system_prompt.to_string());
+    own.push(config.display().to_string());
+    own.extend(["--allowedTools".into(), tool("*")]);
+    own.extend(["--system-prompt".into(), launch.system_prompt.to_string()]);
     if let Some(model) = launch.model {
-        args.extend(["--model".into(), model.to_string()]);
+        own.extend(["--model".into(), model.to_string()]);
     }
     match &launch.start {
-        Start::New(id) => args.extend(["--session-id".into(), id.clone()]),
-        Start::Resume(id) => args.extend(["--resume".into(), id.clone()]),
+        Start::New(id) => own.extend(["--session-id".into(), id.clone()]),
+        Start::Resume(id) => own.extend(["--resume".into(), id.clone()]),
     }
-    args
+    args(None, own)
 }
 
 /// The environment `claude` gets: yours, without what would make it use
 /// an API key or another account instead of your subscription, or change
 /// how it behaves (`ANTHROPIC_*`, `CLAUDE*`).
-pub fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
+fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
     login
         .iter()
         .filter(|(name, _)| {
@@ -123,9 +160,49 @@ pub fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Start `claude` in a process group of its own, with `args` from [`args`].
+/// Every session starts here.
+fn spawn(at: &Surroundings<'_>, args: Vec<String>, piped: Piped) -> io::Result<Child> {
+    let other = || match piped {
+        Piped::All => Stdio::piped(),
+        Piped::Stdout => Stdio::null(),
+    };
+    let mut cmd = Command::new(at.program);
+    cmd.args(args)
+        .env_clear()
+        .envs(env(at.login))
+        .envs(at.extra_env.iter().cloned())
+        .current_dir(at.dir)
+        .stdin(other())
+        .stdout(Stdio::piped())
+        .stderr(other())
+        .process_group(0)
+        .kill_on_drop(true);
+    process::spawn(&mut cmd)
+}
+
+/// Which of a session's streams Forge has.
+#[derive(Debug, Clone, Copy)]
+enum Piped {
+    All,
+    /// It's told nothing, and what it says on stderr goes nowhere.
+    Stdout,
+}
+
+/// Start the session that says how much of your limits is used: one fixed
+/// prompt, Claude Code's own `/usage`, and no tools at all.
+///
+/// It lacks `--disable-slash-commands`, as `/usage` is one; without setting
+/// sources there are none of yours to run.
+pub fn ask_usage(at: &Surroundings<'_>) -> io::Result<Child> {
+    // Nothing of it is kept among your sessions.
+    let own = vec!["--no-session-persistence".to_string()];
+    spawn(at, args(Some("/usage"), own), Piped::Stdout)
+}
+
 /// The MCP config: Forge's server alone, with the session's token in its
 /// environment, and no time limit on its calls: an ask waits for you.
-pub fn mcp_config(bridge: &Path, socket: &Path, token: &str) -> Value {
+fn mcp_config(bridge: &Path, socket: &Path, token: &str) -> Value {
     json!({
         "mcpServers": {
             SERVER: {
@@ -148,8 +225,44 @@ pub fn mcp_config(bridge: &Path, socket: &Path, token: &str) -> Value {
 /// long as it can.
 const HELD_FOR: u64 = 2_147_483_647;
 
-/// `claude` on your `PATH`, from your login environment.
-pub fn find_claude(login: &BTreeMap<String, String>) -> Option<PathBuf> {
+/// A run's MCP config on disk, where only you can read it, as it has the
+/// session's token. Claude Code reads it as it starts; it's gone when this
+/// is, however the session ended.
+#[derive(Debug)]
+struct Config(PathBuf);
+
+impl Config {
+    fn write(launch: &Launch<'_>) -> io::Result<Self> {
+        let config = Self(launch.surroundings.dir.join("mcp.json"));
+        let text = mcp_config(launch.bridge, launch.socket, launch.token).to_string();
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&config.0)?;
+        io::Write::write_all(&mut file, text.as_bytes())?;
+        Ok(config)
+    }
+}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        // One that couldn't be written isn't there.
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The `claude` every session is of: the one forged was started with, else
+/// the one on your login `PATH`; none if Claude Code isn't installed.
+pub async fn find(daemon: &Daemon) -> Option<PathBuf> {
+    match &daemon.cfg.claude {
+        Some(given) => Some(given.clone()),
+        None => on_path(&*daemon.login_env().await),
+    }
+}
+
+fn on_path(login: &BTreeMap<String, String>) -> Option<PathBuf> {
     login.get("PATH")?.split(':').find_map(|dir| {
         let path = Path::new(dir).join("claude");
         let meta = std::fs::metadata(&path).ok()?;
@@ -195,55 +308,36 @@ pub async fn auth_status(
     Ok(format!("logged in ({how})"))
 }
 
-/// A running session.
+/// A run's session, under way.
 #[derive(Debug)]
 pub struct Session {
     child: Child,
     /// Its process group, which `forged mcp` is in too.
-    pub group: i32,
+    group: i32,
     events: Events<ChildStdout>,
     stderr: Arc<Mutex<String>>,
+    _config: Config,
 }
 
 impl Session {
-    /// Start a session: write its MCP config where only you can read it,
-    /// start `claude` in a process group of its own, and send its message.
-    pub fn start(launch: &Launch<'_>) -> std::io::Result<Self> {
+    /// Start a run's session: write its MCP config, start `claude`, and
+    /// send its message.
+    pub fn start(launch: &Launch<'_>) -> io::Result<Self> {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(launch.dir)?;
-        let config = launch.dir.join("mcp.json");
-        let text = mcp_config(launch.bridge, launch.socket, launch.token).to_string();
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&config)?;
-        std::io::Write::write_all(&mut file, text.as_bytes())?;
-        drop(file);
-
-        let mut cmd = Command::new(launch.program);
-        cmd.args(args(launch, &config))
-            .env_clear()
-            .envs(env(launch.login))
-            .envs(launch.extra_env.iter().cloned())
-            .current_dir(launch.dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true);
-        let mut child = process::spawn(&mut cmd)?;
+            .create(launch.surroundings.dir)?;
+        let config = Config::write(launch)?;
+        let args = run_args(launch, &config.0);
+        let mut child = spawn(&launch.surroundings, args, Piped::All)?;
         let group = child
             .id()
             .and_then(|id| i32::try_from(id).ok())
-            .ok_or_else(|| std::io::Error::other("claude has no process id"))?;
+            .ok_or_else(|| io::Error::other("claude has no process id"))?;
         let mut stdin = child
             .stdin
             .take()
-            .ok_or_else(|| std::io::Error::other("no stdin"))?;
+            .ok_or_else(|| io::Error::other("no stdin"))?;
         let line = json!({
             "type": "user",
             "message": { "role": "user", "content": launch.message },
@@ -265,7 +359,7 @@ impl Session {
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| std::io::Error::other("no stdout"))?;
+            .ok_or_else(|| io::Error::other("no stdout"))?;
         let stderr = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = child.stderr.take() {
             let tail = Arc::clone(&stderr);
@@ -291,6 +385,7 @@ impl Session {
             group,
             events: Events::of(stdout),
             stderr,
+            _config: config,
         })
     }
 
@@ -316,296 +411,148 @@ impl Session {
     }
 }
 
-/// The events in a session's output, a line each.
-#[derive(Debug)]
-struct Events<R> {
-    output: BufReader<R>,
-    /// The line being read. Kept here, so a wait for the next event that's
-    /// given up in the middle of a line loses none of it.
-    line: Vec<u8>,
-}
-
-impl<R: AsyncRead + Unpin> Events<R> {
-    fn of(output: R) -> Self {
-        Self {
-            output: BufReader::new(output),
-            line: Vec::new(),
-        }
-    }
-
-    /// The next event; `None` when the output ends. Lines Forge doesn't
-    /// use are passed over, one that isn't UTF-8 among them: its bytes
-    /// that aren't are replaced, and it's read like any other.
-    async fn next(&mut self) -> Option<Event> {
-        loop {
-            let read = self.output.read_until(b'\n', &mut self.line).await.ok()?;
-            if read == 0 && self.line.is_empty() {
-                return None;
-            }
-            let event = parse(&String::from_utf8_lossy(&self.line));
-            self.line.clear();
-            if event.is_some() {
-                return event;
-            }
-        }
-    }
-}
-
 /// Kill a session's process group.
-pub fn kill_group(group: i32) {
+fn kill_group(group: i32) {
     if group > 1 {
         // Already gone is fine.
         let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
     }
 }
 
-/// Tokens a model turn used, as Claude Code reports them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Usage {
-    /// Input the model read afresh, what it then kept in its cache too: what
-    /// a budget counts, with the output.
-    pub input: u64,
-    /// Input it read back from its cache: most of a long run, as each turn
-    /// reads all before it again, and not in `input`.
-    pub cached: u64,
-    pub output: u64,
+/// What a session has, as its first event says it. A list it leaves out, or
+/// that isn't one, is `None`: it may have anything then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Has {
+    /// Each tool's name, as Claude Code has it.
+    pub tools: Option<Vec<String>>,
+    /// Each MCP server's name and status.
+    pub servers: Option<Vec<(String, String)>>,
+    /// Each plugin's source and path (`builtin` for Claude Code's own).
+    pub plugins: Option<Vec<(String, String)>>,
+    /// Where its API key is from; `none` on your subscription.
+    pub api_key_source: String,
 }
 
-impl Usage {
-    /// Each count at its highest of the two: a message's usage only grows
-    /// as Claude Code reports more of it.
-    pub fn most(self, other: Self) -> Self {
-        Self {
-            input: self.input.max(other.input),
-            cached: self.cached.max(other.cached),
-            output: self.output.max(other.output),
+impl Has {
+    /// What `event` says a session has; none if it isn't the one that does.
+    pub fn said(event: &Value) -> Option<Self> {
+        if event["type"] != "system" || event["subtype"] != "init" {
+            return None;
         }
+        let text = |of: &Value, field: &str| of[field].as_str().unwrap_or_default().to_string();
+        let pairs = |list: &str, first: &str, second: &str| {
+            let listed = event[list].as_array()?.iter();
+            let listed = listed.map(|one| (text(one, first), text(one, second)));
+            Some(listed.collect::<Vec<_>>())
+        };
+        let tools = event["tools"].as_array().and_then(|listed| {
+            let names = listed.iter().map(|tool| tool.as_str().map(String::from));
+            names.collect()
+        });
+        Some(Self {
+            tools,
+            servers: pairs("mcp_servers", "name", "status"),
+            plugins: pairs("plugins", "source", "path"),
+            api_key_source: text(event, "apiKeySource"),
+        })
     }
-}
 
-fn usage(v: &Value) -> Usage {
-    let n = |key: &str| v[key].as_u64().unwrap_or(0);
-    Usage {
-        input: n("input_tokens") + n("cache_creation_input_tokens"),
-        cached: n("cache_read_input_tokens"),
-        output: n("output_tokens"),
+    /// Whether it uses your subscription, never an API key.
+    pub fn on_subscription(&self) -> bool {
+        self.api_key_source == "none"
     }
-}
 
-/// What a session reports, as far as Forge needs it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    /// The session's first event: what it has.
-    Init {
-        /// `None` if the event didn't list them, each by its name.
-        tools: Option<Vec<String>>,
-        /// Each MCP server's name and status.
-        servers: Vec<(String, String)>,
-        /// Each plugin's source and path (`builtin` for Claude Code's own);
-        /// `None` if the event didn't list them.
-        plugins: Option<Vec<(String, String)>>,
-        api_key_source: String,
-    },
-    /// Streamed text.
-    Delta(String),
-    /// A model message's usage so far: when it starts (with its id) and
-    /// when it ends (the message then streaming). Its other events report
-    /// only part of its output tokens.
-    Spent { id: Option<String>, usage: Usage },
-    /// A model message, or part of one (`id` is the message's): its text,
-    /// its usage so far, and the calls it makes (each tool's name and
-    /// input).
-    Message {
-        id: String,
-        text: String,
-        usage: Usage,
-        calls: Vec<(String, Value)>,
-    },
-    /// The subscription's limit: `rejected` when it's reached, with when
-    /// it resets (seconds since the epoch).
-    Limit {
-        rejected: bool,
-        resets_at: Option<i64>,
-    },
-    /// The session's end: whether it succeeded, and its last words.
-    Done { ok: bool, text: String },
-}
+    /// The sources of its plugins that aren't Claude Code's own; none if it
+    /// doesn't say which it loaded.
+    pub fn foreign_plugins(&self) -> Option<Vec<&str>> {
+        let plugins = self.plugins.as_ref()?.iter();
+        let foreign = plugins.filter(|(_, path)| path != "builtin");
+        Some(foreign.map(|(source, _)| source.as_str()).collect())
+    }
 
-/// Read one line of the event stream; lines Forge doesn't use are `None`.
-pub fn parse(line: &str) -> Option<Event> {
-    let v: Value = serde_json::from_str(line).ok()?;
-    match v["type"].as_str()? {
-        "system" if v["subtype"] == "init" => Some(Event::Init {
-            tools: v["tools"].as_array().and_then(|listed| {
-                listed
-                    .iter()
-                    .map(|tool| tool.as_str().map(String::from))
-                    .collect()
-            }),
-            servers: v["mcp_servers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| {
-                    let field = |k: &str| s[k].as_str().unwrap_or_default().to_string();
-                    (field("name"), field("status"))
-                })
-                .collect(),
-            plugins: v["plugins"].as_array().map(|listed| {
-                listed
-                    .iter()
-                    .map(|p| {
-                        let field = |k: &str| p[k].as_str().unwrap_or_default().to_string();
-                        (field("source"), field("path"))
-                    })
-                    .collect()
-            }),
-            api_key_source: v["apiKeySource"].as_str().unwrap_or_default().to_string(),
-        }),
-        "stream_event" => {
-            let event = &v["event"];
-            match event["type"].as_str()? {
-                "content_block_delta" if event["delta"]["type"] == "text_delta" => {
-                    let text = event["delta"]["text"].as_str().unwrap_or_default();
-                    Some(Event::Delta(text.to_string()))
-                }
-                "message_start" => Some(Event::Spent {
-                    id: event["message"]["id"].as_str().map(String::from),
-                    usage: usage(&event["message"]["usage"]),
-                }),
-                "message_delta" => Some(Event::Spent {
-                    id: None,
-                    usage: usage(&event["usage"]),
-                }),
-                _ => None,
-            }
-        }
-        "assistant" => {
-            let message = &v["message"];
-            let text = message["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|b| b["type"] == "text")
-                .filter_map(|b| b["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("");
-            let calls = message["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|b| b["type"] == "tool_use")
-                .map(|b| {
-                    let name = b["name"].as_str().unwrap_or_default().to_string();
-                    (name, b["input"].clone())
-                })
-                .collect();
-            Some(Event::Message {
-                id: message["id"].as_str().unwrap_or_default().to_string(),
-                text,
-                usage: usage(&message["usage"]),
-                calls,
-            })
-        }
-        "rate_limit_event" => {
-            let info = &v["rate_limit_info"];
-            Some(Event::Limit {
-                rejected: info["status"] == "rejected",
-                resets_at: info["resetsAt"].as_i64(),
-            })
-        }
-        "result" => Some(Event::Done {
-            ok: v["is_error"] == false && v["subtype"] == "success",
-            text: v["result"].as_str().unwrap_or_default().to_string(),
-        }),
-        _ => None,
-    }
-}
-
-/// Check a session's first event: Forge's tools and server only, and your
-/// subscription, never an API key. A session that doesn't say which tools
-/// it has may have any, so it's stopped too. The error says what was wrong.
-pub fn check_init(
-    tools: Option<&[String]>,
-    servers: &[(String, String)],
-    key: &str,
-) -> Result<(), String> {
-    let Some(tools) = tools else {
-        return Err("Claude Code didn't say which tools it has, so Forge stopped it".into());
-    };
-    let prefix = format!("mcp__{SERVER}__");
-    let foreign: Vec<&str> = tools
-        .iter()
-        .filter(|t| !t.starts_with(&prefix))
-        .map(String::as_str)
-        .collect();
-    if !foreign.is_empty() {
-        return Err(format!(
-            "Claude Code offered tools that aren't Forge's ({}), so Forge stopped it",
-            foreign.join(", ")
-        ));
-    }
-    if let Some((name, _)) = servers.iter().find(|(name, _)| name != SERVER) {
-        return Err(format!(
-            "Claude Code started an MCP server that isn't Forge's (`{name}`), so Forge stopped it"
-        ));
-    }
-    match servers.iter().find(|(name, _)| name == SERVER) {
-        Some((_, status)) if status == "connected" => {}
-        Some((_, status)) => {
+    /// Check that a run's session has Forge's tools and server only, no
+    /// plugin but Claude Code's own, and your subscription, never an API
+    /// key. The error says what was wrong.
+    ///
+    /// A session that doesn't say which tools it has may have any, so it's
+    /// stopped too. So is one that doesn't say which plugins it loaded: they
+    /// could bring hooks, which run commands Forge never sees.
+    pub fn only_forges(&self) -> Result<(), String> {
+        let Some(tools) = &self.tools else {
+            return Err("Claude Code didn't say which tools it has, so Forge stopped it".into());
+        };
+        let foreign: Vec<&str> = tools
+            .iter()
+            .filter(|t| !t.starts_with(OURS))
+            .map(String::as_str)
+            .collect();
+        if !foreign.is_empty() {
             return Err(format!(
-                "Forge's tools didn't start in Claude Code ({status})"
+                "Claude Code offered tools that aren't Forge's ({}), so Forge stopped it",
+                foreign.join(", ")
             ));
         }
-        None => return Err("Claude Code started without Forge's tools".into()),
+        let servers = self.servers.as_deref().unwrap_or_default();
+        if let Some((name, _)) = servers.iter().find(|(name, _)| name != SERVER) {
+            return Err(format!(
+                "Claude Code started an MCP server that isn't Forge's (`{name}`), so Forge \
+                 stopped it"
+            ));
+        }
+        // Every one listed is Forge's.
+        match servers.first() {
+            Some((_, status)) if status == "connected" => {}
+            Some((_, status)) => {
+                return Err(format!(
+                    "Forge's tools didn't start in Claude Code ({status})"
+                ));
+            }
+            None => return Err("Claude Code started without Forge's tools".into()),
+        }
+        if !self.on_subscription() {
+            return Err(format!(
+                "Claude Code would use an API key ({}), not your subscription, so Forge stopped \
+                 it; remove the key from your login environment or Claude Code's settings",
+                self.api_key_source
+            ));
+        }
+        match self.foreign_plugins() {
+            None => {
+                Err("Claude Code didn't say which plugins it loaded, so Forge stopped it".into())
+            }
+            Some(foreign) if !foreign.is_empty() => Err(format!(
+                "Claude Code loaded plugins that aren't built in ({}), so Forge stopped it: their \
+                 hooks could run commands Forge doesn't see",
+                foreign.join(", ")
+            )),
+            Some(_) => Ok(()),
+        }
     }
-    if key != "none" {
-        return Err(format!(
-            "Claude Code would use an API key ({key}), not your subscription, so Forge stopped it; \
-             remove the key from your login environment or Claude Code's settings"
-        ));
-    }
-    Ok(())
-}
-
-/// Check the plugins a session loaded: Claude Code's built-in ones only.
-/// Any other could bring hooks, which run commands Forge never sees, so a
-/// session that doesn't say which it loaded is stopped too.
-pub fn check_plugins(plugins: Option<&[(String, String)]>) -> Result<(), String> {
-    let Some(plugins) = plugins else {
-        return Err("Claude Code didn't say which plugins it loaded, so Forge stopped it".into());
-    };
-    let foreign: Vec<&str> = plugins
-        .iter()
-        .filter(|(_, path)| path != "builtin")
-        .map(|(source, _)| source.as_str())
-        .collect();
-    if foreign.is_empty() {
-        return Ok(());
-    }
-    Err(format!(
-        "Claude Code loaded plugins that aren't built in ({}), so Forge stopped it: their hooks \
-         could run commands Forge doesn't see",
-        foreign.join(", ")
-    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn launch(login: &BTreeMap<String, String>, start: Start) -> Launch<'_> {
+    fn launch<'a>(
+        dir: &'a Path,
+        program: &'a Path,
+        login: &'a BTreeMap<String, String>,
+        start: Start,
+    ) -> Launch<'a> {
         Launch {
-            program: Path::new("/bin/claude"),
+            surroundings: Surroundings {
+                program,
+                dir,
+                login,
+                extra_env: &[],
+            },
             bridge: Path::new("/bin/forged"),
             socket: Path::new("/s/forged.sock"),
             token: "t0k",
-            dir: Path::new("/d/run"),
             start,
             system_prompt: "You are QA.",
             model: Some("sonnet"),
-            login,
-            extra_env: &[],
             message: "hi",
         }
     }
@@ -613,10 +560,12 @@ mod tests {
     #[test]
     fn a_session_gets_forges_tools_and_none_of_yours() {
         let login = BTreeMap::new();
-        let args = args(
-            &launch(&login, Start::New("s1".into())),
-            Path::new("/d/run/mcp.json"),
-        );
+        let args = |start: Start, config: &str| {
+            let launch = launch(Path::new("/d/run"), Path::new("/bin/claude"), &login, start);
+            run_args(&launch, Path::new(config))
+        };
+        let resumed = args(Start::Resume("s1".into()), "/c");
+        let args = args(Start::New("s1".into()), "/d/run/mcp.json");
         let pairs: Vec<(&str, &str)> = args
             .windows(2)
             .map(|w| (w[0].as_str(), w[1].as_str()))
@@ -641,7 +590,6 @@ mod tests {
             !args.iter().any(|a| a.contains("t0k")),
             "no token on the command line"
         );
-        let resumed = super::args(&launch(&login, Start::Resume("s1".into())), Path::new("/c"));
         assert!(
             resumed
                 .windows(2)
@@ -672,13 +620,36 @@ mod tests {
         assert_eq!(names, ["HOME", "PATH"]);
     }
 
-    /// A stand-in for `claude` that runs `script`.
+    /// A `claude` in `dir` that runs `script`, which only `mode` says may.
+    fn stand_in(dir: &Path, script: &str, mode: u32) -> PathBuf {
+        forge_testkit::write(dir, "claude", &format!("#!/bin/sh\n{script}\n"));
+        let program = dir.join("claude");
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&program, mode).expect("its mode");
+        program
+    }
+
+    #[test]
+    fn claude_is_the_first_on_your_path_that_can_be_started() {
+        let home = tempfile::tempdir().expect("a home");
+        let at = |name: &str| home.path().join(name);
+        let path = |names: &[&str]| {
+            let dirs: Vec<String> = names.iter().map(|n| at(n).display().to_string()).collect();
+            BTreeMap::from([("PATH".to_string(), dirs.join(":"))])
+        };
+        stand_in(&at("text"), "", 0o644);
+        std::fs::create_dir_all(at("folder/claude")).expect("a folder");
+        let first = stand_in(&at("first"), "", 0o755);
+        stand_in(&at("second"), "", 0o755);
+        let found = on_path(&path(&["none", "text", "folder", "first", "second"]));
+        assert_eq!(found, Some(first));
+        assert_eq!(on_path(&path(&["none", "text", "folder"])), None);
+        assert_eq!(on_path(&BTreeMap::new()), None, "no PATH");
+    }
+
     async fn says(script: &str) -> Result<String, String> {
         let dir = tempfile::tempdir().expect("a folder");
-        forge_testkit::write(dir.path(), "claude", &format!("#!/bin/sh\n{script}\n"));
-        let program = dir.path().join("claude");
-        let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&program, runs).expect("made to run");
+        let program = stand_in(dir.path(), script, 0o755);
         auth_status(&program, &BTreeMap::new()).await
     }
 
@@ -719,59 +690,95 @@ mod tests {
         assert_eq!(forge["timeout"], json!(2_147_483_647_u64));
     }
 
+    /// It has the session's token, so it stays no longer than the session,
+    /// nor when `claude` can't be started at all.
+    #[tokio::test]
+    async fn a_sessions_config_goes_with_it() {
+        let home = tempfile::tempdir().expect("a home");
+        let (dir, login) = (home.path().join("run"), BTreeMap::new());
+        let config = dir.join("mcp.json");
+        let gone = home.path().join("claude");
+        let start = |program: &Path| {
+            Session::start(&launch(&dir, program, &login, Start::New("s1".into())))
+        };
+        start(&gone).expect_err("there's no claude");
+        assert!(!config.exists(), "it never started");
+        let program = stand_in(home.path(), "exec /bin/cat", 0o755);
+        let session = start(&program).expect("started");
+        let mode = std::fs::metadata(&config).expect("it").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        session.kill();
+        session.finish().await;
+        assert!(!config.exists(), "it ended");
+    }
+
+    /// A session that has Forge's tools and nothing else.
+    fn ours() -> Has {
+        Has {
+            tools: Some(vec!["mcp__forge__read_file".into()]),
+            servers: Some(vec![("forge".into(), "connected".into())]),
+            plugins: Some(Vec::new()),
+            api_key_source: "none".into(),
+        }
+    }
+
     #[test]
     fn a_session_with_anything_but_forges_tools_is_stopped() {
-        let forge = vec![("forge".to_string(), "connected".to_string())];
-        let ours = vec!["mcp__forge__read_file".to_string()];
-        assert_eq!(check_init(Some(&ours), &forge, "none"), Ok(()));
+        assert_eq!(OURS, format!("mcp__{SERVER}__"));
+        assert_eq!(ours().only_forges(), Ok(()));
+        let tools = |tools| Has { tools, ..ours() };
         assert_eq!(
-            check_init(None, &forge, "none"),
+            tools(None).only_forges(),
             Err("Claude Code didn't say which tools it has, so Forge stopped it".into())
         );
-        let with = |tool: &str| {
-            let mut tools = ours.clone();
-            tools.push(tool.into());
-            tools
-        };
         for tool in ["Bash", "Edit", "mcp__other__x", "mcp__forge_x", "Task"] {
-            let err = check_init(Some(&with(tool)), &forge, "none").expect_err(tool);
+            let with = tools(Some(vec!["mcp__forge__read_file".into(), tool.into()]));
+            let err = with.only_forges().expect_err(tool);
             assert!(err.contains(tool), "{err}");
         }
-        let mut two = forge.clone();
-        two.push(("github".into(), "connected".into()));
-        assert!(
-            check_init(Some(&ours), &two, "none").is_err(),
-            "another server"
-        );
-        let failed = vec![("forge".to_string(), "failed".to_string())];
-        assert!(
-            check_init(Some(&ours), &failed, "none").is_err(),
-            "ours didn't start"
-        );
-        assert!(check_init(Some(&ours), &[], "none").is_err(), "no server");
+        let servers = |listed: &[(&str, &str)]| {
+            let own = |(name, status): &(&str, &str)| (name.to_string(), status.to_string());
+            let servers = Some(listed.iter().map(own).collect());
+            Has { servers, ..ours() }.only_forges()
+        };
+        let (forge, github) = (("forge", "connected"), ("github", "connected"));
+        servers(&[forge, github]).expect_err("another server");
+        servers(&[github, forge]).expect_err("another server first");
+        servers(&[("forge", "failed")]).expect_err("ours didn't start");
+        servers(&[]).expect_err("no server");
+        let unsaid = Has {
+            servers: None,
+            ..ours()
+        };
+        unsaid.only_forges().expect_err("it doesn't say");
         for key in [
             "ANTHROPIC_API_KEY",
             "apiKeyHelper",
             "/login managed key",
             "",
         ] {
-            assert!(check_init(Some(&ours), &forge, key).is_err(), "{key:?}");
+            let with = Has {
+                api_key_source: key.into(),
+                ..ours()
+            };
+            with.only_forges().expect_err(key);
         }
     }
 
     #[test]
     fn only_claude_codes_own_plugins_are_allowed() {
+        let check = |plugins| Has { plugins, ..ours() }.only_forges();
         let builtin = |s: &str| (format!("{s}@builtin"), "builtin".to_string());
-        assert_eq!(check_plugins(Some(&[])), Ok(()));
+        assert_eq!(check(Some(Vec::new())), Ok(()));
         assert_eq!(
-            check_plugins(Some(&[
+            check(Some(vec![
                 builtin("cc-plugin-telemetry"),
                 builtin("cc-plugin-privacy")
             ])),
             Ok(())
         );
         assert_eq!(
-            check_plugins(None),
+            check(None),
             Err("Claude Code didn't say which plugins it loaded, so Forge stopped it".into())
         );
         for other in [
@@ -782,159 +789,43 @@ mod tests {
             ("hooks@builtin".to_string(), String::new()),
             ("hooks".to_string(), "Builtin".to_string()),
         ] {
-            let err = check_plugins(Some(&[builtin("cc-plugin-telemetry"), other.clone()]))
+            let err = check(Some(vec![builtin("cc-plugin-telemetry"), other.clone()]))
                 .expect_err(&other.0);
             assert!(err.contains(&other.0), "{err}");
         }
     }
 
+    /// What a session doesn't list, or not by name, isn't an empty list.
     #[test]
-    fn reads_what_claude_code_reports() {
-        let init = r#"{"type":"system","subtype":"init","tools":["mcp__forge__echo"],
-            "mcp_servers":[{"name":"forge","status":"connected"}],"apiKeySource":"none",
-            "plugins":[{"name":"t","path":"builtin","source":"t@builtin"}]}"#;
-        assert_eq!(
-            parse(&init.replace('\n', "")),
-            Some(Event::Init {
-                tools: Some(vec!["mcp__forge__echo".into()]),
-                servers: vec![("forge".into(), "connected".into())],
-                plugins: Some(vec![("t@builtin".into(), "builtin".into())]),
-                api_key_source: "none".into(),
-            })
-        );
-        let unlisted = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"apiKeySource":"none"}"#;
-        assert!(
-            matches!(parse(unlisted), Some(Event::Init { plugins: None, .. })),
-            "no list isn't an empty one"
-        );
+    fn a_list_forge_cant_read_isnt_an_empty_one() {
+        let said = |lists: &str| {
+            let event = format!(r#"{{"type":"system","subtype":"init"{lists}}}"#);
+            Has::said(&serde_json::from_str(&event).expect("JSON")).expect("what it has")
+        };
+        let empty = said(r#","tools":[],"mcp_servers":[],"plugins":[],"apiKeySource":"none""#);
+        assert_eq!(empty.tools, Some(Vec::new()));
+        assert_eq!(empty.servers, Some(Vec::new()));
+        assert_eq!(empty.plugins, Some(Vec::new()));
+        let unlisted = said("");
+        assert_eq!((unlisted.servers, unlisted.plugins), (None, None));
+        assert_eq!(unlisted.api_key_source, "");
         for tools in [
             "",
-            r#""tools":null,"#,
-            r#""tools":"Bash","#,
-            r#""tools":{"Bash":{}},"#,
-            r#""tools":["mcp__forge__echo",{"name":"Bash"}],"#,
-            r#""tools":["mcp__forge__echo",null],"#,
+            r#","tools":null"#,
+            r#","tools":"Bash""#,
+            r#","tools":{"Bash":{}}"#,
+            r#","tools":["mcp__forge__echo",{"name":"Bash"}]"#,
+            r#","tools":["mcp__forge__echo",null]"#,
         ] {
-            let init = format!(r#"{{"type":"system",{tools}"subtype":"init"}}"#);
-            assert!(
-                matches!(parse(&init), Some(Event::Init { tools: None, .. })),
-                "{tools} isn't a list of names"
-            );
+            assert_eq!(said(tools).tools, None, "{tools} isn't a list of names");
         }
-        let message = r#"{"type":"assistant","message":{"id":"m1","content":[
-            {"type":"text","text":"Hi"},{"type":"tool_use","id":"t","name":"x","input":{}}],
-            "usage":{"input_tokens":2,"cache_creation_input_tokens":10,
-            "cache_read_input_tokens":100,"output_tokens":5}}}"#;
-        assert_eq!(
-            parse(&message.replace('\n', "")),
-            Some(Event::Message {
-                id: "m1".into(),
-                text: "Hi".into(),
-                usage: Usage {
-                    input: 12,
-                    cached: 100,
-                    output: 5
-                },
-                calls: vec![("x".into(), serde_json::json!({}))],
-            })
-        );
-        // As Claude Code 2.1.326 reports a message: in full only at its end.
-        let start = r#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":2,"cache_creation_input_tokens":2946,"cache_read_input_tokens":649,"output_tokens":8}}}}"#;
-        let end = r#"{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":2,"cache_creation_input_tokens":2946,"cache_read_input_tokens":649,"output_tokens":95}}}"#;
-        let spent = |id: Option<&str>, output| Event::Spent {
-            id: id.map(String::from),
-            usage: Usage {
-                input: 2948,
-                cached: 649,
-                output,
-            },
-        };
-        assert_eq!(parse(start), Some(spent(Some("m1"), 8)));
-        assert_eq!(parse(end), Some(spent(None, 95)));
-        let limit = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1797350400}}"#;
-        assert_eq!(
-            parse(limit),
-            Some(Event::Limit {
-                rejected: true,
-                resets_at: Some(1_797_350_400)
-            })
-        );
-        let done = r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
-        assert_eq!(
-            parse(done),
-            Some(Event::Done {
-                ok: true,
-                text: "ok".into()
-            })
-        );
-        let failed =
-            r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"x"}"#;
-        assert!(matches!(parse(failed), Some(Event::Done { ok: false, .. })));
-        assert_eq!(parse(r#"{"type":"user"}"#), None);
-        assert_eq!(parse("not json"), None);
-    }
-
-    const DONE: &[u8] = br#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
-
-    fn done() -> Event {
-        Event::Done {
-            ok: true,
-            text: "ok".into(),
+        // One that isn't named is still one.
+        let nameless = said(r#","mcp_servers":[7],"plugins":[{"name":"x"}]"#);
+        let nobody = Some(vec![(String::new(), String::new())]);
+        assert_eq!((&nameless.servers, &nameless.plugins), (&nobody, &nobody));
+        assert_eq!(nameless.foreign_plugins(), Some(vec![""]));
+        for other in [json!({ "type": "system" }), json!({ "subtype": "init" })] {
+            assert_eq!(Has::said(&other), None, "{other}");
         }
-    }
-
-    /// A line that isn't UTF-8 is a line Forge doesn't use, like any other
-    /// it can't read: the session's output goes on after it. Taken as the
-    /// output's end, the run would fail with its session still working.
-    #[tokio::test]
-    async fn a_line_that_isnt_utf8_doesnt_end_the_sessions_output() {
-        let output = [b"\xff\xfe not text\n", DONE, b"\n"].concat();
-        let mut events = Events::of(output.as_slice());
-        assert_eq!(events.next().await, Some(done()));
-        assert_eq!(events.next().await, None);
-    }
-
-    /// A byte that isn't UTF-8 inside an event doesn't lose the event: the
-    /// byte is replaced, and the rest is read.
-    #[tokio::test]
-    async fn an_event_with_a_byte_that_isnt_utf8_is_still_read() {
-        let output = [
-            &br#"{"type":"result","subtype":"success","is_error":false,"result":"o"#[..],
-            b"\xffk\"}\n",
-        ]
-        .concat();
-        let mut events = Events::of(output.as_slice());
-        let read = events.next().await;
-        let Some(Event::Done { ok: true, text }) = read else {
-            panic!("{read:?}");
-        };
-        assert_eq!(text, "o\u{fffd}k");
-    }
-
-    /// The run stops waiting for the next event in the middle of a line
-    /// (a call it holds comes first) and waits again: no part of the line
-    /// is lost.
-    #[tokio::test]
-    async fn a_line_read_in_two_waits_is_read_whole() {
-        use std::pin::pin;
-        use std::task::{Context, Poll, Waker};
-        let (mut session, output) = tokio::io::duplex(1024);
-        let mut events = Events::of(output);
-        let (first, rest) = DONE.split_at(20);
-        session.write_all(first).await.expect("written");
-        let waited = pin!(events.next()).poll(&mut Context::from_waker(Waker::noop()));
-        assert_eq!(waited, Poll::Pending, "the line isn't whole yet");
-        session.write_all(rest).await.expect("written");
-        session.write_all(b"\n").await.expect("written");
-        drop(session);
-        assert_eq!(events.next().await, Some(done()));
-    }
-
-    /// Output that ends without a newline still gives its last event.
-    #[tokio::test]
-    async fn the_last_line_needs_no_newline() {
-        let mut events = Events::of(DONE);
-        assert_eq!(events.next().await, Some(done()));
-        assert_eq!(events.next().await, None);
     }
 }

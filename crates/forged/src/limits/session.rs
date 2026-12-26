@@ -1,70 +1,27 @@
 //! The session of Claude Code that says how much of your limits is used:
 //! its own `/usage`, which it answers without its model.
 //!
-//! It's as closed as a run's session, and has less: no tools at all, no MCP
-//! server, none of your settings, hooks, plugins or `CLAUDE.md`, no project
-//! (it runs in an empty folder of Forge's), no bot's words, and one prompt
-//! that's always the same. Its first event is checked before its answer is
-//! read, it has a time limit, and its process group ends with it. Nothing it
-//! says is logged: its answer may name your account.
+//! It starts as a run's session does ([`claude`]) and has less: no tools at
+//! all, no MCP server, no bot's words, and one prompt that's always the same.
+//! Its first event is checked before its answer is read, it has a time limit,
+//! and its process group ends with it. Nothing it says is logged: its answer
+//! may name your account.
 
 use super::report::{self, Limit};
 use crate::platform::process::{self, signal_group};
-use crate::runs::claude;
+use crate::runs::claude::{self, Has, Surroundings};
 use nix::sys::signal::Signal;
 use serde_json::Value;
-use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, Take};
-use tokio::process::{Child, ChildStdout, Command};
-
-/// The arguments `claude` gets, always these. A run's session has
-/// `--disable-slash-commands` too, which `/usage` is one of; with no
-/// setting sources there are none of yours to run.
-const ARGS: &[&str] = &[
-    "-p",
-    "/usage",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    // Nothing of it is kept among your sessions.
-    "--no-session-persistence",
-    // No built-in tools.
-    "--tools",
-    "",
-    // Only the MCP servers named here, and none is.
-    "--strict-mcp-config",
-    // None of your settings: no hooks, plugins or permission rules.
-    "--setting-sources",
-    "",
-    "--permission-mode",
-    "dontAsk",
-    "--permission-prompts",
-    "none",
-];
+use tokio::process::{Child, ChildStdout};
 
 /// The most of its output that's read. What it has and its answer are a
 /// few thousand bytes.
 const MOST: u64 = 1024 * 1024;
-
-/// What a session that reads the limits is started with.
-#[derive(Debug)]
-pub struct Asking<'a> {
-    /// `claude`, or a stand-in.
-    pub program: &'a Path,
-    /// A folder of its own in forged's, emptied first.
-    pub dir: &'a Path,
-    /// Your login environment.
-    pub login: &'a BTreeMap<String, String>,
-    /// Variables to set on top (the fake `claude`'s, in tests).
-    pub extra_env: &'a [(String, String)],
-    /// How long it may take.
-    pub within: Duration,
-}
 
 /// Why the limits can't be read, in Forge's own words: never what Claude
 /// Code said, which may name your account.
@@ -94,13 +51,14 @@ pub enum Unread {
     ApiKey,
 }
 
-/// Start a session, read your limits from its answer, and end it.
-pub async fn read(asking: &Asking<'_>) -> Result<Vec<Limit>, Unread> {
-    let mut session = Session::start(asking).map_err(|error| {
+/// Start a session, whose folder is emptied first, read your limits from its
+/// answer `within` a time, and end it.
+pub async fn read(at: &Surroundings<'_>, within: Duration) -> Result<Vec<Limit>, Unread> {
+    let mut session = Session::start(at).map_err(|error| {
         tracing::warn!(%error, "claude can't be started");
         Unread::NotStarted
     })?;
-    let answer = tokio::time::timeout(asking.within, session.answer()).await;
+    let answer = tokio::time::timeout(within, session.answer()).await;
     session.end().await;
     answer.unwrap_or(Err(Unread::Late))
 }
@@ -114,20 +72,9 @@ struct Session {
 }
 
 impl Session {
-    fn start(asking: &Asking<'_>) -> io::Result<Self> {
-        empty(asking.dir)?;
-        let mut cmd = Command::new(asking.program);
-        cmd.args(ARGS)
-            .env_clear()
-            .envs(claude::env(asking.login))
-            .envs(asking.extra_env.iter().cloned())
-            .current_dir(asking.dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .kill_on_drop(true);
-        let mut child = process::spawn(&mut cmd)?;
+    fn start(at: &Surroundings<'_>) -> io::Result<Self> {
+        empty(at.dir)?;
+        let mut child = claude::ask_usage(at)?;
         let missing = || io::Error::other("claude has no process id or output");
         let output = child.stdout.take().ok_or_else(missing)?;
         Ok(Self {
@@ -155,11 +102,12 @@ impl Session {
             let Ok(event) = serde_json::from_slice::<Value>(&line) else {
                 continue;
             };
+            if let Some(has) = Has::said(&event) {
+                check(&has)?;
+                checked = true;
+                continue;
+            }
             match event["type"].as_str() {
-                Some("system") if event["subtype"] == "init" => {
-                    check(&event)?;
-                    checked = true;
-                }
                 Some("assistant") if !checked => return Err(Unread::Unchecked),
                 Some("assistant") => {
                     return report::limits(&event).map_err(|report::Odd| Unread::Odd);
@@ -189,18 +137,17 @@ impl Drop for Session {
 
 /// Check what a session's first event says it has: nothing but Claude Code
 /// itself, on your subscription. What it leaves out may be there.
-fn check(init: &Value) -> Result<(), Unread> {
-    let all = |field: &str, ours: fn(&Value) -> bool| {
-        let listed = init[field].as_array();
-        listed.is_some_and(|listed| listed.iter().all(ours))
-    };
-    if !all("tools", |_tool| false) {
+fn check(has: &Has) -> Result<(), Unread> {
+    if !has.tools.as_ref().is_some_and(Vec::is_empty) {
         Err(Unread::Tools)
-    } else if !all("mcp_servers", |_server| false) {
+    } else if !has.servers.as_ref().is_some_and(Vec::is_empty) {
         Err(Unread::Servers)
-    } else if !all("plugins", |plugin| plugin["path"] == "builtin") {
+    } else if !has
+        .foreign_plugins()
+        .is_some_and(|foreign| foreign.is_empty())
+    {
         Err(Unread::Plugins)
-    } else if init["apiKeySource"] != "none" {
+    } else if !has.on_subscription() {
         Err(Unread::ApiKey)
     } else {
         Ok(())
@@ -236,14 +183,13 @@ mod tests {
         login: &[(&str, &str)],
     ) -> Result<Vec<Limit>, Unread> {
         let login = login.iter().map(|(k, v)| (k.to_string(), v.to_string()));
-        read(&Asking {
+        let surroundings = Surroundings {
             program,
             dir,
             login: &login.collect(),
             extra_env: &[],
-            within: Duration::from_secs(30),
-        })
-        .await
+        };
+        read(&surroundings, Duration::from_secs(30)).await
     }
 
     /// Start a session in `dir` with a stand-in, by your login environment
@@ -273,8 +219,7 @@ mod tests {
         }
     }
 
-    /// A run's session has its own ([`claude::args`]), which this leaves as
-    /// they are.
+    /// What a run's session has of its own isn't among them.
     #[tokio::test]
     async fn it_starts_with_one_prompt_and_nothing_else() {
         let home = tempfile::tempdir().expect("a home");

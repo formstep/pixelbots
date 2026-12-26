@@ -391,18 +391,12 @@ async fn prepare(
             run.bot
         )));
     };
-    let claude = match daemon.cfg.claude.clone() {
-        Some(path) => path,
-        None => match claude::find_claude(&*daemon.login_env().await) {
-            Some(path) => path,
-            None => {
-                return Ok(Err(
-                    "Claude Code isn't installed: there's no `claude` on your PATH. Install it, \
-                     log in once with `claude`, then resume the run"
-                        .into(),
-                ));
-            }
-        },
+    let Some(claude) = claude::find(daemon).await else {
+        return Ok(Err(
+            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
+             once with `claude`, then resume the run"
+                .into(),
+        ));
     };
     let run = &match copies::placed(daemon, host, run, control.stopping()).await {
         Ok(run) => run,

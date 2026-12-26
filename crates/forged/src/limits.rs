@@ -10,7 +10,7 @@ mod report;
 mod session;
 
 use crate::daemon::Daemon;
-use crate::runs::claude::find_claude;
+use crate::runs::claude::{self, Surroundings};
 pub use report::Limit;
 pub use session::Unread;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -80,16 +80,14 @@ async fn read(daemon: Arc<Daemon>) {
 }
 
 async fn ask(daemon: &Daemon) -> Result<Vec<Limit>, Unread> {
-    let login = daemon.login_env().await;
-    let program = daemon.cfg.claude.clone().or_else(|| find_claude(&login));
-    session::read(&session::Asking {
-        program: &program.ok_or(Unread::NotInstalled)?,
+    let program = claude::find(daemon).await.ok_or(Unread::NotInstalled)?;
+    let surroundings = Surroundings {
+        program: &program,
         dir: &daemon.cfg.data_dir.join(DIR),
-        login: &login,
+        login: &*daemon.login_env().await,
         extra_env: &daemon.cfg.session_env,
-        within: daemon.cfg.limits_within,
-    })
-    .await
+    };
+    session::read(&surroundings, daemon.cfg.limits_within).await
 }
 
 #[cfg(test)]
