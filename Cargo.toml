@@ -17,11 +17,15 @@ forge = { path = "crates/forge" }
 forge-core = { path = "crates/forge-core" }
 forge-llm = { path = "crates/forge-llm" }
 forge-mcp = { path = "crates/forge-mcp" }
+forge-phone = { path = "crates/forge-phone" }
 forge-proto = { path = "crates/forge-proto" }
 forge-store = { path = "crates/forge-store" }
 forge-testkit = { path = "crates/forge-testkit" }
 
 anyhow = "1"
+# The keys and signatures of a phone and its Mac, by the library rustls uses
+# here anyway (forge-phone).
+aws-lc-rs = { version = "1", default-features = false }
 base64 = "0.22"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }

@@ -2,8 +2,8 @@
 //! against `forge_testkit::relay`. `relay/test/cases.test.ts` runs the same
 //! against the real relay.
 
+use forge_phone::relay::{Hex, Id, Secret, place_id, with_channel};
 use forge_testkit::relay::Relay;
-use forge_testkit::relay::wire::{Hex, Id, Secret, place_id, with_channel};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::Value;

@@ -3,11 +3,14 @@
 //!
 //! For tests that need a relay but neither Node nor a network. It passes
 //! the cases the real one passes (`relay/test/cases.json`). It has no
-//! limit for each address, which is Cloudflare's, and no hibernation. What
-//! both share is in [`wire`]; dropping a [`Relay`] cuts every connection.
+//! limit for each address, which is Cloudflare's, and no hibernation. The
+//! wire is `forge_phone::relay`'s; dropping a [`Relay`] cuts every
+//! connection.
 
-pub mod wire;
-
+use forge_phone::relay::{
+    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Refusal, Secret, ToMac,
+    Why, channel_of, place_id, with_channel,
+};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -21,10 +24,6 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role};
-use wire::{
-    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Refusal, Secret, ToMac,
-    Why, channel_of, place_id, with_channel,
-};
 
 /// The longest head of a request it reads.
 const MOST_HEAD: u64 = 16 << 10;

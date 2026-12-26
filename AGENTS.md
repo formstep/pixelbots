@@ -22,8 +22,9 @@ Read and follow these skills; they're in [forge/skills](forge/skills/) and linke
 The code that decides what bots may do (permissions, command parser, git safety net and
 command runner, how bots' Claude Code sessions start and what their tokens reach
 (`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform`, trust,
-secrets, `forge-proto`, and what reaches forged from outside the Mac, `relay/`) changes only with
-a test for every case it refuses, and is never auto-merged. So do the iPhone app's ask screens and
+secrets, `forge-proto`, and what reaches forged from outside the Mac (`relay/`,
+`crates/forge-phone`, `apps/ios/phone`)) changes only with a test for every case it refuses, and
+is never auto-merged. So do the iPhone app's ask screens and
 `marked` in its `ForgeText`, which decide what you see before you answer a bot.
 
 ## Layout
@@ -37,6 +38,7 @@ crates/
   forge-mcp/      MCP client (M3)
   forged/         the daemon
   forge/          the client: TUI and CLI; extension/ is the Forge extension for Chrome
+  forge-phone/    the connection between a paired phone and the Mac
   forge-testkit/  test fixtures
 forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
                   skills, glossary, ADRs. The client is crates/forge/
