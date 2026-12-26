@@ -654,7 +654,7 @@ mod tests {
             .read(|c| {
                 let first = runs::get(c, "first")?.map(|run| run.status);
                 let second = runs::get(c, "second")?.map(|run| run.status);
-                let chat = messages::for_bots(c, "@developer", 10)?;
+                let chat = messages::history(c, "@developer", None, 10)?;
                 Ok((first, second, chat))
             })
             .await

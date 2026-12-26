@@ -74,6 +74,8 @@ mod installing;
 mod knowledge;
 #[path = "scenarios/knowledge_proposals.rs"]
 mod knowledge_proposals;
+#[path = "scenarios/late_starts.rs"]
+mod late_starts;
 #[path = "scenarios/lead.rs"]
 mod lead;
 #[path = "scenarios/lead_overview.rs"]

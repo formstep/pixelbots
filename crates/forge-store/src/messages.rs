@@ -249,8 +249,9 @@ pub fn history(
     Ok(out)
 }
 
-/// What a bot may see of a chat: its `limit` newest messages that
-/// aren't hidden from bots, oldest first.
+/// What a bot may see of a chat: the `limit` newest of what was said there,
+/// oldest first. Neither what's hidden from bots nor Forge's notices, which
+/// no bot is given, are among them.
 pub fn for_bots(conn: &Connection, channel: &str, limit: u32) -> Result<Vec<Message>> {
     for_bots_up_to(conn, channel, i64::MAX, limit)
 }
@@ -264,6 +265,7 @@ pub fn for_bots_up_to(
 ) -> Result<Vec<Message>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM messages WHERE channel = ?1 AND visibility = ?3 AND seq <= ?4
+             AND author_kind <> 'forge'
          ORDER BY seq DESC LIMIT ?2"
     ))?;
     let all = Visibility::All.as_str();
@@ -541,6 +543,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(seen, [vec!["a", "c"], vec!["c"]]);
+    }
+
+    /// However many notices Forge writes, they take no message's place.
+    #[tokio::test]
+    async fn forges_notices_arent_counted_in_what_a_bot_sees() {
+        let (_dir, store) = store().await;
+        let (seen, _) = store
+            .write(1, |tx| {
+                for id in ["a", "b", "c"] {
+                    insert(tx, post(id, "all", "hello"))?;
+                    let notice = format!("after {id}");
+                    let notice = NewMessage {
+                        author: "forge",
+                        author_kind: "forge",
+                        ..post(&notice, "all", "a run was interrupted")
+                    };
+                    insert(tx, notice)?;
+                }
+                for_bots(tx.conn(), "all", 2)
+            })
+            .await
+            .unwrap();
+        let seen: Vec<_> = seen.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(seen, ["b", "c"]);
     }
 
     /// What came of a run is the last thing its bot wrote: not what it wrote
