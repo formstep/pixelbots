@@ -45,7 +45,7 @@ impl App {
         // Settings shows its selected line again when you come back.
         self.settings.read = None;
         // A chat you left isn't moved behind your back.
-        self.sought = None;
+        self.search = None;
         self.leaving_projects();
         if self.screen != screen {
             self.left_page();

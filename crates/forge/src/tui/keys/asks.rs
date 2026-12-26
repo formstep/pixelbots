@@ -39,7 +39,7 @@ impl App {
             // In a project the way out leaves it where it is.
             KeyCode::Esc if self.in_project().is_some() => return self.back_to_project(),
             KeyCode::Esc => {
-                self.sought = None;
+                self.forget_mention();
                 self.asks.put_off(id);
             }
             KeyCode::Char('o') => return self.show_mention(id),
@@ -82,7 +82,7 @@ impl App {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
-        self.sought = None;
+        self.forget_mention();
         self.asks.answer(id);
         vec![Effect::Request(Request::Resolve {
             id,

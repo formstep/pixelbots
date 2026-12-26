@@ -269,6 +269,11 @@ impl App {
             .map(|s| s.rows().count())
     }
 
+    /// Whether text is lit: you're selecting it, or it was just copied.
+    pub fn is_selecting(&self) -> bool {
+        self.selection.as_ref().is_some_and(|s| !s.is_click())
+    }
+
     /// Where the place you're in is scrolled to: still while you select in
     /// it.
     pub fn chat_place(&self) -> &Place {

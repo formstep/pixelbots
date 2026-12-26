@@ -35,6 +35,8 @@ pub enum Target {
     Steps(folds::Line),
     /// The chat's newest message, from above it.
     Newest,
+    /// Your message before what's on screen.
+    Previous,
     /// What the card asks for, from below it on its page.
     Text,
     /// What's out of view here: the wheel turned this many notches brings

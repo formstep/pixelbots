@@ -6,10 +6,11 @@ use super::text::tail_cut;
 use super::{Theme, avatar};
 use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, hints};
-use crate::tui::mentions::{Looking, Sought};
+use crate::tui::looking::Search;
 use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use crate::tui::tabs::Tab;
+use crate::tui::yours::Sought;
 use forge::columns::wide;
 use forge::text::{clean, place as chat_name};
 use forge::when::clock;
@@ -346,19 +347,31 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     frame.render_widget(Line::from(spans), line);
 }
 
-/// What's said, in the keys' place, of looking for a mention's message.
-fn looks(app: &App, looking: Looking<'_>) -> String {
-    let message = |sought: &Sought| {
-        let bot = clean(&sought.bot);
-        format!("{bot}'s message of {}", clock(sought.at_ms))
-    };
-    match looking {
-        Looking::On(sought) => format!("looking for {}…", message(sought)),
-        Looking::Missing(sought) => {
+/// What's said, in the keys' place, of looking for a message.
+fn looks(app: &App, search: &Search) -> String {
+    match search {
+        Search::Mention(sought) => {
+            let bot = clean(&sought.bot);
+            let message = format!("{bot}'s message of {}", clock(sought.at_ms));
+            if sought.missing {
+                let chat = chat_name(&sought.channel, &app.leads_chat());
+                format!("{message} isn't in {chat}")
+            } else {
+                format!("looking for {message}…")
+            }
+        }
+        Search::Yours(Sought::Looking { .. }) => "looking for your previous message…".into(),
+        Search::Yours(Sought::NoneHere) => "no earlier message of yours here".into(),
+        Search::Yours(Sought::NoneIn(count)) => {
+            format!("none of yours in the last {count} · ^p looks on")
+        }
+        Search::Yours(Sought::NoneBefore(count)) => {
+            format!("none of yours in {count} older messages · ^p looks on")
+        }
+        Search::Yours(Sought::Failed(why)) => {
             format!(
-                "{} isn't in {}",
-                message(sought),
-                chat_name(&sought.channel, &app.leads_chat())
+                "^p tries again · older messages didn't load: {}",
+                clean(why)
             )
         }
     }

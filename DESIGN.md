@@ -229,8 +229,10 @@ column, so nothing a bot wrote starts a row where a name does.
   bots' details give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
   words at the left are cut first. It names no screen, since the header does. On a card's own page it
-  isn't there: the title says it. In the chat, `↓ newer
-  messages` stands on the same rule.
+  isn't there: the title says it. In the chat, `↓ newer messages` stands on the same rule, and left
+  of it `↑ previous message`, which goes to your own message before what's on screen. It has a place
+  of its own, so neither moves when the other goes. It's there whole or not at all, and at the
+  newest message only while none of yours starts on screen.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask Travis about #61 · @
   another bot`). In a project's chat and the lead's it names Travis (`Ask Travis for something · @ another
   bot`); `@ another bot` goes while there's none. The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are

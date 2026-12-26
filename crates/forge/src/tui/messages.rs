@@ -305,7 +305,7 @@ impl App {
     /// The newest messages of `channel` didn't load, and why.
     pub(super) fn history_unread(&mut self, channel: String, why: &str) -> Vec<Effect> {
         if channel == *self.here() {
-            self.sought = None;
+            self.search = None;
         }
         let log = self.logs.entry(channel).or_default();
         log.unread(why, self.now_ms);
@@ -318,10 +318,10 @@ impl App {
         channel: String,
         answer: Result<Page, String>,
     ) -> Vec<Effect> {
-        let failed = answer.is_err() && channel == *self.here();
+        let here = channel == *self.here();
         self.logs.entry(channel).or_default().older_came(answer);
-        if failed {
-            self.looking_failed();
+        if here && let Older::Failed(why) = self.older().clone() {
+            self.looking_failed(&why);
         }
         self.look_on()
     }
@@ -341,9 +341,9 @@ impl App {
     /// oldest message that's loaded, the ones before it are asked for;
     /// after they failed to load, only from where the row that says why
     /// shows from its start, so it can be read first. It ends looking for a
-    /// mention's message: the chat goes where you take it.
+    /// message: the chat goes where you take it.
     pub(super) fn scroll_chat(&mut self, by: isize) -> Vec<Effect> {
-        self.sought = None;
+        self.search = None;
         let scrolled = view::scroll_chat(self, by);
         self.go_to(scrolled.place);
         let wanted = match self.older() {
@@ -369,7 +369,7 @@ impl App {
 
     /// Whether `home` and `end` are the ends of what was said here, and not
     /// of what you write or of a list.
-    fn ends_are_the_places(&self) -> bool {
+    pub(super) fn ends_are_the_places(&self) -> bool {
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
@@ -381,7 +381,7 @@ impl App {
 
     /// `home`: what the card asks for, from its first row.
     pub(super) fn show_the_text(&mut self) {
-        self.sought = None;
+        self.search = None;
         self.go_to(view::first_place(self));
     }
 
@@ -407,7 +407,7 @@ impl App {
         let leads = bot.is_some() && bot == self.lead();
         let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
-        self.sought = None;
+        self.search = None;
         self.composer.unconfirm();
         self.unsay();
         if self.current != channel {

@@ -104,13 +104,20 @@ fn row_of(rows: &[String], words: &str) -> usize {
 }
 
 /// Asserts that the rows from the one that ends in `words` on are where
-/// they were in `before`, all the way down.
+/// they were in `before`, all the way down. The way to your previous message
+/// may come or go on the prompt's rule: older messages have one or not.
 fn assert_unmoved(app: &App, size: Size, before: &[String], words: &str, what: &str) {
     let from = row_of(before, words);
+    let without = |rows: &[String]| -> Vec<String> {
+        let rule = "─".repeat(23);
+        let rows = rows[from..].iter();
+        rows.map(|row| row.replace(" ↑ previous message ^p ", &rule))
+            .collect()
+    };
     let now = rows(app, size);
     assert_eq!(
-        now[from..],
-        before[from..],
+        without(&now),
+        without(before),
         "{what}, {size:?}: {words:?} and what's below it moved"
     );
 }

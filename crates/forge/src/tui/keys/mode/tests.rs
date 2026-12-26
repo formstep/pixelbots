@@ -431,6 +431,11 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app
     }),
     ("in an open card with its activity", opened),
+    ("in an open card, from its long text on", || {
+        let mut app = crate::tui::card_page::tests::long_text();
+        app.show_the_text();
+        app
+    }),
     ("confirming the runs a message on a card starts", || {
         let mut app = prompts::written(prompts::on_an_open_card(), "@qa check");
         crate::tui::keys::tests::confirm(&mut app, &["qa"]);

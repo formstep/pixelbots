@@ -315,7 +315,9 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
         return None;
     }
     let by_bot = Said::ByBot(Reply::Whole);
-    let (head, words) = match describer(app, card) {
+    let describer = describer(app, card);
+    let yours = matches!(describer, Some((Actor::You, _)));
+    let (head, words) = match describer {
         Some((Actor::You, at)) => (mine(t, page.your_head(at)), page.said(&text, Said::ByYou)),
         Some((Actor::Bot(id), at)) => {
             let head = Row::new(0, page.head(&clean(id), at).to_vec());
@@ -345,7 +347,11 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
     };
     let mut rows = Stack::from(vec![head]);
     rows.share(words);
-    Some(Block { rows, head: 0 })
+    Some(if yours {
+        Block::of_yours(rows)
+    } else {
+        rows.into()
+    })
 }
 
 /// Who made, moved and changed the card, the oldest first. What its runs
