@@ -512,7 +512,8 @@ or a `Button` in a `LazyVStack`.
   under it and starts at `margin`, left of their text. There's one level of label, never two.
 - **A column with no cards** is its label alone, with 0.
 - **Backlog and Done show five cards,** then "Show all 23", so that what's going on isn't under what isn't:
-  the backlog's first five, done's newest. A card that asks you is never behind that line.
+  the backlog's first five, done's newest. A card that asks you, or is finished and waits for your word,
+  is never behind that line. In a column that acts as done, a run that completed says nothing: the column does.
 
 ### Status (`.status`)
 
@@ -522,6 +523,7 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 | State | Mark | Its color | Word | Its color |
 |---|---|---|---|---|
 | Asks you | `tray` | `accent-fill` | asks you | `text` |
+| Finished, or its work didn't come in twice in a row: a card that waits for your word | `tray` | `accent-fill` | finished, didn't come in | `text` |
 | Working | `circle-fill` | `good` | working | `muted` |
 | Queued | `circle-fill` | `muted` | queued | `muted` |
 | Done | `check` | `muted` | done | `muted` |

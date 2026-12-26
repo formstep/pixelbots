@@ -90,9 +90,17 @@ struct Seen {
     /// Who a card is for, how its run stands, and what holds it.
     func second(of card: CardInfo) -> SecondLine {
         var line = SecondLine(
-            .words(assignee(card.assignee)), card.standing.map(SecondLine.Part.status))
+            .words(assignee(card.assignee)), standing(of: card).map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
         return line
+    }
+
+    /// Only Forge's question says that its work didn't come in.
+    private func standing(of card: CardInfo) -> Standing? {
+        if case .done(let done)? = store.askIfDone(ofCard: card.number)?.ask, done.didntComeIn {
+            return .didntComeIn
+        }
+        return card.standing
     }
 
     private func assignee(_ actor: Actor?) -> String {

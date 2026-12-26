@@ -283,6 +283,7 @@ colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tu
 | | `cancelled` | `■` stopped |
 | | `rejected` | `■` not started |
 | | `suspended`, `interrupted` | `■` paused, `■` interrupted |
+| A card (its newest `run`), outside a column that acts as done | `completed` | `◆` finished. With an ask whether it's done whose `missed.again` is set: `◆` didn't come in |
 | A routine (`switch`) | `on`, `off`, `tripped` | on · off · `×` off after failing |
 | A factory (`state`) | `ok`, `degraded` | none · `!` and its `problem` |
 

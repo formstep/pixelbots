@@ -343,6 +343,22 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
     }
 
+    /// It waits for your word that it's done, and says so in the project.
+    @Test func aFinishedCardSaysSo() async throws {
+        let card = CardInfo(
+            number: 61, column: .known(.inProgress), title: "x", priority: .known(.normal),
+            assignee: .bot("developer"), updatedAtMs: 0,
+            run: CardRun(number: 1, bot: "developer", status: .known(.completed)))
+        let demo = try await Demo(link: StagedLink(answers: StagedLink.finished))
+        #expect(drawn(demo.seen().second(of: card)) == "developer · tray finished")
+        #expect(drawn(demo.seen().lead(of: card)) == "✢", "nobody is at work")
+        let missed = StagedLink.finished[.approvalList]?.replacing(
+            #""starts": []"#, with: #""starts": [], "missed": {"again": true}"#)
+        let link = StagedLink(answers: [.approvalList: try #require(missed)])
+        let again = try await Demo(link: link)
+        #expect(drawn(again.seen().second(of: card)) == "developer · tray didn't come in")
+    }
+
     /// On the Mac it's at work, and its spark turns there too.
     @Test func aRunThatWaitsForAnotherBotIsAtWork() async throws {
         let demo = try await Demo()

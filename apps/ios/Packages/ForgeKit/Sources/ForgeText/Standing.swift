@@ -43,6 +43,11 @@ public struct Standing: Hashable, Sendable {
     private static let queued = Standing(.goes, "queued", .muted)
     private static let working = Standing(.goes, "working", .good)
     public static let asksYou = Standing(.asks, "asks you", .accent)
+    /// A card whose work ended by itself: it waits for your word that it's
+    /// done.
+    public static let finished = Standing(.asks, "finished", .accent)
+    /// And one whose work didn't come in on it, twice in a row.
+    public static let didntComeIn = Standing(.asks, "didn't come in", .accent)
     private static let interrupted = Standing(.stopped, "interrupted", .bad)
 
     /// How a bot stands. None when it's idle: its description stands there.
@@ -105,21 +110,25 @@ public struct Standing: Hashable, Sendable {
     }
 }
 
-extension RunSummary {
-    public var standing: Standing {
-        Standing.of(run: status, waits: waitReason)
-    }
-
-    /// Whether nothing more comes of it. A word the app doesn't know is
+extension Word<RunStatus> {
+    /// Whether nothing more comes of a run. A word the app doesn't know is
     /// taken as going on, so the run is still shown.
-    public var hasEnded: Bool {
-        switch status {
+    var isEnd: Bool {
+        switch self {
         case .known(.completed), .known(.failed), .known(.cancelled), .known(.rejected): true
         case .known(.proposed), .known(.queued), .known(.running), .known(.waiting),
             .known(.suspended), .known(.interrupted), .other:
             false
         }
     }
+}
+
+extension RunSummary {
+    public var standing: Standing {
+        Standing.of(run: status, waits: waitReason)
+    }
+
+    public var hasEnded: Bool { status.isEnd }
 
     /// Queued, running or waiting.
     public var isActive: Bool {
