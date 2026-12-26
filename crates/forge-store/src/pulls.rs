@@ -125,11 +125,12 @@ pub fn forget_repo(tx: &mut Tx<'_>, repo: &str) -> Result<()> {
     let conn = tx.conn();
     conn.execute("DELETE FROM watched_pulls WHERE repo = ?1", [repo])?;
     conn.execute("DELETE FROM watched_repos WHERE repo = ?1", [repo])?;
-    Ok(())
+    crate::routines::count_forgotten(tx)
 }
 
-/// Forget every repository's pull requests, so the next look starts anew.
-pub fn forget(tx: &mut Tx<'_>) -> Result<()> {
+/// Forget every repository's pull requests, as part of all that was seen
+/// ([`crate::routines::forget_seen`]).
+pub(crate) fn forget(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_pulls", [])?;
     tx.conn().execute("DELETE FROM watched_repos", [])?;
     Ok(())
