@@ -54,7 +54,10 @@ pub(in crate::tui::view) fn reading(app: &App, area: Rect) -> Reading {
 /// All of it but its title, in rows `width` columns wide.
 fn whole(app: &App, t: &Theme, width: u16) -> Whole {
     let Some(project) = app.projects.named(&app.current) else {
-        return Whole::new(vec![Row::text(0, "loading…", t.muted)], Vec::new());
+        let says = super::cut_off(app).unwrap_or_else(|| "loading…".into());
+        let lines = wrap(&says, usize::from(width).max(1)).into_iter();
+        let rows = lines.map(|line| Row::text(0, line, t.muted));
+        return Whole::new(rows.collect(), Vec::new());
     };
     let mut rows = folder(project, t, width);
     rows.extend(bots(app, project, t, width));

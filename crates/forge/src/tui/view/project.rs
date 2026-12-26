@@ -98,7 +98,7 @@ fn chat(app: &App, t: &Theme, room: usize) -> Spans {
         let says = if loaded {
             "nothing said yet"
         } else {
-            "loading…"
+            loading(app)
         };
         return vec![Span::styled(says, t.muted)];
     };
@@ -121,35 +121,49 @@ fn chat(app: &App, t: &Theme, room: usize) -> Spans {
 
 /// The first line of what the project is about.
 fn about_in_short(app: &App, t: &Theme, room: usize) -> Span<'static> {
-    let project = app.projects.named(&app.current);
-    let about = project.map(|project| clean(&project.about));
-    let about = about.unwrap_or_default();
+    let Some(project) = app.projects.named(&app.current) else {
+        return Span::styled(loading(app), t.muted);
+    };
+    let about = clean(&project.about);
     match about.lines().map(str::trim).find(|line| !line.is_empty()) {
         Some(line) => Span::styled(tail_cut_whole(line, room), t.text),
         None => Span::styled("nothing written yet", t.muted),
     }
 }
 
+/// Why nothing can load now, unless Forge is there or on its way.
+fn cut_off(app: &App) -> Option<String> {
+    match &app.connection {
+        Connection::Lost => {
+            Some("Forge stopped, and is starting again. The cards come back with it.".into())
+        }
+        Connection::AnotherVersion => {
+            Some("Another version of Forge runs now. /quit, then open `forge` again.".into())
+        }
+        Connection::Refused(why) => Some(clean(why)),
+        _ => None,
+    }
+}
+
+/// What a row says that isn't loaded: nothing while it can't be, as why is
+/// said under the rows or in the footer.
+fn loading(app: &App) -> &'static str {
+    match cut_off(app) {
+        Some(_) => "",
+        None => "loading…",
+    }
+}
+
 /// What stands for the cards while there are none to show.
 fn unread(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let (mark, says, style) = match (&app.connection, &app.board.failed) {
-        (Connection::Lost, _) => (
-            "",
-            "Forge stopped, and is starting again. The cards come back with it.".into(),
-            t.muted,
-        ),
-        (Connection::AnotherVersion, _) => (
-            "",
-            "Another version of Forge runs now. /quit, then open `forge` again.".into(),
-            t.muted,
-        ),
-        (Connection::Refused(why), _) => ("", clean(why), t.muted),
-        (_, Some(why)) => (
+    let (mark, says, style) = match (cut_off(app), &app.board.failed) {
+        (Some(why), _) => ("", why, t.muted),
+        (None, Some(why)) => (
             "× ",
             format!("can't read the board: {}", one_line(why)),
             t.bad,
         ),
-        (_, None) => ("", "loading…".into(), t.muted),
+        (None, None) => ("", "loading…".into(), t.muted),
     };
     let lines = wrap_under(mark, &says, width).into_iter();
     lines.map(|line| Row::text(MARGIN, line, style)).collect()

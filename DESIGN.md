@@ -121,8 +121,8 @@ Space is counted in cells across and rows down.
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
   column does: inside its own lit card, and clear of one lit in the next column. A column without cards
   isn't there. Those out of view are named in a muted row over the others, with their counts, on the side
-  where they are. A title takes two rows where all of its column then fits, else one. Without any card the
-  prompt says what brings one: `Ask Travis for a card`. An open card's facts name only what it has: no
+  where they are. A title takes up to two rows. Where the screen has no blank rows between its parts, it does
+  so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Ask Travis for a card`. An open card's facts name only what it has: no
   priority while it's normal, no missing description.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
   below, and a list too long for its place counts the rest in its last row, as a form's does.

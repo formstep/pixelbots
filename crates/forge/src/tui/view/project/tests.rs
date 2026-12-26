@@ -3,8 +3,8 @@
 
 use super::super::tests::{buffer, screen};
 use super::*;
-use crate::tui::app::Msg;
 use crate::tui::app::tests::{message, posted};
+use crate::tui::app::{Focus, Msg, Screen};
 use crate::tui::board::tests::{card, five, running, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::project::tests::on_board;
@@ -315,6 +315,24 @@ fn the_page_says_when_its_cards_are_loading_failed_or_forge_is_off() {
     says(&app, "\n   × can't read the board: the database is busy\n");
     app.update(Msg::Disconnected);
     says(&app, "\n   Forge stopped, and is starting again.");
+}
+
+/// Without Forge nothing loads, and why stands there once.
+#[test]
+fn what_isnt_here_loads_only_while_forge_can_send_it() {
+    let mut app = on_board();
+    app.board.info = None;
+    app.projects.list.clear();
+    let shown = screen(&app, 80, 24);
+    assert_eq!(shown.matches("loading…").count(), 3, "{shown}");
+    app.update(Msg::Disconnected);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("\n › chat\n   about\n"), "{shown}");
+    let why = "Forge stopped, and is starting again.";
+    assert_eq!(shown.matches(why).count(), 1, "{shown}");
+    app.show(Screen::About, Focus::Within);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains(why) && !shown.contains("loading"), "{shown}");
 }
 
 /// The prompt alone says what brings it one.
