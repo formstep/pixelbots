@@ -976,6 +976,10 @@ started it. Your answer to his question starts the one that can.
 
 ## 7. A project's instructions
 
+Since card #149 they don't stand over a project's chat: they open from the row `about` on its page
+([terminal-after-review-screens.md](terminal-after-review-screens.md)). What's below about the row
+`instructions` is gone; what it says of a change to them isn't built.
+
 Where "what it's about" stood, on one row. 80×24, right of the sidebar:
 
 ```
@@ -1034,6 +1038,8 @@ What a project is about is kept as its instructions, and what's there today is b
   project's instructions open from the top of its chat".
 
 ## 8. The board's `all`
+
+Gone since card #149: there's no board of every project's cards, and no `p`.
 
 The cards and columns stay as drawn in part 5 of project-screens.md, at both sizes. What changes is what
 `all` is. 80×24, its top and its prompt:

@@ -191,7 +191,7 @@ fn once_sent_the_rule_says_where_it_is_and_the_number_opens_the_card() {
 
             click(&mut app, at);
             let open = (app.screen, app.board.open);
-            assert_eq!(open, (Screen::Chat, Some(card)), "{name}");
+            assert_eq!(open, (Screen::Card, Some(card)), "{name}");
             assert_eq!(app.page_said(), None, "{name}: said until you leave");
         }
     }

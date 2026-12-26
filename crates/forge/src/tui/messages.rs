@@ -9,7 +9,6 @@
 use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
 use super::keys::KeyMode;
-use super::project::Right;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
@@ -365,21 +364,17 @@ impl App {
 
     /// Whether `home` goes to what the card asks for, on its page.
     pub fn home_is_the_text(&self) -> bool {
-        let has_text = match self.right() {
-            Some(Right::Card(_)) => true,
-            Some(Right::Chat) | None => false,
-        };
-        has_text && self.ends_are_the_places()
+        self.card_page().is_some() && self.ends_are_the_places()
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
-    /// of what you write or of a project's list.
+    /// of what you write or of a list.
     fn ends_are_the_places(&self) -> bool {
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
-            KeyMode::Reading => true,
-            KeyMode::Card { .. } => self.project_page().is_some(),
+            KeyMode::Within(Screen::Card) => true,
+            KeyMode::Card { .. } => self.in_project().is_some(),
             _ => false,
         }
     }
@@ -416,13 +411,11 @@ impl App {
         self.composer.unconfirm();
         self.unsay();
         if self.current != channel {
-            self.leaving_list();
             self.leave_card();
             let place = self.places.remove(channel).unwrap_or_default();
             let place = std::mem::replace(&mut self.place, place);
             let left = std::mem::replace(&mut self.current, channel.to_string());
             self.places.insert(left, place);
-            self.arrived_at_list();
         }
         let mut effects = if channel.starts_with('@') {
             Vec::new()
@@ -434,7 +427,7 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
-        effects.extend(self.settle_project());
+        self.settle_project();
         effects
     }
 

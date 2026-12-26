@@ -216,7 +216,7 @@ fn an_ask_under_the_form_takes_no_key() {
 fn other_screens_say_where_to_make_one_and_a_command_can_be_written() {
     let mut app = asked();
     press(&mut app, KeyCode::Esc);
-    for screen_shown in [Screen::Board, Screen::Files, Screen::Factory] {
+    for screen_shown in [Screen::Projects, Screen::Files, Screen::Factory] {
         app.show(screen_shown, Focus::Navigating);
         let text = screen(&app, 80, 24);
         assert!(text.contains("No factory yet."), "{text}");

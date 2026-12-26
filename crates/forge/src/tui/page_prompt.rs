@@ -1,13 +1,12 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
-//! all projects, the board, the files, the factory and the settings, so that
-//! you can ask a bot from wherever you are; beside a project's list it writes
-//! to what's lit there: on a card (`card_page`), or in the project's chat. Here is where such a message goes, what it says
-//! it's about, and what came of it. Its keys are the composer's (`keys`), and
-//! it's drawn by `view::page_prompt`.
+//! all projects, a project's pages, the files, the factory and the settings,
+//! so that you can ask a bot from wherever you are; on a card (`card_page`)
+//! it writes there. Here is where such a message goes, what it says it's
+//! about, and what came of it. Its keys are the composer's (`keys`), and it's
+//! drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
-use super::project::Right;
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
@@ -22,8 +21,8 @@ use std::fmt;
 pub enum About {
     /// All projects: which of them is lit, its name would say.
     Projects,
-    /// The board's columns, and the card that's picked there.
-    Board(Option<u64>),
+    /// A project's page or what it's about, and the card that's picked there.
+    Project(Option<u64>),
     /// A card's own page: what you write there is said on the card.
     Card(u64),
     Files,
@@ -40,7 +39,7 @@ impl About {
     /// What's picked, by its number.
     pub fn picked(self) -> Option<String> {
         match self {
-            Self::Board(card) => card.map(|n| format!("#{n}")),
+            Self::Project(card) => card.map(|n| format!("#{n}")),
             // `run` before it: `#152` alone would be a card's number.
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
             // The page's title says it.
@@ -53,26 +52,31 @@ impl About {
         }
     }
 
-    fn screen(self) -> Screen {
-        match self {
-            Self::Projects => Screen::Projects,
-            Self::Board(_) => Screen::Board,
-            Self::Card(_) => Screen::Chat,
+    /// The name of the header's tab the page stands under.
+    fn tab(self) -> &'static str {
+        let screen = match self {
+            Self::Projects | Self::Project(_) | Self::Card(_) => Screen::Projects,
             Self::Files => Screen::Files,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
-        }
+        };
+        screen.name()
+    }
+
+    /// Whether `other` is about the same page, whatever is picked there.
+    fn is_the_page_of(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
 }
 
 impl fmt::Display for About {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "from {}", self.screen().name())?;
+        write!(f, "from {}", self.tab())?;
         match self {
             Self::Runs(None) => f.write_str(" · runs"),
             Self::Log => f.write_str(" · log"),
             Self::Projects
-            | Self::Board(_)
+            | Self::Project(_)
             | Self::Card(_)
             | Self::Files
             | Self::Factory
@@ -100,7 +104,7 @@ pub enum Said {
     /// Why an earlier message wasn't: another draft is in the prompt, and
     /// the message stands in `channel`, which isn't on screen.
     NotSent { channel: String, why: String },
-    /// `card` was lit in the list of `project` and isn't one of its any more.
+    /// `card` was open and isn't one of `project`'s any more.
     Gone { card: u64, project: String },
 }
 
@@ -146,18 +150,6 @@ impl App {
         self.has_prompt() && (!self.prompt_off || needed)
     }
 
-    /// Whether the board is open and has no card.
-    pub fn on_bare_board(&self) -> bool {
-        let board = self.board.info.as_ref();
-        self.screen == Screen::Board && board.is_some_and(|b| b.cards.is_empty())
-    }
-
-    /// Whether the board says in its columns' place what brings it a card,
-    /// and with which key: it has none, and the prompt that says it is hidden.
-    pub fn board_says_ask(&self) -> bool {
-        self.on_bare_board() && !self.prompt_shown()
-    }
-
     /// `⇧tab`: hide the prompt that's there, or show it again.
     pub(super) fn switch_prompt(&mut self) {
         if self.prompt_shown() {
@@ -181,29 +173,22 @@ impl App {
             app.composer.unconfirm();
             if app.focus == Focus::Typing {
                 app.page_prompt.says_whats_missing = false;
-                app.focus = app.nearest(Focus::Within);
+                app.focus = app.screen.focus(Focus::Within);
             }
         });
     }
 
-    /// The page you're on, with what's picked on it now. None in a chat but
-    /// for the card beside a project's list, on what opens from a chat, and
-    /// while there's no factory to ask.
+    /// The page you're on, with what's picked on it now. None in a chat, on
+    /// what opens from a chat, and while there's no factory to ask.
     pub(super) fn about_now(&self) -> Option<About> {
         if self.connection == Connection::NoFactory {
             return None;
         }
         match self.screen {
-            Screen::Chat => match self.right()? {
-                Right::Chat => None,
-                Right::Card(card) => Some(About::Card(card)),
-            },
-            Screen::Waiting | Screen::Memory => None,
+            Screen::Chat | Screen::Waiting | Screen::Memory => None,
             Screen::Projects => Some(About::Projects),
-            Screen::Board => {
-                let card = self.board.current().map(|card| card.number);
-                Some(About::Board(card))
-            }
+            Screen::Project | Screen::About => Some(About::Project(self.card_at())),
+            Screen::Card => self.board.open.map(About::Card),
             Screen::Files => Some(About::Files),
             Screen::Factory => Some(match self.factory.part {
                 Part::Overview => match self.selected_run() {
@@ -231,14 +216,9 @@ impl App {
         self.page_prompt.said.as_ref().map(|(said, _)| said)
     }
 
-    /// Whether `tab` writes in the prompt under what the keys are on.
-    pub(super) fn tab_writes(&self) -> bool {
-        self.has_page_prompt() || self.project_page().is_some()
-    }
-
     /// Hand the keys to the prompt under the page, if it has one.
     pub(super) fn write_here(&mut self) {
-        if !self.tab_writes() {
+        if !self.has_page_prompt() {
             return;
         }
         // Who a message starts depends on where it's written.
@@ -320,17 +300,13 @@ impl App {
     }
 
     /// Where what's written under a page about `about` goes: on the card
-    /// whose page it is, from a project's board to that project, and to the
-    /// lead's chat from every project's cards and from the pages that show
-    /// the whole factory. From the only board there is, it goes to what's
-    /// picked in the chat.
+    /// whose page it is, from a project's pages into its chat, and to the
+    /// lead's chat from the pages that show the whole factory.
     pub(super) fn page_place(&self, about: About) -> String {
         match about {
             About::Card(card) => format!("#{card}"),
-            About::Board(_) if !self.has_other_boards() => self.picked().into(),
-            About::Board(_) if self.board.picked != ALL => self.board.picked.clone(),
+            About::Project(_) => self.current.clone(),
             About::Projects
-            | About::Board(_)
             | About::Files
             | About::Factory
             | About::Runs(_)
@@ -376,13 +352,9 @@ impl App {
         // Else you've gone on to something else, or write already.
         let there = match about {
             About::Card(card) => self.card_page() == Some(card),
-            About::Projects
-            | About::Board(_)
-            | About::Files
-            | About::Factory
-            | About::Runs(_)
-            | About::Log
-            | About::Settings => self.screen == about.screen(),
+            _ => self
+                .about_now()
+                .is_some_and(|now| now.is_the_page_of(about)),
         };
         let waits = there && self.focus != Focus::Typing;
         match answer {

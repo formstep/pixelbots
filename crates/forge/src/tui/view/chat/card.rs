@@ -1,9 +1,9 @@
 //! What a card's page has beside what a chat has (spec §17.2): its title
-//! and one line of facts, which stay at the top with another on where its
-//! work is, what the card asks for as
-//! its first message, and with details on who changed it. The messages
-//! themselves are [`talk`](super::talk)'s. Everything a card holds is
-//! cleaned before it's drawn (§16.8).
+//! and one line of facts, its project first, which stay at the top with
+//! another on where its work is, what the card asks for as its first message,
+//! and with details on who changed it. The messages themselves are
+//! [`talk`](super::talk)'s. Everything a card holds is cleaned before it's
+//! drawn (§16.8).
 
 use super::flow::Stack;
 use super::laid::Said;
@@ -99,12 +99,6 @@ fn cant_start(folder: &str, t: &Theme, width: usize) -> Vec<Row> {
     laid_out(vec![why, then], t, width)
 }
 
-/// Whether the labels of card `number` are cut in a top `width` wide.
-pub(super) fn cuts_labels(app: &App, t: &Theme, number: u64, width: usize) -> bool {
-    let card = app.board.card(number);
-    card.is_some_and(|card| labels_shown(app, card, t, width.max(1)) < card.labels.len())
-}
-
 /// How many of the card's labels its facts have room for.
 fn labels_shown(app: &App, card: &CardInfo, t: &Theme, width: usize) -> usize {
     let fits = |labels: &usize| facts(app, card, t, width, *labels).len() <= FACT_ROWS;
@@ -116,7 +110,11 @@ fn labels_shown(app: &App, card: &CardInfo, t: &Theme, width: usize) -> usize {
 fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> Vec<Row> {
     let said = |text: String| vec![Span::styled(text, t.muted)];
     let with_links = |text: &str| linked_in(app, (text, t.muted), t, usize::MAX);
-    let mut facts = vec![said(column(&card.place().column)), who(app, card, t)];
+    let mut facts = vec![
+        said(one_line(&card.project)),
+        said(column(&card.place().column)),
+        who(app, card, t),
+    ];
     if !card.waits_for.is_empty() {
         facts.push(with_links(&format!(
             "waits for {}",

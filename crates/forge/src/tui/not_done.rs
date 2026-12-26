@@ -69,7 +69,7 @@ impl App {
         };
         let words = self.composer.take().trim().to_string();
         self.asks.answer(id);
-        self.focus = self.nearest(Focus::Reading);
+        self.focus = Focus::Within;
         self.show_newest();
         let answer = WhatsMissing { id, card, words };
         vec![Effect::Request(Request::WhatsMissing(answer))]

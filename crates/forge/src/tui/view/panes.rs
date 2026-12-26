@@ -3,7 +3,7 @@
 //! scrolls so that the picked line stays in view, under what's held above
 //! it. What the lines say is `factory`'s and `runs`'.
 
-use super::chrome::{Grip, edge, hrule};
+use super::chrome::{edge, hrule};
 use super::rows::{Row, paint_targets};
 use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
@@ -235,7 +235,7 @@ impl Panes {
         let list = list(list_area.width);
         list.draw(frame, app, t, kind, list_area);
         if self.side_by_side() {
-            edge(frame, t, rule, Grip::Free);
+            edge(frame, rule);
         } else {
             hrule(frame, t, rule);
         }

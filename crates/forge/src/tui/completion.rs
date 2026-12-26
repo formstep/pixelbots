@@ -11,7 +11,6 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use super::project::Right;
 use forge::text::{at_place, clean};
 use forge_proto::{BotInfo, LEAD_CHAT};
 
@@ -248,12 +247,12 @@ impl App {
             "not in this chat; reads only this message"
         };
         out.extend(outside.map(|b| bot(b, away.into())));
-        let all = match self.right() {
+        let all = match self.card_page() {
             // `@all` asks nobody on a card.
-            Some(Right::Card(_)) => None,
-            Some(Right::Chat) | None if leads => Some("every bot in the factory"),
-            Some(Right::Chat) | None if page => Some("every bot in this project"),
-            Some(Right::Chat) | None => shared.then_some("every bot in this chat"),
+            Some(_) => None,
+            None if leads => Some("every bot in the factory"),
+            None if page => Some("every bot in this project"),
+            None => shared.then_some("every bot in this chat"),
         };
         out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
         out.push(("you".into(), "yourself; starts nothing".into(), Kind::Word));

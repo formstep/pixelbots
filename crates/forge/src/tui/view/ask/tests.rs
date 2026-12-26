@@ -290,8 +290,7 @@ fn facts_keep_their_column_where_it_costs_no_row() {
     let text = screen(&app, 80, 24);
     for row in [
         "file     skills/test-design/SKILL.md",
-        "accept   writes it there, uncommitted:",
-        "         commit and push it to share it",
+        "accept   writes it there, uncommitted: commit and push it to share it",
     ] {
         assert!(text.contains(row), "{row}:\n{text}");
     }

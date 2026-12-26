@@ -23,7 +23,7 @@ use args::{one, word, written};
 /// arrive later aren't here yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
-    Board,
+    Projects,
     Runs,
     Git,
     Forge,
@@ -32,7 +32,7 @@ pub enum Group {
 impl Group {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Board => "board",
+            Self::Projects => "projects",
             Self::Runs => "runs and routines",
             Self::Git => "git",
             Self::Forge => "forge",
@@ -145,33 +145,20 @@ impl Command {
 /// Every command that works today, grouped as the palette shows them.
 pub const COMMANDS: &[Command] = &[
     Command {
-        name: "board",
-        also: &[],
-        args: Args::None,
-        about: "open the board: this project's, or every card",
-        group: Group::Board,
-        offers: None,
-        run: |app, _| {
-            let mut effects = app.show(Screen::Board, Focus::Within);
-            effects.extend(app.show_board_of_picked());
-            Ok(effects)
-        },
-    },
-    Command {
         name: "projects",
         also: &[],
         args: Args::None,
         about: "open all projects",
-        group: Group::Board,
+        group: Group::Projects,
         offers: None,
-        run: |app, _| Ok(app.all_projects(Focus::Typing)),
+        run: |app, _| Ok(app.all_projects()),
     },
     Command {
         name: "workflow",
         also: &[],
         args: Args::Needs(&[one("card"), one("workflow")], &says::WORKFLOW),
         about: "set its workflow, or `none` for the factory's",
-        group: Group::Board,
+        group: Group::Projects,
         offers: Some(crate::tui::board::workflow_words),
         run: App::name_workflow,
     },
@@ -429,21 +416,20 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 9] = [
-    "esc, then ←/→ change the screen (the lead, projects, board, files, factory, settings); \
-     ⏎ or typing writes again · ^j and ^k go to the next project and the one before from \
-     anywhere",
-    "in a project esc goes to its cards: ↑/↓ light one, ⏎ reads it, tab writes on it, b shows \
-     them in columns, and esc again lists all projects",
-    "tab asks a bot from the projects, board, files, factory or settings · ⇧tab hides the \
-     prompt on every screen, or shows it again",
+    "esc, then ←/→ change the screen (the lead, projects, files, factory, settings); \
+     ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
+    "a project has its chat, what it's about, and its cards in columns: the arrows move \
+     between them, ⏎ opens one, and esc leads back, and then to all projects",
+    "tab asks a bot from the projects, files, factory or settings, and on a card writes to \
+     its bot · ⇧tab hides the prompt on every screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
     "click a screen, a project or a line to go to it, a card again to open it · the wheel \
-     scrolls what it's over · drag over text to copy it, or a list's edge to resize it · \
-     /mouse gives the terminal its mouse back",
+     scrolls what it's over · drag over text to copy it · /mouse gives the terminal its \
+     mouse back",
     "^c stops the run here · a message that's only `stop` stops every run in its chat, \
      `@bot stop` only that bot's",
     "^q leaves forge; the bots keep working",
@@ -617,7 +603,7 @@ mod tests {
     #[test]
     fn a_bots_text_that_reads_as_a_command_changes_nothing() {
         use crate::tui::app::tests::{message, posted};
-        let mut app = crate::tui::keys::board::tests::on_board();
+        let mut app = crate::tui::keys::project::tests::on_board();
         let bots = ["/workflow 64 none", "/cancel 1", "/discard 1"];
         for (seq, text) in (1..).zip(bots) {
             let said = message(seq, "shop", "developer", "bot", text);

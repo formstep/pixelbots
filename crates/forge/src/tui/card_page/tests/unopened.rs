@@ -55,7 +55,7 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
         for key in [KeyCode::Down, KeyCode::Up, KeyCode::Home] {
             press(&mut app, key);
             let shown = rows(&app, size);
-            let facts = shown.iter().position(|row| row.contains("in progress ·"));
+            let facts = shown.iter().position(|row| row.contains("then #84 starts"));
             assert_eq!(shown[facts.expect("the facts") + 1], SAYS, "{key:?}");
         }
         // With the text in view, the row between them is blank.

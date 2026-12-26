@@ -26,7 +26,6 @@ use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
 use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
-use super::project::Right;
 use super::projects::Projects;
 use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
@@ -89,8 +88,8 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
-    /// The lists of the projects' cards, each as you left it.
-    pub(super) lists: super::project::Lists,
+    /// The projects' pages, each as you left it.
+    pub(super) pages: super::project::Pages,
     /// Where a bot's chat was opened from.
     pub(super) bot_from: super::bot_chat::From,
     /// The page of all projects.
@@ -161,7 +160,7 @@ pub struct App {
     pub asks: Asks,
     /// The item Waiting has selected.
     pub waiting_at: super::waiting::Selection,
-    /// The Board screen.
+    /// The cards by column: the open project's, or all.
     pub board: Board,
     /// The Memory tab of a bot.
     pub memory: MemoryTab,
@@ -189,9 +188,9 @@ pub struct App {
     pub now_ms: i64,
     /// Which frame what moves on screen is at; a tick is one frame.
     pub frame: usize,
-    /// The terminal's size and how wide you dragged a project's list.
+    /// The terminal's size.
     pub panes: Panes,
-    /// Whether the TUI has the mouse (to drag the divider and scroll);
+    /// Whether the TUI has the mouse (to click and scroll);
     /// `/mouse` gives it back to the terminal.
     pub mouse_captured: bool,
     /// The Settings screen, and the colors it switches.
@@ -204,7 +203,7 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
-            lists: super::project::Lists::default(),
+            pages: super::project::Pages::default(),
             bot_from: super::bot_chat::From::default(),
             overview: super::overview::Overview::default(),
             left_projects: super::tabs::LeftProjects::default(),
@@ -269,10 +268,10 @@ impl App {
         self.settled(effects)
     }
 
-    /// What's asked for once a key, the mouse or forged did something: that,
-    /// and what the page you're on now needs.
-    pub(super) fn settled(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
-        effects.extend(self.settle_project());
+    /// What a key, the mouse or forged did, once the page you're on now fits
+    /// it.
+    pub(super) fn settled(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
+        self.settle_project();
         self.settle_page();
         self.settle_said();
         effects
@@ -369,7 +368,6 @@ impl App {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
-            Msg::Rested => self.read_lit(),
             Msg::ReadAgain => self.out_of_date(),
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
@@ -387,15 +385,10 @@ impl App {
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
-    /// rows that kept its messages in place go, and where a project's list has
-    /// no width of its own one being changed is dropped.
+    /// rows that kept its messages in place go.
     fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
-        let was = (self.panes.width, self.panes.height);
-        (self.panes.width, self.panes.height) = (width, height);
-        if width < super::panes::LIST_FROM {
-            self.settings.resizing = None;
-        }
-        if was != (width, height)
+        let was = std::mem::replace(&mut self.panes, Panes { width, height });
+        if was != self.panes
             && *self.place_here() != Place::Newest
             && let Some(place) = super::view::without_blanks(self)
         {
@@ -494,7 +487,7 @@ impl App {
     pub fn drawn(&mut self, at: Instant) {
         let room = self.panes.height >= CARD_HEIGHT;
         // A dialog over it hides it: it settles once that's gone.
-        let room = room && self.dialog.is_none() && !self.list_covers();
+        let room = room && self.dialog.is_none();
         let card = self.card().or_else(|| self.saying_whats_missing());
         let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
@@ -579,7 +572,7 @@ impl App {
         self.keep_plan(&message);
         self.composer.take();
         if message.about.is_some() {
-            self.focus = self.nearest(Focus::Reading);
+            self.focus = self.screen.focus(Focus::Within);
         }
         if message.channel == *self.here() {
             self.show_newest();
@@ -704,7 +697,9 @@ impl App {
             Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
             Screen::Chat
             | Screen::Projects
-            | Screen::Board
+            | Screen::Project
+            | Screen::Card
+            | Screen::About
             | Screen::Factory
             | Screen::Waiting
             | Screen::Files
@@ -784,9 +779,8 @@ impl App {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
         // In a terminal too short for a card, none settles.
         let room = self.panes.height >= CARD_HEIGHT;
-        let asks = self.card().is_some() && !self.list_covers();
         let settling = room
-            && ((asks && self.live_card().is_none())
+            && ((self.card().is_some() && self.live_card().is_none())
                 || self.install_form().is_some_and(|f| {
                     matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
                 })
@@ -828,38 +822,30 @@ impl App {
     }
 
     /// The ask that's shown: the oldest one in the place you're in that you
-    /// haven't put off (spec §17.3, focused card). On a project's page it
-    /// stands whatever you do there, and has the keys once you go into it
-    /// ([`App::ask_has_keys`]). Elsewhere it has them as it shows, and so not
-    /// while you're writing a message: a `y` you type never answers an ask
-    /// that just came in.
+    /// haven't put off (spec §17.3, focused card). On a card's page it stands
+    /// as you write too, and has the keys while you don't. In a chat it has
+    /// them as it shows, and so isn't there while you're writing a message: a
+    /// `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
-        if self.screen == Screen::Waiting {
-            return self.waiting_ask();
-        }
-        // A form is where the chat's card goes, and yours to finish.
-        let form =
-            self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
-        let form_here = match self.right() {
-            Some(Right::Card(_)) => false,
-            Some(Right::Chat) | None => form,
+        let shows = match self.screen {
+            Screen::Waiting => return self.waiting_ask(),
+            Screen::Card => self.saying_whats_missing().is_none(),
+            // A form is where the chat's card goes, and yours to finish.
+            Screen::Chat => {
+                let form = self.install.is_some()
+                    || self.launch.is_some()
+                    || self.new_factory_form().is_some();
+                !form && self.card_room()
+            }
+            _ => false,
         };
-        if form_here || self.saying_whats_missing().is_some() {
-            return None;
-        }
-        let shows = self.project_page().is_some() || self.card_room();
         shows.then(|| self.asks.card_in(&self.here())).flatten()
     }
 
-    /// Whether the chat has room for a card or a form: it's on screen, with
-    /// the keys on it, and you aren't writing a draft.
+    /// Whether the chat has room for a card or a form: it's on screen and you
+    /// aren't writing a draft.
     pub fn card_room(&self) -> bool {
-        let beside = match self.right() {
-            Some(Right::Card(_)) => true,
-            Some(Right::Chat) => self.focus == Focus::Within,
-            None => false,
-        };
-        self.screen == Screen::Chat && !beside && !self.is_drafting()
+        self.screen == Screen::Chat && !self.is_drafting()
     }
 
     /// Whether you're writing something to send.

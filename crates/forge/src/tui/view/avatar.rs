@@ -88,27 +88,19 @@ pub(super) fn hue(app: &App, t: &Theme, id: &str) -> Style {
 /// A bot's avatar on one line, three cells: what it's doing is in its
 /// shape and its color. A bot the factory no longer has is a grey dot.
 pub(super) fn line(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
-    let Some(bot) = app.bots.iter().find(|b| b.id == id) else {
-        return vec![Span::styled(" · ", t.muted)];
-    };
-    line_as(app, t, id, bot.status)
-}
-
-/// A bot's one-line avatar showing `status`: what a card shows of its
-/// bot, which is the bot's own status only while it works on that card.
-pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<Span<'static>> {
-    let Some(look) = look(&app.bots, id) else {
+    let bot = app.bots.iter().find(|b| b.id == id);
+    let Some((bot, look)) = bot.zip(look(&app.bots, id)) else {
         return vec![Span::styled(" · ", t.muted)];
     };
     let lit = t.bots[look.hue];
-    if status == BotStatus::Running {
+    if bot.status == BotStatus::Running {
         return vec![
             Span::styled("·", lit),
             Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
             Span::styled("·", lit),
         ];
     }
-    let shown = forge::glyphs::bot(status);
+    let shown = forge::glyphs::bot(bot.status);
     let badge = match shown.badge {
         Some(badge) => Span::styled(badge.to_string(), t.tone(shown.tone)),
         None => Span::styled(" ", lit),

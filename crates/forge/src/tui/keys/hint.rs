@@ -57,27 +57,23 @@ pub(super) fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
     hints.collect()
 }
 
-/// Where `esc` leads from a card, its ask or the prompt beside a project's
-/// list.
-pub(super) const ITS_CARDS: &str = "its cards";
 /// What `^c` does while a card's work comes in: it's your yes that goes, and
 /// no run stops.
 pub(super) const TAKE_BACK: &str = "take back";
 
-/// `esc`, wherever a project's page may be on screen: it outlasts all others
-/// there.
+/// `esc`, wherever you may be in a project: it outlasts all others there.
 pub(super) fn way_out(app: &App, does: impl Into<Cow<'static, str>>) -> Hint {
-    let goes = match app.project_page() {
+    let goes = match app.in_project() {
         Some(_) => Goes::Stays,
         None => Goes::Last,
     };
     Hint::new("esc", does).going(goes)
 }
 
-/// `^c`, wherever a project's page may be on screen: it outlasts all but
-/// `esc` there, unless Forge is off and there's nothing to stop.
+/// `^c`, wherever you may be in a project: it outlasts all but `esc` there,
+/// unless Forge is off and there's nothing to stop.
 pub(super) fn stop(app: &App, does: &'static str) -> Hint {
-    let goes = match app.project_page() {
+    let goes = match app.in_project() {
         Some(_) if app.connection == Connection::Lost => Goes::Next,
         Some(_) => Goes::NextToLast,
         None => Goes::Last,
@@ -90,18 +86,12 @@ pub(super) fn screens() -> Hint {
     Hint::new("←/→", "screens")
 }
 
-/// The project's cards in columns, on pages that have them another way too.
-pub(super) fn columns() -> Hint {
-    Hint::new("b", "columns").going(Goes::Next)
-}
-
 /// What hands the keys to the prompt under a page.
 pub(in crate::tui) fn ask() -> Hint {
     Hint::new("tab", "ask")
 }
 
-/// The same on a project's page, where what you write stays on the card or
-/// in its chat.
+/// The same on a card, where what you write stays.
 pub(super) fn write() -> Hint {
     Hint::new("tab", "write").going(Goes::Next)
 }
@@ -119,11 +109,9 @@ pub(super) fn hides(app: &App) -> Option<Hint> {
     app.has_prompt().then_some(hint)
 }
 
-/// The keys of the prompt under a page: the one that writes in it, unless
-/// the page says that itself, and the one that hides it. They stand before
-/// what acts on the page's selected line, so a narrow footer keeps the
-/// first.
+/// The keys of the prompt under a page: the one that writes in it and the
+/// one that hides it. They stand before what acts on the page's selected
+/// line, so a narrow footer keeps the first.
 pub(super) fn prompt(app: &App) -> impl Iterator<Item = Hint> {
-    let ask = (!app.board_says_ask()).then(ask);
-    ask.into_iter().chain(hides(app))
+    std::iter::once(ask()).chain(hides(app))
 }

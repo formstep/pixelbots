@@ -12,7 +12,7 @@ use super::on_rule::{self, AtRight};
 use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
-use crate::tui::app::{App, Focus};
+use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
@@ -251,36 +251,32 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
     fits.unwrap_or_else(|| line(None, &here))
 }
 
-/// What you could write under a page, while nothing is: on a board with no
-/// card, what brings it one.
+/// What you could write under a page, while nothing is.
 pub(super) fn placeholder(app: &App, about: About) -> String {
     if app.saying_whats_missing().is_some() {
         return "What's missing?".into();
     }
-    if let About::Card(card) = about {
-        return on_card(app, app.stage(card));
-    }
-    let card = if app.on_bare_board() {
-        " for a card"
-    } else {
-        ""
+    let of = match about {
+        About::Card(card) => return on_card(app, app.stage(card)),
+        About::Project(None) if app.screen == Screen::About => {
+            format!(" about {}, or to change it", clean(&app.current))
+        }
+        About::Project(None) => return in_a_project(app),
+        _ => about
+            .picked()
+            .map_or_else(String::new, |picked| format!(" about {picked}")),
     };
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
-        return format!("@ a bot to ask it{card}");
+        return "@ a bot to ask it".into();
     };
     if about == About::Projects {
         return for_something(app, &lead);
     }
-    let picked = about.picked().map(|picked| format!(" about {picked}"));
-    let of = picked.unwrap_or_else(|| card.into());
-    if app.bots.len() == 1 {
-        return format!("Ask {lead}{of}");
-    }
-    format!("Ask {lead}{of} · @ another bot")
+    format!("Ask {lead}{of}{}", another_bot(app))
 }
 
-/// What you could write in a project's own chat, which its lead reads: with
-/// no card in it, what brings it one.
+/// What you could write in a project's own chat, or under its rows: with no
+/// card in it, what brings it one.
 pub(super) fn in_a_project(app: &App) -> String {
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
         return "Ask for something · @ a bot · / commands".into();

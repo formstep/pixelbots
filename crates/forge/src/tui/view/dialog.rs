@@ -1,14 +1,14 @@
 //! What Forge asks over the page (`tui::dialog`), in a box: the question,
-//! what comes of it, and the keys that answer. It stands in the chat's
-//! pane, or across the page, so you see what it's about.
+//! what comes of it, and the keys that answer. It stands across the page,
+//! with what it's about over it and under it.
 
 mod form;
 
 use super::field::At;
 use super::rows::{Row, paint_targets};
 use super::text::{tail_cut, wrap};
-use super::{MARGIN, Theme, chat};
-use crate::tui::app::{App, Screen};
+use super::{MARGIN, Theme};
+use crate::tui::app::App;
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
@@ -21,9 +21,6 @@ use std::ops::Range;
 
 /// The widest the box gets.
 const WIDE: u16 = 72;
-/// The least the chat's pane needs to hold it; in a narrower one it's
-/// drawn across the page.
-const PANE: u16 = 66;
 /// Blank columns inside the box, left and right. A mark hangs in them.
 const PAD: u16 = 3;
 /// The rows above the box, where there's room.
@@ -52,22 +49,21 @@ struct Boxed {
     keep: Range<usize>,
 }
 
-/// How wide the box is across `across`, and what's in it.
-fn widths(across: Rect) -> (u16, usize) {
-    let width = across.width.saturating_sub(MARGIN * 2).min(WIDE);
+/// How wide the box is over the page `body`, and what's in it.
+fn widths(body: Rect) -> (u16, usize) {
+    let width = body.width.saturating_sub(MARGIN * 2).min(WIDE);
     (width, usize::from(width.saturating_sub(PAD * 2)).max(1))
 }
 
 /// The columns the text of a form's field has, with the page `body` under
 /// it.
-pub(super) fn form_width(app: &App, body: Rect) -> usize {
-    let (_, inner) = widths(stands_in(app, body));
+pub(super) fn form_width(body: Rect) -> usize {
+    let (_, inner) = widths(body);
     super::field::room(inner)
 }
 
 pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Theme, body: Rect) {
-    let across = stands_in(app, body);
-    let (width, inner) = widths(across);
+    let (width, inner) = widths(body);
     // Its first and last rows are blank.
     let room = usize::from(body.height.saturating_sub(2));
     let boxed = match dialog {
@@ -82,7 +78,7 @@ pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Them
     let height = u16::try_from(held + len.min(window) + 2).unwrap_or(u16::MAX);
     let free = usize::from(body.height).saturating_sub(usize::from(height) + boxed.grows);
     let area = Rect {
-        x: across.x + (across.width - width) / 2,
+        x: body.x + (body.width - width) / 2,
         y: body.y + u16::try_from(free).unwrap_or(ABOVE).min(ABOVE),
         width,
         height: height.min(body.height),
@@ -91,7 +87,7 @@ pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Them
     let across = Rect {
         y: area.y,
         height: area.height,
-        ..across
+        ..body
     };
     frame.render_widget(Clear, across);
     frame.buffer_mut().set_style(across, t.canvas);
@@ -111,16 +107,6 @@ pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Them
     rows.extend(boxed.foot);
     rows.push(edge(t, width, "↓", below));
     paint_targets(frame, &app.spots, area, &rows);
-}
-
-/// What of the page `body` the box is centered in: the chat's pane, beside
-/// a project's list that stays whole, if that's wide enough.
-fn stands_in(app: &App, body: Rect) -> Rect {
-    if app.screen != Screen::Chat || app.nothing_to_show() {
-        return body;
-    }
-    let [_, _, pane] = chat::panes(app, body);
-    if pane.width >= PANE { pane } else { body }
 }
 
 /// The box's first or last row: blank, or how many rows are out of view
