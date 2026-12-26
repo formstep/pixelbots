@@ -4,6 +4,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// `usage.summary`: what the runs of `project` used, or of every project.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct UsageSummaryParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
 /// `usage.summary`'s reply.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +78,17 @@ mod tests {
     use super::*;
     use crate::testing::on_the_wire;
     use serde_json::json;
+
+    #[test]
+    fn use_is_asked_for_of_one_project_or_of_all() {
+        let all: UsageSummaryParams = crate::testing::read(json!({ "factory": "acme" }));
+        assert_eq!(all.project, None);
+        let one = UsageSummaryParams {
+            factory: None,
+            project: Some("shop".into()),
+        };
+        on_the_wire(&one, &json!({ "factory": null, "project": "shop" }));
+    }
 
     #[test]
     fn what_was_used_goes_flat_beside_who_used_it() {

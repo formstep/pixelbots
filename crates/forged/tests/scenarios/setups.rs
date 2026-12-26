@@ -35,7 +35,7 @@ fn bot_with_setup(id: &str) -> [(String, String); 3] {
 }
 
 /// The testkit's `bot` given a setup, as if you wrote it by hand.
-fn by_hand(factory: &Path, bot: &str) {
+pub fn by_hand(factory: &Path, bot: &str) {
     crate::harness::bot_toml(
         factory,
         bot,
@@ -63,7 +63,7 @@ async fn list(client: &forge::Client) -> Vec<(String, SetupState, Option<u64>)> 
         .collect()
 }
 
-async fn start(client: &forge::Client, bot: &str) -> Result<RunSummary, forge_proto::RpcError> {
+pub async fn start(client: &forge::Client, bot: &str) -> Result<RunSummary, forge_proto::RpcError> {
     let params = SetupStartParams {
         factory: None,
         bot: bot.into(),

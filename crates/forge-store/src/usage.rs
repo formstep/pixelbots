@@ -1,6 +1,9 @@
 //! What a factory's runs used since a moment: by bot, by the routine
-//! that started the work, and by card. A run counts from when it was made,
-//! with all it used, as the budgets in `routines` count it.
+//! that started the work, and by card.
+//!
+//! A run counts from when it was made, with all it used, as the budgets in
+//! `routines` count it. Each takes a project to count that one's alone;
+//! `None` counts them all.
 
 use crate::Result;
 use forge_core::approval::ApprovalStatus;
@@ -26,62 +29,91 @@ fn used(r: &Row<'_>, at: usize) -> rusqlite::Result<Used> {
     })
 }
 
+/// The runs of the project that's a query's first param, or of all.
+const OF: &str = "(?1 IS NULL OR r.project = ?1)";
+
 /// What the runs made in `from_ms..to_ms` used.
-pub fn between(conn: &Connection, from_ms: i64, to_ms: i64) -> Result<Used> {
-    let sql = format!("SELECT {USED} FROM runs r WHERE r.created_at >= ?1 AND r.created_at < ?2");
-    Ok(conn.query_row(&sql, [from_ms, to_ms], |r| used(r, 0))?)
+pub fn between(conn: &Connection, project: Option<&str>, from_ms: i64, to_ms: i64) -> Result<Used> {
+    let sql = format!(
+        "SELECT {USED} FROM runs r WHERE {OF} AND r.created_at >= ?2 AND r.created_at < ?3"
+    );
+    Ok(conn.query_row(&sql, params![project, from_ms, to_ms], |r| used(r, 0))?)
 }
 
 /// Each bot's since `since_ms`, the most first.
-pub fn by_bot(conn: &Connection, since_ms: i64) -> Result<Vec<(String, Used)>> {
+pub fn by_bot(
+    conn: &Connection,
+    project: Option<&str>,
+    since_ms: i64,
+) -> Result<Vec<(String, Used)>> {
     let sql = format!(
-        "SELECT r.bot, {USED} FROM runs r WHERE r.created_at >= ?1
+        "SELECT r.bot, {USED} FROM runs r WHERE {OF} AND r.created_at >= ?2
          GROUP BY r.bot ORDER BY used DESC, r.bot"
     );
     let mut st = conn.prepare_cached(&sql)?;
-    let rows = st.query_map([since_ms], |r| Ok((r.get(0)?, used(r, 1)?)))?;
+    let rows = st.query_map(params![project, since_ms], |r| Ok((r.get(0)?, used(r, 1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// By the routine that started the work since `since_ms`, itself or as
 /// a workflow run, the most first; none for what you started.
-pub fn by_routine(conn: &Connection, since_ms: i64) -> Result<Vec<(Option<String>, Used)>> {
+pub fn by_routine(
+    conn: &Connection,
+    project: Option<&str>,
+    since_ms: i64,
+) -> Result<Vec<(Option<String>, Used)>> {
     let sql = format!(
         "SELECT COALESCE(r.routine, w.routine) AS started, {USED}
          FROM runs r LEFT JOIN workflow_runs w ON w.id = r.workflow_run
-         WHERE r.created_at >= ?1 GROUP BY started ORDER BY used DESC, started"
+         WHERE {OF} AND r.created_at >= ?2 GROUP BY started ORDER BY used DESC, started"
     );
     let mut st = conn.prepare_cached(&sql)?;
-    let rows = st.query_map([since_ms], |r| Ok((r.get(0)?, used(r, 1)?)))?;
+    let rows = st.query_map(params![project, since_ms], |r| Ok((r.get(0)?, used(r, 1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// By the card worked on since `since_ms`, the most first.
-pub fn by_card(conn: &Connection, since_ms: i64) -> Result<Vec<(OnCard, Used)>> {
+pub fn by_card(
+    conn: &Connection,
+    project: Option<&str>,
+    since_ms: i64,
+) -> Result<Vec<(OnCard, Used)>> {
     let sql = format!(
         "SELECT r.card, c.title, {USED} FROM runs r LEFT JOIN cards c ON c.number = r.card
-         WHERE r.created_at >= ?1 GROUP BY r.card ORDER BY used DESC, r.card"
+         WHERE {OF} AND r.created_at >= ?2 GROUP BY r.card ORDER BY used DESC, r.card"
     );
     let mut st = conn.prepare_cached(&sql)?;
-    let rows = st.query_map([since_ms], |r| Ok(((r.get(0)?, r.get(1)?), used(r, 2)?)))?;
+    let rows = st.query_map(params![project, since_ms], |r| {
+        Ok(((r.get(0)?, r.get(1)?), used(r, 2)?))
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// How many of the runs made since `since_ms` failed.
-pub fn failed(conn: &Connection, since_ms: i64) -> Result<u32> {
-    let sql = "SELECT COUNT(*) FROM runs WHERE created_at >= ?1 AND status = ?2";
-    let failed = params![since_ms, RunStatus::Failed.as_str()];
-    Ok(conn.query_row(sql, failed, |r| r.get(0))?)
+pub fn failed(conn: &Connection, project: Option<&str>, since_ms: i64) -> Result<u32> {
+    let sql =
+        format!("SELECT COUNT(*) FROM runs r WHERE {OF} AND r.created_at >= ?2 AND r.status = ?3");
+    let failed = params![project, since_ms, RunStatus::Failed.as_str()];
+    Ok(conn.query_row(&sql, failed, |r| r.get(0))?)
 }
 
 /// How many asks came since `since_ms`, but for those a newer one took the
 /// place of, and how long those answered waited, on average.
-pub fn asks(conn: &Connection, since_ms: i64) -> Result<(u32, Option<i64>)> {
+///
+/// An ask is the project's of its run or its workflow run, else of where it stands: its
+/// card or its chat.
+pub fn asks(conn: &Connection, project: Option<&str>, since_ms: i64) -> Result<(u32, Option<i64>)> {
     let sql = "SELECT COUNT(*),
-                      CAST(AVG(CASE WHEN status IN (?3, ?4) THEN resolved_at - created_at END)
+                      CAST(AVG(CASE WHEN a.status IN (?4, ?5) THEN a.resolved_at - a.created_at END)
                            AS INTEGER)
-               FROM approvals WHERE created_at >= ?1 AND status <> ?2";
+               FROM approvals a
+               LEFT JOIN runs r ON r.id = a.run_id
+               LEFT JOIN workflow_runs w ON w.id = a.workflow_run_id
+               LEFT JOIN cards c ON '#' || c.number = a.channel
+               WHERE a.created_at >= ?2 AND a.status <> ?3
+                   AND (?1 IS NULL OR COALESCE(r.project, w.project, c.project, a.channel) = ?1)";
     let these = params![
+        project,
         since_ms,
         ApprovalStatus::Superseded.as_str(),
         ApprovalStatus::Approved.as_str(),
@@ -175,12 +207,12 @@ mod tests {
         let read = store
             .read(|c| {
                 Ok((
-                    between(c, 0, DAY)?,
-                    between(c, DAY, 2 * DAY)?,
-                    by_bot(c, DAY)?,
-                    by_routine(c, DAY)?,
-                    by_card(c, DAY)?,
-                    failed(c, DAY)?,
+                    between(c, None, 0, DAY)?,
+                    between(c, None, DAY, 2 * DAY)?,
+                    by_bot(c, None, DAY)?,
+                    by_routine(c, None, DAY)?,
+                    by_card(c, None, DAY)?,
+                    failed(c, None, DAY)?,
                 ))
             })
             .await
@@ -232,10 +264,55 @@ mod tests {
                         params![status, asked, answered],
                     )?;
                 }
-                Ok((asks(tx.conn(), DAY)?, asks(tx.conn(), 9 * DAY)?))
+                Ok((asks(tx.conn(), None, DAY)?, asks(tx.conn(), None, 9 * DAY)?))
             })
             .await
             .unwrap();
         assert_eq!(read, ((4, Some(200)), (0, None)));
+    }
+
+    #[tokio::test]
+    async fn a_projects_use_is_its_own_runs_and_asks() {
+        let (_dir, store) = store().await;
+        let (read, _) = store
+            .write(DAY, |tx| {
+                crate::runs::insert(tx, run("a", "developer", None))?;
+                let site = crate::runs::NewRun {
+                    project: "site",
+                    ..run("b", "qa", Some("review"))
+                };
+                crate::runs::insert(tx, site)?;
+                tx.conn().execute_batch(
+                    "UPDATE runs SET tokens_in = 10, status = 'failed';
+                     UPDATE runs SET tokens_in = 7, card = 3 WHERE id = 'b';
+                     INSERT INTO approvals (kind, status, run_id, requested_by, channel, payload,
+                                            created_at)
+                     VALUES ('permission', 'pending', 'a', 'qa', 'all', '{}', 86400000),
+                            ('permission', 'pending', 'b', 'qa', 'all', '{}', 86400000),
+                            ('mention', 'pending', NULL, 'qa', 'site', '{}', 86400000);",
+                )?;
+                let c = tx.conn();
+                let of = |project: &str| {
+                    let project = Some(project);
+                    Ok::<_, crate::StoreError>((
+                        between(c, project, DAY, 2 * DAY)?,
+                        by_bot(c, project, DAY)?,
+                        by_routine(c, project, DAY)?,
+                        by_card(c, project, DAY)?,
+                        (failed(c, project, DAY)?, asks(c, project, DAY)?.0),
+                    ))
+                };
+                Ok((of("site")?, of("nowhere")?, asks(c, None, DAY)?.0))
+            })
+            .await
+            .unwrap();
+        let used = spent(7, 1);
+        let (site, nowhere, all_asks) = read;
+        assert_eq!(site.0, used);
+        assert_eq!(site.1, [("qa".to_string(), used)]);
+        assert_eq!(site.2, [(Some("review".to_string()), used)]);
+        assert_eq!(site.3, [((Some(3), None), used)]);
+        assert_eq!((site.4, all_asks), ((1, 2), 3));
+        assert_eq!((nowhere.0, nowhere.4), (spent(0, 0), (0, 0)));
     }
 }

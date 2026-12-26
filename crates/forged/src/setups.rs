@@ -160,6 +160,16 @@ pub fn open_for(conn: &Connection, run: &Run) -> Result<bool, StoreError> {
     Ok(setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
 }
 
+/// Whether the run `run_id` of `bot`, which [`may_be_part`] of its setup,
+/// is part of it: it's open, or this run was its last, which stays one
+/// after it said the setup is done, or you put it off.
+pub fn holds(conn: &Connection, bot: &str, run_id: &str) -> Result<bool, StoreError> {
+    let all = setups::all(conn)?;
+    Ok(all.iter().any(|s| {
+        s.bot == bot && (s.state == State::Started || s.run_id.as_deref() == Some(run_id))
+    }))
+}
+
 /// A bot's word that its setup is done (`finish_setup`), written with the
 /// call's result.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -68,6 +68,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Note** | A message from one bot to another bot's next run. Never starts a run by itself. |
 | **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
 | **Knowledge** | Shared documents bots may read if their config lists them, e.g. the glossary, ADRs, briefs. |
+| **Project file** | A text a project's bots write and read without asking, such as `websites.md` (§10.2). It belongs to that project alone and is kept in Forge's database, with its older versions. Not a file in the project's folder, which is code. |
 | **Memory** | A bot's private notes, saved by the bot during runs, visible and editable by you. Local only. |
 | **Template** | A Git folder that bundles bots, skills, routines and MCP needs, installed with `/install`. |
 
@@ -229,6 +230,8 @@ Forge suggests these at first launch (§13). None are hard-coded: each is an ord
 
 Optional: **architect** for design reviews and a weekly architecture check.
 
+Besides these permissions, every bot reads its project's files and writes them in its work (§10.2), without a rule: what designer mocks or what a bot found out for one project can be kept there.
+
 ### 5.2 Instructions, skills and knowledge
 
 A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → memories found for this request → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
@@ -282,7 +285,7 @@ There are four places to write in, and no others: the lead's chat, a project's c
 - In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the chat's bots first, each with its spark and what it does, then the other bots, `@all` where it asks several, `@you` and your handle. It finds a bot by its id and by its name, shows the name where it isn't the id over again, and fills in the id. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
 
 **Roll call.** Your `@all` in the lead's chat or a project's starts one run for each bot in it (mode `roll_call`, authorization `you_confirmed`) that only reads, and says one thing or nothing. So the chat stays quiet, and nothing a bot does there puts anything in front of you.
-- **It only reads:** the project's files and its own skills, where its rules allow that without asking, and for the lead the overview (§6.1). It writes no file, runs no command, uses no MCP server and no browser, asks no bot, makes no card, note, memory or proposal, and is no card's own run, whatever cards the message names. So `@all fix your own flaky tests` gets answers and no work: mention the bots that should do it. Notes other bots left for it wait for a run of its own.
+- **It only reads:** the files in the project's folder and its own skills, where its rules allow that without asking, the project's own files (§10.2), and for the lead the overview (§6.1). It writes no file, neither in the folder nor one of the project's own, runs no command, uses no MCP server and no browser, asks no bot, makes no card, note, memory or proposal, and is no card's own run, whatever cards the message names. So `@all fix your own flaky tests` gets answers and no work: mention the bots that should do it. Notes other bots left for it wait for a run of its own.
 - **It never asks you:** a call a rule says `ask` about, or that no rule covers, is refused, and the bot answers with what it knows. One that reaches a budget or your Claude usage limit, or that forged stops in the middle of, ends as failed. `@bot` and `@you` in its answer are text.
 - **It says one thing or nothing:** only its last reply is posted, with nothing streamed or said before it. A bot with nothing to say answers `[nothing to add]`, which is never posted; nor is an empty reply.
 - **What it's told:** that you asked every bot at once and they don't see each other's answers; to speak about its own work only, in one or two sentences of at most 40 words, and only of work of its own that was finished or went wrong lately, a problem that holds it up, or an answer that's its to give; that nothing has changed, what it said there before and what already waits for you aren't worth a message; and what Forge knows of its work, since it can't look that up: its cards that aren't done, its runs going on, its last three ordinary runs and what of its waits for you, newest first and bounded. What bots and programs wrote of these is fenced as untrusted (§16.1).
@@ -439,6 +442,8 @@ Each run records its authorization, config snapshot, factory commit (and *dirty*
 | Board, chat, knowledge | create, move and edit cards, comment, start work on a card, propose a glossary term | per action |
 
 A bot's board actions are `create_card`, `comment`, `move_card`, `edit_card` and `ready_card`, ruled in `[permissions.board]` and in a policy's `board = { … }`; each is decided on its own, like a file action, and asks when no rule covers it. `ready_card` is the exception: it rules what is otherwise yours alone (a card made in Ready, one moved there, one moved to Done, whether or not a card waits for it), whichever tool would do it, and with no rule of the bot's own it's refused, not asked about; a policy's `ask` caps it and opens nothing (ADR 15, ADR 46). In a run that read untrusted content, a move into Ready asks each time, even with `always`, and the OK keeps no rule; a move to Done is refused. A `never` for `move_card` also refuses a move into Ready or to Done, and a policy's `ask` for it asks about one too.
+
+A project's own files (§10.2) need no permission and no rule reads them: which runs write them is fixed. *Files* above are those in the folder a run works in.
 
 ### 8.2 The command runner
 
@@ -598,6 +603,16 @@ Each change a bot makes names its run, so a routine it starts leads on from that
 
 Grouped by what things are, not by folder: pinned; knowledge (glossary, decisions, specs); made by runs (reports, designs); brought in (attachments, uploads); code (a link to today's changes in Git). Each item shows who made it, in which run, and when. The raw folder tree is one key away.
 
+**A project's files** (ADR 55) are texts its bots keep for that project alone, such as an overview of websites, a plan or what was found. They aren't on the Files screen, which is what all projects share, and aren't in the project's folder: a command can't read them. You read them with `forge file list <project>` (`--removed` for those removed) and `forge file show <project> <name> [--version n]`.
+- **Which runs:** a run in a chat, on a card or of a routine and a workflow's bot step read and write them without asking. A roll call, an answer to another bot, a setup (also what's left of the run that finished it) and the onboarding only read. A run's files are its own project's: no tool takes a project, and another project's file is refused in the words for one that isn't there. A run in the lead's chat or a bot's own is the main project's.
+- **Tools:** `list_kept_files`, `read_kept_file` (a long text 32 KB at a time), `write_kept_file` (the whole text, a passage and what replaces it, or an older version to put back) and `remove_kept_file`.
+- **Names:** `a-z`, `0-9` and single `-`, at most 40 characters with the ending, which is `.md`, `.txt`, `.csv`, `.json` or `.html`. Never a path.
+- **Limits:** 256 KB a file, 200 files, 20 MB a project with all versions. When the 20 MB are full, the oldest versions go first; each file keeps its newest 5, and a write that still doesn't fit is refused.
+- **Versions:** the newest 20 of each file. A write names the version its run read, checked as it's written: if another was written since, nothing is, and the bot reads again. A run that writes a file again replaces its own newest version, under a new number. Putting an older one back makes a new one. A removed file's versions stay for 30 days, and writing its name again goes on from them.
+- **Secrets:** a secret or a hidden character in a name or a text refuses the write, and what's read is cleared of secrets again.
+- **What a run is told:** the names of its project's files as it starts, fenced, and none of their text. What's marked as written from outside content is told by its number, bot and card (§16.1).
+- **How long:** as long as the project.
+
 ### 10.3 Git
 
 A lazygit-style screen for the current project: branches and worktrees (with their workflow run), pull requests with their checks and merge mode, commits with author (bot commits carry `Forge-Run` and `Forge-Bot` trailers) and the run that made them, diffs, and snapshot refs you can restore.
@@ -719,6 +734,7 @@ Method groups (`group.verb`, paginated lists):
 | memory | list, search, create, update, delete |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |
 | artifact | list, get, pin |
+| file | list (a project's files, or those removed), get (one with its text, the newest version or an older one). Not for a paired phone yet. The event `file.changed` has the project, the file's number, its version and the run, never its name or text |
 | proposal | list, get, accept, reject, edit |
 | routine | list, get, create, update, enable, disable, run_now, history, pause_all |
 | workflow | list, runs, get_run, start, pause, resume, cancel |
@@ -726,7 +742,7 @@ Method groups (`group.verb`, paginated lists):
 | git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
 | template | preview, install, update, list |
 | secret | set, list (names, where each is used, whether it's set on this Mac, last used; never values), delete |
-| usage | summary, limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory; not yet for a paired phone), budgets.get, budgets.set |
+| usage | summary (the factory's, or one project's), limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory; not yet for a paired phone), budgets.get, budgets.set |
 | event | query (the log) |
 
 ### 14.3 Crates
@@ -770,7 +786,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 - One SQLite database per factory, opened only by forged (exclusive lock). WAL mode, foreign keys on, `busy_timeout` 5 s.
 - **One writer:** each database has a single write connection owned by a store actor on its own thread; every change is a transaction (`BEGIN IMMEDIATE`). Reads use a small pool of read-only connections.
 - **Events are the outbox and the audit log.** Every state change appends to `events` in the same transaction. Consumers (dispatcher, routine matcher, workflow engine, notifier, retro detector) keep their own offset and advance it in the same transaction as their own changes, so internal effects happen exactly once. External effects use idempotency keys (§16.4).
-- Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly.
+- Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly. A project's files are the exception (§10.2, ADR 55): their texts are rows, so a write is saved in one transaction with the call's result and the daily backup has them. That's at most 20 MB a project, in the database and in each of its daily copies.
 - Migrations run with a backup first (`VACUUM INTO`); a daily backup is kept for 7 days. Events are kept 180 days.
 - Timestamps are UTC milliseconds; ids are UUIDv7; human-readable numbers (run #152, card #61, INC-7, PR numbers come from GitHub) come from counters.
 
@@ -783,7 +799,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 | Runs | `runs` (authorization, workspace, root id, depth, tainted, budgets, usage), `run_messages`, `run_steps` (started/finished/unknown), `file_changes`, `permission_decisions`, `run_grants` |
 | Things waiting on you | `approvals`, `proposals` |
 | Bots together | `notes`, `memories` (+ full-text index) |
-| Workspace | `projects` (each with its board's columns), `cards`, `card_copies`, `card_checkouts`, `card_arrivals`, `cards_held`, `artifacts` |
+| Workspace | `projects` (each with its board's columns), `cards`, `card_copies`, `card_checkouts`, `card_arrivals`, `cards_held`, `artifacts`, `project_files`, `project_file_versions` |
 | Routines and workflows | `routine_state`, `routine_fires` (unique per routine and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
 | Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
 
@@ -799,6 +815,7 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 
 - Every piece of content carries a trust label: **you** (typed by you), **factory** (committed definitions), **bot** (written by a bot), **external** (email, web, MCP results, logs, production errors, installed templates before you approve them).
 - A run that has read external content is marked **tainted**. Its memories carry the `!` mark, its proposals are marked as tainted, it can't widen any permission, it can't send anything outside (email, comments on other repos) without asking, and it can't start other bots itself except as a workflow step, or by your yes to moving a card into Ready (§10.1). A routine of yours still starts on what such a run does to a card, as on any change (§9.1), and its run is tainted if the card is, or a message on it that it's given. A run asked on a card is tainted the same way by what it reads there, whoever asked.
+- A version of a project's file (§10.2) is marked if its run was tainted as it was written, or if it replaces or puts back a marked one. Reading a marked version taints the run, and so does listing the names of marked files, since a name may be somebody else's words. So a run is told of one by its number, its bot and its card, and the event about it has no name.
 - What the lead is told of the factory (§6.1) never taints it, or one bad card would keep it from asking other bots. Words from a card, run, message or ask that's marked tainted are left out: its number, kind and state stand there, with `its words are left out: it read outside content`. Every other word a bot or a program wrote is fenced as untrusted, and secrets are taken out as everywhere (§16.2).
 - ops passes developer a **structured incident record** (error type, location, counts, first-seen time, a redacted sample), never raw log text.
 - Mentions found in external content go to Waiting; they never start runs directly.
@@ -1081,6 +1098,8 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `card_arrivals(card PK, repository, tip, agreed_at, approval, turn, step, missed, unclean)`: your yes to a card's work (`tip` is the commit it's to; `turn` is its place in the folder's line, none once that's over; `step` is how far it is; `missed` is the last time it didn't come in; `unclean` says its copy has a merge's files)
 - `cards_held(card PK)`: a card in Ready that starts once your checkout is on a branch
 - `artifacts(id, kind brief|design|report|attachment|image|log, title, blob_ref|repo_path, origin_type, origin_id, pinned, created_at)`
+- `project_files(number PK, project, name, yours, removed_at, UNIQUE(project, name))` (`number` is never given again; `yours` is one you sent)
+- `project_file_versions(file, version, run_id, tainted, bytes, created_at, text, PK(file, version))`
 - `routine_state(routine_id PK, local_enabled, trusted_hash, next_fire_at, last_fired_at, last_success_at, consecutive_failures, tokens_today, day)`
 - `routine_fires(id, routine_id, event_key, status, run_id, workflow_run_id, fired_at, UNIQUE(routine_id, event_key))`
 - `workflow_runs(id, number, workflow_id, version, config_hash, inputs_json, status, card_id, incident_id, worktree_id, authorization_kind, authorization_ref, root_id, depth, budget_json, started_at, ended_at)`

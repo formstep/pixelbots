@@ -103,6 +103,11 @@ pub mod method {
     pub const ARTIFACT_GET: &str = "artifact.get";
     pub const ARTIFACT_PIN: &str = "artifact.pin";
 
+    /// A project's files (ADR 55), to read. Yours alone; a bot's session
+    /// can't call them.
+    pub const FILE_LIST: &str = "file.list";
+    pub const FILE_GET: &str = "file.get";
+
     /// Only for a bot's session, on a connection that said hello with its
     /// token.
     pub const TOOL_LIST: &str = "tool.list";

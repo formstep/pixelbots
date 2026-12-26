@@ -12,6 +12,7 @@
 mod board;
 mod gate;
 mod mcp;
+mod project_files;
 mod questions;
 mod reading;
 mod steering;
@@ -528,6 +529,7 @@ impl Agent {
                     Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
+                    Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
                     Some(Write::Setup(f)) => crate::setups::finish(tx, f)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
@@ -622,6 +624,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
+                Access::ProjectFiles => !(in_setup && t.side_effect()),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Setup => in_setup,
@@ -664,7 +667,7 @@ impl Agent {
 
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, save a memory,
-    /// or look over the factory it leads.
+    /// read or write its project's files, or look over the factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
@@ -698,6 +701,7 @@ impl Agent {
                 };
                 return tools::notes::leave(&args, &by, &secrets);
             }
+            OwnCall::ProjectFile(call) => return self.project_file(call).await,
             OwnCall::Overview(args) => return self.overview(args).await,
         };
         let skills = match self.bot() {

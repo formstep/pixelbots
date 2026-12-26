@@ -781,8 +781,32 @@ pub(super) const MIGRATIONS: &[&str] = &[
         WHERE told.seq IS NOT NULL
             AND run_steps.run_id = told.run_id AND run_steps.n = told.n;
     ",
+    // 47: a project's files and their versions (ADR 55). A number is never
+    // given again: one said of a file that's gone names no other. A project
+    // that has files can't go without them. A version's text is its last
+    // column, so a sum of `bytes` reads none of it.
+    r"
+    CREATE TABLE project_files (
+        number     INTEGER PRIMARY KEY AUTOINCREMENT,
+        project    TEXT NOT NULL REFERENCES projects(name),
+        name       TEXT NOT NULL,
+        yours      INTEGER NOT NULL DEFAULT 0, -- 1: you sent it
+        removed_at INTEGER,                    -- NULL while it's there
+        UNIQUE (project, name)
+    );
+    CREATE TABLE project_file_versions (
+        file       INTEGER NOT NULL REFERENCES project_files(number) ON DELETE CASCADE,
+        version    INTEGER NOT NULL,
+        run_id     TEXT REFERENCES runs(id),   -- NULL: you
+        tainted    INTEGER NOT NULL,
+        bytes      INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        text       TEXT NOT NULL,
+        PRIMARY KEY (file, version)
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 46;
+pub const SCHEMA_VERSION: u32 = 47;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

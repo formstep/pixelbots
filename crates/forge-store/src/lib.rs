@@ -29,6 +29,7 @@ pub mod messages;
 mod migrations;
 pub mod notes;
 pub mod permission_decisions;
+pub mod project_files;
 pub mod projects;
 pub mod proposals;
 pub mod pulls;

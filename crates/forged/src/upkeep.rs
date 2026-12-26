@@ -1,9 +1,11 @@
 //! What forged looks after on its own while it runs (spec §14.4): a copy a
-//! day of each factory's database, and a log that doesn't grow without end.
+//! day of each factory's database, the project files removed 30 days ago,
+//! which go for good, and a log that doesn't grow without end.
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::log;
+use forge_store::project_files;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use std::path::Path;
@@ -16,7 +18,7 @@ const EVERY_MS: i64 = 60 * 60 * 1000;
 /// How big the log gets before it's put aside for a new one.
 const LOG_BYTES: u64 = 10 * 1024 * 1024;
 
-/// Look after both until forged stops.
+/// Look after all of it until forged stops.
 pub async fn keep_up(daemon: Arc<Daemon>) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -33,6 +35,10 @@ pub async fn keep_up(daemon: Arc<Daemon>) {
         let day = day(now, &daemon.cfg.here.zone);
         for host in daemon.hosts() {
             copy(&host, day.clone()).await;
+            let gone = host.write(now, project_files::purge).await;
+            if let Err(e) = gone {
+                tracing::error!(factory = %host.id, error = %e, "removed files can't go");
+            }
         }
     }
 }

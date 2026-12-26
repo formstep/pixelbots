@@ -125,7 +125,14 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
     );
     assert_eq!(
         offered(&d, 1),
-        ["read_file", "list_files", "search_files", "ask_bot"]
+        [
+            "read_file",
+            "list_files",
+            "search_files",
+            "list_kept_files",
+            "read_kept_file",
+            "ask_bot"
+        ]
     );
 
     // developer goes on with the answer, fenced.
@@ -199,6 +206,12 @@ async fn an_answering_run_only_reads() {
             FakeTurn::call("", "create_card", &json!({ "title": "x" })),
             FakeTurn::call("", "move_card", &json!({ "card": 1, "column": "done" })),
             FakeTurn::call("", "edit_card", &json!({ "card": 1, "title": "x" })),
+            FakeTurn::call(
+                "",
+                "write_kept_file",
+                &json!({ "file": "x.md", "text": "x" }),
+            ),
+            FakeTurn::call("", "remove_kept_file", &json!({ "file": "x.md" })),
             FakeTurn::text("I can only read; account means a paying customer."),
             FakeTurn::text("OK."),
         ],
@@ -208,8 +221,8 @@ async fn an_answering_run_only_reads() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer rename").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = tool_results(&d.fake.requests()[8].messages);
-    assert_eq!(said.len(), 7, "{said:?}");
+    let said = tool_results(&d.fake.requests()[10].messages);
+    assert_eq!(said.len(), 9, "{said:?}");
     for said in said {
         assert!(
             said.starts_with("Not run: you're answering another bot's question"),
@@ -499,6 +512,8 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
             "read_file",
             "list_files",
             "search_files",
+            "list_kept_files",
+            "read_kept_file",
             "ask_bot",
             // It's the lead.
             "factory_overview"
