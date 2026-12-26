@@ -49,8 +49,8 @@ Every screen is in impeccable's **Operate** mode: the person completes a task.
 - **Travis** (the lead's tab, by its name) is where you ask and answer. Waiting is a part of it:
   everything that waits on the person, on every screen as **◆ N waiting**.
 - **Projects** has them all at a glance: what each is about, its cards, who works on what and what asks
-  you. Each is one page: its cards beside what's said.
-- **Board, files, factory, settings** are views of the same work.
+  you. Each is one page: its cards in columns, and over them its chat and what it's about.
+- **Files, factory, settings** are views of the same work.
 
 ## Personality
 
@@ -90,6 +90,6 @@ person read machinery to find the work.
 ## Accessibility
 
 Every status has a glyph and a word, never color alone, and `NO_COLOR` is honored. The keyboard
-does everything; the mouse does the harmless part of it: it goes to things, scrolls, copies and
-resizes, and answers or starts nothing. Every screen works at 80×24, and
+does everything; the mouse does the harmless part of it: it goes to things, scrolls and
+copies, and answers or starts nothing. Every screen works at 80×24, and
 the layout holds from 60×20 up. Only what is moving is animated.

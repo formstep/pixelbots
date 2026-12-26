@@ -2,8 +2,9 @@
 
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
-older drawing, ADR 54 or ADR 55 says something else. Not built yet: cards #149, #171, #172, #179, #182, #183
-and #184 build it, and correct the older documents as they do.
+older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
+it (but for `files`, `routines` and `used`), the projects page and their keys. Not built yet: cards #171, #172,
+#179, #182, #183 and #184 build the rest, and correct the older documents as they do.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 

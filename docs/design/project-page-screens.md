@@ -1,5 +1,12 @@
 # A project is one page: every screen and every key
 
+Since 2026-12-26 [terminal-after-review-screens.md](terminal-after-review-screens.md) holds where this says
+something else, and card #149 built its page of a project: only the columns, with the rows `chat` and `about`
+over them. Gone from here are the list at the left and all its rules (parts 1, 3 and 4), `4 quiet` (part 2),
+`b` and the rows under the columns (part 5), `^j/^k` (part 6), and an ask that stands beside a list which has
+the keys. What part 6 says of drafts, of messages that weren't posted and of cards that can't be opened still
+holds. The next two paragraphs tell how it was before.
+
 Status: designer's drawings for card #146, accepted by Onur on 2026-12-25 with the seven changes below.
 Card #147 built Travis's tab across the whole width (part 7, but for what waits at the end of his chat) and
 the overview (part 2), with their keys. Card #148 built a project's page (parts 1 to 4, and its keys in part 6);
@@ -27,6 +34,8 @@ builds what it describes, so that those documents don't describe screens nobody 
    the chat.
 
 ## 1. A project with 40 cards
+
+Gone since card #149, with all its rules.
 
 80×24, with the keys on the list:
 
@@ -289,6 +298,8 @@ Its columns keep their names and order. What a column acts as decides whether it
 
 ## 3. Without colour, 80×24
 
+Gone since card #149.
+
 ```
    forge   ✹ Travis  projects  files  factory  settings    ◆ 3 waiting   acme
 ─────────────────────━━━━━━━━───────────────────────────────────────────────────
@@ -321,6 +332,8 @@ Its columns keep their names and order. What a column acts as decides whether it
 - An ask's box has its `│` edge. The keys of an ask that takes none are regular, and those of one that does are bold.
 
 ## 4. 60×20: one level at a time
+
+Gone since card #149, but for its rule about the header.
 
 ```
    ✹ Travis projects files factory settings   ◆ 3 waiting
@@ -373,6 +386,8 @@ Its columns keep their names and order. What a column acts as decides whether it
 - **The header:** when the tabs don't fit one column apart, `forge` and its gap go. Then the lead's name is cut, to 8 cells at least. The count never goes.
 
 ## 5. The columns, behind `b`
+
+Never built like this: since card #149 the columns are the project's page, and there are none of all projects.
 
 **One project,** 80×24:
 
@@ -446,6 +461,8 @@ Its columns keep their names and order. What a column acts as decides whether it
 - **No cards, loading, failed, off:** as the board has them today.
 
 ## 6. The keys
+
+The keys of a project's pages are in terminal-after-review-screens.md, "Every key".
 
 **Three levels:** the right side (prompt, a card's text or its ask), then its cards, then all projects. `esc` goes one out.
 

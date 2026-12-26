@@ -1138,6 +1138,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     the factory's name. Its words are in the spec's §6.1 and §17, in DESIGN.md, PRODUCT.md and the guide.
     Each place says when what was said there loads or didn't, and a message that wasn't posted is its draft
     again. An ask that's too tall is cut before words a bot set apart with blanks.
+  - **A project is one page, 3: only the columns** (card #149, ADR 54 as you changed it on 2026-12-26; no
+    change to the protocol, the database or what bots may do). A project opens on its cards in columns, with
+    the rows `chat` and `about` over them, and each of these opens over the whole width. The list beside the
+    chat goes, and with it `b`, `^j/^k`, `p`, the `board` tab and the list's width in Settings. A `tui.toml`
+    that still names them loads. A message from a card's page ends in `from projects · #61`; forged still
+    reads the old `from board` line of an older TUI as Forge's own, so a stop sent from there is a stop. Its
+    words are in the spec's §17, DESIGN.md, PRODUCT.md, ADR 50 and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

@@ -11,8 +11,8 @@ it. Asked whether a chat with Travis should replace `#all`, Onur said: "Yes, I a
 
 ## Decision
 
-1. The factory has one chat outside its projects: the lead's. It's first in the sidebar, under his name.
-   `#all` and the lead's own chat become this one place.
+1. The factory has one chat outside its projects: the lead's. It's the first tab, under his name (since
+   ADR 54; it was first in the sidebar). `#all` and the lead's own chat become this one place.
 2. What you write there is his to answer. `@developer` and `@all` still work there.
 3. A prompt under a page that belongs to no project sends there.
 4. A routine, a workflow or a notice with no card and no project writes in the main project.
@@ -24,4 +24,4 @@ it. Asked whether a chat with Travis should replace `#all`, Onur said: "Yes, I a
 - One place less to explain, and one rule less for where a message goes.
 - "A factory with no lead works as before" (ADR 47) no longer holds.
 - The messages of `#all` stay readable: they're the start of the lead's chat.
-- The board that shows every project's cards doesn't hang on `#all`. It's the board's own view.
+- The terminal has no board of every project's cards any more (ADR 54, since 2026-12-26).

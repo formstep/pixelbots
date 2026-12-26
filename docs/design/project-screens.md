@@ -6,8 +6,8 @@ page. Where things stand and which keys go there is in
 
 Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 3
 and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. Since card #148
-the sidebar is gone, and parts 1 and 3 stand at the right of a project's list. Where a drawing still has the
-sidebar, read the list of project-page-screens.md, part 1, in its place. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
+the sidebar is gone, and since card #149 parts 1 and 3 have the whole width and nothing stands beside them
+([terminal-after-review-screens.md](terminal-after-review-screens.md)). It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
 and wait for Onur's word.
 
 Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: projects nobody
@@ -27,9 +27,8 @@ Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gi
 It's the chat's page about one card: the card's title and one line of facts stay at the top, and
 everything else is one text in time order. What the card asks for is its first message.
 
-It stands at the right of its project's list, and under 64 columns across the page, as drawn here. Where a
-footer below says `esc board` it's `esc its cards` now. The row that points up names `pgup` while the keys are
-on the list, and `home` in the card's text.
+It stands across the whole page, and its facts begin with its project. Where a footer below says `esc board`
+it's `esc back` now, to the project's page.
 
 ### a. In Backlog, with a note of yours
 
