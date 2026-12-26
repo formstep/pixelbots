@@ -43,7 +43,9 @@ pub enum ApprovalCommand {
         /// Run this command instead of the one asked; it's checked again.
         #[arg(long)]
         command: Option<String>,
-        /// Say why, with `deny`: the bot reads it as its call's result.
+        /// Say why, with `deny`: the bot reads it as its call's result. Of
+        /// whether a card is done, what's missing: it's written on the card
+        /// as your message, and its bot works on.
         #[arg(long, value_name = "WORDS")]
         say: Option<String>,
     },
