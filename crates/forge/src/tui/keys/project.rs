@@ -5,7 +5,7 @@
 
 use super::hint::{self, Goes, Hint};
 use super::stops::Stops;
-use crate::tui::app::{App, Effect, Focus, Request};
+use crate::tui::app::{App, Effect, Focus};
 use crate::tui::page_prompt::Said;
 use crate::tui::view;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -38,15 +38,14 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.scroll_chat(-1),
             KeyCode::Down | KeyCode::Char('j') => self.scroll_chat(1),
-            KeyCode::Esc => self.back_to_project(),
+            KeyCode::Esc => {
+                self.back_to_project();
+                Vec::new()
+            }
             // Pauses the card's workflow run, or lets one you paused go on;
             // never one a step paused, which asks you.
             KeyCode::Char(' ') if !self.board.awaiting => self.hold_card(),
-            KeyCode::Char('y') => {
-                let run = self.may_go_on_here().into_iter();
-                run.map(|run| Effect::Request(Request::GoOn(vec![run])))
-                    .collect()
-            }
+            KeyCode::Char('y') => self.let_it_go_on_here(),
             _ => Vec::new(),
         }
     }

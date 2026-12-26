@@ -10,15 +10,20 @@ use crate::tui::install::TemplateCall;
 use crate::tui::install::tests::{preview, shown};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{ctrl, hint_line, press, run, with_bots};
+use crate::tui::mouse::tests::click;
 use crate::tui::places::{Place, View};
 use crate::tui::project::tests::resize;
 use crate::tui::projects::tests::{listed, shop};
+use crate::tui::view::tests::composer_area;
 use crate::tui::waiting::Item;
 use forge_proto::{BoardInfo, RunStatus, WaitReason};
 use ratatui::crossterm::event::KeyCode;
+use std::time::Instant;
 
 /// Makes an app on the page its case is about.
 type Page = fn() -> App;
+/// A way into the page from out of it.
+type Way<'a> = &'a dyn Fn(&mut App) -> Vec<Effect>;
 
 /// Whether `effects` answer something.
 fn answers(effects: &[Effect]) -> bool {
@@ -181,6 +186,26 @@ fn a_form_has_the_keys_only_in_the_page() {
         assert!(app.install.is_some());
         settle(&mut app);
         assert!(installs(&press(&mut app, KeyCode::Enter)), "{size:?}");
+
+        // Nor however else you come there, once the form has long been read.
+        let by_tab = |app: &mut App| press(app, KeyCode::Tab);
+        let by_a_click = |app: &mut App| {
+            let area = composer_area(app, size.0, size.1).expect("a prompt");
+            click(app, area.as_position())
+        };
+        let ways: [Way<'_>; 2] = [&by_tab, &by_a_click];
+        for way in ways.iter().filter(|_| focus == Focus::Navigating) {
+            let mut app = shown(preview(1));
+            resize(&mut app, size);
+            app.put_keys(focus);
+            settle(&mut app);
+            assert!(!installs(&way(&mut app)), "{size:?}");
+            assert!(!app.out_of_the_page(), "{size:?}");
+            app.drawn(Instant::now());
+            assert!(!installs(&press(&mut app, KeyCode::Enter)), "{size:?}");
+            settle(&mut app);
+            assert!(installs(&press(&mut app, KeyCode::Enter)), "{size:?}");
+        }
 
         let mut app = asking();
         resize(&mut app, size);

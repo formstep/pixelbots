@@ -32,7 +32,7 @@ impl App {
         }
         match key.code {
             // The way out leaves it where it is.
-            KeyCode::Esc if self.screen == Screen::Card => return self.back_to_project(),
+            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
             KeyCode::Esc => {
                 self.forget_mention();
                 self.go_out();

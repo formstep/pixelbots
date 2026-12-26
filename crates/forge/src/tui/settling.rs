@@ -38,7 +38,10 @@ impl App {
             _ => None,
         });
         let runs: Vec<u64> = match item {
-            Some(Item::GoOn) => may_go_on(&self.runs).iter().map(|run| run.number).collect(),
+            Some(Item::GoOn) if self.screen == Screen::Waiting => {
+                may_go_on(&self.runs).iter().map(|run| run.number).collect()
+            }
+            Some(Item::GoOn) => self.may_go_on_here().into_iter().collect(),
             _ => Vec::new(),
         };
         let was = self.seen.take();
@@ -65,7 +68,7 @@ impl App {
 
     /// What asks you and is in view: the lit item on Waiting, while it's
     /// whole, or the ask on the page, also while you write what's missing
-    /// under it.
+    /// under it, or else whether an open card's run may go on.
     fn asks_in_view(&self) -> Option<Item> {
         if !self.in_view() {
             return None;
@@ -73,7 +76,7 @@ impl App {
         let ask = self.card().or_else(|| self.saying_whats_missing());
         let ask = ask.map(|ask| Item::Ask(ask.id));
         if self.screen != Screen::Waiting {
-            return ask;
+            return ask.or_else(|| self.may_go_on_here().map(|_| Item::GoOn));
         }
         let lit = self.waiting_selected().filter(|_| self.lit_is_whole());
         // One you've answered asks nothing more.

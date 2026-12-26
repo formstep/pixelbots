@@ -261,9 +261,10 @@ impl App {
             KeyCode::Esc => {
                 let was_missing = std::mem::take(&mut self.page_prompt.says_whats_missing);
                 if !was_missing && self.screen == Screen::Card {
-                    return self.back_to_project();
+                    self.back_to_project();
+                } else {
+                    self.put_keys(Focus::Within);
                 }
-                self.put_keys(Focus::Within);
             }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),

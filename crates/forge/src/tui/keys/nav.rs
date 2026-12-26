@@ -52,8 +52,13 @@ struct Left {
 impl App {
     /// Show `screen` of the place you're in, with the keys on `focus` or on
     /// the nearest there is; what it shows is loaded.
+    #[cfg(test)]
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
+        let comes = self.screen != screen;
         self.turn_to(screen, focus);
+        if comes && screen == Screen::Factory {
+            self.factory_opened();
+        }
         self.settle_project();
         self.load_shown()
     }
@@ -73,9 +78,6 @@ impl App {
         if self.screen != screen {
             self.left_page();
             self.folds.left();
-            if screen == Screen::Factory {
-                self.factory_opened();
-            }
         }
         if screen != Screen::Card {
             self.leave_card();
@@ -255,7 +257,8 @@ impl App {
 
     /// If the place you were in isn't there any more, now that there are
     /// others than those `before`: the next one, or the last. The prompt's
-    /// rule says which went.
+    /// rule says which went, so unless you were among the places its page is
+    /// on screen, also where only they are a step out of it.
     pub(in crate::tui) fn leave_place_gone(&mut self, before: &[Place]) -> Vec<Effect> {
         let lit = self.place_lit();
         let places = self.places();
@@ -274,6 +277,9 @@ impl App {
         };
         self.unsay();
         let effects = self.go_to_place(next, focus);
+        if focus != Focus::Places && !self.page_on_screen() {
+            self.put_keys(Focus::Within);
+        }
         // What you began to write there or elsewhere may have moved with it.
         let says = match self.page_said() {
             Some(Said::DraftKept(of)) if of.as_ref() == Some(&name) => return effects,
@@ -340,7 +346,6 @@ impl App {
     /// `⏎` into the page: a chat is written in, any other has its keys.
     fn go_in(&mut self) {
         self.asks.unpick();
-        self.forms_unseen();
         match self.screen {
             Screen::Chat => self.put_keys(Focus::Typing),
             _ if self.nothing_to_show() => {}

@@ -40,9 +40,14 @@ impl App {
         self.keys.0
     }
 
-    /// Put the keys on `wanted`, or on the nearest there is in this place.
+    /// Put the keys on `wanted`, or on the nearest there is in this place. A
+    /// form they come to from out of the page settles anew.
     pub(in crate::tui) fn put_keys(&mut self, wanted: Focus) {
+        let was_out = self.out_of_the_page();
         self.keys.0 = self.nearest(wanted);
+        if was_out && !self.out_of_the_page() {
+            self.forms_unseen();
+        }
     }
 
     /// The place or the terminal's size changed: the keys stay on their step
