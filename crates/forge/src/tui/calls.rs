@@ -4,6 +4,7 @@
 
 mod board;
 mod each;
+mod no;
 mod posts;
 mod project_files;
 mod projects;
@@ -18,7 +19,6 @@ use super::knowledge::{KnowledgeCall, KnowledgeMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
 use super::routines::{RoutineCall, RoutinesMsg};
-use super::saying_no::No;
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
@@ -28,7 +28,7 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MacSettings,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MacSettings,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
@@ -197,7 +197,7 @@ async fn call(
             return Ok(Some(resolve(client, params).await));
         }
         Request::SayNo { no, command } => {
-            return Ok(Some(say_no(client, factory, no, command).await));
+            return Ok(Some(no::say(client, factory, no, command).await));
         }
         Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
         Request::GitRestore(id) => {
@@ -699,24 +699,6 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
     }
 }
 
-/// Say no to an ask and why; a refusal gives your words back.
-async fn say_no(client: &Client, factory: Option<String>, no: No, command: Option<String>) -> Msg {
-    let id = no.to.id;
-    let params = ApprovalResolveParams {
-        factory,
-        id,
-        answer: GrantScope::Deny,
-        command,
-        words: Some(no.words.clone()),
-    };
-    match resolve(client, params).await {
-        Msg::Answered {
-            reply: Err(why), ..
-        } => Msg::NoRefused { no, why },
-        taken => taken,
-    }
-}
-
 /// Replace a skill change's text; its card shows the new text once
 /// `approval.edited` comes.
 async fn edit_text(
@@ -766,7 +748,8 @@ mod tests {
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
     use crate::tui::project_files::{ProjectFilesCall, ProjectFilesMsg};
-    use crate::tui::saying_no::NoTo;
+    use crate::tui::saying_no::{No, NoTo};
+    use forge_proto::GrantScope;
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {

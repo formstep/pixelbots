@@ -37,6 +37,8 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 _ => "deny",
             });
             let mut keys = Vec::from_iter(does.map(|does| Hint::new("⏎", does)));
+            // Here what you came for stays longer.
+            keys.extend(stops(app).map(|stops| stops.going(Goes::First)));
             keys.push(hint::way_out("back"));
             keys
         }
@@ -168,15 +170,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 None => sends_to(app),
             };
             let mut keys = vec![Hint::new("⏎", enter)];
-            // Only while something goes on here for it to stop.
-            if let Some(stops) = app.to_stop() {
-                let does = match stops {
-                    Stops::Run(_) => "stop run",
-                    Stops::RollCall(_) => "stop reading",
-                    Stops::ComingIn(_) => TAKE_BACK,
-                };
-                keys.push(hint::stop(app, does));
-            }
+            keys.extend(stops(app));
             // Empty, the composer says itself what you could write.
             if mode != ComposerMode::Empty {
                 keys.push(Hint::new("@", "a bot").going(Goes::First));
@@ -187,6 +181,16 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
             keys
         }
     }
+}
+
+/// `^c` while you write, only while something goes on here for it to stop.
+fn stops(app: &App) -> Option<Hint> {
+    let does = match app.to_stop()? {
+        Stops::Run(_) => "stop run",
+        Stops::RollCall(_) => "stop reading",
+        Stops::ComingIn(_) => TAKE_BACK,
+    };
+    Some(hint::stop(app, does))
 }
 
 /// `⏎` on a message: whom or what it goes to.

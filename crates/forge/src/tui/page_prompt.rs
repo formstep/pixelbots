@@ -116,9 +116,8 @@ pub enum Said {
     FileRemoved,
     /// The place you were in, by its name, isn't there any more.
     PlaceGone(String),
-    /// Why your no wasn't: its ask is gone, and your words stand in `place`,
-    /// which isn't on screen.
-    NoNotSent { place: String, why: String },
+    /// Your no may have arrived or not, and what's known of it.
+    InDoubt(String),
     /// The ask you had begun to write about went, and what you wrote is in
     /// `place` now.
     Moved { what: Written, place: String },

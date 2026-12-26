@@ -14,7 +14,7 @@ use super::board::Listed;
 use super::not_done::whether_done;
 use super::page_prompt::{Said, Written};
 use super::waiting::Item;
-use forge::text::{card_of, clean};
+use forge::text::{at_place, card_of, clean};
 use forge_proto::{ApprovalInfo, Ask, GrantScope, LEAD_CHAT};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -41,6 +41,25 @@ enum Whose {
 pub struct No {
     pub to: NoTo,
     pub words: String,
+}
+
+/// What's known of a no that forged didn't say it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    /// It didn't take it.
+    NotSent,
+    /// The connection ended before it could say.
+    InDoubt,
+}
+
+impl Fate {
+    /// `what`, with the sign the prompt's rule has for it.
+    fn said(self, what: String) -> Said {
+        match self {
+            Self::NotSent => Said::Refused(what),
+            Self::InDoubt => Said::InDoubt(what),
+        }
+    }
 }
 
 impl NoTo {
@@ -107,10 +126,11 @@ impl App {
     }
 
     /// `n` on ask `id`: the keys go to the prompt that's here, with what you
-    /// wrote for that ask before and didn't send.
-    pub(super) fn say_no(&mut self, id: u64) {
+    /// wrote for that ask before and didn't send. `false` if it takes no
+    /// words.
+    pub(super) fn say_no(&mut self, id: u64) -> bool {
         let Some(to) = self.asks.get(id).and_then(NoTo::of) else {
-            return;
+            return false;
         };
         // What you write is the answer now, and nothing picked is.
         self.asks.unpick();
@@ -121,6 +141,7 @@ impl App {
         let text = words.as_str().into();
         self.composer = Composer::SayingNo { to, text };
         self.put_keys(Focus::Typing);
+        true
     }
 
     /// A key while you write why.
@@ -202,7 +223,7 @@ impl App {
     /// The ask of `no` is gone: its words stand where it stood, and the
     /// prompt's rule says so where that's out of view.
     pub(super) fn words_went(&mut self, no: &No) {
-        let place = self.say_what_wasnt_sent(no);
+        let place = self.say_what_was_written(no, Fate::NotSent);
         self.page_prompt.words_went = Some((place, Written::Words));
     }
 
@@ -222,36 +243,70 @@ impl App {
         }
     }
 
-    /// forged didn't take `no`, and why. If you've pressed nothing since,
-    /// your words are in the prompt again. Else they wait with the ask, and
-    /// it's said where you are and where that stands.
+    /// forged didn't take `no`, and why.
     pub(super) fn no_refused(&mut self, no: No, why: &str) -> Vec<Effect> {
+        self.no_came_back(no, why, Fate::NotSent);
+        Vec::new()
+    }
+
+    /// The connection ended before forged's answer to `no`, and why. Whether
+    /// its ask is still there shows once the asks are listed again: your
+    /// words wait for that.
+    pub(super) fn no_in_doubt(&mut self, no: No, why: String) -> Vec<Effect> {
+        let name = no.to.name();
+        let ended = why.trim_end_matches('.');
+        let says = format!("{name} may not have arrived: {ended}");
+        self.say_on_page(Said::InDoubt(says));
+        self.asks.doubt(no, why);
+        Vec::new()
+    }
+
+    /// The asks were listed: what's known now of the nos in doubt.
+    pub(super) fn settle_doubts(&mut self) {
+        for (no, why) in self.asks.take_doubts() {
+            self.no_came_back(no, &why, Fate::InDoubt);
+        }
+    }
+
+    /// `no` is yours again, and why. If you've pressed nothing since, your
+    /// words are in the prompt again. Else they wait with the ask, and it's
+    /// said where you are and where that stands.
+    fn no_came_back(&mut self, no: No, why: &str, fate: Fate) {
         self.asks.refused(no.to.id);
         let why = why.trim_end_matches('.');
         let (whole, its_ask) = no.to.in_a_sentence();
         let name = no.to.name();
         let Some(ask) = self.asks.still(&no.to).map(|ask| ask.id) else {
-            let place = self.say_what_wasnt_sent(&no);
-            let why = format!("{its_ask} is gone");
-            if self.shows(&place) {
-                self.refuse(format!("{name} wasn't sent: {why}"));
-            } else {
-                self.say_on_page(Said::NoNotSent { place, why });
-            }
-            return Vec::new();
+            let place = self.say_what_was_written(&no, fate);
+            // The place first: a narrow window cuts the reason.
+            let says = match (fate, self.shows(&place)) {
+                (Fate::NotSent, true) => format!("{name} wasn't sent"),
+                (Fate::NotSent, false) => format!("not sent, your words are {}", at_place(&place)),
+                (Fate::InDoubt, true) => format!("{name} may have arrived"),
+                (Fate::InDoubt, false) => {
+                    format!("may have arrived, your words are {}", at_place(&place))
+                }
+            };
+            return self.say_on_page(fate.said(format!("{says}: {its_ask} is gone")));
         };
         let waits = self.asks.was_said_last(no.to.id) && self.goes_to_ask(ask);
         let place = self.place_of(&no.to);
         self.asks.keep_words(no);
         if waits {
             self.say_no(ask);
-            self.refuse(why.into());
+            self.say_on_page(match fate {
+                Fate::NotSent => fate.said(why.into()),
+                Fate::InDoubt => fate.said(format!("may not have arrived: {why}")),
+            });
         } else {
-            self.refuse(format!("{name} wasn't sent: {why}"));
+            let didnt = match fate {
+                Fate::NotSent => "wasn't sent",
+                Fate::InDoubt => "may not have arrived",
+            };
+            self.say_on_page(fate.said(format!("{name} {didnt}: {why}")));
             let there = format!("Your words are there when you press n on {its_ask}.");
-            self.note_in(place, &format!("{whole} wasn't sent: {why}. {there}"));
+            self.note_in(place, &format!("{whole} {didnt}: {why}. {there}"));
         }
-        Vec::new()
     }
 
     /// Whether ask `id` is on the page that's here; on Waiting it's lit.
@@ -264,11 +319,15 @@ impl App {
 
     /// The words of `no`, whose ask is gone, in a line where it stood: the
     /// place that's in.
-    fn say_what_wasnt_sent(&mut self, no: &No) -> String {
+    fn say_what_was_written(&mut self, no: &No, fate: Fate) -> String {
         let (whole, its_ask) = no.to.in_a_sentence();
         let place = self.place_of(&no.to);
         let words = no.words.trim();
-        let says = format!("{whole} wasn't sent: {its_ask} is gone. You wrote: {words}");
+        let what = match fate {
+            Fate::NotSent => format!("{whole} wasn't sent"),
+            Fate::InDoubt => format!("Forge doesn't know whether {} arrived", no.to.name()),
+        };
+        let says = format!("{what}: {its_ask} is gone. You wrote: {words}");
         self.note_in(place.clone(), &says);
         place
     }

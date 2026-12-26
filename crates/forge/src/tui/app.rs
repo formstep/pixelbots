@@ -385,6 +385,7 @@ impl App {
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
             Msg::NoRefused { no, why } => self.no_refused(no, &why),
+            Msg::NoInDoubt { no, why } => self.no_in_doubt(no, why),
         }
     }
 
@@ -795,6 +796,7 @@ impl App {
             self.words_went(&no);
         }
         self.settle_no();
+        self.settle_doubts();
         if matches!(self.composer, Composer::AskEdit { id, .. } if self.asks.get(id).is_none()) {
             self.take_draft_back();
         }

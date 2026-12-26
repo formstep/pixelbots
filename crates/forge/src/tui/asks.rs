@@ -30,6 +30,9 @@ pub struct Asks {
     picked: Option<(u64, Act)>,
     /// What you wrote for a no and didn't send, one for an ask.
     unsent: Vec<No>,
+    /// The nos forged may have taken: the connection ended before it said so,
+    /// as is said beside each.
+    in_doubt: Vec<(No, String)>,
     /// The ask you said no to last, until your next key or click: refused
     /// before that, the no is yours to write on.
     said_last: Option<u64>,
@@ -125,6 +128,17 @@ impl Asks {
         let its = |no: &No| no.to.is_for_the_ask_of(to);
         let at = self.unsent.iter().position(its)?;
         Some(self.unsent.remove(at).words)
+    }
+
+    /// forged may have taken `no`, or not, and `why` that isn't known.
+    pub fn doubt(&mut self, no: No, why: String) {
+        self.in_doubt.push((no, why));
+    }
+
+    /// The nos in doubt, now that a new list says of each whether it's still
+    /// asked.
+    pub fn take_doubts(&mut self) -> Vec<(No, String)> {
+        std::mem::take(&mut self.in_doubt)
     }
 
     /// forged refused your answer: the ask is yours again.

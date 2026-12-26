@@ -5,13 +5,15 @@
 use super::rows;
 use crate::tui::app::{App, Msg};
 use crate::tui::card_page::tests::{BIG, SMALL, Size, resize};
-use crate::tui::keys::tests::{press, type_text};
+use crate::tui::keys::asks::tests::settle;
+use crate::tui::keys::tests::{press, run, type_text};
 use crate::tui::not_done::tests::waiting;
 use crate::tui::saying_no::tests::{
-    in_a_chat, on_a_card, on_waiting, refused, with_a_draft, written,
+    cut_off, in_a_chat, on_a_card, on_waiting, refused, with_a_draft, written,
 };
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
+use forge_proto::RunStatus;
 use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App, &'static str);
@@ -128,6 +130,39 @@ Your no to developer wasn't sent: its ask is gone.
             })
         },
         "── × not sent, your words are on #80: its ask is gone ──",
+    ),
+    (
+        "Cut off before the answer",
+        || cut_off(on_waiting()),
+        "── ! your no to developer may not have arrived: forged closed the connection ───",
+    ),
+    (
+        "Cut off, and its ask is gone, on Waiting",
+        || {
+            let mut app = cut_off(on_waiting());
+            app.update(Msg::Asks(Vec::new()));
+            app
+        },
+        "── ! may have arrived, your words are on #80: its ask is gone ──",
+    ),
+    (
+        "The same, in its chat",
+        || {
+            let mut app = cut_off(in_a_chat());
+            app.update(Msg::Asks(Vec::new()));
+            app
+        },
+        "── ! your no to developer may have arrived: its ask is gone ──",
+    ),
+    (
+        "While a run goes on there",
+        || {
+            let mut app = in_a_chat();
+            app.update(Msg::Runs(vec![run(4, "shop", RunStatus::Waiting)]));
+            settle(&mut app);
+            written(app, "")
+        },
+        "   ⏎ deny   ^c stop run   esc back",
     ),
     (
         "Refused",

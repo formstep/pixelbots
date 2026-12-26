@@ -277,6 +277,29 @@ fn whats_said_where_you_write() {
     }
 }
 
+/// `^c` does there what it does while you write a message, and the footer
+/// says so, also once the ask is gone.
+#[test]
+fn the_footer_names_what_ctrl_c_stops_as_you_write() {
+    use crate::tui::keys::tests::run;
+    use forge_proto::RunStatus;
+    for (there, place) in [(in_a_chat as fn() -> App, "shop"), (on_a_card, "#80")] {
+        let mut app = there();
+        app.update(Msg::Runs(vec![run(4, place, RunStatus::Running)]));
+        settle(&mut app);
+        let mut app = written(app, WHY);
+        assert_eq!(hint_line(&app), "⏎ deny · ^c stop run · esc back");
+        assert_shows(&app, "⏎ deny ^c stop run esc back");
+        app.update(Msg::Asks(Vec::new()));
+        assert_eq!(hint_line(&app), "^c stop run · esc back");
+        let stop = Effect::Request(Request::Cancel(4));
+        assert_eq!(ctrl(&mut app, 'c'), [stop]);
+        assert_eq!(app.composer.text(), WHY, "you write on");
+        app.update(Msg::Runs(vec![run(4, place, RunStatus::Cancelled)]));
+        assert_eq!(hint_line(&app), "esc back");
+    }
+}
+
 /// Someone you name doesn't start by it, and the rule says so.
 #[test]
 fn the_rule_says_who_isnt_started_by_what_you_write() {
@@ -867,6 +890,80 @@ fn refused_in_another_chat_or_card_the_rule_says_where_the_words_are() {
             assert!(app.shows_a_place(), "{place}");
             assert_shows(&app, &format!("× not sent, your words are {at}: {why}"));
         }
+    }
+}
+
+/// `app` after `⏎` on a no with [`WHY`], the connection ending before forged's
+/// answer.
+pub(crate) fn cut_off(app: App) -> App {
+    let mut app = written(app, WHY);
+    let mut sent = press(&mut app, KeyCode::Enter).into_iter();
+    let Some(Effect::Request(Request::SayNo { no, .. })) = sent.next() else {
+        panic!("no no was sent");
+    };
+    let why = "forged closed the connection".to_string();
+    app.update(Msg::NoInDoubt { no, why });
+    app
+}
+
+/// Nothing says it wasn't sent: forged may have taken it.
+#[test]
+fn cut_off_before_the_answer_it_may_have_arrived() {
+    for (at, there, id) in PLACES {
+        let (whose, its) = if id == 7 {
+            ("no to developer", "its ask")
+        } else {
+            ("\"not yet\" on #80", "the ask")
+        };
+        let place = if at == "a permission in a chat" {
+            "shop"
+        } else {
+            "#80"
+        };
+        let says = "may not have arrived: forged closed the connection";
+        let asked: Vec<ApprovalInfo> = there().asks.iter().cloned().collect();
+        let cut = || {
+            let app = cut_off(there());
+            assert_shows(&app, &format!("! your {whose} {says}"));
+            assert_eq!(app.no_to(), None, "{at}: until the asks are listed");
+            app
+        };
+
+        // It still asks, and you've done nothing since.
+        let mut app = cut();
+        show(&mut app, asked.clone());
+        assert_eq!(app.composer.text(), WHY, "{at}");
+        assert_shows(&app, "! may not have arrived: forged closed");
+        let sent = press(&mut app, KeyCode::Enter);
+        assert!(no_with(&sent, id, WHY), "{at}: {sent:?}");
+
+        // The same, and you went on.
+        let mut app = cut();
+        press(&mut app, KeyCode::PageUp);
+        show(&mut app, asked);
+        assert_eq!(app.no_to(), None, "{at}");
+        let there = format!("Your words are there when you press n on {its}.");
+        let line = format!("Your {whose} {says}. {there}");
+        assert_eq!(said_in(&app, place), line, "{at}");
+        settle(&mut app);
+        assert_eq!(written(app, "").composer.text(), WHY, "{at}");
+
+        // It's gone.
+        let mut app = cut();
+        app.update(Msg::Asks(Vec::new()));
+        let line = format!("Forge doesn't know whether your {whose} arrived: {its} is gone.");
+        let line = format!("{line} You wrote: {WHY}");
+        assert_eq!(said_in(&app, place), line, "{at}");
+        let rule = if app.shows(place) {
+            format!("! your {whose} may have arrived: {its} is gone")
+        } else {
+            format!("! may have arrived, your words are on #80: {its} is gone")
+        };
+        assert_shows(&app, &rule);
+        assert!(!shown(&app).contains("wasn't sent"), "{at}");
+        let lines = app.logs[place].entries.len();
+        app.update(Msg::Asks(Vec::new()));
+        assert_eq!(app.logs[place].entries.len(), lines, "{at}: once");
     }
 }
 

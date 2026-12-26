@@ -143,6 +143,12 @@ pub enum Msg {
         no: No,
         why: String,
     },
+    /// The connection ended, as this says, before forged's answer to a no of
+    /// yours: whether it took it shows once the asks are listed again.
+    NoInDoubt {
+        no: No,
+        why: String,
+    },
     Board(BoardMsg),
     Knowledge(KnowledgeMsg),
     ProjectFiles(ProjectFilesMsg),

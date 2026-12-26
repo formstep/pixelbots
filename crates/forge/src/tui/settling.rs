@@ -67,7 +67,8 @@ impl App {
     }
 
     /// What asks you and is in view: the lit item on Waiting, while it's
-    /// whole, or the ask on the page, also while you write under it, or else whether an open card's run may go on.
+    /// whole, or the ask on the page, also while you write under it, or else
+    /// whether an open card's run may go on.
     fn asks_in_view(&self) -> Option<Item> {
         if !self.in_view() {
             return None;
