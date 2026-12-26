@@ -8,7 +8,7 @@ use crate::tui::card_page::tests::{
     BIG, SMALL, asks_for, at, at_work, change, detailed, in_backlog, resize, row_of, rows,
 };
 use crate::tui::keys::tests::{hint_line, press};
-use forge_proto::{CardWorkflowRun, WorkflowStatus};
+use forge_proto::{CardRun, CardWorkflowRun, WaitReason};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
@@ -117,6 +117,30 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
             });
         });
         assert_eq!(line, format!("✢ developer · {says}"));
+    }
+    // A step's run that a limit stopped, while the workflow run goes on.
+    // Once that's over, a run it waits for isn't a step's.
+    let (runs, over) = (WorkflowStatus::Running, WorkflowStatus::Completed);
+    for (why, status, says) in [
+        (WaitReason::Provider, runs, " waits for Claude"),
+        (WaitReason::GoOn, runs, " can go on"),
+        (WaitReason::GoOn, over, ""),
+    ] {
+        let line = facts(&|card| {
+            card.run = Some(CardRun {
+                number: 152,
+                bot: "developer".into(),
+                status: RunStatus::Waiting,
+                wait_reason: Some(why),
+            });
+            card.workflow_run = Some(CardWorkflowRun {
+                number: 3,
+                workflow: "feature".into(),
+                status,
+                you_paused: false,
+            });
+        });
+        assert_eq!(line, format!("✢ developer · workflow feature{says}"));
     }
 }
 

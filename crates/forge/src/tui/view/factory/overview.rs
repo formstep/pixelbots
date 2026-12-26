@@ -7,7 +7,7 @@ use super::{Line, Lines, limits, setup, usage, work};
 use crate::tui::factory::{Group, Grouped, Item};
 use crate::tui::markup::gist;
 use crate::tui::view::text::{cell, tail_cut};
-use forge::cards::CAN_GO_ON;
+use forge::cards::{CAN_GO_ON, WAITS_FOR_CLAUDE};
 use forge::columns::wide;
 use forge::routines::starts;
 use forge::text::{clean, flowing};
@@ -104,10 +104,10 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
     let (app, t) = (lines.app, lines.t);
     let run = app.run_numbered(*run)?;
     let status = forge::cards::shown(run.status, run.wait_reason);
-    let look = forge::glyphs::run(status);
+    let look = forge::cards::look(run.status, run.wait_reason);
     let (stands, style) = match status {
         RunStatus::Running => (lasted(app.now_ms - run.created_at_ms), t.muted),
-        RunStatus::Waiting => (waits(run.wait_reason).into(), t.accent),
+        RunStatus::Waiting => (waits(run.wait_reason).into(), t.tone(look.tone)),
         other => (other.to_string(), t.tone(look.tone)),
     };
     // What it read from outside holds it back while it works: said whole,
@@ -145,7 +145,7 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
 /// What a run waits for, in a few words.
 fn waits(why: Option<WaitReason>) -> &'static str {
     match why {
-        Some(WaitReason::Provider) => "waits for Claude",
+        Some(WaitReason::Provider) => WAITS_FOR_CLAUDE,
         Some(WaitReason::GoOn) => CAN_GO_ON,
         Some(WaitReason::Start) => "Claude Code doesn't start",
         Some(

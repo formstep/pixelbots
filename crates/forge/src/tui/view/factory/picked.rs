@@ -155,7 +155,7 @@ fn recent_runs<'a>(
     };
     let mut rows = vec![Row::blank(), Row::text(0, heading, t.muted)];
     rows.extend(runs.take(MOST).map(|run| {
-        let look = forge::glyphs::run(forge::cards::shown(run.status, run.wait_reason));
+        let look = forge::cards::look(run.status, run.wait_reason);
         let mut words = vec![format!("run #{} {}", run.number, run.status)];
         if whose == Whose::Anyones {
             words.insert(0, clean(&run.bot));

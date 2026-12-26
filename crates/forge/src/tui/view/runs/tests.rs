@@ -1,8 +1,9 @@
-use super::super::tests::{app, detail, flat, screen, step};
-use super::Window;
+use super::super::tests::{app, buffer, detail, flat, screen, step};
+use super::{Theme, Window};
 use crate::tui::app::{Msg, Part};
 use crate::tui::keys::tests::{hint_line, press, run};
 use forge_proto::{RunStatus, StepKind, StepStatus, WaitReason};
+use ratatui::buffer::Cell;
 use ratatui::crossterm::event::KeyCode;
 
 #[test]
@@ -577,6 +578,27 @@ fn a_run_that_waits_says_since_when_once() {
     let since = format!("since {}", forge::when::near(now, now));
     let text = screen(&app, 80, 40);
     assert!(text.contains(&since), "{since}: {text}");
+}
+
+/// It asks you nothing, so it has no mark, and its status stays in its column.
+#[test]
+fn a_run_that_waits_for_claude_has_no_mark() {
+    let mut app = app();
+    app.open_part(Part::Runs);
+    let mut limited = run(5, "all", RunStatus::Waiting);
+    limited.wait_reason = Some(WaitReason::Provider);
+    app.update(Msg::Runs(vec![limited]));
+    let text = screen(&app, 80, 40);
+    let row = "run #5    developer         waiting";
+    assert!(text.contains(row), "{text}");
+    let t = Theme::color();
+    let drawn = buffer(&app, &t, 80, 40);
+    let words = |line: &[Cell]| line.iter().map(Cell::symbol).collect::<String>();
+    let mut lines = drawn.content().chunks(80);
+    let line = lines.find(|line| words(line).contains(row));
+    let line = line.expect("its line");
+    let at = words(line).find("waiting").expect("its status");
+    assert_eq!(Some(line[at].fg), t.muted.fg);
 }
 
 /// A project's chat has its name, which is said once.

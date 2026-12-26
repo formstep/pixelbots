@@ -59,6 +59,18 @@ pub fn asks_to_go_on(status: RunStatus, wait: Option<WaitReason>) -> bool {
     status == RunStatus::Waiting && wait == Some(WaitReason::GoOn)
 }
 
+/// Whether a run that stands so waits for your Claude limit to reset.
+pub fn waits_for_claude(status: RunStatus, wait: Option<WaitReason>) -> bool {
+    status == RunStatus::Waiting && wait == Some(WaitReason::Provider)
+}
+
+/// Whether a run that stands so waits for you, and not for another bot's
+/// answer or for your Claude limit.
+pub fn waits_for_you(status: RunStatus, wait: Option<WaitReason>) -> bool {
+    let others = matches!(wait, Some(WaitReason::Question | WaitReason::Provider));
+    status == RunStatus::Waiting && !others
+}
+
 /// What a run waits for, where its details are said: `waits: budget`.
 pub fn waits(why: WaitReason) -> String {
     match why {

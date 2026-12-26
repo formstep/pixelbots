@@ -192,8 +192,11 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
         assignee: Some(Actor::You),
         ..card(11, Backlog, "Yours")
     };
+    let mut limited = works(4, RunStatus::Waiting);
+    limited.run.as_mut().expect("a run").wait_reason = Some(forge_proto::WaitReason::Provider);
     let mut app = on_board();
     for (card, says, style) in [
+        (limited, "✢  waits for Claude", t.muted),
         (works(1, RunStatus::Running), "● working", t.good),
         (works(2, RunStatus::Waiting), "◆ asks you", t.accent),
         (works(3, RunStatus::Failed), "× failed", t.bad),
@@ -219,6 +222,38 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
         let last = under.iter().rfind(|cell| cell.symbol() != " ");
         assert_eq!(last.map(|cell| cell.fg), style.fg, "{number}");
     }
+}
+
+/// The card names only its newest run, and an older one may ask you.
+#[test]
+fn a_card_that_waits_for_claude_still_says_that_an_older_run_asks_you() {
+    let mut app = on_board();
+    let limited = |number| {
+        let mut card = running(
+            card(number, CardColumn::InProgress, "Work"),
+            9,
+            RunStatus::Waiting,
+        );
+        card.run.as_mut().expect("a run").wait_reason = Some(forge_proto::WaitReason::Provider);
+        card
+    };
+    cards_are(&mut app, vec![limited(1), limited(2)]);
+    let older = |number, card, why| forge_proto::RunSummary {
+        card: Some(card),
+        wait_reason: why,
+        ..crate::tui::keys::tests::run(number, "all", RunStatus::Waiting)
+    };
+    app.update(Msg::Runs(vec![
+        older(8, 2, Some(forge_proto::WaitReason::GoOn)),
+        older(7, 1, None),
+    ]));
+    let shown = screen(&app, 164, 44);
+    assert_eq!(shown.matches("◆ asks you").count(), 1, "{shown}");
+    assert_eq!(shown.matches("waits for Claude").count(), 1, "{shown}");
+    app.switch_details();
+    let shown = screen(&app, 164, 44);
+    assert!(shown.contains("◆ run #7 asks you"), "{shown}");
+    assert!(shown.contains("run #9 waits for Claude"), "{shown}");
 }
 
 /// A card whose run ended waits for your word; one that's done needs none,
