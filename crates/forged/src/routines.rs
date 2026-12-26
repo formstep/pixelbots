@@ -110,6 +110,8 @@ pub async fn look(
     if !watching::run_here(daemon, &loaded.factory) {
         return forget(daemon, host).await;
     }
+    // Read before anything it compares with.
+    let forgotten = host.store.read(routines::times_forgotten).await?;
     let (seen, branched) = see_branches(daemon, host, &loaded).await?;
     let (pulls, pulled) = match github {
         Github::Due => {
@@ -130,6 +132,7 @@ pub async fn look(
     let mut look = Look::new(daemon, host, loaded, seen);
     look.pulls = pulls;
     look.movers = movers;
+    look.forgotten = forgotten;
     let look = Arc::new(look);
     let now = look.now.as_millisecond();
     let (read, last) = (Arc::clone(&look), *host.seq.borrow());
@@ -285,6 +288,8 @@ struct Look {
     pulls: Vec<pulls::Pulls>,
     /// The runs that may have moved what was seen (ADR 13).
     movers: Movers,
+    /// How many times something seen had been forgotten when it began.
+    forgotten: i64,
     now: Timestamp,
 }
 
@@ -302,6 +307,7 @@ impl Look {
             seen,
             pulls: Vec::new(),
             movers: Movers::default(),
+            forgotten: 0,
             now: Timestamp::from_millisecond(daemon.now_ms()).unwrap_or(Timestamp::UNIX_EPOCH),
         }
     }
@@ -334,15 +340,20 @@ impl Look {
     }
 
     /// What happened since the last look, for each routine it's for.
+    ///
+    /// Nothing, and nothing is written down, if something seen was forgotten
+    /// since this look began: that would bring it back. The next look sees
+    /// the rest again, and what was forgotten for the first time.
     fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
+        if routines::times_forgotten(tx.conn())? != self.forgotten {
+            return Ok(Vec::new());
+        }
         let mut causes = self.logged(tx)?;
         for seen in self.seen.iter().filter(|s| s.is_news()) {
             let folder = &seen.folder.name;
-            // You unlinked it since they were listed, or said it's elsewhere:
-            // the next look is the first there.
-            if !self.host.local.folders().contains(&seen.folder)
-                || routines::watched_refs(tx.conn(), folder.as_str())? != seen.before
-            {
+            // You unlinked it since they were listed, or said it's elsewhere,
+            // and it's about to be forgotten: the next look is the first there.
+            if !self.host.local.folders().contains(&seen.folder) {
                 continue;
             }
             for moved in &seen.moved {
@@ -597,6 +608,11 @@ instruction = "Review it."
     /// A look at the folder `app` in `/a`, where `main` had `before` and has
     /// a new commit now: how many routines that's for.
     async fn look_at_a(daemon: &Daemon, host: &Arc<FactoryHost>, before: Option<&str>) -> usize {
+        taken(host, begun_at_a(daemon, host, before).await).await
+    }
+
+    /// That look, begun now and not yet written down.
+    async fn begun_at_a(daemon: &Daemon, host: &Arc<FactoryHost>, before: Option<&str>) -> Look {
         let seen = Seen {
             folder: Folder {
                 name: Slug::new("app").unwrap(),
@@ -610,7 +626,13 @@ instruction = "Review it."
                 sha: "new".into(),
             }],
         };
-        let look = Look::new(daemon, host, host.loaded().unwrap(), vec![seen]);
+        let mut look = Look::new(daemon, host, host.loaded().unwrap(), vec![seen]);
+        look.forgotten = host.store.read(routines::times_forgotten).await.unwrap();
+        look
+    }
+
+    /// How many routines what `look` saw is for, once it's written down.
+    async fn taken(host: &FactoryHost, look: Look) -> usize {
         let happened = host.write(2, move |tx| Ok(look.happened(tx)?.len()));
         happened.await.unwrap()
     }
@@ -640,11 +662,15 @@ instruction = "Review it."
         assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 1);
         assert_eq!(known(&host).await, Some(refs("new")));
 
-        // To the same folder.
-        let forget = || host.write(3, |tx| routines::forget_refs(tx, "app"));
-        forget().await.unwrap();
-        assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 0);
-        assert_eq!(known(&host).await, None);
+        // To the same folder, during a later look and during the first,
+        // before which nothing was known, as now.
+        for before in [Some("old"), None] {
+            let look = begun_at_a(&daemon, &host, before).await;
+            let forget = host.write(3, |tx| routines::forget_refs(tx, "app"));
+            forget.await.unwrap();
+            assert_eq!(taken(&host, look).await, 0, "{before:?}");
+            assert_eq!(known(&host).await, None, "{before:?}");
+        }
         // To another one, during the first look: nothing was known before
         // it, as now.
         link("/b");

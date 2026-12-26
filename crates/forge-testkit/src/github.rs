@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, oneshot};
 
 /// The most connections it serves at once.
 const MOST_AT_ONCE: usize = 32;
@@ -71,6 +71,8 @@ struct State {
     /// Changes with each change to the pull requests.
     version: u64,
     canned: Vec<Canned>,
+    /// The other end of a [`Held`] listing, until it's asked for.
+    held: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
     got: Vec<Got>,
     clock: i64,
     /// The bare repository whose files it serves at `/<owner>/<name>.git/`
@@ -80,6 +82,26 @@ struct State {
     git_moved: Option<String>,
     /// What each request for git's files said who it was from.
     git_got: Vec<Option<String>>,
+}
+
+/// A listing of the pull requests whose answer is held back
+/// ([`FakeGithub::hold_list`]) until this is let go or dropped.
+#[derive(Debug)]
+pub struct Held {
+    asked: oneshot::Receiver<()>,
+    go: oneshot::Sender<()>,
+}
+
+impl Held {
+    /// Wait until it's asked for: what it says is settled then.
+    pub async fn asked(&mut self) {
+        (&mut self.asked).await.expect("the fake holds it");
+    }
+
+    /// Have it answered.
+    pub fn let_go(self) {
+        self.go.send(()).expect("who asked still waits");
+    }
 }
 
 /// GitHub for repository `owner/name`, with one token.
@@ -139,6 +161,15 @@ impl FakeGithub {
     /// The next request is answered with `canned`, after any given before.
     pub fn answer_next(&self, canned: Canned) {
         self.with(|s| s.canned.push(canned));
+    }
+
+    /// Hold back the answer to the next listing of the pull requests: it
+    /// says how they are when it's asked for, however late it comes.
+    pub fn hold_list(&self) -> Held {
+        let (tell, asked) = oneshot::channel();
+        let (go, wait) = oneshot::channel();
+        self.with(|s| s.held = Some((tell, wait)));
+        Held { asked, go }
     }
 
     /// A pull request from `branch` at `sha` into the default branch, by
@@ -303,14 +334,21 @@ impl FakeGithub {
             let _ = stream.get_mut().write_all(&answer).await;
             return;
         }
-        let answer = self.with(|s| {
+        let (answer, held) = self.with(|s| {
             s.got.push(got.clone());
-            if s.canned.is_empty() {
+            let answer = if s.canned.is_empty() {
                 s.answer(&got)
             } else {
                 s.canned.remove(0)
-            }
+            };
+            let lists = got.method == "GET" && path == format!("/repos/{}/pulls", s.repo);
+            (answer, if lists { s.held.take() } else { None })
         });
+        if let Some((tell, wait)) = held {
+            // A test that dropped its end holds nothing back.
+            let _ = tell.send(());
+            let _ = wait.await;
+        }
         let mut text = format!("HTTP/1.1 {} {}\r\n", answer.status, reason(answer.status));
         for (name, value) in &answer.headers {
             let _ = write!(text, "{name}: {value}\r\n");

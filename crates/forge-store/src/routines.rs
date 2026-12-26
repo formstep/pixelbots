@@ -4,7 +4,7 @@
 //! (`routine_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
-use crate::{Result, Tx, named, named_if_any};
+use crate::{Result, Tx, counters, named, named_if_any};
 use forge_core::routine::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
@@ -322,7 +322,7 @@ pub fn refs_looked_at(
     folder: &str,
     refs: &BTreeMap<String, String>,
 ) -> Result<()> {
-    forget_refs(tx, folder)?;
+    delete_refs(tx, folder)?;
     let mut st = tx
         .conn()
         .prepare_cached("INSERT INTO watched_refs (folder, ref, sha) VALUES (?1, ?2, ?3)")?;
@@ -336,9 +336,30 @@ pub fn refs_looked_at(
 /// Forget a folder's refs, so the next look at them starts anew: it was
 /// just linked, to another repository maybe, or unlinked.
 pub fn forget_refs(tx: &mut Tx<'_>, folder: &str) -> Result<()> {
+    delete_refs(tx, folder)?;
+    count_forgotten(tx)
+}
+
+fn delete_refs(tx: &mut Tx<'_>, folder: &str) -> Result<()> {
     tx.conn()
         .execute("DELETE FROM watched_refs WHERE folder = ?1", [folder])?;
     Ok(())
+}
+
+/// The counter of the times something seen was forgotten.
+const FORGOTTEN: &str = "forgotten";
+
+/// How many times something seen was forgotten, a folder's refs or a
+/// repository's pull requests.
+///
+/// A look that began at another number may have read what's forgotten now:
+/// writing down what it saw would bring that back.
+pub fn times_forgotten(conn: &Connection) -> Result<i64> {
+    counters::last(conn, FORGOTTEN)
+}
+
+pub(crate) fn count_forgotten(tx: &mut Tx<'_>) -> Result<()> {
+    counters::next(tx, FORGOTTEN).map(drop)
 }
 
 /// Forget all that was seen, so the next look starts anew and nothing that
@@ -348,7 +369,7 @@ pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
     crate::pulls::forget(tx)?;
     tx.conn()
         .execute("UPDATE routine_state SET looked_until = NULL", [])?;
-    Ok(())
+    count_forgotten(tx)
 }
 
 fn subject(routine: &str) -> String {

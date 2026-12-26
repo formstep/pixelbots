@@ -6,7 +6,7 @@ use crate::routines::{MANY_LOOKS, commit, project, started, with};
 use crate::unlinking::unlink;
 use forge_llm::FakeTurn;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
-use forge_testkit::github::FakeGithub;
+use forge_testkit::github::{FakeGithub, Held};
 
 const TOKEN: &str = "ghp_scenario_token_0123456789";
 
@@ -193,6 +193,63 @@ async fn a_repository_connected_again_starts_no_routine_for_what_was_opened_mean
 
     fake.add_pull("three", &sha, "lee", "Now");
     connects().await;
+    started(&client, &mut notes, "review-pr").await;
+    assert_eq!(runs(&client).await.len(), 1);
+}
+
+/// A look GitHub answers only once the repository was connected again saw it
+/// before it was forgotten: it writes nothing down, so what was opened
+/// meanwhile is old. That holds for the first look, before which nothing
+/// was known, as for a later one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_from_before_a_repository_was_connected_again_is_dropped() {
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    let turns = ["One.", "Two.", "Three."].map(FakeTurn::text);
+    let mut d = Daemon::start_with(turns, with(MAC, &[("review-pr", REVIEW_PR)])).await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let connects = async || {
+        let _: GithubConnected = client
+            .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+            .await
+            .expect("connected");
+    };
+    let sha = git(dir.path(), &["rev-parse", "HEAD"]);
+    let old = fake.add_pull("old", &sha, "lee", "There before");
+
+    let connected_again_during = async |look: &str, mut held: Held| {
+        held.asked().await;
+        let () = client
+            .call(
+                method::GITHUB_DISCONNECT,
+                GithubDisconnectParams { factory: None },
+            )
+            .await
+            .expect("disconnected");
+        fake.add_pull(look, &sha, "lee", "While disconnected");
+        connects().await;
+        held.let_go();
+        seen(&d).await;
+        tokio::time::sleep(MANY_LOOKS).await;
+        let started = runs(&client).await;
+        assert!(started.is_empty(), "{look} was written down: {started:?}");
+    };
+    let first = fake.hold_list();
+    connects().await;
+    connected_again_during("the first look", first).await;
+    // A look with nothing new writes nothing down anyway: this one is the
+    // first to see a merge, which starts no routine here.
+    let mut before = fake.hold_list();
+    before.asked().await;
+    fake.merge_by_hand(old);
+    let later = fake.hold_list();
+    before.let_go();
+    connected_again_during("a later look", later).await;
+
+    fake.add_pull("new", &sha, "lee", "Now");
     started(&client, &mut notes, "review-pr").await;
     assert_eq!(runs(&client).await.len(), 1);
 }
