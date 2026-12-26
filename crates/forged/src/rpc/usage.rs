@@ -2,12 +2,12 @@
 //! week, on this Mac's days, and how much of your subscription's limits is
 //! used on the whole Mac.
 
-use super::{Failure, host, loaded, wire};
+use super::{Failure, host, loaded, projects, wire};
 use crate::daemon::Daemon;
 use crate::limits::{Limit, Limits};
 use forge_proto::{
-    FactoryParams, LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, Used, UsedBy,
-    UsedInDay, UsedOnCard,
+    LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, UsageSummaryParams, Used,
+    UsedBy, UsedInDay, UsedOnCard,
 };
 use forge_store::usage;
 use jiff::tz::TimeZone;
@@ -35,21 +35,29 @@ pub fn limits(daemon: &Arc<Daemon>) -> UsageLimits {
     }
 }
 
-pub async fn summary(daemon: &Daemon, p: FactoryParams) -> Result<UsageSummary, Failure> {
+/// What a project's runs used, or every project's. The day's budget is the
+/// factory's either way.
+pub async fn summary(daemon: &Daemon, p: UsageSummaryParams) -> Result<UsageSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
+    if let Some(project) = &p.project
+        && host.projects().get(project).is_none()
+    {
+        return Err(projects::missing(project));
+    }
     let daily_tokens = loaded(&host)?.factory.forge.budgets.daily_tokens;
     let days = this_week(daemon.now_ms(), &daemon.cfg.here.zone);
     let summary = host.store.read(move |c| {
+        let of = p.project.as_deref();
         let day = |[from_ms, to_ms]: [i64; 2]| {
-            let used = used(usage::between(c, from_ms, to_ms)?);
+            let used = used(usage::between(c, of, from_ms, to_ms)?);
             Ok::<_, forge_store::StoreError>(UsedInDay { from_ms, used })
         };
         let week = days.into_iter().map(day).collect::<Result<Vec<_>, _>>()?;
         let today = week.last().map_or(0, |day| day.from_ms);
-        let by_bot = usage::by_bot(c, today)?.into_iter();
-        let by_start = usage::by_routine(c, today)?.into_iter();
-        let by_card = usage::by_card(c, today)?.into_iter();
-        let (asks, answered_in_ms) = usage::asks(c, today)?;
+        let by_bot = usage::by_bot(c, of, today)?.into_iter();
+        let by_start = usage::by_routine(c, of, today)?.into_iter();
+        let by_card = usage::by_card(c, of, today)?.into_iter();
+        let (asks, answered_in_ms) = usage::asks(c, of, today)?;
         let by = |(name, spent)| UsedBy {
             name,
             used: used(spent),
@@ -67,7 +75,7 @@ pub async fn summary(daemon: &Daemon, p: FactoryParams) -> Result<UsageSummary, 
                 })
                 .collect(),
             week,
-            failed: usage::failed(c, today)?,
+            failed: usage::failed(c, of, today)?,
             asks,
             answered_in_ms,
         })

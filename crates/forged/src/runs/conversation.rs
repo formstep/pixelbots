@@ -159,7 +159,7 @@ impl Read {
             _ if member => messages::for_bots(conn, &run.channel, recent)?,
             _ => asking(&run.channel, trigger.as_ref()),
         };
-        let in_setup = reader.may_be_setup && crate::setups::open_for(conn, run)?;
+        let in_setup = reader.may_be_setup && crate::setups::open_for(conn, &run.bot)?;
         Ok(Self {
             cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,

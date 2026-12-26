@@ -157,6 +157,16 @@ what it's asked. See and prune them with `/memory docs-writer`, or:
 forge memory list docs-writer --least-used
 ```
 
+A project's bots can also keep files for it, such as a list or a plan, that every bot working in
+that project reads and writes without asking you. They're in no folder and not in Git: Forge keeps
+them on your Mac, with their older versions. One marked `!` was written after its bot read
+something from outside. Read them with:
+
+```sh
+forge file list docs
+forge file show docs outline.md --version 2
+```
+
 ## Models and budgets
 
 Bots run in Claude Code on your own subscription. `[defaults] model` in `forge.toml` is every

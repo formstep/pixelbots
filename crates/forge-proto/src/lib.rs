@@ -18,6 +18,7 @@ mod methods;
 mod notices;
 pub mod paths;
 mod program;
+mod project_files;
 mod projects;
 mod reader;
 mod routines;
@@ -72,6 +73,9 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
+pub use project_files::{
+    FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
+};
 pub use projects::{
     FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
     ProjectChangeParams, ProjectInfo, ProjectNewParams,
@@ -103,7 +107,7 @@ pub use templates::{
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
-pub use usage::{UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
+pub use usage::{UsageSummary, UsageSummaryParams, Used, UsedBy, UsedInDay, UsedOnCard};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 pub use workflows::{
     WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,
@@ -112,9 +116,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 28 has `file.list` and `file.get`, which an older forged doesn't know,
+/// and a `project` in `usage.summary`, which an older forged doesn't heed:
+/// it answers for the whole factory. An older client does without them.
 /// 27 has `usage.limits`, which an older forged doesn't know and an older
 /// client does without: it's still served.
 /// 26: your yes to a finished card brings its work in, which an older client
@@ -251,6 +258,21 @@ pub(crate) mod testing {
         assert_eq!(&serde_json::to_value(value).expect("it's sent"), wire);
         let read: T = serde_json::from_value(wire.clone()).expect("it's read");
         assert_eq!(&read, value);
+    }
+
+    /// The methods a paired phone may call, as the relay's spec lists them
+    /// (§5.4); it's refused the rest.
+    pub(crate) fn what_a_phone_may_call() -> Vec<&'static str> {
+        let spec = include_str!("../../../docs/spec-relay.md");
+        let (_, section) = spec
+            .split_once("### 5.4 What a phone may call")
+            .expect("the section");
+        section
+            .lines()
+            .filter(|line| line.starts_with("| Read |") || line.starts_with("| Write |"))
+            .take(2)
+            .flat_map(|line| line.split('`').skip(1).step_by(2))
+            .collect()
     }
 
     /// What a peer that says only `wire` is taken to mean.

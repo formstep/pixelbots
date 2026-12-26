@@ -11,6 +11,14 @@ use serde_json::{Value, json};
 
 /// A run of the developer in its own chat, being driven, with its setup open.
 async fn driven() -> (tempfile::TempDir, Agent) {
+    let (home, agent) = without_a_setup().await;
+    let open = |tx: &mut forge_store::Tx<'_>| setups::started(tx, "developer", "r");
+    agent.host.write(1, open).await.expect("its setup is open");
+    (home, agent)
+}
+
+/// [`driven`], with no setup.
+async fn without_a_setup() -> (tempfile::TempDir, Agent) {
     let home = tempfile::tempdir().expect("a home");
     let cfg = DaemonConfig {
         // Never started: the tests make the calls.
@@ -27,9 +35,7 @@ async fn driven() -> (tempfile::TempDir, Agent) {
     let made = host.write(1, |tx| {
         snapshots::put(tx, "snap", "{}")?;
         channels::ensure(tx, "@developer", "bot")?;
-        let run = runs::insert(tx, new_run("r", "developer", "@developer"))?;
-        setups::started(tx, "developer", "r")?;
-        Ok(run)
+        runs::insert(tx, new_run("r", "developer", "@developer"))
     });
     let run = made.await.expect("a run");
     let control = Arc::new(RunControl::default());
@@ -111,6 +117,49 @@ async fn a_run_that_has_ended_writes_nothing_more() {
             } else {
                 assert!(ok && !told.is_empty(), "{tool}: {text}");
             }
+        }
+    }
+}
+
+/// Nor does it write or remove one of its project's files (ADR 55), which a
+/// setup may not either way.
+#[tokio::test]
+async fn a_run_that_has_ended_writes_no_project_file() {
+    let written = json!({ "file": "plan.md", "text": "Seed the db first." });
+    let file = json!({ "file": "plan.md" });
+    for ends in [false, true] {
+        let (_home, mut agent) = without_a_setup().await;
+        let mut said = Vec::new();
+        for (key, tool, args) in [
+            ("r/1/0", "write_kept_file", &written),
+            ("r/2/0", "remove_kept_file", &file),
+        ] {
+            // The file it would remove was written while the run went on.
+            if ends && tool == "remove_kept_file" {
+                cancelled(&agent).await;
+            }
+            let before = last_seq(&agent).await;
+            let settled = agent.settle(key.into(), call(tool, args)).await;
+            let Settled::Answered { text, ok, .. } = settled.expect("settled") else {
+                panic!("{tool} waits");
+            };
+            said.push((ok, text, told_since(&agent, before).await));
+        }
+        let removed = &said[1];
+        assert!(said[0].0, "{said:?}");
+        assert_eq!(removed.0, !ends, "{said:?}");
+        if ends {
+            assert_eq!((removed.1.as_str(), &removed.2), (RUN_ENDED, &Vec::new()));
+            let before = last_seq(&agent).await;
+            let anew = json!({ "file": "other.md", "text": "x" });
+            let settled = agent.settle("r/3/0".into(), call("write_kept_file", &anew));
+            let Settled::Answered { text, ok, .. } = settled.await.expect("settled") else {
+                panic!("it waits");
+            };
+            assert_eq!((text.as_str(), ok), (RUN_ENDED, false));
+            assert_eq!(told_since(&agent, before).await, Vec::<String>::new());
+        } else {
+            assert_eq!(removed.2, ["file.changed"]);
         }
     }
 }

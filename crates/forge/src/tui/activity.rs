@@ -127,6 +127,10 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "propose_adr" => ("propose", format!("decision {on}")),
         "save_memory" => ("save", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
+        "list_kept_files" => ("list", "the project's files".to_string()),
+        "read_kept_file" => ("read", format!("project file {on}")),
+        "write_kept_file" => ("write", format!("project file {on}")),
+        "remove_kept_file" => ("remove", format!("project file {on}")),
         "ask_bot" => ("ask", on.to_string()),
         "factory_overview" => {
             let part = match on {
@@ -246,6 +250,10 @@ pub(crate) mod tests {
             ),
             ("save_memory", "uses SQLite", "save memory: uses SQLite"),
             ("leave_note", "for qa: look", "leave note for qa: look"),
+            ("list_kept_files", "", "list the project's files"),
+            ("read_kept_file", "plan.md", "read project file plan.md"),
+            ("write_kept_file", "7", "write project file 7"),
+            ("remove_kept_file", "a.md", "remove project file a.md"),
             ("ask_bot", "qa: is it done?", "ask qa: is it done?"),
             ("factory_overview", "", "read how the factory is"),
             ("factory_overview", "board", "read the boards"),

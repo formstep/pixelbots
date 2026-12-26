@@ -96,12 +96,37 @@ fn missing(path: &str) -> String {
 
 /// A file's text after an edit.
 #[derive(Debug, PartialEq, Eq)]
-struct Edited {
-    text: String,
+pub(in crate::tools) struct Edited {
+    pub(in crate::tools) text: String,
     /// How many places were replaced.
     places: usize,
     /// The line of the first, from 1.
     line: usize,
+}
+
+/// Text to find in a file, and what to put in its place.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::tools) struct Passage<'a> {
+    pub old: &'a str,
+    pub new: &'a str,
+    /// Every place it's found, not the only one.
+    pub all: bool,
+}
+
+/// Why an edit can't be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::tools) enum Unmade {
+    /// There's no text to find.
+    Empty,
+    /// It would change nothing.
+    Same,
+    NotFound,
+    /// Found at so many places, and only one was meant.
+    Many(usize),
+    /// It would make the file so many bytes, as the bot sees it.
+    TooLarge(u64),
+    /// It's on a line with a secret, which is hidden from the bot.
+    Hidden,
 }
 
 impl Edited {
@@ -119,56 +144,74 @@ impl Edited {
 fn apply(old: &[u8], args: &EditArgs, secrets: &Redactor, shown: &str) -> Result<Edited, String> {
     let text = std::str::from_utf8(old)
         .map_err(|_not_utf8| format!("`{shown}` isn't text; edit_file changes text files."))?;
-    let find = args.old_string.as_str();
+    let passage = Passage {
+        old: &args.old_string,
+        new: &args.new_string,
+        all: args.replace_all,
+    };
+    replace(text, passage, secrets, MAX_READ).map_err(|why| match why {
+        Unmade::Empty => "`old_string` is empty; give the text to replace. To write a whole \
+                          file, use write_file."
+            .into(),
+        Unmade::Same => "`old_string` and `new_string` are the same; nothing would change.".into(),
+        Unmade::NotFound => format!(
+            "`old_string` isn't in `{shown}`. Give it exactly as the file has it, spaces and \
+             line ends too; read the file again if you're not sure."
+        ),
+        Unmade::Many(times) => format!(
+            "`old_string` is in `{shown}` {times} times. Give more of the text around the place \
+             you mean, so it's there once, or set replace_all to change every one."
+        ),
+        Unmade::TooLarge(size) => format!(
+            "The edit would make `{shown}` {size} bytes as you see it; edit_file makes no \
+             file over {MAX_READ} bytes, as it couldn't be read again."
+        ),
+        Unmade::Hidden => format!(
+            "What `old_string` covers in `{shown}` is on a line with a secret Forge hides from \
+             you (shown as `{MARK}`), so edit_file can't change it. Edit the lines around it, \
+             or ask the person to change it."
+        ),
+    })
+}
+
+/// `text` with the passage replaced, at most `most` bytes long as the bot
+/// sees it.
+pub(in crate::tools) fn replace(
+    text: &str,
+    passage: Passage<'_>,
+    secrets: &Redactor,
+    most: u64,
+) -> Result<Edited, Unmade> {
+    let Passage { old: find, new, .. } = passage;
     if find.is_empty() {
-        return Err(
-            "`old_string` is empty; give the text to replace. To write a whole file, \
-                    use write_file."
-                .into(),
-        );
+        return Err(Unmade::Empty);
     }
-    if find == args.new_string {
-        return Err("`old_string` and `new_string` are the same; nothing would change.".into());
+    if find == new {
+        return Err(Unmade::Same);
     }
     // Looked for as the bot sees the file.
     let seen = secrets.redact(text);
     let at: Vec<usize> = seen.match_indices(find).map(|(i, _)| i).collect();
     let Some(&first) = at.first() else {
-        return Err(format!(
-            "`old_string` isn't in `{shown}`. Give it exactly as the file has it, spaces and \
-             line ends too; read the file again if you're not sure."
-        ));
+        return Err(Unmade::NotFound);
     };
-    if at.len() > 1 && !args.replace_all {
-        return Err(format!(
-            "`old_string` is in `{shown}` {} times. Give more of the text around the place \
-             you mean, so it's there once, or set replace_all to change every one.",
-            at.len()
-        ));
+    if at.len() > 1 && !passage.all {
+        return Err(Unmade::Many(at.len()));
     }
     // Measured before it's made, as the bot sees it, so its size tells no
     // secret's length: a small edit in many places can make a file too
-    // large to hold. What's written is then at most `MAX_READ` larger.
+    // large to hold. What's written is then at most `most` larger.
     let size = (seen.len().saturating_sub(at.len() * find.len()) as u64)
-        .saturating_add((at.len() as u64).saturating_mul(args.new_string.len() as u64));
-    if size > MAX_READ {
-        return Err(format!(
-            "The edit would make `{shown}` {size} bytes as you see it; edit_file makes no \
-             file over {MAX_READ} bytes, as it couldn't be read again."
-        ));
+        .saturating_add((at.len() as u64).saturating_mul(new.len() as u64));
+    if size > most {
+        return Err(Unmade::TooLarge(size));
     }
-    let starts = in_file(text, &seen, &at, find.len()).ok_or_else(|| {
-        format!(
-            "What `old_string` covers in `{shown}` is on a line with a secret Forge hides from \
-             you (shown as `{MARK}`), so edit_file can't change it. Edit the lines around it, \
-             or ask the person to change it."
-        )
-    })?;
-    let mut out = String::with_capacity(text.len() + at.len() * args.new_string.len());
+    let starts = in_file(text, &seen, &at, find.len()).ok_or(Unmade::Hidden)?;
+    let mut out = String::with_capacity(text.len() + at.len() * new.len());
     let mut copied = 0;
     for start in starts {
         out.push_str(&text[copied..start]);
-        out.push_str(&args.new_string);
+        out.push_str(new);
         copied = start + find.len();
     }
     out.push_str(&text[copied..]);

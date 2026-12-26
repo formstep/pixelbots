@@ -118,6 +118,8 @@ mod on_cards;
 mod planted;
 #[path = "scenarios/project_chats.rs"]
 mod project_chats;
+#[path = "scenarios/project_files.rs"]
+mod project_files;
 #[path = "scenarios/project_list.rs"]
 mod project_list;
 #[path = "scenarios/projects.rs"]

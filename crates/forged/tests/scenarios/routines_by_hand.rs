@@ -21,7 +21,7 @@ async fn listed(client: &Client) -> RoutineList {
 }
 
 /// Start `name` by hand.
-async fn by_hand(client: &Client, name: &str) -> Result<RoutineStarted, String> {
+pub async fn by_hand(client: &Client, name: &str) -> Result<RoutineStarted, String> {
     let params = json!({ "name": name });
     let run = client.call(method::ROUTINE_RUN_NOW, params).await;
     run.map_err(|e| e.to_string())

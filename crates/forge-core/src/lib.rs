@@ -57,6 +57,7 @@ pub mod launch;
 pub mod memory;
 pub mod permissions;
 pub mod project;
+pub mod project_files;
 pub mod redact;
 pub mod routine;
 pub mod run;

@@ -14,6 +14,8 @@ const AS_BEFORE: &str = "
     UPDATE cards SET project = CASE number WHEN 1 THEN NULL ELSE 'app' END
         WHERE project = 'test-factory';
     UPDATE runs SET project = NULL;
+    DROP TABLE project_file_versions;
+    DROP TABLE project_files;
     DROP TABLE projects;
     DROP TABLE card_copies;
     DROP TABLE card_checkouts;
@@ -25,6 +27,7 @@ const AS_BEFORE: &str = "
     ALTER TABLE file_changes DROP COLUMN added;
     ALTER TABLE file_changes DROP COLUMN removed;
     ALTER TABLE run_steps DROP COLUMN result;
+    ALTER TABLE runs DROP COLUMN setup;
     PRAGMA user_version = 40;
 ";
 

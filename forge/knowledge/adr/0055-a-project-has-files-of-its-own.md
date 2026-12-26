@@ -1,6 +1,7 @@
 # 55. A project has files of its own, and what all projects share is Knowledge
 
-Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25), not built yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
+Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Points 2 to 13 and 15 to 18 are built (card #169);
+the `knowledge` tab (1) and what you send (14) aren't yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
 ADR 30 where that says what the Files screen lists.
 
 ## Context
