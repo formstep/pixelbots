@@ -210,8 +210,7 @@ impl Agent {
             self.never_ran(starting);
         }
         self.replies.session_ended();
-        session.kill();
-        let stderr = session.finish().await;
+        let stderr = session.end().await;
         drop(open);
         let given = self.control.close();
         let end = match end? {

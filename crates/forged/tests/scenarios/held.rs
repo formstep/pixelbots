@@ -61,8 +61,10 @@ pub(crate) fn kill(pid: &str) {
     assert!(killed.success(), "{pid} was killed");
 }
 
-/// Wait until forged has seen the run's session end: it removes the
-/// session's config then.
+/// Wait until forged has seen the run's session end: its config goes with
+/// it. That's just before the run stops taking your answers for that
+/// session, so one given right after this may still be handed to it; the
+/// run goes on with it all the same.
 pub(crate) async fn session_gone(dir: &Path) {
     let config = dir.join("mcp.json");
     eventually("forged sees the session end", async || {

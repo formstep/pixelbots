@@ -8,16 +8,14 @@
 //! may name your account.
 
 use super::report::{self, Limit};
-use crate::platform::process::{self, signal_group};
-use crate::runs::claude::{self, Has, Surroundings};
-use nix::sys::signal::Signal;
+use crate::runs::claude::{self, Has, Process, Surroundings};
 use serde_json::Value;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, Take};
-use tokio::process::{Child, ChildStdout};
+use tokio::process::ChildStdout;
 
 /// The most of its output that's read. What it has and its answer are a
 /// few thousand bytes.
@@ -59,29 +57,23 @@ pub async fn read(at: &Surroundings<'_>, within: Duration) -> Result<Vec<Limit>,
         Unread::NotStarted
     })?;
     let answer = tokio::time::timeout(within, session.answer()).await;
-    session.end().await;
+    // Its answer counts, not how it ended: Forge may have killed it.
+    let _ = session.process.end().await;
     answer.unwrap_or(Err(Unread::Late))
 }
 
-/// A session under way. Dropped, as when forged stops, it's killed with its
-/// process group.
+/// A session under way.
 struct Session {
-    child: Child,
-    group: u32,
+    process: Process,
     output: BufReader<Take<ChildStdout>>,
 }
 
 impl Session {
     fn start(at: &Surroundings<'_>) -> io::Result<Self> {
         empty(at.dir)?;
-        let mut child = claude::ask_usage(at)?;
-        let missing = || io::Error::other("claude has no process id or output");
-        let output = child.stdout.take().ok_or_else(missing)?;
-        Ok(Self {
-            group: child.id().ok_or_else(missing)?,
-            child,
-            output: BufReader::new(output.take(MOST)),
-        })
+        let mut process = claude::ask_usage(at)?;
+        let output = BufReader::new(process.stdout()?.take(MOST));
+        Ok(Self { process, output })
     }
 
     /// The limits in its answer, the first thing it says once it told what
@@ -115,22 +107,6 @@ impl Session {
                 Some("result") => return Err(Unread::NoAnswer),
                 _ => {}
             }
-        }
-    }
-
-    /// Kill what's left of it, and wait until that's gone.
-    async fn end(mut self) {
-        process::kill_groups(&[self.group]).await;
-        // It's been killed; the wait is for the kernel to say so.
-        let _ = self.child.wait().await;
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        // Its number may be another's once it was waited for.
-        if self.child.id().is_some() {
-            let _ = signal_group(self.group, Signal::SIGKILL);
         }
     }
 }

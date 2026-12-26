@@ -25,8 +25,8 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
 
 - **A run is driven by an agent runtime.** Claude Code is the only one, and forged starts,
   resumes and stops a run's session by calling its module (`runs/claude.rs`); there's no
-  interface for others. The run's budgets, journal and asks know none of its formats. The fake model in tests drives a fake `claude`,
-  so Forge has no agent loop of its own.
+  interface for others. The run's budgets, journal and asks know none of its formats. The
+  fake model in tests drives a fake `claude`, so Forge has no agent loop of its own.
 - **Bots work with Forge's tools only (Onur's choice).** forged launches
   `claude -p --output-format stream-json` with its built-in tools off (`--tools ""`), only
   Forge's MCP server (`--strict-mcp-config --mcp-config …`, `--allowedTools mcp__forge__*`),

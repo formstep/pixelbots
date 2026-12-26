@@ -19,14 +19,13 @@ use crate::bridge;
 use crate::daemon::Daemon;
 use crate::platform::process;
 use events::Events;
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdout, Command};
@@ -160,9 +159,53 @@ fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A session's `claude` and its process group, which all it starts is in
+/// too (`forged mcp`, for a run). They end together: by [`Process::end`],
+/// or when this is dropped, as when forged stops.
+#[derive(Debug)]
+pub struct Process {
+    child: Child,
+    group: u32,
+}
+
+impl Process {
+    fn of(child: Child) -> io::Result<Self> {
+        let group = child
+            .id()
+            .ok_or_else(|| io::Error::other("claude has no process id"))?;
+        Ok(Self { child, group })
+    }
+
+    /// What it writes to stdout, for one reader.
+    pub fn stdout(&mut self) -> io::Result<ChildStdout> {
+        let stdout = self.child.stdout.take();
+        stdout.ok_or_else(|| io::Error::other("claude has no stdout"))
+    }
+
+    /// End it now: `SIGKILL` to its group, so a call it was making is left
+    /// without a result and `--resume` marks it unknown. Nothing of it runs
+    /// any more when this is done. How `claude` ended is its own doing if it
+    /// had before.
+    pub async fn end(mut self) -> io::Result<ExitStatus> {
+        // Before `claude` is waited for: its number may be another's then.
+        process::kill_groups(&[self.group]).await;
+        self.child.wait().await
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // It has no number once it was waited for.
+        if self.child.id().is_some() {
+            // The only groups refused are forged's own and none at all.
+            let _ = process::signal_group(self.group, Signal::SIGKILL);
+        }
+    }
+}
+
 /// Start `claude` in a process group of its own, with `args` from [`args`].
 /// Every session starts here.
-fn spawn(at: &Surroundings<'_>, args: Vec<String>, piped: Piped) -> io::Result<Child> {
+fn spawn(at: &Surroundings<'_>, args: Vec<String>, piped: Piped) -> io::Result<Process> {
     let other = || match piped {
         Piped::All => Stdio::piped(),
         Piped::Stdout => Stdio::null(),
@@ -178,7 +221,7 @@ fn spawn(at: &Surroundings<'_>, args: Vec<String>, piped: Piped) -> io::Result<C
         .stderr(other())
         .process_group(0)
         .kill_on_drop(true);
-    process::spawn(&mut cmd)
+    Process::of(process::spawn(&mut cmd)?)
 }
 
 /// Which of a session's streams Forge has.
@@ -194,7 +237,7 @@ enum Piped {
 ///
 /// It lacks `--disable-slash-commands`, as `/usage` is one; without setting
 /// sources there are none of yours to run.
-pub fn ask_usage(at: &Surroundings<'_>) -> io::Result<Child> {
+pub fn ask_usage(at: &Surroundings<'_>) -> io::Result<Process> {
     // Nothing of it is kept among your sessions.
     let own = vec!["--no-session-persistence".to_string()];
     spawn(at, args(Some("/usage"), own), Piped::Stdout)
@@ -311,9 +354,7 @@ pub async fn auth_status(
 /// A run's session, under way.
 #[derive(Debug)]
 pub struct Session {
-    child: Child,
-    /// Its process group, which `forged mcp` is in too.
-    group: i32,
+    process: Process,
     events: Events<ChildStdout>,
     stderr: Arc<Mutex<String>>,
     _config: Config,
@@ -329,12 +370,9 @@ impl Session {
             .create(launch.surroundings.dir)?;
         let config = Config::write(launch)?;
         let args = run_args(launch, &config.0);
-        let mut child = spawn(&launch.surroundings, args, Piped::All)?;
-        let group = child
-            .id()
-            .and_then(|id| i32::try_from(id).ok())
-            .ok_or_else(|| io::Error::other("claude has no process id"))?;
-        let mut stdin = child
+        let mut process = spawn(&launch.surroundings, args, Piped::All)?;
+        let mut stdin = process
+            .child
             .stdin
             .take()
             .ok_or_else(|| io::Error::other("no stdin"))?;
@@ -356,12 +394,9 @@ impl Session {
         tokio::spawn(async move {
             let _ = stdin.write_all(line.as_bytes()).await;
         });
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no stdout"))?;
+        let events = Events::of(process.stdout()?);
         let stderr = Arc::new(Mutex::new(String::new()));
-        if let Some(mut err) = child.stderr.take() {
+        if let Some(mut err) = process.child.stderr.take() {
             let tail = Arc::clone(&stderr);
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -381,9 +416,8 @@ impl Session {
             });
         }
         Ok(Self {
-            child,
-            group,
-            events: Events::of(stdout),
+            process,
+            events,
             stderr,
             _config: config,
         })
@@ -394,28 +428,13 @@ impl Session {
         self.events.next().await
     }
 
-    /// End the session now: `SIGKILL` to its group, so a call it was
-    /// making is left without a result and `--resume` marks it unknown.
-    pub fn kill(&self) {
-        kill_group(self.group);
-    }
-
-    /// Wait for `claude` to exit; what it said on stderr, if it failed.
-    pub async fn finish(mut self) -> Option<String> {
-        let status = self.child.wait().await.ok();
-        // `forged mcp` and anything else left in the group.
-        kill_group(self.group);
-        let failed = status.is_none_or(|s| !s.success());
+    /// End the session now ([`Process::end`]); what `claude` said on stderr,
+    /// unless it had ended well by itself.
+    pub async fn end(self) -> Option<String> {
+        let ended = self.process.end().await;
+        let failed = !ended.is_ok_and(|status| status.success());
         let tail = self.stderr.lock().map(|t| t.trim().to_string()).ok();
         failed.then(|| tail.unwrap_or_default())
-    }
-}
-
-/// Kill a session's process group.
-fn kill_group(group: i32) {
-    if group > 1 {
-        // Already gone is fine.
-        let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
     }
 }
 
@@ -533,6 +552,7 @@ impl Has {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn launch<'a>(
         dir: &'a Path,
@@ -620,7 +640,8 @@ mod tests {
         assert_eq!(names, ["HOME", "PATH"]);
     }
 
-    /// A `claude` in `dir` that runs `script`, which only `mode` says may.
+    /// A `claude` in `dir` that is the shell script `script`, with the file
+    /// permissions `mode`: without an `x` in them it can't be started.
     fn stand_in(dir: &Path, script: &str, mode: u32) -> PathBuf {
         forge_testkit::write(dir, "claude", &format!("#!/bin/sh\n{script}\n"));
         let program = dir.join("claude");
@@ -707,9 +728,71 @@ mod tests {
         let session = start(&program).expect("started");
         let mode = std::fs::metadata(&config).expect("it").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        session.kill();
-        session.finish().await;
+        session.end().await;
         assert!(!config.exists(), "it ended");
+    }
+
+    /// A `claude` that started something, and is still there or has ended
+    /// before it; under way, with its group's number.
+    async fn with_company(home: &Path, then: &str) -> (Process, u32) {
+        let script = format!("/bin/sleep 600 & echo up; {then}");
+        let program = stand_in(home, &script, 0o755);
+        let mut process = ask_usage(&Surroundings {
+            program: &program,
+            dir: home,
+            login: &BTreeMap::new(),
+            extra_env: &[],
+        })
+        .expect("started");
+        let mut up = [0; 3];
+        let mut output = process.stdout().expect("its output");
+        output.read_exact(&mut up).await.expect("it's up");
+        let group = process.group;
+        (process, group)
+    }
+
+    #[tokio::test]
+    async fn nothing_a_session_started_outlives_it() {
+        let home = tempfile::tempdir().expect("a home");
+        let gone_within = async |group: u32, time: Duration| {
+            let ended = tokio::time::timeout(time, process::groups_end(&[group])).await;
+            ended.is_ok()
+        };
+        for then in ["wait", "exit 0"] {
+            let (process, group) = with_company(home.path(), then).await;
+            process.end().await.expect("how it ended");
+            assert!(gone_within(group, Duration::ZERO).await, "ended: {then}");
+
+            let (process, group) = with_company(home.path(), then).await;
+            drop(process);
+            let soon = Duration::from_secs(10);
+            assert!(gone_within(group, soon).await, "dropped: {then}");
+        }
+    }
+
+    /// Why a run's session failed is what `claude` said, not that Forge
+    /// ended what was left of it.
+    #[tokio::test]
+    async fn a_session_that_ended_by_itself_says_how() {
+        let home = tempfile::tempdir().expect("a home");
+        let (dir, login) = (home.path().join("run"), BTreeMap::new());
+        for (script, said) in [
+            ("exit 0", None),
+            ("echo 'no room' >&2; exit 1", Some("no room".to_string())),
+        ] {
+            let program = stand_in(home.path(), script, 0o755);
+            let launch = launch(&dir, &program, &login, Start::New("s1".into()));
+            let mut session = Session::start(&launch).expect("started");
+            assert_eq!(session.next().await, None, "its output ends");
+            // Its end is a moment after its output's, and what it said is
+            // read on its own.
+            process::groups_end(&[session.process.group]).await;
+            let unread = || session.stderr.lock().expect("its stderr").is_empty();
+            while said.is_some() && unread() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(session.end().await, said, "{script}");
+        }
     }
 
     /// A session that has Forge's tools and nothing else.
