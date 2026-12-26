@@ -300,7 +300,7 @@ column, so nothing a bot wrote starts a row where a name does.
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
 - **Your limits** (the usage page): what your account has used of each provider's limits, a table for each,
-  over what the factory used today. The title says once that all your use counts. A limit from 90% says
+  over one of what the factory used each day this week. The title says once that all your use counts. A limit from 90% says
   `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent; the factory
   list's usage line then ends in `! near a limit` or `! at a limit`. Numbers over 10 minutes old say
   `as of 19:05` after the provider's name, so no row moves when new ones come. No meters.

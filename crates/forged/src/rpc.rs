@@ -517,6 +517,7 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         tokens_out: wire(r.tokens_out),
         project: r.project.clone(),
         card: r.card.map(wire),
+        card_title: None,
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
         routine: r.routine.clone(),

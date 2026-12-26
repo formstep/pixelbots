@@ -1,5 +1,5 @@
 //! How much of your subscriptions' limits is used
-//! (docs/design/usage-limits-screens.md): the rows over what the day used,
+//! (docs/design/usage-limits-screens.md): the rows over what the week used,
 //! and the words on the list's line once one runs out. A limit whose reset
 //! has passed says so until it's read again, and warns of nothing.
 
@@ -15,7 +15,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The columns after a limit's name. What's used ends where the tokens end
-/// in the day's tables under it.
+/// in the week's table under it.
 const USED: usize = 9;
 const RESETS: usize = 16;
 

@@ -556,6 +556,9 @@ pub struct RunSummary {
     /// The card it works on, when a card in Ready started it (spec §10.1).
     #[serde(default)]
     pub card: Option<u64>,
+    /// That card's title now. Only `run.list` says it, `asked` and `said`.
+    #[serde(default)]
+    pub card_title: Option<String>,
     /// It has read untrusted content (spec §16.1).
     #[serde(default)]
     pub tainted: bool,
@@ -565,8 +568,7 @@ pub struct RunSummary {
     /// The routine that started it, or the run that led to it.
     #[serde(default)]
     pub routine: Option<String>,
-    /// How the message that asked for it begins, if one did. Only
-    /// `run.list` says it, and `said`.
+    /// How the message that asked for it begins, if one did.
     #[serde(default)]
     pub asked: Option<String>,
     /// How the last thing its bot wrote there begins, which says of a run that completed what came of it.

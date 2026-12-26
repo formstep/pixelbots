@@ -7,7 +7,7 @@ use crate::daemon::Daemon;
 use crate::limits::{Limit, Limits};
 use forge_proto::{
     LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, UsageSummaryParams, Used,
-    UsedBy, UsedInDay, UsedOnCard,
+    UsedInDay,
 };
 use forge_store::usage;
 use jiff::tz::TimeZone;
@@ -54,26 +54,10 @@ pub async fn summary(daemon: &Daemon, p: UsageSummaryParams) -> Result<UsageSumm
         };
         let week = days.into_iter().map(day).collect::<Result<Vec<_>, _>>()?;
         let today = week.last().map_or(0, |day| day.from_ms);
-        let by_bot = usage::by_bot(c, of, today)?.into_iter();
-        let by_start = usage::by_routine(c, of, today)?.into_iter();
-        let by_card = usage::by_card(c, of, today)?.into_iter();
         let (asks, answered_in_ms) = usage::asks(c, of, today)?;
-        let by = |(name, spent)| UsedBy {
-            name,
-            used: used(spent),
-        };
         Ok(UsageSummary {
             daily_tokens,
             today: week.last().map(|day| day.used).unwrap_or_default(),
-            by_bot: by_bot.map(|(bot, used)| by((Some(bot), used))).collect(),
-            by_start: by_start.map(by).collect(),
-            by_card: by_card
-                .map(|((card, title), spent)| UsedOnCard {
-                    card: card.map(wire),
-                    title,
-                    used: used(spent),
-                })
-                .collect(),
             week,
             failed: usage::failed(c, of, today)?,
             asks,

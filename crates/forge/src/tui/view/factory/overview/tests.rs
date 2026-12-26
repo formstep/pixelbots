@@ -170,6 +170,25 @@ fn a_run_without_a_card_says_what_it_was_asked() {
     }
 }
 
+/// A card is called what the board calls it now; one of another project, whose
+/// board isn't loaded, what it was when its run was listed.
+#[test]
+fn a_runs_card_has_its_title_whichever_board_is_loaded() {
+    use crate::tui::board::tests::{arrives, shop_board};
+    let mut app = with(152, |run| run.card_title = Some("Its older title".into()));
+    let said = line(&app, "developer");
+    assert!(said.contains("#61 Its older title · "), "{said}");
+    let mut without = shop_board();
+    without.cards.retain(|card| card.number != 61);
+    arrives(&mut app, without);
+    assert_eq!(app.board.info.as_ref().map(|b| b.cards.len()), Some(4));
+    let said = line(&app, "developer");
+    assert!(said.contains("#61 Its older title · "), "{said}");
+    arrives(&mut app, shop_board());
+    let said = line(&app, "developer");
+    assert!(said.contains("#61 Export endpoint GET"), "{said}");
+}
+
 /// An error of many lines is one here, and has no escape of its own.
 #[test]
 fn an_error_is_said_on_one_line() {

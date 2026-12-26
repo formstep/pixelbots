@@ -529,6 +529,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         tokens_out: 20,
         project: "shop".into(),
         card: Some(62),
+        card_title: Some("Export button".into()),
         tainted: true,
         taint_sources: vec!["a web page".into()],
         routine: Some("nightly-e2e".into()),
@@ -539,8 +540,8 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
         "wait_reason": "permission", "authorization": "you_confirmed", "mode": "interactive",
         "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 10,
-        "tokens_out": 20, "project": "shop", "card": 62, "tainted": true,
-        "taint_sources": ["a web page"], "routine": "nightly-e2e",
+        "tokens_out": 20, "project": "shop", "card": 62, "card_title": "Export button",
+        "tainted": true, "taint_sources": ["a web page"], "routine": "nightly-e2e",
         "asked": "@developer add the export", "said": "The export is in.",
     });
     on_the_wire(&run, &wire);
@@ -554,6 +555,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         (least.wait_reason, least.error, least.card),
         (None, None, None)
     );
+    assert_eq!(least.card_title, None);
     assert!(!least.tainted && least.taint_sources.is_empty());
     assert_eq!((least.routine, least.asked, least.said), (None, None, None));
     let step = StepInfo {
