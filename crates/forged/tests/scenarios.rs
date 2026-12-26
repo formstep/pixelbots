@@ -48,6 +48,8 @@ mod copies;
 mod cut_short;
 #[path = "scenarios/done_asks.rs"]
 mod done_asks;
+#[path = "scenarios/early_clients.rs"]
+mod early_clients;
 #[path = "scenarios/env_commands.rs"]
 mod env_commands;
 #[path = "scenarios/files.rs"]
