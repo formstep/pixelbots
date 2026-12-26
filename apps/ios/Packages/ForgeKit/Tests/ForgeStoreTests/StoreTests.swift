@@ -310,6 +310,18 @@ import Testing
         world.link.fail(.botList, .noAnswer)
         await world.session.pull([.bots])
         #expect(store.bots.problem == "Your Mac didn't answer.")
+        // That's not the Mac's fault.
+        let unread = "This app can't read what your Mac answered."
+        for method in [ForgeWire.Method.botList, .factoryList, .channelHistory] {
+            world.link.fail(method, .unreadable)
+        }
+        store.retry([.bots, .chat(.lead)])
+        await store.settled()
+        #expect(store.bots.problem == unread)
+        #expect(store.chat(.lead).problem == unread)
+        #expect(store.bots.value?.count == 6)
+        try await world.connect()
+        #expect(world.session.factories.problem == unread)
         world.link.fail(.botList, nil)
         store.retry([.bots])
         await store.settled()

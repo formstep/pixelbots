@@ -174,9 +174,10 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
 
     /// forged doesn't tell one try from another yet, so a second could be a
     /// second message.
-    @Test func aMessageWithoutAnAnswerIsNeverSentAgainByItself() async throws {
+    @Test(arguments: [LinkError.noAnswer, .unreadable])
+    func aMessageWithoutAnAnswerIsNeverSentAgainByItself(error: LinkError) async throws {
         let (world, store) = try await world()
-        world.link.fail(.channelPost, .noAnswer)
+        world.link.fail(.channelPost, error)
         #expect(await store.send("Go", to: .lead) == .unconfirmed)
         world.link.fail(.channelPost, nil)
         world.link.lose(.macAway)

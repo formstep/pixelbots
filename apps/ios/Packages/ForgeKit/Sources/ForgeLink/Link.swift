@@ -46,7 +46,9 @@ public enum Note: Hashable, Sendable {
 public enum LinkError: Error, Hashable, Sendable {
     /// forged said no, in its own words.
     case refused(RpcError)
-    /// The answer didn't come in time, or couldn't be read.
+    /// The answer didn't come in time.
     case noAnswer
+    /// The answer came, and this app can't read it: the Mac may be newer.
+    case unreadable
     case notConnected
 }

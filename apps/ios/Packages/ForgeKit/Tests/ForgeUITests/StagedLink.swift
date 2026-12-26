@@ -76,7 +76,11 @@ final class StagedLink: Link {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
         }
         if let answer = answers[method] {
-            return try Wire.decode(R.self, from: Data(answer.utf8))
+            do {
+                return try Wire.decode(R.self, from: Data(answer.utf8))
+            } catch {
+                throw LinkError.unreadable
+            }
         }
         return try await demo.call(method, params)
     }

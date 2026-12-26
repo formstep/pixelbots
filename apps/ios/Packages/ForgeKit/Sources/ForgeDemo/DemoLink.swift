@@ -58,7 +58,7 @@ public final class DemoLink: Link {
         } catch let error as LinkError {
             throw error
         } catch {
-            throw LinkError.noAnswer
+            throw LinkError.unreadable
         }
     }
 

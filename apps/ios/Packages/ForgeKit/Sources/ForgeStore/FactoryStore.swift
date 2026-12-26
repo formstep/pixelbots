@@ -371,6 +371,7 @@ public final class FactoryStore: Identifiable {
         switch error {
         case LinkError.refused(let refusal): refusal.message
         case LinkError.notConnected: nil
+        case LinkError.unreadable: "This app can't read what your Mac answered."
         default: "Your Mac didn't answer."
         }
     }

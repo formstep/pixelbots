@@ -177,12 +177,8 @@ public final class Session {
                 let first = list.first { isLoaded($0.id) } ?? list.first
                 shown = first.flatMap { stores[$0.id] }
             }
-        } catch LinkError.refused(let refusal) {
-            factories.problem = refusal.message
-        } catch LinkError.notConnected {
-            // The reach line says so.
         } catch {
-            factories.problem = "Your Mac didn't answer."
+            if let words = FactoryStore.words(for: error) { factories.problem = words }
         }
     }
 

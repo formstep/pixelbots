@@ -568,7 +568,8 @@ slides.
   the thing would be: on a tab, under the page's name and over the rows that are still shown; in a project, under
   its Chat row; in a chat, under the bar.
   Never a dialog. At the accessibility sizes "Try again" goes under the words, `space-m` below
-  them.
+  them. When the Mac answered and the app can't read it, the words are "This app can't read what your Mac
+  answered."; "Your Mac didn't answer." is only for no answer in time.
 - **Skeleton:** three still rows in `raised`, of the list's own shape and height (in Travis's chat without
   leads, at its end, where the newest message will stand), shown only when
   a first load takes over 400 ms. No shimmer.
