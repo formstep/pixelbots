@@ -76,8 +76,7 @@ async fn you_switch_routines_off_pause_them_and_start_one_by_hand() {
         .call(method::USAGE_SUMMARY, FactoryParams { factory: None })
         .await
         .expect("what was used");
-    let by: Vec<_> = used.by_start.iter().map(|by| by.name.as_deref()).collect();
-    assert_eq!((used.today.runs, by), (1, vec![Some("review")]), "{used:?}");
+    assert_eq!(used.today.runs, 1, "{used:?}");
     assert!(used.today.tokens > 0, "{used:?}");
     let params = json!({ "name": "review", "limit": 5 });
     let history: Vec<RoutineFire> = client

@@ -10,6 +10,7 @@ use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{Column, Who};
 use rusqlite::{Connection, params};
+use std::collections::HashMap;
 
 /// The boards a search looks through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,16 @@ pub fn numbers(conn: &Connection) -> Result<Vec<(String, i64)>> {
     let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
     let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(all.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The title of each of the cards `numbers`, by its number.
+pub fn titles(conn: &Connection, numbers: &[i64]) -> Result<HashMap<i64, String>> {
+    let numbers = serde_json::to_string(numbers).unwrap_or_default();
+    let mut st = conn.prepare_cached(
+        "SELECT number, title FROM cards WHERE number IN (SELECT value FROM json_each(?1))",
+    )?;
+    let titles = st.query_map([numbers], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(titles.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The cards of every board as one, by what their column acts as; those of
@@ -363,6 +374,25 @@ mod tests {
             .unwrap();
         let numbers: Vec<i64> = all.iter().map(|c| c.number).collect();
         assert_eq!(numbers, [3, 2, 4, 5, 1]);
+    }
+
+    #[tokio::test]
+    async fn titles_are_those_of_the_cards_asked_for_on_any_board() {
+        let (_dir, store) = store().await;
+        let (titles, _) = store
+            .write(1, |tx| {
+                let endpoint = make(tx, &card("shop", "Export endpoint", &[]))?;
+                make(tx, &card("shop", "Not asked for", &[]))?;
+                let button = make(tx, &card("web", "Export button", &[]))?;
+                titles(tx.conn(), &[button, endpoint, endpoint, 99])
+            })
+            .await
+            .unwrap();
+        let expected = [(1, "Export endpoint"), (3, "Export button")];
+        assert_eq!(
+            titles,
+            expected.map(|(card, title)| (card, title.into())).into()
+        );
     }
 
     #[tokio::test]

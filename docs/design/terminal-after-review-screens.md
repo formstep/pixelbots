@@ -3,8 +3,9 @@
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
-it (but for `files`, `routines` and `used`), the projects page and their keys. Card #184 built the header. Not
-built yet: cards #171, #172, #179, #182 and #183 build the rest, and correct the older documents as they do.
+it (but for `files`, `routines` and `used`), the projects page and their keys. Card #184 built the header, card
+#182 the usage page. Not built yet: cards #171, #172, #179 and #183 build the rest, and correct the older
+documents as they do.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -382,8 +383,10 @@ With it off, this one item stands with Travis after the reset:
    ↑/↓ pick   tab ask   ⇧tab hide   p pause all   ←/→ screens   ! shell                                                                             ● Forge is on
 ```
 - **Today's row** goes beside the list, because the list's own line has it, as now. If today is the week's only day, the table goes too.
-- **A used budget:** `Routines start nothing more today: the budget is used.` stands right under the table, in the accent.
-- **Loading or failed:** the heading, and `loading…` or `× can't be read: ‹why›` under it.
+- **A used budget:** `Routines start nothing more today: the budget is used.` stands right under the table, in the accent, or in its place with a blank row above and below.
+- **Loading or failed:** the heading without its column heads, and `loading…` or `× can't be read: ‹why›` under it, nothing more.
+- **A routine that switched itself off** is said after the failed runs where the list isn't beside: `2 runs failed · 1 routine switched itself off`.
+- **Where the page is cut** the rows keep their order: today's total isn't said again on top.
 - **Styles:** `Used in this factory` is `strong`, the numbers and column heads `muted`.
 - **A full week** still fits whole at 80×24.
 

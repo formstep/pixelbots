@@ -353,23 +353,22 @@ fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-/// A card a run works on, by its title where that's known.
-fn card(app: &App, card: u64) -> String {
-    let today = app.factory.used().into_iter().flat_map(|u| &u.by_card);
-    let mut used = today.filter(|used| used.card == Some(card));
-    let used = used.find_map(|used| used.title.as_deref());
-    let title = used.or_else(|| app.board.card(card).map(|c| c.title.as_str()));
-    match title {
+/// The card `run` works on, by its title where that's known: the board's is
+/// the newest, but it has only the cards of the project it's of.
+fn card(app: &App, run: &RunSummary) -> Option<String> {
+    let card = run.card?;
+    let shown = app.board.card(card).map(|c| c.title.as_str());
+    Some(match shown.or(run.card_title.as_deref()) {
         Some(title) => format!("#{card} {}", flowing(title)),
         None => format!("#{card}"),
-    }
+    })
 }
 
 /// What a run is for, in a few words on a line: its card, the routine that
 /// started it, or what it was asked.
 fn work(app: &App, run: &RunSummary) -> String {
-    if let Some(number) = run.card {
-        return card(app, number);
+    if let Some(card) = card(app, run) {
+        return card;
     }
     if let Some(routine) = &run.routine {
         return clean(routine);

@@ -1,6 +1,6 @@
 //! What's picked in one of the factory page's lists, in full: a bot and
 //! what it did last, a connection, the newest runs or events, and the list a
-//! line opens. A run is drawn by `run`, a routine by `routines`, what the day
+//! line opens. A run is drawn by `run`, a routine by `routines`, what the week
 //! used by `usage` and your limits by `limits`.
 
 use super::{counted, limits, run, setup, usage, work};
@@ -36,10 +36,7 @@ pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<W
             let a = app.routines.named(&name)?;
             return Some(routines::whole(app, a, t, width, shown));
         }
-        Item::Usage => (
-            used(app, t, width, usize::from(area.height), shown),
-            Vec::new(),
-        ),
+        Item::Usage => (used(app, t, width, shown), Vec::new()),
         Item::Bot(id) => {
             let bot = app.bots.iter().find(|b| b.id == id)?;
             (
@@ -83,20 +80,11 @@ enum Whose {
     Anyones,
 }
 
-/// Your limits, and what the day's work used. The day's total stands low, so
-/// where `height` rows cut it, it goes under its title.
-fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
+/// Your limits, and what the week's work used.
+fn used(app: &App, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
     let mut rows = limits::rows(app, t, width);
     rows.push(Row::blank());
-    let title = rows.len();
-    let (today, total) = usage::rows(app, t, width, shown);
-    rows.extend(today);
-    let is_cut = rows.len() > height && total.is_some_and(|at| title + at + 1 >= height);
-    let total = app.factory.used().map(usage::total);
-    if let Some(total) = total.filter(|total| is_cut && !shown.says(total)) {
-        let total = Row::text(0, tail_cut(&total, width), t.text);
-        rows.insert(title + 1, total);
-    }
+    rows.extend(usage::rows(app, t, width, shown));
     rows
 }
 
@@ -138,8 +126,7 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize, shown: &Shown) -
     if notes > 0 && !shown.says(&counted(notes, "note")) {
         facts.extend(labelled(t, width, "notes", &format!("{notes} waiting")));
     }
-    // What its runs took, usage says of each bot; whether one of these is
-    // on, the routines' own list.
+    // Whether one of these is on, the routines' own list says.
     let by = setup::routines_of(app, &bot.id);
     if !by.is_empty() {
         facts.extend(labelled(t, width, "routines", &by.join(", ")));

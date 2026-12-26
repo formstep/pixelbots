@@ -174,6 +174,7 @@ fn a_run_says_what_tainted_it_and_opens_its_card() {
     runs[3].tainted = true;
     runs[3].taint_sources = vec!["a web page".into()];
     runs[3].card = Some(61);
+    runs[3].card_title = Some("Export endpoint".into());
     app.update(Msg::Runs(runs));
     says(&drawn(&app), &["a web page", "card #61 Export endpoint"]);
     arrives(&mut app, board());

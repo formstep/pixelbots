@@ -39,6 +39,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         tokens_out: 0,
         project: "shop".into(),
         card: None,
+        card_title: None,
         tainted: false,
         taint_sources: Vec::new(),
         routine: None,
