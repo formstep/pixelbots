@@ -1,8 +1,8 @@
 //! Waiting for what happens: by the events a client is sent, or, for what
 //! no event tells of, by looking until it's so.
 
-use super::WAIT;
 use super::calls::{approval, post, resolve, run_detail};
+use super::{Daemon, WAIT};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, EventRecord, GrantScope, Notification, RunDetail, notify,
@@ -25,28 +25,42 @@ pub async fn eventually<T>(what: &str, look: impl AsyncFn() -> Option<T>) -> T {
     found.await.unwrap_or_else(|_| panic!("never: {what}"))
 }
 
+/// Wait for the session of the run `run_id` to stop where it's held
+/// (`FORGE_FAKE_HOLD`); its pid.
+pub async fn held(d: &Daemon, run_id: &str) -> String {
+    let path = d.session_dir(run_id).join("fake-claude.held");
+    eventually("the session is held", async || {
+        let pid = std::fs::read_to_string(&path).ok()?;
+        pid.ends_with('\n').then(|| pid.trim().to_string())
+    })
+    .await
+}
+
 /// Wait for the next event `wanted` picks; `what` names it if none comes,
 /// with the events that came instead.
+///
+/// Each event may take [`WAIT`], not all of them together: a run tells of
+/// every step it takes, and on a busy Mac one with many commands takes long
+/// as a whole while it goes on all the time.
 pub async fn next_event(
     notes: &mut UnboundedReceiver<Notification>,
     what: &str,
     wanted: impl Fn(&EventRecord) -> bool,
 ) -> EventRecord {
     let mut others = Vec::new();
-    timeout(WAIT, async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if wanted(&e) {
-                    return e;
-                }
-                others.push(format!("{} {} {}", e.kind, e.subject, e.data));
+    loop {
+        let Ok(n) = timeout(WAIT, notes.recv()).await else {
+            panic!("no {what}; what came instead:\n{}", others.join("\n"));
+        };
+        let n = n.expect("notification");
+        if n.method == notify::EVENT {
+            let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+            if wanted(&e) {
+                return e;
             }
+            others.push(format!("{} {} {}", e.kind, e.subject, e.data));
         }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("no {what}; what came instead:\n{}", others.join("\n")))
+    }
 }
 
 /// Wait for the next ask of `kind`; returns its approval id.

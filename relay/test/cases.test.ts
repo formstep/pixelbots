@@ -1,6 +1,6 @@
 // The wire's cases (cases.json says how to read them), against the real code inside workerd.
 
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { placeId } from "../src/wire.ts";
 import { type Got, Scene, cases, frame, settings } from "./ends.ts";
 
@@ -82,9 +82,18 @@ test("a place's id is made from its key as the spec says", async () => {
 });
 
 describe("the wire", () => {
+  // The relay counts by the minute, and 12,000 messages may take a busy Mac longer than one: a case
+  // is over in the minute it began. That a count starts over after one is in place.test.ts.
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   for (const [i, { name, steps, ...marks }] of (cases.cases as { name: string; steps: Step[] }[]).entries()) {
     const { only, passes } = marks as { only?: string; passes?: string };
-    test.skipIf(only === "testkit")(name, { timeout: 30_000 }, async () => {
+    test.skipIf(only === "testkit")(name, async () => {
       const on = passes === "none" ? settings({ PASSES: "" }) : settings();
       const scene = new Scene(name, `198.51.100.${i}`, on);
       for (const [n, step] of steps.entries()) {

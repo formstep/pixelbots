@@ -2,7 +2,9 @@
 //! when macOS holds it to ask you about it: its run waits and you're told,
 //! and the run goes on once Claude Code does.
 
-use crate::harness::{Daemon, WAIT, alive, eventually, history, next_event, post, run_detail};
+use crate::harness::{
+    Daemon, WAIT, alive, eventually, held, history, next_event, post, run_detail,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -48,8 +50,11 @@ async fn becomes(notes: &mut UnboundedReceiver<Notification>, status: &str) -> E
     next_event(notes, &kind, |e| e.subject == "run:1" && e.kind == kind).await
 }
 
-async fn folder(d: &Daemon, client: &Client) -> PathBuf {
-    d.session_dir(&run_detail(client, 1).await.run.id)
+/// Wait until the Claude Code of run #1 is there and frozen; its pid, and
+/// the folder it's in.
+async fn frozen(d: &Daemon, client: &Client) -> (String, PathBuf) {
+    let run_id = run_detail(client, 1).await.run.id;
+    (held(d, &run_id).await, d.session_dir(&run_id))
 }
 
 /// How many notices in the chat say that Claude Code says nothing.
@@ -76,7 +81,8 @@ async fn a_run_waits_for_a_claude_code_that_says_nothing_and_goes_on_with_it() {
 
     // Time enough for its whole budget of it, were it counted.
     tokio::time::sleep(FROZEN).await;
-    std::fs::write(folder(&d, &client).await.join("fake-claude.go"), "").unwrap();
+    let (_, folder) = frozen(&d, &client).await;
+    std::fs::write(folder.join("fake-claude.go"), "").unwrap();
     becomes(&mut notes, "running").await;
     becomes(&mut notes, "completed").await;
     assert_eq!(told(&client).await, 1);
@@ -89,8 +95,7 @@ async fn a_run_that_waits_for_claude_code_can_be_cancelled() {
     let mut d = Daemon::start([]).await;
     let (client, mut notes) = asked(&mut d, WITHIN).await;
     becomes(&mut notes, "waiting").await;
-    let held = folder(&d, &client).await.join("fake-claude.held");
-    let pid = std::fs::read_to_string(held).expect("its pid");
+    let (pid, _) = frozen(&d, &client).await;
     let cancel = RunParams {
         factory: None,
         run: 1,
@@ -137,7 +142,8 @@ async fn a_slow_start_is_no_news() {
     let mut d = Daemon::start([FakeTurn::text("Done.")]).await;
     let (client, mut notes) = asked(&mut d, WAIT).await;
     becomes(&mut notes, "running").await;
-    std::fs::write(folder(&d, &client).await.join("fake-claude.go"), "").unwrap();
+    let (_, folder) = frozen(&d, &client).await;
+    std::fs::write(folder.join("fake-claude.go"), "").unwrap();
     let next = next_event(&mut notes, "its next state", |e| {
         e.subject == "run:1" && e.kind.starts_with("run.")
     })

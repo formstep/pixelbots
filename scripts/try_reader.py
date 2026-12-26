@@ -143,7 +143,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
             time.sleep(15 if self.path == "/slow" else 4)
             body = "<title>Slow</title>slow words"
         elif self.path == "/leaves":
-            body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
+            # It goes on writing until it's told to leave, so it's read until then.
+            body = f"""<title>Leaves</title><p id="said">its words</p><script>const writes = setInterval(() => {{ said.textContent += '.' }}, 300)
+fetch('/when-told').then(() => {{ clearInterval(writes); said.textContent = 'its words'; location = 'https://{OTHER}/left' }})</script>"""
         elif self.path in ("/goes-second", "/goes-under"):
             # It goes on by itself, once the step that opened it is over.
             to = SECOND if self.path == "/goes-second" else UNDER
@@ -213,7 +215,7 @@ class Chrome:
                                         stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         os.close(to_read)
         os.close(from_write)
-        self.calls, self.rest = 0, b""
+        self.calls, self.rest, self.heard = 0, b"", []
 
     def call(self, method, session=None, **params):
         self.calls += 1
@@ -230,6 +232,20 @@ class Chrome:
                 if "error" in reply:
                     raise RuntimeError(f"{method}: {reply['error']}")
                 return reply["result"]
+            if "method" in reply:
+                self.heard.append(reply)
+
+    def until_read(self, url):
+        """Wait until the extension reads the page `url`: what it runs in a tab has a world of its own there."""
+        end, session = time.time() + 60, None
+        while not any(e.get("sessionId") == session and e["method"] == "Runtime.executionContextCreated"
+                      and e["params"]["context"]["auxData"]["type"] == "isolated" for e in self.heard):
+            assert time.time() < end, (url, self.tabs())
+            time.sleep(0.05)
+            there = [t["targetId"] for t in self.call("Target.getTargets")["targetInfos"] if t["url"] == url]
+            if session is None and there:
+                session = self.call("Target.attachToTarget", targetId=there[0], flatten=True)["sessionId"]
+                self.call("Runtime.enable", session)
 
     def tabs(self):
         return [t["url"] for t in self.call("Target.getTargets")["targetInfos"] if t["type"] == "page"]
@@ -511,6 +527,8 @@ def main():
                 time.sleep(0.5)
 
         def add(page, typed):
+            # Its script has run once there's a list: until then Chrome sends the form itself, and nothing is added.
+            chrome.until(page, "document.querySelector('#sites li') !== null")
             chrome.until(page, f"document.getElementById('site').value = '{typed}'")
             chrome.until(page, "document.querySelector('#add button').click() ?? true")
             chrome.until(page, "document.getElementById('site').value === ''")
@@ -575,7 +593,11 @@ def main():
             assert words not in text, f"{words!r} is in:\n{text}"
         print("✓ a page gives its words, links and times, not what's hidden or typed")
 
-        [leaves, out, other, plain] = read(f"{THIRD}/leaves", f"{SECOND}/out", f"{OTHER}/", f"http://{SITE}/")
+        with concurrent.futures.ThreadPoolExecutor() as also:
+            reading = also.submit(read, f"{THIRD}/leaves", f"{SECOND}/out", f"{OTHER}/", f"http://{SITE}/")
+            chrome.until_read(f"https://{THIRD}/leaves")
+            Pages.told.set()
+            [leaves, out, other, plain] = reading.result()
         assert f"sent Chrome on to `{OTHER}`" in out["error"], out
         assert leaves.get("text") == "its words", leaves
         assert "isn't a site the Forge extension may read" in other["error"], other

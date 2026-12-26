@@ -67,16 +67,40 @@ impl Shop {
         let _: FolderInfo = call(&self.client, method::FOLDER_CHANGE, params).await;
     }
 
-    /// Card #1, "Export CSV", worked on by developer until it asks.
+    /// Card #1, "Export CSV", worked on by developer until it asks and its
+    /// branch has the work.
     pub async fn finished(&mut self) -> ApprovalInfo {
         let card = export(&self.client).await;
         ready(&self.client, &card).await;
-        self.asks().await
+        let asked = self.asks().await;
+        if let Some(branch) = &done_ask(&asked).branch {
+            let new = format!("{}..{}", branch.onto, branch.name);
+            eventually("the card's branch has its work", async || {
+                let commits = git(self.at(), &["rev-list", &new]);
+                (!commits.is_empty()).then_some(())
+            })
+            .await;
+        }
+        asked
     }
 
-    /// The next ask whether a card is done.
+    /// The next ask whether a card is done. It's asked as the commit of the
+    /// work is kept, before the card's branch has that: whoever looks at the
+    /// branch waits for it, as [`Shop::finished`] and [`Shop::solved`] do.
     pub async fn asks(&mut self) -> ApprovalInfo {
         next_ask_of(&self.client, &mut self.notes, ApprovalKind::Done).await
+    }
+
+    /// Wait until card #1's branch has what `main` has, which its bot solved
+    /// the conflicts with; the parents of the commit it's at then.
+    pub async fn solved(&self) -> String {
+        let main = self.main();
+        eventually("the card's branch has main's commit", async || {
+            let has = ["branch", "--list", "forge/card-1", "--contains", &main];
+            (!git(self.at(), &has).is_empty()).then_some(())
+        })
+        .await;
+        git(self.at(), &["log", "-1", "--format=%P", "forge/card-1"])
     }
 
     pub async fn yes(&self, asked: &ApprovalInfo) {
