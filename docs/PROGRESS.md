@@ -2059,7 +2059,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   may be sent, for the config load, the MCP client and the sign-in page alike. The house
   style (`forge/skills/forge-rust-style`) lists forge-core's dependencies as serde,
   thiserror, toml and uuid and calls adding one a design change; say yes and the list gains
-  `url`.
+  `url`. Since card #177 it has `serde_json` too, for a tool's JSON Schema in
+  `forge_core::conversation`, and `forge-llm` depends on `forge-core`, as spec §14.3 has it and
+  the house style doesn't.
 
 - (M3) a remote MCP server with OAuth to test against (bots' browser is Forge's own, ADR 7).
 
