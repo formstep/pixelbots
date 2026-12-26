@@ -42,7 +42,7 @@ What was looked at and left:
    Removing it cuts it off at once.
 5. **The first version (Onur):** the connection, chat, the board, the factory, pictures both ways,
    questions from bots with their answers, and notifications. For Onur's own use, so nothing is
-   paid for.
+   paid for. Built in the order of 2026-12-25 ("Settled"): pictures come last.
 6. **Not in the first version:** payment (Onur), speech (Onur; the iPhone keyboard's own dictation
    works in the message field), other systems than macOS and iOS (Onur), several people.
 7. **The app is native SwiftUI,** inspired by Claude's app (Onur), in this repository so Forge's
@@ -68,8 +68,8 @@ not 4, so that one picture fits.
 
 **An app older or newer than the Mac's Forge.** App and Forge update apart, and today a forged serves
 one protocol version only. What a phone may call is therefore versioned by itself: hello says the
-phone surface's version, and forged serves this one and those of the last 12 months. Within a
-version, fields and kinds may be added, never taken away or given another meaning. The app reads what
+phone surface's version, and forged serves this one and, once others use the app ("Settled",
+2026-12-25), those of the last 12 months. Within a version, fields and kinds may be added, never taken away or given another meaning. The app reads what
 it doesn't know as "something new" and says to update it or to answer on the Mac; it never fails on
 it. When they can't speak, each says which of the two to update.
 
@@ -158,6 +158,16 @@ Onur also said yes on 2026-12-24 to what both specs assumed:
 - UniFFI (MPL-2.0) is allowed for `apps/ios/phone` alone.
 - The app's icon is an amber diamond on the canvas color.
 - `ios-developer` asks before it runs Xcode, until the app has scripts of its own for it.
+
+Onur accepted another order on 2026-12-25; nothing of the decision goes, some of it comes later:
+
+- After the chats, the real factory, read only. Then writing to Travis and Stop, with the app's lock.
+  Then asks, then notifications, then the rest.
+- Last: pictures, phones in the terminal's settings (the CLI does it until then), other people's
+  relays and moving to another relay.
+- The 12 months start when others use the app (I12 of its spec). Until then forged serves one version
+  and refuses another, saying which side to update.
+- The cost: no pictures from or to the phone at first.
 
 Still Onur's to give: the app's id, under a domain they own, and the Apple Developer Program, both by
 I6 of the app's spec.

@@ -163,7 +163,8 @@ the object, so it's right after a hibernation and after an update of the code.
 ### 3.3 The wire
 
 Everything is under `/v1/`. A change that an older forged or app couldn't follow gets `/v2/`, and
-the relay serves both for 12 months ([§5.3](#53-hello-and-versions) has the same promise).
+the relay serves both for 12 months ([§5.3](#53-hello-and-versions) has the same promise, and as
+there it starts when others use the app).
 
 | Route | Who | What |
 |---|---|---|
@@ -913,7 +914,7 @@ crates/forged/src/
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
     ├── pairing.rs      an open pairing: the secret, the wait, the digits, your answer
     ├── answers.rs      what a phone may answer, an ask's `shown`, the signature's check
-    ├── compat.rs       the phone surface's older versions
+    ├── compat.rs       the phone surface's older versions (with R12)
     └── push.rs         when a phone is notified, and the request to the gateway
 ```
 
@@ -999,7 +1000,13 @@ refused with `FORBIDDEN`, "a phone can't be a bot's session". The answer:
 | below `MIN_PHONE_VERSION` | `{"update":"app","phone":<forged's>,"min_phone":<forged's>}` | "this app is too old for the Forge on your Mac; update the app" |
 | above `PHONE_VERSION` | `{"update":"mac", …}` | "the Forge on your Mac is older than this app; update Forge on the Mac" |
 
-**How 12 months are kept.** Today a forged serves one protocol version
+**Until others use the app** (I12 of its spec) nothing is promised: one person builds both sides, so
+forged serves one version, `MIN_PHONE_VERSION == PHONE_VERSION`, and refuses any other with the
+words above. A change that can't be added makes both one more, with fixtures of its own in place of
+the version's before. `phone/compat.rs` doesn't exist yet. Points 1, 2 and 5 below hold from the
+first step that serves a phone, 3 and 4 from I12 on.
+
+**How 12 months are kept,** from I12 on. Today a forged serves one protocol version
 (`MIN_PROTOCOL_VERSION == PROTOCOL_VERSION == 21`), which works because the TUI ships with it. An
 app doesn't, so:
 
@@ -1877,8 +1884,11 @@ Building the Swift package for a device is the app's spec's step, as it needs Xc
 
 ## 12. Milestones
 
-In order. Each is small enough to review as one change, and none before R10 needs the app or
-Xcode: the fake phone stands in.
+In the order they're built, each small enough to review as one change; the numbers are names, given
+before the order was changed (Onur, 2026-12-25). First the real factory on the phone, read only (R2,
+R3, R4, R10), then writing to it, then asks and notifications. What isn't needed for that comes last.
+Where a step of the app's (I1 to I12, its spec's §14) can't be used apart from one here, they're
+built as one. R2 to R4 need neither the app nor Xcode: the fake phone stands in.
 
 | | What | Usable when |
 |---|---|---|
@@ -1886,14 +1896,17 @@ Xcode: the fake phone stands in.
 | **R2** | `forge-phone`: keys, the two TLS ends, `Channel`, the pairing code, `link`, `forge-fake-phone`; `apps/ios/phone` with its exports | A fake phone and a test Mac end exchange lines through `forge_testkit::relay`, every TLS and pairing-code refusal has its test, and `scripts/check.sh` has its `phone package` step |
 | **R3** | Pairing and reading: `phone.toml`, the keys (the phone's answer key is taken and kept from here on), the connection out, hello and versions, the list with its reads, events, `forge phone pair`, `list`, `remove` | In a throwaway forged with the fake `claude`, `forge phone pair` prints a code, `forge-fake-phone pair <code>` is paired after `y`, `forge-fake-phone call channel.history …` prints a chat, and `forge phone remove 1` cuts it off |
 | **R4** | The hosted relay, deployed by Onur ([§3.9](#39-deploying)) | R3's steps work through the deployed relay from another network, `live_relay_cases` passes, and the dashboard shows no log |
-| **R5** | Writes: `request_id`, `channel.post`, `card.comment`, `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
+| **R10** with I6 | The Swift package, with the app's spec: built for a device and the simulator, its tests on the vectors | A Swift test pairs with a throwaway forged and reads a chat, and Onur's phone shows their real factory, read only. The first step that needs Xcode |
+| **R5** with I7 | Writes: `request_id`, `channel.post`, `card.comment`, `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
+| **R9** with I9 | Signed answers: `shown`, the bytes and their check, the switch and `forge phone answers` | The fake phone answers a permission ask with `once`, each of the six checks refuses in its test, and `forge phone answers off` turns the answers off |
 | **R6** | `ask_you`, `question.answer`, the card, `forge approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the TUI and once from the fake phone, and the bot gets the answer |
-| **R7** | The settings' Phones part and its pairing dialog; `forge phone relay` and `answers` | A phone is paired, removed and moved to a second relay from the TUI and the CLI |
-| **R8** | Pictures: the store, the child, `image.put` and `image.get`, `pictures` on messages, `view_picture`, `show_picture` | The fake phone sends a PNG and the bot's `view_picture` gets it; a bot's screenshot reaches the fake phone, labelled `external` |
-| **R9** | Signed answers: `shown`, the bytes and their check, the switch | The fake phone answers a permission ask with `once`, and each of the six checks refuses in its test |
-| **R10** | The Swift package, with the app's spec: built for a device and the simulator, its tests on the vectors | A Swift test pairs with a throwaway forged and reads a chat. The first step that needs Xcode |
-| **R11** | Notifications: the gateway, `phone.push`, `phone/push.rs` | With a fake gateway, each rule of [§9.3](#93-when-one-is-sent) has its test; with Apple's keys in the hosted relay and the app on an iPhone, "A bot needs you" arrives. The first step that needs the Apple Developer Program |
-| **R12** | Hosting your own: `selfhost/`, the README, `live_relay_cases` against `workerd` | The steps of [§3.13](#313-hosting-your-own), followed on another machine, end in a paired phone |
+| **R11** with I11 | Notifications: the gateway, `phone.push`, `phone/push.rs` | With a fake gateway, each rule of [§9.3](#93-when-one-is-sent) has its test; with Apple's keys in the hosted relay and the app on an iPhone, "A bot needs you" arrives. The first step that needs the Apple Developer Program |
+| **R8** with I8 | Pictures: the store, the child, `image.put` and `image.get`, `pictures` on messages, `view_picture`, `show_picture` | The fake phone sends a PNG and the bot's `view_picture` gets it; a bot's screenshot reaches the fake phone, labelled `external` |
+| **R7** | The settings' Phones part and its pairing dialog. Until then the CLI does it | A phone is paired and removed, and the switch is turned, from the TUI |
+| **R12** | For others: hosting your own (`selfhost/`, the README, `live_relay_cases` against `workerd`); moving to another relay (`forge phone relay`, [§4.8](#48-moving-to-another-relay-address)); `phone/compat.rs` and the 12 months ([§5.3](#53-hello-and-versions)), which are promised from I12 on | The steps of [§3.13](#313-hosting-your-own), followed on another machine, end in a paired phone, and a phone is moved to a second relay without pairing again |
+
+**Until R12 a Mac that changes its relay pairs its phones again:** remove them, then pair with
+`--relay`. That includes the hosted relay's leaving its `workers.dev` address, if it comes earlier.
 
 ---
 
@@ -2087,10 +2100,15 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
 | That a `workers.dev` address doesn't answer forged's or the app's `User-Agent` with error 1010 | The first connection of R4, and the app's first |
 | How long Cloudflare leaves a WebSocket open that only pings. Its pages give no time | Leave R4's forged connected for a day and count its reconnects in the log |
 | What a `workers.dev` Worker answers once the free plan's day is used up | Cloudflare's limits page says error 1027; nothing to do but know it |
-| That aws-lc-rs builds for `aarch64-apple-ios` and the simulator without more tools | `cargo build --target aarch64-apple-ios` of `apps/ios/phone` in R10. If not, `ring` as rustls's provider; the wire doesn't change |
 | That `tokio-tungstenite`, `image` and `qrcode` build with Rust 1.89 and pass `deny.toml` | `cargo +1.89 check` and `cargo deny check` when each is added; an older release of the crate otherwise |
 | Apple's pages on notifications opened only as their data files, not as pages; the Secure Enclave's attributes in [§4.1](#41-keys) weren't opened today and are the app's spec's to check | [Apple's pages](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns); the key's form at Apple shows whether it asks for an environment |
 | Whether Cloudflare's terms allow a relay for other people | Only Cloudflare can say, in writing (ADR 42) |
+
+Found out on 2026-12-26 with a throwaway crate (the app's spec, §17): aws-lc-rs 1.20.0 builds for
+`aarch64-apple-ios` and the simulator with no tool but Rust's two targets and Xcode, so `ring` isn't
+needed. In the simulator the handshake of [§4.2](#42-the-connection) ran with raw keys both ways and
+the phone's key signed with by Swift; with the provider as it comes, the two ends agreed on their
+keys by `X25519MLKEM768`. It hasn't run on an iPhone.
 
 Found out in R1: `@cloudflare/vitest-plugin` runs hibernating WebSockets, and its
 `evictDurableObject` makes an object hibernate in a test, so "the doors still hold after hibernation"
