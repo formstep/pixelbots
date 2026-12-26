@@ -169,5 +169,5 @@ Onur accepted another order on 2026-12-25; nothing of the decision goes, some of
   and refuses another, saying which side to update.
 - The cost: no pictures from or to the phone at first.
 
-Still Onur's to give: the app's id, under a domain they own, and the Apple Developer Program, both by
-I6 of the app's spec.
+Still Onur's to give: the app's id, under a domain they own, by I6 of the app's spec, and the Apple
+Developer Program by I11, for notifications.

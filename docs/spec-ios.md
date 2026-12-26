@@ -1770,7 +1770,7 @@ generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xco
 2. **One Mac for a phone, for now.** Pairing with a second asks to forget the first. Several Macs
    need a place in the factory menu and can come when someone has two.
 
-**Still Onur's to give,** both by I6:
+**Still Onur's to give,** the app's id by I6 and the Program by I11:
 
 3. **The app's id.** It's the gateway's topic too, chosen once and kept. **Recommended:** an id
    under a domain you own, ending in `.forge`; "Forge" as the name on the phone; the store's name

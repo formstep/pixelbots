@@ -328,8 +328,10 @@ Forge's side (`developer`), I the app (`ios-developer`, after `ios-designer`'s m
 
 - [x] R1: the relay alone, in `relay/`, with the cases both sides pass (deployed nowhere; `relay/**`
   in `forge/forge.toml`'s `never_paths` is Onur's to add, no bot may)
-- [ ] I1: the three tabs on a made-up factory
-- [ ] I2: a chat
+- [ ] I1: the three tabs on a made-up factory. Built (#144, #151); missing: a run on Onur's phone,
+  which needs their team and the app's id in `apps/ios/Config/Local.xcconfig`
+- [x] I2: a chat, on the made-up factory (#145). The fixtures for the words of asks, states, times
+  and the factory page aren't written yet; they come before I3
 
 To the real factory:
 
@@ -855,8 +857,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 ## Needs you
 
 - **For the iPhone app** ([ios-setup.md](ios-setup.md) has the whole list): the app's id, under a
-  domain you own, and the Apple Developer Program, both before the app shows your real factory (I6).
-  Before that, your login to Cloudflare for the first deploy of the relay (R4).
+  domain you own, before the app shows your real factory (I6), and the Apple Developer Program,
+  before notifications (I11). Joining can take days, and until then the app must be installed again
+  every 7 days. Before I6, your login to Cloudflare for the first deploy of the relay (R4).
 - **Bots click and type on the sites you switch on in the Forge extension** (what you asked for on
   2026-12-24, with your answer "Act without asking"; ADR 43, from `feat/reader-acts`). Built and
   tried in a throwaway Chrome, not merged. It loosens code that limits bots: a run that has read
