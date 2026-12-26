@@ -87,14 +87,16 @@ fn sent(app: &mut App, place: &str, words: &str) -> Outgoing {
     message
 }
 
-/// Sent from the prompt under the page that's here, and on its way.
+/// Sent from the prompt under the page that's here, and on its way: the
+/// keys are the page's again.
 pub(crate) fn sent_from_here(app: &mut App, words: &str) -> Outgoing {
+    let page = app.screen;
     press(app, KeyCode::Tab);
     type_text(app, words);
     let message = app.outgoing().expect("a message");
     press(app, KeyCode::Enter);
     app.composer.clear();
-    press(app, KeyCode::Esc);
+    assert_eq!((app.screen, app.focus), (page, Focus::Within));
     message
 }
 
@@ -185,7 +187,6 @@ fn a_message_that_finds_another_draft_under_the_page_is_said_on_the_rule() {
     let mut app = forty();
     resize(&mut app, SMALLEST);
     let message = sent_from_here(&mut app, "Keep the comma");
-    app.go_to_project("shop");
     write(&mut app, "And the quotes");
     refused(&mut app, message);
     let shown = screen(&app, SMALLEST.0, SMALLEST.1);

@@ -11,7 +11,7 @@ use super::{assert_holds, buffer, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::drafts::tests::{refused, sent_from_here, write};
+use crate::tui::drafts::tests::{refused, sent_from_here};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{press, run, type_text};
 use crate::tui::messages::tests::{none_said, page, unread};
@@ -211,10 +211,12 @@ fn asks(app: &mut App, chat: &str) {
     settle(app);
 }
 
-/// `app` once a message from its prompt wasn't sent, and another is begun.
+/// `app` once a message from its prompt wasn't sent, while you write
+/// another there: `esc` would leave a card.
 fn not_sent(mut app: App) -> App {
     let message = sent_from_here(&mut app, "Keep the comma");
-    write(&mut app, "And the quotes");
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "And the quotes");
     refused(&mut app, message);
     app
 }
@@ -376,5 +378,44 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "No cards",
         80,
         "   Ask Travis for a card · @ another bot",
+    ),
+    (
+        "Not sent, from the files",
+        60,
+        "── × not sent, it's in Travis's chat: can't reach forged ───
+   And the quotes",
+    ),
+    (
+        "Not sent, from the files",
+        80,
+        "── × not sent, it's in Travis's chat: can't reach forged ───────────────────────
+   And the quotes",
+    ),
+    (
+        "Not sent, from its page",
+        60,
+        "── × not sent, it's in #shop: can't reach forged ───────────
+   And the quotes",
+    ),
+    (
+        "Not sent, from its page",
+        80,
+        "── × not sent, it's in #shop: can't reach forged ───────────────────────────────
+   And the quotes",
+    ),
+    (
+        "Not sent, on a card",
+        80,
+        "   #83 Semicolons, not commas
+   shop · in progress · ✢ developer · then #88, #91 start
+
+   ▌ you 01:00
+   ▌ Excel in German and Norwegian opens a CSV with commas as one column.
+   ▌ Shops there need semicolons; the others keep their commas.
+
+   ✢ developer 01:00
+   │ I'll start with the writer.
+
+     forge 01:00 · forge: can't reach forged. You wrote: Keep the comma",
     ),
 ];

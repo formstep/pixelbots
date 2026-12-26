@@ -76,22 +76,33 @@ fn four() -> App {
             ..project("tax-reports", &[])
         },
     ));
+    let mut boards = quiet_boards(&all);
+    boards.extend([
+        board("shop", [5, 1, 1, 1, 24], &[61, 102, 103]),
+        board("csv-export", [0, 1, 2, 0, 1], &[80, 82, 83, 84]),
+        board("ios-pairing", [1, 1, 1, 0, 1], &[88, 91, 92]),
+        board("tax-reports", [0; 5], &[]),
+    ]);
     app.update(Msg::Projects(Ok(all)));
     let mut bots = app.bots.clone();
     bots.retain(|bot| bot.id != "reviewer");
     bots.push(on("reviewer", BotStatus::Running, 61));
     bots.push(bot("retro-bot", BotStatus::Idle, None));
     app.update(Msg::Bots(bots));
-    app.update(Msg::Board(BoardMsg::Boards(vec![
-        board("shop", [5, 1, 1, 1, 24], &[61, 102, 103]),
-        board("csv-export", [0, 1, 2, 0, 1], &[80, 82, 83, 84]),
-        board("ios-pairing", [1, 1, 1, 0, 1], &[88, 91, 92]),
-        board("tax-reports", [0; 5], &[]),
-    ])));
+    app.update(Msg::Board(BoardMsg::Boards(boards)));
     on_page(app)
 }
 
-/// Fifteen projects, `refunds` lit, each with a line and three cards.
+/// The boards of the quiet ones among `all`: nearly all of it is done.
+fn quiet_boards(all: &[ProjectInfo]) -> Vec<BoardSummary> {
+    let quiet = all.iter().filter(|project| project.quiet);
+    quiet
+        .map(|project| board(&project.name, [1, 0, 0, 0, 6], &[]))
+        .collect()
+}
+
+/// Fifteen projects and the quiet ones, `refunds` lit, each with a line and
+/// some cards.
 fn many() -> App {
     let mut app = fifteen("refunds");
     let mut all = oldest_first(&app);
@@ -99,11 +110,11 @@ fn many() -> App {
         project.about = format!("What {} is about, in a line.", project.name);
     }
     let names = all.iter().filter(|project| !project.quiet);
-    let boards = names.map(|project| match project.name.as_str() {
+    let mut boards = quiet_boards(&all);
+    boards.extend(names.map(|project| match project.name.as_str() {
         "refunds" => board("refunds", [1, 0, 1, 0, 0], &[61]),
         name => board(name, [3, 0, 0, 0, 0], &[]),
-    });
-    let boards = boards.collect();
+    }));
     app.update(Msg::Projects(Ok(all)));
     app.update(Msg::Board(BoardMsg::Boards(boards)));
     on_page(app)
@@ -229,7 +240,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Fifteen projects, the last one lit",
         80,
-        "   ↑ 23 more   asks you
+        " › first-shop
+   Shops bring their orders from another system as a CSV file. Nothing is wr…
+   backlog 1 · done 6
+
+   ↑ 23 more   asks you
 ",
     ),
     ("No project yet", 80, "   no projects yet"),
