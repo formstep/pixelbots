@@ -528,5 +528,6 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         routine: r.routine.clone(),
         asked: None,
         said: None,
+        limit_resets_at_ms: None,
     }
 }

@@ -5,8 +5,8 @@ found too complicated: "Only the columns", and "make stuff simple and not overco
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
 it, the projects page and their keys. Card #171 built `files`, card #172 `routines` and `used`, card
 #184 the header, card #170 the `knowledge` tab, card #182 the usage page, card #183 the limit switch, card #179 the switch for
-details, `←/→`, a project's name alone in the prompt and the words `waits for Claude`. Not built yet: what the
-footer says at a reached limit. To print what card #179 built:
+details, `←/→`, a project's name alone in the prompt, the words `waits for Claude` and what the footer says at a
+reached limit. To print what card #179 built:
 `cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1`.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
@@ -434,7 +434,8 @@ It stands at the right of the footer on every page, in the accent, in place of `
 | `! at a limit` | the same |
 
 - **The shortest form never goes;** keys give way first. On another day it's `until tomorrow 01:00` or `until tue 10:00`.
-- **It comes** when one of Forge's own runs hits the limit. **It goes** when the time has passed or a later run gets through. A limit you reach outside Forge isn't known here until then.
+- **It comes** when a run of Forge's waits for the reset. **It goes** when none does, and stays while another run works. A limit you reach outside Forge isn't known here until then.
+- **The time** is the latest reset still ahead that a waiting run was told of. Where Claude Code gave none, or it has passed and a run still waits, there's no time.
 - **Forge off** and another version of Forge come before it.
 - **A run that waits for Claude has no mark,** like a card that waits for another card. Its words are `waits for Claude`, `muted`, wherever `asks you` stood. It isn't counted in `◆ N waiting`.
 ```
@@ -445,10 +446,11 @@ It stands at the right of the footer on every page, in the accent, in place of `
 ```
 - **Said once:** the factory's usage line loses `! at a limit` and keeps `! near a limit`. While the usage table shows its `! reached` row, the footer says `● Forge is on` as always.
 
-Agreed with designer as card #179 was built. The words of the last rows are there; the footer and `said once` aren't yet:
+Agreed as card #179 was built, with designer, and with Onur when the mark comes and goes:
 
 - **How many bots work** follows only the longest form, `muted`: `! at Claude's limit until 14:05 · 1 bot working`. It goes first, then the forms get shorter, and only then keys go.
-- **Without a time** it stays until a later run gets through or Forge tries again, an hour after. That hour is never shown as `until …`.
+- **Without a time** Forge tries again an hour after. That hour is never shown as `until …`, nor is the minute a run waits past a reset that was given.
+- **`! near a limit`** stays in the usage line for a limit from 90% while another is reached.
 - **`waits for Claude`** is also what a card's workflow, a bot in `bots` and a card's run with details on (`run #152 waits for Claude`) say. In the runs list the mark's cell is blank and `waiting` is `muted`.
 - **What asks you is said first:** `◆ asks you` if the card's workflow or an older run on it does, `asking you` if any run of the bot does.
 - **The facts of an opened card** say `workflow build-feature waits for Claude`, and once the limit has reset and its run needs your yes `workflow build-feature can go on`, `muted` as all facts are.

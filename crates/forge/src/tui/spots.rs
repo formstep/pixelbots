@@ -157,6 +157,8 @@ pub struct Spots {
     /// Whether the chat's line that counts those reading for your `@all` is
     /// in view.
     readers: Cell<bool>,
+    /// Whether the row of a limit of yours that's reached is in view.
+    limit_reached: Cell<bool>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
 }
@@ -169,6 +171,17 @@ impl Spots {
         self.texts.borrow_mut().clear();
         self.bots.borrow_mut().clear();
         self.readers.set(false);
+        self.limit_reached.set(false);
+    }
+
+    /// The screen has the row of a limit of yours that's reached.
+    pub fn note_limit_reached(&self) {
+        self.limit_reached.set(true);
+    }
+
+    /// Whether what's drawn so far says that a limit of yours is reached.
+    pub fn says_limit_reached(&self) -> bool {
+        self.limit_reached.get()
     }
 
     /// The screen counts the bots that read for your `@all` in the open

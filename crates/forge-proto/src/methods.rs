@@ -583,6 +583,10 @@ pub struct RunSummary {
     /// How the last thing its bot wrote there begins, which says of a run that completed what came of it.
     #[serde(default)]
     pub said: Option<String>,
+    /// For a run that waits for your Claude limit: when it resets, if Claude
+    /// Code said when. Only `run.list` says it, and few runs wait so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

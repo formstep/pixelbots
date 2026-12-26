@@ -18,7 +18,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
     const BEGINNING: u32 = 400;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(500);
-    let (found, mut said, asked, titles) = host
+    let (found, mut said, asked, titles, resets) = host
         .store
         .read(move |c| {
             let mut found = runs::list(c, limit)?;
@@ -31,7 +31,8 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             let asked = messages::beginnings_of(c, &asks.collect::<Vec<_>>(), BEGINNING)?;
             let on: Vec<i64> = found.iter().filter_map(|r| r.card).collect();
             let titles = cards::titles(c, &on)?;
-            Ok((found, said, asked, titles))
+            let resets = crate::runs::said_resets(c)?;
+            Ok((found, said, asked, titles, resets))
         })
         .await?;
     let listed = found.iter().map(|run| RunSummary {
@@ -42,6 +43,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             .and_then(|id| asked.get(id).cloned()),
         said: said.remove(&run.id),
         card_title: run.card.and_then(|card| titles.get(&card).cloned()),
+        limit_resets_at_ms: resets.get(&run.id).copied(),
         ..run_summary(run)
     });
     Ok(listed.collect())

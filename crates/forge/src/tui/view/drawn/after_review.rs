@@ -1,7 +1,7 @@
 //! What came last of the review (card #179,
 //! docs/design/terminal-after-review-screens.md): one switch for the
-//! details, `←/→` in every list, a project's name alone in the prompt, and
-//! what waits for Claude. To print it:
+//! details, `←/→` in every list, a project's name alone in the prompt, what
+//! waits for Claude, and the footer at a reached limit. To print it:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1
@@ -17,9 +17,9 @@ use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::settings::Setting;
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::theme::Theme;
-use crate::tui::view::factory::tests::on;
+use crate::tui::view::factory::tests::{noon, on};
 use crate::tui::view::tests::flat;
-use forge_proto::{CardWorkflowRun, RunStatus, RunSummary, WaitReason, WorkflowStatus};
+use forge_proto::{BotStatus, CardWorkflowRun, RunStatus, RunSummary, WaitReason, WorkflowStatus};
 use ratatui::crossterm::event::KeyCode;
 
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
@@ -78,6 +78,32 @@ fn stopped(why: WaitReason) -> App {
         });
     }
     cards_of(&mut app, "shop", cards);
+    app
+}
+
+/// `shop` at noon, where the run of #83 waits for a reset in `resets_in`
+/// minutes, if that was said, while qa works.
+fn at_the_limit(resets_in: Option<i64>) -> App {
+    let mut app = stopped(WaitReason::Provider);
+    app.now_ms = noon();
+    let limited = RunSummary {
+        wait_reason: Some(WaitReason::Provider),
+        limit_resets_at_ms: resets_in.map(|minutes| noon() + minutes * 60_000),
+        ..run(83, "#83", RunStatus::Waiting)
+    };
+    let works = RunSummary {
+        bot: "qa".into(),
+        ..run(90, "all", RunStatus::Running)
+    };
+    app.update(Msg::Runs(vec![works, limited]));
+    let mut bots = app.bots.clone();
+    for bot in &mut bots {
+        bot.status = match bot.id.as_str() {
+            "qa" => BotStatus::Running,
+            _ => BotStatus::Idle,
+        };
+    }
+    app.update(Msg::Bots(bots));
     app
 }
 
@@ -180,6 +206,69 @@ mod after_the_review_as_drawn {
         none_said(&mut app, "#83");
         let once = "· can't reach forged. You wrote: Keep the comma";
         says("a message that wasn't sent", &mut app, &[once]);
+    }
+
+    /// The project's page and Travis's chat: the footer has the longest form
+    /// its keys leave room for.
+    #[test]
+    fn the_footer_at_a_reached_limit() {
+        for (name, resets_in, whole, at_80) in [
+            (
+                "with a time",
+                Some(125),
+                "! at Claude's limit until 14:05",
+                "",
+            ),
+            (
+                "without a time",
+                None,
+                "! at Claude's limit",
+                " · 1 bot working",
+            ),
+        ] {
+            let mut app = at_the_limit(resets_in);
+            for ((width, _), drawn) in drawn(&format!("a project, {name}"), &mut app) {
+                let footer = drawn.last().expect("a footer");
+                let says = match width {
+                    164 => format!("  {whole} · 1 bot working"),
+                    _ => "  ! at a limit".into(),
+                };
+                assert!(footer.ends_with(&says), "{width}: {footer}");
+            }
+            app.go_to_chat(forge_proto::LEAD_CHAT, Focus::Typing);
+            for ((width, _), drawn) in drawn(&format!("Travis's chat, {name}"), &mut app) {
+                let footer = drawn.last().expect("a footer");
+                let says = match width {
+                    60 => "  ! at a limit".into(),
+                    80 => format!("  {whole}{at_80}"),
+                    _ => format!("  {whole} · 1 bot working"),
+                };
+                assert!(footer.ends_with(&says), "{width}: {footer}");
+            }
+        }
+    }
+
+    /// The factory's list says nothing of it, and the footer nothing while
+    /// the table's own row is in view.
+    #[test]
+    fn a_reached_limit_is_said_once() {
+        for open in [false, true] {
+            let mut app = factory();
+            let mut all = app.factory.limits.clone().expect("told").expect("read");
+            let read = all.providers[0].read.as_mut().expect("read");
+            read.limits[0].percent = 100;
+            app.update(Msg::Limits(Ok(all)));
+            app.factory.open = open;
+            let name = format!("a reached limit, usage open: {open}");
+            for ((width, _), drawn) in drawn(&name, &mut app) {
+                let shown = drawn.join("\n");
+                let footer = drawn.last().expect("a footer");
+                let table = shown.contains("! reached");
+                assert_eq!(table, open || width == 164, "{width}: {shown}");
+                assert_eq!(shown.contains("! at "), !table, "{width}: {shown}");
+                assert_eq!(footer.contains("● "), table, "{width}: {footer}");
+            }
+        }
     }
 
     #[test]

@@ -32,8 +32,8 @@ const OLD: i64 = 10 * 60 * 1000;
 /// Whose limits they are, until forged has said.
 const CLAUDE: &str = "Claude";
 
-/// How far a limit is that's all but used, the furthest last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// How far a limit is that's all but used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
     Near,
     Reached,
@@ -53,15 +53,13 @@ fn level(limit: &UsageLimit, now: i64) -> Option<Level> {
     }
 }
 
-/// What the list's line warns of, if a limit is all but used.
+/// What the list's line warns of, if a limit is all but used. One that's
+/// reached is the footer's to say, once it stops work.
 pub(super) fn warning(app: &App) -> Option<&'static str> {
     let read = app.factory.limits().iter().filter_map(|p| p.read.as_ref());
-    let levels = read.flat_map(|read| &read.limits);
-    let levels = levels.filter_map(|limit| level(limit, app.now_ms));
-    Some(match levels.max()? {
-        Level::Near => "! near a limit",
-        Level::Reached => "! at a limit",
-    })
+    let mut limits = read.flat_map(|read| &read.limits);
+    let near = limits.any(|limit| level(limit, app.now_ms) == Some(Level::Near));
+    near.then_some("! near a limit")
 }
 
 pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
@@ -177,7 +175,11 @@ impl Said<'_> {
             Some(at) => (used, near(at, self.now)),
             None => (used, String::new()),
         };
-        self.row(what, [(used.as_str(), style), (resets.as_str(), t.muted)])
+        let row = self.row(what, [(used.as_str(), style), (resets.as_str(), t.muted)]);
+        match level(limit, self.now) {
+            Some(Level::Reached) => row.saying_limit_reached(),
+            _ => row,
+        }
     }
 
     /// The columns left for a name.

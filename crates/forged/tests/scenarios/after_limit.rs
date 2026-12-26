@@ -90,12 +90,20 @@ async fn your_limit_makes_the_run_wait_and_forge_says_when_it_resets() {
     );
     let in_ms = said.limit_resets_at_ms.expect("a time") - said.ts_ms;
     assert!((3_500_000..=3_600_000).contains(&in_ms), "{in_ms}");
+    let listed = async || runs(&client).await.remove(0).limit_resets_at_ms;
+    assert_eq!(
+        listed().await,
+        said.limit_resets_at_ms,
+        "not a minute later"
+    );
     let mut log = events(&client).await.into_iter();
     let posted = log.rfind(|e| e.kind == "message.posted").expect("told");
     let posted: MessageInfo = serde_json::from_value(posted.data).expect("a message");
     assert_eq!(posted, said, "history and the event say the same");
     let early = resume(&client, 1).await.expect_err("it hasn't reset");
     assert_refused(&early, code::CONFLICT, "run #1 is waiting");
+    cancel(&client, 1).await;
+    assert_eq!(listed().await, None, "it waits for no reset anymore");
 }
 
 /// The limit resets by the clock, which goes on while the Mac sleeps; a

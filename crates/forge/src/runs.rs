@@ -64,6 +64,25 @@ pub fn waits_for_claude(status: RunStatus, wait: Option<WaitReason>) -> bool {
     status == RunStatus::Waiting && wait == Some(WaitReason::Provider)
 }
 
+/// Your Claude limit, reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtLimit {
+    /// When it resets, if that's known and still ahead.
+    pub until_ms: Option<i64>,
+}
+
+/// Whether you're at your Claude limit at `now_ms`, by Forge's own `runs`:
+/// for as long as one waits for the reset, also while others work on, and
+/// until the latest reset that any of them waits for.
+pub fn at_limit(runs: &[RunSummary], now_ms: i64) -> Option<AtLimit> {
+    let waits = |run: &&RunSummary| waits_for_claude(run.status, run.wait_reason);
+    let mut waiting = runs.iter().filter(waits).peekable();
+    waiting.peek()?;
+    let resets = waiting.filter_map(|run| run.limit_resets_at_ms);
+    let until_ms = resets.filter(|at| *at > now_ms).max();
+    Some(AtLimit { until_ms })
+}
+
 /// Whether a run that stands so waits for you, and not for another bot's
 /// answer or for your Claude limit.
 pub fn waits_for_you(status: RunStatus, wait: Option<WaitReason>) -> bool {
@@ -194,6 +213,7 @@ mod tests {
             routine: None,
             asked: None,
             said: None,
+            limit_resets_at_ms: None,
         }
     }
 
@@ -350,6 +370,76 @@ mod tests {
         let runs = [asks, still, went_on, second];
         let numbers: Vec<u64> = may_go_on(&runs).iter().map(|r| r.number).collect();
         assert_eq!(numbers, [2, 4]);
+    }
+
+    /// It's the latest reset of the runs that still wait, and gone with the
+    /// last of them, whatever else works.
+    #[test]
+    fn youre_at_the_limit_while_a_run_waits_for_the_reset() {
+        let waits = |number, resets| RunSummary {
+            number,
+            status: RunStatus::Waiting,
+            wait_reason: Some(WaitReason::Provider),
+            limit_resets_at_ms: resets,
+            ..summary()
+        };
+        let is = |status, run: RunSummary| RunSummary {
+            status,
+            wait_reason: None,
+            ..run
+        };
+        let until = |until_ms| Some(AtLimit { until_ms });
+        let (first, last) = (waits(1, Some(100)), waits(2, Some(200)));
+        let works = is(RunStatus::Running, summary());
+        let asks = RunSummary {
+            wait_reason: Some(WaitReason::GoOn),
+            ..waits(3, None)
+        };
+        let cancelled = is(RunStatus::Cancelled, last.clone());
+        for (what, runs, now, at) in [
+            (
+                "two",
+                vec![first.clone(), last.clone()],
+                50,
+                until(Some(200)),
+            ),
+            (
+                "one passed",
+                vec![first.clone(), last.clone()],
+                100,
+                until(Some(200)),
+            ),
+            (
+                "both passed",
+                vec![first.clone(), last.clone()],
+                200,
+                until(None),
+            ),
+            (
+                "the last cancelled",
+                vec![first.clone(), cancelled.clone()],
+                50,
+                until(Some(100)),
+            ),
+            ("both ended", vec![cancelled], 50, None),
+            (
+                "another works",
+                vec![works.clone(), first.clone()],
+                50,
+                until(Some(100)),
+            ),
+            ("no time said", vec![waits(4, None)], 50, until(None)),
+            (
+                "one said, one not",
+                vec![waits(4, None), first],
+                50,
+                until(Some(100)),
+            ),
+            ("it has reset", vec![asks, works], 50, None),
+            ("no runs", Vec::new(), 50, None),
+        ] {
+            assert_eq!(at_limit(&runs, now), at, "{what}");
+        }
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

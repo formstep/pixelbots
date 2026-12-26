@@ -469,6 +469,7 @@ pub(crate) mod tests {
             routine: None,
             asked: None,
             said: None,
+            limit_resets_at_ms: None,
         }
     }
 

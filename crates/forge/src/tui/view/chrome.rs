@@ -20,6 +20,8 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
+mod at_limit;
+
 /// Blank columns at the left and right edge of the header and footer.
 const MARGIN: usize = super::MARGIN as usize;
 
@@ -284,7 +286,8 @@ const BETWEEN: usize = 2;
 /// right, always, how Forge's background service is doing: in full where
 /// every key fits beside it but the one that hides the prompt, shorter
 /// while the keys said nowhere else do, and in a word before those go. How
-/// to send and how to move stay on a narrow terminal.
+/// to send and how to move stay on a narrow terminal. At your Claude limit
+/// it says that instead, each of its forms where every key fits.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     let hints = match app.copied() {
         Some(1) => vec![Hint::new("copied", "1 line")],
@@ -313,16 +316,20 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
         Connection::Lost => without(&[Goes::AtOnce, Goes::First, Goes::Next]),
         _ => unsaid,
     };
-    let needed = [
-        (Words::Full, all),
-        (Words::Short, unsaid),
-        (Words::Only, last),
-    ];
-    let state = needed
-        .into_iter()
+    let mut states: Vec<_> = match at_limit::forms(app, t) {
+        Some(forms) => forms.into_iter().map(|form| (form, all)).collect(),
+        None => [
+            (Words::Full, all),
+            (Words::Short, unsaid),
+            (Words::Only, last),
+            (Words::Least, 0),
+        ]
         .map(|(words, keys)| (service(app, t, words), keys))
-        .find(|(state, keys)| room_beside(state) >= *keys)
-        .map_or_else(|| service(app, t, Words::Least), |(state, _)| state);
+        .into(),
+    };
+    let fits = |(state, keys): &(Vec<Span<'_>>, usize)| room_beside(state) >= *keys;
+    let shown = states.iter().position(fits).unwrap_or(states.len() - 1);
+    let (state, _) = states.swap_remove(shown);
     let state_width: usize = state.iter().map(Span::width).sum();
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
     let room = room_beside(&state);
@@ -391,6 +398,20 @@ fn page_says_who_works(app: &App) -> bool {
     (counts || !said.is_empty()) && at_work.all(|run| said.contains(&run.bot) || counted(run))
 }
 
+/// How many bots are at work, to follow what the footer says of Forge; none
+/// where the page says it of each.
+fn at_work(app: &App, t: &Theme) -> Option<Span<'static>> {
+    if page_says_who_works(app) {
+        return None;
+    }
+    let work = match app.running() {
+        0 => "no bot working".to_string(),
+        1 => "1 bot working".to_string(),
+        n => format!("{n} bots working"),
+    };
+    Some(Span::styled(format!(" · {work}"), t.muted))
+}
+
 /// Forge's background service (`forged`) in plain words: whether it's
 /// running and, where the page doesn't say what each bot does, how many
 /// are at work. What waits on you is the header's to say.
@@ -415,15 +436,9 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                     by(another, another, "! another build", t.bad)
                 }
             };
-            if matches!(words, Words::Only | Words::Least) || page_says_who_works(app) {
-                return spans;
+            if matches!(words, Words::Full | Words::Short) {
+                spans.extend(at_work(app, t));
             }
-            let work = match app.running() {
-                0 => "no bot working".to_string(),
-                1 => "1 bot working".to_string(),
-                n => format!("{n} bots working"),
-            };
-            spans.push(Span::styled(format!(" · {work}"), t.muted));
             spans
         }
         Connection::Connecting => by(

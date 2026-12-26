@@ -101,9 +101,10 @@ Run #152 goes on by itself once the limit resets.
 ```
 The list, where the run's line is as it is today:
 ```
-    ◆  developer      #61 Export endpoint GET /orders.csv · waits for Claude
-       usage          412k of 2M tokens · ! at a limit
+       developer      #61 Export endpoint GET /orders.csv · waits for Claude
+       usage          412k of 2M tokens
 ```
+That a limit is reached [the footer says](terminal-after-review-screens.md#a-reached-limit) (card #179).
 
 **Not read yet**
 ```
@@ -161,7 +162,7 @@ week                                                   91%       sun 08:00
 - **Bold:** `Your limits` and the provider's name.
 - **Muted:** the rest of the title, the column heads, the numbers, `as of …` and `loading…`.
 - **Text:** the rows' names and the sentence about the run.
-- **Accent:** `! nearly used`, `! reached`, that row's percent, and the list's `! near a limit` or `! at a limit`.
+- **Accent:** `! nearly used`, `! reached`, that row's percent, and the list's `! near a limit`.
 - **Coral:** `× can't be read…`.
 - **`NO_COLOR`:** the same cells. Bold, `!`, `×` and the words carry it all.
 
@@ -177,7 +178,7 @@ week                                                   91%       sun 08:00
 - If Claude sends no limits, the row is `Claude gives no limits now.`, muted.
 
 ## Left out
-- **Header and footer:** they're on every screen, so Forge would have to read all the time. A reached limit already shows as `waits for Claude`, and in the chat.
+- **How much is used, in the header or footer:** they're on every screen, so Forge would have to read all the time. That a limit is reached the footer says since card #179, by the runs that wait, without reading.
 - **"needs a look":** a limit resets by itself, so nothing there is yours to put right.
 - **A key to read again, the session's cost and extra credits.**
 

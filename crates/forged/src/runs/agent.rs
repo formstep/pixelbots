@@ -788,4 +788,4 @@ fn shorten(s: &str, max: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
