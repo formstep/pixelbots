@@ -107,7 +107,7 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
             .is_some_and(|b| b.config.setup.is_some())
     };
     if !has_setup(&open.bot) {
-        setups::close(tx, &open.bot, false)?;
+        setups::put_off(tx, &open.bot)?;
         return Ok(());
     }
     if open.bot != bot {
@@ -154,10 +154,10 @@ fn you_talk_to(run: &Run) -> bool {
         )
 }
 
-/// Whether a setup of `run`'s bot is open; the run is part of it if it
+/// Whether `bot`'s setup is open; a run of the bot is part of it if it
 /// [`may_be_part`] of one.
-pub fn open_for(conn: &Connection, run: &Run) -> Result<bool, StoreError> {
-    Ok(setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
+pub fn open_for(conn: &Connection, bot: &str) -> Result<bool, StoreError> {
+    Ok(setups::open(conn)?.is_some_and(|s| s.bot == bot))
 }
 
 /// A run, as [`holds`] needs to know it.
@@ -170,13 +170,12 @@ pub struct Candidate {
 }
 
 /// Whether a setup holds `run` to reading its project's files (ADR 55): it
-/// was started as part of one, which it stays once that's done or put off,
-/// whichever run came after it; or its bot's is open, and it may be part.
+/// was started as part of one or said one is done, and stays part of it once
+/// that's over, whichever run came after it; or its bot's is open, and it
+/// may be part, also if it's from before.
 pub fn holds(conn: &Connection, run: &Candidate) -> Result<bool, StoreError> {
-    if forge_store::runs::of_setup(conn, &run.run_id)? {
-        return Ok(true);
-    }
-    Ok(run.may_be_part && setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
+    Ok(forge_store::runs::of_setup(conn, &run.run_id)?
+        || (run.may_be_part && open_for(conn, &run.bot)?))
 }
 
 /// A bot's word that its setup is done (`finish_setup`), written with the
@@ -195,11 +194,11 @@ pub struct Finished {
     pub notice_id: String,
 }
 
-/// Close the bot's open setup as done, and tell its chat which is next;
-/// what the bot is told, and whether it was.
+/// Close the bot's open setup as done by this run, and tell its chat which is
+/// next; what the bot is told, and whether it was.
 pub fn finish(tx: &mut Tx<'_>, f: &Finished) -> Result<(String, bool), StoreError> {
-    // Closing refuses a setup that isn't open, another bot's included.
-    if !f.may_be_part || !setups::close(tx, &f.bot, true)? {
+    // A setup that isn't open can't be finished, another bot's included.
+    if !f.may_be_part || !setups::finished(tx, &f.bot, &f.run_id)? {
         return Ok((
             "Nothing changed: your setup isn't open in this run. Only a run in your own chat, \
              while your setup is open, finishes it."
@@ -228,7 +227,7 @@ pub fn put_off(
     have: &[(String, String)],
     (chat, notice_id): (&str, &str),
 ) -> Result<(), StoreError> {
-    if !setups::close(tx, bot, false)? {
+    if !setups::put_off(tx, bot)? {
         return Err(StoreError::Conflict(format!("{bot}'s setup isn't open")));
     }
     let text = format!(
@@ -282,7 +281,7 @@ pub fn added_waits(tx: &mut Tx<'_>, bot: &str) -> Result<(), StoreError> {
         let run = run.map(|id| forge_store::runs::get(tx.conn(), id));
         let going = run.transpose()?.flatten();
         if going.is_none_or(|run| run.status.is_terminal()) {
-            setups::close(tx, bot, false)?;
+            setups::put_off(tx, bot)?;
         }
     }
     setups::wait_for(tx, bot)

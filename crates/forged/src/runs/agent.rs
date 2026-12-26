@@ -658,10 +658,10 @@ impl Agent {
         if !self.may_be_setup() {
             return Ok(false);
         }
-        let run = self.run.clone();
+        let bot = self.run.bot.clone();
         self.host
             .store
-            .read(move |c| setups::open_for(c, &run))
+            .read(move |c| setups::open_for(c, &bot))
             .await
     }
 

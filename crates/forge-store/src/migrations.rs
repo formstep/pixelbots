@@ -688,7 +688,8 @@ mod tests {
     ";
 
     /// A setup's run may wait for you across the upgrade, and stays part of
-    /// its setup: the one forged started, and the latest your answer did.
+    /// its setup: the one forged started, the latest your answer did, and one
+    /// of an earlier answer, which only its bot tells from others.
     #[test]
     fn a_setups_runs_from_before_are_still_part_of_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -699,18 +700,23 @@ mod tests {
         conn.pragma_update(None, "user_version", 46).unwrap();
         // Bare runs, without the channel and config they belong to.
         conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
-        for (number, id, authorization) in [
-            (1, "started", "system"),
-            (2, "answer", "you_confirmed"),
-            (3, "other", "you_confirmed"),
-        ] {
+        let before = [
+            ("started", "qa", "system", "waiting", None),
+            ("answer", "qa", "you_confirmed", "completed", None),
+            ("replaced", "qa", "you_confirmed", "waiting", None),
+            ("ended", "qa", "you_confirmed", "completed", None),
+            ("on a card", "qa", "you_confirmed", "waiting", Some(4)),
+            ("approved", "qa", "you_approved", "waiting", None),
+            ("never set up", "ops", "you_confirmed", "waiting", None),
+        ];
+        for (number, (id, bot, authorization, status, card)) in (1..).zip(before) {
             conn.execute(
                 "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
                      workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
-                     project)
-                 VALUES (?1, ?2, 'qa', '@qa', 'waiting', ?3, 'interactive', 'none', ?1, 's', 1,
-                     1, 1, 'app')",
-                rusqlite::params![id, number, authorization],
+                     project, card)
+                 VALUES (?1, ?2, ?3, '@' || ?3, ?4, ?5, 'interactive', 'none', ?1, 's', 1,
+                     1, 1, 'app', ?6)",
+                rusqlite::params![id, number, bot, status, authorization, card],
             )
             .unwrap();
         }
@@ -720,11 +726,12 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
-        let of_setup = |id| crate::runs::of_setup(&conn, id).unwrap();
-        assert_eq!(
-            ["started", "answer", "other"].map(of_setup),
-            [true, true, false]
-        );
+        let part: Vec<_> = before
+            .map(|(id, ..)| id)
+            .into_iter()
+            .filter(|id| crate::runs::of_setup(&conn, id).unwrap())
+            .collect();
+        assert_eq!(part, ["started", "answer", "replaced"]);
     }
 
     #[test]

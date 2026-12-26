@@ -786,11 +786,19 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // that has files can't go without them. A version's text is its last
     // column, so a sum of `bytes` reads none of it. And which runs are part
     // of a setup, for good: of those from before, each setup's latest and
-    // those forged started, as it starts no others by its own word.
+    // those forged started, as it starts no others by its own word. A run
+    // your answer started isn't known for one once a later answer's took its
+    // place, so each that you talk to and that can still go on counts, if its
+    // bot's setup was ever started.
     r"
     ALTER TABLE runs ADD COLUMN setup INTEGER NOT NULL DEFAULT 0; -- 1: part of its bot's setup
     UPDATE runs SET setup = 1
-        WHERE authorization = 'system' OR id IN (SELECT run_id FROM setups);
+        WHERE authorization = 'system'
+            OR id IN (SELECT run_id FROM setups)
+            OR (authorization = 'you_confirmed' AND mode = 'interactive'
+                AND card IS NULL AND routine IS NULL
+                AND status NOT IN ('completed', 'failed', 'cancelled', 'rejected')
+                AND bot IN (SELECT bot FROM setups WHERE run_id IS NOT NULL));
     CREATE TABLE project_files (
         number     INTEGER PRIMARY KEY AUTOINCREMENT,
         project    TEXT NOT NULL REFERENCES projects(name),

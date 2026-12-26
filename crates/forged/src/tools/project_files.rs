@@ -344,39 +344,63 @@ impl Made {
     }
 }
 
+/// The text of a version that's kept.
+struct Kept {
+    text: String,
+    /// Why reading it taints the run, if it does.
+    taint: Option<String>,
+}
+
+/// The version `number` of `file`, which the bot named `name`, or the newest;
+/// or why there's none.
+fn kept(
+    conn: &Connection,
+    (name, file): (&Called, Option<&ProjectFile>),
+    number: Option<i64>,
+) -> Result<Result<Kept, String>, StoreError> {
+    let Some(file) = file else {
+        return Ok(Err(missing(name)));
+    };
+    let newest = file.newest.number;
+    let number = number.unwrap_or(newest);
+    let found = project_files::version(conn, file.number, number)?;
+    Ok(found
+        .map(|(version, text)| Kept {
+            text,
+            taint: version.tainted.then(|| taint(file)),
+        })
+        .ok_or_else(|| no_version(name, number, newest)))
+}
+
 /// The whole text that `given` makes of `file`, which the bot named `name`.
 fn made(
     conn: &Connection,
     given: Given,
-    (name, file): (&Called, Option<&ProjectFile>),
+    file: (&Called, Option<&ProjectFile>),
     secrets: &Redactor,
 ) -> Result<Made, StoreError> {
-    let (number, passage) = match given {
-        Given::Whole(text) => return Ok(Made::untainted(Ok(text))),
-        Given::PutBack(older) => (Some(older), None),
-        Given::Passage { old, new } => (None, Some((old, new))),
-    };
-    let Some(file) = file else {
-        return Ok(Made::untainted(Err(missing(name))));
-    };
-    let newest = file.newest.number;
-    let number = number.unwrap_or(newest);
-    let Some((version, text)) = project_files::version(conn, file.number, number)? else {
-        return Ok(Made::untainted(Err(no_version(name, number, newest))));
-    };
-    let Some((old, new)) = passage else {
-        return Ok(Made::untainted(Ok(text)));
-    };
-    let passage = Passage {
-        old: &old,
-        new: &new,
-        all: false,
-    };
-    let edited = replace(&text, passage, secrets, MAX_BYTES as u64);
-    Ok(Made {
-        text: edited.map(|e| e.text).map_err(|why| unmade(name, why)),
-        // Whether its text is there says something of what's in it.
-        taint: version.tainted.then(|| taint(file)),
+    Ok(match given {
+        Given::Whole(text) => Made::untainted(Ok(text)),
+        // The bot isn't shown it; the version it makes is marked as it was.
+        Given::PutBack(older) => {
+            Made::untainted(kept(conn, file, Some(older))?.map(|kept| kept.text))
+        }
+        Given::Passage { old, new } => match kept(conn, file, None)? {
+            Err(why) => Made::untainted(Err(why)),
+            Ok(kept) => {
+                let passage = Passage {
+                    old: &old,
+                    new: &new,
+                    all: false,
+                };
+                let edited = replace(&kept.text, passage, secrets, MAX_BYTES as u64);
+                Made {
+                    text: edited.map(|e| e.text).map_err(|why| unmade(file.0, why)),
+                    // Whether its text is there says something of what's in it.
+                    taint: kept.taint,
+                }
+            }
+        },
     })
 }
 
