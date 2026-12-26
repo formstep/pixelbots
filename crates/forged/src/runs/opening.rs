@@ -1,7 +1,7 @@
 //! What a new run starts from (spec §5.2, §5.5, §6.2), in this order:
 //! - its instructions;
-//! - what it's given: the bot's memories that fit its request, then the
-//!   notes other bots left it;
+//! - what it's given: the bot's memories that fit its request, the notes
+//!   other bots left it, and for the factory's lead how the factory is;
 //! - what it reads of its chat;
 //! - its task.
 //!
@@ -39,10 +39,14 @@ pub struct Basis<'a> {
     pub secrets: &'a Redactor,
 }
 
-/// A new run's first messages, and what giving them does.
-#[derive(Debug, Clone)]
+/// A new run's first messages, and what giving them does. [`Self::queue`]
+/// and [`Self::begin`] do all of it at once, and nothing does a part.
+#[derive(Debug)]
 pub struct Opening {
-    messages: Vec<ChatMessage>,
+    /// Its bot's instructions, then what it's given.
+    given: Vec<ChatMessage>,
+    /// What it reads of its chat, then its task.
+    asked: Vec<ChatMessage>,
     recalled: Option<Recalled>,
     notes: Vec<Note>,
     /// What in it taints the run, if anything.
@@ -65,34 +69,18 @@ impl Opening {
             request,
             secrets,
         } = *basis;
-        let seed = context::seed(factory, bot, history, work, you.map(Slug::as_str));
+        let mut given = context::seed(factory, bot, history, work, you.map(Slug::as_str));
+        // The first is its instructions.
+        let asked = given.split_off(1);
         let id = bot.config.bot.id.as_str();
-        let mut opening = Self::new(conn, seed, id, request, mode, secrets)?;
-        opening.read(trust::of_messages(history));
-        Ok(opening)
-    }
-
-    /// `seed` comes from [`context::seed`]: the bot's instructions, then
-    /// what it reads of its chat. Between them go its memories that fit
-    /// `request` and, unless a run of `mode` only answers, the notes
-    /// waiting for it, each without the secrets known now.
-    pub fn new(
-        conn: &Connection,
-        seed: Vec<ChatMessage>,
-        bot: &str,
-        request: &str,
-        mode: RunMode,
-        secrets: &Redactor,
-    ) -> Result<Self, StoreError> {
-        let found = memories::search(conn, bot, request, None, context::MEMORY_LIMIT)?;
+        let found = memories::search(conn, id, request, None, context::MEMORY_LIMIT)?;
         let recalled = context::recalled(&found, secrets);
         // A run that only answers can't act on them: they wait for one that can.
         let notes = if mode.only_answers() {
             Vec::new()
         } else {
-            notes::for_run(conn, bot)?
+            notes::for_run(conn, id)?
         };
-        let mut given = Vec::new();
         let mut sources = Vec::new();
         if let Some(r) = &recalled {
             given.push(ChatMessage::user(r.text.clone()));
@@ -106,29 +94,29 @@ impl Opening {
                 sources.push("a note left after reading untrusted content".into());
             }
         }
-        let mut messages = seed;
-        let after_instructions = messages.len().min(1);
-        messages.splice(after_instructions..after_instructions, given);
+        sources.extend(trust::of_messages(history));
         Ok(Self {
-            messages,
+            given,
+            asked,
             recalled,
             notes,
             sources,
         })
     }
 
+    /// Add to what it's given, before what it reads of its chat.
+    pub fn give(&mut self, message: ChatMessage) {
+        self.given.push(message);
+    }
+
     /// Add what comes after what it reads: its task, or what it was asked.
     pub fn push(&mut self, message: ChatMessage) {
-        self.messages.push(message);
+        self.asked.push(message);
     }
 
     /// It reads what `sources` say taints it (from [`super::trust`]).
     pub fn read(&mut self, sources: Vec<String>) {
         self.sources.extend(sources);
-    }
-
-    pub fn messages(&self) -> &[ChatMessage] {
-        &self.messages
     }
 
     /// Make the run `new`, queued, which starts from this. [`super::spawn`]
@@ -143,25 +131,16 @@ impl Opening {
     /// which is returned. Its memories count as used once more, its notes
     /// are delivered into the run, and the run is tainted by what it read.
     pub(super) fn begin(self, tx: &mut Tx<'_>, run: &Run) -> Result<Vec<ChatMessage>, StoreError> {
-        for message in &self.messages {
+        let mut messages = self.given;
+        messages.extend(self.asked);
+        for message in &messages {
             journal::append(tx, &run.id, message)?;
         }
-        self.opened(tx, &run.id, run.number)?;
-        Ok(self.messages)
-    }
-
-    /// The run `run_id`, numbered `number`, started from this. Its memories
-    /// count as used once more, its notes are delivered into it, and it's
-    /// tainted by what it read.
-    pub fn opened(&self, tx: &mut Tx<'_>, run_id: &str, number: i64) -> Result<(), StoreError> {
         if let Some(r) = &self.recalled {
             memories::used(tx, &r.ids)?;
         }
-        notes::deliver(tx, &self.notes, run_id, number)?;
-        trust::taint(tx, run_id, &self.sources)
-    }
-
-    pub fn into_messages(self) -> Vec<ChatMessage> {
-        self.messages
+        notes::deliver(tx, &self.notes, &run.id, run.number)?;
+        trust::taint(tx, &run.id, &self.sources)?;
+        Ok(messages)
     }
 }

@@ -417,7 +417,7 @@ async fn prepare(
         Err(why) => return Ok(Err(why)),
     };
 
-    let conversation = conversation::start(daemon, host, run, &loaded.factory, bot).await?;
+    let conversation = conversation::start(daemon, host, run, &loaded).await?;
     let run_id = run.id.clone();
     let (seen, tool_calls, going, started, last_reply, asked_tokens) = host
         .store
