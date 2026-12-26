@@ -668,7 +668,7 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   `raised`, 10 from the prompt's end.
 - **The hint** says who gets it, the lead by its name. In Travis's chat, in a project and on a page
   it's "Ask Travis · @ another bot", on a card "Write to developer", on a finished one "Say what's
-  missing", on a bot's page "Ask Travis about developer". At the accessibility sizes the first and
+  missing", on one whose work didn't come in twice in a row "Say what to do", on a bot's page "Ask Travis about developer". At the accessibility sizes the first and
   the last say only "Ask Travis", and the line over the prompt adds "about developer" once you write.
   VoiceOver always reads "Ask Travis, or another bot with @" and "Ask Travis about
   developer, or to change it". A hint is never cut: it wraps. "Name a bot with @" is the same at

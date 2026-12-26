@@ -19,6 +19,8 @@ enum Hint: Hashable {
     case write(String)
     /// The same, once its work is finished.
     case missing
+    /// The same, once its work didn't come in, twice in a row.
+    case whatToDo
     /// On a card that nothing starts yet.
     case note
 
@@ -35,6 +37,7 @@ enum Hint: Hashable {
         case .about(let lead, let bot): isLarge ? "Ask \(lead)" : "Ask \(lead) about \(bot)"
         case .write(let bot): "Write to \(bot)"
         case .missing: "Say what's missing"
+        case .whatToDo: "Say what to do"
         case .note: "Leave a note"
         }
     }
@@ -55,7 +58,7 @@ enum Hint: Hashable {
         switch self {
         case .ask(let lead): "Ask \(lead), or another bot with @"
         case .about(let lead, let bot): "Ask \(lead) about \(bot), or to change it"
-        case .nameABot, .write, .missing, .note: shown(isLarge: false)
+        case .nameABot, .write, .missing, .whatToDo, .note: shown(isLarge: false)
         }
     }
 }

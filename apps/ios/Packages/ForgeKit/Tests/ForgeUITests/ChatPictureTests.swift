@@ -96,6 +96,29 @@ import Testing
         }
     }
 
+    /// The prompt and the line over it take the Mac's words, which aren't the
+    /// same for work that's finished and for work that didn't come in.
+    @Test(arguments: [
+        (false, "Say what's missing", "Not done"), (true, "Say what to do", "Not yet"),
+    ])
+    func aCardThatAsksSaysWhatWritingDoes(isMissed: Bool, hint: String, begins: String) async throws {
+        let answers = isMissed ? StagedLink.missed : StagedLink.finished
+        let demo = try await Demo(link: StagedLink(answers: answers, isWriting: false))
+        demo.store.chat(.card(61)).draft = "Name the header row"
+        let stage = try await stage(
+            .card(61), demo.session, .dark.with { $0.foot = Setting.keyboard })
+        try await stage.write()
+        let line = "\(begins): developer works on with what you write"
+        var heard = try await stage.heard()
+        // The Mac is asked once you've stopped for a moment.
+        for _ in 0..<40 where !heard.contains(where: { $0.label == line }) {
+            try await Task.sleep(for: .milliseconds(100))
+            heard = try await stage.heard()
+        }
+        #expect(heard.contains { $0.label == line }, "\(heard.map(\.label))")
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == hint })
+    }
+
     @Test func whatIsMissingSaysSo() async throws {
         let demo = try await Demo()
         for setting in Setting.all {

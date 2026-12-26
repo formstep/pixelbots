@@ -39,7 +39,15 @@ public enum Writing: Hashable, Sendable {
     case elsewhere
     /// On a bot's page: the lead gets it, about that bot.
     case aboutBot(String)
-    case card(isFinished: Bool)
+    case card(Card)
+
+    /// What a card's bot has done, as far as writing to it goes.
+    public enum Card: Hashable, Sendable {
+        case open
+        case finished
+        /// Finished, and its work didn't come in, twice in a row.
+        case missed
+    }
 }
 
 extension Starts {
@@ -73,13 +81,9 @@ extension Starts {
         switch `where` {
         case .leadsChat:
             if case .bot(let lead) = leader, runs.allSatisfy({ $0.bot == lead.id }) { return nil }
-        case .card(isFinished: true):
-            starts.parts = [
-                .words("Not done: "), .name(leader.shown(first.bot)),
-                .words(" works on with what you write"),
-            ]
-            return starts
-        case .elsewhere, .aboutBot, .card: break
+        case .card(.finished): return goesOn("Not done: ", first, leader)
+        case .card(.missed): return goesOn("Not yet: ", first, leader)
+        case .elsewhere, .aboutBot, .card(.open): break
         }
         for (at, run) in runs.enumerated() {
             if at > 0 { starts.parts.append(.words(at == runs.count - 1 ? " and " : ", ")) }
@@ -90,6 +94,13 @@ extension Starts {
             starts.parts.append(.words(", about \(leader.shown(bot))"))
         }
         return starts
+    }
+
+    /// What you write answers Forge's question about the card with no.
+    private static func goesOn(_ no: String, _ run: PlannedRun, _ leader: Leader) -> Starts {
+        Starts(
+            bot: run.bot, .words(no), .name(leader.shown(run.bot)),
+            .words(" works on with what you write"))
     }
 
     /// What stands there once a message went from a screen that isn't its

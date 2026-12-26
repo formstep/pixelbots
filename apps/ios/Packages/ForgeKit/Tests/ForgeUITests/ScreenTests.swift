@@ -352,10 +352,7 @@ private func drawn(_ lead: Lead) -> String {
         let demo = try await Demo(link: StagedLink(answers: StagedLink.finished))
         #expect(drawn(demo.seen().second(of: card)) == "developer · tray finished")
         #expect(drawn(demo.seen().lead(of: card)) == "✢", "nobody is at work")
-        let missed = StagedLink.finished[.approvalList]?.replacing(
-            #""starts": []"#, with: #""starts": [], "missed": {"again": true}"#)
-        let link = StagedLink(answers: [.approvalList: try #require(missed)])
-        let again = try await Demo(link: link)
+        let again = try await Demo(link: StagedLink(answers: StagedLink.missed))
         #expect(drawn(again.seen().second(of: card)) == "developer · tray didn't come in")
     }
 

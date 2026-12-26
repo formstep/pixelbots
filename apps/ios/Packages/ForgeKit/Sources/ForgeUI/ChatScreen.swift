@@ -545,17 +545,18 @@ struct ChatScreen: View {
         switch talk {
         case .lead: Writer(store, talk: talk, place: .leadsChat)
         case .project: Writer(store, talk: talk, place: .elsewhere)
-        case .card: Writer(store, talk: talk, place: .card(isFinished: isFinished))
+        case .card: Writer(store, talk: talk, place: .card(state))
         case .bot: nil
         }
     }
 
-    /// Its bot is done with it, and it's yours to look at.
-    private var isFinished: Bool {
-        guard let card = card?.card else { return false }
-        if asksIfDone != nil { return true }
+    /// Whether its bot is done with it, and it's yours to look at.
+    private var state: Writing.Card {
+        guard let card = card?.card else { return .open }
+        if case .done(let done)? = asksIfDone?.ask { return done.didntComeIn ? .missed : .finished }
         let runs = card.run.map { [.known(.queued), .known(.running), .known(.waiting)].contains($0.status) }
-        return runs != true && [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
+        let isPast = [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
+        return runs != true && isPast ? .finished : .open
     }
 
     private var hint: Hint? {
@@ -565,8 +566,11 @@ struct ChatScreen: View {
             return ask
         }
         guard let card = card?.card, case .bot(let bot) = card.assignee else { return ask }
-        if isFinished { return .missing }
-        return (card.waitsFor ?? []).isEmpty ? .write(store.leader.shown(bot)) : .note
+        switch state {
+        case .finished: return .missing
+        case .missed: return .whatToDo
+        case .open: return (card.waitsFor ?? []).isEmpty ? .write(store.leader.shown(bot)) : .note
+        }
     }
 }
 

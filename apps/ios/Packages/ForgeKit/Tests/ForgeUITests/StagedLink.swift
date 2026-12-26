@@ -58,7 +58,17 @@ final class StagedLink: Link {
         [{"seq": 1, "id": "m", "channel": "#61", "ts_ms": 1798109000000, "author": "developer",
           "author_kind": "bot", "approval": null, "text": "The export streams."}]
         """, .runList: "[]",
+        .channelPreview: """
+        {"mentioned": false, "channel": "#61", "runs": [{"bot": "developer", "card": 61}],
+         "note": null, "unknown_mentions": []}
+        """,
     ]
+
+    /// The same card, whose work didn't come in twice in a row.
+    static let missed = finished.merging([
+        .approvalList: finished[.approvalList]!.replacing(
+            #""starts": []"#, with: #""starts": [], "missed": {"again": true}"#)
+    ]) { $1 }
 
     func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
     func close() { state.yield(.closed(.left)) }

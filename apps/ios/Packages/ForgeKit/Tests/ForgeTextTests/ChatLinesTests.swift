@@ -175,9 +175,12 @@ private func says(_ text: String, _ place: Writing, _ preview: PostPreview? = ni
         says("x", .aboutBot("developer"), preview([("lead", nil)]))
             == "Sending starts Travis, about developer")
     #expect(
-        says("x", .card(isFinished: true), preview([("developer", 61)]))
+        says("x", .card(.finished), preview([("developer", 61)]))
             == "Not done: developer works on with what you write")
-    #expect(says("x", .card(isFinished: false), preview(note: "qa reads it")) == "qa reads it")
+    #expect(
+        says("x", .card(.missed), preview([("designer", 62)]))
+            == "Not yet: designer works on with what you write")
+    #expect(says("x", .card(.open), preview(note: "qa reads it")) == "qa reads it")
 }
 
 @Test func whatGoesWithoutSayingIsntSaid() {
