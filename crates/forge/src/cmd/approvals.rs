@@ -43,6 +43,9 @@ pub enum ApprovalCommand {
         /// Run this command instead of the one asked; it's checked again.
         #[arg(long)]
         command: Option<String>,
+        /// Say why, with `deny`: the bot reads it as its call's result.
+        #[arg(long, value_name = "WORDS")]
+        say: Option<String>,
     },
     /// Print the text a skill change, or a file a bot asks to write, would
     /// have.
@@ -103,13 +106,14 @@ pub async fn approval(
             id,
             answer,
             command,
+            say,
         } => {
             let answer = ApprovalResolveParams {
                 factory,
                 id,
                 answer: answer.into(),
                 command,
-                words: None,
+                words: say,
             };
             resolve(&mut client, answer, std::io::stdout()).await?;
         }

@@ -51,7 +51,12 @@ forge approval list
 forge approval show 31
 forge approval resolve 31 run
 forge approval resolve 32 once --command "cargo test -p shop"
+forge approval resolve 33 deny --say "use edit_file"
 ```
+
+With `--say` the bot reads why you said no, or what to do instead, in place of being told only
+that nothing ran: `The person said no: use edit_file`. The chat's line about your answer says it
+too. It goes with a no only, and takes at most 4,000 characters; a secret in it is hidden.
 
 A card whose bot has finished asks too, whether it's done: see
 [board-and-routines.md](board-and-routines.md#cards).
