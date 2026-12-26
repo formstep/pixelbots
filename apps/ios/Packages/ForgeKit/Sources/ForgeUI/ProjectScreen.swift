@@ -169,12 +169,12 @@ struct About: View {
         .padding(.top, Space.xs)
     }
 
-    var facts: [Facts.Fact] {
+    var facts: [Fact] {
         let team = project.team(leader).joined(separator: ", ")
         return [
-            team.isEmpty ? nil : Facts.Fact(name: "bots", value: team),
+            team.isEmpty ? nil : Fact("bots", team),
             project.folder.map {
-                Facts.Fact(name: "in", value: "the folder \(inALine($0)) on your Mac")
+                Fact("in", "the folder \(inALine($0)) on your Mac")
             },
         ].compactMap(\.self)
     }
@@ -193,11 +193,6 @@ struct About: View {
 /// The Mac's names beside their values, or at the accessibility sizes over
 /// them.
 struct Facts: View {
-    struct Fact: Hashable {
-        let name: String
-        let value: String
-    }
-
     let facts: [Fact]
 
     @Environment(\.measures) private var measures
@@ -209,19 +204,20 @@ struct Facts: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
         VStack(alignment: .leading, spacing: isLarge ? Space.s : Space.xs) {
-            ForEach(facts, id: \.name) { fact in
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 side {
                     Text(verbatim: fact.name)
                         .foregroundStyle(Paint.muted)
                         .frame(
                             width: isLarge ? nil : measures.subheadline.size * Fixed.factName,
                             alignment: .leading)
-                    Text(verbatim: fact.value)
+                    Text.coded(fact.value, measures, in: .subheadline)
                         .foregroundStyle(Paint.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .type(.subheadline)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(fact.name), \(fact.value.spoken)"))
             }
         }
     }

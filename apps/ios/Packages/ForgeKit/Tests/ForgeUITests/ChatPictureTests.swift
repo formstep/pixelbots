@@ -64,7 +64,7 @@ import Testing
         #expect(going.contains { $0.label == head && $0.frame.minY == Stage.bar })
 
         let heard = try await stage(.card(85), demo.session).heard()
-        #expect(heard.contains { $0.label == "qa asks to run a command" })
+        #expect(heard.contains { $0.label == "qa asks to run cargo test --workspace --locked" })
         #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write to qa" })
         #expect(!heard.contains { $0.label.contains("working") }, "the notice says it")
 
@@ -83,7 +83,7 @@ import Testing
         for setting in [Setting.dark, .light, .narrow] {
             let stage = try await stage(.card(83), demo.session, setting)
             let heard = try await stage.heard()
-            let asks = heard.filter { $0.label == "#83 is finished: done?" }
+            let asks = heard.filter { $0.label == "#83 is finished. Is it done?" }
             #expect(asks.count == 1 && asks[0].role != "AXButton", "it opens nothing before I3")
             let last = try #require(heard.last { $0.label.contains("The export writes semicolons") })
             #expect(asks.first.map { $0.frame.minY > last.frame.maxY } == true)

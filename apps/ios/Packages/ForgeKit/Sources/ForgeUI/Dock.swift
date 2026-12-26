@@ -164,6 +164,11 @@ struct Dock: View {
             isRaisedThere = isWriting
         }
         .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
+        .task {
+            if let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
+                isWriting = true
+            }
+        }
         .onDisappear { landed = nil }
         .sensoryFeedback(.impact(weight: .light), trigger: went)
         .sensoryFeedback(.error, trigger: cameBack)
@@ -395,7 +400,7 @@ struct Resting: View {
 
 /// A round button of the prompt. One that's off is muted on its disc, not
 /// dimmed.
-private struct Disc: View {
+struct Disc: View {
     let symbol: Symbol
     let spoken: LocalizedStringKey
     var act: (() -> Void)?

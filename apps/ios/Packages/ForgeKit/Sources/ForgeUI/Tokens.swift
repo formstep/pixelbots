@@ -106,6 +106,16 @@ enum Fixed {
     static let barButton: CGFloat = 10
     /// The column of a face in the list of bots.
     static let botLead: CGFloat = 40
+    /// The least an ask's head measures, under its words' own top.
+    static let askHead: CGFloat = 20
+    /// The column of a line's number in a change, three digits, in ems.
+    static let changeNumber: CGFloat = 1.8
+    /// Left and right in an ask's box.
+    static let boxSides: CGFloat = 14
+    /// How large a button's symbol is, against its words, and how faint a
+    /// button is that's off.
+    static let buttonSymbol: CGFloat = 1.15
+    static let off: Double = 0.4
     /// How high a skeleton's lead is, against its width, and how round what
     /// a skeleton draws is.
     static let skeletonLead: CGFloat = 0.875

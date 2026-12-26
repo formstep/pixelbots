@@ -161,14 +161,16 @@ enum Symbol: String, CaseIterable {
     private static let squareMiddle: CGFloat = 0.4375
 }
 
-/// The symbols of what the system draws itself: a menu's rows and a sheet's
-/// button. They're SF Symbols, as everything else in those is the system's.
+/// The symbols of what the system draws itself: a menu's rows, a sheet's
+/// button, and Face ID. They're SF Symbols, as everything else in those is
+/// the system's.
 enum SystemSymbol: String, CaseIterable {
     case activity = "list.bullet"
     case used = "chart.bar"
     case settings = "gearshape"
     case warns = "exclamationmark"
     case close = "xmark"
+    case faceId = "faceid"
 
     var image: Image {
         Image(systemName: rawValue)

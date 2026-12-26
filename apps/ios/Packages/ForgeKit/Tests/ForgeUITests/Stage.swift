@@ -239,6 +239,11 @@ final class Stage {
         try await settle()
     }
 
+    /// Closes the keyboard.
+    func putAway() throws {
+        try #require(window.makeFirstResponder(nil))
+    }
+
     // MARK: What there is to see and hear
 
     func picture() throws -> Drawn {
@@ -266,6 +271,8 @@ final class Stage {
         /// What's written, where something can be.
         var value: String?
         var isSelected: Bool
+        /// Whether it takes a tap; VoiceOver says "dimmed" of one that doesn't.
+        var isOn: Bool
         /// From the screen's top left.
         var frame: CGRect
         /// Does what a tap on it does.
@@ -309,7 +316,8 @@ final class Stage {
         let value = element.accessibilityValue() as? String
         return [
             Heard(
-                role: role, label: label, value: value, isSelected: isSelected, frame: turned
+                role: role, label: label, value: value, isSelected: isSelected,
+                isOn: element.isAccessibilityEnabled(), frame: turned
             ) { _ = element.accessibilityPerformPress() }
         ] + below
     }

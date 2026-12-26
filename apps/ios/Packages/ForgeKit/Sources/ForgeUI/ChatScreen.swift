@@ -286,7 +286,7 @@ struct ChatScreen: View {
                     view(row, lines, messages, seen)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                        AskNotice(what: ask.notice).apart()
+                        AskNotice(what: ask.notice(store.leader)).apart()
                     }
                 }
             }
@@ -407,7 +407,7 @@ struct ChatScreen: View {
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                AskNotice(what: ask.notice)
+                AskNotice(what: ask.notice(store.leader))
             }
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)

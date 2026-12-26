@@ -11,8 +11,8 @@ import SwiftUI
 @MainActor
 struct Writer {
     let store: FactoryStore
-    let talk: Talk
-    let place: Writing
+    var talk: Talk
+    var place: Writing
     /// Whether it's written on a screen that isn't its chat.
     var isPage = false
     /// What goes along as its last line, as the Mac writes it: where it was
@@ -22,6 +22,10 @@ struct Writer {
     var at = "in the chat"
     /// The bot it's for, which is named at its start.
     var bot: String?
+    /// The card it's about, which its hint says.
+    var about: Int?
+    /// Whether that card's own bot it is, which gets your words unnamed.
+    var isItsOwn = false
 
     init(_ store: FactoryStore, talk: Talk, place: Writing) {
         (self.store, self.talk, self.place) = (store, talk, place)
@@ -44,11 +48,24 @@ struct Writer {
         self.bot = bot
     }
 
+    /// To the bot that asks, on its card.
+    init(_ store: FactoryStore, to asker: Asker?) {
+        self.init(store)
+        guard let asker else { return }
+        guard let card = asker.card else {
+            bot = asker.bot
+            return
+        }
+        (talk, about) = (.card(card), card)
+        place = .card(asker.state, bot: asker.bot)
+        (bot, at, isItsOwn) = (asker.bot, "on #\(card)", asker.isItsOwn)
+    }
+
     /// The text as it's sent. A bot you named yourself isn't named twice, and
     /// what the Mac wouldn't take as words stays as it's written.
     func whole(_ text: String) -> String {
         var whole = text
-        if let bot, !text.hasPrefix("/"), !text.hasPrefix("!"), !Self.names(bot, in: text) {
+        if let bot, !isItsOwn, !text.hasPrefix("/"), !text.hasPrefix("!"), !Self.names(bot, in: text) {
             whole = "@\(bot) \(text)"
         }
         return from.map { "\(whole)\n\($0)" } ?? whole

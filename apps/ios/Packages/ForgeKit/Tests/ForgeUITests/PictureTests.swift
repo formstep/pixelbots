@@ -238,7 +238,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             $0.name = "light-ax3"
             $0.scheme = .light
         }
-        for scene in [Scene.projects, .shop, .bots, .bot, .activity] {
+        for scene in Scene.all {
             for setting in Setting.all + [.narrow, largestLight] {
                 let stage = try await stage(scene, session, setting)
                 let atTop = try stage.picture()
@@ -270,7 +270,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = Session(link: StagedLink(held: held), clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown != nil }
-        for scene in [Scene.projects, .shop, .bots, .activity] {
+        for scene in [Scene.waiting, .projects, .shop, .bots, .activity] {
             for setting in Setting.all {
                 let list = CGRect(x: 0, y: 180, width: setting.screen.width, height: 400)
                 if setting.size == .large {

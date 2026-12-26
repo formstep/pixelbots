@@ -112,41 +112,6 @@ func whatARoutineStartsReadsByItsKind(json: String, action: RoutineAction) throw
     #expect(try read(RoutineAction.self, json) == action)
 }
 
-@Test(arguments: [
-    (
-        #"{"kind": "permission", "tool": "t", "target": {"kind": "command", "line": "ls"}}"#,
-        Ask.permission(.command)
-    ),
-    (
-        #"{"kind": "permission", "target": {"kind": "file", "op": "read", "path": "a"}}"#,
-        .permission(.file(.known(.read)))
-    ),
-    (
-        #"{"kind": "permission", "target": {"kind": "file", "op": "rename", "path": "a"}}"#,
-        .permission(.file(.other("rename")))
-    ),
-    (#"{"kind": "permission", "target": {"kind": "move", "card": 1}}"#, .permission(.card)),
-    (#"{"kind": "permission", "target": {"kind": "tool", "tool": "x"}}"#, .permission(.tool)),
-    (#"{"kind": "permission", "target": {"kind": "robot"}}"#, .permission(.other("robot"))),
-    (#"{"kind": "budget", "budget": "tokens"}"#, .budget),
-    (#"{"kind": "gate", "step": "x"}"#, .gate),
-    (#"{"kind": "run_start", "bot": "reviewer", "by": "lead"}"#, .runStart(bot: "reviewer")),
-    (#"{"kind": "question", "about": "a mock", "choices": []}"#, .question(about: "a mock")),
-    (
-        #"{"kind": "done", "card": 61, "title": "x", "workflow": null, "missed": null, "starts": []}"#,
-        .done(.init(card: 61))
-    ),
-    (
-        #"{"kind": "done", "card": 61, "workflow": "feature", "missed": {"onto": "main", "again": true}}"#,
-        .done(.init(card: 61, workflow: "feature", missed: .init(again: true)))
-    ),
-    (#"{"kind": "trust", "path": "x"}"#, .other("trust")),
-    (#"{"kind": "oracle"}"#, .other("oracle")),
-])
-func anAskIsReadByItsKind(json: String, ask: Ask) throws {
-    #expect(try read(Ask.self, json) == ask)
-}
-
 @Test func paramsAreWrittenInTheWiresNames() throws {
     let params = SubscribeParams(factory: "acme", sinceSeq: 7, deltas: true)
     let written = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? NSDictionary

@@ -17,7 +17,7 @@ final class StagedLink: Link {
     let notes: AsyncStream<Note>
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
-    private let answers: [Method: String]
+    private let answers: Mutex<[Method: String]>
     private let held: Set<Method>
     private let refused = Mutex<[Method: String]>([:])
 
@@ -35,8 +35,13 @@ final class StagedLink: Link {
                 }
             }
         }
-        (self.answers, self.held) = (answers, held)
+        self.answers = Mutex(answers)
+        self.held = held
     }
+
+    static let isDone = """
+        {"kind": "done", "card": 83, "title": "Semicolons, not commas", "works_on": "developer", "starts": []}
+        """
 
     /// developer's run on #83 has ended by itself, and Forge asks whether the
     /// card is done.
@@ -73,6 +78,8 @@ final class StagedLink: Link {
     func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
     func close() { state.yield(.closed(.left)) }
     func lose(_ why: Why) { state.yield(.closed(why)) }
+    /// From now on forged answers it with this.
+    func answer(_ method: Method, _ json: String) { answers.withLock { $0[method] = json } }
     /// From now on forged refuses it, in these words.
     func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
@@ -85,7 +92,7 @@ final class StagedLink: Link {
         if let words = refused.withLock({ $0[method] }) {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
         }
-        if let answer = answers[method] {
+        if let answer = answers.withLock({ $0[method] }) {
             do {
                 return try Wire.decode(R.self, from: Data(answer.utf8))
             } catch {

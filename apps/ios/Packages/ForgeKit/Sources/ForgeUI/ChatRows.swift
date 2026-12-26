@@ -254,7 +254,7 @@ private struct StepLine: View {
 }
 
 /// `code` whose words aren't broken at their dashes and slashes.
-private func unbroken(_ code: String) -> String {
+func unbroken(_ code: String) -> String {
     code.split(separator: " ", omittingEmptySubsequences: false)
         .map { $0.map(String.init).joined(separator: "\u{2060}") }
         .joined(separator: " ")
@@ -295,7 +295,7 @@ struct AskNotice: View {
             Symbol.asks.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
                 .accessibilityHidden(true)
-            words
+            Text.coded(what, measures, in: .body)
                 .type(.body)
                 .foregroundStyle(Paint.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -305,24 +305,31 @@ struct AskNotice: View {
         .frame(minHeight: Space.control)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: what.replacing("`", with: "")))
+        .accessibilityLabel(Text(verbatim: what.spoken))
     }
+}
 
-    /// forged writes a command, a path and a tool between backticks, and
-    /// spells one that's in them out.
-    private var words: Text {
-        let parts = what.split(separator: "`", omittingEmptySubsequences: false)
-        guard parts.count.isMultiple(of: 2) == false else { return Text(verbatim: held(what)) }
+extension Text {
+    /// Words of Forge's with what a machine reads in them, as a command, a
+    /// path or a tool. forged writes it between backticks, and spells one
+    /// that's in it out.
+    static func coded(_ words: String, _ measures: Measures, in face: Typeface) -> Text {
+        let parts = words.split(separator: "`", omittingEmptySubsequences: false)
+        guard !parts.count.isMultiple(of: 2) else { return Text(verbatim: held(words)) }
         return parts.enumerated().reduce(Text(verbatim: "")) { line, part in
-            let (at, words) = (part.offset, String(part.element))
-            let isCode = !at.isMultiple(of: 2)
-            let said = isCode
-                ? Text(verbatim: unbroken(words)).font(
-                    measures.mono(.body, share: Fixed.codeShare))
-                : Text(verbatim: held(words))
+            let words = String(part.element)
+            let said = part.offset.isMultiple(of: 2)
+                ? Text(verbatim: held(words))
+                : Text(verbatim: unbroken(words)).font(
+                    measures.mono(face, share: Fixed.codeShare))
             return Text("\(line)\(said)")
         }
     }
+}
+
+extension String {
+    /// The same, read aloud.
+    var spoken: String { replacing("`", with: "") }
 }
 
 /// How a run goes that hasn't ended, and its Stop.

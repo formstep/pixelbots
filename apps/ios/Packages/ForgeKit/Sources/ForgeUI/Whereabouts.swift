@@ -32,6 +32,22 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
+    /// The chat that opens with the cursor in its prompt.
+    private var writesOn: Talk?
+
+    /// Opens a chat to write in it at once.
+    func write(on talk: Talk) {
+        writesOn = talk
+        open(talk)
+    }
+
+    /// Whether you opened it to write, which it's told once.
+    func takesWords(for talk: Talk) -> Bool {
+        guard writesOn == talk else { return false }
+        writesOn = nil
+        return true
+    }
+
     func push(_ place: Place) {
         open[tab, default: []].append(place)
     }

@@ -1,0 +1,287 @@
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeText
+@testable import ForgeUI
+@testable import ForgeWire
+
+/// What waits for you, each ask whole (docs/spec-ios.md §5.6, §6).
+@MainActor
+@Suite(.serialized) struct Waiting {
+    /// So high that all of it is on the screen.
+    private static let whole = Setting.dark.with {
+        $0.name = "whole"
+        $0.screen.height = 2_000
+    }
+
+    private func stage(
+        _ session: Session, _ setting: Setting = .dark, _ whereabouts: Whereabouts = Whereabouts()
+    ) async throws -> Stage {
+        try await Stage(FirstScreen(session: session, tab: .waiting), of: session, setting, whereabouts)
+    }
+
+    private func asking(_ asks: String...) -> StagedLink {
+        StagedLink(answers: [.approvalList: "[\(asks.joined(separator: ","))]"])
+    }
+
+    private func ask(_ id: Int, by bot: String = "qa", in channel: String = "#85", _ ask: String) -> String {
+        """
+        {"id": \(id), "status": "pending", "run": null, "requested_by": "\(bot)", "answer": null,
+         "channel": \(channel.isEmpty ? "null" : "\"\(channel)\""), "ask": \(ask),
+         "created_at_ms": \(1_798_109_000_000 + id)}
+        """
+    }
+
+    private func permission(_ target: String) -> String {
+        """
+        {"kind": "permission", "tool": "t", "reason": "check the export", "keep": {"rules": []},
+         "target": \(target)}
+        """
+    }
+
+    private static let question = """
+        {"kind": "question", "about": "which browsers to test", "question": "Which?",
+         "choices": [], "tainted": true}
+        """
+
+    /// As docs/design/ios/waiting.html has them.
+    @Test func everyAskStandsWholeTheOldestFirst() async throws {
+        let stage = try await stage(Demo().session, Self.whole)
+        let heard = try await stage.heard()
+        try stage.picture().keep("waiting-whole")
+        let labels = heard.map(\.label)
+        #expect(
+            labels.prefix(27) == [
+                "Waiting",
+                "qa wants to run a command, shop · #85 Check the file in Excel",
+                "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
+                "as, you, on your Mac", "covers, this one call", "asked, 10:31",
+                "Allow once", "Deny", AskPage.cantYet,
+                "reviewer finished #80. Is it done?, shop · Refund a part of an order",
+                "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
+                "changed, src/refund.rs +84 −3\ntests/refund.rs +41 −2",
+                "done, brings it into main if cargo test passes; your files in ~/code/shop change with it",
+                "asked, 10:36", "Not yet",
+                "Say it's done on your Mac, That brings its changes into your files.",
+                "designer asks which button to use, checkout · #40 Apple Pay on the web",
+                "Which button goes on the cart page?", "holds, #40, until you answer", "asked, 10:38",
+                "Black, as Apple's guide shows it", "White with an outline, as the other buttons",
+                "Answer in words", AskPage.cantYet, "Add a picture",
+            ])
+        // An answer of this version isn't sent, and never looks as if it were.
+        let on = heard.filter { $0.role == "AXButton" && $0.isOn }.map(\.label)
+        #expect(!on.contains("Allow once") && !on.contains("Deny") && !on.contains("Answer in words"))
+        #expect(on.contains("Not yet"))
+        // Each is as high as a finger wants it.
+        for one in heard where ["Allow once", "Deny", "Not yet"].contains(one.label) {
+            #expect(one.frame.height == Space.control && one.frame.minX == Space.margin)
+        }
+    }
+
+    /// Amber is for the mark and the count only, and both signed answers
+    /// look alike.
+    @Test func noAnswerIsPushed() async throws {
+        let stage = try await stage(Demo().session)
+        let (drawn, heard) = (try stage.picture(), try await stage.heard())
+        for label in ["Allow once", "Deny"] {
+            let answer = try #require(heard.first { $0.label == label }).frame
+            #expect(!drawn.has(.accentFill, in: answer) && !drawn.has(.bad, in: answer), "\(label)")
+            #expect(!drawn.has(.text, in: answer), "off, so fainter than one that's on")
+        }
+        let whole = try await self.stage(Demo().session, Self.whole)
+        let notYet = try #require(try await whole.heard().first { $0.label == "Not yet" }).frame
+        #expect(try whole.picture().has(.text, in: notYet))
+    }
+
+    /// Every kind there is, for looking, and that each says what it is.
+    @Test func everyKindIsDrawn() async throws {
+        let diff = """
+            [{"kind": "gap", "line": 6, "text": ""}, {"kind": "kept", "line": 7, "text": "/orders /orders/ 301"},
+             {"kind": "removed", "line": 8, "text": "let rows = orders.all()?;"},
+             {"kind": "added", "line": 8, "text": "/export.html   /export/   301 and on past the end of the line"}]
+            """
+        let write = { (more: Int) in
+            """
+            {"kind": "file", "op": "write", "path": "docs/_redirects", "write": {"new": false,
+             "empty": false, "added": 19, "removed": 4, "more": \(more), "diff": \(diff)}}
+            """
+        }
+        let long = #"git -c core.hooksPath=/dev/null commit --only src/export.rs src/orders/query.rs tests/export.rs --message \"fix(export): write semicolons\nExcel reads a comma as part of the amount.\""#
+        let groups: [(String, [(String, String)])] = [
+            ("signed", [
+                (
+                    "wants to run a command",
+                    permission(#"{"kind": "command", "line": "\#(long)", "asking": ["\#(long)"], "cwd": "~/code/shop"}"#)
+                ),
+                ("wants to write a file", permission(write(0))),
+                ("wants to write a file", permission(write(12))),
+                (
+                    "wants to create a card, which starts work",
+                    permission(
+                        """
+                        {"kind": "card", "project": "shop", "title": "Export the orders as Excel too",
+                         "description": "Add an .xlsx download.", "labels": ["ui"],
+                         "ready": {"assignee": "developer", "starts": "a run of developer"}}
+                        """)
+                ),
+                (
+                    "wants to call the MCP tool send",
+                    permission(#"{"kind": "tool", "server": "gmail", "tool": "send", "arguments": "{\"to\": \"a@b.c\", \"subject\": \"x\"}"}"#)
+                ),
+            ]),
+            ("others", [
+                (
+                    "reached its tool-call budget (150 calls)",
+                    #"{"kind": "budget", "budget": "x", "reached": "its tool-call budget (150 calls)", "more": "150 more tool calls"}"#
+                ),
+                (
+                    "workflow feature #3 waits for your OK at approve-mock, its branch at 1a2b3c4",
+                    #"{"kind": "gate", "workflow": "feature", "run": 3, "step": "approve-mock", "attempt": 1, "commit": "1a2b3c4"}"#
+                ),
+                ("asks which browsers to test", Self.question),
+                (
+                    "mentioned you in shop",
+                    #"{"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "@you #88 needs it."}"#
+                ),
+                (
+                    "bots/developer/bot.toml changed outside Forge",
+                    #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
+                ),
+                ("Something new waits for you", #"{"kind": "oracle"}"#),
+            ]),
+        ]
+        for (name, kinds) in groups {
+            let asks = kinds.enumerated().map { ask($0.offset, $0.element.1) }.joined(separator: ",")
+            let session = try await Demo(link: StagedLink(answers: [.approvalList: "[\(asks)]"])).session
+            let all = Self.whole.with { $0.screen.height = 2_800 }
+            for setting in [
+                all, all.with { ($0.name, $0.scheme) = ("whole-light", .light) },
+                all.with { ($0.name, $0.screen.width) = ("whole-375", 375) },
+            ] {
+                let stage = try await stage(session, setting)
+                let heard = try await stage.heard().map(\.label)
+                for (says, _) in kinds { #expect(heard.contains { $0.contains(says) }, "\(says)") }
+                try stage.picture().keep("waiting-\(name)-\(setting.name)")
+            }
+        }
+    }
+
+    /// The mark of a line end is red, so it's no sign the bot wrote.
+    @Test func whatHidesInACommandIsRed() async throws {
+        for (line, isRed) in [(#"echo a\nrm -rf b"#, true), ("echo ␊ b", false)] {
+            let command = #"{"kind": "command", "line": "\#(line)", "asking": [], "cwd": "/"}"#
+            let stage = try await stage(Demo(link: asking(ask(1, permission(command)))).session)
+            let frame = try #require(try await stage.heard().first { $0.label.hasPrefix("echo") }).frame
+            #expect(try stage.picture().has(.bad, in: frame) == isRed, "\(line)")
+        }
+    }
+
+    // MARK: Answering
+
+    @Test func notYetOpensTheCardToWriteOn() async throws {
+        let demo = try await Demo()
+        let whereabouts = Whereabouts()
+        let stage = try await stage(demo.session, Self.whole, whereabouts)
+        try #require(try await stage.heard().first { $0.label == "Not yet" }).press()
+        #expect(whereabouts.open[.waiting] == [.card(80)])
+        let card = try await Stage(
+            PushedScreen(session: demo.session, place: .card(80), tab: .waiting), of: demo.session,
+            .dark, whereabouts, at: .card(80))
+        // The tabs go while you write.
+        #expect(try await !card.heard().contains { $0.role == "AXTabGroup" })
+        // Only that once: coming back to it later, you read.
+        #expect(!whereabouts.takesWords(for: .card(80)))
+    }
+
+    /// So that a slip answers nothing.
+    @Test func everyAnswerIsOffWhileYouWriteAndWithoutTheMac() async throws {
+        let isOn = { (stage: Stage) in
+            try #require(try await stage.heard().first { $0.label == "Not yet" }).isOn
+        }
+        let stage = try await stage(Demo().session, Self.whole)
+        #expect(try await isOn(stage))
+        try await stage.write()
+        #expect(try await !isOn(stage))
+        let link = StagedLink()
+        let away = try await Demo(link: link).session
+        link.lose(.macAway)
+        try await until { away.reach != nil }
+        #expect(try await !isOn(self.stage(away, Self.whole)))
+    }
+
+    /// The next one moves up under your finger.
+    @Test func whenAnAskGoesNoAnswerIsOnForAMoment() async throws {
+        let link = StagedLink()
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, Self.whole)
+        let isOn = { try await stage.heard().first { $0.label == "Not yet" }?.isOn }
+        #expect(try await isOn() == true)
+        let wait = { (asks: [String]) in
+            link.answer(.approvalList, "[\(asks.joined(separator: ","))]")
+            demo.store.retry([.asks])
+            await demo.session.settled()
+        }
+        let two = [ask(1, StagedLink.isDone), ask(2, Self.question)]
+        await wait([ask(0, Self.question)] + two)
+        try await Task.sleep(for: .seconds(2.2))
+        #expect(try await isOn() == true)
+        await wait(two)
+        #expect(try await isOn() == false)
+        try await Task.sleep(for: .seconds(2.2))
+        #expect(try await isOn() == true)
+        // One that comes moves nothing.
+        await wait(two + [ask(3, Self.question)])
+        #expect(try await isOn() == true)
+    }
+
+    // MARK: The prompt
+
+    @Test func thePromptIsForWhoAsksAtTheTop() async throws {
+        let whereabouts = Whereabouts()
+        let stage = try await stage(Demo().session, .dark, whereabouts)
+        let hint = { try await stage.heard().first { $0.role == "AXTextField" }?.label }
+        #expect(try await hint() == "Write to qa about #85")
+        try await stage.scroll()
+        #expect(try await hint() == "Write to reviewer about #80")
+        // It stays that bot's while you write, whatever comes to the top.
+        try await stage.write()
+        whereabouts.draft = "The black one"
+        try await stage.scrollUp(by: 2_000)
+        #expect(try await hint() == "Write to reviewer about #80")
+        whereabouts.draft = ""
+        try stage.putAway()
+        try await stage.settle()
+        #expect(try await hint() == "Write to qa about #85")
+    }
+
+    @Test func itsWordsGoOnTheCard() async throws {
+        let store = try await Demo().store
+        let asks = store.waitingAsks
+        let qa = Writer(store, to: store.asker(of: asks[0]))
+        #expect(qa.talk == .card(85) && qa.about == 85 && qa.at == "on #85" && qa.isPage)
+        #expect(qa.whole("Go on") == "Go on", "the card is that bot's own")
+        let done = Writer(store, to: store.asker(of: asks[1]))
+        #expect(done.talk == .card(80) && done.place == .card(.finished, bot: "reviewer"))
+        // Somebody else's card: it's named, or the card's own bot would get it.
+        let other = Writer(store, to: Asker(bot: "qa", card: 83))
+        #expect(other.whole("Go on") == "@qa Go on")
+        let chat = Writer(store, to: Asker(bot: "qa"))
+        #expect(chat.talk == .lead && chat.whole("Go on") == "@qa Go on")
+        #expect(Writer(store, to: nil).bot == nil)
+        // Forge's own ask is nobody's to answer in words.
+        var forges = asks[0]
+        forges.requestedBy = "forge"
+        #expect(store.asker(of: forges) == nil)
+    }
+
+    /// Without a chat to show there's nothing to open.
+    @Test func anAskThatAroseNowhereOpensNothing() async throws {
+        let trust = #"{"kind": "trust", "path": "a", "change": "new", "sha256": "x"}"#
+        let session = try await Demo(link: asking(ask(1, by: "forge", in: "", trust))).session
+        let heard = try await stage(session).heard()
+        let head = try #require(heard.first { $0.label == "a appeared outside Forge" })
+        #expect(head.role != "AXButton")
+        #expect(heard.contains { $0.label == "Write to lead, or to another bot with @" })
+    }
+}

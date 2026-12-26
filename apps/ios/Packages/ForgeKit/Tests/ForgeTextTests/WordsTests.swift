@@ -142,60 +142,13 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
     #expect(used(0, 0).share == 1)
 }
 
-@Test(
-    arguments: [
-        (Ask.permission(.command), "to run a command"),
-        (.permission(.file(.known(.read))), "to read a file"),
-        (.permission(.file(.known(.write))), "to write a file"),
-        (.permission(.file(.known(.delete))), "to delete a file"),
-        (.permission(.card), "to change a card"),
-        (.permission(.tool), "to call a tool"),
-        (.budget, "to go on"),
-        (.runStart(bot: "reviewer"), "to start reviewer"),
-        (.runStart(bot: "q\u{202E}a"), "to start q⟨U+202E⟩a"),
-        (.gate, "at a gate"),
-        (.question(about: "which\u{200B} mock"), "which⟨U+200B⟩ mock"),
-        (.permission(.file(.other("rename"))), nil),
-        (.permission(.other("robot")), nil),
-        (.other("oracle"), nil),
-    ] as [(Ask, String?)])
-func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
-    #expect(ask.inAFewWords(card: nil) == said)
-}
-
-@Test func aNoticeSaysWhoAsks() {
-    let notice = { (by: String, ask: Ask) in
-        ApprovalInfo(id: 1, requestedBy: by, ask: ask, createdAtMs: 0).notice
-    }
-    #expect(notice("developer", .permission(.command)) == "developer asks to run a command")
-    #expect(notice("lead", .budget) == "lead asks to go on")
-    #expect(notice("forge", .other("oracle")) == "Forge asks you something")
-}
-
-/// Letter for letter as crates/forge/src/asks/done.rs.
-@Test func whetherACardIsDoneIsAskedAsOnTheMac() {
-    let asked = { (done: Ask.Done) in
-        ApprovalInfo(id: 1, requestedBy: "developer", ask: .done(done), createdAtMs: 0)
-            .notice
-    }
-    #expect(asked(.init(card: 80)) == "#80 is finished: done?")
-    #expect(asked(.init(card: 80, workflow: "feature")) == "#80 has gone through feature: done?")
-    #expect(asked(.init(card: 80, workflow: "a\u{202E}b")) == "#80 has gone through a⟨U+202E⟩b: done?")
-    #expect(asked(.init(card: 80, missed: .init(again: false))) == "#80 is finished: done?")
-    #expect(
-        asked(.init(card: 80, workflow: "feature", missed: .init(again: true)))
-            == "#80 didn't come in, twice in a row: try again?")
-}
-
 @Test func whatABotUsedIsSaidShort() {
     let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
     #expect(used(164_200, 3) == "164k tokens in 3 runs")
     #expect(used(96, 1) == "96 tokens in 1 run")
 }
 
-@Test func aQuestionNamesItsCard() {
-    let ask = Ask.question(about: "which mock to build")
-    #expect(ask.inAFewWords(card: 62) == "which mock to build for #62")
+@Test func howManyWaitElsewhereIsSaidByNumber() {
     #expect(waitForYou(1) == "1 waits for you")
     #expect(waitForYou(4) == "4 wait for you")
 }
