@@ -165,11 +165,13 @@ column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** `forge`, the lead's tab by its spark and its name, the other tabs, **◆ N waiting**, the
-  factory. Where the tabs don't fit one column apart `forge` goes, then the lead's name is cut. The
-  count's word goes last, its number never. The files, the factory page and settings have the main
-  project after it where there's room. A project's pages name it at their top. Where not even one name fits, the factory's stands over its list, and
-  any other page has it cut in the header, down to 8 columns.
+- **Header:** from the margin the lead's tab by its spark and its name, the other tabs, **◆ N waiting**
+  with a muted `^o` beside it while something waits, but not on the lead's own tab, and the factory. The
+  files, the factory page and settings have the main project after it. A project's pages name it at their
+  top. Where it doesn't all fit, these go in this order: `^o`, the project, the factory's name (cut to 8
+  columns, then gone; the factory page has it over its list instead), one of the two columns between the
+  tabs, the lead's name (cut to 8), the word `waiting`. The number never goes. `^o` is back where
+  something that went leaves it room, and the tabs never move for it.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
   is on · 1 bot working`, without the count where the page shows the line of each bot that works, or
   the chat's line counts those that read for your `@all`. It names no key that what's selected

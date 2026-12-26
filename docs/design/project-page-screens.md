@@ -333,7 +333,8 @@ Gone since card #149.
 
 ## 4. 60×20: one level at a time
 
-Gone since card #149, but for its rule about the header.
+Gone since card #149, and its rule about the header since card #184: see "The header" in
+[terminal-after-review-screens.md](terminal-after-review-screens.md).
 
 ```
    ✹ Travis projects files factory settings   ◆ 3 waiting
@@ -383,7 +384,6 @@ Gone since card #149, but for its rule about the header.
 
 - **Under 64 columns** the list or the right side has the page, whichever has the keys. The keys are the same.
 - **A card** is drawn as in project-screens.md part 1, across the page.
-- **The header:** when the tabs don't fit one column apart, `forge` and its gap go. Then the lead's name is cut, to 8 cells at least. The count never goes.
 
 ## 5. The columns, behind `b`
 

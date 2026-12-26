@@ -81,7 +81,7 @@ fn the_factory_is_named_once() {
         let header = text.lines().next().expect("a header").contains("acme");
         (header, text.lines().any(|line| line.trim() == "acme"))
     };
-    assert_eq!(named(70), (false, true));
+    assert_eq!(named(62), (false, true));
     assert_eq!(named(120), (true, false));
 }
 

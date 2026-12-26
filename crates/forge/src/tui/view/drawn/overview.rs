@@ -190,8 +190,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Four projects",
         80,
-        "   forge   ✹ Travis  projects  files  factory  settings    ◆ 0 waiting   acme
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
+        "   ✹ Travis  projects  files  factory  settings            ◆ 0 waiting   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.
    backlog 5 · ready 1 · in progress 1 · review 1           ✢ reviewer on #61

@@ -47,7 +47,7 @@ fn is_text(key: KeyEvent) -> bool {
 
 const SILENT: &[Silent] = &[
     Silent {
-        why: "they work everywhere: ^q is named while you move around, and `/help` has ^o",
+        why: "they work everywhere: ^q is named while you move around, and the header has ^o",
         keys: "^o ^q",
         at: |_| true,
     },
