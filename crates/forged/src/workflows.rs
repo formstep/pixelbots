@@ -17,6 +17,7 @@ pub use control::{Control, YOU_PAUSED, control};
 
 use crate::board::{self, Starter};
 use crate::context::{self, Failed, Work, said};
+use crate::copies::turns;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs;
@@ -284,7 +285,15 @@ fn default_budget(factory: &Factory, workflow: &Workflow) -> u64 {
 pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
     let running = host
         .store
-        .read(|c| workflow_runs::with_status(c, WorkflowStatus::Running))
+        .read(|c| {
+            let mut going = Vec::new();
+            for run in workflow_runs::with_status(c, WorkflowStatus::Running)? {
+                if !turns::keeps_waiting(c, &run)? {
+                    going.push(run);
+                }
+            }
+            Ok(going)
+        })
         .await?;
     if running.is_empty() {
         return Ok(());
@@ -357,6 +366,9 @@ impl Engine {
     /// Take `run` a step on, if it can go one: what it starts, if it starts
     /// something.
     fn step(&self, tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<Option<Begun>, StoreError> {
+        if turns::keeps_waiting(tx.conn(), run)? {
+            return Ok(None);
+        }
         let workflow = match definition(tx.conn(), run)? {
             Ok(workflow) => workflow,
             Err(why) => return self.pause(tx, run, &why).map(|()| None),

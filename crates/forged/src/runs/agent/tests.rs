@@ -41,11 +41,11 @@ pub(in crate::runs) async fn without_a_setup() -> (tempfile::TempDir, Agent) {
     let control = Arc::new(RunControl::default());
     let slots = slots::acquire(&daemon, &host, Line::Ordinary, &control).await;
     let place = (Line::Ordinary, slots.expect("a place"));
-    let agent = crate::runs::prepare(&daemon, &host, &run, &control, place)
-        .await
-        .expect("read")
-        .expect("it can run");
-    (home, agent)
+    let prepared = crate::runs::prepare(&daemon, &host, &run, &control, place).await;
+    let crate::runs::Prepared::Ready(agent) = prepared.expect("read") else {
+        panic!("it can't run");
+    };
+    (home, *agent)
 }
 
 /// End `agent`'s run in the store alone, as a cancel does that comes just as

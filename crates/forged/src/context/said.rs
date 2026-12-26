@@ -53,27 +53,13 @@ pub fn on_card(
         while let Some(run) = silent.next_if(before) {
             parts.push(Part::silent(run));
         }
-        let run = message
-            .run_id
-            .as_deref()
-            .filter(|_| message.reply.is_some());
-        let run = run.map(|id| runs::get(conn, id)).transpose()?.flatten();
+        let run = replied(conn, message)?;
         if run.as_ref().is_some_and(of_step) {
             continue;
         }
         parts.push(Part {
-            text: match &run {
-                Some(run) => last_words(run, &message.text),
-                None if message.author_kind == "you" => {
-                    written(&message.author, "you", &message.text)
-                }
-                None => {
-                    let text = cut(&message.text, BOT_CHARS);
-                    written(&message.author, &message.author_kind, &text)
-                }
-            },
-            message: Some(message),
             stays: asked == Some(message.id.as_str()),
+            ..Part::said(run.as_ref(), message)
         });
     }
     parts.extend(silent.map(Part::silent));
@@ -81,20 +67,57 @@ pub fn on_card(
     if parts.is_empty() {
         return Ok(Said::default());
     }
-    let without = match left_out {
+    let without = without(left_out);
+    let intro = format!("What was said on the card, oldest first{without}:");
+    Ok(Said::of(intro, &parts))
+}
+
+/// What bots said on card `number` since `run` was queued: it waited for one
+/// at work there, and its task was written before. What you wrote since is
+/// for the run that follows it.
+pub fn by_bots_since(conn: &Connection, number: i64, run: &Run) -> Result<Said, StoreError> {
+    let since = messages::bots_since(conn, number, &format!("run:{}", run.number))?;
+    let mut parts = Vec::new();
+    for message in &since {
+        parts.push(Part::said(replied(conn, message)?.as_ref(), message));
+    }
+    let left_out = leave_out(&mut parts, MOST);
+    if parts.is_empty() {
+        return Ok(Said::default());
+    }
+    let without = without(left_out);
+    let intro = format!("From Forge: bots said this on the card since, oldest first{without}:");
+    Ok(Said::of(intro, &parts))
+}
+
+/// That the `left_out` oldest aren't given, if any.
+fn without(left_out: usize) -> String {
+    match left_out {
         0 => String::new(),
         1 => ", without the oldest, which is too much to give you".into(),
         n => format!(", without the {n} oldest, which are too much to give you"),
-    };
-    let mut text = format!("What was said on the card, oldest first{without}:");
-    for part in &parts {
-        text.push_str("\n\n");
-        text.push_str(&part.text);
     }
-    Ok(Said {
-        text,
-        sources: trust::of_messages(parts.iter().filter_map(|part| part.message)),
-    })
+}
+
+/// The run whose reply `message` is, if it's one.
+fn replied(conn: &Connection, message: &Message) -> Result<Option<Run>, StoreError> {
+    let run = message.run_id.as_deref();
+    let run = run.filter(|_| message.reply.is_some());
+    Ok(run.map(|id| runs::get(conn, id)).transpose()?.flatten())
+}
+
+impl Said {
+    fn of(intro: String, parts: &[Part<'_>]) -> Self {
+        let mut text = intro;
+        for part in parts {
+            text.push_str("\n\n");
+            text.push_str(&part.text);
+        }
+        Self {
+            text,
+            sources: trust::of_messages(parts.iter().filter_map(|part| part.message)),
+        }
+    }
 }
 
 /// One thing said on a card, or a run that said nothing.
@@ -105,7 +128,25 @@ struct Part<'m> {
     stays: bool,
 }
 
-impl Part<'_> {
+impl<'m> Part<'m> {
+    /// `message`, the last reply of `run` if it's one's.
+    fn said(run: Option<&Run>, message: &'m Message) -> Self {
+        Self {
+            text: match run {
+                Some(run) => last_words(run, &message.text),
+                None if message.author_kind == "you" => {
+                    written(&message.author, "you", &message.text)
+                }
+                None => {
+                    let text = cut(&message.text, BOT_CHARS);
+                    written(&message.author, &message.author_kind, &text)
+                }
+            },
+            message: Some(message),
+            stays: false,
+        }
+    }
+
     fn silent(run: &Run) -> Self {
         Self {
             text: format!(
