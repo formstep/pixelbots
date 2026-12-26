@@ -4,7 +4,7 @@
 use forge_phone::keys::{MacKey, PublicKey, Signs};
 use forge_phone::link::{FromRelay, LinkError, MacLink, Outbox};
 use forge_phone::pairing::{PairingCode, PairingSecret};
-use forge_phone::relay::{FromMac, Id, RelayAddress, Secret, ToMac, place_id};
+use forge_phone::relay::{FromMac, Id, Pass, PlaceKey, RelayAddress, ToMac, place_id};
 use forge_phone::{Channel, Error, Peer};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -40,8 +40,8 @@ impl FakeMac {
     /// Open the place of `place_key` on `relay`, with no door.
     pub async fn open(
         relay: &RelayAddress,
-        pass: &Secret,
-        place_key: &Secret,
+        pass: &Pass,
+        place_key: &PlaceKey,
         key: MacKey,
     ) -> Result<Self, LinkError> {
         let (link, outbox) = MacLink::connect(relay, "forged/test", pass, place_key).await?;

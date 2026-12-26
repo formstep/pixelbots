@@ -9,7 +9,7 @@ mod socket;
 use crate::keys::{KeyHash, PublicKey, Signs};
 use crate::relay::{
     CHANNEL, DOOR_HEADER, FromMac, HANDSHAKE_WITHIN, Id, MAC_PATH, PHONE_PATH, PIECE, PLACE_HEADER,
-    PLACE_KEY_HEADER, Refusal, RelayAddress, Secret, ToMac, Why, channel_of, with_channel,
+    PLACE_KEY_HEADER, Pass, PlaceKey, Refusal, RelayAddress, ToMac, Why, channel_of, with_channel,
 };
 use crate::{Channel, Error};
 use socket::Socket;
@@ -75,12 +75,12 @@ impl MacLink {
     pub async fn connect(
         relay: &RelayAddress,
         end: &str,
-        pass: &Secret,
-        key: &Secret,
+        pass: &Pass,
+        key: &PlaceKey,
     ) -> Result<(Self, Outbox), LinkError> {
         let headers = [
-            ("Authorization", format!("Bearer {pass}")),
-            (PLACE_KEY_HEADER, key.to_string()),
+            ("Authorization", format!("Bearer {}", pass.0)),
+            (PLACE_KEY_HEADER, key.0.to_string()),
         ];
         let socket = Socket::connect(relay, MAC_PATH, end, &headers, CHANNEL + PIECE).await?;
         let (sender, queue) = mpsc::channel(QUEUE);

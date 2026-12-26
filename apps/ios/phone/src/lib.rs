@@ -157,13 +157,24 @@ impl PhoneChannel {
 }
 
 /// What a pairing code says, and the door made from its secret.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PairingCode {
     pub relay: String,
     pub place: Vec<u8>,
     pub mac: Vec<u8>,
     pub secret: Vec<u8>,
     pub door: Vec<u8>,
+}
+
+/// Never what lets a phone ask to be paired: the secret, and the door.
+impl fmt::Debug for PairingCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairingCode")
+            .field("relay", &self.relay)
+            .field("place", &self.place)
+            .field("mac", &self.mac)
+            .finish_non_exhaustive()
+    }
 }
 
 #[uniffi::export]

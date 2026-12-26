@@ -52,8 +52,15 @@ pub struct Hex<const N: usize>(pub [u8; N]);
 
 /// A place's id, or a door.
 pub type Id = Hex<16>;
-/// A relay pass, or the key of a place.
-pub type Secret = Hex<32>;
+
+/// What a relay lets a Mac in with. Like [`PlaceKey`] it has no `Display`:
+/// whoever writes it down says so with `.0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pass(pub Hex<32>);
+
+/// The secret that opens a Mac's place at a relay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaceKey(pub Hex<32>);
 
 impl<const N: usize> Hex<N> {
     pub fn parse(text: &str) -> Option<Self> {
@@ -102,8 +109,8 @@ impl<const N: usize> TryFrom<String> for Hex<N> {
 }
 
 /// The id of the place that `key` opens.
-pub fn place_id(key: &Secret) -> Id {
-    named("forge-relay place v1", &key.0)
+pub fn place_id(key: &PlaceKey) -> Id {
+    named("forge-relay place v1", &key.0.0)
 }
 
 /// An id made from a secret: the first 16 bytes of the SHA-256 of what it's
@@ -367,6 +374,13 @@ mod tests {
         for code in [1000, 1001, 1006, 1012, 4401] {
             assert_eq!(Why::of(code), None);
         }
+    }
+
+    #[test]
+    fn a_pass_and_a_place_key_say_nothing_in_a_log() {
+        let bytes = Hex([0xa5; 32]);
+        assert_eq!(format!("{:?}", Pass(bytes)), "Pass(Hex<32>)");
+        assert_eq!(format!("{:?}", PlaceKey(bytes)), "PlaceKey(Hex<32>)");
     }
 
     /// As an address comes from a config; in a pairing code, its own tests

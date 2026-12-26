@@ -4,7 +4,7 @@
 use forge_phone::keys::{MacKey, PublicKey};
 use forge_phone::link::LinkError;
 use forge_phone::pairing::{PairingSecret, digits};
-use forge_phone::relay::Hex;
+use forge_phone::relay::{Hex, Pass, PlaceKey};
 use forge_phone::{Error, Peer};
 use forge_testkit::fake_mac::{FakeMac, Seen};
 use forge_testkit::fake_phone::{Asking, Connected, FakePhone, PhoneError};
@@ -16,13 +16,13 @@ use std::process::Output;
 use std::time::Duration;
 use tokio::process::Command;
 
-const PASS: Hex<32> = Hex([0xa5; 32]);
+const PASS: Pass = Pass(Hex([0xa5; 32]));
 const DOOR: Hex<16> = Hex([9; 16]);
 
 /// A Mac whose pairing door is open.
 async fn mac(relay: &Relay, secret: PairingSecret) -> FakeMac {
     let key = MacKey::generate().expect("a key");
-    let mac = FakeMac::open(&relay.named(), &PASS, &Hex([7; 32]), key).await;
+    let mac = FakeMac::open(&relay.named(), &PASS, &PlaceKey(Hex([7; 32])), key).await;
     let mut mac = mac.expect("the relay takes it");
     mac.doors(&[(secret.door(), Peer::Pairing)]).await;
     mac

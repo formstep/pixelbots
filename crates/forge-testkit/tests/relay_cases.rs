@@ -2,7 +2,7 @@
 //! against `forge_testkit::relay`. `relay/test/cases.test.ts` runs the same
 //! against the real relay.
 
-use forge_phone::relay::{Hex, Id, Secret, place_id, with_channel};
+use forge_phone::relay::{Hex, Id, Pass, PlaceKey, place_id, with_channel};
 use forge_testkit::relay::Relay;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -30,7 +30,7 @@ struct Wire {
 
 #[derive(Deserialize)]
 struct Vector {
-    key: Secret,
+    key: Hex<32>,
     id: Id,
 }
 
@@ -115,7 +115,7 @@ impl Step {
 struct Scene<'a> {
     name: &'a str,
     relay: &'a Relay,
-    pass: Secret,
+    pass: Pass,
     ends: HashMap<String, WebSocketStream<TcpStream>>,
     unheard_of: u32,
 }
@@ -125,8 +125,8 @@ impl Scene<'_> {
         Sha256::digest(format!("{}/{what}", self.name)).into()
     }
 
-    fn key(&self, place: &str) -> Secret {
-        Hex(self.named(&format!("place {place}")))
+    fn key(&self, place: &str) -> PlaceKey {
+        PlaceKey(Hex(self.named(&format!("place {place}"))))
     }
 
     fn door(&self, door: &str) -> Id {
@@ -157,11 +157,11 @@ impl Scene<'_> {
 
     fn value(&self, name: &str) -> Option<String> {
         if name == "pass" {
-            return Some(self.pass.to_string());
+            return Some(self.pass.0.to_string());
         }
         let (kind, name) = name.split_once(':')?;
         match kind {
-            "key" => Some(self.key(name).to_string()),
+            "key" => Some(self.key(name).0.to_string()),
             "id" => Some(place_id(&self.key(name)).to_string()),
             "door" => Some(self.door(name).to_string()),
             "space" => Some(" ".repeat(name.parse().ok()?)),
@@ -229,8 +229,8 @@ impl Scene<'_> {
             assert_eq!(answer, (step.status, step.body.clone()));
         } else if let Some(name) = &step.mac {
             let headers = [
-                ("Authorization", format!("Bearer {}", self.pass)),
-                ("Forge-Place-Key", self.key(place).to_string()),
+                ("Authorization", format!("Bearer {}", self.pass.0)),
+                ("Forge-Place-Key", self.key(place).0.to_string()),
             ];
             self.connect(name, "/v1/mac", &headers).await;
         } else if let Some(name) = &step.phone {
@@ -292,11 +292,11 @@ impl Scene<'_> {
 async fn relay_cases() {
     let all: Wire = serde_json::from_str(CASES).expect("the cases");
     assert_eq!(
-        place_id(&all.vector.key).to_string(),
+        place_id(&PlaceKey(all.vector.key)).to_string(),
         all.vector.id.to_string()
     );
-    let pass = Hex([0xa5; 32]);
-    let open = Relay::start(&[Hex([1; 32]), pass]).await;
+    let pass = Pass(Hex([0xa5; 32]));
+    let open = Relay::start(&[Pass(Hex([1; 32])), pass]).await;
     let closed = Relay::start(&[]).await;
     for case in &all.cases {
         assert_eq!(case.only.is_some(), case.why.is_some(), "{}", case.name);

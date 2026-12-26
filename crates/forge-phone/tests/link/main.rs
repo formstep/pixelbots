@@ -6,7 +6,9 @@ mod no_relay;
 use forge_phone::keys::{MacKey, Signs};
 use forge_phone::link::{LinkError, MacLink, PhoneLink, Way};
 use forge_phone::pairing::PairingSecret;
-use forge_phone::relay::{HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Refusal, Why};
+use forge_phone::relay::{
+    HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Pass, PlaceKey, Refusal, Why,
+};
 use forge_phone::{Error, LINE, Peer};
 use forge_testkit::fake_mac::{FakeMac, Seen};
 use forge_testkit::relay::Relay;
@@ -16,8 +18,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-const PASS: Hex<32> = Hex([0xa5; 32]);
-const PLACE: Hex<32> = Hex([7; 32]);
+const PASS: Pass = Pass(Hex([0xa5; 32]));
+const PLACE: PlaceKey = PlaceKey(Hex([7; 32]));
 const DOOR: Hex<16> = Hex([1; 16]);
 const END: &str = "forge-ios/test";
 
@@ -146,7 +148,8 @@ async fn the_longest_lines_go_both_ways_at_once_and_asking_may_be_cut_short() {
 #[tokio::test]
 async fn a_relay_refuses_a_mac_without_a_pass_it_knows() {
     let relay = Relay::start(&[PASS]).await;
-    let refused = MacLink::connect(&relay.named(), "forged/test", &Hex([1; 32]), &PLACE).await;
+    let unknown = Pass(Hex([1; 32]));
+    let refused = MacLink::connect(&relay.named(), "forged/test", &unknown, &PLACE).await;
     let refused = refused.map(drop);
     assert_eq!(refused, Err(LinkError::Refused(Refusal::Pass)));
 }

@@ -198,6 +198,19 @@ fn the_vectors_come_out_the_same() {
 }
 
 #[test]
+fn a_pairing_code_says_nothing_of_its_secret_in_a_log() {
+    let code = PairingCode {
+        relay: "a.bc".into(),
+        place: vec![1],
+        mac: vec![2],
+        secret: vec![3],
+        door: vec![4],
+    };
+    let shown = r#"PairingCode { relay: "a.bc", place: [1], mac: [2], .. }"#;
+    assert_eq!(format!("{code:?}"), shown);
+}
+
+#[test]
 fn refuses_values_that_are_not_what_they_should_be() {
     const UUID: &str = "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e77";
     let good = *key().public_key().as_der();
