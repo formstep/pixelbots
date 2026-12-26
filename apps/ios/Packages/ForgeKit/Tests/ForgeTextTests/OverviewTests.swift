@@ -30,7 +30,7 @@ private func list(_ routines: [RoutineInfo], here: Bool = true, paused: Int? = n
 private func usage(_ tokens: Int, of daily: Int, day: Int = 0) -> UsageSummary {
     UsageSummary(
         dailyTokens: daily, today: .init(tokens: tokens),
-        week: [.init(fromMs: thursday.ms + day * 24 * hour)])
+        week: [.init(fromMs: thursday.ms + day * 24 * hour, tokens: tokens)], failed: 0, asks: 0)
 }
 
 private func overview(

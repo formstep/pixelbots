@@ -111,9 +111,10 @@ struct Demo {
 
     /// `project` is the one that's open; none is the main one.
     init(
-        factory: String = "acme", project: String? = nil, link: any Link = DemoLink()
+        factory: String = "acme", project: String? = nil, link: any Link = DemoLink(),
+        limits: ReadLimits? = DemoLink.limits
     ) async throws {
-        session = Session(link: link, clock: .demo(), hues: DemoLink.hues, grace: .zero)
+        session = Session(link: link, clock: .demo(), hues: DemoLink.hues, limits: limits, grace: .zero)
         session.start()
         try await until { [session] in
             session.shown?.hasNews(in: "shop") == true

@@ -114,7 +114,8 @@ struct PushedScreen: View {
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .message(let talk, let id): MessageScreen(store: store, talk: talk, id: id)
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
-            case .used, .run, .routine, .routines, .runs: NotBuilt()
+            case .used: UsedScreen(session: session, store: store, tab: tab)
+            case .run, .routine, .routines, .runs: NotBuilt()
             }
         } else {
             NotBuilt()

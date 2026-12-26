@@ -51,6 +51,10 @@ public struct Standing: Hashable, Sendable {
     /// A limit of Claude's is reached: nothing you could do about it.
     public static let waitsForClaude = Standing(nil, "waits for Claude", .muted)
 
+    /// A limit of Claude's from 90% on, and at 100%.
+    public static let nearlyUsed = Standing(.warns, "nearly used", .bad)
+    public static let reached = Standing(.warns, "reached", .bad)
+
     /// Whether nothing more comes of it.
     public var isOver: Bool { [Self.done, .stopped, .notStarted].contains(self) }
 

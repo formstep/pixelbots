@@ -819,15 +819,29 @@ number is read faster and can be read aloud.
   `text`). Never the account, its address or its plan.
 - **From 90%** the second line begins with `exclamation-mark` and "nearly used", at 100% with "reached",
   and then in Subheadline, under the rows, what Forge does: "Run #152 goes on by itself once the limit
-  resets." The percent keeps its color.
+  resets." The percent keeps its color. Several runs: "2 runs go on by themselves once the limit
+  resets." With the Mac's setting off: "Forge asks you about run #152 once the limit resets.", or "about
+  2 runs". It needs a limit at 100% whose reset hasn't passed and a run that waits for it. While the app
+  doesn't know the setting, it says nothing.
 - **Can't be read:** a [failure](#empty-line-empty-failure-failure-skeleton-skeleton) with the Mac's reason,
   in the rows' place, or under them when there are older numbers. Older numbers have their time in the
-  label: "Your Claude limits · as of 10:02".
+  label: "Your Claude limits · as of 10:02". So have numbers over ten minutes old, and any once the last
+  try to read them failed or the Mac is away. From another day: "as of yesterday 23:50". There's no "Try
+  again": pulling down reads them again.
 - **The Mac away:** the reach line, and the last numbers with their time. A limit whose reset has gone by
   since has no percent, as nobody knows it: "its reset has passed".
 - **Under them,** in Footnote, muted: "All your use of Claude counts, also outside Forge."
+- **No limits named:** "Claude gives no limits now." as an empty line under the label, without the
+  footnote. **A Mac that doesn't let the phone ask:** the whole part is left out.
 - **Used in this factory:** a row for each day with its tokens, today first with its limit ("412k of 2M
-  tokens"). Then two facts: `needed you` and `went wrong`.
+  tokens"). Then two facts: `needed you` and `went wrong`. If the newest day isn't today's any more, it has
+  its weekday's name and only its tokens, and the facts are left out.
+- **The facts:** `needed you` is "not today", "once today, answered in 4 min" or "3 times today, answered in
+  4 min on average", and without an answer yet only how often. `went wrong` is "no run failed today", "1 run
+  failed today" or "2 runs failed today".
+- **Its days can't be read:** the failure stands under its own label with "Try again", and the days already
+  shown stay under it. If the limits fail with the same words, one failure stands at the top of the page, and
+  its "Try again" reads both.
 
 ### Page head (`.page-head`), facts, groups
 

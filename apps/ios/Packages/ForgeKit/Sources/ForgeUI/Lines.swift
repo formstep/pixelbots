@@ -44,7 +44,8 @@ struct EmptyLine: View {
 /// stays under it.
 struct FailureLine: View {
     let words: String
-    let retry: () -> Void
+    /// None where trying again can't help.
+    var retry: (() -> Void)?
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
@@ -57,12 +58,14 @@ struct FailureLine: View {
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {
                     said
-                    tryAgain(minHeight: Space.tap)
+                    if let retry { tryAgain(retry, minHeight: Space.tap) }
                 }
             } else {
                 said
                 // 44 to tap, in the room of one line.
-                tryAgain().contentShape(.rect.inset(by: (line - Space.tap) / 2))
+                if let retry {
+                    tryAgain(retry).contentShape(.rect.inset(by: (line - Space.tap) / 2))
+                }
             }
         }
         .padding(.vertical, Space.m)
@@ -75,7 +78,7 @@ struct FailureLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tryAgain(minHeight: CGFloat? = nil) -> some View {
+    private func tryAgain(_ retry: @escaping () -> Void, minHeight: CGFloat? = nil) -> some View {
         Button(action: retry) {
             Text("Try again")
                 .type(.subheadlineSemibold)

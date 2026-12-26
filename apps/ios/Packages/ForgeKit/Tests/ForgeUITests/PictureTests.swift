@@ -24,8 +24,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
     static let shop = project("shop")
     static let bot = Scene(name: "bot", tab: .bots, place: .bot("developer"))
     static let activity = Scene(name: "activity", tab: .bots, place: .activity)
+    static let used = Scene(name: "used", tab: .bots, place: .used)
     /// Each tab, and what stands behind it in rows.
-    static let all = [waiting, projects, shop, bots, bot, activity]
+    static let all = [waiting, projects, shop, bots, bot, activity, used]
 }
 
 /// The tabs drawn on a Mac at a phone's size. They aren't compared with a
@@ -40,7 +41,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         (.shop, [.botTeal, .botLime, .botViolet, .good, .badSoft]),
         (.bots, [.botOrchid, .botTeal, .botLime, .botViolet, .botRose, .botSky, .good, .badSoft]),
         (.bot, [.botTeal, .good, .badSoft]),
-        (.activity, [.badSoft, .good, .botTeal, .botLime, .botViolet, .botSky]),
+        (.activity, [.badSoft, .good, .botTeal, .botLime, .botViolet, .botSky]), (.used, []),
     ] as [(Scene, [Paint])])
     func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint]) async throws {
         let session = try await Demo().session
@@ -255,8 +256,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 // The dock begins 146 from the foot with one line of text.
                 let dock = setting.screen.height - max(setting.foot, Space.s) - Space.tap
                     - Space.m - drawn.promptHeight(setting.scheme)
+                // The foot of a "y" hangs a hair under its line at the largest.
+                let room = Space.xxl - 1
                 let over = CGRect(
-                    x: 0, y: dock - Space.xxl, width: setting.screen.width, height: Space.xxl)
+                    x: 0, y: dock - room, width: setting.screen.width, height: room)
                 #expect(drawn.isOnly(.canvas, in: over, setting.scheme), "\(scene) \(setting.name)")
             }
         }

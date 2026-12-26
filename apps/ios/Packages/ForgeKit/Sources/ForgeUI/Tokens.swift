@@ -122,6 +122,7 @@ enum Fixed {
     static let skeletonCorner: CGFloat = 6
     /// How wide the column of the facts' names is, in ems.
     static let factName: CGFloat = 4.6
+    static let wideFactName: CGFloat = 6.2
     /// Over and under the words in your bubble, and how much of the screen's
     /// width it takes at most.
     static let bubbleWords: CGFloat = 10

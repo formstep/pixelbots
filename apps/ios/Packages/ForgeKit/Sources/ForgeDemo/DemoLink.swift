@@ -29,6 +29,18 @@ public final class DemoLink: Link {
         "designer": .sky,
     ]
 
+    /// Its limits in the mockups. They aren't among a phone's methods.
+    public static let limits: @Sendable () async throws -> KnownLimits = {
+        struct File: Decodable {
+            var limits: UsageLimits
+            var settings: MacSettings
+        }
+        guard let data = file("limits"), let its = try? Wire.decode(File.self, from: data) else {
+            throw LinkError.unreadable
+        }
+        return KnownLimits(its.limits, goesOn: its.settings.goOnAfterLimit)
+    }
+
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
     /// The newest event before the phone first came.

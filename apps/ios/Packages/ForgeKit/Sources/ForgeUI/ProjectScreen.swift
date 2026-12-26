@@ -194,12 +194,15 @@ struct About: View {
 /// them.
 struct Facts: View {
     let facts: [Fact]
+    /// Whether their names are long.
+    var isWide = false
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         let isLarge = size.isAccessibilitySize
+        let names = measures.subheadline.size * (isWide ? Fixed.wideFactName : Fixed.factName)
         let side = isLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
@@ -208,9 +211,7 @@ struct Facts: View {
                 side {
                     Text(verbatim: fact.name)
                         .foregroundStyle(Paint.muted)
-                        .frame(
-                            width: isLarge ? nil : measures.subheadline.size * Fixed.factName,
-                            alignment: .leading)
+                        .frame(width: isLarge ? nil : names, alignment: .leading)
                     Text.coded(fact.value, measures, in: .subheadline)
                         .foregroundStyle(Paint.text)
                         .frame(maxWidth: .infinity, alignment: .leading)

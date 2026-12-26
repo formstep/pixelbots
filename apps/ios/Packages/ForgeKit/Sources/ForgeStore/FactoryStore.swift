@@ -4,9 +4,15 @@ import ForgeWire
 import Foundation
 import Observation
 
+/// Reads the limits. They're no `Method`: a phone may not ask a real Mac for
+/// them yet (docs/spec-relay.md §5.4), so only the made-up one gives them.
+public typealias ReadLimits = @Sendable () async throws -> KnownLimits
+
 /// Something a screen shows, and one request to forged.
 public enum Need: Hashable, Sendable {
     case bots, projects, runs, asks, boards, routines, usage
+    /// How much of your subscriptions' limits is used.
+    case limits
     case board(project: String)
     /// The newest messages of a chat, for how the newest begins.
     case newest(in: String)
@@ -16,12 +22,12 @@ public enum Need: Hashable, Sendable {
     /// What a run did.
     case run(Int)
 
-    /// Whether it changes without an event that says so: what the day used,
+    /// Whether it changes without an event that says so: what's used,
     /// and how a card's run stands (docs/spec-ios.md §8.4 has none for
     /// them). It's asked for again after a minute on screen.
     var goesStale: Bool {
         switch self {
-        case .usage, .board, .card: true
+        case .usage, .limits, .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .newest, .chat, .run: false
         }
     }
@@ -35,6 +41,7 @@ public final class FactoryStore: Identifiable {
     public nonisolated let id: String
     /// A made-up factory's own, by bot. A real one's are the Mac's.
     private let hues: [String: Hue]
+    private let readLimits: ReadLimits?
 
     public private(set) var bots = Loaded<[BotInfo]>()
     /// The oldest first, as forged lists them.
@@ -45,6 +52,8 @@ public final class FactoryStore: Identifiable {
     public private(set) var boards = Loaded<[BoardSummary]>()
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
+    /// The whole Mac's, and not this factory's.
+    public private(set) var limits = Loaded<KnownLimits>()
     /// By project.
     private var shownBoards: [String: Loaded<BoardInfo>] = [:]
     /// By chat, the oldest first.
@@ -83,9 +92,13 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:]) {
+    init(
+        id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:],
+        limits: ReadLimits? = nil
+    ) {
         self.id = id
         self.hues = hues
+        readLimits = limits
         self.link = link
         self.clock = clock
     }
@@ -154,6 +167,9 @@ public final class FactoryStore: Identifiable {
     public var lead: BotInfo? {
         if case .bot(let bot) = leader { bot } else { nil }
     }
+
+    /// Whether this phone can ask for the limits.
+    public var hasLimits: Bool { readLimits != nil }
 
     /// Whether something that arose in a chat itself waits for you, and not
     /// on a card of its project.
@@ -360,6 +376,8 @@ public final class FactoryStore: Identifiable {
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
+        case .limits:
+            if let readLimits { await load(need, \.limits) { _ in try await readLimits() } }
         case .board(let project):
             let board = BoardParams(factory: id, project: project)
             await load(need, \.[board: project]) {

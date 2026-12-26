@@ -129,23 +129,7 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
 @Test func countsAreShortAndReadAloudWhole() {
     let short = [0, 96, 2_449, 31_900, 1_250_000, 3_000, 2_000_000].map(shortCount)
     #expect(short == ["0", "96", "2.4k", "31k", "1.2M", "3k", "2M"])
-    let used = { (tokens: Int, daily: Int) in
-        TokensToday(
-            UsageSummary(dailyTokens: daily, today: .init(tokens: tokens), week: []))
-    }
-    let day = used(412_300, 2_000_000)
-    #expect(day.words == "412k of 2M")
-    #expect(day.aloud == "412 thousand of 2 million")
-    #expect(abs(day.share - 0.206) < 0.001)
-    #expect(used(0, 2_000_000).aloud == "None of 2 million")
-    #expect(used(9, 3).share == 1)
-    #expect(used(0, 0).share == 1)
-}
-
-@Test func whatABotUsedIsSaidShort() {
-    let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
-    #expect(used(164_200, 3) == "164k tokens in 3 runs")
-    #expect(used(96, 1) == "96 tokens in 1 run")
+    #expect([96, 412_300, 1_250_000].map(countAloud) == ["96", "412 thousand", "1.2 million"])
 }
 
 @Test func howManyWaitElsewhereIsSaidByNumber() {
