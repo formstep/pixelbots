@@ -22,7 +22,7 @@ ends. It has a profile of its own, empty at the start: none of anyone's cookies 
 | `forge browser fill @e1 <text>` | Type into a text field (replacing what's there), or choose an option in a select. |
 | `forge browser press <key>` | Press a key: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character. |
 | `forge browser viewport <width>x<height>` | Size the page, like `375x812` for a phone or `1280x800` for a laptop. |
-| `forge browser screenshot <path>` | Save a PNG of what's in view to a file in the workspace, like `shots/home.png`. |
+| `forge browser screenshot <path>` | Save a PNG of what's in view to a file in the workspace, like `shots/home.png`. A relative path starts in the folder the command runs in (its `cwd`). |
 | `forge browser console` | What the page logged since you last asked, its errors, and dialogs Forge dismissed. |
 | `forge browser eval <javascript>` | Run JavaScript in the page and get its value. It usually asks first. |
 | `forge browser read <url> [<url> …]` | Read up to 10 `https` pages in a Chrome that belongs to the person you work for. See below. |

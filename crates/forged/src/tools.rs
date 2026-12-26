@@ -246,7 +246,7 @@ impl Tool {
                     "properties": {
                         "command": { "type": "string", "description": "The command line, e.g. `cargo test --test orders`" },
                         "reason": { "type": "string", "description": "Why you need it, shown to the person if it needs permission" },
-                        "cwd": { "type": "string", "description": "Folder to run in, relative to the project folder; default `.`" }
+                        "cwd": { "type": "string", "description": "Folder to run in, relative to the project folder; default `.`. A redirect's relative file starts there too" }
                     },
                     "required": ["command"],
                     "additionalProperties": false

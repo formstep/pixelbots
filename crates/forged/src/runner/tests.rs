@@ -1,6 +1,8 @@
 use super::*;
 use forge_core::command::parse;
 
+mod redirects;
+
 struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,

@@ -722,7 +722,7 @@ fn runs_now(cmd: &CommandIn<'_>, prepared: &Prepared, check: &Check) -> Result<(
     if matches!(check, Check::Deny(_)) {
         return Ok(());
     }
-    tools::command::check_redirect_writes(&prepared.line, cmd.ws, cmd.memory)?;
+    tools::command::check_redirect_writes(prepared, cmd.ws, cmd.memory)?;
     // The runner checks them again.
     runner::check_git_files(&prepared.line, cmd.ws, &prepared.cwd)
         .map_err(|why| format!("{why}; nothing was run."))?;

@@ -116,11 +116,12 @@ pub enum RunError {
     Crosses,
 }
 
-/// Check every redirect in a line against the workspace.
-pub fn check_line(ws: &Workspace, line: &CommandLine) -> Result<(), PathError> {
+/// Check every redirect in a line that runs in `cwd` against the workspace.
+pub fn check_line(ws: &Workspace, line: &CommandLine, cwd: &Path) -> Result<(), PathError> {
+    let from = ws.starting_at(cwd);
     line.segments
         .iter()
-        .try_for_each(|seg| check_redirects(ws, seg))
+        .try_for_each(|seg| check_redirects(&from, seg))
 }
 
 /// Check the files and folders the line's git commands open themselves,
@@ -138,7 +139,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let pipelines = pipelines(job.line);
     // Check every redirect before anything runs: again, in case the
     // workspace changed since the line was prepared.
-    check_line(job.workspace, job.line)?;
+    check_line(job.workspace, job.line, &job.cwd)?;
     let shown = job.line.shown_all(job.secrets);
     if shown.crosses {
         return Err(RunError::Crosses);
@@ -635,20 +636,18 @@ fn spawn(
     };
     let mut err = Target::Pipe(capture.try_clone().map_err(io)?);
     let mut input: Stdio = stdin.map_or_else(Stdio::null, Stdio::from);
+    let from = job.workspace.starting_at(&job.cwd);
     for r in &seg.redirects {
         match r.kind {
             RedirectKind::In => {
-                let (file, _) = job
-                    .workspace
-                    .open_read(&r.target)
-                    .map_err(|e| e.to_string())?;
+                let (file, _) = from.open_read(&r.target).map_err(|e| e.to_string())?;
                 input = file.into();
             }
             RedirectKind::Out | RedirectKind::Append => {
-                out = Target::File(open_output(job.workspace, &r.target, r.kind)?);
+                out = Target::File(open_output(&from, &r.target, r.kind)?);
             }
             RedirectKind::Err | RedirectKind::ErrAppend => {
-                err = Target::File(open_output(job.workspace, &r.target, r.kind)?);
+                err = Target::File(open_output(&from, &r.target, r.kind)?);
             }
             RedirectKind::ErrToOut => err = out.try_clone().map_err(io)?,
         }

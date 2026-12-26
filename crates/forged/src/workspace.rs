@@ -41,7 +41,11 @@ pub enum PathError {
     Factory(String),
     #[error("`{0}` is in Forge's own data folder; bots never touch it")]
     ForgeData(String),
-    #[error("`{0}` isn't a usable path: use a path relative to the workspace, without `..`")]
+    #[error(
+        "`{0}` isn't a usable path: use one without `..`; a relative path starts at the top of \
+         the workspace, or in a command at the folder it runs in, and an absolute path inside \
+         the workspace works from anywhere"
+    )]
     Invalid(String),
     #[error("`{0}` is a symlink; name the file it points to")]
     Symlink(String),
@@ -67,6 +71,9 @@ pub struct Opened {
 pub struct Workspace {
     /// Real path of the workspace folder.
     root: PathBuf,
+    /// Where a relative path starts: `root`, or the folder in it that a
+    /// command runs in ([`Workspace::starting_at`]).
+    start: PathBuf,
     /// Real path of the factory checkout, which bots may never touch.
     factory: PathBuf,
     /// Real path of the daemon's data folder, which bots may never touch.
@@ -87,8 +94,10 @@ impl Workspace {
     /// A workspace at `root`, guarding the factory checkout at `factory` and
     /// the daemon's data folder at `forge_data`.
     pub fn new(root: &Path, factory: &Path, forge_data: &Path) -> io::Result<Self> {
+        let root = real_dir(root)?;
         Ok(Self {
-            root: real_dir(root)?,
+            start: root.clone(),
+            root,
             factory: real_dir(factory)?,
             forge_data: real_dir(forge_data)?,
             kind: Kind::Yours,
@@ -115,6 +124,18 @@ impl Workspace {
             ));
         }
         Ok(made)
+    }
+
+    /// This workspace for the files a command running in `folder` names, as
+    /// its redirects do: a relative path starts there, as in a shell. What
+    /// may be touched stays the same, and so does what a path is shown
+    /// relative to.
+    #[must_use]
+    pub fn starting_at(&self, folder: &Path) -> Self {
+        Self {
+            start: folder.to_path_buf(),
+            ..self.clone()
+        }
     }
 
     /// The real path of the workspace folder.
@@ -257,8 +278,12 @@ impl Workspace {
     /// the nearest existing ancestor is resolved and checked, and the rest
     /// must be plain names.
     pub fn resolve_new(&self, given: &str) -> Result<PathBuf, PathError> {
-        let path = self.join(given)?;
-        let mut existing = path.as_path();
+        self.resolve(&self.join(given)?, given)
+    }
+
+    /// Where `path`, `given` joined, is or will be (see `resolve_new`).
+    fn resolve(&self, path: &Path, given: &str) -> Result<PathBuf, PathError> {
+        let mut existing = path;
         let mut rest = Vec::new();
         while existing.symlink_metadata().is_err() {
             let name = existing
@@ -303,8 +328,9 @@ impl Workspace {
         Ok(())
     }
 
-    /// `given` joined to the root. Absolute paths are taken as they are (and
-    /// then must turn out to be inside); `..` is refused outright.
+    /// The path meant by `given`: joined to where relative paths start.
+    /// Absolute paths are taken as they are. Either must then turn out to be
+    /// inside; `..` is refused outright.
     fn join(&self, given: &str) -> Result<PathBuf, PathError> {
         let path = Path::new(given);
         if given.is_empty() || given.contains('\0') {
@@ -319,7 +345,7 @@ impl Workspace {
         Ok(if path.is_absolute() {
             path.to_path_buf()
         } else {
-            self.root.join(path)
+            self.start.join(path)
         })
     }
 
@@ -327,7 +353,7 @@ impl Workspace {
     /// be: checked, and nothing is made.
     fn parent(&self, parent: &Path, given: &str) -> Result<PathBuf, PathError> {
         if !parent.is_dir() {
-            return self.resolve_new(&self.relative(parent));
+            return self.resolve(parent, given);
         }
         let real = real_dir(parent).map_err(|e| PathError::Io(given.into(), e))?;
         self.check(&real, given)?;

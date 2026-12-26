@@ -70,7 +70,7 @@ pub fn prepare(
             Err(e) => return Err(format!("{e}.")),
         },
     };
-    runner::check_line(ws, &line).map_err(|e| format!("{e}; nothing was run."))?;
+    runner::check_line(ws, &line, &cwd).map_err(|e| format!("{e}; nothing was run."))?;
     let prepared = Prepared {
         line,
         cwd,
@@ -128,11 +128,13 @@ pub fn check_variables(line: &CommandLine, given: &Given) -> Result<(), String> 
 /// stale-write check applies: an existing file must be as the bot last read
 /// it. Refused before any ask.
 pub fn check_redirect_writes(
-    line: &CommandLine,
+    prepared: &Prepared,
     ws: &Workspace,
     memory: &FileMemory,
 ) -> Result<(), String> {
-    let writes = line
+    let from = ws.starting_at(&prepared.cwd);
+    let writes = prepared
+        .line
         .segments
         .iter()
         .flat_map(|seg| &seg.redirects)
@@ -146,7 +148,7 @@ pub fn check_redirect_writes(
             )
         });
     for r in writes {
-        super::files::check_write(ws, memory, &r.target)
+        super::files::check_write(&from, memory, &r.target)
             .map_err(|why| format!("`> {}`: {why} Nothing was run.", r.target))?;
     }
     Ok(())
@@ -829,6 +831,65 @@ mod tests {
         let out = go(&ws, "cat missing.txt", Some("sub")).await;
         assert!(out.text.ends_with("[exit code 1]"), "{}", out.text);
         assert!(!out.ok);
+    }
+
+    /// Before any ask, a redirect's file is the one in the folder the
+    /// command runs in: refused if it may not be touched, or if it isn't as
+    /// the bot last saw it, whatever the bot saw of its namesake elsewhere.
+    #[test]
+    fn a_redirect_is_checked_where_the_command_runs() {
+        use crate::tools::files::{self, WriteArgs};
+        let (dir, ws) = fixture();
+        std::os::unix::fs::symlink(dir.path(), ws.root().join("away")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), ws.root().join("sub/away")).unwrap();
+        let checked = |command: &str, cwd: Option<&str>, memory: &FileMemory| {
+            let args = CommandArgs {
+                command: command.into(),
+                cwd: cwd.map(String::from),
+                reason: None,
+            };
+            let (prepared, _) = prepare(&args, &ws, &Redactor::default())?;
+            check_redirect_writes(&prepared, &ws, memory)
+        };
+        let places = [(None, "a.txt"), (Some("sub"), "sub/a.txt")];
+        for (cwd, _) in places {
+            for file in ["../x", "/tmp/x", "away/x", ".git/x"] {
+                let told = checked(&format!("echo x > {file}"), cwd, &FileMemory::default());
+                let told = told.expect_err(file);
+                assert!(told.ends_with("nothing was run."), "{file}: {told}");
+            }
+        }
+        for (n, (cwd, mine)) in places.into_iter().enumerate() {
+            let (_, other) = places[1 - n];
+            for path in [mine, other] {
+                std::fs::write(ws.root().join(path), "was").unwrap();
+            }
+            // Written by the bot, so seen as it is now.
+            let mut memory = FileMemory::default();
+            let mut see = |path: &str| {
+                let _ = std::fs::remove_file(ws.root().join(path));
+                let args = WriteArgs {
+                    path: path.into(),
+                    content: "seen".into(),
+                };
+                let change = files::write(&ws, &memory, &args).change;
+                memory.remember(&change.expect("written"));
+                memory.clone()
+            };
+            let seen_other = see(other);
+            let seen_both = see(mine);
+            for sign in [">", ">>", "2>", "2>>"] {
+                let line = format!("echo x {sign} a.txt");
+                let told = checked(&line, cwd, &seen_other).expect_err(&line);
+                let unread = format!("`{mine}` exists and you haven't read it");
+                assert!(told.contains(&unread), "{line}: {told}");
+                assert_eq!(checked(&line, cwd, &seen_both), Ok(()), "{line}");
+            }
+            std::fs::write(ws.root().join(mine), "changed").unwrap();
+            let told = checked("echo x > a.txt", cwd, &seen_both).unwrap_err();
+            let changed = format!("`{mine}` changed since you last read it");
+            assert!(told.contains(&changed), "{told}");
+        }
     }
 
     /// A line is refused when it's prepared, before any rule is asked or

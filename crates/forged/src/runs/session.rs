@@ -262,7 +262,7 @@ impl Agent {
                 }
                 Some(call) = calls.recv() => {
                     let mut held = Held { session, calls, seen };
-                    if let Some(end) = self.session_call(call, &mut held).await? {
+                    if let Some(end) = Box::pin(self.session_call(call, &mut held)).await? {
                         return Ok(Some(end));
                     }
                 }

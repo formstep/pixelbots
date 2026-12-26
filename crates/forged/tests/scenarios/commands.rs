@@ -273,6 +273,40 @@ async fn a_redirect_never_overwrites_a_file_the_bot_hasnt_read() {
     );
 }
 
+/// The folder an ask shows is the one its redirect's file is written in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_writes_in_the_folder_its_ask_shows() {
+    let (d, dir) = echoing(
+        vec![
+            FakeTurn::call(
+                "",
+                "run_command",
+                &serde_json::json!({ "command": "echo new > Cargo.toml", "cwd": "src" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        "{ read = \"always\", write = \"ask\" }",
+    )
+    .await;
+    forge_testkit::write(dir.path(), "Cargo.toml", "yours\n");
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::post(&client, "all", "@developer go").await;
+    let shown = crate::harness::next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let target = &crate::harness::permission(&shown).target;
+    let forge_proto::AskTarget::Command { cwd, .. } = target else {
+        panic!("a command ask: {target:?}");
+    };
+    let folder = std::path::PathBuf::from(cwd);
+    assert!(folder.ends_with("src"), "{cwd}");
+    crate::harness::resolve(&client, shown.id, GrantScope::Once, None)
+        .await
+        .expect("allowed once");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    let held = |at: &std::path::Path| std::fs::read_to_string(at.join("Cargo.toml"));
+    assert_eq!(held(&folder).expect("written"), "new\n");
+    assert_eq!(held(dir.path()).expect("yours"), "yours\n");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_the_file_rules_ask_about_is_allowed_once() {
     let (d, dir) = echoing(
