@@ -9,8 +9,8 @@
 //! Forge knows of its bot's work; and for the factory's lead, how the whole
 //! factory is ([`overview`]).
 //! The memories and notes it's given with them are [`Opening`]'s. A run
-//! queued with its seed ([`super::queue`]), as a card's own is, has a journal
-//! from the start.
+//! queued with its opening ([`Opening::queue`]), as a card's own is, has a
+//! journal from the start.
 
 use super::opening::Opening;
 use super::{journal, trust};

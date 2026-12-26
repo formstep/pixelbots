@@ -67,18 +67,6 @@ pub fn budgets_for(factory: &Factory, bot: &str) -> (Option<RunBudget>, i64) {
     (budget, i64::try_from(tokens).unwrap_or(i64::MAX))
 }
 
-/// Create a queued run whose conversation starts from `seed` instead of
-/// its chat's, in the caller's transaction: a card's task (spec
-/// §10.1), with the card and what was said on it as they were then.
-/// [`spawn`] drives it once the transaction is in.
-pub fn queue(tx: &mut Tx<'_>, new: NewRun<'_>, seed: &[ChatMessage]) -> Result<Run, StoreError> {
-    let run = runs::insert(tx, new)?;
-    for m in seed {
-        journal::append(tx, &run.id, m)?;
-    }
-    Ok(run)
-}
-
 /// Add `message` to the conversation of the run `id`, which isn't driven now.
 pub fn tell(tx: &mut Tx<'_>, id: &str, message: &ChatMessage) -> Result<(), StoreError> {
     journal::append(tx, id, message).map(drop)
@@ -389,7 +377,7 @@ async fn drive(
 /// Set a queued run up to be driven: its bot, `claude` and workspace, and
 /// its conversation, seeded from the chat on its first start and read
 /// back from the journal on a resume, or when it was queued with its
-/// seed ([`queue`]). The inner error says why it can't run.
+/// opening ([`opening::Opening::queue`]). The inner error says why it can't run.
 async fn prepare(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
