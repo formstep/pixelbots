@@ -435,7 +435,9 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
-        effects.extend(Self::load_files_of(channel).filter(|_| ask_for_files));
+        if ask_for_files {
+            effects.extend(self.load_files_written_here());
+        }
         self.settle_project();
         effects
     }

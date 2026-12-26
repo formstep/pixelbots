@@ -43,8 +43,13 @@ impl App {
         &mut self,
         listed: Result<Vec<ProjectInfo>, String>,
     ) -> Vec<Effect> {
+        let wrote_for = self.written_for().map(String::from);
         self.keep_line_shown(|app| app.projects.take(listed));
         let mut effects = Vec::new();
+        // The lead's chat names the files of the main one.
+        if self.written_for() != wrote_for.as_deref() {
+            effects.extend(self.load_files_written_here());
+        }
         // There's nothing to choose between.
         if self.screen == Screen::Projects && !self.has_overview() {
             effects.extend(self.all_projects());

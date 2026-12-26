@@ -92,7 +92,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] What becomes of work that stopped at your Claude limit (card #183; protocol 30, database 48): a
   switch in Settings, and the reset kept over a restart (spec §7.2; `scenarios/after_limit.rs`, the
   TUI's `the_limit_switch_as_drawn`)
-- [ ] A project's files, the rest: routines and use, the `knowledge` tab; then what you send
+- [x] A project's files, 3: its routines and what it used on `about`, and `· wrote websites.md` under a bot's
+  message, which opens the file (card #172; the TUI's `what_a_project_is_about_as_drawn` and
+  `what_a_bot_wrote_as_drawn`)
+- [ ] A project's files, the rest: the `knowledge` tab; then what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)

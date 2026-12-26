@@ -110,6 +110,14 @@ impl Row {
         self.on_part(0, u16::MAX, target)
     }
 
+    /// The row as part of `target`, but for its parts that already go
+    /// somewhere.
+    #[must_use]
+    pub fn on_the_rest(mut self, target: impl Into<Target>) -> Self {
+        self.targets.insert(0, (0, u16::MAX, target.into()));
+        self
+    }
+
     /// The row's `width` columns from `from` on as part of `target`.
     #[must_use]
     pub fn on_part(mut self, from: u16, width: u16, target: impl Into<Target>) -> Self {

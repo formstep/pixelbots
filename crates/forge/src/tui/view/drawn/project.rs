@@ -8,6 +8,7 @@
 //! ```
 
 use super::{assert_holds, buffer, rows};
+use crate::tui::about::tests::{open, told, used};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
@@ -15,7 +16,6 @@ use crate::tui::drafts::tests::{refused, sent_from_here};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{press, run, type_text};
 use crate::tui::messages::tests::{none_said, page, unread};
-use crate::tui::project::At;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, cards_of, forty, on, read, resize};
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
@@ -73,8 +73,8 @@ const STATES: &[State] = &[
     }),
     ("What it's about", || {
         let mut app = said();
-        app.go_at(At::About);
-        press(&mut app, KeyCode::Enter);
+        open(&mut app);
+        told(&mut app, Ok(used(&[326_000, 84_000])));
         app
     }),
     ("No cards", || {
@@ -360,6 +360,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    folder   /code/shop
    bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer
             ✶ ios-developer
+   used     84k tokens today · 410k this week
 
    What belongs to no feature: small fixes, and the upkeep of the shop
    itself.

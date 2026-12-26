@@ -50,6 +50,7 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
+            Target::WrittenFile(file) => return self.open_file(file),
             Target::Run(run) => return self.go_to_run(run),
             Target::Steps(line) => self.open_steps(&line),
             Target::Newest => self.show_newest(),

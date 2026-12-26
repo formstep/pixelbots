@@ -3,6 +3,7 @@
 //! asks for. What the TUI shows and how keys behave live in `app`, `keys` and
 //! `view`, which don't touch the terminal or the socket.
 
+mod about;
 mod activity;
 mod after_limit;
 mod app;

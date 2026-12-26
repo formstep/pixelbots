@@ -7,6 +7,7 @@ mod msg;
 
 pub use self::effect::{Editing, Effect, Request};
 pub use self::msg::Msg;
+use super::about::Uses;
 use super::activity::Activity;
 use super::after_limit::AfterLimit;
 use super::asks::Asks;
@@ -172,6 +173,8 @@ pub struct App {
     pub files: FilesTab,
     /// The files the projects' bots write.
     pub(super) project_files: ProjectFiles,
+    /// What each project's runs used, for the page of what it's about.
+    pub(super) uses: Uses,
     /// `/install`'s form, while it's open.
     pub install: Option<InstallForm>,
     /// What Forge asks while there's no factory.
@@ -248,6 +251,7 @@ impl Default for App {
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
             project_files: ProjectFiles::default(),
+            uses: Uses::default(),
             install: None,
             new_factory: None,
             launch: None,
@@ -321,6 +325,7 @@ impl App {
                 self.factory.usage = Some(usage);
                 self.relisted()
             }
+            Msg::UsageOf { project, answer } => self.use_told(project, answer),
             Msg::Limits(told) => {
                 self.factory.limits_told(told);
                 Vec::new()
@@ -489,7 +494,8 @@ impl App {
         // is loaded with everything else and kept current from then on.
         effects.extend(board(self.board.visit()));
         effects.extend(self.board.open.map(Self::read_card));
-        effects.extend(Self::load_files_of(&self.current));
+        effects.extend(self.load_files_written_here());
+        effects.extend(self.load_about());
         effects.extend(self.factory_reconnected());
         effects
     }
@@ -706,6 +712,7 @@ impl App {
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
             Screen::Settings => Self::settings_heard(kind),
+            Screen::About => self.about_heard(kind),
             // A run that ends changes what's said of the one that started
             // it, and what the day used.
             Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
@@ -714,7 +721,6 @@ impl App {
             | Screen::Project
             | Screen::Card
             | Screen::ProjectFiles
-            | Screen::About
             | Screen::Factory
             | Screen::Waiting
             | Screen::Files

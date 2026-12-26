@@ -31,11 +31,11 @@ impl App {
             Screen::Files => vec![Self::load_files()],
             Screen::ProjectFiles => self.load_files_page(),
             Screen::Settings => self.load_settings(),
+            Screen::About => self.load_about(),
             Screen::Chat
             | Screen::Projects
             | Screen::Project
             | Screen::Card
-            | Screen::About
             | Screen::Waiting
             | Screen::Memory => Vec::new(),
         }

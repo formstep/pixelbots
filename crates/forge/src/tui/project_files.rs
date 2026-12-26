@@ -4,7 +4,8 @@
 //! `view::project::files` draws it.
 //!
 //! A project's list is asked for when you turn to the project and whenever
-//! one of its files changes. The lit file is held by its number, and its text
+//! one of its files changes; the main one's in the lead's chat and a bot's
+//! too, whose runs write for it and name what they wrote. The lit file is held by its number, and its text
 //! stays until its newest version is here, so nothing you read goes blank.
 
 use super::app::{App, Connection, Effect, Focus, Request, Screen};
@@ -142,17 +143,56 @@ impl App {
         self.project_files.adrift = self.is_adrift();
     }
 
-    /// Ask for the files of `project`, if it is one.
-    pub(super) fn load_files_of(project: &str) -> Option<Effect> {
-        let is_project = project != LEAD_CHAT && !project.starts_with('@');
-        let call = ProjectFilesCall::List(project.into());
-        is_project.then_some(Effect::Request(Request::ProjectFiles(call)))
+    /// The project whose files the runs of the open chat write: its own, and
+    /// in the lead's chat or a bot's the main one, once that's known.
+    pub(super) fn written_for(&self) -> Option<&str> {
+        if self.current == LEAD_CHAT || self.current.starts_with('@') {
+            return self.projects.main().map(|project| project.name.as_str());
+        }
+        Some(&self.current)
     }
 
-    /// Whether the open project's files were listed, the last time they were
-    /// asked for too.
+    fn files_written_here(&self) -> Option<&Known> {
+        self.project_files.of.get(self.written_for()?)
+    }
+
+    /// Ask for the files of the project the open chat's runs write for.
+    pub(super) fn load_files_written_here(&self) -> Option<Effect> {
+        let call = ProjectFilesCall::List(self.written_for()?.into());
+        Some(Effect::Request(Request::ProjectFiles(call)))
+    }
+
+    /// Whether those files were listed, the last time they were asked for
+    /// too.
     pub(super) fn files_are_listed(&self) -> bool {
-        self.known_files().is_some_and(|k| k.failed.is_none())
+        self.files_written_here()
+            .is_some_and(|known| known.failed.is_none())
+    }
+
+    /// The file a run of the open chat `named`, by its number or its name as
+    /// forged takes them, if it's there.
+    pub fn file_named(&self, named: &str) -> Option<&FileInfo> {
+        let files = &self.files_written_here()?.files;
+        match named.parse::<u64>() {
+            Ok(number) => files.iter().find(|file| file.number == number),
+            Err(_) => files.iter().find(|file| file.name == named),
+        }
+    }
+
+    /// Show file `number` in its project's files, from wherever it's named.
+    pub(super) fn open_file(&mut self, number: u64) -> Vec<Effect> {
+        let holds = |known: &Known| known.files.iter().any(|file| file.number == number);
+        let mut all = self.project_files.of.iter();
+        let Some(project) = all.find_map(|(of, known)| holds(known).then(|| of.clone())) else {
+            return Vec::new();
+        };
+        let mut effects = self.go_to_project(&project);
+        self.go_at(At::Files);
+        if let Some(known) = self.project_files.of.get_mut(&project) {
+            known.lit = Some(number);
+        }
+        effects.extend(self.open_files());
+        effects
     }
 
     /// `⏎` on their row: their list, from the top of the lit one's text.
@@ -164,7 +204,7 @@ impl App {
 
     /// What their page shows; after a failure, the list again.
     pub(super) fn load_files_page(&mut self) -> Vec<Effect> {
-        let again = (!self.files_are_listed()).then(|| Self::load_files_of(&self.current));
+        let again = (!self.files_are_listed()).then(|| self.load_files_written_here());
         let mut effects = Vec::from_iter(again.flatten());
         effects.extend(self.load_file_text());
         effects
@@ -174,8 +214,8 @@ impl App {
     pub(super) fn file_changed(&self, e: &EventRecord) -> Vec<Effect> {
         let changed = FileChanged::deserialize(&e.data).ok();
         // Another project's are asked for when you turn to it.
-        let here = changed.filter(|changed| changed.project == self.current);
-        let load = here.and_then(|changed| Self::load_files_of(&changed.project));
+        let here = changed.filter(|changed| Some(changed.project.as_str()) == self.written_for());
+        let load = here.and_then(|_| self.load_files_written_here());
         load.into_iter().collect()
     }
 
