@@ -361,7 +361,12 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "None in 5 pages before one of yours",
         80,
-        "   none of yours in 1100 older messages · ^p looks on           ● Forge is on",
+        "   none of yours in 1100 older ones · ^p looks on               ● Forge is on",
+    ),
+    (
+        "None in 5 pages before one of yours",
+        60,
+        "   none of yours in 1100 older ones · ^p looks on    ● on",
     ),
     (
         "Looking for it",

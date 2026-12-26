@@ -247,7 +247,7 @@ fn with_one_of_yours_below_only_the_messages_before_it_are_counted() {
     let place = app.place_here().clone();
     let effects = ctrl(&mut app, 'p');
     assert_eq!(answered(&mut app, effects, &[]), 5);
-    let says = "   none of yours in 1100 older messages · ^p looks on  ";
+    let says = "   none of yours in 1100 older ones · ^p looks on  ";
     assert!(footer(&app).starts_with(says), "{}", footer(&app));
     assert_eq!(*app.place_here(), place);
     press(&mut app, KeyCode::Char('x'));
@@ -422,6 +422,34 @@ fn nothing_happens_where_no_chat_shows_or_a_form_is_open() {
             assert_eq!(ctrl(&mut app, key), [], "{name}, ^{key}");
             assert_eq!(format!("{app:?}"), before, "{name}, ^{key}");
             assert!(!says_previous(&app), "{name}");
+        }
+    }
+}
+
+/// Its chat, scrolled up, isn't in view there, and the page has the same
+/// rule over its prompt.
+#[test]
+fn a_projects_files_have_no_keys_or_words_of_its_chat() {
+    for focus in [Focus::Within, Focus::Typing] {
+        let mut app = crate::tui::project_files::tests::opened(60);
+        card::resize(&mut app, SMALL);
+        app.update(Msg::History {
+            channel: "shop".into(),
+            page: mostly_bots(60, None, &[20, 40]),
+        });
+        app.go_to_chat("shop", Focus::Typing);
+        ctrl(&mut app, 'p');
+        let shown = screen(&app, SMALL.0, SMALL.1);
+        assert!(shown.contains(SAID) && shown.contains("↓ newer messages"));
+
+        app.show(Screen::ProjectFiles, focus);
+        let shown = screen(&app, SMALL.0, SMALL.1);
+        assert!(shown.contains("websites.md"), "{shown}");
+        assert!(!shown.contains(SAID) && !shown.contains("newer messages"));
+        let before = format!("{app:?}");
+        for key in ['p', 'n'] {
+            assert_eq!(ctrl(&mut app, key), [], "{focus:?}, ^{key}");
+            assert_eq!(format!("{app:?}"), before, "{focus:?}, ^{key}");
         }
     }
 }

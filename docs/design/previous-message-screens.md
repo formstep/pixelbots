@@ -150,7 +150,7 @@ cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --noc
 nothing of yours above:
 ─────────────────────────────────────────────────────── ↓ newer messages end ───
 with words at the left that leave room:
-── developer works on ──────── ↑ previous message ^p ── ↓ newer messages end ───
+── developer works on ──────── ↑ previous message ^p ─ ↓ newer messages pgdn ───
 with longer words there:
 ── ✢ developer is on it · its answer is on #83 ──────── ↓ newer messages end ───
 ```
@@ -184,7 +184,7 @@ with longer words there:
 | looking | `looking for your previous message…` |
 | none at all | `no earlier message of yours here` |
 | none in 5 pages | `none of yours in the last 1200 · ^p looks on` (the real count) |
-| the same, with one of yours loaded below | `none of yours in 1100 older messages · ^p looks on` (those before it) |
+| the same, with one of yours loaded below | `none of yours in 1100 older ones · ^p looks on` (those before it) |
 | a page failed | `^p tries again · older messages didn't load: can't reach forged` |
 
 ## Texts to change with it
@@ -199,7 +199,7 @@ with longer words there:
 
 - **A pill over the text, as in the Claude app:** it would cover words, and the rule is there already.
 - **Other keys:** `^↑` is macOS's Mission Control, and I don't trust macOS Terminal to send `⌥↑` or `⇧↑` as keys of their own.
-- **Not tried in a real terminal, nor in tmux:** the tests press `^p` and `^n` in the app, not through a terminal. developer expects macOS Terminal and tmux to pass them on. Zellij takes both for itself, so there you'd click.
+- **Tried in a pseudo-terminal only:** the operator pressed `^p` three times and `^n` once in the build of `3535ca41` at 80×24, with `scripts/drive_tui.py`. They went where they should, and a draft stayed as it was. macOS Terminal itself and tmux are not tried; developer expects both to pass the keys on. Zellij takes both for itself, so there you'd click.
 - **iPhone:** ios-designer agrees on what counts and when it shows. Its plan is an arrow button without words, which VoiceOver reads as "To your previous message", and no step down.
 
 I took the real screens' layout from the test that prints them and counted the widths with a script. The long answers in the sketches are made up.

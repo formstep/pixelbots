@@ -366,7 +366,7 @@ fn looks(app: &App, search: &Search) -> String {
             format!("none of yours in the last {count} · ^p looks on")
         }
         Search::Yours(Sought::NoneBefore(count)) => {
-            format!("none of yours in {count} older messages · ^p looks on")
+            format!("none of yours in {count} older ones · ^p looks on")
         }
         Search::Yours(Sought::Failed(why)) => {
             format!(
