@@ -8,8 +8,8 @@
 //! connection.
 
 use forge_phone::relay::{
-    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Refusal, Secret, ToMac,
-    Why, channel_of, place_id, with_channel,
+    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Refusal, RelayAddress,
+    Secret, ToMac, Why, channel_of, place_id, with_channel,
 };
 use futures_util::{SinkExt, StreamExt};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -58,6 +58,12 @@ impl Relay {
     /// Where it listens: `ws://<address>/v1/…`.
     pub fn address(&self) -> SocketAddr {
         self.address
+    }
+
+    /// The same, as a pairing code names it.
+    pub fn named(&self) -> RelayAddress {
+        let address = self.address.to_string();
+        address.parse().expect("an address and a port")
     }
 }
 

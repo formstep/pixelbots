@@ -5,6 +5,7 @@
 //! It knows no socket: that's `link`'s. `relay/src/wire.ts` and
 //! `refusals.ts` hold the same; `relay/test/cases.json` keeps them the same.
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -215,16 +216,20 @@ pub enum FromMac {
 impl FromMac {
     /// What `text` says, if it's a control message.
     pub fn parse(text: &str) -> Option<Self> {
-        if text.len() > CONTROL {
-            return None;
-        }
-        // An object first: serde would take a list for a tagged enum too.
-        let said: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).ok()?;
-        match serde_json::from_value(said.into()).ok()? {
+        match control(text)? {
             Self::Doors { doors } if doors.len() > DOORS => None,
             said => Some(said),
         }
     }
+}
+
+fn control<T: DeserializeOwned>(text: &str) -> Option<T> {
+    if text.len() > CONTROL {
+        return None;
+    }
+    // An object first: serde would take a list for a tagged enum too.
+    let said: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).ok()?;
+    serde_json::from_value(said.into()).ok()
 }
 
 /// What the relay says to a Mac.
@@ -235,6 +240,13 @@ pub enum ToMac {
     Open { ch: u32, door: Id },
     /// That phone's socket is gone, whoever closed it.
     Closed { ch: u32 },
+}
+
+impl ToMac {
+    /// What `text` says, if it's a control message.
+    pub fn parse(text: &str) -> Option<Self> {
+        control(text)
+    }
 }
 
 /// `piece` with its channel in front, as it goes on the Mac's socket.
