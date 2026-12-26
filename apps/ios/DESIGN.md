@@ -695,6 +695,9 @@ sending does (`.starts`): the bot's spark, then "Sending starts" in muted and th
   along: "Sending starts Travis, about developer". In Travis's chat only when you name another bot, or
   one nobody knows.
 - **After "@"** the bots that can be named stand over the prompt as chips (`.chip`, `tap` high).
+  While a finger is on a chip its ground is `raised` instead of `panel`, at once and with no move. It
+  goes back when the finger lifts or the row scrolls. Its spark keeps its hue there, as a mark and
+  not a word.
 - **Dragging the list down** closes the keyboard, and so does a downward drag on the prompt that
   starts outside its words and its two buttons. Your words stay in the prompt. A drag on the words
   scrolls or selects them.

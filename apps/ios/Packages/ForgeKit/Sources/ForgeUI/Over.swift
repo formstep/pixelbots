@@ -122,17 +122,29 @@ struct Over: View {
             HStack(spacing: Space.s) {
                 ForEach(bots, id: \.self) { bot in
                     Button {
-                        text = mentioning(bot, in: text)
+                        name(bot)
                     } label: {
                         Chip(bot: bot, look: sparks[bot])
                     }
-                    .buttonStyle(Tapped())
+                    .buttonStyle(ChipStyle())
+                    // A touch can bring the keyboard back, which lifts the
+                    // dock, and the button takes a finger that's no longer
+                    // over it for one that left. A tap doesn't. Beside the
+                    // button's own gesture and not before it, it would keep
+                    // the row from scrolling.
+                    .highPriorityGesture(TapGesture().onEnded { name(bot) })
                 }
             }
             .padding(.horizontal, Space.l)
         }
         .scrollIndicators(.never)
         .padding(.horizontal, -Space.l)
+    }
+
+    /// Writes its name, once: the button and the tap may both say so.
+    private func name(_ bot: String) {
+        guard mentioned(in: text, bots: [bot]) == [bot] else { return }
+        text = mentioning(bot, in: text)
     }
 
     @ViewBuilder
@@ -258,12 +270,19 @@ struct InlineSpark: View {
     }
 }
 
-/// A button that's tapped though it moves under the finger: a touch can
-/// bring the keyboard back, which lifts the dock, and the system's own
-/// styles take a finger that's no longer over them for one that left.
-private struct Tapped: PrimitiveButtonStyle {
+/// A chip's ground, which is another while a finger is on it.
+private struct ChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.onTapGesture(perform: configuration.trigger)
+        configuration.label
+            .background {
+                Capsule(style: .circular)
+                    .fill(configuration.isPressed ? Paint.raised : .panel)
+                    .animation(nil, value: configuration.isPressed)
+            }
+            .overlay {
+                Capsule(style: .circular).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+            }
+            .contentShape(.capsule)
     }
 }
 
@@ -280,10 +299,5 @@ private struct Chip: View {
         }
         .padding(.horizontal, Fixed.chipSides)
         .frame(minHeight: Space.tap)
-        .background(Paint.panel, in: .capsule(style: .circular))
-        .overlay {
-            Capsule(style: .circular).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-        }
-        .contentShape(.capsule)
     }
 }
