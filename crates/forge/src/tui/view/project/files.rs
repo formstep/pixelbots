@@ -63,7 +63,7 @@ pub(super) fn in_short(app: &App, t: &Theme, room: usize) -> Spans {
 }
 
 /// A file's name in at most `room` columns, with its mark if it's tainted.
-fn name(file: &FileInfo, room: usize, style: Style, t: &Theme) -> Spans {
+pub(in crate::tui::view) fn name(file: &FileInfo, room: usize, style: Style, t: &Theme) -> Spans {
     let mark = file.newest.tainted.then(|| Span::styled(MARK, t.accent));
     let room = room.saturating_sub(mark.as_ref().map_or(0, Span::width));
     let name = Span::styled(tail_cut(&one_line(&file.name), room), style);

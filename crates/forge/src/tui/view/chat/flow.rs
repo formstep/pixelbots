@@ -210,10 +210,10 @@ impl Flow {
     }
 
     /// The `line` that counts what a run did, which `row` says: a click on
-    /// it opens the run.
+    /// it opens the run, but for one on a file it names.
     pub fn count(&mut self, line: Line, row: Row) {
         self.steps.push((line.clone(), self.rows.len()));
-        self.rows.push(row.on(Target::Steps(line)));
+        self.rows.push(row.on_the_rest(Target::Steps(line)));
     }
 
     /// The `line` with its row, or the last one of its run: a run that has

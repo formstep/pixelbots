@@ -3,9 +3,9 @@
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
-it (but for `files`, `routines` and `used`), the projects page and their keys. Card #171 built `files`, card
-#184 the header, card #182 the usage page, card #183 the limit switch. Not built yet: cards #172 and #179 build
-the rest, and correct the older documents as they do.
+it, the projects page and their keys. Card #171 built `files`, card #172 `routines` and `used`, card
+#184 the header, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
+the rest, and corrects the older documents as it does.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -259,6 +259,15 @@ What the drawing leaves open, designer decided on 2026-12-26 as card #171 was bu
 ────────────────────────────────────────────────────────────────────────────────
    tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on
 ```
+
+What the drawing leaves open, designer decided on 2026-12-26 as card #172 was built:
+
+- **A routine:** its name, when it's next, and what it starts. One that a commit or the like starts says that instead: `review · on a commit to main · starts reviewer`. One that's off says only `off`, or `off after failing` (`bad`). They stand in the factory page's order. One that names no project is the main project's.
+- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`. `v` adds what to do about it. While they're paused each says `paused` in the place of when.
+- **A row too long** breaks after a `·` and goes on 2 cells further in. Nothing is cut, and all of them show.
+- **`used`** with nothing today is `nothing today · 410k tokens this week`, and with nothing at all `nothing this week`.
+- **No routines:** no row, also while they load for the first time. `used` says `loading…` then.
+- **What can't be read** says so on its own row, `× can't be read: …`, and what was read before stays. With Forge off and nothing read before, neither row is there.
 
 ## The projects page
 

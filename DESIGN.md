@@ -117,6 +117,9 @@ Space is counted in cells across and rows down.
 - **A project's page** has its name, the rows `chat`, `files` (once it has some) and `about` with what's in
   them, then its cards in columns. The project's and the columns' names are bold, the rows' names muted. The row or the card
   the keys are on is lit.
+- **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
+  `bots`, `routines` and `used`. A routine too long for its row breaks after a `·` and goes on 2 cells
+  further in, so the next one's name stands out.
 - **The columns** share every cell of the width, up to 40 each, the first ones taking what an even split
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
   column does: inside its own lit card, and clear of one lit in the next column. A column without cards
@@ -211,7 +214,9 @@ column, so nothing a bot wrote starts a row where a name does.
   the line under it counts the others too: `· 6 earlier messages · 4 edits · 1 failed`. Opened, all
   of it stands above that line, which keeps its row. A click on the line shows that run's calls above
   it, each under the message it followed and set in by 2 cells, and another folds them; the line
-  stays where it is.
+  stays where it is. A project file a run wrote is named first in the folded line, underlined in the
+  accent, `! ` before it if it's marked, and a click on that opens the file:
+  `· wrote ! websites.md · 12 reads`, or `· wrote 2 files · 12 reads`. One that's gone is muted.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
 - **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge. It stands between two rules, its own and the footer's, on the canvas:
   no background, no box and no bar. Your text starts at the margin, where the header's and the

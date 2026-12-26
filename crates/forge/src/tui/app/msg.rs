@@ -70,6 +70,11 @@ pub enum Msg {
     },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
+    /// What a project's runs used, or why forged couldn't say.
+    UsageOf {
+        project: String,
+        answer: Result<UsageSummary, String>,
+    },
     /// How much of your subscriptions' limits is used, or why forged
     /// couldn't say.
     Limits(Result<UsageLimits, String>),

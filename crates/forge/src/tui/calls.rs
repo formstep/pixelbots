@@ -35,7 +35,7 @@ use forge_proto::{
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
     SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
     SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
-    TemplatePreviewParams, method,
+    TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -112,6 +112,10 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
+        Request::LoadUsageOf(project) => Msg::UsageOf {
+            project: project.clone(),
+            answer: Err(why),
+        },
         Request::LoadLimits => Msg::Limits(Err(why)),
         Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
@@ -155,7 +159,11 @@ async fn call(
                 .await?,
         ),
         Request::LoadRuns => runs(client, factory).await?,
-        Request::LoadUsage => usage(client, factory).await,
+        Request::LoadUsage => Msg::Usage(usage(client, factory, None).await),
+        Request::LoadUsageOf(project) => Msg::UsageOf {
+            answer: usage(client, factory, Some(project.clone())).await,
+            project,
+        },
         Request::LoadLimits => {
             let limits = client.call(method::USAGE_LIMITS, ()).await;
             Msg::Limits(limits.map_err(|e| e.to_string()))
@@ -580,11 +588,16 @@ async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::Cl
     Ok(Msg::Runs(client.call(method::RUN_LIST, params).await?))
 }
 
-/// What the factory's runs used; its page says why it can't be read, as
-/// where an older forged can't say.
-async fn usage(client: &Client, factory: Option<String>) -> Msg {
-    let asked = client.call(method::USAGE_SUMMARY, FactoryParams { factory });
-    Msg::Usage(asked.await.map_err(|e| e.to_string()))
+/// What the runs of `project` used, or the whole factory's; the page that
+/// shows it says why it can't be read, as where an older forged can't say.
+async fn usage(
+    client: &Client,
+    factory: Option<String>,
+    project: Option<String>,
+) -> Result<UsageSummary, String> {
+    let params = UsageSummaryParams { factory, project };
+    let asked = client.call(method::USAGE_SUMMARY, params);
+    asked.await.map_err(|e| e.to_string())
 }
 
 /// This Mac's settings as forged has them now; their line says why it

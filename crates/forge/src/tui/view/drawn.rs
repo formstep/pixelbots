@@ -15,6 +15,8 @@
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_projects_files_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge what_a_project_is_about_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge what_a_bot_wrote_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
@@ -44,6 +46,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod about;
 mod after_limit;
 mod arriving;
 mod asks;
@@ -69,6 +72,7 @@ mod states;
 mod to_card;
 mod usage;
 mod words;
+mod written;
 
 const SAID: &str = "I found the cause. **Checks:**\n\
     - `cargo test` fails in `checkout::retry` one run in five, because the retry races the \
