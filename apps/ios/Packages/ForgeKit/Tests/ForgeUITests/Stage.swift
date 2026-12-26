@@ -169,10 +169,30 @@ final class Stage {
         for _ in 0..<800 where same < Self.atRest {
             try await Task.sleep(for: Self.turn)
             let next = try shot(scale: 1)
-            same = next.isSame(as: last) ? same + 1 : 1
+            same = next.isSame(as: last) && draftsHaveTheirHeight ? same + 1 : 1
             last = next
         }
-        try #require(same == Self.atRest, "it never came to rest")
+        let drafts = drafts.map { "\($0.frame.height) high, wants \(wanted($0))" }
+        try #require(same == Self.atRest, "it never came to rest; drafts: \(drafts)")
+    }
+
+    /// SwiftUI has been seen to lay out a draft at the height of a field drawn
+    /// before it, at another text size, and to set that right only 150 to
+    /// 530 ms later. Until then nothing moves, and the field itself already
+    /// asks for its own height.
+    private var draftsHaveTheirHeight: Bool {
+        drafts.allSatisfy { abs($0.frame.height - wanted($0)) < 1 }
+    }
+
+    /// The fields with something in them. To an empty one the prompt gives
+    /// its height.
+    private var drafts: [NSTextField] {
+        views(NSTextField.self).filter { $0.isEditable && !$0.stringValue.isEmpty }
+    }
+
+    /// Wrapped at its width, and no more lines than it may have.
+    private func wanted(_ field: NSTextField) -> CGFloat {
+        field.sizeThatFits(CGSize(width: field.frame.width, height: .greatestFiniteMagnitude)).height
     }
 
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
