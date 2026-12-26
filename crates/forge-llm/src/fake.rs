@@ -1,8 +1,7 @@
 //! The fake model: for tests, and for trying Forge without a model.
 
-use crate::{
-    ChatMessage, ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage,
-};
+use crate::{ChatRequest, Completion, DeltaSender, LlmError, Model, Usage};
+use forge_core::conversation::{ChatMessage, Role, ToolCall};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -67,7 +66,7 @@ fn next_call_id() -> u64 {
 /// Like a real API it refuses a conversation in which a tool call has no
 /// result, and it keeps every request it was sent for tests to look at.
 #[derive(Debug)]
-pub struct FakeProvider {
+pub struct FakeModel {
     script: Mutex<VecDeque<FakeTurn>>,
     /// Turns only one bot plays, by its name, before the script's: bots
     /// that run at once take the script's in any order.
@@ -91,7 +90,7 @@ fn split_words(s: &str) -> Vec<String> {
     out
 }
 
-impl FakeProvider {
+impl FakeModel {
     pub fn echo(delay: Duration) -> Self {
         Self::scripted([], delay)
     }
@@ -208,7 +207,7 @@ fn check_tool_results(messages: &[ChatMessage]) -> Result<(), String> {
 }
 
 #[async_trait::async_trait]
-impl Provider for FakeProvider {
+impl Model for FakeModel {
     fn name(&self) -> &'static str {
         "fake"
     }
@@ -274,7 +273,7 @@ mod tests {
 
     #[tokio::test]
     async fn echoes_and_streams() {
-        let p = FakeProvider::echo(Duration::ZERO);
+        let p = FakeModel::echo(Duration::ZERO);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let done = p.stream(req(), tx).await.unwrap();
         assert!(
@@ -299,7 +298,7 @@ mod tests {
         let said = |content: &str| {
             let mut r = req();
             r.messages[1] = ChatMessage::user(content);
-            FakeProvider::echo_reply(&r)
+            FakeModel::echo_reply(&r)
         };
         assert!(said("domain-expert: a: b").contains("You said: \"a: b\""));
         assert!(said("you (shell):\nok").contains("You said: \"ok\""));
@@ -310,7 +309,7 @@ mod tests {
 
     #[tokio::test]
     async fn follows_a_script() {
-        let p = FakeProvider::scripted(
+        let p = FakeModel::scripted(
             [
                 FakeTurn::Fail(LlmError::Network("down".into())),
                 FakeTurn::text("ok then"),
@@ -343,7 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bot_plays_its_own_turns_before_the_scripts() {
-        let p = FakeProvider::scripted([FakeTurn::text("anyone's")], Duration::ZERO);
+        let p = FakeModel::scripted([FakeTurn::text("anyone's")], Duration::ZERO);
         p.push_for("QA", [FakeTurn::text("qa's")]);
         p.push_for("Lead", [FakeTurn::text("lead's")]);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -353,7 +352,7 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_tool_calls_without_results_and_keeps_requests() {
-        let p = FakeProvider::scripted([FakeTurn::text("a"), FakeTurn::text("b")], Duration::ZERO);
+        let p = FakeModel::scripted([FakeTurn::text("a"), FakeTurn::text("b")], Duration::ZERO);
         let call = ToolCall {
             id: "c1".into(),
             name: "read_file".into(),

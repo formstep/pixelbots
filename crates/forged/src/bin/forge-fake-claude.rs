@@ -16,7 +16,8 @@
 #[path = "forge-fake-claude/usage.rs"]
 mod usage;
 
-use forge_llm::{ChatMessage, ChatRequest, FakeProvider, LlmError, Provider, RemoteFake, ToolSpec};
+use forge_core::conversation::{ChatMessage, ToolCall, ToolSpec};
+use forge_llm::{ChatRequest, FakeModel, LlmError, Model, RemoteFake};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -229,7 +230,7 @@ struct Session {
     name: String,
     server: Server,
     tools: Vec<ToolSpec>,
-    model: Arc<dyn Provider>,
+    model: Arc<dyn Model>,
     model_name: String,
     system: String,
     partial: bool,
@@ -281,7 +282,7 @@ async fn session(args: Args) -> Result<(), String> {
 }
 
 /// The scripted model a test serves, or the echo.
-fn model() -> Arc<dyn Provider> {
+fn model() -> Arc<dyn Model> {
     if let Some(socket) = std::env::var_os("FORGE_FAKE_MODEL") {
         return Arc::new(RemoteFake {
             socket: socket.into(),
@@ -291,7 +292,7 @@ fn model() -> Arc<dyn Provider> {
         .ok()
         .and_then(|ms| ms.parse().ok())
         .unwrap_or(0);
-    Arc::new(FakeProvider::echo(Duration::from_millis(delay)))
+    Arc::new(FakeModel::echo(Duration::from_millis(delay)))
 }
 
 impl Session {
@@ -450,7 +451,7 @@ impl Session {
     }
 
     /// Call each tool through the MCP server and record its result.
-    async fn call_tools(&mut self, calls: Vec<forge_llm::ToolCall>) -> Result<(), String> {
+    async fn call_tools(&mut self, calls: Vec<ToolCall>) -> Result<(), String> {
         for call in calls {
             let args = arguments(&call.arguments);
             let (text, is_error) = self.server.call(&call.name, args).await;

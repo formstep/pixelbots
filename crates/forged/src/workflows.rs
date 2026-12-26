@@ -26,12 +26,12 @@ use crate::{git, worktrees};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::config::{Bot, Factory};
+use forge_core::conversation::ChatMessage;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 use forge_core::workflow::{
     AttemptStatus, Check, Does, Input, Next, Step, System, Workflow, WorkflowStatus, Workspace,
 };
-use forge_llm::ChatMessage;
 use forge_store::projects::Projects;
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};

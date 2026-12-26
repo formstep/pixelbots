@@ -4,7 +4,7 @@
 //! is driven (`session.rs`).
 
 use crate::runs::agent::Agent;
-use forge_llm::{ChatMessage, Role, ToolCall};
+use forge_core::conversation::{ChatMessage, Role, ToolCall};
 use std::path::PathBuf;
 
 impl Agent {

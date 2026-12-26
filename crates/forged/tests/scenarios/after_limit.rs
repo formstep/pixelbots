@@ -6,6 +6,7 @@ use crate::harness::{
     Daemon, assert_refused, call, event, events, history, post, rpc, run_detail, runs,
 };
 use forge::Client;
+use forge_core::conversation::ChatMessage;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
     MacSettings, MessageInfo, Notification, RpcError, RunParams, RunStatus, RunSummary, WaitReason,
@@ -138,7 +139,7 @@ async fn a_run_at_your_limit_goes_on_once_though_forged_restarted() {
         let requests = d.fake.requests();
         assert_eq!(requests.len(), 2, "{slept_while_stopped}");
         let went_on = requests[1].messages.iter();
-        let told = |m: &forge_llm::ChatMessage| m.content.starts_with("Forge paused this session");
+        let told = |m: &ChatMessage| m.content.starts_with("Forge paused this session");
         assert!(went_on.clone().any(told), "the session went on");
         let said: Vec<String> = history(&client, "all")
             .await

@@ -38,10 +38,10 @@ use crate::workspace::Workspace;
 use forge_core::browser::{BrowserCommand, BrowserLine};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
+use forge_core::conversation::{ChatMessage, Role, ToolCall, ToolSpec};
 use forge_core::permissions::{Action, DecidedBy};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
-use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
 use forge_store::file_changes;
 use forge_store::run_moves;
@@ -206,10 +206,10 @@ impl Agent {
         let mut open: Vec<(usize, usize, &ToolCall)> = Vec::new();
         for (i, m) in self.conversation.iter().enumerate() {
             match (&m.role, &m.tool_call_id) {
-                (forge_llm::Role::Assistant, _) => {
+                (Role::Assistant, _) => {
                     open.extend(m.tool_calls.iter().enumerate().map(|(j, c)| (i, j, c)));
                 }
-                (forge_llm::Role::Tool, Some(id)) => {
+                (Role::Tool, Some(id)) => {
                     if let Some(at) = open.iter().position(|(_, _, c)| c.id == *id) {
                         open.remove(at);
                     }

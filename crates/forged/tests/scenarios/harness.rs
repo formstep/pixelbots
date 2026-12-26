@@ -1,7 +1,7 @@
 //! An in-process daemon on a temporary socket, driven through the real
 //! client (spec §18). Its bots' sessions are the fake `claude`
 //! (`forge-fake-claude`), served Forge's tools by the real `forged mcp`;
-//! their model is the test's scripted [`FakeProvider`], on a socket.
+//! their model is the test's scripted [`FakeModel`], on a socket.
 
 #[path = "harness/awaited.rs"]
 mod awaited;
@@ -26,7 +26,7 @@ pub use model::{
 
 use forge::Client;
 use forge_core::{Clock, SystemClock};
-use forge_llm::{FakeProvider, FakeTurn};
+use forge_llm::{FakeModel, FakeTurn};
 use forge_proto::{Notification, PathParams, SubscribeParams, SubscribeResult, method};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ pub struct Daemon {
     /// with the factory in `forge/` (see [`Daemon::start_nested`]).
     pub root: tempfile::TempDir,
     factory: PathBuf,
-    pub fake: Arc<FakeProvider>,
+    pub fake: Arc<FakeModel>,
     socket: PathBuf,
     /// Settings for the fake `claude`, taken at the next (re)start.
     pub session_env: Vec<(String, String)>,
@@ -157,7 +157,7 @@ impl Daemon {
         factory: PathBuf,
     ) -> Self {
         let home = tempfile::tempdir().expect("temp home");
-        let fake = Arc::new(FakeProvider::scripted(turns, Duration::ZERO));
+        let fake = Arc::new(FakeModel::scripted(turns, Duration::ZERO));
         let model = tokio::net::UnixListener::bind(home.path().join("model.sock"))
             .expect("the fake model's socket");
         // Lives as long as the test's runtime, across restarts.
