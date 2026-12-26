@@ -1,6 +1,9 @@
 # A project's files, its routines and use, and the `knowledge` tab: the screens
 
-Drawn by designer for card #164, accepted by Onur on 2026-12-25 with ADR 55. Not built yet. The widths of the
+Drawn by designer for card #164, accepted by Onur on 2026-12-25 with ADR 55.
+[terminal-after-review-screens.md](terminal-after-review-screens.md) (2026-12-26) holds where it says something
+else: a project's files are built as drawn there (card #171), with part 6's states here where they still have a
+place, and no older versions on the screen. The rest isn't built yet. The widths of the
 lists, texts and footers were counted by a script and the full screens put together by hand, so the build
 prints them in a test.
 

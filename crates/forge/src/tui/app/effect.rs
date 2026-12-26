@@ -9,6 +9,7 @@ use crate::tui::install::TemplateCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
 use crate::tui::not_done::WhatsMissing;
+use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
@@ -131,6 +132,8 @@ pub enum Request {
     Secrets(SecretCall),
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
+    /// A project's files, or the text of one.
+    ProjectFiles(ProjectFilesCall),
     Board(BoardCall),
     /// The factory's routines: listed, switched, started, paused.
     Routines(RoutineCall),

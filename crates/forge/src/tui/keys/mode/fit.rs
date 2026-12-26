@@ -355,6 +355,7 @@ const WALKED: &[Fixture] = &[
         app
     }),
     ("40 files", many_files),
+    ("40 files of a project", many_project_files),
     ("40 files, every one pinned", || {
         let mut app = many_files();
         for file in app.files.list.as_mut().expect("files listed") {
@@ -454,6 +455,7 @@ const TALL_FIXTURES: &[Fixture] = &[
     ("30 routines", many_routines),
     ("a log of 60 events", long_log),
     ("40 files", many_files),
+    ("40 files of a project", many_project_files),
     ("40 memories", many_memories),
     ("settings with 12 of each part", full_settings),
     ("waiting, 30 asks", many_asks),
@@ -644,6 +646,24 @@ fn many_files() -> App {
         id,
         text: Ok(text.join("\n")),
     }));
+    app
+}
+
+/// The same of a project, with details on over a text longer than the screen.
+fn many_project_files() -> App {
+    use crate::tui::project_files::tests::{four, listed, open, sends};
+    let mut app = forty();
+    let first = four().remove(0);
+    let file = |number| forge_proto::FileInfo {
+        number,
+        name: format!("file-{number}.md"),
+        ..first.clone()
+    };
+    listed(&mut app, (1..=40).map(file).collect());
+    app.switch_details();
+    open(&mut app);
+    let text: Vec<String> = (1..=60).map(long).collect();
+    sends(&mut app, &text.join("\n"));
     app
 }
 

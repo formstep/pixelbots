@@ -4,6 +4,7 @@
 
 mod board;
 mod posts;
+mod project_files;
 mod projects;
 mod roll_call;
 
@@ -104,6 +105,7 @@ fn unsent(request: &Request, why: String) -> Msg {
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
+        Request::ProjectFiles(call) => project_files::refused(call, why),
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
@@ -214,6 +216,7 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
+        Request::ProjectFiles(call) => project_files::make(client, factory, call).await,
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
@@ -740,6 +743,7 @@ mod tests {
     use crate::tui::board::BoardCall;
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
+    use crate::tui::project_files::{ProjectFilesCall, ProjectFilesMsg};
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {
@@ -793,6 +797,24 @@ mod tests {
         assert!(matches!(
             unsent(&open, String::new()),
             Msg::Board(BoardMsg::Unopened { card: 83, .. })
+        ));
+        let list = Request::ProjectFiles(ProjectFilesCall::List("shop".into()));
+        assert!(matches!(
+            unsent(&list, String::new()),
+            Msg::ProjectFiles(ProjectFilesMsg::Listed { project, answer: Err(_) })
+                if project == "shop"
+        ));
+        let read = Request::ProjectFiles(ProjectFilesCall::Read {
+            project: "shop".into(),
+            number: 7,
+            name: "plan.md".into(),
+        });
+        assert!(matches!(
+            unsent(&read, String::new()),
+            Msg::ProjectFiles(ProjectFilesMsg::Read {
+                number: 7,
+                answer: Err(_)
+            })
         ));
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),

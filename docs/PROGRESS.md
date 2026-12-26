@@ -84,8 +84,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] A project's files (ADR 55), 1: the store, the bots' four tools, what a run is told, `file.*`,
   `usage.summary` by project and `forge file list|show` (card #169; protocol 28, database 47;
   `scenarios/project_files.rs`)
-- [ ] A project's files, the screens: its list and reading one, routines and use, the `knowledge` tab
-  ([design/project-files-screens.md](design/project-files-screens.md)); then what you send
+- [x] A project's files, 2: the row on its page, their list and reading one, and `from projects · file 7`
+  (card #171; [design/terminal-after-review-screens.md](design/terminal-after-review-screens.md); the
+  TUI's `a_projects_files_as_drawn`)
+- [ ] A project's files, the rest: routines and use, the `knowledge` tab; then what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)

@@ -101,6 +101,7 @@ fn slash_opens_in_the_project_youre_in_and_elsewhere_in_the_leads_chat() {
         (Screen::Chat, "web"),
         (Screen::Project, "web"),
         (Screen::About, "web"),
+        (Screen::ProjectFiles, "web"),
         (Screen::Projects, LEAD_CHAT),
         (Screen::Files, LEAD_CHAT),
         (Screen::Factory, LEAD_CHAT),

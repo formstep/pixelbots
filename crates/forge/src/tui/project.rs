@@ -1,8 +1,9 @@
-//! A project's page (spec §17.2, ADR 54): the rows `chat` and `about`, and
-//! under them its cards in columns. Here is where the keys are on it, and how
-//! you go from it to its chat, what it's about or a card, each over the whole
-//! width, and back. Its keys are `keys::project`'s, the cards and the one the
-//! keys are on `board`'s, and `view::project` draws it.
+//! A project's page (spec §17.2, ADR 54): the rows `chat`, `files` and
+//! `about`, and under them its cards in columns. Here is where the keys are
+//! on it, and how you go from it to its chat, its files, what it's about or a
+//! card, each over the whole width, and back. Its keys are `keys::project`'s,
+//! the cards and the one the keys are on `board`'s, the files
+//! `project_files`', and `view::project` draws it.
 //!
 //! Each project keeps where the keys were while the TUI is open, and a card
 //! is held by its number, so one that comes, moves or goes never takes a key
@@ -22,6 +23,8 @@ pub enum At {
     /// The row of its chat, where a project opens the first time.
     #[default]
     Chat,
+    /// The row of its files, once it has some.
+    Files,
     /// The row of what it's about.
     About,
     /// Its cards, on the one the board has selected.
@@ -42,19 +45,19 @@ pub struct Pages {
 }
 
 impl App {
-    /// The project you're in: on its page, or in its chat, on a card of it or
-    /// in what it's about.
+    /// The project you're in: on its page, or in its chat, on a card of it, in
+    /// its files or in what it's about.
     pub fn in_project(&self) -> Option<&str> {
         let its = matches!(
             self.screen,
-            Screen::Project | Screen::Card | Screen::About | Screen::Chat
+            Screen::Project | Screen::Card | Screen::ProjectFiles | Screen::About | Screen::Chat
         );
         let project = self.current != LEAD_CHAT && !self.current.starts_with('@');
         (its && project).then_some(self.current.as_str())
     }
 
-    /// Where the keys are on the open project's page. With no card there to
-    /// be on, it's the first row.
+    /// Where the keys are on the open project's page. With no card or no file
+    /// there to be on, it's the first row.
     pub fn at(&self) -> At {
         match self
             .pages
@@ -64,8 +67,15 @@ impl App {
             .unwrap_or_default()
         {
             At::Cards if self.board.current().is_none() => At::Chat,
+            At::Files if !self.has_files_row() => At::Chat,
             at => at,
         }
+    }
+
+    /// The rows over the open project's cards, from the top.
+    pub fn rows_of_project(&self) -> impl Iterator<Item = At> {
+        let files = self.has_files_row().then_some(At::Files);
+        std::iter::once(At::Chat).chain(files).chain([At::About])
     }
 
     pub(super) fn go_at(&mut self, at: At) {
@@ -86,8 +96,8 @@ impl App {
         effects
     }
 
-    /// `esc` in a project's chat, on a card or in what it's about: its page,
-    /// with the keys on what you leave.
+    /// `esc` in a project's chat, on a card, in its files or in what it's
+    /// about: its page, with the keys on what you leave.
     pub(super) fn back_to_project(&mut self) -> Vec<Effect> {
         self.asks.unpick();
         self.show(Screen::Project, Focus::Within)
@@ -100,6 +110,7 @@ impl App {
                 let project = self.current.clone();
                 self.go_to_chat(&project, Focus::Typing)
             }
+            At::Files => self.open_files(),
             At::About => {
                 self.pages.about_from = 0;
                 self.show(Screen::About, Focus::Within)
@@ -138,13 +149,19 @@ impl App {
     /// Move the keys a row or a card up (`-1`) or down (`1`), from the rows
     /// into the column you were in and out of its top card again.
     pub(super) fn step_page(&mut self, by: isize) {
-        let has_cards = self.board.current().is_some();
-        match (self.at(), by < 0) {
-            (At::Cards, true) if self.board.row() == 0 => self.go_at(At::About),
-            (At::Cards, _) => self.board.step_card(by),
-            (_, true) => self.go_at(At::Chat),
-            (At::About, false) if has_cards => self.go_at(At::Cards),
-            (_, false) => self.go_at(At::About),
+        let rows: Vec<At> = self.rows_of_project().collect();
+        let row = rows.iter().position(|row| *row == self.at());
+        let next = match (row, by < 0) {
+            (None, true) if self.board.row() == 0 => rows.last(),
+            (None, _) => return self.board.step_card(by),
+            (Some(row), true) => rows.get(row.saturating_sub(1)),
+            (Some(row), false) => rows.get(row + 1).or_else(|| {
+                let card = self.board.current();
+                card.map(|_| &At::Cards)
+            }),
+        };
+        if let Some(next) = next {
+            self.go_at(*next);
         }
     }
 

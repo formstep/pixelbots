@@ -8,6 +8,7 @@ pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
 pub(super) mod project;
+mod project_files;
 mod runs;
 pub(super) mod stops;
 mod writing;
@@ -216,6 +217,7 @@ impl App {
             KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
                 Screen::Project => self.project_key(key),
                 Screen::Card => self.card_text_key(key),
+                Screen::ProjectFiles => self.project_files_key(key),
                 Screen::About => self.about_key(key),
                 Screen::Factory => self.factory_key(key),
                 Screen::Memory => self.memory_key(key),

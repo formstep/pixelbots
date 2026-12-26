@@ -14,6 +14,7 @@
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_projects_files_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
@@ -50,6 +51,7 @@ mod overview;
 mod pages;
 mod pointer;
 mod project;
+mod project_files;
 mod projects;
 mod prompts;
 mod requests;

@@ -99,6 +99,7 @@ impl App {
             },
             Screen::Projects
             | Screen::Project
+            | Screen::ProjectFiles
             | Screen::About
             | Screen::Files
             | Screen::Settings

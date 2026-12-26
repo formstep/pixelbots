@@ -410,6 +410,8 @@ impl App {
         self.sought = None;
         self.composer.unconfirm();
         self.unsay();
+        // What's known of its files may be old by now.
+        let ask_for_files = self.current != channel || !self.files_are_listed();
         if self.current != channel {
             self.leave_card();
             let place = self.places.remove(channel).unwrap_or_default();
@@ -427,6 +429,7 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
+        effects.extend(Self::load_files_of(channel).filter(|_| ask_for_files));
         self.settle_project();
         effects
     }

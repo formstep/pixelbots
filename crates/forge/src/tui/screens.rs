@@ -13,6 +13,8 @@ pub enum Screen {
     Project,
     /// A card of it, over the whole width.
     Card,
+    /// The files the project's bots write (ADR 55), over the whole width.
+    ProjectFiles,
     /// What the project is about, over the whole width.
     About,
     /// What there is to read (spec §10.2).
@@ -37,6 +39,7 @@ impl Screen {
             Self::Projects => "projects",
             Self::Project => "project",
             Self::Card => "card",
+            Self::ProjectFiles => "project files",
             Self::About => "about",
             Self::Files => "files",
             Self::Factory => "factory",
@@ -64,9 +67,10 @@ impl Screen {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
             (Self::Memory | Self::Waiting, _)
-            | (Self::Projects | Self::Project | Self::Card | Self::About, Focus::Navigating) => {
-                Focus::Within
-            }
+            | (
+                Self::Projects | Self::Project | Self::Card | Self::ProjectFiles | Self::About,
+                Focus::Navigating,
+            ) => Focus::Within,
             (_, wanted) => wanted,
         }
     }

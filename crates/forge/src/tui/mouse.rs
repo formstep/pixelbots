@@ -108,6 +108,7 @@ impl App {
             }
             Listed::Card(card) => return self.click_card(card, was),
             Listed::File(file) => return self.pick_file(file),
+            Listed::ProjectFile(file) => return self.light_file(file),
             Listed::Run(run) => return self.pick_run(run),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
