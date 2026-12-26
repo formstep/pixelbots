@@ -200,10 +200,11 @@ mod tests {
         }
         press(&mut app, KeyCode::Up);
         assert_eq!(selected(&app), "asks");
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::LoadAsks)]
-        );
+        let effects = press(&mut app, KeyCode::Enter);
+        let load = Effect::Request(Request::LoadAsks);
+        assert!(effects.contains(&load), "{effects:?}");
+        assert_eq!(app.screen, Screen::Waiting);
+        app.go_to_chat("all", Focus::Typing);
         assert!(app.composer.is_empty());
 
         type_text(&mut app, "/ru");

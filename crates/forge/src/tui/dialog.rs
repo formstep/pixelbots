@@ -234,7 +234,7 @@ pub(crate) mod tests {
     use crate::tui::mouse::tests::click;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{on_secrets, secret, server};
-    use crate::tui::view::tests::screen;
+    use crate::tui::view::tests::{beside, screen};
     use crate::tui::wheel::Turn;
     use ratatui::crossterm::event::KeyModifiers;
     use ratatui::layout::Position;
@@ -481,7 +481,8 @@ pub(crate) mod tests {
             for (width, height) in [(60, 20), (80, 24), (120, 40)] {
                 let shot = screen(&app, width, height);
                 // As one line: where it wraps is the box's to say.
-                let words: Vec<&str> = shot.split_whitespace().collect();
+                let rows = shot.lines().map(beside);
+                let words: Vec<&str> = rows.flat_map(str::split_whitespace).collect();
                 let words = words.join(" ");
                 for said in said {
                     assert!(words.contains(said), "{width}×{height}: {said}\n{shot}");

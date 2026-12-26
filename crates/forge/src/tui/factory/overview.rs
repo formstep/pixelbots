@@ -228,10 +228,8 @@ impl App {
     /// Where the rest of the factory is listed.
     fn setup(&self) -> Vec<Item> {
         let servers = !self.secrets.servers.is_empty();
-        let mut items = vec![Item::Page(Part::Bots), Item::Page(Part::Routines)];
+        let mut items = vec![Item::Page(Part::Routines)];
         items.extend(servers.then_some(Item::Page(Part::Connections)));
-        // It's what to look at once the budget is used.
-        items.extend((!self.budget_spent()).then_some(Item::Usage));
         items.extend([Item::Page(Part::Runs), Item::Page(Part::Log)]);
         items
     }

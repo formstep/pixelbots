@@ -3,18 +3,18 @@
 //! so its words can change and its place stays. The ones made here are on
 //! more than one page; which hints there are now is `hints`'.
 
-use crate::tui::app::{App, Connection};
+use crate::tui::app::{App, Connection, Screen};
+use crate::tui::view;
 use std::borrow::Cow;
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Goes {
-    /// Before Forge's state says any less than all of it.
-    AtOnce,
     /// Before Forge's state shrinks to a word: what's said elsewhere on the
     /// screen too, and what only saves you some typing.
     First,
-    /// Once the state has.
+    /// Once the state has, and the hints that can have [shorter
+    /// words](Hint::or) say those.
     Next,
     /// After those, all of these at once: an ask's card says each of its
     /// answers by its key, and some of them alone would read as all.
@@ -32,6 +32,8 @@ pub enum Goes {
 pub struct Hint {
     pub key: Cow<'static, str>,
     pub does: Cow<'static, str>,
+    /// Fewer words for the same, where they save a key.
+    pub short: Option<&'static str>,
     pub goes: Goes,
 }
 
@@ -41,6 +43,7 @@ impl Hint {
         Self {
             key: key.into(),
             does: does.into(),
+            short: None,
             goes: Goes::Last,
         }
     }
@@ -48,6 +51,14 @@ impl Hint {
     /// The same hint, left out at another time.
     pub fn going(self, goes: Goes) -> Self {
         Self { goes, ..self }
+    }
+
+    /// The same hint, `short` where the footer has no room for its words.
+    pub fn or(self, short: &'static str) -> Self {
+        Self {
+            short: Some(short),
+            ..self
+        }
     }
 }
 
@@ -61,13 +72,18 @@ pub(super) fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 /// no run stops.
 pub(super) const TAKE_BACK: &str = "take back";
 
-/// `esc`, wherever you may be in a project: it outlasts all others there.
-pub(super) fn way_out(app: &App, does: impl Into<Cow<'static, str>>) -> Hint {
-    let goes = match app.in_project() {
-        Some(_) => Goes::Stays,
-        None => Goes::Last,
-    };
-    Hint::new("esc", does).going(goes)
+/// `esc`, wherever it leads out: it outlasts all others.
+pub(super) fn way_out(does: impl Into<Cow<'static, str>>) -> Hint {
+    Hint::new("esc", does).going(Goes::Stays)
+}
+
+/// `esc` in a page, out to its place.
+pub(super) fn out(app: &App) -> Hint {
+    if view::has_sidebar(app) {
+        way_out("projects and bots").or("back")
+    } else {
+        way_out("back")
+    }
 }
 
 /// `^c`, wherever you may be in a project: it outlasts all but `esc` there,
@@ -81,37 +97,13 @@ pub(super) fn stop(app: &App, does: &'static str) -> Hint {
     Hint::new("^c", does).going(goes)
 }
 
-/// How the arrows change the screen.
-pub(super) fn screens() -> Hint {
-    Hint::new("←/→", "screens")
-}
-
-/// What hands the keys to the prompt under a page.
-pub(in crate::tui) fn ask() -> Hint {
-    Hint::new("tab", "ask")
-}
-
-/// The same on a card, where what you write stays.
-pub(super) fn write() -> Hint {
-    Hint::new("tab", "write").going(Goes::Next)
-}
-
-/// The key that hides the prompt and shows it again, where there's one.
-/// Settings has a line that does it too.
-pub(super) fn hides(app: &App) -> Option<Hint> {
-    // Hidden, nothing on screen says what it would show.
-    let does = if app.prompt_shown() {
-        "hide"
-    } else {
-        "show prompt"
-    };
-    let hint = Hint::new("⇧tab", does).going(Goes::AtOnce);
-    app.has_prompt().then_some(hint)
-}
-
-/// The keys of the prompt under a page: the one that writes in it and the
-/// one that hides it. They stand before what acts on the page's selected
-/// line, so a narrow footer keeps the first.
-pub(super) fn prompt(app: &App) -> impl Iterator<Item = Hint> {
-    std::iter::once(ask()).chain(hides(app))
+/// What hands the keys to the prompt under a page: you ask from it, and write
+/// about an ask or on a card.
+pub(in crate::tui) fn to_prompt(app: &App) -> Hint {
+    match app.screen {
+        // The text of a card is long, and what reads it stays longer.
+        Screen::Card => Hint::new("tab", "write").going(Goes::Next),
+        Screen::Waiting => Hint::new("tab", "write"),
+        _ => Hint::new("tab", "ask"),
+    }
 }

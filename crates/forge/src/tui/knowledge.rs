@@ -208,6 +208,7 @@ impl App {
                 }
             }
             KeyCode::Char('t') => self.knowledge.folders = !self.knowledge.folders,
+            KeyCode::Esc => self.go_out(),
             _ => {}
         }
         Vec::new()
@@ -359,9 +360,12 @@ pub(crate) mod tests {
                 pinned: false
             }]
         );
-        for key in [KeyCode::Up, KeyCode::Esc] {
+        for (key, focus) in [
+            (KeyCode::Up, Focus::Within),
+            (KeyCode::Esc, Focus::Navigating),
+        ] {
             press(&mut app, key);
-            assert_eq!((app.screen, app.focus), (Screen::Knowledge, Focus::Within));
+            assert_eq!((app.screen, app.focus), (Screen::Knowledge, focus));
         }
         assert_eq!(app.knowledge.current().map(|a| a.id), Some(2), "the first");
     }

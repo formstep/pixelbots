@@ -2,10 +2,10 @@
 //! sketch.
 
 use super::*;
-use crate::tui::app::{Focus, Msg, Screen};
+use crate::tui::app::{Focus, Msg};
 use crate::tui::composer::{ComposerMode, Outgoing};
+use crate::tui::keys::asks::tests::ask;
 use crate::tui::keys::tests::{press, type_text};
-use crate::tui::page_prompt::Said;
 use crate::tui::project::tests::{SMALLEST, forty, resize};
 use crate::tui::view::tests::screen;
 use ratatui::crossterm::event::KeyCode;
@@ -61,6 +61,61 @@ fn each_card_and_the_project_keep_what_you_began_there() {
     assert_eq!(app.composer.text(), "");
 }
 
+/// developer's ask on #83 and another in `shop`'s chat, on Waiting.
+fn two_asks() -> App {
+    let mut app = forty();
+    let asks = [(7, "#83"), (8, "shop")].map(|(id, place)| ask(id, place, "ls", &["ls"]));
+    app.update(Msg::Asks(asks.to_vec()));
+    app.open_waiting();
+    app
+}
+
+/// Your drafts, each with where it goes.
+fn written_for(app: &App) -> Vec<(String, String)> {
+    all(app)
+        .into_iter()
+        .map(|(of, text, _)| (of, text))
+        .collect()
+}
+
+/// Only the ask in `shop`'s chat still waits.
+fn first_goes(app: &mut App) {
+    app.update(Msg::Asks(vec![ask(8, "shop", "ls", &["ls"])]));
+}
+
+#[test]
+fn what_you_began_to_write_about_an_ask_goes_to_where_that_stood() {
+    let mut app = two_asks();
+    write(&mut app, "only in the tests");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.composer.text(), "", "each ask has its own");
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.composer.text(), "only in the tests");
+    first_goes(&mut app);
+    let moved = ("#83".into(), "@developer only in the tests".into());
+    assert_eq!(written_for(&app), [moved]);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("── your draft is on #83 ──"), "{shown}");
+}
+
+/// The prompt stays about it until you're out of it, so nothing you write
+/// goes to another bot.
+#[test]
+fn an_ask_that_goes_as_you_write_about_it_keeps_the_prompt() {
+    let mut app = two_asks();
+    let on_83 = ("#83".into(), "@developer only in the tests".into());
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "only in");
+    first_goes(&mut app);
+    type_text(&mut app, " the tests");
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("   only in the tests"), "{shown}");
+    let message = app.outgoing().expect("a message");
+    assert_eq!(message.channel, "#83");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(written_for(&app), [on_83]);
+}
+
 /// They all write to the lead, so it's one message wherever you go on.
 #[test]
 fn the_pages_that_write_to_the_lead_share_his() {
@@ -96,7 +151,8 @@ pub(crate) fn sent_from_here(app: &mut App, words: &str) -> Outgoing {
     let message = app.outgoing().expect("a message");
     press(app, KeyCode::Enter);
     app.composer.clear();
-    assert_eq!((app.screen, app.focus), (page, Focus::Within));
+    let here = (app.screen, app.focus);
+    assert_eq!(here, (page, Focus::Within), "{:?}", app.page_said());
     message
 }
 
@@ -186,6 +242,8 @@ fn when_two_messages_arent_posted_the_rule_keeps_to_the_one_in_the_prompt() {
 fn a_message_that_finds_another_draft_under_the_page_is_said_on_the_rule() {
     let mut app = forty();
     resize(&mut app, SMALLEST);
+    // About no card, so that it's sent without asking you.
+    press(&mut app, KeyCode::Esc);
     let message = sent_from_here(&mut app, "Keep the comma");
     write(&mut app, "And the quotes");
     refused(&mut app, message);

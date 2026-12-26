@@ -9,7 +9,7 @@ use crate::tui::settings::lines::tests::{on_factory, project, select as select_l
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::{flat, screen};
+use crate::tui::view::tests::{beside, flat, screen};
 use forge_proto::RoutineList;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -187,10 +187,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     let mut app = read_past();
     assert!(app.settings.read.is_some(), "read on past the last line");
     assert!(!crate::tui::view::settings_picked_shown(&app));
-    assert_eq!(
-        hint_line(&app),
-        "↑/↓ setting · tab ask · ⇧tab hide · ←/→ screens · / commands · ! shell"
-    );
+    assert_eq!(hint_line(&app), "↑/↓ setting · tab ask · esc back");
     for key in [
         KeyCode::Enter,
         KeyCode::Char('d'),
@@ -236,7 +233,7 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
                 // But for the prompt under it.
                 let page = crate::tui::view::page(&app);
                 for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
-                    if let Err(why) = laid_out(r) {
+                    if let Err(why) = laid_out(beside(r)) {
                         wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
                     }
                 }
@@ -278,10 +275,7 @@ fn laid_out(row: &str) -> Result<(), String> {
 fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
-    assert!(
-        text.starts_with("   ✹ lead  projects  knowledge  factory  settings"),
-        "a tab after the factory: {text}"
-    );
+    assert_eq!(text.lines().next(), Some("   settings"), "{text}");
     assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [
         ("›", "details", "off"),
@@ -291,26 +285,6 @@ fn the_settings_screen_lists_this_macs_display() {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 66 columns the five tabs fit 2 apart beside what waits on you;
-    // narrower, they close up, then the count's word goes.
-    for (width, tabs) in [
-        (
-            66,
-            "   ✹ lead  projects  knowledge  factory  settings   ◆ 0 waiting",
-        ),
-        (
-            61,
-            "   ✹ lead projects knowledge factory settings  ◆ 0 waiting",
-        ),
-        (
-            58,
-            "   ✹ lead projects knowledge factory settings       ◆ 0",
-        ),
-    ] {
-        let narrow = screen(&app, width, 20);
-        assert_eq!(narrow.lines().next(), Some(tabs), "{narrow}");
-    }
-
     press(&mut app, KeyCode::Enter);
     select(&mut app, Setting::Mouse);
     press(&mut app, KeyCode::Enter);

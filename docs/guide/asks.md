@@ -22,8 +22,8 @@ their `permissions.env` names from your login environment, never one that looks 
 ## Answer an ask
 
 A run that needs your answer waits (`waiting: permission`). Its ask appears where it works, on
-its card or in the chat, and in Waiting (a click on `◆ 1 waiting` at the top, or `tab` in the lead's
-chat). In a project's list a card that asks has a `◆`, and `⏎` goes into its ask. It shows
+its card or in the chat, and in Waiting (`◆ waiting` at the left, or `^o` from anywhere). On a
+project's board a card that asks has a `◆`, and `⏎` goes into its ask. It shows
 the exact command or file, the bot's reason, and the rule that `always` would keep:
 
 | Key | Answer | What it does |

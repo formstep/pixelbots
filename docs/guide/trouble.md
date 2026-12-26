@@ -52,7 +52,7 @@ forge run show 12
 ```
 
 `show` prints a run's journal: every model turn and tool call, with how each ended. In the TUI,
-`runs` on the factory page lists them; `log` there shows every event, and `f` searches it. `forge
+`runs` in the factory's `activity` lists them; `log` there shows every event, and `f` searches it. `forge
 watch` prints events as they happen.
 
 **A run waits.** It's `waiting` for your answer to an ask (`permission`), for more budget

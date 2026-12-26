@@ -19,7 +19,7 @@ use forge_proto::{EventRecord, RunStatus, RunSummary};
 use std::collections::HashMap;
 
 /// What stands for what was said until it's here.
-const LOADING: &str = "loading what was said…";
+const LOADING: &str = "loading…";
 
 /// How long after a bot last said who it is its next message says it again,
 /// so a long run's messages still tell when they came.
@@ -48,7 +48,13 @@ fn in_a_chat(page: Page<'_>) -> Flow {
     if app.entries().is_empty() && app.streams_here().next().is_none() {
         return nothing_said(app, t, width);
     }
-    said_here(page)
+    let flow = said_here(page);
+    // Why nothing loaded stands where the messages would begin.
+    let unread = |e: &Entry| e.kind == Author::Unread;
+    if app.entries().iter().all(unread) && app.streams_here().next().is_none() {
+        return flow;
+    }
+    flow.at_the_end()
 }
 
 /// What was said in the place you're in, in the order it came.
@@ -92,7 +98,7 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     talk.messages(entries, order.read, &changes);
     talk.at_work();
     if let Some(coming) = &card.coming {
-        let rows = arrival::coming(app, coming, t, width);
+        let rows = arrival::coming(coming, t, width);
         talk.flow.push(None, rows.into());
     }
     for (index, unread) in &order.unread {
@@ -105,19 +111,14 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     talk.flow
 }
 
-/// What stands in the messages' place while there are none.
+/// What stands in the messages' place while there are none: nothing once
+/// that's known, as the prompt says who you can write to.
 fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
-    // A form says what to do here.
-    if app.launch_form().is_some() || app.install_form().is_some() {
+    let form = app.launch_form().is_some() || app.install_form().is_some();
+    if form || app.log_here().is_some_and(ChatLog::is_loaded) {
         return Flow::of(Vec::new());
     }
-    // The prompt says who you can ask.
-    let says = if app.log_here().is_some_and(ChatLog::is_loaded) {
-        "Nothing here yet."
-    } else {
-        LOADING
-    };
-    let lines = wrap(says, width).into_iter();
+    let lines = wrap(LOADING, width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
 }
 
@@ -424,7 +425,7 @@ impl<'a> Talk<'a> {
         }
         if let Some(line) = still_reading(app.readers_here()) {
             self.gap();
-            let line = Row::text(HANG, line, self.page.t.muted).counting_readers();
+            let line = Row::text(HANG, line, self.page.t.muted);
             self.flow.push(None, vec![line].into());
         }
     }
@@ -509,7 +510,7 @@ mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{composer_area, in_shop, screen};
+    use crate::tui::view::tests::{beside, composer_area, in_shop, screen};
     use forge_proto::{RunDelta, RunStatus};
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
@@ -525,8 +526,8 @@ mod tests {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");
         let above = text.lines().take(usize::from(composer.y) - 1);
-        // Under the header and the chat's name.
-        let rows = above.skip_while(|row| !row.ends_with(" · chat")).skip(1);
+        // Under the header, beside the sidebar.
+        let rows = above.skip(2).map(|row| beside(row).trim_end());
         let rows = rows.skip_while(|row| row.is_empty()).map(String::from);
         let mut rows: Vec<String> = rows.collect();
         while rows.last().is_some_and(String::is_empty) {
@@ -542,7 +543,7 @@ mod tests {
         says(&mut app, 2, "r1", 1000, "Two.");
         assert_eq!(
             drawn(&app),
-            ["   ✢ developer 01:00", "   │ One.", "", "   │ Two."]
+            ["    ✢  developer", "     │ One.", "", "     │ Two."]
         );
         for (what, run_id, ts_ms) in [
             ("another run", "r2", 2000),
@@ -550,7 +551,7 @@ mod tests {
         ] {
             says(&mut app, ts_ms, run_id, ts_ms, "Three.");
             let rows = drawn(&app);
-            assert!(rows[rows.len() - 2].contains("✢ developer"), "{what}");
+            assert!(rows[rows.len() - 2].contains("✢  developer"), "{what}");
         }
     }
 
@@ -565,7 +566,7 @@ mod tests {
             app.update(posted(2, &between));
             says(&mut app, 3, "r1", 3, "Two.");
             let rows = drawn(&app);
-            assert!(rows[rows.len() - 2].contains("✢ developer"), "{rows:#?}");
+            assert!(rows[rows.len() - 2].contains("✢  developer"), "{rows:#?}");
         }
     }
 
@@ -620,16 +621,16 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "✢ developer 01:00",
+                "✢  developer",
                 "│ One.",
                 "",
                 "│ Two.",
-                "· 1 edit · 1 command · 1 read · 1 failed",
+                "· 1 edit · 1 read · 1 command · × 1 failed",
                 "",
-                "▌ you 01:00",
+                "▌ you",
                 "▌ And?",
                 "",
-                "✢ developer 01:00",
+                "✢  developer",
                 "│ Three.",
                 "· 1 read",
             ]
@@ -642,22 +643,29 @@ mod tests {
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
         let you = message(1, "shop", "you", "you", "fix it");
         app.update(posted(1, &you));
-        assert_eq!(drawn(&app).last().unwrap(), "   ✢ developer");
+        assert_eq!(drawn(&app).last().unwrap(), "    ✢  developer");
         app.frame += 1;
-        assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer", "it spins");
+        assert_eq!(drawn(&app).last().unwrap(), "    ✶  developer", "it spins");
         app.switch_details();
-        assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer · run #1");
+        assert_eq!(drawn(&app).last().unwrap(), "    ✶  developer · run #1");
         app.switch_details();
         app.frame -= 1;
 
         says(&mut app, 2, "r1", 2, "I'll look.");
         let rows = drawn(&app);
-        assert_eq!(rows[rows.len() - 2..], ["   │ I'll look.", "   ✢ working…"]);
+        assert_eq!(
+            rows[rows.len() - 2..],
+            ["     │ I'll look.", "    ✢  working…"]
+        );
 
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Waiting)]));
-        assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "it waits");
+        assert_eq!(drawn(&app).last().unwrap(), "     │ I'll look.", "it waits");
         app.update(Msg::Runs(vec![run(1, "ops", RunStatus::Running)]));
-        assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "elsewhere");
+        assert_eq!(
+            drawn(&app).last().unwrap(),
+            "     │ I'll look.",
+            "elsewhere"
+        );
     }
 
     #[test]
@@ -671,6 +679,6 @@ mod tests {
             ..piece("run-1", 0, "On it")
         }));
         let rows = drawn(&app);
-        assert_eq!(rows, ["   ✢ developer  ● writing", "   │ On it▍"]);
+        assert_eq!(rows, ["    ✢  developer  ● writing", "     │ On it▍"]);
     }
 }

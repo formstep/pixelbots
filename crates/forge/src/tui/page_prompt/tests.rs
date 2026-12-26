@@ -8,14 +8,16 @@ use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::composer::ComposerMode;
 use crate::tui::keys::mode::tests::{runs, worked};
 use crate::tui::keys::project::tests::on_board;
-use crate::tui::keys::tests::{confirm, hint_line, planned, press, run, type_text, with_bots};
+use crate::tui::keys::tests::{
+    confirm, hint_line, in_shop, planned, press, run, type_text, with_bots,
+};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::{document, knowledge};
 use crate::tui::mouse::tests::click;
-use crate::tui::overview::tests::on_projects;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::view::tests::composer_area;
+use crate::tui::work::tests::at_work;
 use forge_proto::{ArtifactKind, CardColumn, PostPreview, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -115,8 +117,7 @@ pub(crate) fn refused() -> App {
 type Page = (&'static str, fn() -> App, &'static str);
 
 /// Every page whose prompt asks a bot about it.
-pub(crate) const PAGES: [Page; 8] = [
-    ("all projects", on_projects, "from projects"),
+pub(crate) const PAGES: [Page; 7] = [
     ("a project", on_board, "from projects · #64"),
     (
         "a project's files",
@@ -130,11 +131,14 @@ pub(crate) const PAGES: [Page; 8] = [
     ("settings", on_settings, "from settings"),
 ];
 
-/// Every page that has a prompt: those, and a card's own, which writes on
-/// the card.
+/// Every page that has a prompt: those, and a card's own and a bot's, which
+/// write on the card and to the bot.
 pub(crate) fn pages() -> impl Iterator<Item = (&'static str, fn() -> App)> {
     let pages = PAGES.into_iter().map(|(name, page, _)| (name, page));
-    pages.chain([("an open card", on_an_open_card as fn() -> App)])
+    pages.chain([
+        ("an open card", on_an_open_card as fn() -> App),
+        ("a bot", at_work as fn() -> App),
+    ])
 }
 
 /// Whether the footer says which key goes to the prompt.
@@ -164,8 +168,9 @@ macro_rules! examples {
 #[test]
 fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
     let examples = examples! {
-        About::Projects => [About::Projects],
-        About::Project(_) => [About::Project(Some(61))],
+        About::Waiting(_) => [About::Waiting(None)],
+        About::Bot => [About::Bot],
+        About::Project(_) => [About::Project(None), About::Project(Some(61))],
         About::ProjectFile(_) => [About::ProjectFile(7)],
         About::Card(_) => [About::Card(64)],
         About::Knowledge => [About::Knowledge],
@@ -210,11 +215,15 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
             app.focus = focus;
-            assert!(says_tab(&app), "{name}, {focus:?}: {}", hint_line(&app));
+            // Among the places the footer has room only for what they do.
+            let says = says_tab(&app) || app.keys_on() == Focus::Places;
+            assert!(says, "{name}, {focus:?}: {}", hint_line(&app));
             press(&mut app, KeyCode::Tab);
             assert_eq!(app.focus, Focus::Typing, "{name}, {focus:?}");
+            // On a bot's page it's to that bot.
+            let to = if name == "a bot" { " to developer" } else { "" };
             assert!(
-                hint_line(&app).starts_with("⏎ send · "),
+                hint_line(&app).starts_with(&format!("⏎ send{to} · ")),
                 "{name}: {}",
                 hint_line(&app)
             );
@@ -244,22 +253,27 @@ fn a_click_on_it_hands_it_the_keys_and_does_nothing_else() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
             app.focus = focus;
+            // Among the places over the whole screen there's none to click.
+            if app.keys_on() == Focus::Places {
+                assert_eq!(composer_area(&app, 80, 24), None, "{name}");
+                continue;
+            }
             let area = composer_area(&app, 80, 24).expect("a prompt");
             assert_eq!(area.height, 1, "{name}: one row");
             let effects = click(&mut app, Position::new(area.x + 4, area.y));
             assert_eq!(effects, [], "{name}");
             assert_eq!(app.focus, Focus::Typing, "{name}");
-            let says = app.page_about().map(|about| about.to_string());
-            assert_eq!(says.as_deref(), Some(about), "{name}");
+            let says = app.page_about().and_then(About::line);
+            // Out of the page no card is lit for it to be about.
+            let out_of_it = name == "a project" && focus == Focus::Navigating;
+            let about = if out_of_it { "from projects" } else { about };
+            assert_eq!(says.as_deref(), Some(about), "{name}, {focus:?}");
         }
     }
 }
 
 #[test]
 fn a_page_with_nobody_to_ask_has_no_prompt() {
-    let mut app = with_bots();
-    app.open_waiting();
-    assert!(!app.has_page_prompt(), "what waits is answered there");
     let mut app = on_board();
     app.connection = Connection::NoFactory;
     assert!(!app.has_page_prompt());
@@ -306,7 +320,7 @@ fn a_message_goes_into_the_project_or_to_the_lead_from_the_whole_factorys_pages(
     assert_eq!(goes(app, "split it").as_deref(), Ok("shop"));
 }
 
-/// Whoever leads, its id is forged's to say, and the prompt has its name.
+/// Whoever leads, its id is forged's to say.
 #[test]
 fn a_lead_of_another_id_is_whom_the_prompt_asks() {
     let mut app = on_board();
@@ -321,8 +335,16 @@ fn a_lead_of_another_id_is_whom_the_prompt_asks() {
         assert_eq!(app.reads_it(text), Ok(()), "{text}");
     }
     let shown = crate::tui::view::tests::screen(&app, 100, 24);
-    let says = "Ask Travis about #64 · @ another bot";
-    assert!(shown.contains(says), "{shown}");
+    assert!(
+        shown.contains("Write to shop about #64 · @ a bot"),
+        "{shown}"
+    );
+    app.show(Screen::Knowledge, Focus::Within);
+    let shown = crate::tui::view::tests::screen(&app, 100, 24);
+    assert!(
+        shown.contains("Write to developer · @ another bot"),
+        "{shown}"
+    );
 }
 
 /// Until the projects are listed nobody knows who leads.
@@ -498,7 +520,7 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         answer: Ok(preview),
     });
     assert_eq!(app.composer.confirming(), Some(message));
-    assert_eq!(hint_line(&app), "⏎ start · esc edit · ⇧tab hide");
+    assert_eq!(hint_line(&app), "⏎ start · esc edit");
     assert_eq!(
         press(&mut app, KeyCode::Enter),
         [Effect::Request(Request::Post(message.clone()))]
@@ -688,6 +710,16 @@ fn a_command_or_a_shell_line_goes_to_the_chat() {
     );
 }
 
+/// Its output is in the factory's chat, so that's where you are.
+#[test]
+fn a_shell_line_begun_on_a_bots_page_is_in_the_factorys_chat() {
+    let mut app = with_bots();
+    app.go_to_bot("developer", crate::tui::places::View::Work);
+    let app = written(app, "!ls");
+    assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
+    assert_eq!(app.composer.text(), "!ls");
+}
+
 #[test]
 fn it_takes_several_lines_and_a_cards_number_alone_opens_the_card() {
     let mut app = written(on_knowledge(), "one");
@@ -728,7 +760,6 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
         for focus in [Focus::Within, Focus::Navigating, Focus::Typing] {
             let mut app = screen();
             app.focus = app.screen.focus(focus);
-            assert!(hint_line(&app).contains("⇧tab hide"), "{name}, {focus:?}");
             press(&mut app, KeyCode::BackTab);
             let on = app.screen.focus(if focus == Focus::Typing {
                 Focus::Within
@@ -737,10 +768,7 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
             });
             assert_eq!(app.focus, on, "{name}: the keys are the screen's");
             assert_eq!(composer_area(&app, 80, 24), None, "{name}, {focus:?}");
-            assert!(
-                hint_line(&app).contains("⇧tab show prompt"),
-                "{name}, {focus:?}"
-            );
+            assert!(app.prompt_off, "{name}, {focus:?}");
             // It's hidden everywhere, until you show it.
             app.show(Screen::Knowledge, Focus::Within);
             assert_eq!(composer_area(&app, 80, 24), None, "{name}: on knowledge");
@@ -772,6 +800,7 @@ fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
     }
 
     let mut app = hidden(chat());
+    press(&mut app, KeyCode::Tab);
     type_text(&mut app, "look");
     assert_eq!((app.focus, app.composer.text()), (Focus::Typing, "look"));
     assert!(composer_area(&app, 80, 24).is_some());
@@ -789,7 +818,6 @@ fn hidden_the_prompt_says_what_came_of_a_message_until_you_hide_that_too() {
         assert_eq!(app.focus, Focus::Within);
         assert!(app.page_said().is_some());
         assert!(composer_area(&app, 80, 24).is_some());
-        assert!(hint_line(&app).contains("⇧tab hide"), "{}", hint_line(&app));
         press(&mut app, KeyCode::BackTab);
         assert_eq!(app.page_said(), None);
         assert_eq!(composer_area(&app, 80, 24), None);
@@ -819,8 +847,11 @@ fn hiding_the_prompt_while_you_confirm_starts_nothing_and_leaves_a_draft() {
 fn an_asks_card_and_its_edited_command_keep_shift_tab() {
     use crate::tui::keys::asks::tests::{ask, show};
     let asked = || {
-        let mut app = with_bots();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         app
     };
     let mut app = asked();
@@ -833,6 +864,8 @@ fn an_asks_card_and_its_edited_command_keep_shift_tab() {
     assert!(app.asks.picked(7).is_none() && !app.prompt_shown());
 
     // Hidden, the composer is there for the command you edit.
+    let mut app = asked();
+    app.prompt_off = true;
     press(&mut app, KeyCode::Char('e'));
     let editing = (Focus::Typing, ComposerMode::AskEdit(7));
     assert_eq!((app.focus, app.composer_mode()), editing);
@@ -847,12 +880,16 @@ fn an_asks_card_and_its_edited_command_keep_shift_tab() {
 #[test]
 fn a_hidden_draft_holds_an_asks_card_back_until_its_sent_or_cleared() {
     use crate::tui::keys::asks::tests::{ask, show};
-    let mut app = with_bots();
+    let mut app = in_shop();
     type_text(&mut app, "look");
     press(&mut app, KeyCode::BackTab);
-    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    show(
+        &mut app,
+        vec![ask(7, "shop", "cargo test", &["cargo test"])],
+    );
     assert!(app.card().is_none() && !app.prompt_shown());
     assert_eq!(app.waiting(), 1);
+    press(&mut app, KeyCode::Tab);
     type_text(&mut app, "y");
     assert_eq!(app.composer.text(), "looky", "yours to go on with");
     assert!(app.prompt_shown());

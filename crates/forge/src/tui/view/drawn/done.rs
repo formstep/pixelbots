@@ -198,95 +198,88 @@ fn a_finished_card_with_no_room_for_its_message_as_drawn() {
     assert_eq!(sign.map(|cell| cell.fg), accent, "the line's color");
 }
 
-const MUCH_IN_A_COPY: &str = "     ⋯ its message: o opens card #80
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines · forge approval show 31
-       y  done · brings it into main if `cargo test` passes
-          your files in ~/git/shop change with it
-          then starts developer on #83
-          #84 stays in Ready: it has no bot
-       n  not done · say what's missing, and developer works on";
+const MUCH_IN_A_COPY: &str = "       ◆ finished. Is it done?
+       ⋯ its message: ⏎ opens card #80
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       changed  crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+       ⋯ 4 more lines · forge approval show 31
+         y  done · brings it into main if `cargo test` passes
+            your files in ~/git/shop change with it
+            then starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on";
 
 const NO_ROOM: &[(&str, u16, &str)] = &[
     (
-        "Its line takes the blank row",
-        19,
-        "
-     ⋯ its message: o opens card #80
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     edited   crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-              crates/export/tests/country_1.rs  +0 -12 · deleted
-              crates/export/tests/country_2.rs  +0 -12 · deleted
-     ⋯ 4 more files: `forge approval show 31` shows them
-       y  done · starts developer on #83
-          #84 stays in Ready: it has no bot
-       n  not done · say what's missing, and developer works on",
+        "Its message has just the room",
+        21,
+        "       ◆ finished. Is it done?
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+                crates/export/tests/csv.rs  +41 -2
+                crates/export/tests/country_1.rs  +0 -12 · deleted
+                crates/export/tests/country_2.rs  +0 -12 · deleted
+       ⋯ 4 more files: `forge approval show 31` shows them
+         y  done · starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Its line takes the row that's left",
+        20,
+        "       ◆ finished. Is it done?
+       ⋯ its message: ⏎ opens card #80
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3",
     ),
     (
         "A whole ask fills the page",
-        18,
-        "
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     edited   crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-              crates/export/tests/country_1.rs  +0 -12 · deleted
-              crates/export/tests/country_2.rs  +0 -12 · deleted
-     ⋯ 4 more files: `forge approval show 31` shows them
-       y  done · starts developer on #83
-          #84 stays in Ready: it has no bot
-       n  not done · say what's missing, and developer works on",
+        19,
+        "       ◆ finished. Is it done?
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+                crates/export/tests/csv.rs  +41 -2
+                crates/export/tests/country_1.rs  +0 -12 · deleted
+                crates/export/tests/country_2.rs  +0 -12 · deleted
+       ⋯ 4 more files: `forge approval show 31` shows them
+         y  done · starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on
+────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "A cut ask gives its line a row",
         17,
-        "
-     ⋯ its message: o opens card #80
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     edited   crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines · forge approval show 31
-       y  done · starts developer on #83
-          #84 stays in Ready: it has no bot
-       n  not done · say what's missing, and developer works on",
+        "       ◆ finished. Is it done?
+       ⋯ its message: ⏎ opens card #80
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+       edited   crates/export/src/csv.rs  +84 -3
+                crates/export/src/date.rs  +31 -0
+       ⋯ 4 more lines · forge approval show 31
+         y  done · starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on",
     ),
     (
         "A cut ask has no row for its line",
         13,
-        "
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     ⋯ 6 more lines · forge approval show 31
-       y  done · starts developer on #83
-          #84 stays in Ready: it has no bot
-       n  not done · say what's missing, and developer works on",
-    ),
-    (
-        "A roomy ask goes tight for its message",
-        33,
-        "   ✢ developer 13:34
-   │ Dates follow the shop's country now, and so do decimal commas. The tests
-   │ cover four countries. `cargo test -p export` passes.
-
-     ◆ #80 is finished: done?
-     ! What it starts has changed since. This is how it is now.
-     ! developer had read content from outside
-     edited   crates/export/src/csv.rs  +84 -3",
+        "       ◆ finished. Is it done?
+       ! What it starts has changed since. This is how it is now.
+       ⋯ 7 more lines · forge approval show 31
+         y  done · starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet · say what's missing, and developer works on",
     ),
 ];
 
@@ -296,7 +289,7 @@ const WORKS_ON: &str = "\
 ────────────────────────────────────────────────────────────────────────────────
    Write to developer, and it works on · @ another bot";
 const WHATS_MISSING: &str = "\
-── not done: developer works on with what you write ────────────────────────────
+── not yet: developer works on with what you write ─────────────────────────────
    What's missing?
 ────────────────────────────────────────────────────────────────────────────────";
 
@@ -304,14 +297,14 @@ const WHATS_MISSING: &str = "\
 const SKETCHES: &[(&str, &str)] = &[
     (
         "On its card",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
 
      ◆ #80 is finished: done?
      edited   crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
        y  done · starts developer on #83
-       n  not done · say what's missing, and developer works on",
+       n  not yet · say what's missing, and developer works on",
     ),
     (
         "From a copy, on its card",
@@ -326,6 +319,6 @@ const SKETCHES: &[(&str, &str)] = &[
        y  done · brings it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
-       n  not done · say what's missing, and developer works on",
+       n  not yet · say what's missing, and developer works on",
     ),
 ];

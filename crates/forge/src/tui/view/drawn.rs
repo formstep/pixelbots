@@ -18,8 +18,9 @@
 //! cargo test -p forge --locked --bin forge what_a_project_is_about_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge what_a_bot_wrote_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_places_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge every_other_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1
-//! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_limit_switch_as_drawn -- --nocapture --test-threads 1
@@ -28,7 +29,7 @@
 //! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
 //! ```
 
-use super::tests::{app, buffer, in_shop};
+use super::tests::{app, beside, buffer, in_shop};
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
@@ -60,7 +61,6 @@ mod header;
 mod knowledge;
 mod limits;
 mod mentions;
-mod overview;
 mod pages;
 mod pointer;
 mod previous;
@@ -71,6 +71,7 @@ mod prompts;
 mod requests;
 mod roll_call;
 mod settings;
+mod sidebar;
 mod small;
 mod states;
 mod to_card;
@@ -204,11 +205,14 @@ fn in_80_columns(app: &mut App, t: &Theme) -> Vec<String> {
     rows(&buffer(app, t, 80, 24))
 }
 
-/// Whether `rows` holds the rows of `sketch`, one right after another.
+/// Whether `rows` holds the rows of `sketch`, one right after another, over
+/// their whole width or right of the sidebar.
 fn assert_holds(rows: &[String], sketch: &str, what: &str) {
     let sketch: Vec<&str> = sketch.lines().collect();
+    let whole = rows.windows(sketch.len()).any(|w| w == sketch);
+    let page: Vec<&str> = rows.iter().map(|row| beside(row)).collect();
     assert!(
-        rows.windows(sketch.len()).any(|w| w == sketch),
+        whole || page.windows(sketch.len()).any(|w| w == sketch),
         "{what} isn't as sketched:\n{}\n\nthe sketch:\n{}",
         rows.join("\n"),
         sketch.join("\n")
@@ -216,23 +220,23 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
 }
 
 /// 80×50, details on, `NO_COLOR`: from the bot's words to the prompt's rule.
-const PLAIN: &str = r#"   │ • `cargo test` fails in `checkout::retry` one run in five, because the
-   │   retry races the timer and the test reads the clock twice
-   │ • see #61 and #61
-   │
-   │ │ fn retry() {
-   │ │     sleep(1);
-   │ │ }
+const PLAIN: &str = r#"     │ • `cargo test` fails in `checkout::retry` one run in five, because the
+     │   retry races the timer and the test reads the clock twice
+     │ • see #61 and #61
+     │
+     │ │ fn retry() {
+     │ │     sleep(1);
+     │ │ }
 
-     read     skill forge-rust-style/SKILL.md
-     list     .
-     list     crates/forge
-     read     src/lib.rs
-     propose  term Order
-     call     github create_issue {"title":"x"}
-     run      cargo test
+       read     skill forge-rust-style/SKILL.md
+       list     .
+       list     crates/forge
+       read     src/lib.rs
+       propose  term Order
+       call     github create_issue {"title":"x"}
+       run      cargo test
 
-     forge 01:00 · run #1 ended
+       forge 01:00 · run #1 ended
 
 
      ◆ developer wants to run a command
@@ -258,14 +262,14 @@ const PLAIN: &str = r#"   │ • `cargo test` fails in `checkout::retry` one ru
 ────────────────────────────────────────────────────────────────────────────────"#;
 
 /// The same in color, where a background marks the code and the box.
-const COLOR: &str = r"   │ • see #61 and #61
-   │
-   │   fn retry() {
-   │       sleep(1);
-   │   }
+const COLOR: &str = r"     │ • see #61 and #61
+     │
+     │   fn retry() {
+     │       sleep(1);
+     │   }
 
-     read     skill forge-rust-style/SKILL.md";
-const COLOR_ASK: &str = r"     forge 01:00 · run #1 ended
+       read     skill forge-rust-style/SKILL.md";
+const COLOR_ASK: &str = r"       forge 01:00 · run #1 ended
 
 
      ◆ developer wants to run a command
@@ -281,24 +285,22 @@ const COLOR_ASK: &str = r"     forge 01:00 · run #1 ended
 
        1  allow once";
 
-/// Details off, the same size: a short chat's two spare rows stand above
+/// Details off, the same size: a short chat's four spare rows stand above
 /// the ask's blank row and the top of its panel.
-const FOLDED: &str = r"   ▌ you 01:00
-   ▌ Fix the flaky checkout test, see #61
+const FOLDED: &str = r"     ▌ you
+     ▌ Fix the flaky checkout test, see #61
 
-   ✢ developer 01:00
-   │ I found the cause. Checks:";
-const FOLD: &str = r"   │ │ }
-     · 1 command · 4 reads · 2 other steps
+    ✢  developer
+     │ I found the cause. Checks:";
+const FOLD: &str = r"     │ │ }
+       · 4 reads · 1 command · 2 other steps
 
-     forge 01:00 · run #1 ended
-
-
+       forge 01:00 · run #1 ended
 
 
      ◆ developer wants to run a command";
 
-const SMALL: &str = r"     forge 01:00 · run #1 ended
+const SMALL: &str = r"       forge 01:00 · run #1 ended
 
      ◆ developer wants to run a command
      $ cargo test --workspace --locked
@@ -314,20 +316,20 @@ const SMALL: &str = r"     forge 01:00 · run #1 ended
        e  edit the command first
 ────────────────────────────────────────────────────────────────────────────────";
 
-const SMALL_FOLDED: &str = r"   ▌ Fix the flaky checkout test, see #61
+const SMALL_FOLDED: &str = r"     ▌ Fix the flaky checkout test, see #61
 
-   ✢ developer 01:00
-   │ I found the cause. Checks:
-   │ • `cargo test` fails in `checkout::retry` one run in five, because the
-   │   retry races the timer and the test reads the clock twice
-   │ • see #61 and #61
-   │
-   │ │ fn retry() {
-   │ │     sleep(1);
-   │ │ }
-     · 1 command · 4 reads · 2 other steps
+    ✢  developer
+     │ I found the cause. Checks:
+     │ • `cargo test` fails in `checkout::retry` one run in five, because the
+     │   retry races the timer and the test reads the clock twice
+     │ • see #61 and #61
+     │
+     │ │ fn retry() {
+     │ │     sleep(1);
+     │ │ }
+       · 4 reads · 1 command · 2 other steps
 
-     forge 01:00 · run #1 ended";
+       forge 01:00 · run #1 ended";
 
 const FILE: &str = r"     ◆ developer wants to write a file
 
@@ -356,23 +358,23 @@ const FILE: &str = r"     ◆ developer wants to write a file
        n  deny
 ";
 
-const SMALL_FILE: &str = r"     ◆ developer wants to write a file
-     src/checkout/retry.rs
-       12   fn retry() {
-       13 -     sleep(1);
-       13 +     clock.advance(RETRY);
-       14   }
-          ⋯ 40 unchanged lines
-       55 +     // the timer fires once
-     reason   the test reads the clock twice
-     in the project · write changes the file: takes away 1 line, adds 2 ·
-     as you
-       1  allow once
-       2  allow for this run · recommended
-       3  always allow `files.write` for developer, on this Mac
-       4  always allow, and share with the team · proposes developer's
-          bot.toml
-       n  deny";
+const SMALL_FILE: &str = r"       ◆ wants to write a file
+       src/checkout/retry.rs
+         12   fn retry() {
+         13 -     sleep(1);
+         13 +     clock.advance(RETRY);
+         14   }
+            ⋯ 40 unchanged lines
+         55 +     // the timer fires once
+       reason   the test reads the clock twice
+       in the project · write changes the file: takes away 1 line, adds 2 ·
+       as you
+         1  allow once
+         2  allow for this run · recommended
+         3  always allow `files.write` for developer, on this Mac
+         4  always allow, and share with the team · proposes developer's
+            bot.toml
+         n  deny";
 
 /// `app` with its chat's details on.
 fn detailed(mut app: App) -> App {
@@ -423,7 +425,7 @@ mod the_chat_screens_as_drawn {
             };
             let mut app = opened(450, size);
             to_the_top(&mut app);
-            let loading = "     ⋯ loading older messages…";
+            let loading = "       ⋯ loading older messages…";
             above("loading older messages", &app, ["", "", loading]);
             older(&mut app, Err("forged closed the connection".into()));
             print("they didn't load", &app, size);
@@ -459,8 +461,9 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #95: who answers a message without `@`, in the empty prompt of a
-    /// project and of the board, and a bot by its name in the `@` list.
+    /// Card #95: where a message without `@` goes, in the empty prompt of the
+    /// factory's chat and of a project's, and a bot by its name in the `@`
+    /// list.
     #[test]
     fn the_lead_screens() {
         use crate::tui::projects::tests::{listed, project, shop};
@@ -477,15 +480,16 @@ mod the_chat_screens_as_drawn {
             ]));
             app
         };
-        let asks = "Ask Travis for something · @ another bot · / commands";
-        for (open, shell) in [("all", " · ! shell"), ("incidents", ""), ("night", "")] {
+        for (open, asks) in [
+            ("all", "Write to lead · @ another bot · / commands"),
+            ("incidents", "Write to incidents · @ a bot · / commands"),
+            ("night", "Write to night · @ a bot · / commands"),
+        ] {
             let mut app = with_a_lead();
             app.open(open);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print(&format!("{open}, nothing written"), &app, size) {
-                    assert_in_order(&drawn, &[" Travis", &format!("{asks}{shell}")]);
-                    let says = drawn.iter().any(|row| row.contains("! shell"));
-                    assert_eq!(says, !shell.is_empty(), "{open}");
+                    assert_in_order(&drawn, &[asks]);
                 }
             }
         }
@@ -677,17 +681,26 @@ mod the_chat_screens_as_drawn {
 
     #[test]
     fn waiting_with_a_file_ask() {
-        let [_, plain] = print("Waiting", &waiting(), BIG);
-        assert_holds(&plain, FILE, "the file ask in Waiting");
-        let [color, _] = print("Waiting", &waiting(), SMALL_SIZE);
-        assert_holds(&color, SMALL_FILE, "the file ask at 80×24");
+        for size in [BIG, SMALL_SIZE] {
+            let [color, plain] = print("Waiting", &waiting(), size);
+            if size == BIG {
+                assert_holds(&color, SMALL_FILE, "the file ask");
+            } else {
+                // What's cut of the file is counted; the answers never are.
+                let words = ["⋯ 2 more lines · forge approval show 8", "n  deny"];
+                assert_in_order(&color, &words);
+            }
+            // Without color the lit ask has an edge, and so has its box.
+            let edges = " │     ◆ wants to write a file\n │   │ src/checkout/retry.rs";
+            assert_holds(&plain, edges, "the file ask, NO_COLOR");
+        }
     }
 
     /// The same rows without color, where the code block has an edge.
     fn plain_of(sketch: &str) -> String {
         sketch
-            .replace("   │   sh", "   │ │ sh")
-            .replace("   │   cargo", "   │ │ cargo")
+            .replace("     │   sh", "     │ │ sh")
+            .replace("     │   cargo", "     │ │ cargo")
     }
 
     #[test]
@@ -702,7 +715,7 @@ mod the_chat_screens_as_drawn {
     fn a_message_with_everything_marked_up_in_a_small_terminal() {
         let app = said(MARKED);
         let [color, plain] = print("everything marked up", &app, SMALL_SIZE);
-        let last = MARKED_BIG.find("   │ 1. Release").unwrap();
+        let last = MARKED_BIG.find("     │ 1. Release").unwrap();
         let end = &MARKED_BIG[last..];
         assert_holds(&color, end, "the message's end");
         assert_holds(&plain, &plain_of(end), "its end, NO_COLOR");
@@ -725,17 +738,17 @@ mod the_chat_screens_as_drawn {
         let fence = "```rust\nfn main() {}\n```";
         let app = detailed(chat(fence, &[("run_command", "cargo run")]));
         let [_, plain] = print("a fence as the whole message", &app, SMALL_SIZE);
-        let alone = "   ✢ developer 01:00 · run #1\n   │ │ rust\n   │ │ fn main() {}\n\n     \
+        let alone = "    ✢  developer 01:00 · run #1\n     │ │ rust\n     │ │ fn main() {}\n\n       \
                      run      cargo run";
         assert_holds(&plain, alone, "a fence as the whole message");
 
         let deep = format!("{}a line set in deeper than the pane", " ".repeat(40));
         let app = chat(&format!("Look:\n{deep}\n- and a list\n  - in a list"), &[]);
         let [color, _] = print("a line set in deep", &app, (60, 20));
-        let half = " ".repeat(26);
+        let half = " ".repeat(25);
         let capped = format!(
-            "   │ Look:\n   │ {half}a line set in deeper than\n   │ {half}the pane\n   \
-             │ • and a list\n   │   • in a list"
+            "     │ Look:\n     │ {half}a line set in deeper than\n     │ {half}the pane\n     \
+             │ • and a list\n     │   • in a list"
         );
         assert_holds(&color, &capped, "a line set in deep");
     }
@@ -768,63 +781,63 @@ Read [the retry guide](https://docs.example.com/checkout/retry) first.
 ---
 <think> stays, and so does &amp;.";
 
-const MARKED_BIG: &str = "   ✢ developer 01:00
-   │ Retry fix, ready for review
-   │ ───────────────────────────
-   │ It read the clock twice; ~~sleep longer~~ one clock fixes it. See #61.
-   │
-   │ What I checked
-   │ Check           Result                                Where
-   │ ──────────────  ────────────────────────  ─────────────────
-   │ `cargo test`    passes, 40 runs in a row  `checkout::retry`
-   │ `cargo clippy`  no warnings                       workspace
-   │
-   │ Left to do
-   │ 1. Release note
-   │    • [x] drafted
-   │    • [ ] read by @qa
-   │ 2. Merge after #62
-   │
-   │ ▎ A retry must not outlive its checkout, whoever started it and however
-   │ ▎ late.
-   │
-   │   sh
-   │   cargo test checkout
-   │
-   │ Read the retry guide (https://docs.example.com/checkout/retry) first.
-   │ ────────────────────────────────────────────────────────────────────────
-   │ <think> stays, and so does &amp;.";
+const MARKED_BIG: &str = "    ✢  developer
+     │ Retry fix, ready for review
+     │ ───────────────────────────
+     │ It read the clock twice; ~~sleep longer~~ one clock fixes it. See #61.
+     │
+     │ What I checked
+     │ Check           Result                                Where
+     │ ──────────────  ────────────────────────  ─────────────────
+     │ `cargo test`    passes, 40 runs in a row  `checkout::retry`
+     │ `cargo clippy`  no warnings                       workspace
+     │
+     │ Left to do
+     │ 1. Release note
+     │    • [x] drafted
+     │    • [ ] read by @qa
+     │ 2. Merge after #62
+     │
+     │ ▎ A retry must not outlive its checkout, whoever started it and
+     │ ▎ however late.
+     │
+     │   sh
+     │   cargo test checkout
+     │
+     │ Read the retry guide (https://docs.example.com/checkout/retry) first.
+     │ ──────────────────────────────────────────────────────────────────────
+     │ <think> stays, and so does &amp;.";
 
-const MARKED_SMALL: &str = "   ✢ developer 01:00
-   │ Retry fix, ready for review
-   │ ───────────────────────────
-   │ It read the clock twice; ~~sleep longer~~ one clock
-   │ fixes it. See #61.
-   │
-   │ What I checked
-   │ Check           Result                         Where
-   │ ──────────────  ─────────────────  ─────────────────
-   │ `cargo test`    passes, 40 runs    `checkout::retry`
-   │                 in a row
-   │
-   │ `cargo clippy`  no warnings                workspace
-   │
-   │ Left to do
-   │ 1. Release note
-   │    • [x] drafted
-   │    • [ ] read by @qa
-   │ 2. Merge after #62
-   │
-   │ ▎ A retry must not outlive its checkout, whoever
-   │ ▎ started it and however late.
-   │
-   │   sh
-   │   cargo test checkout
-   │
-   │ Read the retry guide
-   │ (https://docs.example.com/checkout/retry) first.
-   │ ────────────────────────────────────────────────────
-   │ <think> stays, and so does &amp;.";
+const MARKED_SMALL: &str = "    ✢  developer
+     │ Retry fix, ready for review
+     │ ───────────────────────────
+     │ It read the clock twice; ~~sleep longer~~ one
+     │ clock fixes it. See #61.
+     │
+     │ What I checked
+     │ Check           Result                       Where
+     │ ──────────────  ───────────────  ─────────────────
+     │ `cargo test`    passes, 40 runs  `checkout::retry`
+     │                 in a row
+     │
+     │ `cargo clippy`  no warnings              workspace
+     │
+     │ Left to do
+     │ 1. Release note
+     │    • [x] drafted
+     │    • [ ] read by @qa
+     │ 2. Merge after #62
+     │
+     │ ▎ A retry must not outlive its checkout, whoever
+     │ ▎ started it and however late.
+     │
+     │   sh
+     │   cargo test checkout
+     │
+     │ Read the retry guide
+     │ (https://docs.example.com/checkout/retry) first.
+     │ ──────────────────────────────────────────────────
+     │ <think> stays, and so does &amp;.";
 
 /// A table whose columns don't fit beside each other.
 const JOBS: &str = "\
@@ -834,16 +847,16 @@ const JOBS: &str = "\
 https://ci.example.com/forge/runs/2026-12-19/nightly |
 | weekly | this Mac, on Sunday | passed | |";
 
-const JOBS_SMALL: &str = "   │ Job          nightly
-   │ Runs on      this Mac, at 02:00
-   │ Last result  2 failed, both in `checkout::retry`
-   │ Report       https://ci.example.com/forge/runs/2026-
-   │              12-19/nightly
-   │
-   │ Job          weekly
-   │ Runs on      this Mac, on Sunday
-   │ Last result  passed
-   │ Report";
+const JOBS_SMALL: &str = "     │ Job          nightly
+     │ Runs on      this Mac, at 02:00
+     │ Last result  2 failed, both in `checkout::retry`
+     │ Report       https://ci.example.com/forge/runs/202
+     │              6-12-19/nightly
+     │
+     │ Job          weekly
+     │ Runs on      this Mac, on Sunday
+     │ Last result  passed
+     │ Report";
 
 /// The chat where developer wrote `said` and nothing else is.
 fn said(said: &str) -> App {

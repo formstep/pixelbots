@@ -12,7 +12,7 @@ use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
-use forge_proto::{ApprovalNotice, CardNews, LEAD_CHAT, MessageInfo};
+use forge_proto::{ApprovalNotice, CardNews, MessageInfo};
 use std::collections::HashSet;
 
 /// The messages a page holds.
@@ -404,14 +404,10 @@ impl App {
             .push(Entry::ours(Author::Local, text.to_string(), self.now_ms));
     }
 
-    /// Open a chat where you left it, the first time at its newest message,
-    /// and load its history then. The lead's or a project's is picked, and
-    /// the board shows its cards; another bot's leaves what's picked. The
-    /// lead's own is the lead's chat.
+    /// Open the factory's chat or a project's where you left it, the first
+    /// time at its newest message, and load its history then. The board
+    /// shows its cards.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
-        let bot = channel.strip_prefix('@');
-        let leads = bot.is_some() && bot == self.lead();
-        let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
         self.search = None;
         self.composer.unconfirm();
@@ -425,13 +421,7 @@ impl App {
             let left = std::mem::replace(&mut self.current, channel.to_string());
             self.places.insert(left, place);
         }
-        let mut effects = if channel.starts_with('@') {
-            Vec::new()
-        } else {
-            self.picked = channel.to_string();
-            self.show_board_of_picked()
-        };
-        self.keep_open_chat();
+        let mut effects = self.show_board_of_picked();
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }

@@ -10,8 +10,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 impl App {
     /// An ask's card has the keys of its answers (see
     /// [`forge::asks::answers`]); arrows, or tab, pick one of them and
-    /// `⏎` gives it; `o` shows a mention's message; esc puts it off (spec
-    /// §8.4, mockup `QaChat`). A key
+    /// `⏎` gives it; `o` shows a mention's message; esc leaves it where it
+    /// is (spec §8.4, mockup `QaChat`). A key
     /// held with ctrl or alt is none of them: `^y` and `alt+⏎` are for
     /// writing, and must answer nothing when an ask has the keys.
     pub(in crate::tui) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
@@ -19,12 +19,6 @@ impl App {
             return Vec::new();
         };
         if held(key) {
-            return Vec::new();
-        }
-        // From moving around into the card, whose arrows pick then: `⏎`
-        // gives no answer on the way in.
-        if key.code == KeyCode::Enter && self.focus == Focus::Navigating {
-            self.focus = Focus::Typing;
             return Vec::new();
         }
         let gives = |answer: &Answer| match key.code {
@@ -36,11 +30,11 @@ impl App {
             return self.give(id, &ask, answer);
         }
         match key.code {
-            // In a project the way out leaves it where it is.
-            KeyCode::Esc if self.in_project().is_some() => return self.back_to_project(),
+            // The way out leaves it where it is.
+            KeyCode::Esc if self.screen == Screen::Card => return self.back_to_project(),
             KeyCode::Esc => {
                 self.forget_mention();
-                self.asks.put_off(id);
+                self.go_out();
             }
             KeyCode::Char('o') => return self.show_mention(id),
             KeyCode::Down | KeyCode::Tab => self.pick_answer(id, &ask, 1),
@@ -56,12 +50,11 @@ impl App {
         self.asks.pick(id, &shown, by);
     }
 
-    /// The answers `ask`'s card shows where you are: those it's offered,
-    /// but in Waiting a command isn't edited (it is where it was asked).
+    /// The answers `ask`'s card shows: those it's offered.
+    #[expect(clippy::unused_self, reason = "what's asked is asked of the app")]
     pub(in crate::tui) fn answers_shown(&self, ask: &Ask) -> Vec<Answer> {
-        let elsewhere = self.screen == Screen::Waiting && matches!(ask, Ask::Permission(_));
         let mut shown = answers(ask);
-        shown.retain(|a| a.offered() && !(elsewhere && a.act == Act::Edit));
+        shown.retain(Answer::offered);
         shown
     }
 
@@ -136,7 +129,7 @@ impl App {
     /// the keys. In a chat it has them over the composer's.
     fn back_to_the_ask(&mut self) {
         self.take_draft_back();
-        if self.screen == Screen::Card {
+        if self.screen != Screen::Chat {
             self.focus = Focus::Within;
         }
     }
@@ -145,7 +138,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Msg, Request};
-    use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
+    use crate::tui::keys::tests::{hint_line, in_shop, press, type_text};
     use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
     use std::time::Instant;
@@ -223,14 +216,17 @@ pub(crate) mod tests {
                 more: 0,
                 stale: false,
             }),
-            ..ask(id, "all", "", &[])
+            ..ask(id, "shop", "", &[])
         }
     }
 
     #[test]
     fn a_paste_never_answers_an_ask() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         assert!(app.paste("y\n4\n").is_empty());
         assert!(app.card().is_some(), "still asking");
         assert!(app.composer.is_empty());
@@ -241,9 +237,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_ask_takes_the_keys_until_answered_or_put_off() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    fn an_ask_takes_the_keys_until_answered_or_left() {
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         type_text(&mut app, "hi");
         assert!(
             app.composer.is_empty(),
@@ -261,29 +260,39 @@ pub(crate) mod tests {
             ('4', GrantScope::Team),
             ('n', GrantScope::Deny),
         ] {
-            let mut app = App::default();
-            show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+            let mut app = in_shop();
+            show(
+                &mut app,
+                vec![ask(7, "shop", "cargo test", &["cargo test"])],
+            );
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(7, answer)]);
         }
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        press(&mut app, KeyCode::Esc);
-        assert!(app.card().is_none(), "put off");
-        type_text(&mut app, "hi");
-        assert_eq!(app.composer.text(), "hi");
-        app.composer.clear();
-        type_text(&mut app, "/asks");
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::LoadAsks)]
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
         );
-        assert!(app.card().is_some(), "/asks brings it back");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.card().is_some(), "it stays where it is");
+        for key in ['1', '2', '3', '4', 'y', 'n', 'e'] {
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
+        }
+        assert!(app.composer.is_empty());
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('n')),
+            [resolve(7, GrantScope::Deny)],
+            "back in, it has the keys again"
+        );
     }
 
     #[test]
     fn an_edited_command_goes_with_the_answer() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         press(&mut app, KeyCode::Char('e'));
         assert_eq!(app.composer.text(), "cargo test");
         type_text(&mut app, " -p shop");
@@ -314,13 +323,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_key_pressed_as_a_card_appears_is_typed() {
-        let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        let mut app = in_shop();
+        app.update(Msg::Asks(vec![ask(7, "shop", "rm -rf x", &["rm -rf x"])]));
         assert_eq!(press(&mut app, KeyCode::Char('y')), [], "not drawn yet");
         assert_eq!(app.composer.text(), "y");
 
-        let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        let mut app = in_shop();
+        app.update(Msg::Asks(vec![ask(7, "shop", "rm -rf x", &["rm -rf x"])]));
         app.drawn(Instant::now());
         assert_eq!(press(&mut app, KeyCode::Char('y')), [], "only just drawn");
         assert_eq!(app.composer.text(), "y");
@@ -328,8 +337,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_answer_without_a_reply_gives_its_card_back_on_reconnect_or_asks() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
+        let mut app = in_shop();
+        show(&mut app, vec![ask(7, "shop", "ls", &["ls"])]);
         press(&mut app, KeyCode::Char('1'));
         assert!(app.card().is_none());
         app.update(Msg::Connected {
@@ -348,12 +357,12 @@ pub(crate) mod tests {
 
     #[test]
     fn the_next_ask_waits_to_be_seen() {
-        let mut app = App::default();
+        let mut app = in_shop();
         show(
             &mut app,
             vec![
-                ask(7, "all", "rm -rf x", &["rm -rf x"]),
-                ask(8, "all", "rm -rf y", &["rm -rf y"]),
+                ask(7, "shop", "rm -rf x", &["rm -rf x"]),
+                ask(8, "shop", "rm -rf y", &["rm -rf y"]),
             ],
         );
         assert_eq!(
@@ -368,8 +377,11 @@ pub(crate) mod tests {
 
     #[test]
     fn an_edited_command_keeps_no_rule() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         press(&mut app, KeyCode::Char('e'));
         type_text(&mut app, " -p shop");
         press(&mut app, KeyCode::Enter);
@@ -381,8 +393,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ask_no_rule_can_keep_is_allowed_once_or_denied() {
-        let mut app = App::default();
-        show(&mut app, vec![ask(7, "all", "weird", &[])]);
+        let mut app = in_shop();
+        show(&mut app, vec![ask(7, "shop", "weird", &[])]);
         assert!(press(&mut app, KeyCode::Char('3')).is_empty());
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
         assert_eq!(press(&mut app, KeyCode::Char('1')).len(), 1);
@@ -390,9 +402,9 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ask_waits_while_you_write_a_message() {
-        let mut app = App::default();
+        let mut app = in_shop();
         type_text(&mut app, "ok");
-        show(&mut app, vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]);
+        show(&mut app, vec![ask(7, "shop", "rm -rf x", &["rm -rf x"])]);
         type_text(&mut app, "y");
         assert_eq!(app.composer.text(), "oky", "a typed y answers nothing");
         assert!(
@@ -404,8 +416,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_policy_capped_ask_is_allowed_once_or_denied() {
-        let mut app = App::default();
-        let mut capped = ask(7, "all", "curl x", &["curl …"]);
+        let mut app = in_shop();
+        let mut capped = ask(7, "shop", "curl x", &["curl …"]);
         if let Ask::Permission(p) = &mut capped.ask {
             p.keep =
                 forge_proto::Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
@@ -419,7 +431,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · 1 allow once · n deny · e edit · esc later",
+            "↑/↓ pick · 1 allow once · n deny · e edit · esc back",
             "the footer offers no answer that keeps a rule"
         );
         assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);
@@ -427,7 +439,7 @@ pub(crate) mod tests {
 
     #[test]
     fn asks_elsewhere_dont_take_the_keys() {
-        let mut app = App::default();
+        let mut app = in_shop();
         show(
             &mut app,
             vec![ask(7, "@developer", "cargo test", &["cargo test"])],
@@ -437,19 +449,19 @@ pub(crate) mod tests {
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
     }
 
-    /// developer mentioned you in the lead's chat, in two lines, with an escape.
+    /// developer mentioned you in `shop`'s chat, in two lines, with an escape.
     pub(crate) fn mention_ask(id: u64) -> ApprovalInfo {
         ApprovalInfo {
             requested_by: "developer".into(),
             ask: Ask::Mention(forge_proto::MentionAsk {
                 tainted: false,
                 bot: "developer".into(),
-                channel: "all".into(),
+                channel: "shop".into(),
                 message: None,
                 run: 3,
                 text: "@you which format?\nCSV or \u{1b}[2JExcel".into(),
             }),
-            ..ask(id, "all", "", &[])
+            ..ask(id, "shop", "", &[])
         }
     }
 
@@ -468,16 +480,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_mention_is_seen_or_dismissed() {
-        let mut app = with_bots();
+        let mut app = in_shop();
         show(&mut app, vec![mention_ask(8)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y seen · n dismiss it · esc later"
+            "↑/↓ pick · y seen · n dismiss it · esc back"
         );
         assert!(press(&mut app, KeyCode::Char('3')).is_empty(), "no rule");
         assert!(press(&mut app, KeyCode::Char('e')).is_empty(), "no command");
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
+            let mut app = in_shop();
             show(&mut app, vec![mention_ask(8)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(8, answer)]);
             assert!(app.card().is_none(), "answered: its card goes");
@@ -493,7 +505,7 @@ pub(crate) mod tests {
                 rules: vec!["cargo test".into()],
                 from_approval: 3,
             }),
-            ..ask(id, "all", "", &[])
+            ..ask(id, "shop", "", &[])
         }
     }
 
@@ -523,7 +535,7 @@ pub(crate) mod tests {
                 more: 0,
                 stale: false,
             }),
-            ..ask(id, "all", "", &[])
+            ..ask(id, "shop", "", &[])
         }
     }
 
@@ -531,11 +543,11 @@ pub(crate) mod tests {
     /// in your editor; nothing else answers it.
     #[test]
     fn a_skill_change_is_accepted_rejected_or_edited_first() {
-        let mut app = with_bots();
+        let mut app = in_shop();
         show(&mut app, vec![skill_change_ask(6)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y accept it · e edit it first · n reject it · esc later"
+            "↑/↓ pick · y accept it · e edit it first · n reject it · esc back"
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
@@ -545,7 +557,7 @@ pub(crate) mod tests {
             assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
         }
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
+            let mut app = in_shop();
             show(&mut app, vec![skill_change_ask(6)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
@@ -569,11 +581,11 @@ pub(crate) mod tests {
             });
             a
         };
-        let mut app = with_bots();
+        let mut app = in_shop();
         show(&mut app, vec![brief(6)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y accept it · e edit it first · n reject it · esc later"
+            "↑/↓ pick · y accept it · e edit it first · n reject it · esc back"
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
@@ -583,7 +595,7 @@ pub(crate) mod tests {
             assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
         }
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
+            let mut app = in_shop();
             show(&mut app, vec![brief(6)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
@@ -593,17 +605,17 @@ pub(crate) mod tests {
     /// chat's card: accepted or rejected, never kept as a grant.
     #[test]
     fn a_proposal_in_the_chat_is_accepted_or_rejected() {
-        let mut app = with_bots();
+        let mut app = in_shop();
         show(&mut app, vec![proposal_ask(4)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y accept it · n reject it · esc later"
+            "↑/↓ pick · y accept it · n reject it · esc back"
         );
         for key in ['2', '3', '4', 'e'] {
             assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
         }
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
+            let mut app = in_shop();
             show(&mut app, vec![proposal_ask(4)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(4, answer)]);
         }
@@ -611,33 +623,33 @@ pub(crate) mod tests {
 
     #[test]
     fn a_trust_ask_applies_or_keeps() {
-        let mut app = with_bots();
+        let mut app = in_shop();
         show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y trust the change · n keep the old version · esc later"
+            "↑/↓ pick · y trust the change · n keep the old version · esc back"
         );
         assert!(press(&mut app, KeyCode::Char('2')).is_empty());
         assert!(press(&mut app, KeyCode::Char('e')).is_empty());
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
+            let mut app = in_shop();
             show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
         show(&mut app, vec![trust_ask(7, TrustChange::New)]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y trust it · n leave it out · esc later"
+            "↑/↓ pick · y trust it · n leave it out · esc back"
         );
     }
 
     #[test]
     fn a_budget_ask_goes_on_or_stops() {
-        let mut app = with_bots();
-        show(&mut app, vec![budget_ask(5, "all")]);
+        let mut app = in_shop();
+        show(&mut app, vec![budget_ask(5, "shop")]);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · y go on with 2 more tool calls · n stop the run · esc later"
+            "↑/↓ pick · y go on with 2 more tool calls · n stop the run · esc back"
         );
         assert!(
             press(&mut app, KeyCode::Char('3')).is_empty(),
@@ -648,10 +660,10 @@ pub(crate) mod tests {
             "nothing to edit"
         );
         press(&mut app, KeyCode::Esc);
-        assert!(app.card().is_none(), "put off");
+        assert_eq!(press(&mut app, KeyCode::Char('n')), [], "you left it");
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
-            let mut app = with_bots();
-            show(&mut app, vec![budget_ask(5, "all")]);
+            let mut app = in_shop();
+            show(&mut app, vec![budget_ask(5, "shop")]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(5, answer)]);
         }
     }
@@ -659,7 +671,7 @@ pub(crate) mod tests {
     /// Asks `asks` are on screen, the first with its card, and the keys are
     /// where a message is written.
     fn asked(asks: Vec<ApprovalInfo>) -> App {
-        let mut app = App::default();
+        let mut app = in_shop();
         show(&mut app, asks);
         app
     }
@@ -667,9 +679,9 @@ pub(crate) mod tests {
     #[test]
     fn enter_answers_nothing_until_you_pick() {
         for ask in [
-            ask(7, "all", "cargo test", &["cargo test"]),
-            ask(7, "all", "weird", &[]),
-            budget_ask(7, "all"),
+            ask(7, "shop", "cargo test", &["cargo test"]),
+            ask(7, "shop", "weird", &[]),
+            budget_ask(7, "shop"),
             trust_ask(7, TrustChange::New),
             mention_ask(7),
         ] {
@@ -691,7 +703,7 @@ pub(crate) mod tests {
         .into_iter()
         .enumerate()
         {
-            let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+            let mut app = asked(vec![ask(7, "shop", "cargo test", &["cargo test"])]);
             for _ in 0..=downs {
                 assert!(
                     press(&mut app, KeyCode::Down).is_empty(),
@@ -702,7 +714,7 @@ pub(crate) mod tests {
             assert!(app.card().is_none(), "answered: its card goes");
         }
         // From the end: the last is the edit, and it stops there.
-        let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = asked(vec![ask(7, "shop", "cargo test", &["cargo test"])]);
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Down);
         assert!(press(&mut app, KeyCode::Enter).is_empty());
@@ -713,7 +725,7 @@ pub(crate) mod tests {
     fn an_answer_that_isnt_offered_is_never_picked() {
         for key in [KeyCode::Down, KeyCode::Up] {
             for presses in 1..8 {
-                let mut app = asked(vec![ask(7, "all", "weird", &[])]);
+                let mut app = asked(vec![ask(7, "shop", "weird", &[])]);
                 for _ in 0..presses {
                     press(&mut app, key);
                 }
@@ -730,7 +742,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_picked_answer_that_keeps_a_rule_takes_no_edited_command() {
-        let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = asked(vec![ask(7, "shop", "cargo test", &["cargo test"])]);
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('e'));
         type_text(&mut app, " -p shop");
@@ -757,8 +769,8 @@ pub(crate) mod tests {
     fn a_pick_is_for_the_ask_it_was_made_in() {
         let two = || {
             vec![
-                ask(7, "all", "ls", &["ls"]),
-                ask(8, "all", "rm -rf y", &["rm -rf y"]),
+                ask(7, "shop", "ls", &["ls"]),
+                ask(8, "shop", "rm -rf y", &["rm -rf y"]),
             ]
         };
         // The first is answered here.
@@ -775,11 +787,11 @@ pub(crate) mod tests {
         settle(&mut app);
         assert_eq!(app.live_card(), Some(8));
         assert!(press(&mut app, KeyCode::Enter).is_empty());
-        // Or put off, and asked for again.
+        // Or left, and come back to.
         let mut app = asked(two());
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Esc);
-        app.asks.bring_back();
+        press(&mut app, KeyCode::Enter);
         settle(&mut app);
         assert_eq!(app.live_card(), Some(7));
         assert!(press(&mut app, KeyCode::Enter).is_empty());
@@ -787,8 +799,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_card_that_just_came_takes_no_pick() {
-        let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        let mut app = in_shop();
+        app.update(Msg::Asks(vec![ask(7, "shop", "rm -rf x", &["rm -rf x"])]));
         app.drawn(Instant::now());
         press(&mut app, KeyCode::Down);
         assert!(press(&mut app, KeyCode::Enter).is_empty());
@@ -798,7 +810,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_card_refused_by_forged_comes_back_with_nothing_picked() {
-        let mut app = asked(vec![ask(7, "all", "ls", &["ls"])]);
+        let mut app = asked(vec![ask(7, "shop", "ls", &["ls"])]);
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Enter);
         app.update(Msg::Answered {
@@ -813,8 +825,8 @@ pub(crate) mod tests {
     #[test]
     fn moving_around_arrows_move_and_enter_goes_to_the_card() {
         use crate::tui::app::Focus;
-        let mut app = with_bots();
-        show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
+        let mut app = in_shop();
+        show(&mut app, vec![ask(7, "shop", "ls", &["ls"])]);
         app.focus = Focus::Navigating;
         assert!(press(&mut app, KeyCode::Enter).is_empty());
         assert_eq!(app.focus, Focus::Typing);
@@ -826,9 +838,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// While you move around, tab is for a bot's memory: it picks no answer
-    /// for the `⏎` after it, and that `⏎` only goes into the card, even if
-    /// you'd picked one before.
+    /// While you move around no key picks an answer for the `⏎` after it, and
+    /// that `⏎` only goes into the card, even if you'd picked one before.
     #[test]
     fn moving_around_no_key_but_an_answers_own_answers() {
         use crate::tui::app::Focus;
@@ -839,9 +850,8 @@ pub(crate) mod tests {
             [KeyCode::Up, KeyCode::Enter],
         ] {
             for picked in [0, 1] {
-                let mut app = with_bots();
-                app.open("@developer");
-                show(&mut app, vec![ask(7, "@developer", "ls", &["ls"])]);
+                let mut app = in_shop();
+                show(&mut app, vec![ask(7, "shop", "ls", &["ls"])]);
                 for _ in 0..picked {
                     press(&mut app, KeyCode::Down);
                 }
@@ -869,7 +879,7 @@ pub(crate) mod tests {
                     .into_iter()
                     .chain([KeyCode::Enter, KeyCode::Down, KeyCode::Tab])
                 {
-                    let mut app = asked(vec![ask(7, "all", "ls", &["ls"])]);
+                    let mut app = asked(vec![ask(7, "shop", "ls", &["ls"])]);
                     for _ in 0..picked {
                         press(&mut app, KeyCode::Down);
                     }
@@ -884,27 +894,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_waiting_arrows_move_the_list_and_tab_picks() {
-        let mut app = with_bots();
+    fn in_waiting_the_arrows_go_from_ask_to_ask_and_pick_no_answer() {
+        let mut app = in_shop();
         show(
             &mut app,
-            vec![ask(7, "all", "ls", &["ls"]), ask(8, "all", "pwd", &["pwd"])],
+            vec![
+                ask(7, "shop", "ls", &["ls"]),
+                ask(8, "shop", "pwd", &["pwd"]),
+            ],
         );
         app.open_waiting();
         settle(&mut app);
-        press(&mut app, KeyCode::Tab);
-        // Another item has the selection now, and nothing picked.
         press(&mut app, KeyCode::Down);
         settle(&mut app);
         assert_eq!(app.live_card(), Some(8));
-        assert!(press(&mut app, KeyCode::Enter).is_empty());
-        for _ in 0..9 {
-            press(&mut app, KeyCode::Tab);
-        }
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [resolve(8, GrantScope::Deny)],
-            "the last one here: a command is edited where it was asked"
-        );
+        assert_eq!(app.asks.picked(8), None);
+        let answers = |e: &Effect| matches!(e, Effect::Request(Request::Resolve { .. }));
+        assert!(!press(&mut app, KeyCode::Enter).iter().any(answers));
+        assert_eq!(app.current, "shop", "it opens where that stands");
     }
 }

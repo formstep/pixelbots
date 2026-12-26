@@ -74,11 +74,6 @@ impl App {
         }
     }
 
-    /// Whether `↑` brings back a message you sent here.
-    pub(super) fn recalls(&self) -> bool {
-        self.composer.is_empty() && self.sent(Sent::Before).is_some()
-    }
-
     /// Put the message you sent before or after the one in the composer
     /// there; past the newest, nothing. `false` when what's there is a
     /// draft of your own, which stays.
@@ -306,8 +301,11 @@ mod tests {
     #[test]
     fn an_edited_command_stays_on_one_line() {
         use crate::tui::keys::asks::tests::{ask, show};
-        let mut app = with_bots();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = crate::tui::keys::tests::in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         press(&mut app, KeyCode::Char('e'));
         assert!(held(&mut app, KeyModifiers::ALT, KeyCode::Enter).is_empty());
         assert_eq!(app.composer_mode(), ComposerMode::AskEdit(7), "not kept");

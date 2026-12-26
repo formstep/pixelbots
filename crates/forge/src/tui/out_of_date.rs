@@ -110,7 +110,7 @@ mod tests {
         let mut app = acme();
         assert_eq!(app.out_of_date(), limits);
         assert_eq!(app.update(Msg::ReadAgain), limits);
-        for part in [Part::Bots, Part::Routines, Part::Runs, Part::Log] {
+        for part in [Part::Routines, Part::Runs, Part::Log] {
             app.open_part(part);
             assert_eq!(app.out_of_date(), [], "{part:?}");
         }

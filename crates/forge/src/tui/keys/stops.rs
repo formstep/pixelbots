@@ -62,17 +62,13 @@ impl App {
         }
     }
 
-    /// The bots at work on a card of the project `chat`, or in the lead's chat
-    /// on any, or in another bot's that bot: `developer is still on #83, qa
-    /// on #84`.
+    /// The bots at work on a card of the project `chat`, or in the factory's
+    /// chat on any: `developer is still on #83, qa on #84`.
     fn working_in(&self, chat: &str) -> String {
         let bots = self.bots.iter().filter_map(|bot| {
             let card = bot.card.filter(|_| bot.status == BotStatus::Running)?;
-            let here = match chat.strip_prefix('@') {
-                Some(id) => bot.id == id,
-                None => chat == LEAD_CHAT || self.board.project_of(card) == Some(chat),
-            };
-            here.then(|| (self.shown_as(&bot.id), card))
+            let here = chat == LEAD_CHAT || self.board.project_of(card) == Some(chat);
+            here.then(|| (forge::text::clean(&bot.id), card))
         });
         let said = bots.enumerate().map(|(at, (bot, card))| match at {
             0 => format!("{bot} is still on #{card}"),
@@ -97,12 +93,12 @@ impl App {
                 Item::Starting(number) => number,
                 _ => return None,
             },
-            Screen::Projects
-            | Screen::Project
+            Screen::Project
             | Screen::ProjectFiles
             | Screen::About
             | Screen::Knowledge
             | Screen::Settings
+            | Screen::Work
             | Screen::Memory => return None,
         };
         Some(Stops::Run(run))
@@ -232,7 +228,6 @@ mod tests {
         let ended = RunStatus::Cancelled;
         let one = ["Stopped here. developer is still on #61."];
         assert_eq!(stopped("shop", &bots, ended), one);
-        assert_eq!(stopped("@developer", &bots, ended), one);
         let all = ["Stopped here. developer is still on #61, qa on #90."];
         assert_eq!(stopped("all", &bots, ended), all);
         let none: [&str; 0] = [];
@@ -288,7 +283,7 @@ mod tests {
         }
         app.open("ops");
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(1))]);
-        app.open("@developer");
+        app.open("web");
         assert_eq!(ctrl(&mut app, 'c'), [], "it reads elsewhere");
     }
 }

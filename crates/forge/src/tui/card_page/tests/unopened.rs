@@ -17,7 +17,7 @@ fn without_details(mut app: App, why: &str) -> App {
     change(&mut app, |_| ());
     open_again(&mut app);
     let open = app.card_page().expect("a card");
-    assert_shows(&app, SMALL, "loading what was said…");
+    assert_shows(&app, SMALL, "loading…");
     fails(&mut app, open, why);
     app
 }
@@ -61,12 +61,12 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
         // With the text in view, the row between them is blank.
         let shown = rows(&app, size);
         let reason = reason_at(&app, size);
-        assert_eq!(shown[reason + 1..reason + 3], ["", "   · someone"]);
+        assert_eq!(shown[reason + 1..reason + 3], ["", "    ·  someone"]);
         assert_shows(&app, size, "Excel in German and Norwegian");
 
         let card = app.board.current().expect("the card").clone();
         detailed(&mut app, &card, Vec::new());
-        assert_shows(&app, size, "✹ lead 14:03");
+        assert_shows(&app, size, "✹  lead");
         assert_eq!(row_of(&app, size, "didn't load"), None);
         assert_eq!(row_of(&app, size, "someone"), None);
         assert_eq!(app.board.unopened, None);
@@ -83,7 +83,7 @@ fn a_long_reason_covers_nothing_of_the_text() {
     let shown = rows(&app, SMALLEST);
     let first = reason_at(&app, SMALLEST);
     assert!(shown[first + 2].ends_with('…'), "{shown:#?}");
-    assert_eq!(shown[first + 3..first + 5], ["", "   · someone"]);
+    assert_eq!(shown[first + 3..first + 5], ["", "    ·  someone"]);
 }
 
 /// The reason is about a text that's out of view, so the page says where.
@@ -94,7 +94,7 @@ fn under_the_reason_a_click_goes_to_the_text_above() {
         let under = reason_at(&app, SMALLEST) + tall;
         assert_eq!(rows(&app, SMALLEST)[under], above());
         click_on(&mut app, ABOVE);
-        assert_shows(&app, SMALLEST, "· someone");
+        assert_shows(&app, SMALLEST, "·  someone");
         assert_eq!(rows(&app, SMALLEST)[under], "");
     }
 }
@@ -167,7 +167,7 @@ fn it_isnt_said_where_no_author_is_missing() {
     resize(&mut known, WIDE);
     change(&mut known, |_| ());
     fails(&mut known, 83, WHY);
-    assert_shows(&known, WIDE, "✹ lead 14:03");
+    assert_shows(&known, WIDE, "✹  lead");
     assert_eq!(row_of(&known, WIDE, "didn't load"), None, "its author");
 
     let mut empty = in_backlog();

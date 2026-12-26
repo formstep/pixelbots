@@ -26,13 +26,16 @@ fn row(drawn: &Buffer, y: u16) -> String {
     cells.collect::<String>().trim_end().to_string()
 }
 
-/// The prompt's rule and its text's first row, in `app` drawn `size`.
+/// The prompt's rule and its text's first row, in `app` drawn `size`, right
+/// of the sidebar if that's there.
 fn prompt(app: &App, t: &Theme, size: (u16, u16)) -> [String; 2] {
     let area = composer_area(app, size.0, size.1).expect("a prompt");
     let drawn = buffer(app, t, size.0, size.1);
-    let mut rows = area.rows().map(|at| row(&drawn, at.y));
+    let from = usize::from(area.x - 3);
+    let beside = |y| row(&drawn, y).chars().skip(from).collect::<String>();
+    let mut rows = area.rows().map(|at| beside(at.y));
     let text = rows.find(|row| !row.is_empty()).expect("its text");
-    [row(&drawn, area.y - 1), text]
+    [beside(area.y - 1), text]
 }
 
 /// What's said on a rule, from the left. A divider over it may end in it.
@@ -56,13 +59,12 @@ const EDGE: &str = "   ";
 
 #[test]
 fn it_says_whom_you_would_ask_and_about_what() {
-    let ask = "Ask lead · @ another bot";
+    let ask = "Write to lead · @ another bot";
     for (name, page, _) in PAGES {
         let says = match name {
-            "all projects" => "Ask lead for something · @ another bot · / commands",
-            "a project" => "Ask lead about #64 · @ another bot",
-            "a project's files" => "Ask lead about this file · @ another bot",
-            "runs" => "Ask lead about run #1 · @ another bot",
+            "a project" => "Write to shop about #64 · @ a bot",
+            "a project's files" => "Write to shop about this file · @ a bot",
+            "runs" => "Write to lead about run #1 · @ another bot",
             _ => ask,
         };
         let app = sized(page(), SMALL);
@@ -72,7 +74,7 @@ fn it_says_whom_you_would_ask_and_about_what() {
             assert_eq!(rows[1], format!("{EDGE}{says}"), "{name}");
         }
     }
-    let mut app = sized(on_board(), SMALL);
+    let mut app = sized(pages::on_knowledge(), SMALL);
     app.bots.retain(|bot| bot.id != "lead");
     let [_, says] = prompt(&app, &Theme::color(), SMALL);
     assert_eq!(says, format!("{EDGE}@ a bot to ask it"));
@@ -94,12 +96,26 @@ fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it(
             let mut app = sized(screen(), size);
             for focus in [Focus::Navigating, Focus::Typing] {
                 app.focus = focus;
-                let area = composer_area(&app, size.0, size.1).expect("a prompt");
+                // The places have the whole screen where they're no sidebar.
+                if app.keys_on() == Focus::Places {
+                    assert_eq!(composer_area(&app, size.0, size.1), None, "{name}");
+                    continue;
+                }
+                let Some(area) = composer_area(&app, size.0, size.1) else {
+                    panic!("no prompt: {name}, {size:?}, {focus:?}");
+                };
                 assert_eq!(area.bottom(), size.1 - 2, "{name}, {size:?}");
                 assert_eq!(area.height + 1, takes, "{name}, {size:?}, {focus:?}");
-                assert_eq!((area.x, area.width), (3, size.0 - 6), "{name}, {size:?}");
+                // The sidebar and its edge have 30 columns from 110.
+                let left = if size.0 < 110 { 0 } else { 30 };
+                let columns = (left + 3, size.0 - left - 6);
+                assert_eq!((area.x, area.width), columns, "{name}, {size:?}");
                 let left = page(&app, crate::tui::view::body(&app));
-                assert_eq!(left.height, size.1 - 4 - takes, "{name}, {size:?}");
+                // Beside the sidebar a page without views has no header.
+                let viewless = app.views_of(&app.place_lit()).is_empty();
+                let header = if size.0 >= 110 && viewless { 0 } else { 2 };
+                let height = size.1 - 2 - header - takes;
+                assert_eq!(left.height, height, "{name}, {size:?}");
                 assert!(takes == 2 || left.height >= crate::tui::view::ROOMY);
             }
         }
@@ -371,9 +387,9 @@ fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
         words(&rule).join(" | ")
     };
     let more = ["lead", "qa", "reviewer"];
-    let there = "any answers are in lead's chat";
+    let there = "any answers are in the factory's chat";
     assert_eq!(said(&[], &more), format!("asked all 3 · {there}"));
-    let one = "asked qa · any answer is in lead's chat";
+    let one = "asked qa · any answer is in the factory's chat";
     assert_eq!(said(&[], &["qa"]), one);
     assert_eq!(
         said(&["developer"], &more),
@@ -415,14 +431,14 @@ fn a_message_that_is_refused_over_another_draft_says_where_it_is() {
         assert_eq!(text, format!("{EDGE}and"));
         words(&rule)
     };
-    let whole = "× not sent, it's in Travis's chat: can't reach forged";
+    let whole = "× not sent, it's in the factory's chat: can't reach forged";
     let gone = "can't reach forged: No such file or directory (os error 2)";
+    assert_eq!(said("can't reach forged", SMALL), [whole]);
     for size in [(60, 20), SMALL] {
-        assert_eq!(said("can't reach forged", size), [whole], "{size:?}");
         let [cut] = &*said(gone, size) else {
             panic!("one thing");
         };
-        let place = "× not sent, it's in Travis's chat: can't";
+        let place = "× not sent, it's in the factory's chat: can't";
         assert!(cut.starts_with(place) && cut.ends_with('…'), "{cut}");
     }
 }
@@ -458,13 +474,18 @@ fn every_pages_footer_says_how_to_write_at_80_columns() {
             } else {
                 "   tab ask"
             };
-            assert!(footer.contains(write), "{name}: {footer}");
+            // Out of the page the footer has room only for how to move, and
+            // a lit routine's own keys come first.
+            let routine = name == "routines" && focus == Focus::Within;
+            let full = routine || app.out_of_the_page();
+            let says = footer.contains(write) || full;
+            assert!(says, "{name}: {footer}");
         }
         let app = sized(written(page(), "look"), SMALL);
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().expect("a footer");
         assert!(
-            footer.starts_with("   ⏎ send   esc back"),
+            footer.starts_with("   ⏎ send") && footer.contains("   esc back"),
             "{name}: {footer} of {}",
             hint_line(&app)
         );
@@ -519,7 +540,8 @@ fn the_chat_has_the_prompt_the_pages_have() {
         assert_eq!(page(&app, whole), left, "{size:?}");
         let [rule, there] = prompt(&app, &t, size);
         assert_eq!(there, text, "a draft goes with you");
-        assert_eq!(rule, "─".repeat(usize::from(size.0)), "nothing picked");
+        let columns = if size.0 < 110 { size.0 } else { size.0 - 30 };
+        assert_eq!(rule, "─".repeat(columns.into()), "nothing picked");
     }
 }
 

@@ -114,14 +114,14 @@ const KINDS: [Kind; 3] = [
         many: "edits",
     },
     Kind {
-        verbs: &["run"],
-        one: "command",
-        many: "commands",
-    },
-    Kind {
         verbs: &["read", "list", "search"],
         one: "read",
         many: "reads",
+    },
+    Kind {
+        verbs: &["run"],
+        one: "command",
+        many: "commands",
     },
 ];
 
@@ -162,10 +162,10 @@ fn kinds(calls: &[&ToolCall], before: Option<&Wrote>) -> String {
 
 /// What stands folded in one muted line: the `earlier` messages of its run,
 /// the project's files it wrote, then its other calls, `· 2 edits ·
-/// 3 commands · 1 failed`. Where that's wider than `width`, only how many
+/// 3 commands · × 1 failed`. Where that's wider than `width`, only how many
 /// others there were, and then how many in all; nothing when there's none of
 /// either.
-pub(super) fn told(
+pub(in crate::tui::view) fn told(
     app: &App,
     calls: &[&ToolCall],
     earlier: usize,
@@ -179,7 +179,7 @@ pub(super) fn told(
     let failures = calls.iter().filter(|c| c.status == StepStatus::Failed);
     let failed = match failures.count() {
         0 => String::new(),
-        n => format!(" · {n} failed"),
+        n => format!(" · × {n} failed"),
     };
     let line = |wrote: Option<&Wrote>, counted: String| {
         let mut row = Folded::default();
@@ -263,7 +263,7 @@ mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{in_shop, screen};
+    use crate::tui::view::tests::{beside, in_shop, screen};
     use forge::columns::wide;
     use forge_proto::{RunStatus, StepStatus};
 
@@ -299,7 +299,7 @@ mod tests {
         ]);
         let text = screen(&app, 120, 32);
         assert!(
-            text.contains("\n     · 1 edit · 1 command · 1 read · 1 failed"),
+            text.contains("│       · 1 edit · 1 read · 1 command · × 1 failed"),
             "{text}"
         );
         for each in ["cargo test", "read     src/lib.rs"] {
@@ -309,10 +309,10 @@ mod tests {
         app.switch_details();
         let text = screen(&app, 120, 32);
         assert!(
-            text.contains("\n     run      cargo test · failed"),
+            text.contains("│       run      cargo test · failed"),
             "{text}"
         );
-        assert!(text.contains("\n     read     src/lib.rs"), "{text}");
+        assert!(text.contains("│       read     src/lib.rs"), "{text}");
         assert!(!text.contains("1 command"), "{text}");
     }
 
@@ -381,15 +381,15 @@ mod tests {
         };
         let folded = |calls: &[(&str, bool)], width| with(0, calls, width);
         for (calls, said) in [
-            (vec![("read_file", false)], "  · 1 read"),
-            (vec![("save_memory", false)], "  · 1 step"),
+            (vec![("read_file", false)], "    · 1 read"),
+            (vec![("save_memory", false)], "    · 1 step"),
             (
                 vec![("save_memory", false), ("ask_bot", true)],
-                "  · 2 steps · 1 failed",
+                "    · 2 steps · × 1 failed",
             ),
             (
                 vec![("ask_bot", false), ("run_command", false)],
-                "  · 1 command · 1 other step",
+                "    · 1 command · 1 other step",
             ),
             (
                 vec![
@@ -397,7 +397,7 @@ mod tests {
                     ("search_files", false),
                     ("edit_file", false),
                 ],
-                "  · 1 edit · 2 reads",
+                "    · 1 edit · 2 reads",
             ),
             (
                 vec![
@@ -405,26 +405,26 @@ mod tests {
                     ("delete_file", true),
                     ("read_skill", false),
                 ],
-                "  · 2 edits · 1 read · 2 failed",
+                "    · 2 edits · 1 read · × 2 failed",
             ),
         ] {
             assert_eq!(folded(&calls, 80), [said]);
         }
         assert_eq!(folded(&[], 80), [] as [&str; 0], "no calls, no line");
         let many = [("run_command", true), ("read_file", false), ("x", false)];
-        let whole = "  · 1 command · 1 read · 1 other step · 1 failed";
-        assert_eq!(folded(&many, wide(whole) - 2), [whole]);
-        let short = "  · 3 steps · 1 failed";
-        assert_eq!(folded(&many, wide(whole) - 3), [short], "a column less");
+        let whole = "    · 1 read · 1 command · 1 other step · × 1 failed";
+        assert_eq!(folded(&many, wide(whole) - 4), [whole]);
+        let short = "    · 3 steps · × 1 failed";
+        assert_eq!(folded(&many, wide(whole) - 5), [short], "a column less");
 
-        let whole = "  · 6 earlier messages · 1 command · 1 read · 1 other step · 1 failed";
-        assert_eq!(with(6, &many, wide(whole) - 2), [whole]);
-        let short = "  · 6 earlier messages · 3 steps · 1 failed";
-        assert_eq!(with(6, &many, wide(whole) - 3), [short]);
-        assert_eq!(with(1, &[], 80), ["  · 1 earlier message"], "no steps");
+        let whole = "    · 6 earlier messages · 1 read · 1 command · 1 other step · × 1 failed";
+        assert_eq!(with(6, &many, wide(whole) - 4), [whole]);
+        let short = "    · 6 earlier messages · 3 steps · × 1 failed";
+        assert_eq!(with(6, &many, wide(whole) - 5), [short]);
+        assert_eq!(with(1, &[], 80), ["    · 1 earlier message"], "no steps");
 
         let wrote = [("edit_file", false), ("write_kept_file", false)];
-        let whole = "  · 2 earlier messages · wrote x · 1 edit";
+        let whole = "    · 2 earlier messages · wrote x · 1 edit";
         assert_eq!(with(2, &wrote, 80), [whole], "what it wrote first");
     }
 
@@ -433,11 +433,19 @@ mod tests {
         let mut app = did(&[]);
         app.update(Msg::Activity(vec![called(1, 20, "r1", "read_file", "x")]));
         let text = screen(&app, 120, 32);
-        let head = text.lines().find(|l| l.contains("✢ developer")).unwrap();
+        let head = text
+            .lines()
+            .map(beside)
+            .find(|l| l.contains("✢  developer"))
+            .unwrap();
         assert!(!head.contains("run #1"), "{head}");
         app.switch_details();
         let text = screen(&app, 120, 32);
-        let head = text.lines().find(|l| l.contains("✢ developer")).unwrap();
+        let head = text
+            .lines()
+            .map(beside)
+            .find(|l| l.contains("✢  developer"))
+            .unwrap();
         assert!(head.contains(" · run #1"), "{head}");
     }
 }

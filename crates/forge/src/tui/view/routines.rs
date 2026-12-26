@@ -323,17 +323,17 @@ mod tests {
                 fired_at_ms: 0,
             }],
         )));
-        let text = screen(&app, 164, 40);
+        let text = screen(&app, 194, 40);
         for said in ["routines", "45 17 * * 1-5", "off after failing"] {
             assert!(text.contains(said), "{said}: {text}");
         }
         let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
         assert!(at("  review ") < at("  board-summary "), "{text}");
         assert!(!text.contains("None starts"), "{text}");
-        for (width, height) in [(164, 40), (90, 34)] {
+        for (width, height) in [(194, 40), (90, 34)] {
             let text = opened(&mut app, width, height);
             // The list beside it says that it's on, and when it starts.
-            let beside = width == 164;
+            let beside = width == 194;
             let opened = text.contains("now      on");
             assert_eq!(opened, !beside, "{text}");
             assert_eq!(text.contains("when     on a commit"), !beside, "{text}");
@@ -354,7 +354,7 @@ mod tests {
     fn a_routines_name_is_drawn_clean() {
         let mut list = listed(None);
         list.routines[1].name = "re\u{1b}[2Jview".into();
-        let text = screen(&on_routines(list), 164, 40);
+        let text = screen(&on_routines(list), 194, 40);
         assert!(text.contains("review "), "{text}");
         assert!(text.contains("routines/review.toml"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
@@ -432,10 +432,10 @@ mod tests {
             "{text}"
         );
         app.update(Msg::Resized {
-            width: 120,
+            width: 150,
             height: 30,
         });
-        let text = screen(&app, 120, 30);
+        let text = screen(&app, 150, 30);
         let next = format!("next {}", near(tomorrow, now));
         assert!(text.contains(&format!("review         {next} ")), "{text}");
         assert!(text.contains("board-summary  off after failing"), "{text}");
@@ -523,7 +523,7 @@ mod tests {
         for project in [None, Some("shop".to_string())] {
             list.routines[1].project = project;
             let app = on_routines(list.clone());
-            let text = screen(&app, 164, 40);
+            let text = screen(&app, 194, 40);
             assert!(text.contains("never edit,"), "{text}");
         }
     }
@@ -564,12 +564,12 @@ mod tests {
             "once for each event",
             "`[routines]`",
         ];
-        let text = screen(&app, 164, 40);
+        let text = screen(&app, 194, 40);
         for said in stays.iter().chain(&machinery) {
             assert!(text.contains(said), "{said}: {text}");
         }
         press(&mut app, KeyCode::Char('v'));
-        assert_eq!(screen(&app, 164, 40), text, "v changes nothing");
+        assert_eq!(screen(&app, 194, 40), text, "v changes nothing");
     }
 
     #[test]

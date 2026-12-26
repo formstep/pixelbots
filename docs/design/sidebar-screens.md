@@ -2,7 +2,7 @@
 
 Drawn by designer for card #194, from the nine drawings Onur accepted on 2026-12-26
 ([sidebar/](sidebar/README.md)). They decide; this says the same in cells, at every size, and settles
-what they left open. Card #196 builds it. The decision is
+what they left open. It's built (card #196). The decision is
 [ADR 58](../../forge/knowledge/adr/0058-places-at-the-left-and-their-views-on-top.md).
 
 It takes the place of these parts of older documents:
@@ -41,7 +41,9 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
   `◆ waiting` and the last three, which stay. Its last row counts the rest, `↓ 9 more`, with `asks you`
   at the right in the accent if a project out of view does.
 - **Nothing waits:** `◆ waiting` with a `muted` `◆` and no number. The narrow header then says nothing of it.
-- **No projects or no bots:** the heading isn't there either. Without a factory only `settings` is.
+- **No projects or no bots:** the heading isn't there either.
+- **Without a factory** only `factory` and `settings` are there. Forge starts on `factory`, with the form that makes one
+  in the page and no views over it: `⏎` puts the keys in the form, `esc` takes them out and keeps what's filled in.
 - **Styles:** headings and the factory's name `muted`. The lit row has the `panel` background over its 29
   cells, `›` in the accent and its name `strong`. The number and `◆ asks you` are in the accent. The line is
   drawn as the edge between two panes is today.
@@ -331,6 +333,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **The bars stay,** though the drawing in a browser has none: `│` before each row of a bot's words, `▌` before
   each of yours (spec §8.4, §17.1). A bot could write a line that looks like yours or Forge's without them.
 - **No clock** after a name, as drawn. It's there with `/details`.
+- **A short chat ends at the prompt:** its blank rows are above the first message. That holds for a project's chat,
+  the factory's and a bot's `setup`. A card's page and the welcome form start at the top. From 30 rows up one blank
+  row stands between the last message and the prompt's rule.
 - **Everything else** in a chat is as it's built: Forge's lines, asks, folds, `↑ previous message`.
 - **Empty:** the page is blank, and the prompt says `Write to shop · @ a bot · / commands`.
 
@@ -472,6 +477,18 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   stands there too, and the prompt's rule says so once sent: `developer is on it · its answer is in the
   factory's chat`. `it reads it when its run ends` is there only while it works, and goes first where it
   doesn't fit; then `@ another bot` goes. The place never goes.
+- **A run in an old chat with one bot** leads to the bot's page: from Waiting the footer says `⏎ open developer`, and
+  `work` opens with that run's row lit if it has one. An interrupted run's row reads like a failed one, with the
+  state `interrupted`. `/memory developer` opens that bot's `memory`.
+- **An open setup** gives the bot a last view, `setup`: its own chat, where forged asks and reads the answers,
+  drawn as any chat, at the newest message. `/setup qa` opens it with the keys in the prompt once the setup has
+  started, and `←/→` reaches it like any view. The lead never has it: its setup is in the factory's chat.
+  - The empty prompt says `Answer qa's setup · /setup qa later puts it off`, and where that doesn't fit only
+    `Answer qa's setup`. The footer says `⏎ send to qa's setup`. `work` and `memory` still write to the
+    factory's chat.
+  - Done or put off, it stays until you leave it, then it's gone from the header and the page opens on `work`.
+    From the moment it closes the prompt writes to the factory's chat and says so. A draft stays in the prompt
+    and is never sent by itself. A setup whose run failed is still open.
 
 ## 4. Waiting
 
@@ -583,7 +600,17 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the
   sidebar a digit does nothing. A new ask in the place of one that went takes no key for a moment, as today.
+- **While the keys are in the sidebar** no ask is lit: no `›`, no panel, the answers' keys `muted`, and the footer says
+  `⏎ answer`.
 - **`⏎`** opens the lit ask's card, or the chat it stands in: `⏎ open shop's chat`. It gives no answer.
+- **The prompt** writes where the ask stands, and Forge puts `@qa` before your words unless you name another bot:
+  `Write to qa about #85 · @ another bot`, and without a card `Write to qa in shop's chat · @ another bot`. What
+  waits for no single bot has `Write to lead · @ another bot`.
+- **Each ask has its own draft,** as each bot's page has. If the ask goes while you write, the prompt stays about it
+  until you send or leave it. Otherwise the draft moves to where it would have gone, with `@qa` written out, under
+  any draft there, and the prompt's rule says `your draft is on #85`.
+- **A mention in an old chat with one bot** shows its message whole above its answers, or `× its message can't be
+  read: ‹why›`.
 - **Nothing waits:** `Nothing waits for you.`, and the prompt says `Write to lead · @ another bot`.
 
 ## 5. The factory's chat
@@ -798,6 +825,17 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 - **At the right** only `● Forge is on`, or what's wrong in its place. How many bots work is no longer said there.
 - **Where it doesn't fit,** hints you can do without go first, then the state shortens to `● on`, then an ask's
   answers go, then the other keys from the end. `esc projects and bots` is `esc back` where that saves a key.
+  In the places under 110 columns the state shortens before `^o what waits` goes. In a chat `@ a bot` and `# a card`
+  go first.
+- **In the sidebar and on a page's views** the footer has the hints drawn here and no others. `alt+⏎` and
+  `↑ reuse…` are only in `/help`. In the page it has the page's keys, without `←/→ screens`, `⇧tab hide`, `/`, `!` and
+  `^q`; `esc` is always there: `esc projects and bots` from 110 columns, `esc back` under that.
+- **`⏎` says what it goes into,** by the page: `cards`, `write`, `answer`, `files`, `documents`, `settings`,
+  `memories`, `activity`, and `read` where a text doesn't fit. Where there's nothing to go into it isn't named.
+- **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right
+  after `⏎ send to …`, while there's something to stop.
+- **What a key on a card came to** is left on the prompt's rule until the next key: `── #64 · ready ──` in `muted`,
+  or `×` and why in `bad`. The words are cut, never the number. A hidden prompt shows for as long as it says this.
 
 ## Without colour
 
@@ -841,9 +879,9 @@ sidebar and in the prompt (where you are, and where your words go).
 - **Not drawn here:** a bot's `instructions`, `permissions` and `skills`. Forge can't send them to the terminal
   yet, so until that's built a bot's header is `work · memory`.
 
-## What other documents say once this is built
+## What other documents say since it's built
 
-These texts go in with #196, as it's built, since those documents say what Forge is today.
+These texts went in with #196, a few of them with more words, and those documents say what holds now.
 
 ### PRODUCT.md
 

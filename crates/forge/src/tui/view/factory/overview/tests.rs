@@ -4,7 +4,7 @@ use crate::tui::app::{App, Msg, Part};
 use crate::tui::factory::Item;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::view::factory::tests::{NARROW, WIDE, acme, in_order, on, says, usage};
-use crate::tui::view::tests::{flat, screen};
+use crate::tui::view::tests::{beside, flat, screen};
 use forge_proto::{RunStatus, RunSummary, WaitReason};
 
 /// The page of [`acme`] in a window `size` big.
@@ -56,33 +56,24 @@ fn the_page_says_what_goes_on_the_most_urgent_first() {
                 "✓ reviewer",
                 "✓ developer",
                 "factory",
-                "bots",
                 "routines",
                 "connections",
-                "usage 412k of 2M tokens",
                 "runs",
                 "log",
             ],
         );
     }
     let app = page(NARROW);
+    // Each bot has its page, and what was used a view.
+    let text = drawn(&app);
+    for row in ["bots", "usage"] {
+        let its = |line: &str| line.trim_start().starts_with(row);
+        assert!(!text.lines().any(its), "{row}: {text}");
+    }
     assert!(line(&app, "ops").ends_with(" failed · cargo test exited 101"));
     assert!(line(&app, "nightly-e2e").ends_with(" qa"), "who it starts");
     let came = line(&app, "reviewer");
     assert!(came.ends_with(" The commit is fine as it is."), "{came}");
-}
-
-/// The factory's own name stands over the list only where the header can't
-/// say it.
-#[test]
-fn the_factory_is_named_once() {
-    let named = |width| {
-        let text = drawn(&page((width, 40)));
-        let header = text.lines().next().expect("a header").contains("acme");
-        (header, text.lines().any(|line| line.trim() == "acme"))
-    };
-    assert_eq!(named(62), (false, true));
-    assert_eq!(named(120), (true, false));
 }
 
 /// What holds a run up is said in its line, by what you can do about it.
@@ -161,7 +152,7 @@ fn a_run_without_a_card_says_what_it_was_asked() {
         (Some("nightly-e2e"), asked.clone(), "nightly-e2e"),
         (None, asked, "please look at the red test"),
         (None, Some("@developer build it".into()), "build it"),
-        (None, None, "from lead's chat"),
+        (None, None, "from the factory's chat"),
     ];
     for (routine, asked, said) in cases {
         let app = with(152, |run| {
@@ -259,7 +250,9 @@ fn a_click_on_a_cards_number_opens_the_card() {
 #[test]
 fn nothing_is_said_twice_on_the_page() {
     let once = |item: &Item, all: &[&str]| {
+        // The sidebar names every bot, whatever the page is about.
         let text = drawn(&on(item, WIDE));
+        let text = text.lines().map(beside).collect::<Vec<_>>().join("\n");
         for said in all {
             assert_eq!(text.matches(said).count(), 1, "{said} by {item:?}: {text}");
         }
@@ -269,13 +262,9 @@ fn nothing_is_said_twice_on_the_page() {
     once(&Item::Run(153), &["The commit is fine", "reviewer"]);
     let nightly = Item::Routine("nightly-e2e".into());
     once(&nightly, &["qa", "tomorrow"]);
-    once(&Item::Page(Part::Bots), &["asks you", "needs connecting"]);
-    let beside = drawn(&on(&Item::Page(Part::Bots), WIDE));
-    assert!(!beside.contains("working"), "{beside}");
-    assert!(!beside.contains("asking you"), "{beside}");
     once(&Item::Page(Part::Routines), &["after failing", "tomorrow"]);
     once(&Item::Page(Part::Connections), &["needs connecting"]);
-    once(&Item::Usage, &["switched itself off", "412k of 2M"]);
+    once(&Item::Usage, &["switched itself off", "of 2M a day"]);
     let runs = drawn(&on(&Item::Page(Part::Runs), WIDE));
     assert!(!runs.contains("run #15"), "they're all listed: {runs}");
 }

@@ -91,6 +91,7 @@ mod tests {
             channel: "@lead".into(),
             text: "split it".into(),
             about: Some(About::Project(Some(61))),
+            bot: None,
         };
         let params = params(Some("acme".into()), &message);
         assert_eq!(params.channel, "@lead");

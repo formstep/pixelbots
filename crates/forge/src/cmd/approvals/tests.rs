@@ -138,7 +138,7 @@ async fn interrupted_runs_are_listed_after_the_asks_with_what_answers_them() {
         run(12, "all", Interrupted),
         run(11, "all", Suspended),
     ];
-    let twelve = "      interrupted  developer (run #12) in the lead's chat: \
+    let twelve = "      interrupted  developer (run #12) in the factory's chat: \
                   forge run resume 12 · forge run discard 12";
     let thirteen = "      interrupted  developer (run #13) in @developer: \
                     forge run resume 13 · forge run discard 13";

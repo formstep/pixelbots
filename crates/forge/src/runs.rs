@@ -288,7 +288,7 @@ mod tests {
         };
         assert_eq!(
             waiting_line(&r),
-            "      interrupted  dev (run #4) in the lead's chat: forge run resume 4 · forge run discard 4"
+            "      interrupted  dev (run #4) in the factory's chat: forge run resume 4 · forge run discard 4"
         );
     }
 
@@ -305,7 +305,7 @@ mod tests {
         };
         assert_eq!(
             line(&r),
-            "#4     × failed     dev              the lead's chat 0 in / 0 out"
+            "#4     × failed     dev              the factory's chat 0 in / 0 out"
         );
         let d = RunDetail {
             run: r,
@@ -352,7 +352,7 @@ mod tests {
         };
         assert_eq!(
             waiting_line(&asks),
-            "      limit        developer (run #4) in the lead's chat: Claude's limit has reset: \
+            "      limit        developer (run #4) in the factory's chat: Claude's limit has reset: \
              may it go on? forge run resume 4 · forge run cancel 4"
         );
         let still = RunSummary {

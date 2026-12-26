@@ -108,7 +108,7 @@ fn the_rule_says_what_only_a_message_that_names_nobody_does() {
 /// Where your message of 14:20 stands: after which text, and its head.
 fn yours(app: &App) -> (String, String) {
     let rows = rows(app, (110, 60));
-    let at = rows.iter().position(|row| row.contains("▌ you 14:20"));
+    let at = rows.iter().position(|row| row.contains("▌ you"));
     let at = at.expect("yours");
     let before = rows[..at].iter().rfind(|row| row.contains("│ "));
     let trimmed = |row: &str| row.trim().trim_start_matches("│ ").to_string();
@@ -123,7 +123,7 @@ fn your_message_to_a_bot_at_work_stands_last_until_its_read() {
     let more = says(83, 4, at(14, 25), "developer", of_its_run, "Quotes are in.");
     app.update(posted(4, &more));
     let read = "Quotes are in.".to_string();
-    let head = "▌ you 14:20";
+    let head = "▌ you";
     let waits = format!("{head} · developer reads it when its run ends");
     assert_eq!(yours(&app), (read.clone(), waits));
     ends(&mut app, RunStatus::Completed);
@@ -414,7 +414,7 @@ pub(crate) fn interrupted() -> App {
 
 #[test]
 fn a_message_during_an_interrupted_run_waits_until_it_works_on() {
-    let head = "▌ you 14:20 · developer reads it when it works on";
+    let head = "▌ you · developer reads it when it works on";
     assert_eq!(yours(&interrupted()).1, head);
 }
 

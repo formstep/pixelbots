@@ -1,6 +1,5 @@
 //! The files a project's bots write (spec §17.2, ADR 55): their list, which
-//! one is lit and its text. Its row on the project's page and the way there
-//! and back are `project`'s, the keys `keys::project_files`', and
+//! one is lit and its text. The keys are `keys::project_files`', and
 //! `view::project::files` draws it.
 //!
 //! A project's list is asked for when you turn to the project and whenever
@@ -10,7 +9,6 @@
 
 use super::app::{App, Connection, Effect, Focus, Request, Screen};
 use super::page_prompt::{About, Said};
-use super::project::At;
 use super::view::{self, Reading};
 use forge_proto::{EventRecord, FileChanged, FileDetail, FileInfo, LEAD_CHAT};
 use serde::Deserialize;
@@ -95,9 +93,10 @@ impl App {
         known.failed.as_deref().filter(|_| known.files.is_empty())
     }
 
-    /// Whether the project's page has a row for them.
-    pub(super) fn has_files_row(&self) -> bool {
-        !self.files_of_project().is_empty() || self.files_unread().is_some()
+    /// Whether `project` has files to show, or some that can't be listed.
+    pub(super) fn has_files(&self, project: &str) -> bool {
+        let known = self.project_files.of.get(project);
+        known.is_some_and(|known| !known.files.is_empty() || known.failed.is_some())
     }
 
     /// The file whose text is shown.
@@ -144,7 +143,7 @@ impl App {
     }
 
     /// The project whose files the runs of the open chat write: its own, and
-    /// in the lead's chat or a bot's the main one, once that's known.
+    /// in the factory's chat or a bot's setup the main one, once that's known.
     pub(super) fn written_for(&self) -> Option<&str> {
         if self.current == LEAD_CHAT || self.current.starts_with('@') {
             return self.projects.main().map(|project| project.name.as_str());
@@ -187,19 +186,18 @@ impl App {
             return Vec::new();
         };
         let mut effects = self.go_to_project(&project);
-        self.go_at(At::Files);
         if let Some(known) = self.project_files.of.get_mut(&project) {
             known.lit = Some(number);
         }
-        effects.extend(self.open_files());
+        self.read_files_anew();
+        effects.extend(self.show(Screen::ProjectFiles, Focus::Within));
         effects
     }
 
-    /// `⏎` on their row: their list, from the top of the lit one's text.
-    pub(super) fn open_files(&mut self) -> Vec<Effect> {
+    /// You come to a project's files: the lit one is read from its top.
+    pub(super) fn read_files_anew(&mut self) {
         self.project_files.from = 0;
         self.project_files.adrift = false;
-        self.show(Screen::ProjectFiles, Focus::Within)
     }
 
     /// What their page shows; after a failure, the list again.
@@ -253,7 +251,6 @@ impl App {
         }
         if none_left {
             self.turn_to(Screen::Project, self.focus);
-            self.go_at(At::Chat);
         }
         if gone.is_some() {
             self.lit_file_removed();

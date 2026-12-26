@@ -5,12 +5,15 @@
 
 use super::Theme;
 use super::rows::Row;
-use super::words::{HANG, MINE, bar};
+use super::words::MINE;
 use crate::tui::composer::{Breaks, Writing};
 use forge::text::one_line;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
+
+/// The columns of its bar, and the blank one after it.
+const HANG: usize = 2;
 
 /// Whether the keys write in a field.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,7 +52,7 @@ impl From<Vec<Row>> for Shown {
 /// The columns of a field `width` columns wide for its text: after its bar,
 /// and with one left at the end for the cursor.
 pub(super) fn room(width: usize) -> usize {
-    width.saturating_sub(usize::from(HANG) + 1).max(1)
+    width.saturating_sub(HANG + 1).max(1)
 }
 
 /// `writing` in rows `width` columns wide, with `empty` said while there's
@@ -72,11 +75,11 @@ pub(super) fn field(
             "" => Span::styled(empty.to_string(), t.muted),
             text => Span::styled(one_line(&text[bytes]), t.text),
         };
-        let spans = [bar(MINE, yours).to_vec(), vec![written]].concat();
-        Row::new(0, spans)
+        let bar = Span::styled(MINE, Theme::solid(yours));
+        Row::new(0, vec![bar, Span::raw(" "), written])
     });
     let cursor = At {
-        column: usize::from(HANG) + column,
+        column: HANG + column,
         row,
     };
     (rows.collect(), cursor)

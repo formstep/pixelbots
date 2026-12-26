@@ -306,6 +306,7 @@ fn a_templates_words_never_pass_for_forges_rows() {
             // Each row's text, with the blanks before it counted.
             let rows: Vec<(usize, &str)> = text
                 .lines()
+                .map(crate::tui::view::tests::beside)
                 .map(|row| {
                     let said = row.trim_start();
                     (row.chars().count() - said.chars().count(), said)

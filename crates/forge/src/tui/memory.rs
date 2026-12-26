@@ -1,15 +1,15 @@
-//! A bot's Memory tab (spec §5.3, §17.2): the notes the bot saved, and
-//! yours, to read, edit, delete and prune. It opens from the bot's chat
-//! (`tab` there, or `/memory`) and holds the keys like a list: arrows pick
-//! a memory, `e` edits it in your editor, `a` writes a new one, `d`
-//! deletes it once you say `y`, `u` lists the least used first, and `tab` or `esc` go
-//! back to the chat. A memory marked `!` was saved after its run read
-//! untrusted content.
+//! A bot's memory (spec §5.3, §17.2): the notes the bot saved, and yours,
+//! to read, edit, delete and prune. It's a view of the bot's page, which
+//! `/memory` opens too, and holds the keys like a list: arrows pick a
+//! memory, `e` edits it in your editor, `a` writes a new one, `d` deletes
+//! it once you say `y`, and `u` lists the least used first. A memory marked
+//! `!` was saved after its run read untrusted content.
 //!
 //! The selection is held by memory, so one saved or deleted elsewhere
 //! never moves the keys onto another.
 
-use crate::tui::app::{App, Editing, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Editing, Effect, Request};
+use crate::tui::places::View;
 use forge_proto::{MemoryInfo, MemoryList};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -86,21 +86,7 @@ impl App {
             self.note(&format!("there's no bot `{bot}` here"));
             return Vec::new();
         }
-        if self.memory.bot != bot {
-            self.memory = MemoryTab {
-                bot: bot.to_string(),
-                ..MemoryTab::default()
-            };
-        }
-        let mut effects = self.show(Screen::Memory, Focus::Within);
-        effects.push(self.memory.load());
-        effects
-    }
-
-    /// The bot whose chat is open, if a bot's chat is.
-    pub(crate) fn chat_bot(&self) -> Option<&str> {
-        let bot = self.current.strip_prefix('@')?;
-        self.bots.iter().any(|b| b.id == bot).then_some(bot)
+        self.go_to_bot(bot, View::Memory)
     }
 
     /// forged listed `bot`'s memories.
@@ -117,12 +103,7 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.pick_memory(-1),
             KeyCode::Down | KeyCode::Char('j') => self.pick_memory(1),
-            // Its other tab, wherever `/memory` was typed.
-            KeyCode::Tab | KeyCode::BackTab => {
-                let chat = format!("@{}", self.memory.bot);
-                return self.go_to_chat(&chat, Focus::Navigating);
-            }
-            KeyCode::Esc => return self.show(Screen::Chat, Focus::Navigating),
+            KeyCode::Esc => self.go_out(),
             KeyCode::Char('e') => {
                 if let Some(m) = current {
                     return vec![Effect::Edit(Editing::Memory(MemoryEdit {
@@ -167,8 +148,9 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::places::Place;
 
     pub(crate) fn memory(id: i64, text: &str) -> MemoryInfo {
         MemoryInfo {
@@ -205,39 +187,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_bots_memory_opens_from_its_chat_and_goes_back_to_it() {
+    fn a_bots_memory_is_a_view_of_its_page_and_esc_leads_out_of_it() {
         let mut app = with_bots();
-        app.current = "@developer".into();
-        app.focus = Focus::Navigating;
-        assert_eq!(press(&mut app, KeyCode::Tab), [loads(false)]);
+        let place = Place::Bot("developer".into());
+        app.go_to_view(&place, Some(View::Work), Focus::Navigating);
+        assert!(press(&mut app, KeyCode::Right).contains(&loads(false)));
         assert_eq!(
             (app.screen, app.memory.bot.as_str()),
             (Screen::Memory, "developer")
         );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus, Focus::Within);
         assert_eq!(press(&mut app, KeyCode::Esc), []);
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
-        // From the lead's chat, which every bot is in, tab does nothing.
-        app.current = "all".into();
-        assert_eq!(press(&mut app, KeyCode::Tab), []);
-        assert_eq!(app.screen, Screen::Chat);
+        assert_eq!((app.screen, app.focus), (Screen::Memory, Focus::Navigating));
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.screen, Screen::Work);
         assert_eq!(app.open_memory("nobody"), []);
-    }
-
-    #[test]
-    fn tab_goes_from_a_bots_memory_to_its_chat_and_esc_from_there_to_where_you_asked() {
-        let mut app = with_bots();
-        app.current = "all".into();
-        app.open_memory("developer");
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(
-            (app.screen, app.current.as_str()),
-            (Screen::Chat, "@developer")
-        );
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(app.screen, Screen::Memory);
-        press(&mut app, KeyCode::Tab);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
+        assert_eq!(app.screen, Screen::Work, "it says so where you are");
     }
 
     #[test]

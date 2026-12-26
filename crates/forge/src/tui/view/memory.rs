@@ -1,17 +1,15 @@
-//! A bot's Memory tab (spec §5.3, §17.2): the bot's page tabs
-//! `chat · memory`, then its memories, one line each, and what the selected
-//! one's line has no room for under them. `!` marks a memory saved after its
+//! A bot's memory (spec §5.3, §17.2): its memories, one line each, and what
+//! the selected one's line has no room for under them. `!` marks a memory saved after its
 //! run read untrusted content. A memory's id, run, tags and use show with the
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
-use super::chrome::{TAB_GAP, part, tabs};
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
 use super::{MARGIN, PICKED, ROOMY, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
-use crate::tui::spots::{List, Listed, Pane, Target};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge::when::clock;
@@ -35,24 +33,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     app.spots.pane(area, Pane::List);
     let tab = &app.memory;
     let bot = clean(&tab.bot);
-    let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
-    let chat = Target::BotChat(format!("@{}", tab.bot));
-    let tab_rows = Rect {
-        height: 2.min(page.height),
-        ..inside(page)
-    };
-    let own = part(tab_rows, 0, wide("chat") + TAB_GAP / 2);
-    app.spots.note(own, chat);
-    let mut rows = vec![
-        Row::new(MARGIN, spans),
-        Row::new(
-            MARGIN,
-            vec![
-                Span::raw(" ".repeat(from)),
-                Span::styled("━".repeat(usize::from(under)), t.accent),
-            ],
-        ),
-    ];
+    let mut rows = Vec::new();
     let Some(list) = &tab.list else {
         let loading = format!("Loading {bot}'s memories…");
         rows.push(Row::text(MARGIN, loading, t.muted));
@@ -253,7 +234,6 @@ mod tests {
     #[test]
     fn a_bots_memory_lists_its_notes_and_shows_the_selected_one_in_full() {
         let mut app = with_bots();
-        app.open("@developer");
         app.open_memory("developer");
         let shot = screen(&app, 100, 24);
         assert!(shot.contains("Loading developer's memories…"), "{shot}");
@@ -274,7 +254,7 @@ mod tests {
         }
         let shot = screen(&app, 100, 24);
         for said in [
-            "chat  memory",
+            "developer   work  memory",
             "newest first",
             "› ",
             "Seed the test database first.",
@@ -312,13 +292,12 @@ mod tests {
     }
 
     /// The picked memory is lit across its pane with the mark in the margin,
-    /// as every list's row is, and its `chat` tab goes back to the chat.
+    /// as every list's row is, and a click on the header's other view goes there.
     #[test]
-    fn a_memory_is_picked_as_in_any_list_and_chat_is_a_click_away() {
+    fn a_memory_is_picked_as_in_any_list_and_its_work_is_a_click_away() {
         use crate::tui::app::Msg;
         use crate::tui::mouse::tests::click_on;
         let mut app = with_bots();
-        app.open("@developer");
         app.open_memory("developer");
         app.update(Msg::Resized {
             width: 100,
@@ -341,9 +320,8 @@ mod tests {
         assert_eq!(shown[(1, picked)].symbol(), "›");
         assert_eq!(shown[(3, picked)].symbol(), "S", "on the text's edge");
 
-        click_on(&mut app, "chat  memory");
-        let at = (app.screen, app.current.as_str());
-        assert_eq!(at, (Screen::Chat, "@developer"));
+        click_on(&mut app, "work  memory");
+        assert_eq!(app.screen, Screen::Work);
     }
 
     /// Without its details a memory still says whether you wrote or edited

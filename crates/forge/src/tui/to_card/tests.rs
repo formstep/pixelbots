@@ -9,6 +9,7 @@ use crate::tui::composer::ComposerMode;
 use crate::tui::keys::tests::{hint_line, planned, press, type_text, with_bots};
 use crate::tui::mouse::tests::{click, click_on};
 use crate::tui::page_prompt::tests::PAGES;
+use crate::tui::places::View;
 use crate::tui::view::tests::screen;
 use forge_proto::BoardInfo;
 use ratatui::crossterm::event::KeyCode;
@@ -119,13 +120,20 @@ pub(crate) fn in_chat(channel: &str, text: &str) -> App {
     wrote(app, text)
 }
 
+/// `bot`'s page with `text` written in its prompt.
+pub(crate) fn at_bot(bot: &str, text: &str) -> App {
+    let mut app = with_bots();
+    app.go_to_bot(bot, View::Work);
+    wrote(app, text)
+}
+
 /// A message to developer's card #61 from everywhere you can write one, and
 /// where that is. On the board the picked card is the one it's about.
 fn from_everywhere() -> Vec<(&'static str, App, u64)> {
     let named = "@developer take #61";
     let mut all = vec![
-        ("the lead's chat", in_chat("all", named), 61),
-        ("its chat", in_chat("@developer", "take #61"), 61),
+        ("the factory's chat", in_chat("all", named), 61),
+        ("its page", at_bot("developer", "take #61"), 61),
     ];
     for (name, page, _) in PAGES {
         let (text, card) = match name {
@@ -273,34 +281,35 @@ fn it_is_said_until_you_write_again_or_change_the_chat() {
     let mut app = after();
     press(&mut app, KeyCode::Esc);
     assert!(app.page_said().is_some(), "moving around isn't leaving");
+    press(&mut app, KeyCode::Tab);
     type_text(&mut app, "x");
     assert_eq!(app.page_said(), None);
 
     let mut app = after();
-    app.open("@developer");
+    app.open("shop");
     assert_eq!(app.page_said(), None);
 
     // You left before forged had answered: it's no news there.
     let mut app = in_chat("all", "@developer take #61");
     let message = enter(&mut app, preview(Comes::Run, 61));
     press(&mut app, KeyCode::Enter);
-    app.open("@developer");
+    app.open("shop");
     let answer = Ok(posted(Comes::Run, 61));
     app.update(Msg::Posted { message, answer });
     assert_eq!(app.page_said(), None);
 }
 
-/// The bot of the chat you write in is one you name, so forged is asked
-/// where a message goes that names a card and nobody.
+/// The bot whose page you write on is one you name, so forged is asked where
+/// a message goes that names a card and nobody.
 #[test]
-fn a_bots_chat_asks_where_a_message_with_a_card_goes_and_sends_the_rest() {
-    let mut app = in_chat("@developer", "what's #61 about?");
+fn a_bots_page_asks_where_a_message_with_a_card_goes_and_sends_the_rest() {
+    let mut app = at_bot("developer", "what's #61 about?");
     let effects = press(&mut app, KeyCode::Enter);
     let [Effect::Request(Request::Preview(message))] = &*effects else {
         panic!("forged isn't asked: {effects:?}");
     };
     let mut stays = preview(Comes::Run, 61);
-    (stays.mentioned, stays.channel) = (false, "@developer".into());
+    (stays.mentioned, stays.channel) = (false, "all".into());
     stays.runs[0].card = None;
     let sent = app.update(Msg::Preview {
         message: message.clone(),
@@ -308,14 +317,13 @@ fn a_bots_chat_asks_where_a_message_with_a_card_goes_and_sends_the_rest() {
     });
     assert_eq!(sent, [Effect::Request(Request::Post(message.clone()))]);
 
-    for (channel, text) in [
-        ("@developer", "run #61 failed"),
-        ("all", "see #61, all of you"),
+    for (mut app, text) in [
+        (at_bot("developer", "run #61 failed"), "a run's number"),
+        (in_chat("all", "see #61, all of you"), "to nobody"),
     ] {
-        let mut app = in_chat(channel, text);
         let effects = press(&mut app, KeyCode::Enter);
         let posts = matches!(effects[..], [Effect::Request(Request::Post(_))]);
-        assert!(posts, "{channel}, {text}: {effects:?}");
+        assert!(posts, "{text}: {effects:?}");
     }
 }
 

@@ -1,6 +1,6 @@
 //! The factory page (spec §10.4, §17.2): what goes on in the factory, in one
-//! list with what's picked in full beside it, and the lists that opens: the
-//! bots, the routines and the connections. The runs and the log, which it
+//! list with what's picked in full beside it, the lists that opens, of the
+//! routines and the connections, and what was used. The runs and the log, which it
 //! opens too, have keys of their own. Which lines the first list has is
 //! `overview`'s. Nothing here changes the factory: what's yours by key are
 //! the stops, a routine's switch and pausing them all.
@@ -22,8 +22,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 pub enum Item {
     /// A run, by its number.
     Run(u64),
-    /// A bot, by its id.
-    Bot(String),
     /// A routine, by its name.
     Routine(String),
     /// An MCP server, by its id.
@@ -38,7 +36,6 @@ impl Item {
     fn listed_on(&self) -> Option<Part> {
         match self {
             Self::Run(_) => Some(Part::Runs),
-            Self::Bot(_) => Some(Part::Bots),
             Self::Routine(_) => Some(Part::Routines),
             Self::Connection(_) => Some(Part::Connections),
             Self::Usage | Self::Page(_) => None,
@@ -52,8 +49,7 @@ pub struct FactoryPage {
     pub part: Part,
     /// What's picked in the page's first list, while it's listed.
     picked: Option<Item>,
-    /// What's picked in the list of bots, routines or connections that's
-    /// open.
+    /// What's picked in the list of routines or connections that's open.
     within: Option<Item>,
     /// The list the runs were opened from, which esc goes back to.
     pub back: Part,
@@ -108,10 +104,7 @@ impl App {
                 let groups = self.overview().into_iter();
                 groups.flat_map(|group| group.items).collect()
             }
-            Part::Bots => {
-                let bots = self.bots.iter();
-                bots.map(|b| Item::Bot(b.id.clone())).collect()
-            }
+            Part::Used => vec![Item::Usage],
             Part::Routines => {
                 let routines = self.routines.shown().into_iter();
                 routines.map(|a| Item::Routine(a.name.clone())).collect()
@@ -136,8 +129,8 @@ impl App {
                 let page = picked.as_ref().and_then(Item::listed_on);
                 (picked, page.map(Item::Page))
             }
-            Part::Bots | Part::Routines | Part::Connections => (self.factory.within.clone(), None),
-            Part::Runs | Part::Log => (None, None),
+            Part::Routines | Part::Connections => (self.factory.within.clone(), None),
+            Part::Used | Part::Runs | Part::Log => (None, None),
         };
         let mut wanted = [picked, instead].into_iter().flatten();
         let listed = wanted.find(|item| items.contains(item));
@@ -181,11 +174,6 @@ impl App {
         self.runs.iter().find(|r| r.number == number)
     }
 
-    /// The runs of `bot` among the newest, newest first.
-    pub fn runs_of<'a>(&'a self, bot: &'a str) -> impl Iterator<Item = &'a RunSummary> {
-        self.runs.iter().filter(move |r| r.bot == bot)
-    }
-
     /// Open the page on `part` of it, the keys in it, from wherever you
     /// are.
     pub(super) fn open_part(&mut self, part: Part) -> Vec<Effect> {
@@ -200,9 +188,9 @@ impl App {
             self.factory.back = self.factory.part;
         }
         match part {
-            Part::Bots | Part::Routines | Part::Connections => return self.open_list(part, None),
+            Part::Routines | Part::Connections => return self.open_list(part, None),
             Part::Log => self.factory.picked = Some(Item::Page(Part::Log)),
-            Part::Overview | Part::Runs => {}
+            Part::Overview | Part::Used | Part::Runs => {}
         }
         self.show_part(part)
     }
@@ -212,7 +200,7 @@ impl App {
     pub(super) fn show_part(&mut self, part: Part) -> Vec<Effect> {
         self.factory.part = part;
         match part {
-            Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
+            Part::Overview | Part::Used | Part::Routines | Part::Connections => {
                 self.routines.opened();
                 let mut effects = vec![
                     Effect::Request(Request::LoadRuns),
@@ -234,10 +222,11 @@ impl App {
         }
     }
 
-    /// Whether the list with usage's line is on screen. forged reads your
-    /// limits only for whoever asks, so nobody asks from elsewhere.
+    /// Whether what was used is on screen, or the list that says when too
+    /// much was. forged reads your limits only for whoever asks, so nobody
+    /// asks from elsewhere.
     pub(super) fn shows_limits(&self) -> bool {
-        self.screen == Screen::Factory && self.factory.part == Part::Overview
+        self.screen == Screen::Factory && matches!(self.factory.part, Part::Overview | Part::Used)
     }
 
     /// Open the list `part` with `item` picked in it, or its first line.
@@ -381,6 +370,8 @@ impl App {
         match item {
             Item::Page(part) if part.is_list() => return self.open_list(part, None),
             Item::Page(part) => return self.show_part(part),
+            // It has a view of its own.
+            Item::Usage => return self.show_part(Part::Used),
             _ if !view::beside(self) && !self.factory.open => {
                 self.factory.open = true;
                 return Vec::new();
@@ -391,12 +382,11 @@ impl App {
         run.map_or_else(Vec::new, |run| self.go_to_run(run))
     }
 
-    /// The run that's picked, or the newest of the picked bot or routine,
-    /// if the runs' page lists it.
+    /// The run that's picked, or the newest of the picked routine, if the
+    /// runs' page lists it.
     pub fn run_of_item(&self) -> Option<u64> {
         let run = match self.factory_item()? {
             Item::Run(run) => Some(run),
-            Item::Bot(bot) => self.runs_of(&bot).next().map(|r| r.number),
             Item::Routine(name) => {
                 let fires = self.routines.happened(&name)?.ok()?;
                 fires.iter().find_map(|fire| fire.run.map(|r| r.number))
@@ -409,9 +399,19 @@ impl App {
     /// A key in one of the page's lists.
     pub(super) fn list_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.routines.keyed(key.code);
+        let part = self.factory.part;
         match key.code {
             KeyCode::Esc if self.factory.open => self.factory.open = false,
-            KeyCode::Esc if self.factory.part != Part::Overview => return self.leave_part(),
+            KeyCode::Esc if matches!(part, Part::Overview | Part::Used) => self.go_out(),
+            KeyCode::Esc => return self.leave_part(),
+            // It's text to read and no list.
+            KeyCode::Char('k') | KeyCode::Up if part == Part::Used => {
+                self.read_picked(|reading| reading.moved(-1));
+            }
+            KeyCode::Char('j') | KeyCode::Down if part == Part::Used => {
+                self.read_picked(|reading| reading.moved(1));
+            }
+            KeyCode::Enter if part == Part::Used => {}
             KeyCode::Char('k') | KeyCode::Up => return self.step_factory(-1),
             KeyCode::Char('j') | KeyCode::Down => return self.step_factory(1),
             KeyCode::Enter => return self.open_factory_item(),

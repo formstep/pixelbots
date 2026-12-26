@@ -4,8 +4,8 @@
 //! characters, so they can't move the cursor, rewrite the screen, set the
 //! window title or hide links.
 
-/// The lead's chat where nothing says who leads.
-pub const LEADS_CHAT: &str = "the lead's chat";
+/// What the lead's own chat is called: it's the factory's, whoever leads.
+pub const LEADS_CHAT: &str = "the factory's chat";
 
 /// Where something is written as you'd write it, cleaned: a project's chat
 /// as `#shop`, a bot's as `@developer`, a card as `#61`, and the lead's chat

@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 impl App {
     pub(super) fn factory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match self.factory.part {
-            Part::Overview | Part::Bots | Part::Routines | Part::Connections => self.list_key(key),
+            Part::Overview | Part::Used | Part::Routines | Part::Connections => self.list_key(key),
             Part::Runs => self.runs_key(key),
             Part::Log => self.log_key(key),
         }
@@ -145,19 +145,14 @@ mod tests {
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::LoadLog("cargo".into()))]
         );
-        assert_eq!(
-            hint_line(&app),
-            "↑/↓ move · tab ask · ⇧tab hide · f find · esc clear search · \
-             ←/→ screens · / commands · ! shell"
-        );
+        let keys = "↑/↓ move · tab ask · f find · esc clear search";
+        assert_eq!(hint_line(&app), keys);
         assert_eq!(press(&mut app, KeyCode::Esc), [all]);
         assert_eq!(app.factory.part, Part::Log, "it only ends the search");
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(
-            (app.screen, app.focus, app.factory.part),
-            (Screen::Factory, Focus::Within, Part::Overview),
-            "esc leaves no tab"
-        );
+        for focus in [Focus::Within, Focus::Navigating] {
+            press(&mut app, KeyCode::Esc);
+            let at = (app.screen, app.focus, app.factory.part);
+            assert_eq!(at, (Screen::Factory, focus, Part::Overview));
+        }
     }
 }

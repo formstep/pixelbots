@@ -28,8 +28,8 @@ pub enum KeyMode {
     Completing(What),
     /// Writing in the composer.
     Typing(ComposerMode),
-    /// Out of a chat's prompt, or on a screen that has nothing to show yet:
-    /// the arrows scroll, and change the tab.
+    /// Out of the page, or on one that has nothing to show yet: the arrows go
+    /// to other places and views.
     Navigating(Screen),
     /// In a screen's own list or text: letters act on what's selected.
     Within(Screen),
@@ -90,16 +90,16 @@ impl App {
         self.focus_mode()
     }
 
-    /// Whether the ask on screen has the keys: one on a card's page stands
-    /// there as you write to its bot.
+    /// Whether the ask on screen has the keys: one on a card's page, and all
+    /// of Waiting's, stand there as you write under them.
     pub fn ask_has_keys(&self) -> bool {
-        self.screen != Screen::Card || self.focus != Focus::Typing
+        !self.out_of_the_page() && (self.screen == Screen::Chat || self.focus != Focus::Typing)
     }
 
     /// The mode the focus gives, as if no card were shown. A focus the
     /// screen doesn't have is read as the nearest it has.
     pub fn focus_mode(&self) -> KeyMode {
-        let focus = match self.screen.focus(self.focus) {
+        let focus = match self.keys_on() {
             // There's no prompt under a page until there's a factory.
             Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
                 Focus::Within
@@ -111,7 +111,7 @@ impl App {
                 Some(list) => KeyMode::Completing(list.what),
                 None => KeyMode::Typing(self.composer_mode()),
             },
-            Focus::Navigating => KeyMode::Navigating(self.screen),
+            Focus::Navigating | Focus::Places => KeyMode::Navigating(self.screen),
             Focus::Within if self.nothing_to_show() => KeyMode::Navigating(self.screen),
             Focus::Within if self.entering() => KeyMode::Entering(self.screen),
             Focus::Within => KeyMode::Within(self.screen),

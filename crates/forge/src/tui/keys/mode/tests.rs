@@ -20,14 +20,14 @@ use crate::tui::knowledge::tests::knowledge as documents;
 use crate::tui::memory::tests::{listed, memory};
 use crate::tui::new_factory::tests::{asked, naming};
 use crate::tui::not_done::tests as done;
-use crate::tui::overview::tests as overview;
 use crate::tui::page_prompt::tests as prompts;
-use crate::tui::project::At;
+use crate::tui::places::{Place, View};
 use crate::tui::secrets::tests::on_secrets;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::work::tests::at_work;
 use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Instant;
@@ -38,6 +38,10 @@ pub(super) fn keys(hint: &str) -> (Vec<KeyEvent>, bool) {
     let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
     let either = |a, b| (vec![plain(a), plain(b)], false);
     match hint {
+        _ if hint.contains(", ") => {
+            let all = hint.split(", ").flat_map(|key| keys(key).0);
+            (all.collect(), true)
+        }
         "↑/↓" => either(KeyCode::Up, KeyCode::Down),
         "←/→" => either(KeyCode::Left, KeyCode::Right),
         "pgup/pgdn" => either(KeyCode::PageUp, KeyCode::PageDown),
@@ -157,9 +161,7 @@ pub(crate) fn runs(tab: Part) -> App {
 
 fn memories() -> App {
     let mut app = with_bots();
-    app.current = "@developer".into();
-    app.focus = Focus::Navigating;
-    press(&mut app, KeyCode::Tab);
+    app.go_to_bot("developer", View::Memory);
     app.update(listed(vec![
         memory(1, "uses SQLite"),
         memory(2, "port 8080"),
@@ -201,10 +203,19 @@ pub(crate) fn worked() -> App {
     app
 }
 
-/// `shop`'s page, one of two projects', with the keys on its `row`.
-fn on_a_row(row: At) -> App {
+/// `shop`, one of two projects, with the keys on `focus` of its `view`.
+fn in_shop(view: View, focus: Focus) -> App {
     let mut app = on_board();
-    app.go_at(row);
+    app.go_to_view(&Place::Project("shop".into()), Some(view), focus);
+    app
+}
+
+/// `app` in a terminal wide enough for the sidebar.
+fn wide(mut app: App) -> App {
+    app.update(Msg::Resized {
+        width: 120,
+        height: 32,
+    });
     app
 }
 
@@ -237,24 +248,25 @@ fn opened() -> App {
 
 fn card(asks: Vec<forge_proto::ApprovalInfo>) -> App {
     let mut app = with_bots();
+    app.open("shop");
     show(&mut app, asks);
     app
 }
 
 fn permission() -> App {
-    card(vec![ask(7, "all", "cargo test", &["cargo test"])])
+    card(vec![ask(7, "shop", "cargo test", &["cargo test"])])
 }
 
 /// A chat of `messages`, three of which fit on screen at 80×24, and
 /// the card of a mention in message `id`.
 fn mentioned(messages: i64, id: &str) -> App {
-    let mut app = crate::tui::messages::tests::opened(messages, (80, 24));
+    let mut app = crate::tui::messages::tests::opened_in("shop", messages, (80, 24));
     // As it is once an ask comes: `○ starting…` leaves the keys less room.
     app.update(Msg::Connected {
         daemon: "0.1.0".into(),
         factory: "acme".into(),
     });
-    show(&mut app, vec![written_in(mention_ask(8), "all", Some(id))]);
+    show(&mut app, vec![written_in(mention_ask(8), "shop", Some(id))]);
     app
 }
 
@@ -361,30 +373,33 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("navigating the chat", || {
         on(Screen::Chat, Focus::Navigating)
     }),
-    ("navigating the lead's chat, something waits", || {
+    ("navigating the factory's chat, something waits", || {
         let mut app = on(Screen::Chat, Focus::Navigating);
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
         app
     }),
     ("navigating a project's chat", || {
-        overview::in_a_project(Focus::Navigating)
+        in_shop(View::Chat, Focus::Navigating)
     }),
     ("typing in a project's chat", || {
-        overview::in_a_project(Focus::Typing)
+        in_shop(View::Chat, Focus::Typing)
     }),
-    ("navigating the only project's chat", || {
-        let mut app = on(Screen::Chat, Focus::Navigating);
-        app.open("shop");
+    ("on a board's views", || {
+        in_shop(View::Board, Focus::Navigating)
+    }),
+    ("among the places", || in_shop(View::Board, Focus::Places)),
+    ("in the sidebar, on a project", || {
+        wide(in_shop(View::Board, Focus::Navigating))
+    }),
+    ("in the sidebar, on a bot, something waits", || {
+        let mut app = wide(at_work());
+        app.update(Msg::Runs(vec![run(7, "shop", RunStatus::Interrupted)]));
+        app.focus = Focus::Navigating;
         app
     }),
-    ("in all projects", overview::on_projects),
-    ("under all projects, a message", || {
-        prompts::written(overview::on_projects(), "again")
-    }),
-    ("navigating a bot's chat", || {
-        let mut app = on(Screen::Chat, Focus::Navigating);
-        app.current = "@developer".into();
-        app
+    ("in what a bot works on", at_work),
+    ("under a bot's work, a message", || {
+        prompts::written(at_work(), "again")
     }),
     ("navigating the chat, its prompt hidden", || {
         hidden(on(Screen::Chat, Focus::Navigating))
@@ -407,11 +422,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("under the hidden board, after a message", || {
         prompts::sent_from(hidden(on_board()))
     }),
-    ("on the row of a project's chat", || on_a_row(At::Chat)),
-    ("on the row of what a project is about", || {
-        on_a_row(At::About)
-    }),
-    ("on the row of a project's files", || {
+    ("on the views of a project's files", || {
         let mut app = prompts::on_project_files();
         press(&mut app, KeyCode::Esc);
         app
@@ -428,9 +439,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         prompts::written(prompts::on_project_files(), "split it")
     }),
     ("in what a project is about", || {
-        let mut app = on_a_row(At::About);
-        press(&mut app, KeyCode::Enter);
-        app
+        in_shop(View::About, Focus::Within)
     }),
     ("in the board's cards", || {
         let mut app = on_board();
@@ -519,13 +528,14 @@ pub(super) const FIXTURES: &[Fixture] = &[
     }),
     ("a permission ask", permission),
     ("a permission ask no rule can keep", || {
-        card(vec![ask(7, "all", "echo hi", &[])])
+        card(vec![ask(7, "shop", "echo hi", &[])])
     }),
     ("a permission ask not yet seen", || {
         let mut app = with_bots();
+        app.open("shop");
         app.update(Msg::Asks(vec![ask(
             7,
-            "all",
+            "shop",
             "cargo test",
             &["cargo test"],
         )]));
@@ -561,7 +571,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("saying what's missing, empty", || done::saying("")),
     ("saying what's missing", || done::saying("the header")),
     ("waiting, a finished card selected", done::waiting),
-    ("a budget ask", || card(vec![budget_ask(5, "all")])),
+    ("a budget ask", || card(vec![budget_ask(5, "shop")])),
     ("a skill change", || card(vec![skill_change_ask(6)])),
     ("editing an ask's command", || {
         let mut app = permission();
@@ -611,9 +621,9 @@ pub(super) const FIXTURES: &[Fixture] = &[
         press(&mut app, KeyCode::Enter);
         app
     }),
-    ("no factory yet, on all projects", || {
+    ("no factory yet, on the settings", || {
         let mut app = asked();
-        app.show(Screen::Projects, Focus::Within);
+        app.show(Screen::Settings, Focus::Navigating);
         app
     }),
     ("no factory yet, around the screens", || {
@@ -656,9 +666,11 @@ fn on_factory_line(line: &Line) -> App {
 
 /// Hints that name a key which, in that state, does nothing yet: `⏎`
 /// says what it will do once you've written something, or a name that
-/// is somebody's, and a card just drawn what its arrows do a moment
-/// later, so the footer doesn't jump.
+/// is somebody's, a card just drawn what its arrows do a moment later, and a
+/// column with one card what they do in the next, so the footer doesn't
+/// jump.
 const SAID_AHEAD: &[(&str, &str)] = &[
+    ("in the board's cards", "↑/↓"),
     ("typing, empty", "⏎"),
     ("typing in a project's chat", "⏎"),
     ("under the board, empty", "⏎"),
@@ -698,23 +710,29 @@ fn every_key_the_footer_names_does_something() {
 /// themselves or leave it alone. A card or a form that has just come
 /// lets the keys through for a moment, to where you were typing.
 #[test]
-fn shift_tab_hides_the_prompt_only_where_the_footer_says_so() {
+fn shift_tab_hides_the_prompt_wherever_it_isnt_taken() {
     for (name, fixture) in FIXTURES {
         let mut app = fixture();
-        let says = hints::hints(&app).iter().any(|hint| hint.key == "⇧tab");
-        let through = matches!(
+        let taken = matches!(
             app.key_mode(),
-            KeyMode::Card { settled: false, .. }
-                | KeyMode::Install { settled: false }
-                | KeyMode::Launch { settled: false }
+            KeyMode::Card { settled: true, .. }
+                | KeyMode::Install { settled: true }
+                | KeyMode::Launch { settled: true }
+                | KeyMode::Warning
+                | KeyMode::Form
+                | KeyMode::NewFactory
+                | KeyMode::AskEdit(_)
+                | KeyMode::Completing(_)
+                | KeyMode::Entering(_)
         );
-        let (screen, before) = (app.screen, (app.prompt_off, app.prompt_shown()));
+        // An ask on a card's page takes the letters only.
+        let on_a_page = app.card().is_some() && matches!(app.focus_mode(), KeyMode::Within(_));
+        let before = (app.prompt_off, app.prompt_shown());
         // As a terminal sends it.
         app.key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-        // From a bot's memory it goes back to its chat.
         let after = (app.prompt_off, app.prompt_shown());
-        let switched = app.screen == screen && after != before;
-        assert_eq!(switched, says || through, "{name}");
+        let hides = (!taken || on_a_page) && app.has_prompt();
+        assert_eq!(after != before, hides, "{name}");
     }
 }
 
@@ -858,12 +876,11 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
-    // Without a factory any other screen has only the way to the next.
-    for screen in [Screen::Chat, Screen::Projects] {
+    for screen in [Screen::Chat, Screen::Project, Screen::Work] {
         assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
     }
     for screen in [
-        Screen::Projects,
+        Screen::Work,
         Screen::Project,
         Screen::Card,
         Screen::ProjectFiles,

@@ -322,7 +322,7 @@ mod tests {
     /// `said` by a bot, dragged over from its first row to its last in a
     /// terminal `width` columns wide.
     fn copied(said: &str, width: u16) -> String {
-        copied_from(&message(1, "all", "qa", "bot", said), width, "│", "│")
+        copied_from(&message(1, "shop", "qa", "bot", said), width, "│", "│")
     }
 
     /// `message` dragged over from the first row that has `first` to the
@@ -335,17 +335,20 @@ mod tests {
     fn dragged(msg: Msg, width: u16, first: &str, last: &str) -> String {
         let mut app = App::default();
         app.update(Msg::Resized { width, height: 40 });
+        app.open("shop");
         app.update(msg);
         let theme = Theme::plain();
         let shown = buffer(&app, &theme, width, 40);
+        // The page's first column, beside the sidebar where there's one.
+        let page = if width >= 110 { 30 } else { 0 };
         let row = |y: u16| {
-            let cells = (0..width).map(|x| shown[(x, y)].symbol());
+            let cells = (page..width).map(|x| shown[(x, y)].symbol());
             cells.collect::<String>()
         };
         let from = (0..40).find(|y| row(*y).contains(first)).expect(first);
         let to = (0..40).rfind(|y| row(*y).contains(last)).expect(last);
         let button = MouseButton::Left;
-        app.mouse(at(MouseEventKind::Down(button), 0, from));
+        app.mouse(at(MouseEventKind::Down(button), page, from));
         app.mouse(at(MouseEventKind::Drag(button), width - 1, to));
         app.mouse(at(MouseEventKind::Up(button), width - 1, to));
         app.selected_text(&buffer(&app, &theme, width, 40))
@@ -361,14 +364,14 @@ mod tests {
         for width in 60..120 {
             let text = copied(&format!("```sh\n{run}\n```"), width);
             assert_eq!(text, format!("sh\n{run}"), "a block, {width} columns");
-            let shell = message(1, "all", "you", "shell", &shell);
+            let shell = message(1, "shop", "you", "shell", &shell);
             let text = copied_from(&shell, width, "$ rm", "set in");
             assert_eq!(
                 text,
                 format!("$ {run}\n{run}\n    set in"),
                 "in your shell, {width} columns"
             );
-            let asks = Msg::Asks(vec![ask(1, "all", &run, &[])]);
+            let asks = Msg::Asks(vec![ask(1, "shop", &run, &[])]);
             let text = dragged(asks, width, "$ rm", "end");
             assert_eq!(text, format!("$ {run}"), "in an ask, {width} columns");
         }

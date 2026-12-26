@@ -114,9 +114,9 @@ impl App {
         let others: Vec<&str> = others.into_iter().filter(|other| *other != bot).collect();
         let bot = clean(bot);
         Some(match others.as_slice() {
-            [] => format!("not done: {bot} works on with what you write"),
-            [one] => format!("not done: {bot} works on, {} isn't started", clean(one)),
-            _ => format!("not done: {bot} works on, the others aren't started"),
+            [] => format!("not yet: {bot} works on with what you write"),
+            [one] => format!("not yet: {bot} works on, {} isn't started", clean(one)),
+            _ => format!("not yet: {bot} works on, the others aren't started"),
         })
     }
 }

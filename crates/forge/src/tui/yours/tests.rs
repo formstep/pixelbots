@@ -11,7 +11,7 @@ use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
 use crate::tui::messages::Page;
 use crate::tui::messages::tests::{SIZES, older, opened};
 use crate::tui::mouse::tests::{at, click, click_on};
-use crate::tui::view::tests::screen;
+use crate::tui::view::tests::{beside, screen};
 use forge_proto::Actor;
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::layout::Position;
@@ -38,8 +38,12 @@ fn says_previous(app: &App) -> bool {
 /// Which message has its `you` row at the top of the chat.
 fn on_top(app: &App, size: Size) -> i64 {
     let rows = rows(app, size);
-    let top = if size == SMALL { 2 } else { 3 };
-    assert!(rows[top].contains("▌ you "), "{}", rows.join("\n"));
+    // Under the header, and its blank row where there's room for one.
+    let mut under = rows.iter().skip(2);
+    let blank = under.position(|row| !beside(row).trim().is_empty());
+    let top = 2 + blank.expect("a message");
+    assert!(top <= 3, "{}", rows.join("\n"));
+    assert!(rows[top].contains("▌ you"), "{}", rows.join("\n"));
     let said = rows[top + 1].rsplit(' ').next();
     said.and_then(|n| n.parse().ok()).expect("its number")
 }
@@ -184,8 +188,17 @@ fn a_draft_and_its_cursor_stay_as_they_were() {
 
 #[test]
 fn an_open_ask_stays_open_and_unanswered() {
-    let mut app = of_bots(60, &[20, 40]);
-    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    // In a project's chat: the factory's shows no ask.
+    let mut app = of_bots(1, &[]);
+    app.open("shop");
+    app.update(Msg::History {
+        channel: "shop".into(),
+        page: mostly_bots(60, None, &[20, 40]),
+    });
+    show(
+        &mut app,
+        vec![ask(7, "shop", "cargo test", &["cargo test"])],
+    );
     let mode = app.key_mode();
     assert_eq!(ctrl(&mut app, 'p'), []);
     assert_eq!(on_top(&app, SMALL), 40);

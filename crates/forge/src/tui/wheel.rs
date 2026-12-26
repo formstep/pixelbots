@@ -3,10 +3,9 @@
 //! leaves a list and never changes what the keys act for, so turning it
 //! can't make a letter you type an answer.
 
-use super::app::{App, Effect, Part, Screen};
+use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
-use super::project::At;
-use super::spots::Pane;
+use super::spots::{List, Pane};
 use super::view::{self, SettingsWalk};
 use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -74,6 +73,15 @@ impl App {
         let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
         match self.screen {
             _ if pane == Some(Pane::Completions) => self.pick_completion(by),
+            // The lit place stays, also once it's out of view.
+            _ if pane == Some(Pane::Places) => {
+                self.moves.turned = true;
+                let top = self.spots.last_top(List::Places);
+                let to = top.saturating_add_signed(by * NOTCH);
+                self.spots.scrolled(List::Places, to);
+            }
+            // They have the whole screen.
+            _ if self.keys_on() == Focus::Places => {}
             Screen::Chat | Screen::Card => return self.scroll_chat(by * NOTCH),
             Screen::Project => self.wheel_project(by, pane),
             Screen::ProjectFiles if pane == Some(Pane::Text) => {
@@ -89,24 +97,20 @@ impl App {
             Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
             // The item in full, which its keys act on, stays.
             Screen::Waiting => {}
-            Screen::Projects => self.step_overview(by),
+            Screen::Work => self.step_work(by),
             Screen::Memory => self.pick_memory(by),
             Screen::Settings => self.wheel_settings(by),
         }
         Vec::new()
     }
 
-    /// Over a column the keys are its, and move down its cards; elsewhere
-    /// they go row by row.
+    /// Over a column the keys are its, and move down its cards.
     fn wheel_project(&mut self, by: isize, pane: Option<Pane>) {
-        let Some(Pane::Column(column)) = pane else {
-            return self.step_page(by);
-        };
-        if self.card_at().is_some() && self.board.column == column {
-            self.board.step_card(by);
-        } else {
-            self.board.pick_column(column);
-            self.go_at(At::Cards);
+        match pane {
+            Some(Pane::Column(column)) if self.board.column != column => {
+                self.board.pick_column(column);
+            }
+            _ => self.board.step_card(by),
         }
     }
 
@@ -116,7 +120,8 @@ impl App {
             part if part.is_list() && pane == Some(Pane::Text) => {
                 self.read_picked(|reading| reading.moved(by * NOTCH));
             }
-            Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
+            Part::Used => self.read_picked(|reading| reading.moved(by * NOTCH)),
+            Part::Overview | Part::Routines | Part::Connections => {
                 return self.step_factory(by);
             }
             Part::Runs if pane == Some(Pane::Text) => {
@@ -143,7 +148,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Request};
+    use crate::tui::app::{Msg, Request};
     use crate::tui::keys::asks::tests::ask;
     use crate::tui::keys::project::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
@@ -192,6 +197,7 @@ mod tests {
         }));
         let mut app = sized(app, 164, 40);
         let first = app.knowledge.current().map(|a| a.id);
+        let focus = app.focus;
 
         assert!(turn(&mut app, (100, 20), 2).is_empty());
         assert_eq!(app.knowledge.current().map(|a| a.id), first);
@@ -204,7 +210,7 @@ mod tests {
         assert_eq!(app.knowledge.scroll, 6);
 
         // Two notches in one turn: one document is asked for, not two.
-        let effects = turn(&mut app, (10, 20), 2);
+        let effects = turn(&mut app, (40, 20), 2);
         let asked = app.knowledge.current().expect("a document").id;
         assert_ne!(Some(asked), first);
         assert_eq!(
@@ -213,7 +219,7 @@ mod tests {
                 asked
             )))]
         );
-        assert_eq!(app.focus, Focus::Within, "the keys are where they were");
+        assert_eq!(app.focus, focus, "the keys are where they were");
     }
 
     #[test]
@@ -226,12 +232,12 @@ mod tests {
         app.open_part(Part::Runs);
         let mut app = sized(app, 164, 40);
         assert_eq!(
-            turn(&mut app, (10, 20), 3),
+            turn(&mut app, (40, 20), 3),
             [Effect::Request(Request::LoadRun(app.runs[3].number))]
         );
-        turn(&mut app, (10, 20), 9);
+        turn(&mut app, (40, 20), 9);
         assert_eq!(app.run_cursor, 4);
-        turn(&mut app, (10, 20), -9);
+        turn(&mut app, (40, 20), -9);
         assert_eq!((app.run_cursor, app.focus), (0, Focus::Within));
     }
 
@@ -274,21 +280,19 @@ mod tests {
     }
 
     /// Over another column the wheel first takes the keys there, as low as
-    /// they were, then moves down its cards; over the rows it goes through
-    /// them.
+    /// they were, then moves down its cards; over the sidebar it moves none.
     #[test]
     fn on_a_projects_page_it_goes_down_whats_under_it() {
         use crate::tui::project::tests::forty;
         let mut app = sized(forty(), 164, 40);
         for (column, first, next) in [(0, 97, 98), (2, 84, 85), (4, 77, 75)] {
             for card in [first, next] {
-                turn(&mut app, (33 * column + 5, 14), 1);
+                turn(&mut app, (30 + 26 * column + 5, 14), 1);
                 assert_eq!(app.card_at(), Some(card));
             }
         }
-        app.go_at(At::Chat);
         turn(&mut app, (5, 5), 1);
-        assert_eq!(app.at(), At::About);
+        assert_eq!(app.card_at(), Some(75));
     }
 
     /// Beside the list of commands it scrolls the chat; a trackpad still
@@ -353,9 +357,9 @@ mod tests {
         crate::tui::keys::asks::tests::settle(&mut app);
         let first = app.live_card().expect("an ask");
         let mut app = sized(app, 120, 40);
+        turn(&mut app, (5, 5), 1);
+        assert_eq!(app.live_card(), Some(first), "over the sidebar it's left");
         turn(&mut app, (60, 20), 1);
-        assert_eq!(app.live_card(), Some(first), "over its card it's left");
-        turn(&mut app, (60, 3), 1);
         assert_ne!(
             app.waiting_selected(),
             Some(crate::tui::waiting::Item::Ask(first))

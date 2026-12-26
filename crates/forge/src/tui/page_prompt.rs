@@ -1,17 +1,16 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
-//! all projects, a project's pages, the knowledge, the factory and the settings,
-//! so that you can ask a bot from wherever you are; on a card (`card_page`)
-//! it writes there. Here is where such a message goes, what it says it's
+//! every page, so that you can ask a bot from wherever you are; on a card
+//! (`card_page`) it writes there, and on a bot's page or an ask to that bot. Here is where such a message goes, what it says it's
 //! about, and what came of it. Its keys are the composer's (`keys`), and it's
 //! drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
 use super::to_card::{self, Does, Plan};
+use super::waiting::Item;
 use forge::mentions::mentions;
 use forge::text::card_of;
 use forge_proto::{ALL, LEAD_CHAT};
-use std::fmt;
 
 /// What a message written under a page is about: the page, and what's
 /// picked on it if that has a number. Its last line says so. It holds
@@ -19,8 +18,10 @@ use std::fmt;
 /// in your message it would read as yours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum About {
-    /// All projects: which of them is lit, its name would say.
-    Projects,
+    /// What waits on you, and which of it is lit.
+    Waiting(Option<Item>),
+    /// A bot's pages: whose they are, `work` says.
+    Bot,
     /// A project's page or what it's about, and the card that's picked there.
     Project(Option<u64>),
     /// A project's files: the lit one, by its number.
@@ -46,7 +47,8 @@ impl About {
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
             // The page's title says it, or its list, where a file has a name
             // and no number.
-            Self::Projects
+            Self::Waiting(_)
+            | Self::Bot
             | Self::ProjectFile(_)
             | Self::Card(_)
             | Self::Knowledge
@@ -56,17 +58,28 @@ impl About {
         }
     }
 
-    /// The name of the header's tab the page stands under.
-    fn tab(self) -> &'static str {
-        let screen = match self {
-            Self::Projects | Self::Project(_) | Self::ProjectFile(_) | Self::Card(_) => {
-                Screen::Projects
-            }
-            Self::Knowledge => Screen::Knowledge,
-            Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
-            Self::Settings => Screen::Settings,
+    /// The last line of what's posted from the page, which says so. None
+    /// where the message is for a bot or a card, and stands with them. forged
+    /// knows these lines (`forge_core::chat::stop`), so they keep the names
+    /// they have there.
+    pub fn line(self) -> Option<String> {
+        let page = match self {
+            Self::Waiting(_) | Self::Bot | Self::Card(_) => return None,
+            Self::Project(_) | Self::ProjectFile(_) => "projects",
+            Self::Knowledge => "knowledge",
+            Self::Factory | Self::Runs(_) | Self::Log => "factory",
+            Self::Settings => "settings",
         };
-        screen.name()
+        let on = match self {
+            Self::Runs(None) => Some("runs".into()),
+            Self::Log => Some("log".into()),
+            Self::ProjectFile(file) => Some(format!("file {file}")),
+            about => about.picked(),
+        };
+        Some(match on {
+            Some(on) => format!("from {page} · {on}"),
+            None => format!("from {page}"),
+        })
     }
 
     /// Whether `other` is about the same page, whatever is picked there. A
@@ -78,27 +91,6 @@ impl About {
             about => about,
         };
         std::mem::discriminant(&page(self)) == std::mem::discriminant(&page(other))
-    }
-}
-
-impl fmt::Display for About {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "from {}", self.tab())?;
-        match self {
-            Self::Runs(None) => f.write_str(" · runs"),
-            Self::Log => f.write_str(" · log"),
-            Self::ProjectFile(file) => write!(f, " · file {file}"),
-            Self::Projects
-            | Self::Project(_)
-            | Self::Card(_)
-            | Self::Knowledge
-            | Self::Factory
-            | Self::Runs(Some(_))
-            | Self::Settings => match self.picked() {
-                Some(picked) => write!(f, " · {picked}"),
-                None => Ok(()),
-            },
-        }
     }
 }
 
@@ -121,6 +113,11 @@ pub enum Said {
     Gone { card: u64, project: String },
     /// The file you read is one of the project's no more.
     FileRemoved,
+    /// The place you were in, by its name, isn't there any more.
+    PlaceGone(String),
+    /// The ask you had begun to write about went, and your draft is on
+    /// `place` now.
+    DraftMoved(String),
 }
 
 /// What the prompt keeps besides what you write, which is the composer's.
@@ -130,6 +127,9 @@ pub struct PagePrompt {
     /// card or a run that comes meanwhile doesn't change it, but another of a
     /// project's files does once you light it.
     about: Option<About>,
+    /// Where that goes and to whom, if it's about what waits on you: that may
+    /// go meanwhile, and what you write is still for the one who asked.
+    to: Option<(String, Option<String>)>,
     /// Whether you're saying what's missing on a card that isn't done
     /// (`not_done`), while you write.
     pub(super) says_whats_missing: bool,
@@ -162,6 +162,7 @@ impl App {
     pub fn prompt_shown(&self) -> bool {
         let needed = self.focus == Focus::Typing
             || self.page_said().is_some()
+            || self.board_notice().is_some()
             || !matches!(self.composer, Composer::Draft(_));
         self.has_prompt() && (!self.prompt_off || needed)
     }
@@ -201,8 +202,12 @@ impl App {
             return None;
         }
         match self.screen {
-            Screen::Chat | Screen::Waiting | Screen::Memory => None,
-            Screen::Projects => Some(About::Projects),
+            // Once its setup is over, what you write there is for the bot, as
+            // on its other pages.
+            Screen::Chat if self.setup_shown() != self.setup_answered() => Some(About::Bot),
+            Screen::Chat => None,
+            Screen::Waiting => Some(About::Waiting(self.waiting_selected())),
+            Screen::Work | Screen::Memory => Some(About::Bot),
             Screen::Project | Screen::About => Some(About::Project(self.card_at())),
             Screen::ProjectFiles => {
                 let lit = self.lit_file().filter(|_| !self.is_adrift());
@@ -215,7 +220,7 @@ impl App {
                     Some(run) => About::Runs(Some(run.number)),
                     None => About::Factory,
                 },
-                Part::Bots | Part::Routines | Part::Connections => About::Factory,
+                Part::Used | Part::Routines | Part::Connections => About::Factory,
                 Part::Runs => About::Runs(self.selected_run().map(|run| run.number)),
                 Part::Log => About::Log,
             }),
@@ -231,6 +236,11 @@ impl App {
         Some(self.page_prompt.about.filter(|_| writing).unwrap_or(now))
     }
 
+    /// What you began to write is about, wherever the keys are now.
+    pub(super) fn writes_about(&self) -> Option<About> {
+        self.page_prompt.about
+    }
+
     /// What the prompt's rule says of your last `⏎` there.
     pub fn page_said(&self) -> Option<&Said> {
         self.page_prompt.said.as_ref().map(|(said, _)| said)
@@ -244,8 +254,11 @@ impl App {
         // Who a message starts depends on where it's written.
         self.composer.unconfirm();
         self.settle_adrift();
+        let about = self.about_now();
+        let waits = about.filter(|about| matches!(about, About::Waiting(_)));
         self.page_prompt = PagePrompt {
-            about: self.about_now(),
+            about,
+            to: waits.map(|about| (self.page_place(about), self.page_bot(about))),
             ..PagePrompt::default()
         };
         self.focus = Focus::Typing;
@@ -328,19 +341,50 @@ impl App {
     }
 
     /// Where what's written under a page about `about` goes: on the card
-    /// whose page it is, from a project's pages into its chat, and to the
-    /// lead's chat from the pages that show the whole factory.
+    /// whose page it is, from a project's pages into its chat, to where an
+    /// ask stands, and to the factory's chat from every other page.
     pub(super) fn page_place(&self, about: About) -> String {
+        if let Some((place, _)) = self.began_to(about) {
+            return place.clone();
+        }
         match about {
             About::Card(card) => format!("#{card}"),
             About::Project(_) | About::ProjectFile(_) => self.current.clone(),
-            About::Projects
+            About::Waiting(item) => {
+                let place = item.and_then(|item| self.arose_in(item));
+                // What was said to a bot alone has no page any more.
+                let place = place.filter(|place| !place.starts_with('@'));
+                place.unwrap_or(LEAD_CHAT).into()
+            }
+            About::Bot
             | About::Knowledge
             | About::Factory
             | About::Runs(_)
             | About::Log
             | About::Settings => LEAD_CHAT.into(),
         }
+    }
+
+    /// Where what you're writing about `about` was to go when you began, if
+    /// that's kept.
+    fn began_to(&self, about: About) -> Option<&(String, Option<String>)> {
+        let writing = self.focus == Focus::Typing && self.page_prompt.about == Some(about);
+        self.page_prompt.to.as_ref().filter(|_| writing)
+    }
+
+    /// The bot that what's written about `about` is for unless it names
+    /// another: whose page it is, or who asks.
+    pub(super) fn page_bot(&self, about: About) -> Option<String> {
+        if let Some((_, bot)) = self.began_to(about) {
+            return bot.clone();
+        }
+        let bot = match about {
+            About::Bot => Some(self.work.bot.as_str()),
+            About::Waiting(item) => self.who_waits(item?),
+            _ => None,
+        };
+        let known = |bot: &&str| self.bots.iter().any(|known| known.id == *bot);
+        bot.filter(known).map(String::from)
     }
 
     /// Why `text`, written under a page that isn't a card's, can't be sent:
@@ -409,9 +453,10 @@ impl App {
     /// was for, whose prompt says why if you're there. Elsewhere that place
     /// itself does, and also what you wrote if another draft is there.
     pub(super) fn not_posted(&mut self, sent: Outgoing, why: String) {
+        let draft = sent.draft();
         let Outgoing { channel, text, .. } = sent;
-        let here = self.writes_in(&channel);
-        if !self.give_back(&channel, &text) {
+        let here = self.writes_in(&draft);
+        if !self.give_back(&draft, &text) {
             let why = why.trim_end_matches('.').to_string();
             let note = format!("{why}. You wrote: {text}");
             self.note_in(channel.clone(), &note);

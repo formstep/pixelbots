@@ -21,6 +21,7 @@ use super::factory::{self, FactoryPage};
 use super::first_launch::LaunchForm;
 use super::folds::Folds;
 use super::install::InstallForm;
+use super::keys::Moves;
 use super::knowledge::KnowledgeTab;
 use super::log::EventLog;
 use super::memory::MemoryTab;
@@ -93,22 +94,19 @@ pub struct App {
     pub details: Level,
     /// The projects' pages, each as you left it.
     pub(super) pages: super::project::Pages,
-    /// Where a bot's chat was opened from.
-    pub(super) bot_from: super::bot_chat::From,
-    /// The page of all projects.
-    pub(super) overview: super::overview::Overview,
-    /// What the `projects` tab goes back to.
-    pub(super) left_projects: super::tabs::LeftProjects,
+    /// What going from place to place keeps.
+    pub(super) moves: Moves,
+    /// A bot's page.
+    pub(super) work: super::work::WorkPage,
+    /// The bot whose setup is open, as forged last said.
+    pub(super) setup_open: Option<String>,
     /// Which runs stand whole in a chat, and which show their steps.
     pub(super) folds: Folds,
     pub connection: Connection,
     pub projects: Projects,
     pub bots: Vec<BotInfo>,
-    /// The open chat: the lead's, a project by its name, or `@bot` for
-    /// another bot's.
+    /// The open chat: the factory's, or a project by its name.
     pub current: String,
-    /// What's picked in the chat: the lead's chat, or a project.
-    pub(super) picked: String,
     /// Who led when that was last known.
     pub(super) led_by: Option<String>,
     pub logs: HashMap<String, ChatLog>,
@@ -213,15 +211,14 @@ impl Default for App {
             focus: Focus::Typing,
             details: Level::default(),
             pages: super::project::Pages::default(),
-            bot_from: super::bot_chat::From::default(),
-            overview: super::overview::Overview::default(),
-            left_projects: super::tabs::LeftProjects::default(),
+            moves: Moves::default(),
+            work: super::work::WorkPage::default(),
+            setup_open: None,
             folds: Folds::default(),
             connection: Connection::Connecting,
             projects: Projects::default(),
             bots: Vec::new(),
             current: LEAD_CHAT.into(),
-            picked: LEAD_CHAT.into(),
             led_by: None,
             logs: HashMap::new(),
             replies: Replies::default(),
@@ -380,7 +377,7 @@ impl App {
             Msg::Filled(answer) => self.form_answered(*answer),
             Msg::Tick => {
                 self.frame = self.frame.wrapping_add(1);
-                Vec::new()
+                self.rested()
             }
             Msg::ReadAgain => self.out_of_date(),
             Msg::Resized { width, height } => self.resized(width, height),
@@ -477,7 +474,7 @@ impl App {
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();
-        self.asks.reconnected();
+        self.asks.bring_back();
         let mut effects = vec![
             Effect::Request(Request::LoadProjects),
             Effect::Request(Request::LoadBots),
@@ -488,6 +485,7 @@ impl App {
             Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
+            Effect::Request(Request::Setup(super::setups::SetupCall::Open)),
         ];
         // The chat names cards (`#62`) and completes them, so the board
         // is loaded with everything else and kept current from then on.
@@ -552,6 +550,7 @@ impl App {
             channel: self.page_place(about),
             text: text.into(),
             about: Some(about),
+            bot: self.page_bot(about),
         })
     }
 
@@ -566,7 +565,7 @@ impl App {
         match answer {
             Err(why) if still => self.refuse(why),
             // It's a draft there. Changed since, its next `⏎` asks anew.
-            Err(why) if !self.writes_in(&message.channel) => {
+            Err(why) if !self.writes_in(&message.draft()) => {
                 self.note_in(message.channel, &why);
             }
             Ok(preview) if still => {
@@ -633,6 +632,7 @@ impl App {
             "message.posted" => {
                 let mut effects = Vec::new();
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
+                    effects.extend(Self::setup_heard(&m));
                     // Written in, a quiet project is one no more.
                     let project = self.projects.named(&m.channel);
                     if project.is_some_and(|project| project.quiet) {
@@ -716,12 +716,12 @@ impl App {
             // it, and what the day used.
             Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
             Screen::Chat
-            | Screen::Projects
             | Screen::Project
             | Screen::Card
             | Screen::ProjectFiles
             | Screen::Factory
             | Screen::Waiting
+            | Screen::Work
             | Screen::Knowledge
             | Screen::Memory => Vec::new(),
         }
@@ -742,7 +742,7 @@ impl App {
                 factory::Item::Run(number) => self.run_numbered(number),
                 _ => None,
             },
-            Part::Bots | Part::Routines | Part::Connections | Part::Log => None,
+            Part::Used | Part::Routines | Part::Connections | Part::Log => None,
         }
     }
 
@@ -809,14 +809,14 @@ impl App {
         // too, which no bot's status tells of.
         let timed = self.screen == Screen::Factory && self.running() > 0;
         self.bots.iter().any(working)
-            || self.lead_at_work()
+            || self.moves.held.is_some()
             || self.replies.writing().next().is_some()
             || settling
             || timed
             || self.will_say_file_loads()
     }
 
-    /// Bots working right now, for the footer: each once, though it reads
+    /// Bots working right now: each once, though it reads
     /// for your `@all` beside its other work.
     pub fn running(&self) -> usize {
         let at_work = self.runs.iter().filter(|r| r.status == RunStatus::Running);
@@ -852,11 +852,12 @@ impl App {
             Screen::Waiting => return self.waiting_ask(),
             Screen::Card => self.saying_whats_missing().is_none(),
             // A form is where the chat's card goes, and yours to finish.
+            // The factory's has none: what waits there stands on Waiting.
             Screen::Chat => {
                 let form = self.install.is_some()
                     || self.launch.is_some()
                     || self.new_factory_form().is_some();
-                !form && self.card_room()
+                self.current != LEAD_CHAT && !form && self.card_room()
             }
             _ => false,
         };

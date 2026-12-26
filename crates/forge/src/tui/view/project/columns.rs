@@ -6,7 +6,7 @@
 //! view; its mark hangs left of the text, so choosing a card moves no word.
 
 use super::super::rows::{Row, paint_targets};
-use super::super::text::{tail_cut, tail_cut_whole, wrap};
+use super::super::text::{left_out, tail_cut, tail_cut_whole, wrap};
 use super::super::{MARGIN, Theme, avatar, inside, lit};
 use crate::tui::app::App;
 use crate::tui::not_done::whether_done;
@@ -15,7 +15,7 @@ use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::runs::{asks_to_go_on, waits_for_you};
-use forge::text::one_line;
+use forge::text::{clean, one_line};
 use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -40,7 +40,12 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let current = filled.iter().position(|at| *at == app.board.column);
     let shown = shown_columns(current.unwrap_or(0), filled.len(), area.width);
     let hidden = [&filled[..shown.start], &filled[shown.end..]];
-    let over = Vec::from_iter(out_of_view(app, t, hidden, usize::from(inside(area).width)));
+    let over = out_of_view(app, t, hidden, usize::from(inside(area).width));
+    let apart = over.is_some().then(|| vec![Row::blank(); pad]);
+    let over: Vec<_> = over
+        .into_iter()
+        .chain(apart.into_iter().flatten())
+        .collect();
     paint_targets(frame, &app.spots, area, &over);
     let taken = u16::try_from(over.len()).unwrap_or(0).min(area.height);
     let count = u16::try_from(shown.len()).unwrap_or(1).max(1);
@@ -181,22 +186,15 @@ fn column(app: &App, t: &Theme, at: usize, place: Rect, pad: usize) -> Vec<Row> 
     }
     let was = app.spots.last_top(list);
     // A column the keys aren't on stays where it was.
-    let shown = window(&heights(&drawn), at.unwrap_or(was), was, room);
+    let shown = window(&heights(&drawn), at.unwrap_or(was), was, (room, 1 + pad));
     app.spots.scrolled(list, shown.start);
-    let more = cards.len() - shown.len();
-    for (i, card) in drawn
-        .into_iter()
-        .skip(shown.start)
-        .take(shown.len())
-        .enumerate()
-    {
-        if i > 0 {
-            rows.extend(vec![Row::blank(); pad]);
-        }
+    let left = left_out(shown.start, cards.len() - shown.end);
+    for card in drawn.into_iter().skip(shown.start).take(shown.len()) {
         rows.extend(card);
+        rows.extend(vec![Row::blank(); pad]);
     }
-    if more > 0 {
-        rows.push(Row::text(MARGIN, format!("{more} more"), t.muted));
+    if !left.is_empty() {
+        rows.push(Row::text(MARGIN, left, t.muted));
     }
     rows
 }
@@ -207,13 +205,14 @@ fn text(width: u16) -> usize {
 }
 
 /// Which cards show in `room` rows, by their `heights`: all, or those from
-/// card `was` that fit with a row for how many more there are, moved as
-/// far as keeps card `at` in view. Always card `at`, however little fits.
-fn window(heights: &[usize], at: usize, was: usize, room: usize) -> Range<usize> {
+/// card `was` that fit with the rows that `count` how many more there are,
+/// moved as far as keeps card `at` in view. Always card `at`, however little
+/// fits.
+fn window(heights: &[usize], at: usize, was: usize, (room, count): (usize, usize)) -> Range<usize> {
     if heights.iter().sum::<usize>() <= room {
         return 0..heights.len();
     }
-    let room = room.saturating_sub(1);
+    let room = room.saturating_sub(count);
     let fits = |shown: Range<usize>| heights[shown].iter().sum::<usize>() <= room;
     let at = at.min(heights.len() - 1);
     // The first card from which `card` is still in view.
@@ -269,10 +268,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
             } else {
                 avatar::mark(app, t, id)
             };
-            (
-                vec![Span::raw(" "), spark, Span::raw("  ")],
-                app.shown_as(id),
-            )
+            (vec![Span::raw(" "), spark, Span::raw("  ")], clean(id))
         }
         Some(who) => (Vec::new(), one_line(who.name())),
         None => (Vec::new(), "unassigned".into()),
@@ -297,7 +293,7 @@ fn is_at_work_on(app: &App, bot: &str, card: &CardInfo) -> bool {
 
 /// A card's state in its run's tone, except that one whose run is over
 /// waits for you, as an ask does.
-fn style_of(state: &State, t: &Theme) -> Style {
+pub(in crate::tui::view) fn style_of(state: &State, t: &Theme) -> Style {
     match state {
         State::Run { status, .. } | State::Workflow { status, .. } => {
             match forge::glyphs::run(*status).tone {
@@ -314,7 +310,7 @@ fn style_of(state: &State, t: &Theme) -> Style {
 
 /// What shows under a card: that its work didn't come in, once that asks
 /// you what to do, else its [`state`].
-fn state_now(app: &App, card: &CardInfo) -> Option<State> {
+pub(in crate::tui::view) fn state_now(app: &App, card: &CardInfo) -> Option<State> {
     let ask = app.asks.whether_done(card.number).and_then(whether_done);
     let missed = ask.and_then(|done| done.missed.as_ref());
     if missed.is_some_and(|missed| missed.again) {
@@ -344,6 +340,7 @@ mod tests {
     #[test]
     fn the_chosen_card_stays_in_view_with_a_row_for_the_rest() {
         let heights = [3, 4, 3, 3, 4];
+        let window = |heights: &[usize], at, was, room| window(heights, at, was, (room, 1));
         assert_eq!(window(&heights, 4, 0, 17), 0..5, "all fit");
         assert_eq!(
             window(&heights, 0, 0, 11),

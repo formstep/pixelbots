@@ -52,7 +52,7 @@ fn settings(told: Option<Msg>) -> App {
     app
 }
 
-/// Travis's chat, where Forge said two hours ago that your limit is reached,
+/// The factory's chat, where Forge said two hours ago that your limit is reached,
 /// which resets `in_hours`.
 fn chat(switch: Msg, in_hours: i64) -> App {
     const HOUR: i64 = 3_600_000;
@@ -175,7 +175,7 @@ fn the_limit_switch_as_drawn() {
         (
             "a run without a card",
             vec![may(5, "all")],
-            vec!["may developer go on? developer in Travis's chat y go on"],
+            vec!["may developer go on? developer in the factory's chat y go on"],
         ),
         (
             "the lead's own",
@@ -183,10 +183,10 @@ fn the_limit_switch_as_drawn() {
                 bot: "lead".into(),
                 ..may(5, "all")
             }],
-            vec!["may Travis go on? Travis in its own chat y go on"],
+            vec!["may lead go on? lead in the factory's chat y go on"],
         ),
     ] {
-        let says = [vec![one, "› limit may"], says].concat();
+        let says = [vec![one, "forge"], says].concat();
         drawn(
             &format!("Waiting, {name}"),
             |_| waiting(runs.clone()),
@@ -200,8 +200,8 @@ fn the_limit_switch_as_drawn() {
     let now = |size| factory(&Item::Run(152), size, WaitReason::GoOn);
     drawn("the factory", now, &["can go on"]);
     let limits = |size| {
-        let mut app = factory(&Item::Usage, size, WaitReason::Provider);
-        app.factory.open = size.0 < 164;
+        let mut app = factory(&Item::Run(152), size, WaitReason::Provider);
+        app.open_part(Part::Used);
         app
     };
     let asks = "Forge asks you about run #152 once the limit resets.";

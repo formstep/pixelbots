@@ -25,8 +25,13 @@ const FILES: usize = 5;
 /// shows the rest.
 pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: (Level, &str)) {
     let t = card.t;
-    card.title(&finished(d));
     let missed = d.missed.as_ref();
+    // The row over it says of which card.
+    if card.whose.is_some() && missed.is_none() {
+        card.title("finished. Is it done?");
+    } else {
+        card.title(&finished(d));
+    }
     let missed_at = missed.and_then(|missed| missed_at(missed, &clock(missed.at_ms)));
     let from_outside = d.tainted.then(|| {
         let bot = clean(&a.requested_by);

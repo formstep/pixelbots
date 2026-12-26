@@ -357,17 +357,17 @@ mod tests {
         use crate::tui::keys::asks::tests::{ask, settle};
         use crate::tui::project::tests::{cards_of, forty};
         use crate::tui::view::tests::{flat, screen};
-        for key in ['o', 'n'] {
+        for key in [KeyCode::Enter, KeyCode::Char('n')] {
             let mut app = forty();
             cards_of(&mut app, "shop", Vec::new());
             let asked = match key {
-                'o' => ask(7, "#80", "cargo test", &["cargo test"]),
+                KeyCode::Enter => ask(7, "#80", "cargo test", &["cargo test"]),
                 _ => crate::tui::not_done::tests::done_ask(7),
             };
             app.update(Msg::Asks(vec![asked]));
             app.open_waiting();
             settle(&mut app);
-            press(&mut app, KeyCode::Char(key));
+            press(&mut app, key);
             let shown = flat(&screen(&app, 80, 24));
             assert!(shown.contains("the boards are still loading"), "{shown}");
             // What you write here next isn't what's missing on that card.
@@ -408,7 +408,7 @@ mod tests {
         )]));
         app.open_waiting();
         settle(&mut app);
-        press(&mut app, KeyCode::Char('o'));
+        press(&mut app, KeyCode::Enter);
         let shown = flat(&screen(&app, SMALL.0, SMALL.1));
         assert!(shown.contains("the boards are still loading"), "{shown}");
         assert_eq!(*app.place_here(), Place::Newest);
@@ -446,7 +446,7 @@ mod tests {
 
     /// Anything but a project's whole name is sent, or filled in, as before.
     #[test]
-    fn enter_on_a_project_alone_opens_it_as_the_page_of_all_projects_does() {
+    fn enter_on_a_project_alone_opens_its_board() {
         let mut app = with_cards();
         type_text(&mut app, "#launc");
         assert!(hint_line(&app).contains("⏎ complete"), "half a name");
@@ -465,9 +465,7 @@ mod tests {
             effects.any(|e| matches!(e, Effect::Request(Request::Post(_))))
         };
         assert!(!sends(&effects), "{effects:?}");
-        let mut listed = with_cards();
-        listed.go_to_project("launch");
-        assert_eq!((app.at(), app.focus), (listed.at(), listed.focus));
+        assert_eq!(app.focus, Focus::Within, "the keys are on its cards");
 
         // Another row picked goes in; so written out it opens.
         let mut app = with_cards();

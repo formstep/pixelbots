@@ -1,10 +1,14 @@
-//! What you began to write, by where it goes (spec §17.3): the lead's chat,
-//! which the pages that write to him share, each project and each card keep
-//! their own. The composer holds the one of the place you're in, and the
-//! others wait here until you're back. Nothing written for one place is ever
-//! in the prompt of another.
+//! What you began to write, by where it goes (spec §17.3): the factory's
+//! chat, which the pages that write to the lead share, each project, each
+//! card, each bot's page and each bot that asks keep their own. The composer
+//! holds the one of the place you're in, and the others wait here until
+//! you're back. Nothing written for one place is ever in the prompt of
+//! another; only what you wrote about an ask goes on to where that stood, once
+//! the ask is gone.
 
-use super::app::{App, Composer};
+use super::app::{App, Composer, Screen};
+use super::composer::draft_for;
+use super::page_prompt::{About, Said};
 use forge_proto::LEAD_CHAT;
 use std::collections::HashMap;
 
@@ -26,20 +30,95 @@ impl Default for Drafts {
 }
 
 impl App {
-    /// Where what you write now goes, sent or not.
+    /// Where what you write now goes, sent or not, and to whom.
     fn writes_to(&self) -> String {
-        match self.about_now() {
-            Some(about) => self.page_place(about),
+        match self.page_about() {
+            Some(about) => {
+                let bot = self.page_bot(about);
+                draft_for(&self.page_place(about), bot.as_deref())
+            }
             None => self.current.clone(),
         }
     }
 
-    /// The composer holds the draft of the place you're in.
+    /// The composer holds the draft of the place you're in, and what you
+    /// began to write about an ask that went is where it stood.
     pub(super) fn settle_draft(&mut self) {
         let here = self.writes_to();
-        if here == self.drafts.of {
-            return;
+        if here != self.drafts.of {
+            self.turn_drafts_to(here);
         }
+        self.move_drafts_of_gone_asks();
+    }
+
+    /// What you wrote to a bot about its ask stands in the draft of the chat
+    /// or the card that was in, with the bot named, once the ask is gone. In
+    /// the factory's chat it's the bot's page that keeps it.
+    fn move_drafts_of_gone_asks(&mut self) {
+        let asked: Vec<String> = self
+            .waiting_items()
+            .into_iter()
+            .map(|item| {
+                let about = About::Waiting(Some(item));
+                draft_for(&self.page_place(about), self.page_bot(about).as_deref())
+            })
+            .collect();
+        let goes = |of: &String| {
+            let (_, place) = of.strip_prefix('@')?.split_once(' ')?;
+            let gone = place != LEAD_CHAT && !asked.contains(of);
+            gone.then(|| of.clone())
+        };
+        let gone: Vec<String> = self.drafts.kept.keys().filter_map(goes).collect();
+        for of in gone {
+            let Some(draft) = self.drafts.kept.remove(&of) else {
+                continue;
+            };
+            if let Some((bot, place)) = of.split_once(' ') {
+                self.add_to_draft(place, &format!("{bot} {}", draft.text()));
+                if self.screen == Screen::Waiting {
+                    self.say_on_page(Said::DraftMoved(place.into()));
+                }
+            }
+        }
+    }
+
+    /// `text` under what you began to write for `place`.
+    fn add_to_draft(&mut self, place: &str, text: &str) {
+        let under = |was: &Composer| {
+            let whole = match was.text() {
+                "" => text.to_string(),
+                was => format!("{was}\n{text}"),
+            };
+            Composer::from(whole.as_str())
+        };
+        if self.drafts.of == place && matches!(self.composer, Composer::Draft(_)) {
+            self.composer = under(&self.composer);
+        } else {
+            let kept = self.drafts.kept.entry(place.into()).or_default();
+            *kept = under(kept);
+        }
+    }
+
+    /// `bot`'s setup is over, and what you began to answer it is for its page
+    /// now, under any draft there. Is it in the prompt, it stays in it.
+    pub(super) fn keep_answer_to_setup(&mut self, bot: &str) {
+        let (was, now) = (format!("@{bot}"), draft_for(LEAD_CHAT, Some(bot)));
+        if self.drafts.of == was {
+            self.composer.unconfirm();
+            let begun = self.composer.text().to_string();
+            self.drafts.of.clone_from(&now);
+            if let Some(earlier) = self.drafts.kept.remove(&now) {
+                self.composer = earlier;
+                if !begun.is_empty() {
+                    self.add_to_draft(&now, &begun);
+                }
+            }
+        } else if let Some(begun) = self.drafts.kept.remove(&was) {
+            self.add_to_draft(&now, begun.text());
+        }
+    }
+
+    fn turn_drafts_to(&mut self, here: String) {
         self.composer.unconfirm();
         let draft = self.drafts.kept.remove(&here).unwrap_or_default();
         let was = std::mem::replace(&mut self.composer, draft);

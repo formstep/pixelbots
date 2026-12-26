@@ -32,16 +32,25 @@ pub fn page(channel: &str, newest: i64, before: Option<i64>) -> Page {
     Page::new((from..=until).map(|seq| said(channel, seq)).collect())
 }
 
-/// The lead's chat, holding `newest` messages, as it opens in a terminal of `size`.
+/// The factory's chat, holding `newest` messages, as it opens in a terminal of `size`.
 pub fn opened(newest: i64, size: Size) -> App {
+    opened_in("all", newest, size)
+}
+
+/// The same of the chat `channel`.
+pub fn opened_in(channel: &str, newest: i64, size: Size) -> App {
     let mut app = with_bots();
     let (width, height) = size;
     app.update(Msg::Resized { width, height });
-    read(&mut app, newest);
+    app.open(channel);
+    app.update(Msg::History {
+        channel: channel.into(),
+        page: page(channel, newest, None),
+    });
     app
 }
 
-/// The newest page of the lead's chat comes.
+/// The newest page of the factory's chat comes.
 fn read(app: &mut App, newest: i64) {
     app.update(Msg::History {
         channel: "all".into(),
@@ -50,8 +59,13 @@ fn read(app: &mut App, newest: i64) {
 }
 
 pub fn older(app: &mut App, answer: Result<Page, String>) {
+    older_in(app, "all", answer);
+}
+
+/// Older messages of the chat `channel` come, or why they don't.
+pub fn older_in(app: &mut App, channel: &str, answer: Result<Page, String>) {
     app.update(Msg::Older {
-        channel: "all".into(),
+        channel: channel.into(),
         answer,
     });
 }
@@ -413,15 +427,13 @@ fn in_place(place: &str) -> App {
 fn whats_said_is_loading_then_there_or_why_it_isnt() {
     use crate::tui::theme::Theme;
     use crate::tui::view::tests::buffer;
-    const NOTHING: &str = "Nothing here yet.";
     let why = "the database is busy with another write that holds all of the messages.";
     for (place, other) in [("shop", "#83"), ("#83", "shop")] {
         let mut app = in_place(place);
         let right = |app: &App| rows(app, (80, 24));
         let has = |app: &App, says: &str| right(app).iter().any(|row| row == says);
-        let loading = "     loading what was said…";
+        let loading = "       loading…";
         assert!(has(&app, loading), "{place}: {:#?}", right(&app));
-        assert!(!has(&app, &format!("     {NOTHING}")), "{place}");
         unread(&mut app, other, "elsewhere");
         assert!(has(&app, loading), "{place}: only {other} failed");
 
@@ -429,13 +441,13 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
         let shown = right(&app);
         let at = shown
             .iter()
-            .position(|row| row.starts_with("     × what was"));
+            .position(|row| row.starts_with("       × what was"));
         let at = at.unwrap_or_else(|| panic!("{place}: {shown:#?}"));
         assert_eq!(
             shown[at..at + 2],
             [
-                "     × what was said didn't load: the database is busy with another write",
-                "       that holds all of the messages",
+                "       × what was said didn't load: the database is busy with another write",
+                "         that holds all of the messages",
             ],
             "{place}: whole, under its first word"
         );
@@ -448,7 +460,13 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
 
         none_said(&mut app, place);
         assert!(!right(&app).concat().contains("didn't load"), "{place}");
-        assert_eq!(has(&app, &format!("     {NOTHING}")), place == "shop");
+        assert!(!has(&app, loading), "{place}");
+        if place == "shop" {
+            let shown = right(&app);
+            let page = shown[2..].iter().take_while(|row| !row.starts_with('─'));
+            let page: String = page.map(String::as_str).collect();
+            assert_eq!(page.trim(), "", "a chat with nothing in it is blank");
+        }
     }
 }
 

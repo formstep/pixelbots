@@ -161,7 +161,7 @@ fn only_forge_says_that_your_limit_is_reached() {
 }
 
 #[test]
-fn the_runs_that_may_go_on_are_one_item_after_the_asks() {
+fn the_runs_that_may_go_on_are_one_item_among_the_asks() {
     let mut app = waiting(vec![
         run(9, "all", RunStatus::Interrupted),
         may(4, "all"),
@@ -169,7 +169,8 @@ fn the_runs_that_may_go_on_are_one_item_after_the_asks() {
         may_on(5, 86, "Pair on the same network"),
     ]);
     show(&mut app, vec![ask(1, "all", "cargo test", &["cargo test"])]);
-    let items: Vec<Item> = app.waiting_items().into_iter().map(|(_, i)| i).collect();
+    let mut items = app.waiting_items();
+    items.sort_by_key(|item| format!("{item:?}"));
     assert_eq!(items, [Item::Ask(1), Item::GoOn, Item::Run(9)]);
     assert_eq!(app.waiting(), 3, "the runs count as one");
 }
@@ -179,7 +180,7 @@ fn y_lets_every_run_go_on_that_the_item_counted_and_no_other_key_does() {
     let two = vec![may(4, "all"), may_on(3, 83, "Semicolons, not commas")];
     let mut app = waiting(two.clone());
     assert_eq!(app.waiting_selected(), Some(Item::GoOn));
-    let keys = "y go on · esc back to the chat";
+    let keys = "y go on · tab write · esc back";
     assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
     app.drawn(Instant::now());
     assert_eq!(press(&mut app, KeyCode::Char('y')), [], "just come up");

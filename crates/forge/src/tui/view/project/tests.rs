@@ -3,13 +3,11 @@
 
 use super::super::tests::{buffer, screen};
 use super::*;
-use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{Focus, Msg, Screen};
 use crate::tui::board::tests::{card, five, running, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::press;
-use crate::tui::messages::tests::none_said;
 use forge_proto::{
     Actor, BoardColumn, BoardInfo, CardColumn, CardInfo, CardWorkflowRun, ColumnInfo, RunStatus,
     WorkflowStatus,
@@ -209,7 +207,6 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
     ] {
         let number = format!("#{} ", card.number);
         cards_are(&mut app, vec![card]);
-        app.go_at(At::Chat);
         let drawn = buffer(&app, &t, 164, 44);
         let rows: Vec<_> = drawn.content().chunks(164).collect();
         let text = |row: &[ratatui::buffer::Cell]| {
@@ -289,17 +286,17 @@ fn choosing_a_card_lights_it_across_its_column_and_moves_no_word() {
     let mut app = on_board();
     let t = Theme::color();
     let unmarked = |app: &App| {
-        let shown = screen(app, 161, 44).replace('›', " ");
+        let shown = screen(app, 191, 44).replace('›', " ");
         let rows = shown.lines().skip_while(|l| !l.contains("backlog 2"));
         rows.take(12).map(str::to_string).collect::<Vec<_>>()
     };
     let first = unmarked(&app);
-    let shown = screen(&app, 161, 44);
+    let shown = screen(&app, 191, 44);
     let y = shown.lines().position(|l| l.contains("› #64"));
     let y = u16::try_from(y.expect("#64")).expect("on the screen");
-    let painted = buffer(&app, &t, 161, 44);
+    let painted = buffer(&app, &t, 191, 44);
     let lit = |x: u16| Some(painted[(x, y)].bg) == t.picked.bg;
-    assert_eq!([0, 39, 41].map(lit), [true, true, false]);
+    assert_eq!([30, 69, 71].map(lit), [true, true, false]);
     for key in [KeyCode::Down, KeyCode::Right, KeyCode::Right] {
         press(&mut app, key);
         assert_eq!(unmarked(&app), first);
@@ -307,34 +304,11 @@ fn choosing_a_card_lights_it_across_its_column_and_moves_no_word() {
 }
 
 #[test]
-fn what_a_key_came_to_stands_by_the_projects_name() {
+fn what_a_key_came_to_stands_on_the_prompts_rule() {
     let mut app = on_board();
     app.board.notice = Some(Notice::news("#64 · ready".into()));
     let shown = screen(&app, 80, 24);
-    assert!(shown.contains("\n   shop   #64 · ready\n"), "{shown}");
-}
-
-#[test]
-fn the_chats_row_has_its_newest_message_and_who_wrote_it() {
-    let mut app = on_board();
-    let row = |app: &App| {
-        let shown = screen(app, 80, 24);
-        line_with(&shown, "   chat  ").to_string()
-    };
-    assert_eq!(row(&app), "   chat     loading…");
-    none_said(&mut app, "shop");
-    assert_eq!(row(&app), "   chat     nothing said yet");
-    let says = |app: &mut App, seq, author, kind, text| {
-        app.update(posted(seq, &message(seq, "shop", author, kind, text)));
-        row(app)
-    };
-    let developers = "   chat     ✢ developer · It's on #61 now";
-    let bots = says(&mut app, 61, "developer", "bot", "It's on\n#61 now");
-    assert_eq!(bots, developers);
-    let forges = says(&mut app, 62, "forge", "forge", "run #1 ended");
-    assert_eq!(forges, developers, "nobody wrote it");
-    let yours = says(&mut app, 63, "you", "you", "Thanks");
-    assert_eq!(yours, "   chat     you · Thanks");
+    assert!(shown.contains("\n── #64 · ready ──"), "{shown}");
 }
 
 #[test]
@@ -347,7 +321,7 @@ fn the_page_says_when_its_cards_are_loading_failed_or_forge_is_off() {
     };
     says(&app, "\n   loading…\n");
     app.update(Msg::Board(BoardMsg::Failed("the database is busy".into())));
-    says(&app, "\n   × can't read the board: the database is busy\n");
+    says(&app, "\n   × can't be read: the database is busy\n");
     app.update(Msg::Disconnected);
     says(&app, "\n   Forge stopped, and is starting again.");
 }
@@ -359,10 +333,9 @@ fn what_isnt_here_loads_only_while_forge_can_send_it() {
     app.board.info = None;
     app.projects.list.clear();
     let shown = screen(&app, 80, 24);
-    assert_eq!(shown.matches("loading…").count(), 3, "{shown}");
+    assert_eq!(shown.matches("loading…").count(), 1, "{shown}");
     app.update(Msg::Disconnected);
     let shown = screen(&app, 80, 24);
-    assert!(shown.contains("\n › chat\n   about\n"), "{shown}");
     let why = "Forge stopped, and is starting again.";
     assert_eq!(shown.matches(why).count(), 1, "{shown}");
     app.show(Screen::About, Focus::Within);
@@ -372,12 +345,16 @@ fn what_isnt_here_loads_only_while_forge_can_send_it() {
 
 /// The prompt alone says what brings it one.
 #[test]
-fn a_project_without_cards_has_only_its_rows() {
+fn a_project_without_cards_is_blank() {
     let mut app = on_board();
     cards_are(&mut app, Vec::new());
     for (width, height) in [(164, 44), (80, 24), (60, 20)] {
         let shown = screen(&app, width, height);
-        assert_eq!(shown.matches("for a card").count(), 1, "{shown}");
+        assert_eq!(
+            shown.matches("Write to shop for a first card").count(),
+            1,
+            "{shown}"
+        );
         assert!(!shown.contains("backlog"), "{shown}");
     }
 }

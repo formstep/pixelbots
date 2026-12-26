@@ -3,7 +3,6 @@
 //! limit"). Whether it is, `forge::runs` says; how a form is picked, the
 //! footer does.
 
-use super::at_work;
 use crate::tui::app::{App, Build, Connection};
 use crate::tui::view::Theme;
 use forge::runs;
@@ -28,12 +27,7 @@ pub(super) fn forms(app: &App, t: &Theme) -> Option<Vec<Vec<Span<'static>>>> {
     let mark = |text: String| vec![Span::styled(text, t.accent)];
     let until = limit.until_ms.map(|at| near(at, app.now_ms));
     let until = until.map_or_else(String::new, |when| format!(" until {when}"));
-    let whole = mark(format!("! at Claude's limit{until}"));
-    let mut forms = Vec::new();
-    if let Some(work) = at_work(app, t) {
-        forms.push([whole.clone(), vec![work]].concat());
-    }
-    forms.push(whole);
+    let mut forms = vec![mark(format!("! at Claude's limit{until}"))];
     if !until.is_empty() {
         forms.push(mark(format!("! at a limit{until}")));
     }
@@ -74,36 +68,27 @@ mod tests {
         shown.lines().last().expect("a footer").to_string()
     }
 
-    /// How many work goes first, then the words get shorter, and the keys
-    /// only give way to the shortest.
+    /// Its words get shorter, and the keys only give way to the shortest.
     #[test]
     fn the_mark_gets_shorter_before_a_key_goes() {
         let at = noon() + 125 * MINUTE;
         let mut app = at_noon(vec![waits(1, Some(at))]);
         app.show(Screen::Chat, Focus::Typing);
-        let keys = "   ⏎ send   esc screens";
+        let keys = "   ⏎ send to lead   ^c stop run   esc then ←/→ view";
         for (resets, forms) in [
             (
                 Some(at),
                 &[
-                    "! at Claude's limit until 14:05 · no bot working",
                     "! at Claude's limit until 14:05",
                     "! at a limit until 14:05",
                     "! at a limit",
                 ][..],
             ),
-            (
-                None,
-                &[
-                    "! at Claude's limit · no bot working",
-                    "! at Claude's limit",
-                    "! at a limit",
-                ],
-            ),
+            (None, &["! at Claude's limit", "! at a limit"]),
         ] {
             app.update(Msg::Runs(vec![waits(1, resets)]));
             let mut seen: Vec<String> = Vec::new();
-            for width in (60..=164).rev() {
+            for width in (69..=164).rev() {
                 let footer = footer(&app, width);
                 assert!(footer.starts_with(keys), "{width}: {footer}");
                 let mark = footer[footer.find('!').expect("a mark")..].to_string();
@@ -111,8 +96,7 @@ mod tests {
                     seen.push(mark);
                 }
             }
-            // Beside these few keys there's room for more than the shortest.
-            assert_eq!(seen, forms[..seen.len()], "{resets:?}");
+            assert_eq!(seen, forms, "{resets:?}");
             let all = super::forms(&app, &Theme::plain()).expect("at the limit");
             let all = all.iter().map(|form| {
                 let words = form.iter().map(|span| span.content.as_ref());
@@ -150,11 +134,11 @@ mod tests {
             ..run(2, "all", RunStatus::Running)
         };
         let mut app = at_noon(vec![works.clone(), waits(1, Some(resets))]);
-        let says = "! at Claude's limit until 12:05 · ";
-        assert!(footer(&app, 164).contains(says), "{}", footer(&app, 164));
+        let says = "! at Claude's limit until 12:05";
+        assert!(footer(&app, 164).ends_with(says), "{}", footer(&app, 164));
         app.now_ms = resets;
         let passed = footer(&app, 164);
-        assert!(passed.contains("! at Claude's limit · "), "{passed}");
+        assert!(passed.ends_with("! at Claude's limit"), "{passed}");
         app.update(Msg::Runs(vec![works, run(1, "all", RunStatus::Cancelled)]));
         let gone = footer(&app, 164);
         assert!(gone.contains("● Forge is on"), "{gone}");
@@ -176,15 +160,12 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_is_in_the_accent_and_who_works_muted() {
+    fn the_mark_is_in_the_accent() {
         let app = at_noon(vec![waits(1, None)]);
         let t = Theme::color();
         let drawn = buffer(&app, &t, 164, 24);
-        let color = |symbol: &str| {
-            let mut cells = (0..164).rev().map(|x| &drawn[(x, 23)]);
-            cells.find(|cell| cell.symbol() == symbol).map(|c| c.fg)
-        };
-        assert_eq!(color("!"), t.accent.fg);
-        assert_eq!(color("g"), t.muted.fg, "working");
+        let mut cells = (0..164).map(|x| &drawn[(x, 23)]);
+        let mark = cells.find(|cell| cell.symbol() == "!").map(|c| c.fg);
+        assert_eq!(mark, t.accent.fg);
     }
 }

@@ -16,12 +16,13 @@ use super::rows::Row;
 use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::spots::Broken;
+use crate::tui::waiting::Item;
 use fit::Part;
 use forge::asks::{
     Act, Answer, Proposed, ProposedKind, start_warning, trust_words, whole_text, works_in,
 };
 use forge::columns::{cut, wide};
-use forge::text::{Stretch, at_place, clean, closed_up, exactly, place};
+use forge::text::{LEADS_CHAT, Stretch, at_place, clean, closed_up, exactly, place};
 use forge_proto::{
     ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
 };
@@ -35,11 +36,14 @@ const PAD: u16 = 2;
 /// message's widest line and the marks' columns before it.
 pub(super) const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
-const KEY: usize = 3;
+pub(super) const KEY: usize = 3;
 /// Before an answer's key: the mark of the one you've picked, or the room
 /// for it. On the edge of text, so the card's own edge stays clear.
 pub(super) const PICKED: &str = "› ";
 pub(super) const UNPICKED: &str = "  ";
+/// The width of a card from which the answers of an ask on the page of what
+/// waits are set apart: that page's own, 80, less what's left of the card.
+pub(super) const SET_APART: u16 = 74;
 /// Before what an ask wants: what waits on you has this sign everywhere.
 pub(super) const WAITS: &str = "◆ ";
 /// The column of a name: `in` or `reason` in the box, a fact's under it.
@@ -68,11 +72,13 @@ enum Rule {
     LeftOut,
 }
 
-/// Whether the keys of an ask's answers give them now: beside a project's
-/// list they do nothing until you've gone into the ask.
+/// Whether the keys of an ask's answers give them now: they do nothing while
+/// the keys are out of the page, nor on another ask than the lit one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Keys {
     Work,
+    /// On the lit one of several asks: its keys stand out.
+    Lit,
     Wait,
 }
 
@@ -144,6 +150,10 @@ struct Card<'t> {
     lit: Range<usize>,
     rule: Rule,
     keys: Keys,
+    /// Who asks, where the row over the card says it.
+    whose: Option<String>,
+    /// The rows its title takes.
+    titled: usize,
 }
 
 impl<'t> Card<'t> {
@@ -164,6 +174,8 @@ impl<'t> Card<'t> {
             lit: 0..0,
             rule: Rule::InSight,
             keys: Keys::Work,
+            whose: None,
+            titled: 0,
         }
     }
 
@@ -270,10 +282,11 @@ impl<'t> Card<'t> {
         let from = self.rows.len();
         let key_style = match self.keys {
             Keys::Work => key_style.add_modifier(Modifier::BOLD),
+            Keys::Lit => self.t.accent.add_modifier(Modifier::BOLD),
             Keys::Wait => self.t.muted,
         };
         let picked = self.picked == Some(answer.act);
-        let mark = if picked { PICKED } else { UNPICKED };
+        let mark = if picked { PICKED } else { self.unpicked() };
         let mark = Span::styled(mark, self.t.accent);
         let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
         self.wrapped(vec![mark, key], parts);
@@ -290,14 +303,31 @@ impl<'t> Card<'t> {
 
     /// What's said of the answer above, under its words.
     fn beside(&mut self, parts: &[(&str, Style)]) {
-        let under = " ".repeat(UNPICKED.len() + KEY);
+        let under = " ".repeat(self.unpicked().len() + KEY);
         self.wrapped(vec![Span::raw(under)], parts);
+    }
+
+    /// The room for the mark of a picked answer. Where several asks stand
+    /// under one another none is picked, and it only sets the answers apart,
+    /// which a narrow page has no room for.
+    fn unpicked(&self) -> &'static str {
+        if self.whose.is_some() && self.width < SET_APART {
+            ""
+        } else {
+            UNPICKED
+        }
     }
 
     /// What an ask wants, in bold, after the sign that it waits on you.
     fn title(&mut self, title: &str) {
         let waits = Span::styled(WAITS, self.t.accent);
+        // The row over it says who.
+        let who = self.whose.as_deref().map(|who| format!("{who} "));
+        let title = who
+            .and_then(|who| title.strip_prefix(&who))
+            .unwrap_or(title);
         self.wrapped(vec![waits], &[(title, self.t.strong)]);
+        self.titled = self.rows.len();
     }
 
     /// Forge's words wrapped, beside `lead`.
@@ -586,6 +616,35 @@ pub(super) fn card_in_chat(
     card.fit(a.id, most)
 }
 
+/// An ask's card under the row that says whose it is.
+pub(super) struct UnderItsName {
+    pub rows: Vec<Row>,
+    /// How many of them say what it wants: what its bot said of it comes
+    /// after those.
+    pub titled: usize,
+}
+
+/// The tight card for an ask on the page of what waits, at most `most` rows
+/// tall.
+pub(super) fn under_its_name(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    most: usize,
+) -> UnderItsName {
+    let says = Says {
+        rule: Rule::InSight,
+        start: Start::OutOfView,
+    };
+    let titled = built(app, a, t, width, Room::Tight, most, says).titled;
+    let rows = card(app, a, t, width, Room::Tight, most);
+    UnderItsName {
+        titled: titled.min(rows.len()),
+        rows,
+    }
+}
+
 /// Whether the card for an ask leaves nothing out in `most` rows, once its
 /// blank ones are gone.
 pub(super) fn fits(
@@ -614,7 +673,7 @@ pub(super) fn card_less_a_row(
     t: &Theme,
     width: u16,
     most: usize,
-) -> Option<Vec<Row>> {
+) -> Option<UnderItsName> {
     let less = most.checked_sub(1)?;
     let says = Says {
         rule: Rule::InSight,
@@ -622,7 +681,14 @@ pub(super) fn card_less_a_row(
     };
     let card = built(app, a, t, width.min(WIDEST), Room::Tight, less, says);
     let spares = card.rows.len() <= less || card.spares_a_row(a.id, most);
-    spares.then(|| card.fit(a.id, less))
+    let titled = card.titled;
+    spares.then(|| {
+        let rows = card.fit(a.id, less);
+        UnderItsName {
+            titled: titled.min(rows.len()),
+            rows,
+        }
+    })
 }
 
 /// The card for an ask, before it's cut to `most` rows: roomy if that
@@ -640,27 +706,29 @@ fn built<'t>(
     card.rule = says.rule;
     card.picked = app.asks.picked(a.id);
     card.takes = app.answers_shown(&a.ask);
-    if !app.ask_has_keys() {
-        card.keys = Keys::Wait;
-    }
+    let lit = app.waiting_selected() == Some(Item::Ask(a.id));
+    card.keys = match app.screen {
+        _ if !app.ask_has_keys() => Keys::Wait,
+        Screen::Waiting if lit => Keys::Lit,
+        Screen::Waiting => Keys::Wait,
+        _ => Keys::Work,
+    };
+    card.whose = (app.screen == Screen::Waiting).then(|| clean(&a.requested_by));
     card.gap();
-    let leads = app.leads_chat();
+    let leads = LEADS_CHAT;
     match &a.ask {
         Ask::Permission(p) => permission::permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
         Ask::Trust(ask) => trust(&mut card, ask),
+        // Waiting has the message itself on the card.
+        Ask::Mention(m) if app.screen == Screen::Waiting => mention::asks(&mut card, m),
         Ask::Mention(m) => {
-            // Waiting has the message itself above the card.
-            let does = match (app.screen, says.start) {
-                (Screen::Waiting, _) => Some("opens it"),
-                (_, Start::OutOfView) => Some("shows it"),
-                (_, Start::InView) => None,
-            };
-            let place = place(&m.channel, &leads);
+            let does = (says.start == Start::OutOfView).then_some("shows it");
+            let place = place(&m.channel, leads);
             let stands = app.where_stands(m);
             mention::mention(&mut card, m, (stands, &place), a.created_at_ms, does);
         }
-        Ask::RunStart(r) => run_start(&mut card, r, &leads),
+        Ask::RunStart(r) => run_start(&mut card, r, leads),
         Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
         Ask::Brief(b) => proposed(&mut card, a, &b.into()),
@@ -672,7 +740,7 @@ fn built<'t>(
             done::done(&mut card, a, d, (level, &rest));
         }
         Ask::Gate(_) => {
-            about(&mut card, &forge::asks::what(a, &leads), None);
+            about(&mut card, &forge::asks::what(a, leads), None);
             card.stay();
             let stopped = "Stopped there, it waits for you, and resuming it asks again.";
             decided(&mut card, stopped);

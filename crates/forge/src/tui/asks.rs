@@ -1,29 +1,20 @@
 //! The asks waiting on you, and what you did with each so far (spec §8.4,
-//! §17.3): put it off, answered it and wait for forged's reply, or edited
-//! its command, or picked an answer. One place, so whatever goes with an ask
-//! goes when it does.
+//! §17.3): answered it and wait for forged's reply, or edited its command, or
+//! picked an answer. One place, so whatever goes with an ask goes when it
+//! does.
 
 use super::not_done::whether_done;
 use forge::asks::Act;
 use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
-
-/// What you did with an ask that is still open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Held {
-    /// Put off with esc: it waits under Waiting, with no card in the chat.
-    Later,
-    /// Answered; forged hasn't replied, so it shows no card.
-    Answering,
-}
 
 #[derive(Debug, Default)]
 pub struct Asks {
     /// Oldest first, as forged lists them.
     list: Vec<ApprovalInfo>,
-    /// An ask with no entry is open.
-    held: HashMap<u64, Held>,
+    /// Those you answered and forged hasn't replied to: they show no card.
+    answered: HashSet<u64>,
     /// Your edited command for an ask, used by the answer you pick next;
     /// kept until the ask is gone, so a refused answer loses no edit.
     edit: Option<(u64, String)>,
@@ -40,7 +31,7 @@ impl Asks {
     pub fn take(&mut self, list: Vec<ApprovalInfo>) {
         self.list = list;
         let open = |id: &u64| self.list.iter().any(|a| a.id == *id);
-        self.held.retain(|id, _| open(id));
+        self.answered.retain(open);
         self.edit = self.edit.take().filter(|(id, _)| open(id));
     }
 
@@ -52,16 +43,15 @@ impl Asks {
         self.list.iter().find(|a| a.id == id)
     }
 
-    /// The oldest ask in the chat `place` that takes a card there: not put
-    /// off, not answered.
+    /// The oldest ask in the chat `place` that takes a card there: one you
+    /// haven't answered.
     pub fn card_in(&self, place: &str) -> Option<&ApprovalInfo> {
         self.list
             .iter()
-            .find(|a| a.channel.as_deref() == Some(place) && !self.held.contains_key(&a.id))
+            .find(|a| a.channel.as_deref() == Some(place) && !self.answering(a.id))
     }
 
-    /// The ask whether card `number` is done, put off or not, unless you
-    /// answered it.
+    /// The ask whether card `number` is done, unless you answered it.
     pub fn whether_done(&self, number: u64) -> Option<&ApprovalInfo> {
         self.list.iter().find(|a| {
             whether_done(a).is_some_and(|done| done.card == number) && !self.answering(a.id)
@@ -70,7 +60,7 @@ impl Asks {
 
     /// Ask `id` takes a card again, with no answer picked.
     pub fn open_again(&mut self, id: u64) {
-        self.held.remove(&id);
+        self.answered.remove(&id);
         self.picked = None;
     }
 
@@ -80,36 +70,25 @@ impl Asks {
     }
 
     pub fn answering(&self, id: u64) -> bool {
-        self.held.get(&id) == Some(&Held::Answering)
-    }
-
-    /// esc: its card goes; it waits under Waiting.
-    pub fn put_off(&mut self, id: u64) {
-        self.held.insert(id, Held::Later);
-        self.picked = None;
+        self.answered.contains(&id)
     }
 
     /// You answered it: its card goes until forged replies.
     pub fn answer(&mut self, id: u64) {
-        self.held.insert(id, Held::Answering);
+        self.answered.insert(id);
         self.picked = None;
     }
 
     /// forged refused your answer: the ask is yours again.
     pub fn refused(&mut self, id: u64) {
-        self.held.remove(&id);
+        self.answered.remove(&id);
     }
 
-    /// forged restarted: replies cut off never come, and the asks still
-    /// open come again with cards.
-    pub fn reconnected(&mut self) {
-        self.held.retain(|_, held| *held != Held::Answering);
-    }
-
-    /// `/asks`: everything put off or still without a reply has its card
-    /// again (forged refuses a second answer).
+    /// `/asks`, or forged restarted, so that replies cut off never come:
+    /// everything still without one has its card again. forged refuses a
+    /// second answer.
     pub fn bring_back(&mut self) {
-        self.held.clear();
+        self.answered.clear();
     }
 
     /// Your edit of ask `id`'s command, if you made one.
@@ -210,36 +189,24 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_put_off_or_answered_takes_no_card_until_brought_back() {
+    fn an_answered_ask_takes_no_card_until_brought_back() {
         let mut asks = asks();
         assert_eq!(card(&asks), Some(1));
-        asks.put_off(1);
-        assert_eq!(card(&asks), Some(2), "put off, 1 waits under Waiting");
-        asks.answer(2);
-        assert_eq!(card(&asks), Some(3), "answered, 2 waits for forged");
-        assert!(asks.unanswered(2).is_none() && asks.unanswered(1).is_some());
+        asks.answer(1);
+        assert_eq!(card(&asks), Some(2), "answered, 1 waits for forged");
+        assert!(asks.unanswered(1).is_none() && asks.unanswered(2).is_some());
         assert_eq!(asks.card_in("@developer").map(|a| a.id), None);
 
-        asks.refused(2);
-        assert_eq!(card(&asks), Some(2), "refused, 2 is yours again");
-        asks.answer(2);
-        asks.reconnected();
-        assert_eq!(card(&asks), Some(2), "no reply comes after a restart");
-        asks.bring_back();
-        assert_eq!(card(&asks), Some(1), "/asks brings back what you put off");
-
-        // Put off, then answered from Waiting: a refused answer brings its
-        // card back to the chat, as any refused answer does.
-        asks.put_off(1);
-        asks.answer(1);
         asks.refused(1);
-        assert_eq!(card(&asks), Some(1));
+        assert_eq!(card(&asks), Some(1), "refused, 1 is yours again");
+        asks.answer(1);
+        asks.bring_back();
+        assert_eq!(card(&asks), Some(1), "no reply comes after a restart");
     }
 
     #[test]
     fn what_you_did_with_an_ask_goes_with_it() {
         let mut asks = asks();
-        asks.put_off(1);
         asks.answer(2);
         asks.edited(3, "cargo doc --no-deps".into());
         assert_eq!(asks.edit_for(3), Some("cargo doc --no-deps"));
@@ -250,8 +217,7 @@ mod tests {
             ask(2, "all", "cargo fmt", &["cargo fmt"]),
             ask(3, "all", "cargo doc", &["cargo doc"]),
         ]);
-        assert_eq!(card(&asks), Some(1), "gone, 1 was put off no more");
-        assert!(!asks.answering(2));
+        assert!(!asks.answering(2), "gone, it was answered no more");
         assert_eq!(asks.edit_for(3), None);
         asks.edited(3, String::new());
         assert_eq!(asks.edit_for(3), None, "an empty edit is none");

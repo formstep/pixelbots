@@ -8,7 +8,7 @@ use crate::tui::board::{BoardCall, BoardMsg, Hold};
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{ctrl, hint_line, press, type_text, with_bots};
 use crate::tui::mouse::tests::click_on;
-use crate::tui::project::tests::{SMALL, SMALLEST, cards_of, forty, forty_cards, on, read, resize};
+use crate::tui::project::tests::{BIG, SMALL, SMALLEST, forty, on, read, resize};
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::view::tests::screen;
 use forge_proto::{CardColumn, CardWorkflowRun, GrantScope, RunStatus, Set, WorkflowStatus};
@@ -53,28 +53,26 @@ fn footer(app: &mut App, size: (u16, u16)) -> String {
 fn enter_goes_one_in_and_esc_one_out() {
     let mut app = forty();
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
-    press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.focus), (Screen::About, Focus::Within));
-    press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::About));
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
     assert_eq!((app.card_page(), app.focus), (Some(83), Focus::Within));
     press(&mut app, KeyCode::Tab);
     assert_eq!(app.focus, Focus::Typing);
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.screen, Screen::Projects);
+    let on_the_views = (Screen::Project, Focus::Navigating, None);
+    assert_eq!((app.screen, app.focus, app.card_at()), on_the_views);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!((app.screen, app.focus), (Screen::Project, Focus::Places));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.focus, Focus::Places, "there's nowhere further out");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
 }
 
-/// On a card they change the column, on a row the screen.
+/// In the page they stay on the board; the views are a step out.
 #[test]
-fn the_arrows_and_hjkl_move_between_rows_columns_and_cards() {
+fn the_arrows_and_hjkl_move_between_columns_and_cards() {
     let mut app = on_board();
     press(&mut app, KeyCode::Down);
     assert_eq!(app.card_at(), Some(65));
@@ -82,17 +80,19 @@ fn the_arrows_and_hjkl_move_between_rows_columns_and_cards() {
         press(&mut app, KeyCode::Char(key));
         assert_eq!(app.card_at(), Some(card), "{key}");
     }
-    press(&mut app, KeyCode::Home);
-    assert_eq!(app.at(), At::Chat);
-    press(&mut app, KeyCode::Char('l'));
-    assert_eq!(app.screen, Screen::Project, "no letter leaves the page");
-    press(&mut app, KeyCode::Left);
-    assert_eq!(app.screen, Screen::Chat);
+    for _ in 0..9 {
+        press(&mut app, KeyCode::Right);
+    }
+    assert_eq!(app.screen, Screen::Project, "no arrow leaves the page");
     press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('l'));
+    assert_eq!(app.screen, Screen::Project, "nor a letter");
     press(&mut app, KeyCode::Right);
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
+    assert_eq!(app.screen, Screen::Chat);
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.screen, Screen::Knowledge);
+    assert_eq!(app.screen, Screen::About);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.screen, Screen::About, "it's the last");
 }
 
 /// Moving, adding, assigning and editing a card is what you ask a bot for
@@ -179,17 +179,21 @@ fn an_ask_that_comes_as_you_read_waits_before_it_takes_keys() {
     assert_eq!(resolves(&press(&mut app, KeyCode::Char('1'))).len(), 1);
 }
 
-/// The project's own chat has its asks too, and its row says so.
+/// The project's own chat has its asks too, and its place says so.
 #[test]
 fn an_ask_in_the_projects_chat_is_answered_there() {
     let mut app = forty();
     let asked = ask(7, "shop", "cargo test", &["cargo test"]);
     show(&mut app, vec![asked]);
-    let shown = screen(&app, 80, 24);
-    assert!(
-        shown.contains(" › chat     ◆ developer · run `cargo test`"),
-        "{shown}"
-    );
+    let waits = forge_proto::ProjectInfo {
+        waits: true,
+        ..shop(&[])
+    };
+    app.update(listed(vec![waits]));
+    resize(&mut app, BIG);
+    let shown = screen(&app, BIG.0, BIG.1);
+    assert!(shown.contains("› shop           ◆ asks you"), "{shown}");
+    app.go_to_chat("shop", Focus::Within);
     press(&mut app, KeyCode::Enter);
     settle(&mut app);
     assert_eq!(resolves(&press(&mut app, KeyCode::Char('1'))).len(), 1);
@@ -214,7 +218,7 @@ fn ctrl_c_stops_the_open_cards_run_and_nothing_on_the_page() {
     );
 }
 
-/// A click puts the keys on a row or a card, and a second one opens it.
+/// A click puts the keys on a card, and a second one opens it.
 #[test]
 fn a_click_goes_to_what_its_on_and_a_second_opens_it() {
     let mut app = forty();
@@ -225,16 +229,10 @@ fn a_click_goes_to_what_its_on_and_a_second_opens_it() {
     let reads = Effect::Request(Request::Board(BoardCall::Open(84)));
     assert!(effects.contains(&reads));
 
-    press(&mut app, KeyCode::Esc);
-    click_on(&mut app, "about  ");
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::About));
-    click_on(&mut app, "about  ");
-    assert_eq!(app.screen, Screen::About);
-
     // From the prompt the first one only gives the page its keys.
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Tab);
-    click_on(&mut app, "about  ");
+    click_on(&mut app, "#84 Retry");
     assert_eq!((app.screen, app.focus), (Screen::Project, Focus::Within));
 }
 
@@ -251,16 +249,18 @@ fn a_click_on_a_column_out_of_view_brings_it_in() {
 #[test]
 fn the_footer_names_the_keys_of_what_the_keys_are_on() {
     let mut app = forty();
-    let at_80 = "   ↑/↓ pick   ⏎ open   tab ask   esc projects   ←/→ screens     ● Forge is on";
-    assert_eq!(footer(&mut app, SMALL), at_80);
     on(&mut app, 85);
-    let at_60 = "   ↑/↓ card   ←/→ column   ⏎ open   esc projects     ● on";
+    let at_80 = "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc back   v details       ● on";
+    assert_eq!(footer(&mut app, SMALL), at_80);
+    let at_60 = "   ↑/↓ card   ←/→ column   ⏎ open   esc back         ● on";
     assert_eq!(footer(&mut app, SMALLEST), at_60);
     app.show(Screen::About, Focus::Within);
-    let about = "   tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on";
+    let about = "   tab ask   esc back                                           ● Forge is on";
     assert_eq!(footer(&mut app, SMALL), about);
     app.go_to_chat("shop", Focus::Typing);
-    assert!(footer(&mut app, SMALL).starts_with("   ⏎ send   esc back "));
+    let chat = footer(&mut app, SMALL);
+    let sends = "   ⏎ send to shop   esc then ←/→ view ";
+    assert!(chat.starts_with(sends), "{chat}");
 
     let mut app = in_83("cargo test");
     let asks = "   ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc back         ● on";
@@ -298,22 +298,10 @@ fn that_forge_is_off_outlasts_the_keys_you_can_do_without() {
     let at_80 = footer(&mut app, SMALL);
     let says = "× Forge is off · waiting for it…";
     assert!(at_80.ends_with(says), "{at_80}");
-    assert!(at_80.contains("esc projects"), "{at_80}");
+    assert!(at_80.contains("esc back"), "{at_80}");
     let at_60 = footer(&mut app, SMALLEST);
     assert!(at_60.ends_with("  × off"), "{at_60}");
-    assert!(at_60.contains("esc projects"), "{at_60}");
-}
-
-/// With one project there's nowhere out of it.
-#[test]
-fn esc_in_the_only_project_does_nothing_and_isnt_offered() {
-    let mut app = forty();
-    app.update(listed(vec![shop(&["developer"])]));
-    cards_of(&mut app, "shop", forty_cards());
-    on(&mut app, 83);
-    assert!(!hint_line(&app).contains("esc"), "{}", hint_line(&app));
-    press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
+    assert!(at_60.contains("esc back"), "{at_60}");
 }
 
 fn call(effects: &[Effect]) -> Option<&BoardCall> {
@@ -458,7 +446,7 @@ fn slash_workflow_names_a_cards_workflow_and_starts_nothing() {
     app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(named)))));
     assert_eq!(said(&app), Some(("#64 · backlog", false)));
     let shown = screen(&app, 80, 24);
-    assert!(shown.contains("\n   shop   #64 · backlog"), "{shown}");
+    assert!(shown.contains("── #64 · backlog ──"), "{shown}");
     assert_eq!(app.entries().len(), notes, "said on the page alone");
 
     press(&mut app, KeyCode::Char('/'));

@@ -284,13 +284,11 @@ pub(super) fn factory() -> Vec<(&'static str, App)> {
             "factory-next",
             on(&Item::Routine("nightly-e2e".into()), big),
         ),
-        ("factory-bots", on(&Item::Page(Part::Bots), big)),
         ("factory-routines", on(&Item::Page(Part::Routines), big)),
         (
             "factory-connections",
             on(&Item::Page(Part::Connections), big),
         ),
-        ("factory-bot", on(&Item::Bot("developer".into()), big)),
         ("factory-routine", on(&routine(), big)),
         ("factory-opened", opened),
         ("factory-refused", refused),
@@ -338,8 +336,7 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
     let mut no_cards = forty();
     crate::tui::project::tests::cards_of(&mut no_cards, "shop", Vec::new());
     let mut about = forty();
-    about.go_at(crate::tui::project::At::About);
-    about.open_at();
+    about.show(Screen::About, Focus::Within);
     let mut detailed = ran();
     detailed.switch_details();
     let mut opened = ran();

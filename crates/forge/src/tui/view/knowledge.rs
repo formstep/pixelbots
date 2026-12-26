@@ -441,8 +441,10 @@ mod tests {
                 app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
                 app.pick_document(id);
                 let shot = screen(&app, 164, 40);
-                let beside = shot.lines().filter_map(|row| row.split_once('│'));
-                let beside: Vec<&str> = beside.map(|(_, row)| row.trim()).collect();
+                // Right of the sidebar and of the list.
+                let beside = shot.lines().filter_map(|row| row.rsplit_once('│'));
+                let beside = beside.map(|(_, row)| row.trim());
+                let beside: Vec<&str> = beside.collect();
                 let head = beside.iter().skip_while(|row| row.is_empty());
                 let head: Vec<&str> = head.take_while(|row| !row.is_empty()).copied().collect();
                 let kind = kind.filter(|_| pinned);
@@ -694,7 +696,7 @@ mod tests {
         }));
         let shown = screen(&app, 164, 40);
         let y = shown.lines().position(|row| row.contains("See #61."));
-        let at = (72, u16::try_from(y.expect("its text")).expect("a row"));
+        let at = (103, u16::try_from(y.expect("its text")).expect("a row"));
         assert_eq!(app.spots.at(at.into()), Some(Target::Link(61)), "{shown}");
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,

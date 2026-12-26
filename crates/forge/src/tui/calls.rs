@@ -410,6 +410,10 @@ async fn knowledge(
 /// A call for `/setup`; what forged refused is said as it said it.
 async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
     let reply = match call {
+        SetupCall::Open => {
+            let list = client.call(method::SETUP_LIST, SetupListParams { factory });
+            return SetupMsg::Open(list.await.ok());
+        }
         SetupCall::List => client
             .call(method::SETUP_LIST, SetupListParams { factory })
             .await
@@ -799,6 +803,7 @@ mod tests {
             channel: "@lead".into(),
             text: "split it".into(),
             about: Some(About::Knowledge),
+            bot: None,
         };
         for message in [from_a_page, Outgoing::in_chat("shop", "split it")] {
             assert!(matches!(

@@ -121,7 +121,8 @@ impl Listing {
         let ends = self.starts.iter().skip(1).copied();
         let lines = self.starts.iter().zip(ends.chain([self.rows.len()]));
         let above = lines.clone().filter(|(from, _)| **from < shown.start);
-        let below = lines.filter(|(_, to)| *to > shown.end);
+        // Several can stand in one row, which then says how many.
+        let below = lines.filter(|(from, to)| *to > shown.end || **from >= shown.end);
         let counts = [("↑", above.count()), ("↓", below.count())];
         let said = counts.iter().filter(|(_, n)| *n > 0);
         let said: Vec<String> = said.map(|(way, n)| format!("{way} {n} more")).collect();

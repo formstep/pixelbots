@@ -246,8 +246,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         60,
-        "   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
-─────────────────────━━━━━━━━━──────────────────────────────
+        "   knowledge                               ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────
    Documents
  › Glossary                     domain-expert · yesterday
    Product                                  Onur · dec 21
@@ -256,15 +256,15 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         60,
-        "   Ask Travis · @ another bot
+        "   Write to lead · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ documents   tab ask   space pin               ● on",
+   ↑/↓ documents   tab ask   space pin   esc back    ● on",
     ),
     (
         "The list",
         80,
-        "   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
-───────────────────────━━━━━━━━━────────────────────────────────────────────────
+        "   knowledge                                                   ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────────────────────────
    Documents
  › Glossary                                         domain-expert · yesterday
    Product                                                      Onur · dec 21
@@ -285,11 +285,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   ↑/↓ documents   tab ask   space pin   pgup/pgdn read   t by folder    ● on",
+        "   ↑/↓ documents   tab ask   space pin   pgup/pgdn read   esc back       ● on",
     ),
     (
         "The list",
         164,
-        "   ✹ Travis  projects  knowledge  factory  settings                                                                                         ◆ 3 waiting ^o   acme",
+        "                             │   Documents                                                    │   Glossary",
     ),
 ];

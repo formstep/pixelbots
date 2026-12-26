@@ -39,7 +39,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     // On a narrow terminal the kind's column gives way to the words.
     let kind = if width >= 80 { KIND } else { 0 };
     let room = width.saturating_sub(TIME + kind + SUBJECT);
-    let leads = app.leads_chat();
+    let leads = forge::text::LEADS_CHAT;
     let rows: Vec<Row> = events[start..end]
         .iter()
         .enumerate()
@@ -48,8 +48,8 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             if kind > 0 {
                 spans.push(Span::styled(cell(&e.kind, kind), t.muted));
             }
-            spans.push(Span::styled(cell(&subject(e, &leads), SUBJECT), t.muted));
-            spans.push(Span::styled(tail_cut(&describe(e, &leads), room), t.text));
+            spans.push(Span::styled(cell(&subject(e, leads), SUBJECT), t.muted));
+            spans.push(Span::styled(tail_cut(&describe(e, leads), room), t.text));
             let row = Row::new(MARGIN, spans).on(Listed::Event(e.seq));
             if start + i == selected {
                 row.marked(PICKED, t.accent).fill(0, area.width, t.picked)

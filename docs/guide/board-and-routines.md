@@ -4,7 +4,7 @@
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
 in [columns of its own](#columns-of-your-own).
-In the TUI a project opens on them, in the `projects` tab: the arrows move from card to card, and `⏎`
+In the TUI a project opens on them, and `⏎` goes into them: the arrows move from card to card, and `⏎`
 opens one. To add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what
 you want done with the card you're on. Or from a shell:
 

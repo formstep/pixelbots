@@ -7,6 +7,7 @@ use super::*;
 use crate::tui::app::{Effect, Request};
 use crate::tui::board::BoardCall;
 use crate::tui::knowledge::KnowledgeCall;
+use crate::tui::memory::MemoryCall;
 use crate::tui::mouse::tests::click;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
@@ -37,6 +38,7 @@ fn reads(effect: &Effect) -> bool {
                         | BoardCall::Workflows
                 )
                 | Request::Knowledge(KnowledgeCall::Get(_) | KnowledgeCall::List)
+                | Request::Memory(MemoryCall::Load { .. })
                 | Request::ProjectFiles(ProjectFilesCall::List(_) | ProjectFilesCall::Read { .. })
                 | Request::Routines(RoutineCall::Load | RoutineCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)
@@ -143,7 +145,16 @@ fn no_click_answers_an_ask_or_starts_or_changes_anything() {
                 }
                 clicked.push(spot);
             }
-            assert!(clicked.iter().flatten().count() > 5, "{name}: {clicked:?}");
+            // The sidebar has the most of them; without a factory it has two
+            // places.
+            let fewest = match width {
+                164 if name.starts_with("new-factory") => 2,
+                164 => 6,
+                _ if name.starts_with("new-factory") => 0,
+                _ => 1,
+            };
+            let places: Vec<_> = clicked.iter().flatten().collect();
+            assert!(places.len() >= fewest, "{name}: {places:?}");
         }
     }
 }

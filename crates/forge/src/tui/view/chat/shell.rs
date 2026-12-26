@@ -21,13 +21,19 @@ use ratatui::text::Span;
 const SHOWN: usize = 10;
 /// What starts every row of what a command printed, without color.
 const PRINTED: &str = "│";
+/// What's before that bar's own blanks, so that it stands under your words.
+const SET_IN: &str = "  ";
 
 /// The block for `e`, its text `$ command`, what it printed, then
 /// `[how it ended]`, laid out on `width` columns.
 pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
+    let at = match level {
+        Level::Details => format!(" {}", clock(e.ts_ms)),
+        Level::Overview => String::new(),
+    };
     let head = vec![
         Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
+        Span::styled(format!("{at} · ! shell"), t.muted),
     ];
     let mut rows = vec![mine(t, head)];
     let (text, ending) = match e.text.rsplit_once('\n') {
@@ -43,11 +49,11 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
     };
     let room = width.saturating_sub(4);
     // What it printed isn't your words, and may say anything: it has a
-    // faint bar of its own, set in, so no line of it passes for a notice.
-    let set_in = " ".repeat(HANG.into());
+    // faint bar of its own, on the edge of your words, so no line of it
+    // passes for a notice.
     let line = |row: Row| {
         row.after(bar(PRINTED, t.theirs))
-            .after([Span::raw(set_in.clone()), Span::raw("")])
+            .after([Span::raw(SET_IN), Span::raw("")])
     };
     for (part, broken) in command.map_or_else(Vec::new, |c| wrap_whole(&[(c, t.strong)], width)) {
         rows.push(mine(t, part.spans).broken(broken));

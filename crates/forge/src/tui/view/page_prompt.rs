@@ -18,7 +18,8 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::{at_place, clean, place as chat_name};
+use forge::text::{LEADS_CHAT, at_place, card_of, clean, place as chat_name};
+use forge_proto::LEAD_CHAT;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
@@ -155,7 +156,10 @@ fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'stati
         let does = app.does_on_card().filter(|_| writing)?;
         Some(Line::styled(tail_cut(&clean(&does), width), t.muted))
     };
-    starts.or_else(came).or_else(does)
+    starts
+        .or_else(|| came_of_a_key(app, t, width))
+        .or_else(came)
+        .or_else(does)
 }
 
 /// What came of the last message sent from here.
@@ -167,7 +171,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         // The place first: a narrow window cuts the reason.
         Said::NotSent { channel, why } => {
-            let at = at_place(channel, &app.leads_chat());
+            let at = at_place(channel, LEADS_CHAT);
             let (says, style) = failure(&format!("not sent, it's {at}: {why}"), t);
             return Line::styled(tail_cut(&says, width), style);
         }
@@ -181,9 +185,21 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let says = "that file was removed · its versions stay 30 days";
             return Line::styled(tail_cut(says, width), t.muted);
         }
+        Said::PlaceGone(name) => {
+            let gone = format!("{} isn't there any more", clean(name));
+            return Line::styled(tail_cut(&gone, width), t.muted);
+        }
+        Said::DraftMoved(place) => {
+            let at = match card_of(place) {
+                Some(card) => format!("on #{card}"),
+                None => format!("in {}", chat_of(place)),
+            };
+            let says = format!("your draft is {at}");
+            return Line::styled(tail_cut(&says, width), t.muted);
+        }
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let place = chat_name(channel, &app.leads_chat());
+    let place = chat_name(channel, LEADS_CHAT);
     let mut spans = Vec::new();
     for (i, bot) in posted.bots.iter().enumerate() {
         if i > 0 {
@@ -196,7 +212,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         ([], []) => format!("It's in {place}, and starts no bot"),
         ([_], []) => format!(" is on it · its answer is in {place}"),
         (_, []) => format!(" are on it · their answers are in {place}"),
-        ([], [bot]) => format!("asked {} · any answer is in {place}", app.shown_as(bot)),
+        ([], [bot]) => format!("asked {} · any answer is in {place}", clean(bot)),
         ([], all) => format!("asked all {} · any answers are in {place}", all.len()),
         ([_], more) => format!(
             " is on it · asked {} more · any answers are in {place}",
@@ -223,7 +239,7 @@ fn name(app: &App, t: &Theme, bot: &str) -> [Span<'static>; 2] {
     let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
     [
         avatar::mark(app, t, bot),
-        Span::styled(format!(" {}", app.shown_as(bot)), bold),
+        Span::styled(format!(" {}", clean(bot)), bold),
     ]
 }
 
@@ -256,51 +272,93 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
     fits.unwrap_or_else(|| line(None, &here))
 }
 
-/// What you could write under a page, while nothing is.
-pub(super) fn placeholder(app: &App, about: About) -> String {
+/// What you could write under a page, while nothing is, with `width` columns
+/// to say it in.
+pub(super) fn placeholder(app: &App, about: About, width: usize) -> String {
     if app.saying_whats_missing().is_some() {
         return "What's missing?".into();
     }
-    let of = match about {
-        About::Card(card) => return on_card(app, app.stage(card)),
-        About::Project(None) if app.screen == Screen::About => {
-            format!(" about {}, or to change it", clean(&app.current))
+    let shop = || clean(&app.current);
+    let to_project = |about: &str| format!("Write to {}{about}{}", shop(), a_bot(app));
+    match about {
+        About::Card(card) => on_card(app.stage(card)),
+        About::Project(None) if app.screen == Screen::About => to_project(" to change this"),
+        About::Project(None) => in_a_project(app),
+        About::Project(Some(card)) => to_project(&format!(" about #{card}")),
+        About::ProjectFile(_) => to_project(" about this file"),
+        About::Bot => to_the_bot(app, width),
+        About::Waiting(_) => to_who_waits(app, about),
+        About::Runs(Some(run)) => to_the_lead(app, &format!(" about run #{run}"), ""),
+        About::Knowledge | About::Factory | About::Runs(None) | About::Log | About::Settings => {
+            to_the_lead(app, "", "")
         }
-        About::Project(None) if app.screen == Screen::ProjectFiles => " for something".into(),
-        About::Project(None) => return in_a_project(app),
-        About::ProjectFile(_) => " about this file".into(),
-        _ => about
-            .picked()
-            .map_or_else(String::new, |picked| format!(" about {picked}")),
-    };
-    let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
-        return "@ a bot to ask it".into();
-    };
-    if about == About::Projects {
-        return for_something(app, &lead);
     }
-    format!("Ask {lead}{of}{}", another_bot(app))
 }
 
-/// What you could write in a project's own chat, or under its rows: with no
+/// What you could write in a project's own chat, or under its board: with no
 /// card in it, what brings it one.
 pub(super) fn in_a_project(app: &App) -> String {
-    let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
-        return "Ask for something · @ a bot · / commands".into();
-    };
+    let project = clean(&app.current);
     let board = app.board.info.as_ref();
     if board.is_some_and(|board| board.cards.is_empty()) {
-        return format!("Ask {lead} for a card{}", another_bot(app));
+        return format!("Write to {project} for a first card");
     }
-    for_something(app, &lead)
+    format!("Write to {project}{} · / commands", a_bot(app))
 }
 
-fn for_something(app: &App, lead: &str) -> String {
+/// What you could write where a bot's open setup asks you, and how to put
+/// that off.
+pub(super) fn to_the_setup(app: &App) -> String {
+    let bot = clean(&app.work.bot);
+    format!("Answer {bot}'s setup · /setup {bot} later puts it off")
+}
+
+/// What you could write to the factory's lead, `about` something, and what
+/// else there is to say of it.
+pub(super) fn to_the_lead(app: &App, about: &str, more: &str) -> String {
+    match app.lead() {
+        Some(lead) => format!("Write to {}{about}{}{more}", clean(lead), another_bot(app)),
+        None => format!("@ a bot to ask it{more}"),
+    }
+}
+
+/// What you could write to the bot whose page it is. Where that goes never
+/// gives way, and when a bot at work reads it does first.
+fn to_the_bot(app: &App, width: usize) -> String {
+    let to = format!("Write to {} in {LEADS_CHAT}", clean(&app.work.bot));
     let another = another_bot(app);
-    format!("Ask {lead} for something{another} · / commands")
+    let works = app.works(&app.work.bot);
+    let whole = format!("{to} · it reads it when its run ends{another}");
+    if works && wide(&whole) <= width {
+        whole
+    } else {
+        format!("{to}{another}")
+    }
 }
 
-/// That another bot can be asked, where there's one.
+/// What you could write about what waits on you: to who asks, where it asks.
+fn to_who_waits(app: &App, about: About) -> String {
+    let Some(bot) = app.page_bot(about) else {
+        return to_the_lead(app, "", "");
+    };
+    let (bot, place) = (clean(&bot), app.page_place(about));
+    let at = match card_of(&place) {
+        Some(card) => format!("about #{card}"),
+        None => format!("in {}", chat_of(&place)),
+    };
+    format!("Write to {bot} {at}{}", another_bot(app))
+}
+
+/// A chat as a sentence names it: `shop's chat`.
+fn chat_of(place: &str) -> String {
+    if place == LEAD_CHAT {
+        LEADS_CHAT.into()
+    } else {
+        format!("{}'s chat", clean(place))
+    }
+}
+
+/// That another bot than the one it's for can be asked, where there's one.
 fn another_bot(app: &App) -> &'static str {
     if app.bots.len() == 1 {
         ""
@@ -309,9 +367,18 @@ fn another_bot(app: &App) -> &'static str {
     }
 }
 
+/// The same where it's for no bot by name.
+fn a_bot(app: &App) -> &'static str {
+    if app.bots.len() == 1 {
+        ""
+    } else {
+        " · @ a bot"
+    }
+}
+
 /// What a message on a card does that's at `stage`.
-fn on_card(app: &App, stage: Option<Stage>) -> String {
-    let bot = |id: &str| app.shown_as(id);
+fn on_card(stage: Option<Stage>) -> String {
+    let bot = clean;
     match stage {
         Some(Stage::Before(id)) => {
             let bot = id.map_or_else(|| "its bot".into(), |id| bot(&id));
@@ -334,6 +401,24 @@ fn on_card(app: &App, stage: Option<Stage>) -> String {
         }
         Some(Stage::Nobody) | None => "@ a bot to ask it".into(),
     }
+}
+
+/// What the last key on a card of the board came to, until the next one. Its
+/// words are cut and never the card's number, which they start with.
+fn came_of_a_key(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
+    let notice = app.board_notice()?;
+    let (says, style) = if notice.refused {
+        let says = &notice.text;
+        let says = if says.starts_with('×') {
+            says.clone()
+        } else {
+            format!("× {says}")
+        };
+        (says, t.bad)
+    } else {
+        (notice.text.clone(), t.muted)
+    };
+    Some(Line::styled(tail_cut(&says, width), style))
 }
 
 #[cfg(test)]
