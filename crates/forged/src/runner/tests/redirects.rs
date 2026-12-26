@@ -63,50 +63,109 @@ async fn a_redirects_file_starts_from_the_folder_the_command_runs_in() {
     assert_eq!(held(&f.root.join("abs.txt")), "there\n");
 }
 
+/// What a refusal of `..` says to do holds from a subfolder: the name
+/// alone would be another file there, and the absolute path is the one
+/// that was meant.
+#[tokio::test]
+async fn a_refused_parent_says_where_a_redirects_path_starts() {
+    let f = fixture();
+    let sub = f.root.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let refused = run_at(&f.ws, "echo x > ../in.txt", &sub).await;
+    let told = refused.expect_err("refused").to_string();
+    for said in [
+        "`../in.txt` isn't a usable path: use one without `..`",
+        "in a command at the folder it runs in",
+        "an absolute path inside the workspace works from anywhere",
+    ] {
+        assert!(told.contains(said), "{told}");
+    }
+    let meant = format!("echo x > {}", f.root.join("in.txt").display());
+    run_at(&f.ws, &meant, &sub).await.expect("as it says");
+    assert_eq!(held(&f.root.join("in.txt")), "x\n");
+    assert!(!sub.join("in.txt").exists());
+}
+
+/// Which rule refused a line's path before anything ran.
+fn rule(refused: &Result<Finished, RunError>) -> &'static str {
+    match refused {
+        Err(RunError::Path(PathError::Outside(_))) => "outside",
+        Err(RunError::Path(PathError::Invalid(_))) => "invalid",
+        Err(RunError::Path(PathError::Symlink(_))) => "symlink",
+        Err(RunError::Path(PathError::Git(_))) => "git",
+        Err(RunError::Path(PathError::Factory(_))) => "factory",
+        Err(RunError::Path(PathError::ForgeData(_))) => "forge's data",
+        Err(_) => "another error",
+        Ok(_) => "not refused",
+    }
+}
+
 /// Every file a redirect may not touch, from the top and from a subfolder:
-/// refused before anything runs. The factory is in the subfolder here, so
-/// that a relative path leads there from both.
+/// refused before anything runs, each by its own rule. The factory and
+/// Forge's data are in the subfolder here, so that a relative path leads
+/// there from both.
 #[tokio::test]
 async fn a_redirect_is_refused_the_same_from_a_subfolder() {
     let f = fixture();
     let base = f.root.parent().unwrap();
     let (sub, outside) = (f.root.join("sub"), base.join("outside"));
-    std::fs::create_dir_all(sub.join("factory")).unwrap();
+    let (factory, data) = (sub.join("factory"), sub.join("forge-data"));
+    for dir in [&factory, &data] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
     std::fs::write(outside.join("secret"), "s").unwrap();
-    std::fs::write(sub.join("factory/forge.toml"), "f").unwrap();
-    let ws = Workspace::new(&f.root, &sub.join("factory"), &base.join("forge-data")).unwrap();
-    for (cwd, factory) in [(&f.root, "sub/factory"), (&sub, "factory")] {
+    std::fs::write(factory.join("forge.toml"), "f").unwrap();
+    std::fs::write(data.join("local.toml"), "d").unwrap();
+    let ws = Workspace::new(&f.root, &factory, &data).unwrap();
+    for (cwd, to_sub) in [(&f.root, "sub/"), (&sub, "")] {
         std::fs::create_dir_all(cwd.join(".git")).unwrap();
         std::fs::write(cwd.join(".git/config"), "c").unwrap();
         std::os::unix::fs::symlink(&outside, cwd.join("away")).unwrap();
         std::os::unix::fs::symlink(outside.join("secret"), cwd.join("link")).unwrap();
-        for file in [
-            "../outside/secret",
-            "../../outside/secret",
+        for (file, by) in [
+            ("../outside/secret", "invalid"),
+            ("../../outside/secret", "invalid"),
             // These stay inside, from one folder or the other.
-            "../project/in.txt",
-            "../in.txt",
-            &outside.join("secret").display().to_string(),
-            "away/secret",
-            "link",
-            ".git/config",
-            ".GIT/config",
-            &f.root.join(".git/config").display().to_string(),
-            &format!("{factory}/forge.toml"),
-            &sub.join("factory/forge.toml").display().to_string(),
-            "''",
+            ("../project/in.txt", "invalid"),
+            ("../in.txt", "invalid"),
+            (&outside.join("secret").display().to_string(), "outside"),
+            ("away/secret", "outside"),
+            ("link", "outside"),
+            (".git/config", "git"),
+            (".GIT/config", "git"),
+            (&f.root.join(".git/config").display().to_string(), "git"),
+            (&format!("{to_sub}factory/forge.toml"), "factory"),
+            (&factory.join("forge.toml").display().to_string(), "factory"),
+            (&format!("{to_sub}forge-data/local.toml"), "forge's data"),
+            (
+                &data.join("local.toml").display().to_string(),
+                "forge's data",
+            ),
+            ("''", "invalid"),
         ] {
             for sign in ["<", ">", ">>", "2>", "2>>"] {
+                // A file that's read is opened, and not through a link.
+                let by = if (file, sign) == ("link", "<") {
+                    "symlink"
+                } else {
+                    by
+                };
                 let line = format!("touch ran.txt {sign} {file}");
                 let refused = run_at(&ws, &line, cwd).await;
-                let at = cwd.display();
-                assert!(matches!(refused, Err(RunError::Path(_))), "{line} in {at}");
+                assert_eq!(rule(&refused), by, "{line} in {}", cwd.display());
             }
         }
         // New files are refused where the ones that are there are.
-        for file in ["away/new", ".git/new", &format!("{factory}/new")] {
+        for (file, by) in [
+            ("away/new", "outside"),
+            (".git/new", "git"),
+            (&format!("{to_sub}factory/new"), "factory"),
+            (&factory.join("new").display().to_string(), "factory"),
+            (&format!("{to_sub}forge-data/new"), "forge's data"),
+            (&data.join("new").display().to_string(), "forge's data"),
+        ] {
             let refused = run_at(&ws, &format!("touch ran.txt > {file}"), cwd).await;
-            assert!(matches!(refused, Err(RunError::Path(_))), "{file}");
+            assert_eq!(rule(&refused), by, "{file} in {}", cwd.display());
         }
         // Refused as it's opened: the command doesn't start.
         let head = run_at(&ws, "touch ran.txt > HEAD", cwd).await.unwrap();
@@ -116,8 +175,11 @@ async fn a_redirect_is_refused_the_same_from_a_subfolder() {
         assert_eq!(held(&cwd.join(".git/config")), "c");
     }
     assert_eq!(held(&outside.join("secret")), "s");
-    assert_eq!(held(&sub.join("factory/forge.toml")), "f");
-    assert!(!outside.join("new").exists());
+    assert_eq!(held(&factory.join("forge.toml")), "f");
+    assert_eq!(held(&data.join("local.toml")), "d");
+    for dir in [&outside, &factory, &data] {
+        assert!(!dir.join("new").exists(), "{}", dir.display());
+    }
 }
 
 /// The folder a line was checked in can be swapped for a link that leads

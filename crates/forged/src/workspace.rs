@@ -41,7 +41,11 @@ pub enum PathError {
     Factory(String),
     #[error("`{0}` is in Forge's own data folder; bots never touch it")]
     ForgeData(String),
-    #[error("`{0}` isn't a usable path: use a path relative to the workspace, without `..`")]
+    #[error(
+        "`{0}` isn't a usable path: use one without `..`; a relative path starts at the top of \
+         the workspace, or in a command at the folder it runs in, and an absolute path inside \
+         the workspace works from anywhere"
+    )]
     Invalid(String),
     #[error("`{0}` is a symlink; name the file it points to")]
     Symlink(String),
