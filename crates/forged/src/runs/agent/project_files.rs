@@ -11,9 +11,7 @@ impl Agent {
         let secrets = self.secrets().await;
         let by = Writer {
             project: self.run.project.clone(),
-            bot: self.run.bot.clone(),
-            run_id: self.run.id.clone(),
-            may_be_setup: self.may_be_setup(),
+            run: self.setup_candidate(),
         };
         let done = self.host.store.read(move |c| match call {
             ProjectFileCall::List => project_files::list(c, &by.project, &secrets),

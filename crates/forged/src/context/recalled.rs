@@ -8,8 +8,6 @@ use forge_core::redact::Redactor;
 use forge_store::memories::Memory;
 use forge_store::notes::Note;
 use forge_store::project_files::ProjectFile;
-#[cfg(test)]
-use forge_store::project_files::Version;
 use std::fmt::Write as _;
 
 /// The most characters of memories a run starts with; the first found is
@@ -148,6 +146,7 @@ pub fn files_there(project: &str, files: &[ProjectFile], secrets: &Redactor) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_store::project_files::Version;
 
     #[test]
     fn a_marked_files_name_is_never_told() {

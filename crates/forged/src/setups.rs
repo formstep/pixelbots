@@ -160,14 +160,23 @@ pub fn open_for(conn: &Connection, run: &Run) -> Result<bool, StoreError> {
     Ok(setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
 }
 
-/// Whether the run `run_id` of `bot`, which [`may_be_part`] of its setup,
-/// is part of it: it's open, or this run was its last, which stays one
-/// after it said the setup is done, or you put it off.
-pub fn holds(conn: &Connection, bot: &str, run_id: &str) -> Result<bool, StoreError> {
-    let all = setups::all(conn)?;
-    Ok(all.iter().any(|s| {
-        s.bot == bot && (s.state == State::Started || s.run_id.as_deref() == Some(run_id))
-    }))
+/// A run, as [`holds`] needs to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub bot: String,
+    pub run_id: String,
+    /// Whether it [`may_be_part`] of its bot's setup.
+    pub may_be_part: bool,
+}
+
+/// Whether a setup holds `run` to reading its project's files (ADR 55): it
+/// was started as part of one, which it stays once that's done or put off,
+/// whichever run came after it; or its bot's is open, and it may be part.
+pub fn holds(conn: &Connection, run: &Candidate) -> Result<bool, StoreError> {
+    if forge_store::runs::of_setup(conn, &run.run_id)? {
+        return Ok(true);
+    }
+    Ok(run.may_be_part && setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
 }
 
 /// A bot's word that its setup is done (`finish_setup`), written with the

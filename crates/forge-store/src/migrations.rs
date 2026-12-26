@@ -687,6 +687,46 @@ mod tests {
             ('r', 8, 'tool_call', 'unknown', 'r/4/5', NULL, 1);
     ";
 
+    /// A setup's run may wait for you across the upgrade, and stays part of
+    /// its setup: the one forged started, and the latest your answer did.
+    #[test]
+    fn a_setups_runs_from_before_are_still_part_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..46] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 46).unwrap();
+        // Bare runs, without the channel and config they belong to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for (number, id, authorization) in [
+            (1, "started", "system"),
+            (2, "answer", "you_confirmed"),
+            (3, "other", "you_confirmed"),
+        ] {
+            conn.execute(
+                "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                     workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                     project)
+                 VALUES (?1, ?2, 'qa', '@qa', 'waiting', ?3, 'interactive', 'none', ?1, 's', 1,
+                     1, 1, 'app')",
+                rusqlite::params![id, number, authorization],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO setups (bot, state, run_id, added_at, updated_at) VALUES
+                 ('ops', 'waiting', NULL, 1, 1), ('qa', 'done', 'answer', 1, 1)",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let of_setup = |id| crate::runs::of_setup(&conn, id).unwrap();
+        assert_eq!(
+            ["started", "answer", "other"].map(of_setup),
+            [true, true, false]
+        );
+    }
+
     #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();

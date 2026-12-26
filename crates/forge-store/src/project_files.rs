@@ -94,9 +94,8 @@ pub enum Refusal {
     Full,
 }
 
-const VERSION: &str =
-    "v.version, v.bytes, v.tainted, v.created_at, r.number, r.bot, r.card FROM project_file_versions v
-     LEFT JOIN runs r ON r.id = v.run_id";
+/// What [`version_row`] reads: of a version `v`, and the run `r` that wrote it.
+const VERSION: &str = "v.version, v.bytes, v.tainted, v.created_at, r.number, r.bot, r.card";
 
 fn version_row(r: &Row<'_>) -> rusqlite::Result<Version> {
     Ok(Version {
@@ -128,8 +127,7 @@ fn query(
     params: impl rusqlite::Params,
 ) -> Result<Vec<ProjectFile>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT v.version, v.bytes, v.tainted, v.created_at, r.number, r.bot, r.card,
-                f.number, f.project, f.name, f.yours, f.removed_at
+        "SELECT {VERSION}, f.number, f.project, f.name, f.yours, f.removed_at
          FROM project_files f
          JOIN project_file_versions v ON v.file = f.number AND v.version =
              (SELECT MAX(version) FROM project_file_versions WHERE file = f.number)
@@ -169,7 +167,8 @@ pub fn find(conn: &Connection, project: &str, file: &Called) -> Result<Option<Pr
 /// The versions kept of the file numbered `file`, newest first.
 pub fn versions(conn: &Connection, file: i64) -> Result<Vec<Version>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {VERSION} WHERE v.file = ?1 ORDER BY v.version DESC"
+        "SELECT {VERSION} FROM project_file_versions v LEFT JOIN runs r ON r.id = v.run_id
+         WHERE v.file = ?1 ORDER BY v.version DESC"
     ))?;
     let rows = st.query_map([file], version_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -177,22 +176,13 @@ pub fn versions(conn: &Connection, file: i64) -> Result<Vec<Version>> {
 
 /// A version of the file numbered `file` and its text, if it's kept.
 pub fn version(conn: &Connection, file: i64, version: i64) -> Result<Option<(Version, String)>> {
-    let found = conn
-        .query_row(
-            &format!("SELECT {VERSION} WHERE v.file = ?1 AND v.version = ?2"),
-            [file, version],
-            version_row,
-        )
-        .optional()?;
-    let Some(found) = found else {
-        return Ok(None);
-    };
-    let text = conn.query_row(
-        "SELECT text FROM project_file_versions WHERE file = ?1 AND version = ?2",
-        [file, version],
-        |r| r.get(0),
-    )?;
-    Ok(Some((found, text)))
+    let query = format!(
+        "SELECT {VERSION}, v.text
+         FROM project_file_versions v LEFT JOIN runs r ON r.id = v.run_id
+         WHERE v.file = ?1 AND v.version = ?2"
+    );
+    let row = |r: &Row<'_>| Ok((version_row(r)?, r.get(7)?));
+    Ok(conn.query_row(&query, [file, version], row).optional()?)
 }
 
 /// Write a version of a file, making the file if its project has none of

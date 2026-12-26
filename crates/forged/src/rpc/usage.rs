@@ -2,7 +2,7 @@
 //! week, on this Mac's days, and how much of your subscription's limits is
 //! used on the whole Mac.
 
-use super::{Failure, host, loaded, wire};
+use super::{Failure, host, loaded, projects, wire};
 use crate::daemon::Daemon;
 use crate::limits::{Limit, Limits};
 use forge_proto::{
@@ -42,9 +42,7 @@ pub async fn summary(daemon: &Daemon, p: UsageSummaryParams) -> Result<UsageSumm
     if let Some(project) = &p.project
         && host.projects().get(project).is_none()
     {
-        return Err(Failure::not_found(format!(
-            "there's no project `{project}`"
-        )));
+        return Err(projects::missing(project));
     }
     let daily_tokens = loaded(&host)?.factory.forge.budgets.daily_tokens;
     let days = this_week(daemon.now_ms(), &daemon.cfg.here.zone);

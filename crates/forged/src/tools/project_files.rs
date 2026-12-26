@@ -13,8 +13,9 @@
 
 use super::files::edit::{Passage, Unmade, replace};
 use super::{Outcome, Write};
+use crate::setups::{self, Candidate};
 use forge_core::project_files::{
-    MAX_BYTES, MAX_FILES, MAX_PROJECT_BYTES, SAFE_VERSIONS, check_name, check_text, parts,
+    MAX_BYTES, MAX_FILES, MAX_PROJECT_BYTES, SAFE_VERSIONS, Unfit, check_name, check_text, parts,
 };
 use forge_core::redact::{MARK, Redactor};
 use forge_store::project_files::{self, Called, NewVersion, ProjectFile, Refusal, Version, Which};
@@ -87,11 +88,7 @@ impl ProjectFileCall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Writer {
     pub project: String,
-    pub bot: String,
-    pub run_id: String,
-    /// Whether the run may be part of its bot's setup
-    /// ([`crate::setups::may_be_part`]).
-    pub may_be_setup: bool,
+    pub run: Candidate,
 }
 
 /// A checked change to a project's file, still to make.
@@ -311,6 +308,78 @@ pub fn read(
     Ok(outcome)
 }
 
+/// What a write puts in its file: one of the three ways to say it.
+enum Given {
+    Whole(String),
+    Passage {
+        old: String,
+        new: String,
+    },
+    /// The older version with this number.
+    PutBack(i64),
+}
+
+impl Given {
+    /// What `args` give, if it's one of the three and nothing of another.
+    fn of(args: WriteKeptArgs) -> Option<Self> {
+        match (args.text, args.old_text, args.new_text, args.put_back) {
+            (Some(text), None, None, None) => Some(Self::Whole(text)),
+            (None, Some(old), Some(new), None) => Some(Self::Passage { old, new }),
+            (None, None, None, Some(older)) => Some(Self::PutBack(older)),
+            _ => None,
+        }
+    }
+}
+
+/// The whole text a write comes to, or why it comes to none.
+struct Made {
+    text: Result<String, String>,
+    /// Why working it out taints the run, if it does.
+    taint: Option<String>,
+}
+
+impl Made {
+    fn untainted(text: Result<String, String>) -> Self {
+        Self { text, taint: None }
+    }
+}
+
+/// The whole text that `given` makes of `file`, which the bot named `name`.
+fn made(
+    conn: &Connection,
+    given: Given,
+    (name, file): (&Called, Option<&ProjectFile>),
+    secrets: &Redactor,
+) -> Result<Made, StoreError> {
+    let (number, passage) = match given {
+        Given::Whole(text) => return Ok(Made::untainted(Ok(text))),
+        Given::PutBack(older) => (Some(older), None),
+        Given::Passage { old, new } => (None, Some((old, new))),
+    };
+    let Some(file) = file else {
+        return Ok(Made::untainted(Err(missing(name))));
+    };
+    let newest = file.newest.number;
+    let number = number.unwrap_or(newest);
+    let Some((version, text)) = project_files::version(conn, file.number, number)? else {
+        return Ok(Made::untainted(Err(no_version(name, number, newest))));
+    };
+    let Some((old, new)) = passage else {
+        return Ok(Made::untainted(Ok(text)));
+    };
+    let passage = Passage {
+        old: &old,
+        new: &new,
+        all: false,
+    };
+    let edited = replace(&text, passage, secrets, MAX_BYTES as u64);
+    Ok(Made {
+        text: edited.map(|e| e.text).map_err(|why| unmade(name, why)),
+        // Whether its text is there says something of what's in it.
+        taint: version.tainted.then(|| taint(file)),
+    })
+}
+
 /// Check a write: the whole text, or the one an edit or an older version
 /// makes, as it would be kept.
 pub fn write(
@@ -319,87 +388,52 @@ pub fn write(
     args: WriteKeptArgs,
     secrets: &Redactor,
 ) -> Result<Outcome, StoreError> {
-    let name = called(&args.file);
-    let refused = |why: String| Ok(Outcome::refused(format!("Nothing was written: {why}")));
+    let (name, after) = (called(&args.file), args.read_version);
     if let Called::Name(name) = &name
         && let Err(why) = check_name(name, secrets)
     {
-        return refused(format!("{why}."));
+        return Ok(Outcome::refused(unfit(why)));
     }
-    let after = args.read_version;
+    let Some(given) = Given::of(args) else {
+        return Ok(Outcome::refused(
+            "Nothing was written: give `text`, or `old_text` with `new_text`, or `put_back`, and \
+             one of them only.",
+        ));
+    };
     let found = project_files::find(conn, &by.project, &name)?;
     if let Some(why) = project_files::goes_on_from(found.as_ref(), after) {
         return Ok(Outcome::refused(unwritten(&name, why)));
     }
-    let mut taints = Vec::new();
-    let (text, copies) = match (args.text, args.old_text, args.new_text, args.put_back) {
-        (Some(text), None, None, None) => (text, None),
-        (None, Some(old), Some(new), None) => {
-            let Some(file) = &found else {
-                return Ok(Outcome::refused(missing(&name)));
-            };
-            let newest = file.newest.number;
-            let Some((version, text)) = project_files::version(conn, file.number, newest)? else {
-                return Ok(Outcome::refused(no_version(&name, newest, newest)));
-            };
-            // Whether its text is there says something of what's in it.
-            if version.tainted {
-                taints.push(taint(file));
-            }
-            let passage = Passage {
-                old: &old,
-                new: &new,
-                all: false,
-            };
-            match replace(&text, passage, secrets, MAX_BYTES as u64) {
-                Ok(edited) => (edited.text, None),
-                Err(why) => {
-                    return Ok(Outcome {
-                        taints,
-                        ..Outcome::refused(unmade(&name, why))
-                    });
-                }
-            }
-        }
-        (None, None, None, Some(older)) => {
-            let Some(file) = &found else {
-                return Ok(Outcome::refused(missing(&name)));
-            };
-            let Some((_, text)) = project_files::version(conn, file.number, older)? else {
-                return Ok(Outcome::refused(no_version(
-                    &name,
-                    older,
-                    file.newest.number,
-                )));
-            };
-            (text, Some(older))
-        }
-        _ => {
-            return refused(
-                "give `text`, or `old_text` with `new_text`, or `put_back`, and one of them only."
-                    .into(),
-            );
-        }
+    let copies = match &given {
+        Given::PutBack(older) => Some(*older),
+        Given::Whole(_) | Given::Passage { .. } => None,
     };
-    if let Err(why) = check_text(&text, secrets) {
-        return Ok(Outcome {
-            taints,
-            ..Outcome::refused(format!("Nothing was written: {why}."))
-        });
-    }
-    let write = FileWrite {
-        by,
-        file: name,
-        change: Change::Text {
-            text,
-            after,
-            copies,
-        },
+    let made = made(conn, given, (&name, found.as_ref()), secrets)?;
+    let checked = made.text.and_then(|text| {
+        check_text(&text, secrets).map_err(unfit)?;
+        Ok(text)
+    });
+    let outcome = match checked {
+        Ok(text) => Outcome::writing(Write::ProjectFile(Box::new(FileWrite {
+            by,
+            file: name,
+            change: Change::Text {
+                text,
+                after,
+                copies,
+            },
+        }))),
+        Err(why) => Outcome::refused(why),
     };
     Ok(Outcome {
-        taints,
-        ..Outcome::writing(Write::ProjectFile(Box::new(write)))
+        taints: made.taint.into_iter().collect(),
+        ..outcome
     })
+}
+
+/// Why a name or a text can't be kept.
+fn unfit(why: Unfit) -> String {
+    format!("Nothing was written: {why}.")
 }
 
 /// A file to remove.
@@ -415,22 +449,22 @@ pub fn remove(by: Writer, args: &RemoveKeptArgs) -> Outcome {
 /// told, and whether it was made. The run's setup, the version it goes on
 /// from and its mark are read now, not when it was called.
 pub fn put(tx: &mut Tx<'_>, w: &FileWrite) -> Result<(String, bool), StoreError> {
-    let by = &w.by;
-    if by.may_be_setup && crate::setups::holds(tx.conn(), &by.bot, &by.run_id)? {
+    let Writer { project, run } = &w.by;
+    if setups::holds(tx.conn(), run)? {
         return Ok((SETUP_READS.into(), false));
     }
     let done = match &w.change {
-        Change::Remove => project_files::remove(tx, &by.project, &w.file, &by.run_id)?,
+        Change::Remove => project_files::remove(tx, project, &w.file, &run.run_id)?,
         Change::Text {
             text,
             after,
             copies,
         } => {
             let new = NewVersion {
-                project: &by.project,
+                project,
                 file: &w.file,
                 text,
-                run_id: &by.run_id,
+                run_id: &run.run_id,
                 after: *after,
                 copies: *copies,
             };
@@ -511,9 +545,10 @@ fn unwritten(file: &Called, why: Refusal) -> String {
              that's no longer of use, or add to one that's there."
         ),
         Refusal::Full => format!(
-            "Nothing was written: the project's files have {} MB with their newest \
-             {SAFE_VERSIONS} versions, the most they may. Write a shorter text, or tell the \
-             person.",
+            "Nothing was written: the project's files have at most {} MB, and what's left is the \
+             newest {SAFE_VERSIONS} versions of each, which stay. Removed files count too, for \
+             the 30 days their versions are kept, so removing one makes no room now. Write a \
+             shorter text, or tell the person.",
             MAX_PROJECT_BYTES / (1024 * 1024)
         ),
     }

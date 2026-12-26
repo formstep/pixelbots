@@ -2,7 +2,7 @@
 //! Yours alone: a bot's session calls its tools and nothing else
 //! (`server`). Names and texts go out without the secrets known now.
 
-use super::{Failure, host, stored, wire};
+use super::{Failure, host, projects, stored, wire};
 use crate::daemon::Daemon;
 use crate::redaction;
 use forge_core::redact::Redactor;
@@ -11,7 +11,9 @@ use forge_store::project_files::{self, Called, ProjectFile, Version, Which};
 
 pub async fn list(daemon: &Daemon, p: FileListParams) -> Result<Vec<FileInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    known(host.projects().get(&p.project).is_some(), &p.project)?;
+    if host.projects().get(&p.project).is_none() {
+        return Err(projects::missing(&p.project));
+    }
     let which = if p.removed {
         Which::Removed
     } else {
@@ -25,7 +27,9 @@ pub async fn list(daemon: &Daemon, p: FileListParams) -> Result<Vec<FileInfo>, F
 
 pub async fn get(daemon: &Daemon, p: FileParams) -> Result<FileDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    known(host.projects().get(&p.project).is_some(), &p.project)?;
+    if host.projects().get(&p.project).is_none() {
+        return Err(projects::missing(&p.project));
+    }
     let (project, name) = (p.project.clone(), p.name.clone());
     let version = p.version.map(stored);
     let found = host.store.read(move |c| {
@@ -53,16 +57,6 @@ pub async fn get(daemon: &Daemon, p: FileParams) -> Result<FileDetail, Failure> 
         text: secrets.redact(&text).into_owned(),
         versions: versions.iter().map(version_info).collect(),
     })
-}
-
-/// Refuse a project the factory doesn't have.
-fn known(there: bool, project: &str) -> Result<(), Failure> {
-    if there {
-        return Ok(());
-    }
-    Err(Failure::not_found(format!(
-        "there's no project `{project}`"
-    )))
 }
 
 fn info(file: &ProjectFile, secrets: &Redactor) -> FileInfo {

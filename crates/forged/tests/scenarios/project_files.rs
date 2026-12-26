@@ -3,8 +3,8 @@
 //! reads it, and what you read of them.
 
 use crate::harness::{
-    Daemon, MAC, MAIN, all_results, asked, board_rules, call, events, eventually, last_results,
-    project_of, refusal, run_detail, run_to_end, runs, tainted,
+    Daemon, MAC, MAIN, all_results, asked, board_rules, call, command, events, eventually,
+    last_results, next_ask, project_of, refusal, resolve, run_detail, run_to_end, runs, tainted,
 };
 use crate::move_cards::for_developer;
 use crate::routines::{project, with};
@@ -13,7 +13,9 @@ use crate::tainted::shared_output;
 use crate::workflows::{begin, start, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{Ask, FileDetail, FileInfo, UsageSummary, WorkflowStatus, code, method};
+use forge_proto::{
+    Ask, FileDetail, FileInfo, GrantScope, UsageSummary, WorkflowStatus, code, method,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -153,6 +155,69 @@ async fn a_setup_only_reads() {
     assert_eq!(files(&client, MAIN).await.len(), 2);
 }
 
+/// How a setup ends while one of its runs waits for you.
+enum Ends {
+    /// Your answer starts another run, which says the setup is done.
+    Finished,
+    PutOff,
+}
+
+/// A setup's run asks you about a command and waits. The setup `ends`, and
+/// then you answer: what's left of the run still only reads.
+async fn a_setups_waiting_run_only_reads_once_it(ends: Ends) {
+    let mut d = Daemon::start_with([write("plan.md", "Seed the db."), done()], |f| {
+        crate::setups::by_hand(f, "developer");
+    })
+    .await;
+    let _dir = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer note it", "completed").await;
+
+    d.fake.push([command("echo hi")]);
+    let begun = crate::setups::start(&client, "developer").await;
+    assert_eq!(begun.expect("it starts").number, 2);
+    let asked = next_ask(&mut notes).await;
+    match ends {
+        Ends::Finished => {
+            let finish = FakeTurn::call("", "finish_setup", &json!({}));
+            d.fake.push([finish, done()]);
+            crate::harness::post(&client, "@developer", "The export.").await;
+            crate::move_cards::completed(&client, 3).await;
+        }
+        Ends::PutOff => {
+            let put_off = crate::setups::later(&client, "developer").await;
+            put_off.expect("put off");
+        }
+    }
+
+    // After a restart its session begins anew, and is offered its tools again.
+    drop((client, notes));
+    d.restart().await;
+    let client = d.client().await;
+    d.fake
+        .push([write("more.md", "x"), remove("plan.md"), done()]);
+    let answered = resolve(&client, asked, GrantScope::Once, None).await;
+    answered.expect("the answer is taken");
+    crate::move_cards::completed(&client, 2).await;
+    let said = last_results(&d);
+    let why = "Not run: a setup only reads the project's files.";
+    let refused = said.iter().filter(|text| text.starts_with(why)).count();
+    assert_eq!(refused, 2, "{said:?}");
+    assert!(!offered_write(&d, d.fake.requests().len() - 1));
+    let kept = files(&client, MAIN).await;
+    assert_eq!((kept.len(), kept[0].newest.version), (1, 1), "{kept:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setups_run_only_reads_after_a_later_one_finished_it() {
+    a_setups_waiting_run_only_reads_once_it(Ends::Finished).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setups_run_only_reads_after_you_put_it_off() {
+    a_setups_waiting_run_only_reads_once_it(Ends::PutOff).await;
+}
+
 /// A run that read untrusted content writes a file by a name that's an
 /// order. The next one is told of it by its number, bot and nothing else,
 /// and stays clean until it reads it; what it proposes then is marked.
@@ -273,8 +338,10 @@ async fn a_projects_files_and_usage_are_its_own() {
             json!({ "project": MAIN, "name": "plan.md", "version": 9 }),
         ),
     ] {
-        let (code, why) = refusal(&client, method, params).await;
+        let (code, why) = refusal(&client, method, params.clone()).await;
         assert_eq!(code, code::NOT_FOUND, "{method}: {why}");
+        let no_project = params["project"] == "nope";
+        assert_eq!(why.contains("`forge project list`"), no_project, "{why}");
     }
 }
 

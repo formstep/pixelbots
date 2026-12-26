@@ -29,6 +29,7 @@ use crate::platform::sandbox::Sandbox;
 use crate::reader::Reach;
 use crate::redaction;
 use crate::rpc;
+use crate::setups;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{
     self, Access, Call, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
@@ -614,6 +615,9 @@ impl Agent {
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let in_setup = self.in_setup().await?;
+        let candidate = self.setup_candidate();
+        let held = self.host.store.read(move |c| setups::holds(c, &candidate));
+        let only_reads_files = held.await?;
         let projects = self.host.projects();
         let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
@@ -624,7 +628,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
-                Access::ProjectFiles => !(in_setup && t.side_effect()),
+                Access::ProjectFiles => !(only_reads_files && t.side_effect()),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Setup => in_setup,
@@ -657,12 +661,21 @@ impl Agent {
         let run = self.run.clone();
         self.host
             .store
-            .read(move |c| crate::setups::open_for(c, &run))
+            .read(move |c| setups::open_for(c, &run))
             .await
     }
 
     fn may_be_setup(&self) -> bool {
-        crate::setups::may_be_part(self.loaded.factory.team(), &self.run)
+        setups::may_be_part(self.loaded.factory.team(), &self.run)
+    }
+
+    /// This run, to ask whether a setup [`setups::holds`] it.
+    fn setup_candidate(&self) -> setups::Candidate {
+        setups::Candidate {
+            bot: self.run.bot.clone(),
+            run_id: self.run.id.clone(),
+            may_be_part: self.may_be_setup(),
+        }
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
@@ -676,13 +689,13 @@ impl Agent {
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
             }
             OwnCall::FinishSetup => {
-                return tools::setup::finish(crate::setups::Finished {
+                return tools::setup::finish(setups::Finished {
                     bot: self.run.bot.clone(),
                     run_id: self.run.id.clone(),
                     run_number: self.run.number,
                     channel: self.run.channel.clone(),
                     may_be_part: self.may_be_setup(),
-                    have: crate::setups::with_setup(&self.loaded.factory),
+                    have: setups::with_setup(&self.loaded.factory),
                     notice_id: self.daemon.ids.new_uuid().to_string(),
                 });
             }

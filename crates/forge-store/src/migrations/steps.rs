@@ -784,8 +784,13 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // 47: a project's files and their versions (ADR 55). A number is never
     // given again: one said of a file that's gone names no other. A project
     // that has files can't go without them. A version's text is its last
-    // column, so a sum of `bytes` reads none of it.
+    // column, so a sum of `bytes` reads none of it. And which runs are part
+    // of a setup, for good: of those from before, each setup's latest and
+    // those forged started, as it starts no others by its own word.
     r"
+    ALTER TABLE runs ADD COLUMN setup INTEGER NOT NULL DEFAULT 0; -- 1: part of its bot's setup
+    UPDATE runs SET setup = 1
+        WHERE authorization = 'system' OR id IN (SELECT run_id FROM setups);
     CREATE TABLE project_files (
         number     INTEGER PRIMARY KEY AUTOINCREMENT,
         project    TEXT NOT NULL REFERENCES projects(name),

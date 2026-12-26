@@ -1,7 +1,7 @@
 use super::*;
 use crate::testing::{FACTORY, new_run};
 use forge_core::Slug;
-use forge_core::project_files::PART_BYTES;
+use forge_core::project_files::{PART_BYTES, REMOVED_KEPT_MS};
 use forge_store::{Store, projects, runs, snapshots};
 
 const TOKEN: &str = "tok-4f9a2c7e1b";
@@ -30,9 +30,11 @@ async fn store() -> (tempfile::TempDir, Store) {
 fn by(run_id: &str) -> Writer {
     Writer {
         project: FACTORY.into(),
-        bot: "developer".into(),
-        run_id: run_id.into(),
-        may_be_setup: false,
+        run: Candidate {
+            bot: "developer".into(),
+            run_id: run_id.into(),
+            may_be_part: false,
+        },
     }
 }
 
@@ -189,6 +191,45 @@ async fn a_secret_or_a_hidden_character_is_refused_in_a_name_and_a_text() {
         Ok(())
     });
     calls.await.expect("written");
+}
+
+/// 20 MB are 80 versions of 256 KB: 16 files with 5 each, all removed. They
+/// make no room until their 30 days are over, and the bot is told so.
+#[tokio::test]
+async fn a_project_full_of_removed_files_says_why_theres_no_room() {
+    let (_dir, store) = store().await;
+    let filled = store.write(10, |tx| {
+        let big = "x".repeat(MAX_BYTES);
+        for file in 0..16 {
+            let file = Called::Name(format!("f{file}.md"));
+            for version in 0..5 {
+                let new = NewVersion {
+                    project: FACTORY,
+                    file: &file,
+                    text: &big,
+                    run_id: if version % 2 == 0 { "a" } else { "b" },
+                    after: (version > 0).then_some(version),
+                    copies: None,
+                };
+                project_files::write(tx, new)?.expect("written");
+            }
+            project_files::remove(tx, FACTORY, &file, "a")?.expect("removed");
+        }
+        let there = project_files::list(tx.conn(), FACTORY, Which::Current)?;
+        assert_eq!(there, []);
+        let (said, ok, _) = call(tx, "a", whole("plan.md", None, "x"));
+        assert!(!ok && said.contains("at most 20 MB"), "{said}");
+        let why = "Removed files count too, for the 30 days";
+        assert!(said.contains(why), "{said}");
+        Ok(())
+    });
+    filled.await.expect("written");
+    let later = store.write(10 + REMOVED_KEPT_MS, |tx| {
+        let (said, ok, _) = call(tx, "a", whole("plan.md", None, "x"));
+        assert!(ok, "{said}");
+        Ok(())
+    });
+    later.await.expect("written");
 }
 
 /// A value that became a secret after it was written.

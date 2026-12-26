@@ -75,7 +75,7 @@ pub async fn start(client: &forge::Client, bot: &str) -> Result<RunSummary, forg
         .map_err(rpc)
 }
 
-async fn later(client: &forge::Client, bot: &str) -> Result<SetupList, forge_proto::RpcError> {
+pub async fn later(client: &forge::Client, bot: &str) -> Result<SetupList, forge_proto::RpcError> {
     let params = SetupLaterParams {
         factory: None,
         bot: bot.into(),

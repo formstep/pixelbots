@@ -5,7 +5,10 @@
 use serde::{Deserialize, Serialize};
 
 /// `usage.summary`: what the runs of `project` used, or of every project.
+/// A field it doesn't know is refused: a misspelled `project` would be
+/// answered with every project's use.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UsageSummaryParams {
     #[serde(default)]
     pub factory: Option<String>,
@@ -88,6 +91,8 @@ mod tests {
             project: Some("shop".into()),
         };
         on_the_wire(&one, &json!({ "factory": null, "project": "shop" }));
+        let misspelled = json!({ "projct": "shop" });
+        serde_json::from_value::<UsageSummaryParams>(misspelled).expect_err("no such field");
     }
 
     #[test]

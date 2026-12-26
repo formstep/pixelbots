@@ -3,9 +3,10 @@
 //! A bot added through Forge on this Mac whose `bot.toml` has `[setup]`
 //! waits until you start its setup. Started, it's open across the runs of
 //! its interview until the bot says it's done, or you put it off, which
-//! makes it wait again. Nothing here starts a run.
+//! makes it wait again. Each run of it is marked as part of one for good
+//! ([`runs::of_setup`]). Nothing here starts a run.
 
-use crate::{Result, Tx};
+use crate::{Result, Tx, runs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
@@ -87,6 +88,7 @@ pub fn started(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<()> {
          ON CONFLICT(bot) DO UPDATE SET state = 'started', run_id = ?2, updated_at = ?3",
         params![bot, run_id, at],
     )?;
+    runs::joins_setup(tx, run_id)?;
     tx.event(
         "setup.started",
         bot,
@@ -103,6 +105,9 @@ pub fn told(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<bool> {
         "UPDATE setups SET run_id = ?2, updated_at = ?3 WHERE bot = ?1 AND state = 'started'",
         params![bot, run_id, at],
     )?;
+    if n == 1 {
+        runs::joins_setup(tx, run_id)?;
+    }
     Ok(n == 1)
 }
 
@@ -192,6 +197,31 @@ mod tests {
                         ("qa".to_string(), State::Done)
                     ]
                 );
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_run_of_a_setup_stays_part_of_it() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                for run in ["first", "answer", "last", "after"] {
+                    insert_run(tx, run)?;
+                }
+                started(tx, "qa", "first")?;
+                assert!(told(tx, "qa", "answer")?);
+                assert!(told(tx, "qa", "last")?);
+                assert!(close(tx, "qa", true)?);
+                // One your message started once it was over.
+                assert!(!told(tx, "qa", "after")?);
+                let mut part = Vec::new();
+                for run in ["first", "answer", "last", "after", "gone"] {
+                    part.push(runs::of_setup(tx.conn(), run)?);
+                }
+                assert_eq!(part, [true, true, true, false, true]);
                 Ok(())
             })
             .await
