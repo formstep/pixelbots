@@ -7,6 +7,7 @@ use super::{Line, Lines, limits, setup, usage, work};
 use crate::tui::factory::{Group, Grouped, Item};
 use crate::tui::markup::gist;
 use crate::tui::view::text::{cell, tail_cut};
+use forge::cards::CAN_GO_ON;
 use forge::columns::wide;
 use forge::routines::starts;
 use forge::text::{clean, flowing};
@@ -145,6 +146,7 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
 fn waits(why: Option<WaitReason>) -> &'static str {
     match why {
         Some(WaitReason::Provider) => "waits for Claude",
+        Some(WaitReason::GoOn) => CAN_GO_ON,
         Some(WaitReason::Start) => "Claude Code doesn't start",
         Some(
             WaitReason::Permission | WaitReason::Gate | WaitReason::Budget | WaitReason::Question,

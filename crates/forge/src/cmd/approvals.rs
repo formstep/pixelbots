@@ -13,7 +13,7 @@ use forge::asks::{
     works_in, write_words,
 };
 use forge::columns::hung;
-use forge::runs::{interrupted, not_starting, waiting_line};
+use forge::runs::{interrupted, may_go_on, not_starting, waiting_line};
 use forge::text::{LEADS_CHAT, Out, clean, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
@@ -28,7 +28,7 @@ use std::path::PathBuf;
 #[derive(Subcommand)]
 pub enum ApprovalCommand {
     /// List what waits on you: asks (`--all` for answered ones too), then
-    /// interrupted runs.
+    /// runs that may go on after your limit and interrupted runs.
     List {
         #[arg(long)]
         all: bool,
@@ -149,7 +149,8 @@ pub async fn approval(
 const RUNS: u32 = 500;
 
 /// What waits on you, a line each: the asks (`all`: answered ones too),
-/// then the runs whose Claude Code doesn't start, then the interrupted ones.
+/// then the runs that may go on after your limit, those whose Claude Code
+/// doesn't start, and the interrupted ones.
 async fn waiting(
     client: &Client,
     factory: Option<String>,
@@ -158,8 +159,8 @@ async fn waiting(
     let asks = asks(client, factory.clone(), all).await?;
     let runs = super::runs::fetch(client, factory, RUNS).await?;
     let mut lines: Vec<String> = asks.iter().map(line).collect();
-    let runs = not_starting(&runs).into_iter().chain(interrupted(&runs));
-    lines.extend(runs.map(waiting_line));
+    let runs = [may_go_on(&runs), not_starting(&runs), interrupted(&runs)];
+    lines.extend(runs.into_iter().flatten().map(waiting_line));
     if lines.is_empty() {
         lines.push("nothing waits on you".into());
     }

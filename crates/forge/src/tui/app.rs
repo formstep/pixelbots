@@ -8,6 +8,7 @@ mod msg;
 pub use self::effect::{Editing, Effect, Request};
 pub use self::msg::Msg;
 use super::activity::Activity;
+use super::after_limit::AfterLimit;
 use super::asks::Asks;
 use super::board::{Board, BoardCall};
 use super::completion::Completing;
@@ -198,6 +199,8 @@ pub struct App {
     pub mouse_captured: bool,
     /// The Settings screen, and the colors it switches.
     pub settings: Settings,
+    /// What becomes of work that stopped at your Claude limit.
+    pub after_limit: AfterLimit,
 }
 
 impl Default for App {
@@ -261,6 +264,7 @@ impl Default for App {
             panes: Panes::default(),
             mouse_captured: true,
             settings: Settings::default(),
+            after_limit: AfterLimit::default(),
         }
     }
 }
@@ -321,6 +325,7 @@ impl App {
                 self.factory.limits_told(told);
                 Vec::new()
             }
+            Msg::MacSettings(told) => self.mac_settings_told(told),
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
                 self.unread = Some((run, why));
@@ -476,6 +481,7 @@ impl App {
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory(self.current.clone())),
             Effect::Request(Request::LoadMe),
+            Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
         ];
@@ -497,6 +503,7 @@ impl App {
         let card = self.card().or_else(|| self.saying_whats_missing());
         let card = card.filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
+        self.may_go_on_drawn(room, at);
         // The form settles as a card does, from when it's first drawn
         // with its preview; hidden, it starts again.
         let shown = room && self.install_form().is_some();

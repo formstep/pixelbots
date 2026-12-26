@@ -52,6 +52,9 @@ pub struct Entry {
     pub approval: Option<ApprovalNotice>,
     /// For what Forge says of a card's work: that it came in, or why not.
     pub news: Option<CardNews>,
+    /// For what Forge says of your Claude limit when it stops a run: when it
+    /// resets.
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 impl Entry {
@@ -82,6 +85,7 @@ impl Entry {
             hidden: false,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
         }
     }
 }
@@ -106,8 +110,10 @@ impl From<MessageInfo> for Entry {
             reply: m.reply,
             hidden,
             approval: m.approval.map(notices::taken),
-            // Only Forge has news of a card's work, whatever a message says.
+            // Only Forge has news of a card's work or says what your limit
+            // does, whatever a message says.
             news: m.news.filter(|_| kind == Author::Forge),
+            limit_resets_at_ms: m.limit_resets_at_ms.filter(|_| kind == Author::Forge),
         }
     }
 }

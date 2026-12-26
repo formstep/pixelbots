@@ -6,7 +6,7 @@
 
 use super::hint::{self, Goes, Hint};
 use super::stops::Stops;
-use crate::tui::app::{App, Effect, Focus};
+use crate::tui::app::{App, Effect, Focus, Request};
 use crate::tui::page_prompt::Said;
 use crate::tui::project::At;
 use crate::tui::view;
@@ -50,6 +50,11 @@ impl App {
             // Pauses the card's workflow run, or lets one you paused go on;
             // never one a step paused, which asks you.
             KeyCode::Char(' ') if !self.board.awaiting => self.hold_card(),
+            KeyCode::Char('y') => {
+                let run = self.may_go_on_here().into_iter();
+                run.map(|run| Effect::Request(Request::GoOn(vec![run])))
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -120,7 +125,15 @@ pub(super) fn card_hints(app: &App) -> Vec<Hint> {
     let mut keys: Vec<Hint> = scrolls.into_iter().collect();
     keys.push(hint::write());
     keys.extend(hint::hides(app));
-    keys.extend(app.to_stop().map(|stops| hint::stop(app, stops.does())));
+    let stops = app.to_stop();
+    let may_go_on = app.may_go_on_here();
+    keys.extend(may_go_on.map(|_| Hint::new("y", "go on").going(Goes::NextToLast)));
+    let does = |stops: Stops| match stops {
+        // The other answer to the same question.
+        Stops::Run(run) if may_go_on == Some(run) => "stop it",
+        stops => stops.does(),
+    };
+    keys.extend(stops.map(|stops| hint::stop(app, does(stops))));
     let hold = app.board.hold_hint();
     keys.extend(hold.map(|hold| Hint::new("space", hold.hint()).going(Goes::Next)));
     keys.push(Hint::new("v", "details").going(Goes::Next));

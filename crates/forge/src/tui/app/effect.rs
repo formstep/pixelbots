@@ -13,7 +13,7 @@ use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
-use forge_proto::GrantScope;
+use forge_proto::{GrantScope, MacSettings};
 use std::path::PathBuf;
 
 /// Something the runtime should do for the app.
@@ -82,6 +82,10 @@ pub enum Request {
     LoadUsage,
     /// Load how much of your subscriptions' limits is used, for the same.
     LoadLimits,
+    /// Load this Mac's settings that forged goes by.
+    LoadMacSettings,
+    /// Switch them, as given whole.
+    SetMacSettings(MacSettings),
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
     /// Load the factory's projects.
@@ -112,6 +116,8 @@ pub enum Request {
     /// Put a git snapshot back.
     GitRestore(u64),
     Resume(u64),
+    /// Let every one of these runs go on, which asked after your limit.
+    GoOn(Vec<u64>),
     Cancel(u64),
     /// Cancel every run left of a roll call, in this order.
     StopRollCall(Vec<u64>),

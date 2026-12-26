@@ -387,14 +387,21 @@ There is one rule for workspaces:
 ### 7.2 States
 
 ```text
-proposed → queued → running ⇄ waiting (permission · gate · budget · provider)
+proposed → queued → running ⇄ waiting (permission · gate · budget · provider · go_on)
                        → completed | failed | cancelled
 proposed → rejected                  (can't be resumed; it takes a new request)
 running  → suspended                 (daemon shutting down cleanly; resumes by itself)
 running  → interrupted               (daemon died; you resume or discard)
 ```
 
-`waiting: provider` is your Claude usage limit: the run goes on by itself when it resets (or, if forged stopped meanwhile, when you resume it). A run waiting for you holds no slot.
+`waiting: provider` is your Claude usage limit. When it resets is kept with the run, so it holds over a restart of forged and while the Mac sleeps, and `go on after a limit` in Settings says what comes then:
+
+- **On, as it starts:** the run goes on by itself, once, taking its place among the runs as any does. One that reaches the limit again waits again.
+- **Off:** it asks you first (`waiting: go_on`). All that ask are one item in Waiting, where `y` lets them go on; for one on a card `y` does on the opened card, and `forge run resume` does for any. Switching it on lets them go on too.
+
+The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in a factory. A bot's session and a paired phone can neither read nor change it. A file that doesn't read counts as off. Routines that come due meanwhile keep their own rules.
+
+A run waiting for you holds no slot.
 
 Workflow runs: `running · waiting_gate · waiting_you · completed · failed · cancelled · interrupted`.
 
@@ -768,6 +775,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 ~/Library/Application Support/forge/
 ├── forged.sock           socket (0600)
 ├── daemon.toml           registered factories, global limits
+├── after_limit.toml      whether work goes on by itself after your Claude limit (§7.2)
 └── factories/<id>/
     ├── local.toml        your folders (a path, a GitHub repository, and what cards' copies bring), personal grants, local routine switches, trust hashes
     ├── forge.db          SQLite (WAL)

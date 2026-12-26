@@ -2,7 +2,7 @@
 //! what a key does on each.
 
 use super::*;
-use crate::tui::app::{Msg, Request, Screen};
+use crate::tui::app::{Msg, Screen};
 use crate::tui::board::tests::{arrives, card, shop_board as cards, workflows};
 use crate::tui::board::{BoardCall, BoardMsg, Hold};
 use crate::tui::keys::asks::tests::{ask, settle, show};

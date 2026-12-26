@@ -6,6 +6,7 @@
 use crate::render::{Printer, Seen};
 use anyhow::Context;
 use forge::Client;
+use forge::runs::{MAY_GO_ON, asks_to_go_on};
 use forge::text::LEADS_CHAT;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
@@ -93,8 +94,12 @@ async fn replies(
             forged = Forged::Left;
             break;
         };
-        if let Seen::Event(e) = printer.notification(note)? {
-            following.seen(&e);
+        if let Seen::Event(e) = printer.notification(note)?
+            && let Some(run) = following.seen(&e)
+        {
+            printer.note(&format!(
+                "forge: {MAY_GO_ON} forge run resume {run} · forge run cancel {run}"
+            ))?;
         }
     }
     printer.finish()?;
@@ -104,7 +109,8 @@ async fn replies(
 /// The runs `say` follows, by id, until each ends or the notice of what it
 /// asks you comes. forged writes a run's wait for you and that notice in
 /// one transaction, the notice last, so the notice is the run's last word
-/// until you answer; a wait for something else (a provider) isn't.
+/// until you answer; a wait for something else (a provider) isn't. Whether a
+/// run may go on after your limit is asked with no notice: its wait says it.
 #[derive(Debug, Default)]
 struct Following {
     open: HashSet<String>,
@@ -121,18 +127,23 @@ impl Following {
         self.open.is_empty()
     }
 
-    fn seen(&mut self, e: &EventRecord) {
+    /// Take in `e`. One of the runs may ask whether it goes on after your
+    /// limit, which no notice says: that one, by its number.
+    fn seen(&mut self, e: &EventRecord) -> Option<u64> {
         if e.kind == "message.posted" {
             if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data.clone())
                 && let (Some(ApprovalNotice::Asks { .. }), Some(run)) = (m.approval, m.run_id)
             {
                 self.open.remove(&run);
             }
-        } else if let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone())
-            && stops_writing(run.status)
-        {
-            self.open.remove(&run.id);
+        } else if let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone()) {
+            let asks = asks_to_go_on(run.status, run.wait_reason);
+            let stops = asks || stops_writing(run.status);
+            if stops && self.open.remove(&run.id) && asks {
+                return Some(run.run);
+            }
         }
+        None
     }
 }
 
@@ -325,6 +336,17 @@ mod tests {
         assert_eq!(said(provider).await, (String::new(), Forged::Left));
         let ended = vec![run("waiting", Some("provider")), run("completed", None)];
         assert_eq!(said(ended).await, (String::new(), Forged::Stayed));
+    }
+
+    /// Your limit has reset and the switch has the run ask you: nothing more
+    /// comes until you say so.
+    #[tokio::test]
+    async fn say_stops_at_a_run_that_may_go_on_and_says_how_to_let_it() {
+        let waits = || run("waiting", Some("go_on"));
+        let asks = "forge: Claude's limit has reset: may it go on? \
+                    forge run resume 1 · forge run cancel 1\n";
+        let notes = vec![run("waiting", Some("provider")), waits(), waits()];
+        assert_eq!(said(notes).await, (asks.into(), Forged::Stayed));
     }
 
     #[test]

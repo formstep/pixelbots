@@ -207,6 +207,11 @@ pub mod method {
     /// alone; a bot's session can't call them.
     pub const ME_GET: &str = "me.get";
     pub const ME_SET: &str = "me.set";
+
+    /// What you switched on this Mac that forged goes by. Yours alone; a
+    /// bot's session can't call them, nor a paired phone.
+    pub const SETTINGS_GET: &str = "settings.get";
+    pub const SETTINGS_SET: &str = "settings.set";
 }
 
 /// Notification names.
@@ -441,6 +446,10 @@ pub struct MessageInfo {
     /// it, which `text` says in short.
     #[serde(default)]
     pub news: Option<CardNews>,
+    /// For a notice from Forge that your Claude limit is reached: when it
+    /// resets. Few messages are one, so the others don't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 fn everyone() -> Visibility {

@@ -117,6 +117,7 @@ impl App {
         self.secrets.entering = None;
         self.routines.switched = None;
         vec![
+            Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadProjects),
             Self::load_routines(),
             Effect::Request(Request::Secrets(SecretCall::Load)),
@@ -204,6 +205,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
+        app.update(crate::tui::after_limit::tests::goes_on());
         app.update(Msg::Projects(Ok(projects())));
         app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
             host: Some("erik-mbp".into()),
@@ -274,6 +276,7 @@ pub(crate) mod tests {
         assert_eq!(
             effects,
             [
+                Effect::Request(Request::LoadMacSettings),
                 Effect::Request(Request::LoadProjects),
                 App::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),

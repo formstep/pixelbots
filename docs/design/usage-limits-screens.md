@@ -170,7 +170,7 @@ week                                                   91%       sun 08:00
 - The rows keep the server's order. A missing reset time leaves its cell blank.
 - Nearly used starts at 90%, by the percent alone. We've only seen the value `normal` in `severity`, so nothing depends on it.
 - A long name is cut before `! nearly used` is. In the list, the tokens are cut first.
-- The sentence about runs shows only with a limit at 100% and a run waiting for Claude. For several it's `3 runs go on by themselves once the limit resets.` It gives no time, because a run can start later than the reset.
+- The sentence about runs shows only with a limit at 100% and a run waiting for Claude. For several it's `3 runs go on by themselves once the limit resets.` It gives no time, because a run can start later than the reset. With `go on after a limit` off (card #183) it's `Forge asks you about run #152 once the limit resets.`, or `Forge asks you about 3 runs once the limit resets.`, and it isn't there until Forge knows the switch.
 - `as of` shows once the numbers are over 10 minutes old. It stands in the head, so no row moves when new ones come.
 - A limit whose reset has passed says `passed`, with no percent, and no longer counts as near or reached.
 - Why it can't be read is said in Forge's words, wrapped, never Claude Code's output or the account.
