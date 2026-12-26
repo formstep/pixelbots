@@ -1,6 +1,6 @@
 [package]
 name = "forge-phone"
-description = "The connection between a phone and a Mac: keys, pairing code, the relay's wire. The same code at both ends."
+description = "The connection between a phone and a Mac: TLS with both keys pinned, the pairing code, the relay's wire. The same code at both ends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aws-lc-rs = { workspace = true, features = ["alloc", "aws-lc-sys"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -15,6 +16,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 forge-testkit.workspace = true
+# TLS 1.2, for the peer whose offer of it is refused.
+rustls = { workspace = true, features = ["tls12"] }
 
 [lints]
 workspace = true

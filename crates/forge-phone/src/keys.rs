@@ -12,6 +12,7 @@ use aws_lc_rs::signature::{
 };
 use sha2::{Digest, Sha256};
 use std::fmt;
+use std::sync::Arc;
 
 /// What every P-256 key's `SubjectPublicKeyInfo` starts with, before the point.
 const HEADER: [u8; 26] = [
@@ -115,8 +116,9 @@ pub trait Signs: Send + Sync + fmt::Debug {
 pub struct SignError;
 
 /// The Mac's private key.
+#[derive(Clone)]
 pub struct MacKey {
-    pair: EcdsaKeyPair,
+    pair: Arc<EcdsaKeyPair>,
     public: PublicKey,
 }
 
@@ -143,6 +145,7 @@ impl MacKey {
     fn of(pair: EcdsaKeyPair) -> Result<Self, KeyError> {
         let der = [&HEADER, pair.public_key().as_ref()].concat();
         let public = PublicKey::from_der(&der)?;
+        let pair = Arc::new(pair);
         Ok(Self { pair, public })
     }
 }

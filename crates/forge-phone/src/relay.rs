@@ -357,6 +357,28 @@ mod tests {
         }
     }
 
+    /// As an address comes from a config; in a pairing code, its own tests
+    /// refuse it.
+    #[test]
+    fn refuses_what_is_no_address() {
+        let long = "a".repeat(101);
+        for (text, why) in [
+            ("", AddressError::Length),
+            ("a.b", AddressError::Length),
+            (&long, AddressError::Length),
+            ("https://relay.example", AddressError::Character),
+            ("Relay.example", AddressError::Character),
+            ("relay.example:0", AddressError::Port),
+        ] {
+            assert_eq!(text.parse::<RelayAddress>(), Err(why), "{text}");
+            let as_json = serde_json::from_value::<RelayAddress>(text.into());
+            assert!(as_json.is_err(), "{text}");
+        }
+        let here = |text: &str| text.parse::<RelayAddress>().unwrap().is_here();
+        assert!(here("localhost:8787") && here("127.0.0.1:8787"));
+        assert!(!here("localhost.example") && !here("127.0.0.1.example:80"));
+    }
+
     /// Whatever a socket brings: no frame panics, and one that names a
     /// channel is how it's written.
     #[test]

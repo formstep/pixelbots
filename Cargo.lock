@@ -786,6 +786,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "forge-testkit",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
