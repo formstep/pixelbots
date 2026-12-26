@@ -26,7 +26,10 @@ str_enum!(
         Permission => "permission",
         Gate => "gate",
         Budget => "budget",
+        /// For your Claude limit to reset.
         Provider => "provider",
+        /// For your word that it may go on: your Claude limit has reset.
+        GoOn => "go_on",
         /// For another bot's answer to its question (spec §5.5).
         Question => "question",
         /// For Claude Code to start: it was started, and says nothing.
@@ -102,11 +105,13 @@ str_enum!(
 impl WaitReason {
     /// Whether the wait outlives forged: your answer, or the run a
     /// question started (both kept in the store), rather than something
-    /// only a live run waits on (a provider, its session's start).
+    /// only a live run waits on (its session's start). A wait for your
+    /// limit's reset does once the store has its time, which is the store's
+    /// to say.
     pub fn outlives_forged(self) -> bool {
         matches!(
             self,
-            Self::Permission | Self::Budget | Self::Gate | Self::Question
+            Self::Permission | Self::Budget | Self::Gate | Self::Question | Self::GoOn
         )
     }
 }
@@ -136,7 +141,8 @@ impl RunStatus {
     }
 
     /// The allowed transitions. `resume` moves a suspended or interrupted run
-    /// back to `queued`; `discard` cancels it. A queued run fails when it
+    /// back to `queued`; `discard` cancels it. So does your limit's reset one
+    /// that waited for it. A queued run fails when it
     /// can't start (its bot was removed). A rejected run can't be resumed.
     pub fn can_transition_to(self, next: RunStatus) -> bool {
         use RunStatus::{
@@ -153,7 +159,7 @@ impl RunStatus {
                 )
                 | (
                     Waiting,
-                    Running | Failed | Cancelled | Suspended | Interrupted
+                    Queued | Running | Failed | Cancelled | Suspended | Interrupted
                 )
                 | (Suspended | Interrupted, Queued | Cancelled)
         )
@@ -184,8 +190,10 @@ mod tests {
 
     #[test]
     fn transitions() {
-        use RunStatus::{Completed, Interrupted, Proposed, Queued, Rejected, Running};
+        use RunStatus::{Completed, Interrupted, Proposed, Queued, Rejected, Running, Waiting};
         assert!(Proposed.can_transition_to(Queued));
+        assert!(Waiting.can_transition_to(Queued), "your limit reset");
+        assert!(!Running.can_transition_to(Queued));
         assert!(Running.can_transition_to(Interrupted));
         assert!(Interrupted.can_transition_to(Queued));
         assert!(!Rejected.can_transition_to(Queued));

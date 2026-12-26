@@ -199,7 +199,10 @@ pub(super) fn stands(run: &Run) -> &'static str {
                 "waits for the person's answer"
             }
             WaitReason::Question => "waits for another bot's answer",
-            WaitReason::Provider => "waits for Claude to be available",
+            WaitReason::Provider => "waits for the person's Claude limit to reset",
+            WaitReason::GoOn => {
+                "waits for the person's word that it may go on after their Claude limit"
+            }
             WaitReason::Start => "waits for Claude Code to start",
         },
         (RunStatus::Queued, _) => "waits for its turn",

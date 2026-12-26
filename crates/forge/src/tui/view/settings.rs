@@ -16,6 +16,7 @@ pub(super) mod tests;
 use super::rows::{Row, paint_targets};
 use super::text::wrap;
 use super::{PICKED, Theme};
+use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, Screen};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -375,6 +376,7 @@ fn name(setting: Setting) -> String {
         Setting::Colors => "colors".into(),
         Setting::Mouse => "the mouse".into(),
         Setting::Prompt => "the prompt".into(),
+        Setting::AfterLimit => "go on after a limit".into(),
     }
 }
 
@@ -406,6 +408,12 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
         Setting::Mouse => "the terminal has it".into(),
         Setting::Prompt if app.prompt_off => "hidden until you write".into(),
         Setting::Prompt => "shown".into(),
+        Setting::AfterLimit => match &app.after_limit.switch {
+            Switch::Loading => return ("loading…".into(), t.muted),
+            Switch::Failed(why) => return (format!("× {why}"), t.bad),
+            Switch::GoesOn => on_off(true),
+            Switch::AsksYou => on_off(false),
+        },
     };
     (text, t.text)
 }
@@ -427,6 +435,10 @@ fn help(setting: Setting) -> &'static [&'static str] {
         Setting::Prompt => &[
             "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
             "⇧tab hides and shows it too.",
+        ],
+        Setting::AfterLimit => &[
+            "Work that stopped at your Claude limit goes on by itself once it resets.",
+            "Off: Forge asks you first.",
         ],
     }
 }

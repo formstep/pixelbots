@@ -1,25 +1,26 @@
-//! The calls that stop a roll call (spec §6.2): each of its runs is
-//! cancelled as one you stop by itself is, and nothing is said of it, as the
-//! chat's line goes.
+//! One call for each of several runs: what stops a roll call (spec §6.2) and
+//! what lets the runs that asked go on after your limit (§7.2). Nothing is
+//! said of a run where it's done, as the line that counted it goes.
 
 use crate::tui::app::Msg;
 use forge::{Client, ClientError};
-use forge_proto::{RunParams, RunSummary, code, method};
+use forge_proto::{RunParams, RunSummary, code};
 
-/// Stop `runs`, in that order. One that ended meanwhile is as it should be;
-/// whatever else keeps one going doesn't keep the rest from being stopped,
-/// and is said once.
-pub async fn stop(
+/// Call `method` for each of `runs`, in that order. One that ended or went on
+/// meanwhile is as it should be; whatever else fails for one doesn't keep it
+/// from the rest, and is said once.
+pub async fn run(
     client: &Client,
     factory: Option<String>,
+    method: &str,
     runs: Vec<u64>,
 ) -> Result<Option<Msg>, ClientError> {
     let mut failed = None;
     for run in runs {
         let factory = factory.clone();
         let params = RunParams { factory, run };
-        let stopped: Result<RunSummary, _> = client.call(method::RUN_CANCEL, params).await;
-        match stopped {
+        let done: Result<RunSummary, _> = client.call(method, params).await;
+        match done {
             Ok(_) => {}
             Err(ClientError::Rpc(why)) if why.code == code::CONFLICT => {}
             Err(e) => {
@@ -33,16 +34,17 @@ pub async fn stop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::keys::tests::run;
+    use crate::tui::keys::tests::run as a_run;
     use forge_proto::{
-        HelloResult, PROTOCOL_VERSION, Request, Response, RpcError, RunStatus, encode,
+        HelloResult, PROTOCOL_VERSION, Request, Response, RpcError, RunStatus, encode, method,
     };
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;
 
-    /// Stop `runs` at a forged that refuses each in `refused` with its code
-    /// and words; the runs it was asked to cancel, and what came of it.
-    async fn stopped(
+    /// Call `asks` for `runs` at a forged that refuses each in `refused` with
+    /// its code and words; the runs it was asked of, and what came of it.
+    async fn asked(
+        asks: &'static str,
         runs: Vec<u64>,
         refused: &'static [(u64, i64, &str)],
     ) -> (Vec<u64>, Result<Option<Msg>, ClientError>) {
@@ -65,14 +67,14 @@ mod tests {
                     };
                     Response::ok(call.id, hello)
                 } else {
-                    assert_eq!(call.method, method::RUN_CANCEL);
+                    assert_eq!(call.method, asks);
                     let number = call.params["run"].as_u64().expect("a run");
                     tell.send(number).expect("the test listens");
                     match refused.iter().find(|(of, ..)| *of == number) {
                         Some((_, code, why)) => {
                             Response::err(Some(call.id), RpcError::new(*code, *why))
                         }
-                        None => Response::ok(call.id, run(number, "all", RunStatus::Cancelled)),
+                        None => Response::ok(call.id, a_run(number, "all", RunStatus::Queued)),
                     }
                 };
                 let sent = write.write_all(encode(&answer).as_bytes()).await;
@@ -80,31 +82,33 @@ mod tests {
             }
         });
         let client = Client::connect(&socket).await.expect("connected");
-        let came = stop(&client, Some("acme".into()), runs).await;
-        let mut asked = Vec::new();
+        let came = run(&client, Some("acme".into()), asks, runs).await;
+        let mut calls = Vec::new();
         while let Ok(number) = told.try_recv() {
-            asked.push(number);
+            calls.push(number);
         }
-        (asked, came)
+        (calls, came)
     }
 
     #[tokio::test]
-    async fn each_run_is_cancelled_and_one_that_ended_meanwhile_is_no_failure() {
+    async fn each_run_is_asked_for_and_one_that_ended_meanwhile_is_no_failure() {
         let ended = &[(5, code::CONFLICT, "run #5 is completed")];
-        let (asked, came) = stopped(vec![5, 4, 6], ended).await;
-        assert_eq!(asked, [5, 4, 6]);
-        let said = came.expect("stopped");
-        assert!(said.is_none(), "nothing is said: {said:?}");
+        for asks in [method::RUN_CANCEL, method::RUN_RESUME] {
+            let (calls, came) = asked(asks, vec![5, 4, 6], ended).await;
+            assert_eq!(calls, [5, 4, 6]);
+            let said = came.expect("done");
+            assert!(said.is_none(), "nothing is said: {said:?}");
+        }
     }
 
     #[tokio::test]
-    async fn what_fails_is_said_once_and_the_rest_are_stopped_all_the_same() {
+    async fn what_fails_is_said_once_and_the_rest_are_done_all_the_same() {
         let failing = &[
             (5, code::INTERNAL, "the disk is full"),
             (4, code::INTERNAL, "the disk is full still"),
         ];
-        let (asked, came) = stopped(vec![5, 4, 6], failing).await;
-        assert_eq!(asked, [5, 4, 6]);
+        let (calls, came) = asked(method::RUN_CANCEL, vec![5, 4, 6], failing).await;
+        assert_eq!(calls, [5, 4, 6]);
         let why = came.expect_err("two go on").to_string();
         assert_eq!(why, "the disk is full");
     }

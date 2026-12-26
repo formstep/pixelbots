@@ -3,10 +3,10 @@
 //! here draws or reads a key; the connection itself is the runtime's.
 
 mod board;
+mod each;
 mod posts;
 mod project_files;
 mod projects;
-mod roll_call;
 
 use super::activity;
 use super::app::{Msg, Request};
@@ -28,7 +28,7 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MacSettings,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
@@ -113,6 +113,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadLimits => Msg::Limits(Err(why)),
+        Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -159,6 +160,10 @@ async fn call(
             let limits = client.call(method::USAGE_LIMITS, ()).await;
             Msg::Limits(limits.map_err(|e| e.to_string()))
         }
+        Request::LoadMacSettings => mac_settings(client.call(method::SETTINGS_GET, ()).await),
+        Request::SetMacSettings(settings) => {
+            mac_settings(client.call(method::SETTINGS_SET, settings).await)
+        }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProjects => projects(client, factory).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
@@ -195,7 +200,10 @@ async fn call(
         }
         Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
-        Request::StopRollCall(runs) => return roll_call::stop(client, factory, runs).await,
+        Request::StopRollCall(runs) => {
+            return each::run(client, factory, method::RUN_CANCEL, runs).await;
+        }
+        Request::GoOn(runs) => return each::run(client, factory, method::RUN_RESUME, runs).await,
         Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
         Request::Doctor => Msg::Doctor(launch::doctor(client).await?),
         Request::LoadLog(search) => {
@@ -577,6 +585,12 @@ async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::Cl
 async fn usage(client: &Client, factory: Option<String>) -> Msg {
     let asked = client.call(method::USAGE_SUMMARY, FactoryParams { factory });
     Msg::Usage(asked.await.map_err(|e| e.to_string()))
+}
+
+/// This Mac's settings as forged has them now; their line says why it
+/// couldn't read or keep them.
+fn mac_settings(answer: Result<MacSettings, forge::ClientError>) -> Msg {
+    Msg::MacSettings(answer.map_err(|e| e.to_string()))
 }
 
 /// The newest messages of a chat, which says why when they don't load.

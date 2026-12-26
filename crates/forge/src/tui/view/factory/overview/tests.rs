@@ -96,6 +96,7 @@ fn a_run_that_waits_says_what_for() {
         // Another bot's answer: it's at work, as everywhere.
         (Some(WaitReason::Question), "12 min"),
         (Some(WaitReason::Provider), "waits for Claude"),
+        (Some(WaitReason::GoOn), "can go on"),
         (Some(WaitReason::Start), "Claude Code doesn't start"),
     ] {
         let app = with(152, |run| {

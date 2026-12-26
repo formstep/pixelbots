@@ -2,6 +2,8 @@
 //! scripted model turns (spec §18). One test binary for all of them, so the
 //! daemon links once.
 
+#[path = "scenarios/after_limit.rs"]
+mod after_limit;
 #[path = "scenarios/agent.rs"]
 mod agent;
 #[path = "scenarios/arriving.rs"]

@@ -295,6 +295,7 @@ mod tests {
             visibility: forge_core::chat::Visibility::All,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
             tainted: false,
         }
     }

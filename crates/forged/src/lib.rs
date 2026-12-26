@@ -4,6 +4,7 @@
 //! its own SQLite store, config and runs. Clients talk JSON-RPC over a Unix
 //! socket that only your user can open.
 
+mod after_limit;
 mod asks;
 mod board;
 pub mod bridge;

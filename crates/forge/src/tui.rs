@@ -4,6 +4,7 @@
 //! `view`, which don't touch the terminal or the socket.
 
 mod activity;
+mod after_limit;
 mod app;
 mod asks;
 mod board;

@@ -89,6 +89,9 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   TUI's `a_projects_files_as_drawn`)
 - [x] The usage page without its token tables (card #182; protocol 29): `usage.summary` no longer tells the
   day's use apart, and `run.list` says the title of a run's card
+- [x] What becomes of work that stopped at your Claude limit (card #183; protocol 30, database 48): a
+  switch in Settings, and the reset kept over a restart (spec §7.2; `scenarios/after_limit.rs`, the
+  TUI's `the_limit_switch_as_drawn`)
 - [ ] A project's files, the rest: routines and use, the `knowledge` tab; then what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
@@ -591,9 +594,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   disarms are read once per command line. Test helpers are duplicated between `held.rs` and
   `survives_kill.rs`, and the fake `claude`'s `FORGE_FAKE_*` switches keep growing.
 - Claude Code sessions (ADR 0006): each held ask keeps an idle `claude` process, with no cap;
-  many at once could be stopped and resumed instead (the fallback path exists). `waiting:
-  provider` is lost on a restart (the run is interrupted, for you to resume); it could go on by
-  itself. An answer handed to a held session that dies before taking it goes on in a new session
+  many at once could be stopped and resumed instead (the fallback path exists). An answer handed to a held session that dies before taking it goes on in a new session
   (`Ended::Again`), untested because it's a race; an answer in the microseconds before `close()`
   asks the same budget question again. A session that dies while a call runs fails the run,
   where it could be interrupted and resumed. `forge run replay` and a replay of recorded runs

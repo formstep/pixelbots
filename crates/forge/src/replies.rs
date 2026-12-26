@@ -448,6 +448,7 @@ pub(crate) mod tests {
             visibility: forge_proto::Visibility::All,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
         }
     }
 

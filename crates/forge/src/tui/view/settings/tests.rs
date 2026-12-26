@@ -186,7 +186,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
             width: 80,
             height: 24,
         });
-        select(&mut app, Setting::Prompt);
+        select(&mut app, Setting::AfterLimit);
         press(&mut app, KeyCode::Down);
         app
     };
@@ -212,7 +212,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     }
     press(&mut app, KeyCode::Up);
     assert!(crate::tui::view::settings_picked_shown(&app), "back to it");
-    assert_eq!(app.settings_line(), Line::Mac(Setting::Prompt));
+    assert_eq!(app.settings_line(), Line::Mac(Setting::AfterLimit));
 }
 
 /// Spec §17.2's one layout: headings, sentences, names and what's said of

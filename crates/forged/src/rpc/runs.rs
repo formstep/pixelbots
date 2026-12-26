@@ -4,11 +4,10 @@
 use super::{Failure, admitting, host, run_summary};
 use crate::daemon::Daemon;
 use crate::rpc::stored;
-use forge_core::run::RunStatus;
 use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
-use forge_store::runs::Run;
+use forge_store::runs::{Run, at_limit};
 use forge_store::{cards, events, messages, runs, steps};
 use std::sync::Arc;
 
@@ -83,22 +82,14 @@ pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure
     Ok(run_summary(&cancelled))
 }
 
-/// Queue an interrupted or suspended run again; it continues from its journal.
+/// Queue an interrupted or suspended run again, or one that asks whether it
+/// may go on after your limit; it continues from its journal.
 pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let run = find(&host, p.run).await?;
-    if !matches!(run.status, RunStatus::Interrupted | RunStatus::Suspended) {
-        return Err(Failure::conflict(format!(
-            "run #{} is {}; only interrupted or suspended runs can be resumed",
-            p.run, run.status
-        )));
-    }
-    let id = run.id.clone();
+    let id = find(&host, p.run).await?.id;
     let queued = host
-        .write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &id, RunStatus::Queued, None, None)
-        })
+        .write(daemon.now_ms(), move |tx| at_limit::resume(tx, &id))
         .await?;
     crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), queued.clone());
     Ok(run_summary(&queued))

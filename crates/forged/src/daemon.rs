@@ -131,6 +131,8 @@ pub struct Daemon {
     pub sign_ins: crate::mcp::SignIns,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
+    /// Whether work goes on by itself once your Claude limit resets.
+    pub after_limit: crate::after_limit::AfterLimit,
     /// How much of your subscription's limits is used, as last read.
     pub limits: crate::limits::Limits,
     /// Woken when a workflow run may go on: one started, or a run ended.
@@ -186,6 +188,7 @@ impl Daemon {
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
+            after_limit: crate::after_limit::AfterLimit::open(&cfg.data_dir),
             limits: crate::limits::Limits::default(),
             workflows: tokio::sync::Notify::new(),
             checks: std::sync::Mutex::default(),

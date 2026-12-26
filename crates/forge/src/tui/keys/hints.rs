@@ -6,6 +6,7 @@ use super::mode::KeyMode;
 use super::project;
 use super::project_files;
 use super::stops::Stops;
+use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
@@ -334,6 +335,11 @@ fn settings(app: &App) -> Vec<Hint> {
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
         (Line::Mac(Setting::Prompt), _) if app.prompt_off => keys.push(("⏎", "show it")),
         (Line::Mac(Setting::Prompt), _) => keys.push(("⏎", "hide it")),
+        (Line::Mac(Setting::AfterLimit), _) => match app.after_limit.switch {
+            Switch::GoesOn => keys.push(("⏎", on_off(true))),
+            Switch::AsksYou => keys.push(("⏎", on_off(false))),
+            Switch::Loading | Switch::Failed(_) => {}
+        },
         (Line::Routine(name), _) => {
             let on = app.routines.shown().into_iter().find(|a| a.name == *name);
             if let Some(a) = on {
@@ -597,12 +603,15 @@ fn waiting(app: &App) -> Vec<Hint> {
 }
 
 /// The keys of the item Waiting has selected: an ask's answers, from its
-/// card, or an interrupted run's resume and discard, and where it arose.
+/// card, an interrupted run's resume and discard, or the yes to runs that may
+/// go on after your limit; and where it arose.
 fn waiting_item(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
+        // It arose in several places, or none that says more.
+        (Some(Item::GoOn), _) => return fixed(&[("y", "go on")]),
         (Some(Item::Ask(_)), Some(card)) => {
             // Nothing else here names it until you've picked an answer,
             // which the card then marks.

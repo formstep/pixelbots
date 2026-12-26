@@ -4,8 +4,8 @@ Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
 it (but for `files`, `routines` and `used`), the projects page and their keys. Card #171 built `files`, card
-#184 the header, card #182 the usage page. Not built yet: cards #172, #179 and #183 build the rest, and correct
-the older documents as they do.
+#184 the header, card #182 the usage page, card #183 the limit switch. Not built yet: cards #172 and #179 build
+the rest, and correct the older documents as they do.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -291,6 +291,9 @@ What the drawing leaves open, designer decided on 2026-12-26 as card #171 was bu
 
 ## The limit switch
 
+Built by card #183. To print it:
+`cargo test -p forge --locked --bin forge the_limit_switch_as_drawn -- --nocapture --test-threads 1`.
+
 ```
  › go on after a limit         on
 
@@ -310,6 +313,13 @@ With it off, this one item stands with Travis after the reset:
 ```
 - **It counts as one** in `◆ N waiting`. Its key is `y`, as yes is everywhere else.
 - **On a card** its run says `◆ can go on`. Once opened, `y` lets that run go on and `^c` ends it.
+
+Agreed with designer as it was built:
+
+- **In Settings** it's the last line of "This Mac". Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
+- **The time in the chat** is the reset's own, with `at` only for one today: `Forge asks you tomorrow 01:00`. Until Forge knows the switch the line ends after `reached`. Once the time has passed it's `● Claude's limit was reached`, with nothing after.
+- **The item** stands after the asks, and goes with its last run. One run is `may #83 go on?`, and one without a card `may developer go on?`, with where it talks under it. `y` lets go on the runs it counted when it was drawn, and none that came since. There's no `n`.
+- **In a chat** `y` is only a letter: the run is answered in Waiting.
 
 ## The usage page
 

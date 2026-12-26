@@ -124,7 +124,10 @@ wire_enum!(
         Permission => "permission",
         Gate => "gate",
         Budget => "budget",
+        /// For your Claude limit to reset.
         Provider => "provider",
+        /// For your word that it may go on: your Claude limit has reset.
+        GoOn => "go_on",
         /// For another bot's answer to its question.
         Question => "question",
         /// For Claude Code to start: it was started, and says nothing.
@@ -390,6 +393,7 @@ mod tests {
                 "gate",
                 "budget",
                 "provider",
+                "go_on",
                 "question",
                 "start"
             ]

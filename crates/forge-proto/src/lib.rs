@@ -23,6 +23,7 @@ mod projects;
 mod reader;
 mod routines;
 mod secrets;
+mod settings;
 mod setups;
 mod status;
 mod templates;
@@ -90,6 +91,7 @@ pub use routines::{
     RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
 };
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
+pub use settings::MacSettings;
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
     SetupState,
@@ -116,9 +118,13 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 29;
+pub const PROTOCOL_VERSION: u32 = 30;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 30: a run may wait for your word that it may go on, your Claude limit
+/// having reset (wait reason `go_on`), which an older client can't read.
+/// `settings.get` and `settings.set` are new, which an older forged doesn't
+/// know, and a message says when your limit resets (`limit_resets_at_ms`).
 /// 29: `usage.summary` no longer tells the day's use apart (`by_bot`,
 /// `by_start` and `by_card` are gone), which an older client can't read.
 /// `run.list` says the title of the card a run works on (`card_title`).
@@ -214,7 +220,7 @@ pub const PROTOCOL_VERSION: u32 = 29;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 29;
+pub const MIN_PROTOCOL_VERSION: u32 = 30;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

@@ -229,6 +229,7 @@ pub(in crate::tui) fn acme() -> App {
     )));
     app.update(Msg::Usage(Ok(usage())));
     app.update(Msg::Limits(Ok(limits(jiff::Zoned::now().date(), now))));
+    app.update(crate::tui::after_limit::tests::goes_on());
     app
 }
 

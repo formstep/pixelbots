@@ -60,6 +60,7 @@ const TOP: &str = "   This Mac
    colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
+   go on after a limit         on
 
    Details are each step, run and step numbers, ids, paths and tokens.
    v shows or hides them on their own screen too.";
@@ -405,7 +406,7 @@ mod the_settings_screens_as_drawn {
     fn loading_and_cant_list() {
         let mut app = on_settings();
         app.projects = crate::tui::projects::Projects::default();
-        select(&mut app, &Line::Mac(Setting::Prompt));
+        select(&mut app, &Line::Mac(Setting::AfterLimit));
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
         }

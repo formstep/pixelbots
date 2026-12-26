@@ -10,8 +10,9 @@
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
 //! only here, beyond what their own modules do: switching a routine on
-//! this Mac (`routines`) and a secret's value or a server's connection
-//! (`secrets`).
+//! this Mac (`routines`), a secret's value or a server's connection
+//! (`secrets`), and what becomes of work that stopped at your Claude limit
+//! (`after_limit`).
 
 pub mod lines;
 
@@ -180,15 +181,18 @@ pub enum Setting {
     Mouse,
     /// Whether the prompt is drawn while you aren't writing in it.
     Prompt,
+    /// Whether work goes on by itself after your Claude limit. forged keeps
+    /// this one, not `tui.toml`.
+    AfterLimit,
 }
 
 impl Setting {
     /// The lines in the order they stand: one for each screen in
     /// [`Details::SCREENS`], so a screen added there is listed too, then
     /// the rest.
-    pub const ALL: [Self; Details::SCREENS.len() + 3] = {
+    pub const ALL: [Self; Details::SCREENS.len() + 4] = {
         const N: usize = Details::SCREENS.len();
-        let mut all = [Self::Colors; N + 3];
+        let mut all = [Self::Colors; N + 4];
         let mut i = 0;
         while i < N {
             all[i] = Self::Details(Details::SCREENS[i]);
@@ -197,6 +201,7 @@ impl Setting {
         all[N] = Self::Colors;
         all[N + 1] = Self::Mouse;
         all[N + 2] = Self::Prompt;
+        all[N + 3] = Self::AfterLimit;
         all
     };
 }
@@ -360,6 +365,7 @@ impl App {
             Setting::Mouse => return vec![self.switch_mouse()],
             Setting::Prompt if self.prompt_off => self.show_prompt(),
             Setting::Prompt => self.hide_prompt(),
+            Setting::AfterLimit => return self.switch_after_limit(),
         }
         Vec::new()
     }
@@ -445,7 +451,12 @@ pub(crate) mod tests {
         assert_eq!(switches, Details::SCREENS);
         assert_eq!(
             Setting::ALL[Details::SCREENS.len()..],
-            [Setting::Colors, Setting::Mouse, Setting::Prompt]
+            [
+                Setting::Colors,
+                Setting::Mouse,
+                Setting::Prompt,
+                Setting::AfterLimit
+            ]
         );
     }
 
@@ -544,6 +555,7 @@ pub(crate) mod tests {
     pub(crate) fn on_settings() -> App {
         let mut app = with_bots();
         app.settings.file = Some("/Users/erik/Library/Application Support/forge/tui.toml".into());
+        app.update(crate::tui::after_limit::tests::goes_on());
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
         app

@@ -19,6 +19,7 @@
 //! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_limit_switch_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_usage_page_as_drawn -- --nocapture --test-threads 1
 //! ```
 
@@ -42,6 +43,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod after_limit;
 mod arriving;
 mod asks;
 mod card;

@@ -94,6 +94,10 @@ impl Page<'_> {
 
     /// Forge's own notice: one compact muted line (mockup `Main`).
     pub fn notice(&self, index: usize, e: &Entry) -> Block {
+        if let Some(at) = e.limit_resets_at_ms {
+            let (state, rest) = self.app.limit_reached(at);
+            return arrival::stated((state, self.t.muted), &rest, self.t, self.width).into();
+        }
         let Some(text) = self.app.notice(index) else {
             return Vec::new().into();
         };

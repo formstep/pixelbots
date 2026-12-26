@@ -818,8 +818,15 @@ pub(super) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (file, version)
     );
     ",
+    // 48: a run at your Claude limit waits across a restart (spec §7.2): when
+    // it's over is kept with it, and when the limit resets with Forge's
+    // notice of it.
+    r"
+    ALTER TABLE runs ADD COLUMN limit_over_at INTEGER;       -- NULL unless it waits for that
+    ALTER TABLE messages ADD COLUMN limit_resets_at INTEGER; -- for that notice
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 47;
+pub const SCHEMA_VERSION: u32 = 48;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

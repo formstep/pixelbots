@@ -624,12 +624,13 @@ fn a_post_says_the_place_and_the_text_and_answers_with_what_it_started() {
         visibility: Visibility::Humans,
         approval: None,
         news: None,
+        limit_resets_at_ms: Some(9),
     };
     assert!(message.hidden());
     let message_wire = json!({
         "seq": 3, "id": "m3", "channel": "all", "author": "you", "author_kind": "you",
         "text": "@qa test it", "ts_ms": 1, "run_id": null, "reply": null,
-        "visibility": "humans", "approval": null, "news": null,
+        "visibility": "humans", "approval": null, "news": null, "limit_resets_at_ms": 9,
     });
     on_the_wire(&message, &message_wire);
     // A message from before some were hidden from bots is for everyone.

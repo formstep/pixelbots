@@ -315,6 +315,7 @@ mod tests {
             visibility,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
             tainted: false,
         }
     }

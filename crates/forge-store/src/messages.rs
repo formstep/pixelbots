@@ -40,6 +40,9 @@ pub struct Message {
     /// For a notice from Forge about a card's work coming in: what came of
     /// it.
     pub news: Option<News>,
+    /// For a notice from Forge that your Claude limit is reached: when it
+    /// resets.
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -57,7 +60,7 @@ pub struct NewMessage<'a> {
 }
 
 const COLUMNS: &str = "seq, id, channel, author, author_kind, trust, text, run_id, created_at, \
-     visibility, approval, reply, tainted, news";
+     visibility, approval, reply, tainted, news, limit_resets_at";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -78,19 +81,41 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
         reply: r.get(11)?,
         tainted: r.get(12)?,
         news: crate::json_if_any(r, 13)?,
+        limit_resets_at_ms: r.get(14)?,
     })
 }
 
+/// What a notice from Forge says beside its words, for a client to draw.
+#[derive(Debug, Default)]
+struct Beside {
+    news: Option<News>,
+    limit_resets_at_ms: Option<i64>,
+}
+
 pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
-    write(tx, m, None)
+    write(tx, m, Beside::default())
 }
 
 /// Insert Forge's notice `m` that says `news` of a card's work.
 pub fn insert_news(tx: &mut Tx<'_>, m: NewMessage<'_>, news: News) -> Result<Message> {
-    write(tx, m, Some(news))
+    let beside = Beside {
+        news: Some(news),
+        ..Beside::default()
+    };
+    write(tx, m, beside)
 }
 
-fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Message> {
+/// Insert Forge's notice `m` that your Claude limit is reached, which resets
+/// at `resets_at_ms`.
+pub fn insert_limit(tx: &mut Tx<'_>, m: NewMessage<'_>, resets_at_ms: i64) -> Result<Message> {
+    let beside = Beside {
+        limit_resets_at_ms: Some(resets_at_ms),
+        ..Beside::default()
+    };
+    write(tx, m, beside)
+}
+
+fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> {
     if !channels::exists(tx.conn(), m.channel)? {
         return Err(StoreError::NotFound(match Place::read(m.channel) {
             Some(Place::Card(number)) => format!("no card #{number}"),
@@ -102,6 +127,10 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Messa
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| StoreError::Corrupt(format!("a notice's approval: {e}")))?;
+    let Beside {
+        news,
+        limit_resets_at_ms,
+    } = beside;
     let said = news.as_ref().map(serde_json::to_string).transpose();
     let said = said.map_err(|e| StoreError::Corrupt(format!("a notice's news: {e}")))?;
     // Whether its run is tainted is read here, in the transaction that
@@ -113,8 +142,8 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Messa
     tx.conn().execute(
         "INSERT INTO messages
              (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
-              approval, reply, tainted, news)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+              approval, reply, tainted, news, limit_resets_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             m.id,
             m.channel,
@@ -128,7 +157,8 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Messa
             approval,
             m.reply,
             tainted,
-            said
+            said,
+            limit_resets_at_ms
         ],
     )?;
     let message = Message {
@@ -146,6 +176,7 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Messa
         approval: m.approval.cloned(),
         tainted,
         news,
+        limit_resets_at_ms,
     };
     let data = serde_json::to_value(&message).unwrap_or_default();
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;

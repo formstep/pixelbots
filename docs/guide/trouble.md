@@ -57,8 +57,10 @@ watch` prints events as they happen.
 
 **A run waits.** It's `waiting` for your answer to an ask (`permission`), for more budget
 (`budget`), for another bot's answer (`question`), or until your Claude subscription's usage
-limit resets. Answer what's in Waiting (`forge approval list`); a usage limit needs nothing,
-the run goes on by itself.
+limit resets. Answer what's in Waiting (`forge approval list`). A usage limit needs nothing: the
+run goes on by itself once it resets, also if Forge was restarted meanwhile. With `go on after a
+limit` off in the settings it asks you first (`go_on`): press `y` in Waiting, or `forge run
+resume 12`.
 
 **Claude Code doesn't start.** A run is `waiting` for `start` when Claude Code was started and
 has said nothing for a minute. macOS may be holding it to ask you about it, as it can after an

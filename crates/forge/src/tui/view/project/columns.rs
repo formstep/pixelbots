@@ -307,7 +307,7 @@ fn style_of(state: &State, t: &Theme) -> Style {
             }
         }
         State::WaitsFor(_) => t.muted,
-        State::NoBot | State::DidntComeIn => t.accent,
+        State::CanGoOn(_) | State::NoBot | State::DidntComeIn => t.accent,
         State::NoBranch(_) => t.bad,
         State::ComesIn { .. } => t.good,
     }
