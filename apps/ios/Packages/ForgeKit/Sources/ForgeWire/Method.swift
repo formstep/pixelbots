@@ -1,3 +1,5 @@
+import Foundation
+
 /// The methods the app calls. Each is on the list of what a phone may call
 /// (docs/spec-relay.md §5.4, ADR 42 as ADR 46 changed it); a test reads this
 /// file against it.
@@ -93,11 +95,11 @@ public struct PostParams: Codable, Hashable, Sendable {
     /// writes nothing and has none.
     public var requestId: String?
 
-    public init(factory: String, channel: String, text: String, requestId: String? = nil) {
+    public init(factory: String, channel: String, text: String, requestId: UUID? = nil) {
         self.factory = factory
         self.channel = channel
         self.text = text
-        self.requestId = requestId
+        self.requestId = requestId?.onTheWire
     }
 }
 
@@ -107,11 +109,16 @@ public struct RunParams: Codable, Hashable, Sendable {
     public var run: Int
     public var requestId: String?
 
-    public init(factory: String, run: Int, requestId: String? = nil) {
+    public init(factory: String, run: Int, requestId: UUID? = nil) {
         self.factory = factory
         self.run = run
-        self.requestId = requestId
+        self.requestId = requestId?.onTheWire
     }
+}
+
+extension UUID {
+    /// As the Mac wants the id of a write: in lower case.
+    fileprivate var onTheWire: String { uuidString.lowercased() }
 }
 
 public struct CardParams: Codable, Hashable, Sendable {

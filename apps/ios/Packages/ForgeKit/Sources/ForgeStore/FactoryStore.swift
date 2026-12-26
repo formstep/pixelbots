@@ -68,6 +68,8 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored private let clock: WallClock
     /// Those that were opened, or that a bot writes in.
     @ObservationIgnored var chats: [Talk: ChatStore] = [:]
+    /// The request to stop a run that has no answer yet, by the run's id.
+    @ObservationIgnored var stopping: [String: UUID] = [:]
     /// When each was last read, for what's as forged has it.
     @ObservationIgnored private var readAt: [Need: Date] = [:]
     @ObservationIgnored private var asking: [Need: Task<Void, Never>] = [:]

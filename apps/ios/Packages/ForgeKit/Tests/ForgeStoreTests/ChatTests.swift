@@ -190,6 +190,33 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(chat.outgoing == [])
     }
 
+    /// docs/spec-relay.md §5.5: the Mac does a write once by its id, which
+    /// is 36 lower-case characters.
+    @Test func aWriteThatsSentAgainKeepsItsId() async throws {
+        let (world, store) = try await world()
+        world.link.fail(.channelPost, .noAnswer)
+        _ = await store.send("Go", to: .lead)
+        let id = try #require(store.chat(.lead).outgoing.first?.id)
+        world.link.fail(.channelPost, nil)
+        _ = await store.sendAgain(id, in: .lead)
+        _ = await store.send("Go", to: .lead)
+        let posts = world.link.requests()
+        #expect(posts.count == 3 && posts[0] == posts[1] && posts[1] != posts[2])
+
+        let run = try #require(store.runs(in: .lead).first { $0.isActive })
+        world.link.fail(.runCancel, .noAnswer)
+        _ = await store.stop(run)
+        world.link.fail(.runCancel, .refused(RpcError(code: 4, message: "not now")))
+        _ = await store.stop(run)
+        world.link.fail(.runCancel, nil)
+        _ = await store.stop(run)
+        let stops = world.link.requests()
+        #expect(stops.count == 3 && stops[0] == stops[1], "the first had no answer")
+        #expect(stops[1] != stops[2], "the second had one")
+        let isOne = { (id: String) in id.wholeMatch(of: /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/) }
+        #expect((posts + stops).allSatisfy { isOne($0) != nil }, "\(posts + stops)")
+    }
+
     @Test(arguments: [true, false])
     func whatWasHeldGoesOnlyIfItsChatIsOnScreen(isOnScreen: Bool) async throws {
         let (world, store) = try await world()

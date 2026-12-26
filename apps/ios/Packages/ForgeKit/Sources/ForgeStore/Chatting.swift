@@ -139,7 +139,7 @@ extension FactoryStore {
         // Only a bot's old chat has none, and it has no prompt.
         guard let place = chat.talk.place else { return .held }
         let params = PostParams(
-            factory: id, channel: place, text: message.text, requestId: message.id.uuidString)
+            factory: id, channel: place, text: message.text, requestId: message.id)
         do {
             let result: PostResult = try await link.call(.channelPost, params)
             chat.outgoing.removeAll { $0.id == message.id }
@@ -162,15 +162,20 @@ extension FactoryStore {
 
     // MARK: Stopping
 
-    /// Stops a run. Gives the Mac's words if it didn't.
+    /// Stops a run. Gives the Mac's words if it didn't. Without an answer it
+    /// may have, so the next tap asks the same again and not a second thing.
     public func stop(_ run: RunSummary) async -> String? {
         guard isConnected else { return nil }
+        let request = stopping[run.id] ?? UUID()
+        stopping[run.id] = request
         do {
             let _: Taken = try await link.call(
-                .runCancel, RunParams(factory: id, run: run.number, requestId: UUID().uuidString))
+                .runCancel, RunParams(factory: id, run: run.number, requestId: request))
+            stopping[run.id] = nil
             chat(Talk(place: run.channel, leader)).stopped[run.id] = now
             return nil
         } catch {
+            if case LinkError.refused = error { stopping[run.id] = nil }
             return Self.words(for: error)
         }
     }
