@@ -5,7 +5,9 @@ use crate::tui::app::{App, Msg};
 use crate::tui::keys::asks::tests::{ask, mention_ask, settle, show, skill_change_ask};
 use crate::tui::keys::tests::{press, run, with_bots};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::{flat, screen};
+use crate::tui::waiting::Item;
 use forge_proto::{
     ApprovalInfo, ApprovalStatus, Ask, AskedFolder, RunStartAsk, RunStatus, Trust, WaitReason,
 };
@@ -124,6 +126,73 @@ fn every_ask_is_whole_or_its_first_row() {
         assert!(heads >= whole && whole >= 1, "{height}:\n{shown}");
         let counted = (1..3).find(|n| shown.contains(&format!("↓ {n} more")));
         assert_eq!(heads + counted.unwrap_or(0), 3, "{height}:\n{shown}");
+    }
+}
+
+/// What Forge says itself gives way from its end where it doesn't fit, and
+/// says so. Its keys act, so they show, and so does what it is.
+#[test]
+fn forges_own_words_give_way_and_the_keys_never_do() {
+    let interrupted = |n| run(n, "all", RunStatus::Interrupted);
+    let mut not_started = run(5, "all", RunStatus::Waiting);
+    not_started.wait_reason = Some(WaitReason::Start);
+    let kinds: [(_, _, _, &[&str], _); 2] = [
+        (
+            interrupted(5),
+            Item::Run(5),
+            "◆ was interrupted",
+            &["r  resume it", "d  discard it"],
+            "Discarding ends it.",
+        ),
+        (
+            not_started,
+            Item::Starting(5),
+            "◆ isn't started yet",
+            &["^c stop it"],
+            "once Claude Code starts.",
+        ),
+    ];
+    for (waits, item, title, keys, last_words) in kinds {
+        // One before it and one after, which are counted where it's alone.
+        let mut app = waiting(Vec::new(), &[]);
+        let around = [interrupted(4), waits, interrupted(6)];
+        app.update(Msg::Runs(around.into()));
+        app.pick_item(item);
+        let mut cut = 0;
+        for width in [60, 80] {
+            // In a shorter one they don't act either.
+            for height in CARD_HEIGHT..30 {
+                let shown = drawn(&mut app, width, height);
+                assert!(shown.contains(title), "{height}:\n{shown}");
+                for key in keys {
+                    assert!(shown.contains(key), "{height}: {key}\n{shown}");
+                }
+                // Those around it say the same where they fit too.
+                let mut rows = shown.lines().skip_while(|row| !row.contains(" › "));
+                let its = rows.by_ref().take_while(|row| !row.contains(keys[0]));
+                let its: Vec<&str> = its.collect();
+                let whole = flat(&its.join("\n")).contains(last_words);
+                let says_so = its.iter().any(|row| row.trim_end().ends_with('…'));
+                assert_ne!(whole, says_so, "{height}:\n{shown}");
+                cut += usize::from(!whole);
+            }
+        }
+        assert!(cut > 0, "{title}");
+    }
+}
+
+/// What `y` lets go on is what you say yes to.
+#[test]
+fn the_runs_that_may_go_on_show_however_short_the_page_is() {
+    let mut app = waiting(Vec::new(), &[]);
+    app.update(Msg::Runs(vec![crate::tui::after_limit::tests::may(
+        4, "all",
+    )]));
+    for height in CARD_HEIGHT..24 {
+        let shown = drawn(&mut app, 60, height);
+        let which = "developer in the factory's chat";
+        assert!(shown.contains(which), "{height}:\n{shown}");
+        assert!(shown.contains("y  go on"), "{height}:\n{shown}");
     }
 }
 
@@ -311,6 +380,6 @@ fn only_the_lit_ask_shows_that_its_keys_act() {
     let mut app = waiting(tests_to_run(2), &[]);
     drawn(&mut app, 120, 60);
     assert_eq!(accented(&app), 1);
-    app.focus = Focus::Navigating;
+    app.put_keys(Focus::Navigating);
     assert_eq!(accented(&app), 0);
 }

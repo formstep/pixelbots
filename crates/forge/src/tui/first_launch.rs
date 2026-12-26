@@ -273,8 +273,8 @@ impl App {
 
     /// Whether the form takes what you type as your answer.
     pub(super) fn launch_writing(&self) -> bool {
-        self.launch_form()
-            .is_some_and(|f| f.step == Step::Answering)
+        let form = self.launch_form().filter(|_| !self.out_of_the_page());
+        form.is_some_and(|form| form.step == Step::Answering)
     }
 
     pub(crate) fn starter_msg(&mut self, msg: StarterMsg) -> Vec<Effect> {

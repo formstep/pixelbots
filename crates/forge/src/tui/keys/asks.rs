@@ -3,6 +3,7 @@
 
 use super::held;
 use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request, Screen};
+use crate::tui::asks::answers_shown;
 use forge::asks::{Act, Answer, answers};
 use forge_proto::{Ask, AskTarget, PermissionAsk};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -46,16 +47,8 @@ impl App {
 
     /// Move the pick among the answers ask `id`'s card shows.
     fn pick_answer(&mut self, id: u64, ask: &Ask, by: isize) {
-        let shown: Vec<Act> = self.answers_shown(ask).iter().map(|a| a.act).collect();
+        let shown: Vec<Act> = answers_shown(ask).iter().map(|a| a.act).collect();
         self.asks.pick(id, &shown, by);
-    }
-
-    /// The answers `ask`'s card shows: those it's offered.
-    #[expect(clippy::unused_self, reason = "what's asked is asked of the app")]
-    pub(in crate::tui) fn answers_shown(&self, ask: &Ask) -> Vec<Answer> {
-        let mut shown = answers(ask);
-        shown.retain(Answer::offered);
-        shown
     }
 
     /// Give `answer` to ask `id`. One that keeps a rule takes no edited
@@ -94,9 +87,12 @@ impl App {
                 ..
             }) => {
                 let text = self.edit_for(id).unwrap_or(line).into();
+                // The prompt is about this ask, not the one you wrote about
+                // last, for as long as you're in it.
+                self.write_here();
                 self.set_draft_aside();
                 self.composer = Composer::AskEdit { id, text };
-                self.focus = Focus::Typing;
+                self.put_keys(Focus::Typing);
                 Vec::new()
             }
             Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_) => {
@@ -130,7 +126,7 @@ impl App {
     fn back_to_the_ask(&mut self) {
         self.take_draft_back();
         if self.screen != Screen::Chat {
-            self.focus = Focus::Within;
+            self.put_keys(Focus::Within);
         }
     }
 }
@@ -155,7 +151,8 @@ pub(crate) mod tests {
         let earlier = Instant::now()
             .checked_sub(CARD_SETTLE)
             .expect("the clock is past the settle time");
-        app.asks.unseen();
+        app.unseen();
+        app.forms_unseen();
         app.drawn(earlier);
     }
 
@@ -349,7 +346,7 @@ pub(crate) mod tests {
 
         settle(&mut app);
         press(&mut app, KeyCode::Char('1'));
-        app.focus = crate::tui::app::Focus::Typing;
+        app.put_keys(crate::tui::app::Focus::Typing);
         type_text(&mut app, "/asks");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.card().map(|a| a.id), Some(7), "after /asks");
@@ -827,9 +824,9 @@ pub(crate) mod tests {
         use crate::tui::app::Focus;
         let mut app = in_shop();
         show(&mut app, vec![ask(7, "shop", "ls", &["ls"])]);
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         assert!(press(&mut app, KeyCode::Enter).is_empty());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         assert!(app.card().is_some(), "answered nothing");
         press(&mut app, KeyCode::Down);
         assert_eq!(
@@ -855,7 +852,7 @@ pub(crate) mod tests {
                 for _ in 0..picked {
                     press(&mut app, KeyCode::Down);
                 }
-                app.focus = Focus::Navigating;
+                app.put_keys(Focus::Navigating);
                 assert!(!hint_line(&app).contains("give it"), "{keys:?}");
                 for key in keys {
                     let effects = press(&mut app, key);

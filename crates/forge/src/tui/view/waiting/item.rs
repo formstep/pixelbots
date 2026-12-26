@@ -9,7 +9,7 @@ use crate::tui::app::{App, Focus};
 use crate::tui::spots::Listed;
 use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS};
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{tail_cut, wrap_styled};
+use crate::tui::view::text::{tail_cut, wrap, wrap_styled};
 use crate::tui::view::{Theme, avatar};
 use crate::tui::waiting::Item;
 use forge::columns::wide;
@@ -20,6 +20,18 @@ use ratatui::text::Span;
 
 /// Who the asks are from that no bot makes.
 const FORGE: &str = "forge";
+
+/// Forge's own words for what no ask's card says.
+struct Said<'a> {
+    /// What it is.
+    title: &'a str,
+    /// What its keys act on, in one row.
+    about: Option<&'a str>,
+    /// What's to know of it.
+    explains: &'a [&'a str],
+    /// What each of its keys does.
+    keys: &'a [(&'a str, &'a str)],
+}
 
 /// What an item is drawn with: whether it's the lit one, and how wide.
 pub(super) struct Drawn<'a> {
@@ -36,7 +48,7 @@ impl<'a> Drawn<'a> {
     /// `item` in rows `width` wide, lit if it's the one `picked` and the
     /// page has the keys.
     pub fn new(app: &'a App, t: &'a Theme, item: Item, picked: bool, width: u16) -> Self {
-        let lit = picked && matches!(app.keys_on(), Focus::Within | Focus::Typing);
+        let lit = picked && matches!(app.focus(), Focus::Within | Focus::Typing);
         let mut own = *t;
         if !lit {
             own.panel = Style::new();
@@ -146,12 +158,23 @@ impl<'a> Drawn<'a> {
             Item::GoOn => {
                 let title = format!("Claude's limit has reset: {}", go_on::question(app));
                 let which = go_on::which(app, usize::from(width.saturating_sub(PAD * 2)));
-                self.said(&title, &[&which], &[("y", "go on")])
+                let said = Said {
+                    title: &title,
+                    about: Some(&which),
+                    explains: &[],
+                    keys: &[("y", "go on")],
+                };
+                self.said(&said, most)
             }
             Item::Starting(run) => {
                 let started = format!("Run #{run} has started Claude Code, which says nothing.");
-                let says = [started.as_str(), forge::runs::DOESNT_START];
-                self.said("isn't started yet", &says, &[("^c", "stop it")])
+                let said = Said {
+                    title: "isn't started yet",
+                    about: None,
+                    explains: &[&started, forge::runs::DOESNT_START],
+                    keys: &[("^c", "stop it")],
+                };
+                self.said(&said, most)
             }
             Item::Run(run) => {
                 let says = format!(
@@ -159,21 +182,26 @@ impl<'a> Drawn<'a> {
                      step; a step that may have run shows as unknown on the factory's runs. \
                      Discarding ends it."
                 );
-                let keys = [("r", "resume it"), ("d", "discard it")];
-                self.said("was interrupted", &[&says], &keys)
+                let said = Said {
+                    title: "was interrupted",
+                    about: None,
+                    explains: &[&says],
+                    keys: &[("r", "resume it"), ("d", "discard it")],
+                };
+                self.said(&said, most)
             }
         }
     }
 
-    /// Forge's own words for what no ask's card says: what it is, what's to
-    /// know of it, and what each of its keys does.
-    fn said(&self, title: &str, says: &[&str], keys: &[(&str, &str)]) -> Vec<Row> {
+    /// Forge's own words in at most `most` rows. What explains them gives way
+    /// from its end where they don't all fit, and `…` says so.
+    fn said(&self, said: &Said<'_>, most: usize) -> Vec<Row> {
         let t = self.t;
         let width = self.width.saturating_sub(SET_IN);
         let room = usize::from(width.saturating_sub(PAD * 2)).max(10);
         let beside = PAD + u16::try_from(wide(WAITS)).unwrap_or(0);
         let mut rows = Vec::new();
-        let lines = wrap_styled(&[(title, t.strong)], room - wide(WAITS));
+        let lines = wrap_styled(&[(said.title, t.strong)], room - wide(WAITS));
         for (at, line) in lines.into_iter().enumerate() {
             rows.push(if at == 0 {
                 let waits = Span::styled(WAITS, t.accent);
@@ -182,17 +210,29 @@ impl<'a> Drawn<'a> {
                 Row::new(beside, line.spans)
             });
         }
-        for says in says {
-            let lines = wrap_styled(&[(says, t.muted)], room);
-            rows.extend(lines.into_iter().map(|line| Row::new(PAD, line.spans)));
+        rows.extend(said.about.map(|about| Row::text(PAD, about, t.muted)));
+
+        let explains = said.explains.iter();
+        let mut explains: Vec<String> = explains.flat_map(|says| wrap(says, room)).collect();
+        let left = most.saturating_sub(rows.len() + said.keys.len());
+        if explains.len() > left {
+            explains.truncate(left);
+            match (explains.last_mut(), rows.last_mut()) {
+                (Some(last), _) => *last = tail_cut(&format!("{last}…"), room),
+                (None, Some(title)) => title.line.spans.push(Span::styled(" …", t.muted)),
+                (None, None) => {}
+            }
         }
-        let key_style = if self.lit && self.app.keys_on() == Focus::Within {
+        let explains = explains.into_iter();
+        rows.extend(explains.map(|line| Row::text(PAD, line, t.muted)));
+
+        let key_style = if self.lit && self.app.focus() == Focus::Within {
             t.accent.add_modifier(Modifier::BOLD)
         } else {
             t.muted
         };
         let apart = if width < SET_APART { "" } else { UNPICKED };
-        rows.extend(keys.iter().map(|(key, does)| {
+        rows.extend(said.keys.iter().map(|(key, does)| {
             let spans = vec![
                 Span::raw(apart),
                 Span::styled(format!("{key:<KEY$}"), key_style),

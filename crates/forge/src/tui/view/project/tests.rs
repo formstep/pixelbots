@@ -286,6 +286,7 @@ fn a_card_whose_run_ended_is_finished_until_its_done() {
 fn choosing_a_card_lights_it_across_its_column_and_moves_no_word() {
     for (width, last) in [(191, 69), (164, 62)] {
         let mut app = on_board();
+        app.update(Msg::Resized { width, height: 44 });
         let t = Theme::color();
         let unmarked = |app: &App| {
             let shown = screen(app, width, 44).replace('›', " ");

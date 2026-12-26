@@ -58,12 +58,12 @@ impl App {
             Target::More(notches) => return self.turn_wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Covered => {}
-            Target::Place(place) => return self.go_to_place(&place, Focus::Navigating),
+            Target::Place(place) => return self.open_place(&place),
             Target::View(view) => {
                 let place = self.place_lit();
                 return self.go_to_view(&place, Some(view), Focus::Navigating);
             }
-            Target::Waiting => return self.go_to_place(&Place::Waiting, Focus::Navigating),
+            Target::Waiting => return self.open_place(&Place::Waiting),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 let asks = self.screen == Screen::Chat && self.card().is_some();
@@ -86,7 +86,8 @@ impl App {
     /// Select what you clicked, on row `y`, in a screen's list: the keys
     /// then act on it.
     fn click_listed(&mut self, listed: Listed, y: u16) -> Vec<Effect> {
-        let was = std::mem::replace(&mut self.focus, Focus::Within);
+        let was = self.focus();
+        self.put_keys(Focus::Within);
         match listed {
             Listed::Part(Part::Overview) => return self.back_to_overview(),
             Listed::Part(part) => return self.show_part(part),
@@ -117,10 +118,10 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        if self.focus != Focus::Typing {
+        if self.focus() != Focus::Typing {
             // Under a page, it's about what's picked there now.
             self.write_here();
-            self.focus = Focus::Typing;
+            self.put_keys(Focus::Typing);
         }
         // A blank row over your text or under it is the row it's beside.
         let down = at.y.saturating_sub(text.y);
@@ -212,30 +213,40 @@ pub(crate) mod tests {
         let mut app = drawn(app, 120, 40);
         click_target(&mut app, Target::Place(Place::Knowledge));
         let there = (Screen::Knowledge, Focus::Navigating);
-        assert_eq!((app.screen, app.focus), there);
+        assert_eq!((app.screen, app.focus()), there);
         click_target(&mut app, Target::Place(Place::Factory));
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
+        assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Navigating));
         assert_eq!(app.composer.text(), "half a thought");
 
         click_target(&mut app, Target::Place(Place::Project("shop".into())));
         let on_its_board = (Screen::Project, "shop", Focus::Navigating);
-        assert_eq!((app.screen, app.current.as_str(), app.focus), on_its_board);
+        assert_eq!(
+            (app.screen, app.current.as_str(), app.focus()),
+            on_its_board
+        );
         click_target(&mut app, Target::View(View::Chat));
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
+        assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Navigating));
         assert!(app.composer.is_empty(), "that draft is in the factory's");
     }
 
-    /// Where the sidebar is hidden the header counts what waits.
+    /// Where the sidebar is hidden the header counts what waits. There the
+    /// keys go into the page: it has no views to be on.
     #[test]
     fn a_click_on_the_count_opens_what_waits() {
-        for (width, says) in [(80, "3 waiting"), (120, "◆ waiting")] {
+        for (width, says, focus) in [
+            (80, "3 waiting", Focus::Within),
+            (120, "◆ waiting", Focus::Navigating),
+        ] {
             let mut app = with_bots();
             app.open("shop");
             let runs = [7, 8, 9].map(|n| run(n, "shop", RunStatus::Interrupted));
             app.update(Msg::Runs(runs.into()));
             let mut app = drawn(app, width, 40);
             click_on(&mut app, says);
-            assert_eq!(app.screen, Screen::Waiting, "{width}");
+            assert_eq!((app.screen, app.focus()), (Screen::Waiting, focus));
+            assert!(app.page_on_screen(), "{width}");
+            let shown = screen(&app, width, 40);
+            assert!(shown.contains("Run #7 stopped"), "{width}:\n{shown}");
         }
     }
 
@@ -251,7 +262,7 @@ pub(crate) mod tests {
             click_on(&mut app, &title),
             [Effect::Request(Request::Knowledge(KnowledgeCall::Get(id)))]
         );
-        assert_eq!(app.focus, Focus::Within, "the keys act on it now");
+        assert_eq!(app.focus(), Focus::Within, "the keys act on it now");
 
         app.update(Msg::Runs(
             (1..=5)
@@ -317,10 +328,10 @@ pub(crate) mod tests {
     fn a_click_writes_on_from_there_but_not_under_an_ask() {
         let mut app = with_bots();
         type_text(&mut app, "check the exports");
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         let mut app = drawn(app, 120, 40);
         click_on(&mut app, "the exports");
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         type_text(&mut app, "all ");
         assert_eq!(app.composer.text(), "check all the exports");
 
@@ -328,9 +339,9 @@ pub(crate) mod tests {
         app.open("shop");
         show(&mut app, vec![ask(1, "shop", "cargo test", &[])]);
         let mut app = drawn(app, 120, 40);
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         click_on(&mut app, "Answer developer's request");
-        assert_eq!(app.focus, Focus::Navigating);
+        assert_eq!(app.focus(), Focus::Navigating);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's
@@ -453,12 +464,12 @@ pub(crate) mod tests {
     fn a_click_on_nothing_does_nothing() {
         use crate::tui::messages::tests::opened;
         let mut app = opened(100, (120, 40));
-        let before = (app.current.clone(), app.focus, app.screen);
+        let before = (app.current.clone(), app.focus(), app.screen);
         let right = MouseEventKind::Down(MouseButton::Right);
         for (kind, column, row) in [(DOWN, 60, 4), (UP, 60, 4), (right, 5, 6)] {
             assert!(app.mouse(at(kind, column, row)).is_empty());
         }
-        assert_eq!(before, (app.current.clone(), app.focus, app.screen));
+        assert_eq!(before, (app.current.clone(), app.focus(), app.screen));
         assert!(app.composer.is_empty());
     }
 }

@@ -130,7 +130,7 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
 /// `rows` as those of what a page's keys are on, `width` columns wide; the
 /// first is marked, but not while you write under them.
 fn lit(app: &App, t: &Theme, rows: Vec<Row>, width: u16) -> Vec<Row> {
-    let marked = app.focus != Focus::Typing;
+    let marked = app.focus() != Focus::Typing;
     let rows = rows.into_iter().enumerate().map(|(at, row)| {
         let row = if marked && at == 0 {
             row.marked(PICKED, t.accent)
@@ -236,11 +236,6 @@ pub fn waiting_next_folded(app: &App, down: bool) -> Option<super::waiting::Item
     waiting::next_folded(app, page(app), down)
 }
 
-/// Whether the terminal has room for the sidebar beside the page.
-pub fn has_sidebar(app: &App) -> bool {
-    app.panes.width >= sidebar::SHOWN_FROM
-}
-
 /// Whether the runs' page shows the selected run's steps only in part, so
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
@@ -344,7 +339,7 @@ impl Parts {
             Constraint::Length(1),
         ])
         .areas(area);
-        let beside = area.width >= sidebar::SHOWN_FROM;
+        let beside = app.panes.has_sidebar();
         let (sidebar, page) = if beside {
             let [places, line, page] = Layout::horizontal([
                 Constraint::Length(sidebar::WIDTH),
@@ -426,7 +421,7 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
 /// All but the footer: the places, and the page with its header.
 fn draw_places_and_page(frame: &mut Frame<'_>, app: &App, t: &Theme, parts: &Parts) {
     let area = frame.area();
-    if parts.sidebar.is_none() && app.keys_on() == Focus::Places {
+    if !app.page_on_screen() {
         let whole = Rect {
             height: parts.over.y.saturating_sub(area.y),
             ..area

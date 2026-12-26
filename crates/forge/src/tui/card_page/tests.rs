@@ -188,7 +188,8 @@ fn reopen(app: &mut App) {
     let card = app.board.card(number).expect("it's known").clone();
     open_again(app);
     let waits = card.version > 1;
-    let loading = row_of(app, SMALL, "loading…");
+    let size = (app.panes.width, app.panes.height);
+    let loading = row_of(app, size, "loading…");
     assert_eq!(loading.is_some(), waits);
     detailed(app, &card, Vec::new());
 }
@@ -774,7 +775,7 @@ fn an_ask_on_the_page_is_answered_there() {
         command: Some("cargo test -p export --locked -q".into()),
     };
     assert_eq!(edited, [Effect::Request(resolve)]);
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
 }
 
 /// An ask is answered where it was asked: another card's, or the chat's,
@@ -813,7 +814,7 @@ fn a_message_sent_from_the_page_lands_on_the_card_though_it_changed_meanwhile() 
     assert_shows(&app, SMALL, "── qa works on ──");
     let effects = press(&mut app, KeyCode::Enter);
     assert_eq!(posts(&effects), ("#84", "And an icon.".into()));
-    assert_eq!((app.focus, app.card_page()), (Focus::Within, Some(84)));
+    assert_eq!((app.focus(), app.card_page()), (Focus::Within, Some(84)));
 
     let stored = says(84, 9, at(9, 50), "you", None, "And an icon.");
     app.update(posted(9, &stored));

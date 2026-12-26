@@ -3,7 +3,7 @@
 //! picked, as any card can be named there. With one project they are the
 //! same.
 
-use super::app::{App, Effect, board};
+use super::app::App;
 use forge_proto::{ALL, LEAD_CHAT};
 
 impl App {
@@ -16,21 +16,21 @@ impl App {
         }
     }
 
-    /// Load the board of what's picked, if another one is loaded; the card
-    /// that was open keeps its place.
-    pub(super) fn show_board_of_picked(&mut self) -> Vec<Effect> {
+    /// Show the board of what's picked, as it was if you've been there; the
+    /// card that was open keeps its place.
+    pub(super) fn show_board_of_picked(&mut self) {
         let picked = self.board_of_picked();
         if self.board.picked != picked {
             self.leave_card();
         }
-        board(self.board.show(&picked))
+        self.board.show(&picked);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request};
+    use crate::tui::app::{Effect, Msg, Request};
     use crate::tui::board::BoardCall;
     use crate::tui::keys::tests::with_bots;
     use crate::tui::projects::tests::{listed, project, shop};

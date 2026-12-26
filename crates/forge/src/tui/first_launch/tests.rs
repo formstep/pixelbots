@@ -4,11 +4,13 @@
 
 use super::*;
 use crate::tui::app::tests::message;
-use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
+use crate::tui::app::{Msg, Screen};
 use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
 use crate::tui::messages::Page;
+use crate::tui::project::tests::resize;
 use crate::tui::projects::tests::{listed, shop};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::screen;
 use forge_proto::MessageInfo;
 use ratatui::crossterm::event::KeyModifiers;
@@ -519,7 +521,9 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
 #[test]
 fn the_welcome_is_set_flush() {
     // Wide enough that no row of it wraps.
-    let shown = screen(&asking(), 100, 30);
+    let mut app = asking();
+    resize(&mut app, (100, 30));
+    let shown = screen(&app, 100, 30);
     let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
     let at = rows
         .iter()

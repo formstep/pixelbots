@@ -24,8 +24,10 @@ impl App {
         let Some(stops) = self.to_stop() else {
             return Vec::new();
         };
-        // On Waiting none stops that you don't see.
-        if self.back_to_the_lit() {
+        // On Waiting none stops that you don't see, or have only just seen.
+        let lit = self.waiting_selected();
+        let lit = lit.filter(|_| self.screen == Screen::Waiting);
+        if self.back_to_the_lit() || lit.is_some_and(|lit| !self.has_settled(lit)) {
             return Vec::new();
         }
         // On a card what goes on with it is in view.
@@ -84,8 +86,11 @@ impl App {
     /// What ^c stops: the selected run on the factory page, the open card's
     /// work on its way in, or else its run, else the newest live run in the
     /// open chat or on the open card, or the roll call there when nothing
-    /// else goes on.
+    /// else goes on. Nothing while the places stand in the page's stead.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
+        if !self.page_on_screen() {
+            return None;
+        }
         let run = match self.screen {
             Screen::Factory => {
                 let selected = self.selected_run();
@@ -169,7 +174,7 @@ mod tests {
             press(app, KeyCode::Tab);
             let line = hint_line(app);
             assert!(line.contains(&format!("^c {in_prompt} · ")), "{line}");
-            app.focus = Focus::Within;
+            app.put_keys(Focus::Within);
         };
         named(&mut app, "take back", "take back");
         let back = Request::Board(BoardCall::TakeBack(83));

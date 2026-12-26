@@ -50,7 +50,8 @@ impl App {
         if self.written_for() != wrote_for.as_deref() {
             effects.extend(self.load_files_written_here());
         }
-        effects.extend(board(self.board.turn_to(&self.board_of_picked())));
+        self.board.turn_to(&self.board_of_picked());
+        effects.extend(board(self.board.load()));
         effects.extend(self.lead_known());
         effects.extend(self.offer_launch());
         effects

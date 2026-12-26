@@ -8,6 +8,7 @@
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_commands_ask_in_a_small -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_run_that_waits_in_a_short -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_finished_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge no_room_for_its_message_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge work_on_its_way_in_as_drawn -- --nocapture --test-threads 1

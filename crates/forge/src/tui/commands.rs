@@ -14,8 +14,9 @@ pub use says::Says;
 #[cfg(test)]
 pub use says::WORKFLOW;
 
-use super::app::{App, Effect, Focus, Part, Request, Screen};
+use super::app::{App, Effect, Focus, Part, Request};
 use super::completion::{self, Offers};
+use super::places::Place;
 use args::{one, word, written};
 use forge_proto::LEAD_CHAT;
 
@@ -169,7 +170,7 @@ pub const COMMANDS: &[Command] = &[
         about: "open what goes on in the factory",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Ok(app.go_to_factory(Part::Overview)),
+        run: |app, _| Ok(app.open_part(Part::Overview)),
     },
     Command {
         name: "runs",
@@ -178,7 +179,7 @@ pub const COMMANDS: &[Command] = &[
         about: "open runs",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Ok(app.go_to_factory(Part::Runs)),
+        run: |app, _| Ok(app.open_part(Part::Runs)),
     },
     Command {
         name: "log",
@@ -187,13 +188,13 @@ pub const COMMANDS: &[Command] = &[
         about: "open the log: every event, to search",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Ok(app.go_to_factory(Part::Log)),
+        run: |app, _| Ok(app.open_part(Part::Log)),
     },
     Command {
         name: "asks",
         also: &["waiting"],
         args: Args::None,
-        about: "open Waiting, with the asks you put off",
+        about: "open what waits on you",
         group: Group::Runs,
         offers: None,
         run: |app, _| Ok(asks(app)),
@@ -366,7 +367,7 @@ pub const COMMANDS: &[Command] = &[
         about: "open what all projects share",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Knowledge, Focus::Within)),
+        run: |app, _| Ok(app.go_to_place(&Place::Knowledge, Focus::Within)),
     },
     Command {
         name: "settings",
@@ -375,7 +376,7 @@ pub const COMMANDS: &[Command] = &[
         about: "this Mac's settings, and the factory's",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Settings, Focus::Within)),
+        run: |app, _| Ok(app.go_to_place(&Place::Settings, Focus::Within)),
     },
     Command {
         name: "doctor",
@@ -466,8 +467,8 @@ pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Bring back the asks you put off, and any answer still without a reply
-/// (forged refuses a second answer).
+/// Open Waiting, where an ask whose answer never got a reply can be answered
+/// again (forged refuses a second answer).
 fn asks(app: &mut App) -> Vec<Effect> {
     app.asks.bring_back();
     let mut effects = app.open_waiting();
@@ -510,6 +511,7 @@ fn git(_: &mut App, args: &[&str]) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::app::Screen;
 
     #[test]
     fn every_command_has_one_name_and_its_groups_stay_together() {

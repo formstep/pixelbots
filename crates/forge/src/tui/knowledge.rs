@@ -198,6 +198,8 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => return self.step_document(-1),
             KeyCode::Down | KeyCode::Char('j') => return self.step_document(1),
+            KeyCode::Home => return self.step_document(isize::MIN),
+            KeyCode::End => return self.step_document(isize::MAX),
             KeyCode::Char(' ') => {
                 if let Some(a) = self.knowledge.current() {
                     let call = KnowledgeCall::Pin {
@@ -360,12 +362,9 @@ pub(crate) mod tests {
                 pinned: false
             }]
         );
-        for (key, focus) in [
-            (KeyCode::Up, Focus::Within),
-            (KeyCode::Esc, Focus::Navigating),
-        ] {
+        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
             press(&mut app, key);
-            assert_eq!((app.screen, app.focus), (Screen::Knowledge, focus));
+            assert_eq!((app.screen, app.focus()), (Screen::Knowledge, focus));
         }
         assert_eq!(app.knowledge.current().map(|a| a.id), Some(2), "the first");
     }

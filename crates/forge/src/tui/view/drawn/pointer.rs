@@ -67,7 +67,7 @@ fn kept(app: &App) -> String {
 /// Where the keys are. Over a list that has them the wheel moves what's lit,
 /// so that isn't told.
 fn keys_at(app: &App) -> String {
-    let place = (app.screen, app.focus, app.factory.part, &app.current);
+    let place = (app.screen, app.focus(), app.factory.part, &app.current);
     format!("{place:?} {:?} {:?}", app.card_page(), app.factory.open)
 }
 

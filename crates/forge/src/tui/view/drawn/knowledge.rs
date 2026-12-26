@@ -30,7 +30,7 @@ const STATES: &[State] = &[
     ("The list", glossary),
     ("From the header", || {
         let mut app = glossary();
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         app
     }),
     ("With details", || {
@@ -95,7 +95,7 @@ const STATES: &[State] = &[
     }),
 ];
 
-/// The tab as you come to it, with three asks waiting.
+/// The page as you come to it, with three asks waiting.
 fn on_the_tab() -> App {
     let mut app = app();
     app.now_ms = NOW - DAY;

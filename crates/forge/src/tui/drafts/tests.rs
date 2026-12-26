@@ -3,11 +3,15 @@
 
 use super::*;
 use crate::tui::app::{Focus, Msg};
+use crate::tui::board::BoardMsg;
 use crate::tui::composer::{ComposerMode, Outgoing};
-use crate::tui::keys::asks::tests::ask;
+use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{press, type_text};
+use crate::tui::places::View;
 use crate::tui::project::tests::{SMALLEST, forty, resize};
+use crate::tui::projects::tests::{listed, project};
 use crate::tui::view::tests::screen;
+use forge_proto::ApprovalInfo;
 use ratatui::crossterm::event::KeyCode;
 
 /// Everything you've written and not sent, by where it goes.
@@ -116,6 +120,129 @@ fn an_ask_that_goes_as_you_write_about_it_keeps_the_prompt() {
     assert_eq!(written_for(&app), [on_83]);
 }
 
+/// What you wrote last stands for another bot than the one whose command you
+/// edit now.
+#[test]
+fn an_asks_command_is_edited_and_never_written_to_the_bot_you_wrote_to_before() {
+    let of_qa = || ApprovalInfo {
+        requested_by: "qa".into(),
+        ..ask(7, "#83", "ls", &["ls"])
+    };
+    let mut app = forty();
+    app.update(Msg::Asks(vec![of_qa(), ask(8, "shop", "ls", &["ls"])]));
+    app.open_waiting();
+    write(&mut app, "only in the tests");
+    press(&mut app, KeyCode::Down);
+    settle(&mut app);
+    press(&mut app, KeyCode::Char('e'));
+    type_text(&mut app, " -l");
+    assert_eq!(app.composer.mode(), ComposerMode::AskEdit(8));
+    assert_eq!(app.composer.text(), "ls -l");
+    // Whatever comes meanwhile.
+    app.update(Msg::Asks(vec![
+        ask(6, "all", "pwd", &["pwd"]),
+        of_qa(),
+        ask(8, "shop", "ls", &["ls"]),
+    ]));
+    assert_eq!(app.composer.mode(), ComposerMode::AskEdit(8));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.edit_for(8), Some("ls -l"));
+    let qas = ("@qa #83".into(), "only in the tests".into());
+    assert_eq!(written_for(&app), [qas]);
+}
+
+/// The lead's own chat has all of it, a draft of a gone project under the
+/// other, and the rule says so wherever you are.
+#[test]
+fn what_you_began_to_write_in_a_place_that_goes_is_in_the_factorys_chat() {
+    let mut app = forty();
+    write(&mut app, "for shop");
+    enter(&mut app, "#83");
+    write(&mut app, "for its card");
+    app.go_to_chat(LEAD_CHAT, Focus::Navigating);
+    write(&mut app, "for the lead");
+    app.show(Screen::Knowledge, Focus::Within);
+    app.update(listed(vec![project("csv-export", &["qa"])]));
+    let whole = "for the lead\nfor its card\nfor shop";
+    assert_eq!(written_for(&app), [(LEAD_CHAT.into(), whole.into())]);
+    let says = "shop isn't there any more · your draft is in the factory's chat";
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains(&format!("── {says} ──")), "{shown}");
+    // Never a cut version of it.
+    let shown = screen(&app, SMALLEST.0, SMALLEST.1);
+    let short = "── your draft is in the factory's chat ──";
+    assert!(shown.contains(short), "{shown}");
+    assert!(!shown.contains("isn't there"), "{shown}");
+}
+
+/// It's the draft of the place you're in, and you come to the next one.
+#[test]
+fn from_a_place_that_goes_what_you_were_writing_goes_to_the_factorys_chat() {
+    let mut app = forty();
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "for shop");
+    app.update(listed(vec![project("csv-export", &["qa"])]));
+    assert_eq!(written_for(&app), [(LEAD_CHAT.into(), "for shop".into())]);
+    let shown = screen(&app, 80, 24);
+    let says = "── shop isn't there any more · your draft is in the factory's chat ──";
+    assert!(shown.contains(says), "{shown}");
+
+    // Its bot's page: nobody has that name now, so it isn't named.
+    let mut app = forty();
+    app.go_to_bot("qa", View::Work);
+    write(&mut app, "look at #83");
+    app.go_to_chat(LEAD_CHAT, Focus::Typing);
+    type_text(&mut app, "@developer go on");
+    let message = app.outgoing().expect("a message");
+    let plan = crate::tui::to_card::Plan::default();
+    app.composer.confirm(message, plan);
+    let left = app.bots.iter().filter(|bot| bot.id != "qa").cloned();
+    app.update(Msg::Bots(left.collect()));
+    assert_eq!(app.composer.text(), "@developer go on\nlook at #83");
+    let mode = app.composer.mode();
+    assert_eq!(mode, ComposerMode::Message, "you confirm what you see");
+}
+
+/// Two at once: which of them had it isn't said.
+#[test]
+fn a_draft_is_named_by_no_place_when_several_go_at_once() {
+    let mut app = forty();
+    write(&mut app, "for shop");
+    app.go_to_project("csv-export");
+    app.update(listed(vec![project("till", &["qa"])]));
+    let shown = screen(&app, 80, 24);
+    let says = "── your draft is in the factory's chat ──";
+    assert!(shown.contains(says), "{shown}");
+}
+
+/// What you wrote to a bot that's still there is for it wherever it stands.
+#[test]
+fn a_draft_about_an_ask_in_a_project_that_goes_keeps_its_bot() {
+    let mut app = forty();
+    let cards = app.board.info.clone().expect("shop's");
+    crate::tui::board::tests::arrives(&mut app, cards);
+    app.update(Msg::Asks(vec![ask(7, "#83", "ls", &["ls"])]));
+    app.open_waiting();
+    write(&mut app, "only in the tests");
+    // The boards may be read without it first.
+    app.update(Msg::Board(BoardMsg::Boards(Vec::new())));
+    app.update(listed(vec![project("csv-export", &["qa"])]));
+    app.update(Msg::Asks(Vec::new()));
+    let moved = "@developer only in the tests".into();
+    assert_eq!(written_for(&app), [(LEAD_CHAT.into(), moved)]);
+}
+
+/// Sent as the project went: it can't be that one's draft again.
+#[test]
+fn a_message_refused_because_its_project_went_is_a_draft_in_the_factorys_chat() {
+    let mut app = forty();
+    let message = sent(&mut app, "shop", "Keep the comma");
+    app.update(listed(vec![project("csv-export", &["qa"])]));
+    refused(&mut app, message);
+    let kept = (LEAD_CHAT.into(), "Keep the comma".into());
+    assert_eq!(written_for(&app), [kept]);
+}
+
 /// They all write to the lead, so it's one message wherever you go on.
 #[test]
 fn the_pages_that_write_to_the_lead_share_his() {
@@ -134,7 +261,7 @@ fn the_pages_that_write_to_the_lead_share_his() {
 /// Sent from the prompt of `place`, still open, and on its way.
 fn sent(app: &mut App, place: &str, words: &str) -> Outgoing {
     enter(app, place);
-    app.focus = Focus::Typing;
+    app.put_keys(Focus::Typing);
     type_text(app, words);
     let message = app.outgoing().expect("a message");
     press(app, KeyCode::Enter);
@@ -151,7 +278,7 @@ pub(crate) fn sent_from_here(app: &mut App, words: &str) -> Outgoing {
     let message = app.outgoing().expect("a message");
     press(app, KeyCode::Enter);
     app.composer.clear();
-    let here = (app.screen, app.focus);
+    let here = (app.screen, app.focus());
     assert_eq!(here, (page, Focus::Within), "{:?}", app.page_said());
     message
 }
@@ -188,7 +315,7 @@ fn a_message_that_wasnt_posted_is_that_places_draft_again() {
         let mut app = forty();
         let message = sent(&mut app, place, "Keep the comma");
         enter(&mut app, "#84");
-        app.focus = Focus::Typing;
+        app.put_keys(Focus::Typing);
         type_text(&mut app, "for #84");
         refused(&mut app, message);
         assert_eq!(app.composer.text(), "for #84", "{place}");
@@ -206,7 +333,7 @@ fn a_message_that_finds_another_draft_in_its_place_is_said_whole() {
         for elsewhere in [false, true] {
             let mut app = forty();
             let message = sent(&mut app, place, "Keep the comma");
-            app.focus = Focus::Typing;
+            app.put_keys(Focus::Typing);
             type_text(&mut app, "And the quotes");
             if elsewhere {
                 enter(&mut app, "#84");
@@ -248,7 +375,7 @@ fn a_message_that_finds_another_draft_under_the_page_is_said_on_the_rule() {
     write(&mut app, "And the quotes");
     refused(&mut app, message);
     let shown = screen(&app, SMALLEST.0, SMALLEST.1);
-    let rule = "── × not sent, it's in #shop: can't reach forged ─";
+    let rule = "── × not sent, it's in shop's chat: can't reach forged ─";
     assert!(shown.contains(rule), "{shown}");
     assert_eq!(app.composer.text(), "And the quotes");
 

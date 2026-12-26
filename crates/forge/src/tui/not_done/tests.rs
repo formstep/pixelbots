@@ -154,7 +154,7 @@ fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
         sends(31, "yes, but no header")
     );
     assert!(!shows(&app, "◆ #80 is finished"), "it's answered");
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
     assert!(app.composer.is_empty());
 }
 

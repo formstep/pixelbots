@@ -6,10 +6,13 @@
 //! narrow for it the views are a step of their own, and `esc` there shows the
 //! places over the whole screen. `tab` writes in the prompt from anywhere.
 //!
-//! The page follows as you go through the places, with what's loaded: the
-//! rest is asked for once you've rested on one for [`REST_MS`].
+//! Turning to a place and loading what it shows are two things. The page
+//! follows as you go through the places, with what's loaded; once you've
+//! rested on one for [`REST_MS`], what it still needs is worked out and asked
+//! for. Whoever goes straight to a place ([`App::go_to_view`]) does both.
 
-use crate::tui::app::{App, Effect, Focus, Screen};
+use crate::tui::app::{App, Effect, Focus, Request, Screen, board};
+use crate::tui::board::BoardCall;
 use crate::tui::page_prompt::Said;
 use crate::tui::places::{Place, View};
 use crate::tui::screens::Part;
@@ -25,19 +28,6 @@ pub(super) use hints::hints;
 /// How long you rest on a place before what it shows is loaded.
 const REST_MS: i64 = 250;
 
-/// What a place you went to with the arrows still has to load.
-#[derive(Debug)]
-pub struct Held {
-    since_ms: i64,
-    loads: Vec<Effect>,
-}
-
-impl Held {
-    pub fn loads(self) -> Vec<Effect> {
-        self.loads
-    }
-}
-
 /// What going from place to place keeps.
 #[derive(Debug, Default)]
 pub struct Moves {
@@ -46,8 +36,9 @@ pub struct Moves {
     pub turned: bool,
     /// Each place you were in, as you left it.
     left: HashMap<Place, Left>,
-    /// What the place you went to with the arrows has to load.
-    pub held: Option<Held>,
+    /// Since when you've been on the place you went to with the arrows, until
+    /// what it shows is asked for.
+    pub held: Option<i64>,
 }
 
 /// How you left a place.
@@ -59,36 +50,16 @@ struct Left {
 }
 
 impl App {
-    /// Show `screen` with the keys on `focus`, or on the nearest focus that
-    /// screen has; what it shows is loaded.
+    /// Show `screen` of the place you're in, with the keys on `focus` or on
+    /// the nearest there is; what it shows is loaded.
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
-        let from = self.turn_to(screen, focus);
+        self.turn_to(screen, focus);
         self.settle_project();
-        self.load_shown(from)
+        self.load_shown()
     }
 
-    /// Load what the screen shows, coming `from` another.
-    fn load_shown(&mut self, from: Screen) -> Vec<Effect> {
-        match self.screen {
-            Screen::Factory => {
-                if from != Screen::Factory {
-                    self.factory_opened();
-                }
-                self.show_part(self.factory.part)
-            }
-            Screen::Knowledge => vec![Self::load_knowledge()],
-            Screen::ProjectFiles => self.load_files_page(),
-            Screen::Settings => self.load_settings(),
-            Screen::About => self.load_about(),
-            Screen::Memory => vec![self.memory.load()],
-            Screen::Chat | Screen::Project | Screen::Card | Screen::Waiting | Screen::Work => {
-                Vec::new()
-            }
-        }
-    }
-
-    /// Turn to `screen`, with nothing loaded yet; the screen you were on.
-    pub(in crate::tui) fn turn_to(&mut self, screen: Screen, focus: Focus) -> Screen {
+    /// Turn to `screen`, with nothing loaded yet.
+    pub(in crate::tui) fn turn_to(&mut self, screen: Screen, focus: Focus) {
         if let Some(view) = self.view_lit() {
             let card = self.card_page();
             self.moves
@@ -102,64 +73,23 @@ impl App {
         if self.screen != screen {
             self.left_page();
             self.folds.left();
+            if screen == Screen::Factory {
+                self.factory_opened();
+            }
         }
         if screen != Screen::Card {
             self.leave_card();
         }
         self.moves.turned = false;
         self.back_to_the_lit();
-        self.focus = screen.focus(focus);
-        std::mem::replace(&mut self.screen, screen)
+        self.screen = screen;
+        self.hold_the_lit();
+        self.put_keys(focus);
     }
 
-    /// What the keys act on now. The places have the whole screen only where
-    /// there's no sidebar, and a page without views isn't a step of its own
-    /// there.
-    pub fn keys_on(&self) -> Focus {
-        let beside = view::has_sidebar(self);
-        match self.screen.focus(self.focus) {
-            Focus::Places if beside => Focus::Navigating,
-            Focus::Navigating if !beside && self.views_of(&self.place_lit()).is_empty() => {
-                Focus::Places
-            }
-            focus => focus,
-        }
-    }
-
-    /// Whether the keys are out of the page: they go to other places and
-    /// views, and nothing on the page is theirs.
-    pub fn out_of_the_page(&self) -> bool {
-        matches!(self.keys_on(), Focus::Navigating | Focus::Places)
-    }
-
-    /// Go to `place` as you left it, the first time to its first view.
-    pub(in crate::tui) fn go_to_place(&mut self, place: &Place, focus: Focus) -> Vec<Effect> {
-        let views = self.views_of(place);
-        let left = self.moves.left.get(place).copied();
-        let left = left.filter(|left| views.contains(&left.view));
-        if let (
-            Place::Project(name),
-            Some(Left {
-                card: Some(card), ..
-            }),
-        ) = (place, left)
-            && self.board.project_of(card) == Some(name)
-        {
-            let effects = self.show_card(name, card);
-            self.focus = focus;
-            return effects;
-        }
-        let first = views.first().copied();
-        self.go_to_view(place, left.map(|left| left.view).or(first), focus)
-    }
-
-    /// Go to `view` of `place`; a place without views has none.
-    pub(in crate::tui) fn go_to_view(
-        &mut self,
-        place: &Place,
-        view: Option<View>,
-        focus: Focus,
-    ) -> Vec<Effect> {
+    /// Turn to `view` of `place`, with nothing loaded yet; a place without
+    /// views has none.
+    pub(in crate::tui) fn turn_to_view(&mut self, place: &Place, view: Option<View>, focus: Focus) {
         let (screen, chat) = match (place, view) {
             (Place::Waiting, _) => (Screen::Waiting, Some(LEAD_CHAT)),
             (Place::Knowledge, _) => (Screen::Knowledge, None),
@@ -182,35 +112,131 @@ impl App {
                 (screen, Some(name.as_str()))
             }
         };
-        if (self.screen, &self.place_lit()) != (screen, place) {
+        let there = (self.screen, &self.place_lit()) == (screen, place);
+        if !there {
             self.pages.about_from = 0;
             self.read_files_anew();
         }
-        let from = self.turn_to(screen, focus);
+        self.turn_to(screen, focus);
         if let Place::Bot(bot) = place {
             self.turn_to_bot(bot);
         }
-        let mut effects = chat.map_or_else(Vec::new, |chat| self.open(chat));
+        // In the chat you're in already nothing starts anew.
+        if let Some(chat) = chat.filter(|chat| !there || self.current != *chat) {
+            self.turn_to_chat(chat);
+        }
         self.settle_project();
         // One view shows how the factory does, and one what that used.
         if screen == Screen::Factory {
             self.factory_opened();
-            let used = view == Some(View::Used);
-            let part = if used { Part::Used } else { Part::Overview };
-            effects.extend(self.show_part(part));
-        } else {
-            // What the chat needs too is asked for once.
-            for load in self.load_shown(from) {
-                if !effects.contains(&load) {
-                    effects.push(load);
-                }
+            if view == Some(View::Used) {
+                self.factory.part = Part::Used;
+            }
+        }
+    }
+
+    /// Turn to card `number` of `project`, with nothing loaded yet.
+    fn turn_to_card(&mut self, project: &str, number: u64, focus: Focus) {
+        let project = Place::Project(project.into());
+        self.turn_to_view(&project, Some(View::Board), focus);
+        self.turn_to(Screen::Card, focus);
+        self.enter_card(number);
+        self.settle_draft();
+    }
+
+    /// Turn to `place` as you left it, the first time to its first view.
+    fn turn_to_place(&mut self, place: &Place, focus: Focus) {
+        let views = self.views_of(place);
+        let left = self.moves.left.get(place).copied();
+        let left = left.filter(|left| views.contains(&left.view));
+        if let (Place::Project(name), Some(card)) = (place, left.and_then(|left| left.card))
+            && self.board.project_of(card) == Some(name)
+        {
+            return self.turn_to_card(name, card, focus);
+        }
+        let first = views.first().copied();
+        self.turn_to_view(place, left.map(|left| left.view).or(first), focus);
+    }
+
+    /// Ask for what the place you're in shows and hasn't been asked for since
+    /// you turned to it, however you came here.
+    fn load_here(&mut self) -> Vec<Effect> {
+        self.moves.held = None;
+        let mut effects = match self.place_lit() {
+            // They're of no project and no chat.
+            Place::Knowledge | Place::Settings => board(self.board.load()),
+            Place::Waiting | Place::Project(_) | Place::Bot(_) | Place::Factory => self.load_chat(),
+        };
+        // What the chat needs too is asked for once.
+        for load in self.load_shown() {
+            if !effects.contains(&load) {
+                effects.push(load);
             }
         }
         effects
     }
 
+    /// Ask for what the screen itself shows.
+    fn load_shown(&mut self) -> Vec<Effect> {
+        match self.screen {
+            Screen::Factory => self.show_part(self.factory.part),
+            Screen::Knowledge => vec![Self::load_knowledge()],
+            Screen::ProjectFiles => self.load_files_page(),
+            Screen::Settings => self.load_settings(),
+            Screen::About => self.load_about(),
+            Screen::Memory => vec![self.memory.load()],
+            Screen::Card => self.card_page().map_or_else(Vec::new, |card| {
+                let details = Effect::Request(Request::Board(BoardCall::Open(card)));
+                vec![details, Self::read_card(card)]
+            }),
+            Screen::Chat | Screen::Project | Screen::Waiting | Screen::Work => Vec::new(),
+        }
+    }
+
+    /// Go to `view` of `place`; a place without views has none.
+    pub(in crate::tui) fn go_to_view(
+        &mut self,
+        place: &Place,
+        view: Option<View>,
+        focus: Focus,
+    ) -> Vec<Effect> {
+        self.go(|app| app.turn_to_view(place, view, focus))
+    }
+
+    /// Go to `place` as you left it, the first time to its first view.
+    pub(in crate::tui) fn go_to_place(&mut self, place: &Place, focus: Focus) -> Vec<Effect> {
+        self.go(|app| app.turn_to_place(place, focus))
+    }
+
+    /// Show card `number` of `project`, and ask for all of it.
+    pub(in crate::tui) fn show_card(&mut self, project: &str, number: u64) -> Vec<Effect> {
+        self.go(|app| app.turn_to_card(project, number, Focus::Within))
+    }
+
+    /// Do `turn` and ask for what shows then. Of where you were already the
+    /// chat isn't asked for anew.
+    fn go(&mut self, turn: impl FnOnce(&mut Self)) -> Vec<Effect> {
+        let at = |app: &Self| (app.screen, app.place_lit(), app.current.clone());
+        let before = at(self);
+        turn(self);
+        if self.moves.held.is_none() && at(self) == before {
+            return self.load_shown();
+        }
+        self.load_here()
+    }
+
+    /// A click on `place`: its page is on screen, with the keys among its
+    /// views, or in it where a narrow terminal has no step between.
+    pub(in crate::tui) fn open_place(&mut self, place: &Place) -> Vec<Effect> {
+        let effects = self.go_to_place(place, Focus::Navigating);
+        if !self.page_on_screen() {
+            self.go_in();
+        }
+        effects
+    }
+
     /// The place `by` further down the sidebar, or up; none past its ends.
-    /// What it has to load waits until you rest there.
+    /// What it shows is loaded once you rest there.
     pub(in crate::tui) fn step_place(&mut self, by: isize) {
         let places = self.places();
         let lit = self.place_lit();
@@ -223,11 +249,8 @@ impl App {
         if Some(to) == at {
             return;
         }
-        let loads = self.go_to_place(&places[to], self.focus);
-        self.moves.held = Some(Held {
-            since_ms: self.now_ms,
-            loads,
-        });
+        self.turn_to_place(&places[to], self.focus());
+        self.moves.held = Some(self.now_ms);
     }
 
     /// If the place you were in isn't there any more, now that there are
@@ -244,8 +267,20 @@ impl App {
             return Vec::new();
         };
         let next = &places[at.min(places.len() - 1)];
-        let effects = self.go_to_place(next, Focus::Navigating);
-        self.say_on_page(Said::PlaceGone(name));
+        // Among the places the keys stay there.
+        let focus = match self.focus() {
+            Focus::Places => Focus::Places,
+            _ => Focus::Navigating,
+        };
+        self.unsay();
+        let effects = self.go_to_place(next, focus);
+        // What you began to write there or elsewhere may have moved with it.
+        let says = match self.page_said() {
+            Some(Said::DraftKept(of)) if of.as_ref() == Some(&name) => return effects,
+            Some(Said::DraftKept(_)) => Said::DraftKept(None),
+            _ => Said::PlaceGone(name),
+        };
+        self.say_on_page(says);
         effects
     }
 
@@ -256,22 +291,36 @@ impl App {
         let at = views.iter().position(|view| Some(*view) == self.view_lit());
         let to = at.unwrap_or(0).saturating_add_signed(by);
         match views.get(to) {
-            Some(view) if at != Some(to) => self.go_to_view(&place, Some(*view), self.focus),
+            Some(view) if at != Some(to) => self.go_to_view(&place, Some(*view), self.focus()),
             _ => Vec::new(),
         }
     }
 
-    /// What the place you rest on has to load, once you've rested there.
+    /// What the place you rest on shows is asked for, once you've rested
+    /// there.
     pub(in crate::tui) fn rested(&mut self) -> Vec<Effect> {
-        let rests = |held: &mut Held| self.now_ms - held.since_ms >= REST_MS;
-        let held = self.moves.held.take_if(rests);
-        held.map_or_else(Vec::new, Held::loads)
+        let rests = |since: i64| self.now_ms - since >= REST_MS;
+        if self.moves.held.is_some_and(rests) {
+            self.load_here()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `key` was handled, and you were on a place you hadn't rested on yet:
+    /// unless it took you on to the next one, what's here now doesn't wait
+    /// any longer.
+    pub(super) fn went_in(&mut self) -> Vec<Effect> {
+        if self.moves.held.is_some() {
+            return Vec::new();
+        }
+        self.load_here()
     }
 
     /// A key out of the page.
     pub(super) fn navigating(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let over_the_screen = self.keys_on() == Focus::Places;
-        let beside = view::has_sidebar(self);
+        let over_the_screen = !self.page_on_screen();
+        let beside = self.panes.has_sidebar();
         match key.code {
             KeyCode::Up if beside || over_the_screen => self.step_place(-1),
             KeyCode::Down if beside || over_the_screen => self.step_place(1),
@@ -279,10 +328,10 @@ impl App {
             KeyCode::Right if !over_the_screen => return self.step_view(1),
             // A page's views are the step between.
             KeyCode::Enter if over_the_screen && !self.views_of(&self.place_lit()).is_empty() => {
-                self.focus = Focus::Navigating;
+                self.put_keys(Focus::Navigating);
             }
             KeyCode::Enter => self.go_in(),
-            KeyCode::Esc if !beside && !over_the_screen => self.focus = Focus::Places,
+            KeyCode::Esc => self.put_keys(Focus::Places),
             _ => {}
         }
         Vec::new()
@@ -291,25 +340,30 @@ impl App {
     /// `⏎` into the page: a chat is written in, any other has its keys.
     fn go_in(&mut self) {
         self.asks.unpick();
-        self.focus = match self.screen {
-            Screen::Chat => Focus::Typing,
-            _ if self.nothing_to_show() => return,
-            _ => Focus::Within,
-        };
+        self.forms_unseen();
+        match self.screen {
+            Screen::Chat => self.put_keys(Focus::Typing),
+            _ if self.nothing_to_show() => {}
+            _ => self.put_keys(Focus::Within),
+        }
     }
 
     /// `esc` out of the page.
     pub(in crate::tui) fn go_out(&mut self) {
         self.asks.unpick();
-        self.focus = Focus::Navigating;
+        self.put_keys(Focus::Navigating);
     }
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): a page of the document on the Knowledge
     /// screen or of a project's file; what a project is about; on the factory
     /// page a page of what's picked, or of the selected run's steps; else
-    /// what was said on the open card or in the chat.
+    /// what was said on the open card or in the chat. None where the places
+    /// stand in the page's stead.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
+        if !self.page_on_screen() {
+            return Vec::new();
+        }
         if self.install_settled() {
             self.page_install(by.signum());
             return Vec::new();
@@ -359,31 +413,15 @@ impl App {
     /// first one.
     pub(in crate::tui) fn go_to_projects(&mut self) -> Vec<Effect> {
         let is_project = |place: &Place| matches!(place, Place::Project(_));
-        self.focus = self.places_focus();
+        self.put_keys(Focus::Places);
         match self.places().into_iter().find(is_project) {
             Some(_) if is_project(&self.place_lit()) => Vec::new(),
-            Some(first) => self.go_to_place(&first, self.focus),
+            Some(first) => self.go_to_place(&first, Focus::Places),
             None => {
                 self.note("there's no project yet: tell the lead what you want to build");
                 Vec::new()
             }
         }
-    }
-
-    /// The keys among the places, where those stand now.
-    fn places_focus(&self) -> Focus {
-        if view::has_sidebar(self) {
-            Focus::Navigating
-        } else {
-            Focus::Places
-        }
-    }
-
-    /// `part` of the factory, from wherever you are, over its chat.
-    pub(in crate::tui) fn go_to_factory(&mut self, part: Part) -> Vec<Effect> {
-        let mut effects = self.open(LEAD_CHAT);
-        effects.extend(self.open_part(part));
-        effects
     }
 }
 

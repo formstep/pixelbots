@@ -54,8 +54,8 @@ pub struct Warning {
 enum About {
     /// A run, and whether it had stopped halfway when you were asked.
     Run { number: u64, interrupted: bool },
-    /// A memory of the open Memory tab, as it was last written when you
-    /// were asked.
+    /// A memory of the bot whose page is open, as it was last written when
+    /// you were asked.
     Memory { id: i64, updated_at_ms: i64 },
     /// This Mac's value for a secret.
     Secret(String),
@@ -88,8 +88,8 @@ impl App {
         Vec::new()
     }
 
-    /// Ask before `memory`, of the open Memory tab, is deleted. The box may
-    /// cover it, so the warning quotes its first line, under whose it is.
+    /// Ask before `memory`, of the bot whose page is open, is deleted. The
+    /// box may cover it, so the warning quotes its first line, under whose it is.
     pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
         let mut lines = memory.text.lines();
         let first = quotable(lines.next().unwrap_or_default());
@@ -269,7 +269,7 @@ pub(crate) mod tests {
         app
     }
 
-    /// On developer's Memory tab, asked whether its second memory goes.
+    /// In developer's memory, asked whether its second memory goes.
     pub fn forgetting() -> App {
         let mut app = with_bots();
         app.open_memory("developer");

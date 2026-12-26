@@ -10,6 +10,7 @@ mod overview;
 pub use overview::{Group, Grouped, has_ended};
 
 use super::app::{App, Effect, Focus, Request, Screen};
+use super::places::{Place, View};
 use super::routines::RoutineCall;
 use super::screens::Part;
 use super::secrets::SecretCall;
@@ -177,8 +178,10 @@ impl App {
     /// Open the page on `part` of it, the keys in it, from wherever you
     /// are.
     pub(super) fn open_part(&mut self, part: Part) -> Vec<Effect> {
-        if self.turn_to(Screen::Factory, Focus::Within) != Screen::Factory {
-            self.factory_opened();
+        let mut effects = Vec::new();
+        if self.screen != Screen::Factory {
+            self.turn_to_view(&Place::Factory, Some(View::Activity), Focus::Within);
+            effects = self.load_chat();
             // Where esc goes back to: the line that opens it.
             if part == Part::Runs {
                 self.factory.picked = Some(Item::Page(Part::Runs));
@@ -187,12 +190,16 @@ impl App {
             // A run opened on the page itself goes back to its line.
             self.factory.back = self.factory.part;
         }
-        match part {
-            Part::Routines | Part::Connections => return self.open_list(part, None),
-            Part::Log => self.factory.picked = Some(Item::Page(Part::Log)),
-            Part::Overview | Part::Used | Part::Runs => {}
-        }
-        self.show_part(part)
+        self.put_keys(Focus::Within);
+        effects.extend(match part {
+            Part::Routines | Part::Connections => self.open_list(part, None),
+            Part::Log => {
+                self.factory.picked = Some(Item::Page(Part::Log));
+                self.show_part(part)
+            }
+            Part::Overview | Part::Used | Part::Runs => self.show_part(part),
+        });
+        effects
     }
 
     /// Show `part` of the page, and load what it shows; the log only the
@@ -411,9 +418,17 @@ impl App {
             KeyCode::Char('j') | KeyCode::Down if part == Part::Used => {
                 self.read_picked(|reading| reading.moved(1));
             }
+            KeyCode::Home if part == Part::Used => {
+                self.read_picked(|reading| reading.moved(isize::MIN));
+            }
+            KeyCode::End if part == Part::Used => {
+                self.read_picked(|reading| reading.moved(isize::MAX));
+            }
             KeyCode::Enter if part == Part::Used => {}
             KeyCode::Char('k') | KeyCode::Up => return self.step_factory(-1),
             KeyCode::Char('j') | KeyCode::Down => return self.step_factory(1),
+            KeyCode::Home => return self.step_factory(isize::MIN),
+            KeyCode::End => return self.step_factory(isize::MAX),
             KeyCode::Enter => return self.open_factory_item(),
             KeyCode::Char('p') if self.can_pause() => {
                 return vec![Effect::Request(Request::Routines(RoutineCall::PauseAll))];

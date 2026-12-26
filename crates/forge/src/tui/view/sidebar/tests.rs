@@ -160,6 +160,6 @@ fn without_color_the_lit_place_says_whether_the_keys_are_there() {
         drawn[(3, 3)].modifier.contains(Modifier::REVERSED)
     };
     assert!(reversed(&app));
-    app.focus = Focus::Within;
+    app.put_keys(Focus::Within);
     assert!(!reversed(&app));
 }

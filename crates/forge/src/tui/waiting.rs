@@ -15,7 +15,7 @@
 
 mod opened;
 
-use crate::tui::app::{App, Effect, Focus, Request};
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use crate::tui::mentions::Stands;
 use crate::tui::places::Place;
 use forge::text::card_of;
@@ -79,6 +79,19 @@ impl App {
         })
     }
 
+    /// What's lit on Waiting is held by what it is from the moment it's lit,
+    /// also when it was lit for where it stands: what comes or goes beside it
+    /// never lights another.
+    pub(super) fn hold_the_lit(&mut self) {
+        if self.screen != Screen::Waiting {
+            return;
+        }
+        let lit = self.waiting_selected();
+        let place = self.waiting_items().iter().position(|n| Some(*n) == lit);
+        self.waiting_at.picked = lit;
+        self.waiting_at.place = place.unwrap_or(0);
+    }
+
     /// The ask Waiting has selected, unless you've answered it and forged
     /// hasn't said so yet: the card that takes the keys there.
     pub(crate) fn waiting_ask(&self) -> Option<&ApprovalInfo> {
@@ -98,6 +111,8 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.pick(-1),
             KeyCode::Down | KeyCode::Char('j') => self.pick(1),
+            KeyCode::Home => self.pick(isize::MIN),
+            KeyCode::End => self.pick(isize::MAX),
             KeyCode::Esc => {
                 self.go_out();
                 Vec::new()
@@ -112,17 +127,18 @@ impl App {
         if self.back_to_the_lit() {
             return Vec::new();
         }
-        match (key.code, self.waiting_selected()) {
-            (KeyCode::Char('y'), Some(Item::GoOn)) => self.let_them_go_on(),
-            (_, Some(Item::GoOn)) => Vec::new(),
-            (KeyCode::Enter, Some(item)) => self.open_source(item),
-            (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
-            (KeyCode::Char('d'), Some(Item::Run(n))) => self.warn_of_discard(n),
+        let Some(lit) = self.waiting_selected() else {
+            return Vec::new();
+        };
+        match (key.code, lit) {
+            (_, Item::GoOn) if key.code != KeyCode::Char('y') => Vec::new(),
+            (KeyCode::Enter, item) => self.open_source(item),
+            _ if !self.has_settled(lit) => Vec::new(),
+            (KeyCode::Char('y'), Item::GoOn) => self.let_them_go_on(),
+            (KeyCode::Char('r'), Item::Run(n)) => vec![Effect::Request(Request::Resume(n))],
+            (KeyCode::Char('d'), Item::Run(n)) => self.warn_of_discard(n),
             // Its answers are given by their own keys alone.
-            (KeyCode::Char(_), Some(Item::Ask(_))) => match self.live_card() {
-                Some(id) => self.card_key(key, id),
-                None => Vec::new(),
-            },
+            (KeyCode::Char(_), Item::Ask(id)) => self.card_key(key, id),
             _ => Vec::new(),
         }
     }
@@ -220,10 +236,10 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Editing, Msg, Screen};
+    use crate::tui::app::{Editing, Msg};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::stops::Stops;
-    use crate::tui::keys::tests::{ctrl, hint_line, press, run, with_bots};
+    use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use crate::tui::not_done::tests::done_ask;
     use forge_proto::{
         ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
@@ -290,7 +306,7 @@ mod tests {
                 .collect(),
         ));
         show(&mut app, asks);
-        ctrl(&mut app, 'o');
+        app.open_waiting();
         settle(&mut app);
         app
     }
@@ -362,10 +378,7 @@ mod tests {
         assert_eq!(app.waiting(), 9);
         assert_eq!(app.waiting_selected(), Some(Item::Ask(3)));
         press(&mut app, KeyCode::Esc);
-        assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Waiting, Focus::Navigating)
-        );
+        assert_eq!((app.screen, app.focus()), (Screen::Waiting, Focus::Places));
     }
 
     #[test]
@@ -378,7 +391,7 @@ mod tests {
         assert_eq!(app.waiting_selected(), Some(Item::Ask(2)));
         for _ in 0..2 {
             press(&mut app, KeyCode::Up);
-            assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Within));
+            assert_eq!((app.screen, app.focus()), (Screen::Waiting, Focus::Within));
             assert_eq!(app.waiting_selected(), Some(Item::Ask(1)), "the first");
         }
 
@@ -394,7 +407,7 @@ mod tests {
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
         let mut app = waiting_on(asks(), &[]);
         assert_eq!(press(&mut app, KeyCode::Tab), []);
-        assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Typing));
+        assert_eq!((app.screen, app.focus()), (Screen::Waiting, Focus::Typing));
     }
 
     #[test]
@@ -423,6 +436,44 @@ mod tests {
         );
     }
 
+    /// Lit because it stood first, with no arrow pressed: it's held all the
+    /// same, whatever comes in front of it or goes from there.
+    #[test]
+    fn an_item_lit_by_its_place_is_held_from_the_start() {
+        let two = || vec![request(2, 20), request(3, 30)];
+        let mut app = waiting_on(two(), &[]);
+        app.update(Msg::Asks(vec![
+            request(1, 10),
+            request(2, 20),
+            request(3, 30),
+        ]));
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(2)), "an older one");
+        let answered = press(&mut app, KeyCode::Char('y'));
+        assert_eq!(answered, given(2, GrantScope::Once));
+
+        // It's among those that wait when you come, and the first goes.
+        let mut app = with_bots();
+        show(&mut app, two());
+        app.open_waiting();
+        press(&mut app, KeyCode::Down);
+        app.update(Msg::Asks(vec![request(3, 30), request(4, 40)]));
+        app.show(Screen::Knowledge, Focus::Within);
+        app.update(Msg::Asks(vec![request(4, 40)]));
+        app.open_waiting();
+        app.update(Msg::Asks(vec![request(1, 10), request(4, 40)]));
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(4)));
+
+        // Answered on the iPhone, and the one after it takes no key yet.
+        let mut app = waiting_on(two(), &[]);
+        app.update(Msg::Asks(vec![request(3, 30)]));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), []);
+        app.update(Msg::Asks(two()));
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(3)), "held as well");
+        settle(&mut app);
+        let answered = press(&mut app, KeyCode::Char('y'));
+        assert_eq!(answered, given(3, GrantScope::Once));
+    }
+
     #[test]
     fn an_ask_is_answered_with_its_cards_keys_and_a_run_resumed_or_discarded() {
         let mut app = waiting_on(
@@ -445,6 +496,7 @@ mod tests {
         assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
         press(&mut app, KeyCode::Down);
         assert_eq!(app.waiting_selected(), Some(Item::Run(7)));
+        settle(&mut app);
         let keys = "↑/↓ ask · r resume · d discard";
         assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
         assert_eq!(
@@ -477,7 +529,7 @@ mod tests {
         assert!(hint_line(&app).contains("⏎ open developer"));
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.place_lit(), Place::Bot("developer".into()));
-        app.focus = Focus::Within;
+        app.put_keys(Focus::Within);
         assert_eq!(app.work_at(), Some(crate::tui::work::Item::Run(8)));
     }
 

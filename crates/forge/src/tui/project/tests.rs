@@ -2,10 +2,10 @@
 //! forty cards that `view::drawn::project` prints.
 
 use super::*;
-use crate::tui::app::Msg;
 use crate::tui::app::tests::{message, posted};
-use crate::tui::board::BoardMsg;
+use crate::tui::app::{Msg, Request};
 use crate::tui::board::tests::{card, five, running, written_on};
+use crate::tui::board::{BoardCall, BoardMsg};
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::messages::Place;
 use crate::tui::mouse::tests::click_on;
@@ -249,10 +249,10 @@ fn a_card_that_changes_column_keeps_the_keys_and_stays_open() {
     }
     read(&mut app, 83);
     for focus in [Focus::Within, Focus::Typing] {
-        app.focus = focus;
+        app.put_keys(focus);
         for to in [Done, Review, Backlog] {
             moves(&mut app, to);
-            assert_eq!((app.card_page(), app.focus), (Some(83), focus), "{to:?}");
+            assert_eq!((app.card_page(), app.focus()), (Some(83), focus), "{to:?}");
         }
     }
 }
@@ -295,14 +295,14 @@ fn the_page_takes_no_key_until_youve_stopped_typing_for_the_card_that_left() {
     type_text(&mut app, "Keep the com");
     change(&mut app, |cards| cards.retain(|card| card.number != 83));
     let on_the_next = (Screen::Project, Some(84), Focus::Within);
-    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
+    assert_eq!((app.screen, app.card_at(), app.focus()), on_the_next);
     let gone = |app: &App| screen(app, 80, 24).contains("── #83 is no longer in shop ──");
     assert!(gone(&app));
 
     type_text(&mut app, "mab");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
+    assert_eq!((app.screen, app.card_at(), app.focus()), on_the_next);
     assert!(gone(&app), "until the page takes a key");
     assert_eq!(app.composer.text(), "");
 
@@ -375,7 +375,7 @@ fn a_cards_number_in_the_chat_opens_it_and_esc_leads_to_its_project() {
         &message(61, "shop", "lead", "bot", "I put it on #90."),
     ));
     click_on(&mut app, "#90.");
-    assert_eq!((app.card_page(), app.focus), (Some(90), Focus::Within));
+    assert_eq!((app.card_page(), app.focus()), (Some(90), Focus::Within));
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(90)));
 }

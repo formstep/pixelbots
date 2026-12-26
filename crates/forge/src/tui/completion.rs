@@ -97,7 +97,7 @@ impl App {
         let composes = self.screen == Screen::Chat || self.has_page_prompt();
         // What's missing on a card is words, and none of them starts a bot.
         let words = self.saying_whats_missing().is_some();
-        if !composes || self.focus != Focus::Typing || words {
+        if !composes || self.focus() != Focus::Typing || words {
             return None;
         }
         let Composer::Draft(writing) = &self.composer else {
@@ -279,7 +279,7 @@ impl App {
     /// asked for yet; asking is the runtime's, off the key path.
     pub(super) fn shell_line_to_complete(&mut self) -> Option<String> {
         let line = match &self.composer {
-            Composer::Draft(writing) if self.focus == Focus::Typing => {
+            Composer::Draft(writing) if self.focus() == Focus::Typing => {
                 let line = writing.text().trim_start();
                 line.strip_prefix('!').map(str::to_string)
             }
@@ -476,7 +476,7 @@ mod tests {
     fn the_lead_isnt_offered_in_its_own_chat() {
         let mut app = with_bots();
         let offers = |app: &mut App| {
-            app.focus = Focus::Typing;
+            app.put_keys(Focus::Typing);
             app.composer = "@".into();
             let items = app.completion().expect("a list").items;
             let all = items.iter().find(|i| i.label == "@all");
@@ -549,7 +549,7 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "closed");
         assert_eq!(
-            (app.focus, app.composer.text()),
+            (app.focus(), app.composer.text()),
             (Focus::Typing, "@le"),
             "and you keep writing"
         );
@@ -774,10 +774,10 @@ mod tests {
         found(&mut app, "git");
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "esc closes the list");
-        assert_eq!((app.focus, app.composer.text()), (Focus::Typing, "!git"));
+        assert_eq!((app.focus(), app.composer.text()), (Focus::Typing, "!git"));
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            app.focus,
+            app.focus(),
             Focus::Navigating,
             "and again leaves the composer"
         );

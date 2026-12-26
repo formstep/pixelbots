@@ -435,6 +435,7 @@ mod tests {
     use crate::tui::app::App;
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::messages::tests::opened;
+    use crate::tui::project::tests::resize;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
     use crate::tui::view::tests::{app, beside, buffer, composer_area, in_shop, screen};
@@ -455,6 +456,7 @@ mod tests {
     #[test]
     fn yours_the_bots_and_forges_are_told_apart_at_a_glance() {
         let mut app = in_shop();
+        resize(&mut app, (120, 32));
         app.update(posted(
             1,
             &message(1, "shop", "you", "you", "fix the build\nand the docs"),

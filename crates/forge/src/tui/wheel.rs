@@ -4,7 +4,7 @@
 //! which ask the keys answer, so turning it can't make a letter you type
 //! an answer.
 
-use super::app::{App, Effect, Focus, Part, Screen};
+use super::app::{App, Effect, Part, Screen};
 use super::keys::KeyMode;
 use super::spots::{List, Pane};
 use super::view::{self, SettingsWalk};
@@ -64,10 +64,6 @@ impl App {
             KeyMode::Warning | KeyMode::Form | KeyMode::NewFactory | KeyMode::Entering(_) => {
                 return Vec::new();
             }
-            KeyMode::Install { .. } => {
-                self.scroll_install(by * NOTCH);
-                return Vec::new();
-            }
             _ if self.nothing_to_show() => return Vec::new(),
             _ => {}
         }
@@ -82,7 +78,8 @@ impl App {
                 self.spots.scrolled(List::Places, to);
             }
             // They have the whole screen.
-            _ if self.keys_on() == Focus::Places => {}
+            _ if !self.page_on_screen() => {}
+            _ if self.install_form().is_some() => self.scroll_install(by * NOTCH),
             Screen::Chat | Screen::Card => return self.scroll_chat(by * NOTCH),
             Screen::Project => self.wheel_project(by, pane),
             Screen::ProjectFiles if pane == Some(Pane::Text) => {
@@ -148,7 +145,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request};
+    use crate::tui::app::{Focus, Msg, Request};
     use crate::tui::keys::asks::tests::ask;
     use crate::tui::keys::project::tests::on_board;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
@@ -197,7 +194,7 @@ mod tests {
         }));
         let mut app = sized(app, 164, 40);
         let first = app.knowledge.current().map(|a| a.id);
-        let focus = app.focus;
+        let focus = app.focus();
 
         assert!(turn(&mut app, (100, 20), 2).is_empty());
         assert_eq!(app.knowledge.current().map(|a| a.id), first);
@@ -219,7 +216,7 @@ mod tests {
                 asked
             )))]
         );
-        assert_eq!(app.focus, focus, "the keys are where they were");
+        assert_eq!(app.focus(), focus, "the keys are where they were");
     }
 
     #[test]
@@ -238,7 +235,7 @@ mod tests {
         turn(&mut app, (40, 20), 9);
         assert_eq!(app.run_cursor, 4);
         turn(&mut app, (40, 20), -9);
-        assert_eq!((app.run_cursor, app.focus), (0, Focus::Within));
+        assert_eq!((app.run_cursor, app.focus()), (0, Focus::Within));
     }
 
     /// On a card's page its text moves, and what's said over it and under

@@ -118,6 +118,9 @@ pub enum Said {
     /// The ask you had begun to write about went, and your draft is on
     /// `place` now.
     DraftMoved(String),
+    /// The project or the bot of this name went, or several did, and what you
+    /// had begun to write there is in the factory's chat now.
+    DraftKept(Option<String>),
 }
 
 /// What the prompt keeps besides what you write, which is the composer's.
@@ -160,7 +163,7 @@ impl App {
     /// says what came of a message: the keys are never in a prompt you
     /// can't see.
     pub fn prompt_shown(&self) -> bool {
-        let needed = self.focus == Focus::Typing
+        let needed = self.focus() == Focus::Typing
             || self.page_said().is_some()
             || self.board_notice().is_some()
             || !matches!(self.composer, Composer::Draft(_));
@@ -188,9 +191,9 @@ impl App {
             app.prompt_off = true;
             app.unsay();
             app.composer.unconfirm();
-            if app.focus == Focus::Typing {
+            if app.focus() == Focus::Typing {
                 app.page_prompt.says_whats_missing = false;
-                app.focus = app.screen.focus(Focus::Within);
+                app.put_keys(Focus::Within);
             }
         });
     }
@@ -229,7 +232,7 @@ impl App {
     /// has no prompt.
     pub fn page_about(&self) -> Option<About> {
         let now = self.about_now()?;
-        let writing = self.focus == Focus::Typing;
+        let writing = self.focus() == Focus::Typing;
         Some(self.page_prompt.about.filter(|_| writing).unwrap_or(now))
     }
 
@@ -258,7 +261,7 @@ impl App {
             to: waits.map(|about| (self.page_place(about), self.page_bot(about))),
             ..PagePrompt::default()
         };
-        self.focus = Focus::Typing;
+        self.put_keys(Focus::Typing);
     }
 
     /// What you write is about something else from now on. Who it starts may
@@ -365,7 +368,7 @@ impl App {
     /// Where what you're writing about `about` was to go when you began, if
     /// that's kept.
     fn began_to(&self, about: About) -> Option<&(String, Option<String>)> {
-        let writing = self.focus == Focus::Typing && self.page_prompt.about == Some(about);
+        let writing = self.focus() == Focus::Typing && self.page_prompt.about == Some(about);
         self.page_prompt.to.as_ref().filter(|_| writing)
     }
 
@@ -425,7 +428,7 @@ impl App {
                 .about_now()
                 .is_some_and(|now| now.is_the_page_of(about)),
         };
-        let waits = there && self.focus != Focus::Typing;
+        let waits = there && self.focus() != Focus::Typing;
         match answer {
             // The message stands on the page itself: only what's wrong with
             // it is left to say.

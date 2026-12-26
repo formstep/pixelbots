@@ -6,7 +6,7 @@ use crate::tui::app::Msg;
 use crate::tui::composer::Outgoing;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
 use crate::tui::mouse::tests::click_on;
-use crate::tui::places::{Place as SidebarPlace, View};
+use crate::tui::places::Place as SidebarPlace;
 use crate::tui::project::tests::{SMALL, forty, resize};
 use crate::tui::view::tests::screen;
 use forge_proto::FileVersion;
@@ -164,7 +164,7 @@ fn the_view_is_there_once_a_project_has_files_and_the_arrows_stop_on_it() {
 
     listed(&mut app, four());
     assert!(shows(&app, "   shop   board  chat  files  about\n"));
-    app.focus = Focus::Navigating;
+    app.put_keys(Focus::Navigating);
     let screens = [Screen::Chat, Screen::ProjectFiles, Screen::About];
     for screen in screens {
         press(&mut app, KeyCode::Right);
@@ -174,7 +174,7 @@ fn the_view_is_there_once_a_project_has_files_and_the_arrows_stop_on_it() {
     assert_eq!(app.screen, Screen::ProjectFiles);
     listed(&mut app, Vec::new());
     let on_its_board = (Screen::Project, Focus::Navigating);
-    assert_eq!((app.screen, app.focus), on_its_board, "it's gone");
+    assert_eq!((app.screen, app.focus()), on_its_board, "it's gone");
     assert!(shows(&app, without));
 }
 
@@ -185,7 +185,7 @@ fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were(
     let effects = open(&mut app);
     assert_eq!(effects, [reads(&four()[0])]);
     assert_eq!(
-        (app.screen, app.focus),
+        (app.screen, app.focus()),
         (Screen::ProjectFiles, Focus::Within)
     );
     assert_eq!(press(&mut app, KeyCode::Enter), [], "nothing further in");
@@ -193,7 +193,7 @@ fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were(
     sends(&mut app, "The plan.");
     press(&mut app, KeyCode::Esc);
     let on_the_views = (Screen::ProjectFiles, Focus::Navigating);
-    assert_eq!((app.screen, app.focus), on_the_views);
+    assert_eq!((app.screen, app.focus()), on_the_views);
     app.go_to_place(&SidebarPlace::Knowledge, Focus::Navigating);
     let shop = SidebarPlace::Project("shop".into());
     assert_eq!(of_files(app.go_to_place(&shop, Focus::Navigating)), []);
@@ -426,7 +426,7 @@ fn a_draft_about_a_removed_file_is_about_no_file_until_you_light_one() {
     type_text(&mut app, "Drop the second");
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 7");
     listed(&mut app, four().split_off(1));
-    assert_eq!((lit(&app), app.focus), (Some(5), Focus::Typing));
+    assert_eq!((lit(&app), app.focus()), (Some(5), Focus::Typing));
     assert!(shows(&app, REMOVED));
     assert_eq!(posts(&app), "Drop the second\nfrom projects");
     press(&mut app, KeyCode::Esc);
@@ -455,7 +455,7 @@ fn a_draft_is_about_the_file_you_light_while_you_write() {
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, "Drop the second");
     assert_eq!(wheel(&mut app, 1), [reads(&four()[1])]);
-    assert_eq!((lit(&app), app.focus), (Some(5), Focus::Typing));
+    assert_eq!((lit(&app), app.focus()), (Some(5), Focus::Typing));
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 5");
     wheel(&mut app, 9);
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 3");
@@ -561,7 +561,7 @@ fn when_the_last_file_is_removed_youre_on_the_project_with_your_keys_and_draft()
     let mut app = opened(3);
     listed(&mut app, Vec::new());
     let on_the_board = (Screen::Project, Focus::Within);
-    assert_eq!((app.screen, app.focus), on_the_board);
+    assert_eq!((app.screen, app.focus()), on_the_board);
     assert!(shows(&app, REMOVED));
     press(&mut app, KeyCode::Down);
     assert_eq!(app.page_said(), None);
@@ -571,7 +571,7 @@ fn when_the_last_file_is_removed_youre_on_the_project_with_your_keys_and_draft()
     type_text(&mut app, "Drop it");
     listed(&mut app, Vec::new());
     let writing = (Screen::Project, Focus::Typing);
-    assert_eq!((app.screen, app.focus), writing);
+    assert_eq!((app.screen, app.focus()), writing);
     assert!(shows(&app, REMOVED));
     assert_eq!(posts(&app), "Drop it\nfrom projects");
 }

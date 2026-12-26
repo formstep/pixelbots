@@ -388,26 +388,30 @@ fn an_empty_chat_says_who_reads_what_you_write() {
         ),
     ] {
         app.open(chat);
-        let says = |app: &App, says: &str| {
-            let text = flat(&screen(app, 120, 32));
+        let says = |app: &mut App, says: &str| {
+            let (width, height) = (120, 32);
+            app.update(Msg::Resized { width, height });
+            let text = flat(&screen(app, width, height));
             let all = format!("{views} {says} {asks}").replace("  ", " ");
             assert!(text.starts_with(&all), "{says:?}: {text}");
         };
-        let row_of = |app: &App, says: &str| {
+        let row_of = |app: &mut App, says: &str| {
+            let (width, height) = (80, 24);
+            app.update(Msg::Resized { width, height });
             let text = screen(app, 80, 24);
             let row = format!("       {says}");
             let at = text.lines().position(|line| line.trim_end() == row);
             at.unwrap_or_else(|| panic!("no {says:?}: {text}"))
         };
-        says(&app, "loading…");
-        let loaded_at = row_of(&app, "loading…");
+        says(&mut app, "loading…");
+        let loaded_at = row_of(&mut app, "loading…");
         assert_eq!(loaded_at, 2, "right under the header");
         crate::tui::messages::tests::none_said(&mut app, chat);
-        says(&app, "Nothing here yet.");
-        assert_eq!(row_of(&app, "Nothing here yet."), loaded_at);
+        says(&mut app, "Nothing here yet.");
+        assert_eq!(row_of(&mut app, "Nothing here yet."), loaded_at);
 
         app.update(Msg::Runs(vec![run(1, chat, RunStatus::Running)]));
-        says(&app, "");
+        says(&mut app, "");
         app.update(Msg::Runs(Vec::new()));
         show(&mut app, vec![ask(7, chat, "cargo test", &["cargo test"])]);
         let text = screen(&app, 120, 32);

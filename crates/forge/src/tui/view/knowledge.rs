@@ -678,6 +678,10 @@ mod tests {
     #[test]
     fn a_markdown_file_is_drawn_and_another_is_as_written() {
         let mut app = on_knowledge();
+        app.update(Msg::Resized {
+            width: 164,
+            height: 40,
+        });
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let text = "# Orders\n\nAn **order** is `paid`.\n";
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {

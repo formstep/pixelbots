@@ -68,7 +68,7 @@ const SILENT: &[Silent] = &[
     Silent {
         why: "the places have the whole screen, and the prompt comes back with the page",
         keys: "tab",
-        at: |app| app.keys_on() == Focus::Places,
+        at: |app| app.focus() == Focus::Places,
     },
     Silent {
         why: "in a chat ⏎ goes to the prompt too, and is named",
@@ -104,11 +104,6 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "one item waits, and they stay on it",
-        keys: "up down",
-        at: |app| mode(app) == KeyMode::Within(Screen::Waiting),
-    },
-    Silent {
         why: "↑/↓ and ←/→ do the same",
         keys: "h j k l",
         at: |app| {
@@ -119,9 +114,19 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "the ends and the pages of what ↑/↓ go through, or of what's over the prompt",
-        keys: "home end pgup pgdn",
-        at: |_| true,
+        why: "the ends of what ↑/↓ go through, or of what's over the prompt",
+        keys: "home end",
+        at: |app| match mode(app) {
+            KeyMode::Typing(_) | KeyMode::Within(_) | KeyMode::Navigating(Screen::Chat) => true,
+            // The card's page is read on under an ask.
+            KeyMode::Card { .. } => app.screen == Screen::Card,
+            _ => false,
+        },
+    },
+    Silent {
+        why: "a page of the text on screen, whatever has the keys",
+        keys: "pgup pgdn",
+        at: App::page_on_screen,
     },
     Silent {
         why: "what's read fits, and stays where it is",

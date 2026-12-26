@@ -31,7 +31,7 @@ impl App {
             };
             self.waiting_at.opened = Some(next);
             if !self.lit_is_whole() {
-                self.lit_unseen();
+                self.unseen();
             }
         }
     }
@@ -42,14 +42,9 @@ impl App {
         let folded = self.screen == Screen::Waiting && !self.lit_is_whole();
         self.waiting_at.opened = None;
         if folded {
-            self.lit_unseen();
+            self.unseen();
         }
         folded
-    }
-
-    fn lit_unseen(&mut self) {
-        self.asks.unseen();
-        self.go_on_unseen();
     }
 }
 
@@ -212,19 +207,29 @@ mod tests {
         turn(&mut app, 2);
         app.update(Msg::Asks(asks([1, 3, 4, 5])));
         assert_eq!(app.waiting_opened(), Some(Item::Ask(3)));
+        assert_eq!(lit(&app), Some(Item::Ask(1)));
+        // One goes or comes before both, and the lit one stays lit.
+        press(&mut app, KeyCode::Down);
+        turn(&mut app, 1);
+        for ids in [vec![3, 4, 5], vec![2, 3, 4, 5]] {
+            app.update(Msg::Asks(asks(ids)));
+            assert_eq!(lit(&app), Some(Item::Ask(3)));
+            assert_eq!(app.waiting_opened(), Some(Item::Ask(4)));
+        }
         // The lit one goes: the next is lit, and the page stays.
-        app.update(Msg::Asks(asks([3, 4, 5])));
-        app.update(Msg::Asks(asks([2, 3, 4, 5])));
-        assert_eq!(lit(&app), Some(Item::Ask(2)));
-        assert_eq!(app.waiting_opened(), Some(Item::Ask(3)));
+        app.update(Msg::Asks(asks([2, 4, 5])));
+        assert_eq!(lit(&app), Some(Item::Ask(4)));
+        assert_eq!(app.waiting_opened(), Some(Item::Ask(4)));
         // The opened one goes: the page is the lit one's again, which waits
         // before it takes a key.
-        app.update(Msg::Asks(asks([2, 4, 5])));
-        assert_eq!(app.waiting_opened(), Some(Item::Ask(2)));
+        turn(&mut app, 1);
+        assert_eq!(app.waiting_opened(), Some(Item::Ask(5)));
+        app.update(Msg::Asks(asks([2, 4])));
+        assert_eq!(app.waiting_opened(), Some(Item::Ask(4)));
         drawn(&mut app);
         assert_eq!(press(&mut app, KeyCode::Char('1')), []);
         settle(&mut app);
-        assert_eq!(press(&mut app, KeyCode::Char('1')), allowed(2));
+        assert_eq!(press(&mut app, KeyCode::Char('1')), allowed(4));
     }
 
     /// The keys of a run that waits are brought back first too, `^c` among
@@ -246,12 +251,16 @@ mod tests {
             drawn(&mut app);
             turn(&mut app, 2);
             assert!(!app.lit_is_whole());
-            let mut pressed = || match key {
-                'c' => ctrl(&mut app, 'c'),
-                key => press(&mut app, KeyCode::Char(key)),
+            let pressed = |app: &mut App| match key {
+                'c' => ctrl(app, 'c'),
+                key => press(app, KeyCode::Char(key)),
             };
-            assert_eq!(pressed(), [], "{key}");
-            let acts = pressed();
+            for _ in 0..2 {
+                assert_eq!(pressed(&mut app), [], "{key}");
+                assert!(app.dialog.is_none(), "{key}: only just back");
+            }
+            settle(&mut app);
+            let acts = pressed(&mut app);
             assert!(!acts.is_empty() || app.dialog.is_some(), "{key}");
         }
     }
@@ -264,7 +273,7 @@ mod tests {
             width: 164,
             height: 30,
         });
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         drawn(&mut app);
         turn(&mut app, 3);
         let shown = drawn(&mut app);

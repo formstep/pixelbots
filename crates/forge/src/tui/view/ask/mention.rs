@@ -3,7 +3,8 @@
 //! stands once, as a message, in the chat where the bot wrote it and in
 //! Waiting under the card's title.
 
-use super::{Card, yes_no};
+use super::Card;
+use super::kinds::yes_no;
 use crate::tui::mentions::Stands;
 use crate::tui::view::links::link;
 use forge::text::clean;

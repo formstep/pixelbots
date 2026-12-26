@@ -76,6 +76,10 @@ fn waiting_is_its_name_and_its_count_in_one() {
 #[test]
 fn beside_the_sidebar_only_the_views_stand_there() {
     let mut app = on_shop();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 24,
+    });
     let [views, under] = header(&app, 120);
     assert!(
         views.ends_with("│   board   chat   files   about"),

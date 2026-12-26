@@ -13,7 +13,8 @@
 //! holds one after it's sent: it goes to forged and nowhere else (not to
 //! your editor, which would write it to a file).
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Effect, Focus, Request};
+use crate::tui::places::Place;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -154,7 +155,7 @@ impl App {
     /// `/secrets`: the Settings screen, on its secrets once they're listed;
     /// what it shows loads.
     pub(crate) fn open_secrets(&mut self) -> Vec<Effect> {
-        let effects = self.show(Screen::Settings, Focus::Within);
+        let effects = self.go_to_place(&Place::Settings, Focus::Within);
         self.settings.to_secrets = true;
         self.land_on_secrets();
         effects
@@ -323,7 +324,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Screen};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::screen;
     use forge_proto::SecretUse;
@@ -487,7 +488,7 @@ pub(crate) mod tests {
         assert!(press(&mut app, KeyCode::Esc).is_empty());
         assert!(app.secrets.entering.is_none());
         assert_eq!(
-            (app.screen, app.focus),
+            (app.screen, app.focus()),
             (Screen::Settings, Focus::Within),
             "esc left the value, not the secrets"
         );
@@ -637,7 +638,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "/secrets");
         let effects = press(&mut app, KeyCode::Enter);
-        assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+        assert_eq!((app.screen, app.focus()), (Screen::Settings, Focus::Within));
         assert!(effects.contains(&load()), "{effects:?}");
         assert_eq!(
             app.settings_line(),

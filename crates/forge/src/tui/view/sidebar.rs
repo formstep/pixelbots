@@ -1,7 +1,7 @@
 //! The sidebar (ADR 58, "The sidebar" in docs/design/sidebar-screens.md):
-//! every place under each other, the one you're in lit. From
-//! [`SHOWN_FROM`] columns it stands left of the page; in a narrower terminal
-//! the same rows have the whole screen once you ask for them.
+//! every place under each other, the one you're in lit. It stands left of the
+//! page; in a terminal too narrow for that (`Panes::has_sidebar`) the same
+//! rows have the whole screen once you ask for them.
 
 use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
@@ -16,10 +16,8 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-/// The width from which the sidebar stands beside the page: the page keeps
-/// the 80 columns every page is drawn for.
-pub(super) const SHOWN_FROM: u16 = 110;
-/// The sidebar's cells, without the line at its right.
+/// The sidebar's cells, without the line at its right: the page beside it
+/// keeps the 80 columns every page is drawn for.
 pub(super) const WIDTH: u16 = 29;
 /// The cells its words have: from the third to the one before the last.
 const WORDS: usize = (WIDTH - MARGIN - 1) as usize;

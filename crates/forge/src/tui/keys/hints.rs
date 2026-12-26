@@ -9,6 +9,7 @@ use super::project_files;
 use super::stops::Stops;
 use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, ComposerMode, Part, Screen};
+use crate::tui::asks::answers_shown;
 use crate::tui::cards::Named;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
@@ -40,7 +41,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                     keys.push(Hint::new("pgup/pgdn", "scroll").going(Goes::Next));
                 }
                 keys.extend(giving(app, card.id));
-                keys.extend(answers(app, &card.ask));
+                keys.extend(answers(&card.ask));
                 keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
             if app.screen == Screen::Card {
@@ -134,7 +135,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
         hint::way_out("back")
     } else if app.has_page_prompt() {
         hint::way_out("back to the page").or("back")
-    } else if crate::tui::view::has_sidebar(app) {
+    } else if app.panes.has_sidebar() {
         hint::way_out("then ↑/↓ project or bot, ←/→ view").or("back")
     } else {
         hint::way_out("then ←/→ view").or("back")
@@ -197,6 +198,8 @@ fn work(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     if app.has_work() {
         keys.push(Hint::new("↑/↓", "card"));
+    }
+    if app.work_opens() {
         keys.push(Hint::new("⏎", "open"));
     }
     keys.push(hint::to_prompt(app));
@@ -205,7 +208,7 @@ fn work(app: &App) -> Vec<Hint> {
     keys
 }
 
-/// On a bot's Memory tab.
+/// In a bot's memories.
 fn memory(app: &App) -> Vec<Hint> {
     let order = if app.memory.least_used {
         "newest first"
@@ -522,7 +525,7 @@ fn waiting(app: &App) -> Vec<Hint> {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.push(Hint::new("^c", "stop it")),
         (Some(Item::GoOn), _) => keys.push(Hint::new("y", "go on")),
-        (Some(Item::Ask(_)), Some(card)) => keys.extend(answered_by(app, &card.ask)),
+        (Some(Item::Ask(_)), Some(card)) => keys.extend(answered_by(&card.ask)),
         _ => {}
     }
     let does = app.waiting_selected().and_then(|item| {
@@ -546,8 +549,8 @@ fn its_name(app: &App, item: Item) -> String {
 
 /// The keys of the answers to the lit ask, which its card says each of:
 /// `1–4, n, e answer`.
-fn answered_by(app: &App, ask: &Ask) -> Option<Hint> {
-    let keys: Vec<char> = app.answers_shown(ask).iter().map(Answer::key).collect();
+fn answered_by(ask: &Ask) -> Option<Hint> {
+    let keys: Vec<char> = answers_shown(ask).iter().map(Answer::key).collect();
     let (digits, letters): (Vec<char>, Vec<char>) =
         keys.into_iter().partition(char::is_ascii_digit);
     let digits = match digits[..] {
@@ -608,8 +611,8 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
 ///
 /// Whether a card is done is said in short too: its card names every bot and
 /// card a yes starts.
-fn answers(app: &App, ask: &Ask) -> Vec<Hint> {
-    let offered = app.answers_shown(ask);
+fn answers(ask: &Ask) -> Vec<Hint> {
+    let offered = answers_shown(ask);
     let on_the_card = |key: String, does| Hint::new(key, does).going(Goes::OnTheCard);
     if let Ask::Done(done) = ask {
         let again = done.missed.as_ref().is_some_and(|missed| missed.again);

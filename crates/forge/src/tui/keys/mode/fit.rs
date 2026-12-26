@@ -111,7 +111,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open tab covers the mark of one that starts there:
+    // The line under the open view covers the mark of one that starts there:
     // it runs down to the mark at its end, as the edge of a message doesn't.
     let ends = |at: usize| {
         let mut down = rows[2..].iter().map(|row| row[at].as_str());
@@ -419,11 +419,11 @@ fn walking_settings_and_documents_either_way_shows_every_row_of_the_list() {
                     last = format!("{walked:?}");
                     // Up from the first line leaves the list.
                     walked.key(KeyEvent::from(code));
-                    if walked.focus != Focus::Within || format!("{walked:?}") == last {
+                    if walked.focus() != Focus::Within || format!("{walked:?}") == last {
                         break;
                     }
                 }
-                let ended = walked.focus != Focus::Within || format!("{walked:?}") == last;
+                let ended = walked.focus() != Focus::Within || format!("{walked:?}") == last;
                 assert!(ended, "{name}: more lines than {PRESSES}");
                 let missed: Vec<&String> = tall[0]
                     .iter()

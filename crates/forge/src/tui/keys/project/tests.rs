@@ -53,18 +53,18 @@ fn footer(app: &mut App, size: (u16, u16)) -> String {
 fn enter_goes_one_in_and_esc_one_out() {
     let mut app = forty();
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.card_page(), app.focus), (Some(83), Focus::Within));
+    assert_eq!((app.card_page(), app.focus()), (Some(83), Focus::Within));
     press(&mut app, KeyCode::Tab);
-    assert_eq!(app.focus, Focus::Typing);
+    assert_eq!(app.focus(), Focus::Typing);
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
     press(&mut app, KeyCode::Esc);
     let on_the_views = (Screen::Project, Focus::Navigating, None);
-    assert_eq!((app.screen, app.focus, app.card_at()), on_the_views);
+    assert_eq!((app.screen, app.focus(), app.card_at()), on_the_views);
     press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.focus), (Screen::Project, Focus::Places));
+    assert_eq!((app.screen, app.focus()), (Screen::Project, Focus::Places));
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.focus, Focus::Places, "there's nowhere further out");
+    assert_eq!(app.focus(), Focus::Places, "there's nowhere further out");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
@@ -102,10 +102,10 @@ fn no_letter_changes_a_card_or_writes() {
     let mut app = on_board();
     for key in [None, Some(KeyCode::Enter)] {
         key.map(|key| press(&mut app, key));
-        let at = (app.screen, app.focus, app.card_at());
+        let at = (app.screen, app.focus(), app.card_at());
         for letter in "<>aceox@bip".chars() {
             assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
-            assert_eq!((app.screen, app.focus, app.card_at()), at, "{letter}");
+            assert_eq!((app.screen, app.focus(), app.card_at()), at, "{letter}");
             assert_eq!(app.dialog, None, "{letter}");
             assert!(app.composer.is_empty(), "{letter}");
         }
@@ -148,13 +148,13 @@ fn an_ask_is_answered_on_its_card_which_stays_in_view() {
     let answers = resolves(&press(&mut app, KeyCode::Enter));
     assert_eq!(answers.len(), 1, "the one picked");
     app.update(Msg::Asks(Vec::new()));
-    assert_eq!((app.card_page(), app.focus), (Some(83), Focus::Within));
+    assert_eq!((app.card_page(), app.focus()), (Some(83), Focus::Within));
     let shown = screen(&app, 80, 24);
     assert!(!shown.contains("wants to run"), "{shown}");
     assert!(shown.contains("I'll start with the writer."), "{shown}");
 }
 
-/// `esc` is the way out here, so it can't also put an ask off.
+/// `esc` is the way out here, and says nothing to the ask.
 #[test]
 fn esc_leaves_an_ask_open_and_unpicks_its_answer() {
     let mut app = in_83("cargo test");
@@ -233,7 +233,7 @@ fn a_click_goes_to_what_its_on_and_a_second_opens_it() {
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Tab);
     click_on(&mut app, "#84 Retry");
-    assert_eq!((app.screen, app.focus), (Screen::Project, Focus::Within));
+    assert_eq!((app.screen, app.focus()), (Screen::Project, Focus::Within));
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn the_footer_names_the_keys_of_what_the_keys_are_on() {
 fn stop_and_the_way_out_stay_in_the_footer_while_a_bot_works() {
     for focus in [Focus::Within, Focus::Typing] {
         let mut app = in_83("");
-        app.focus = focus;
+        app.put_keys(focus);
         for size in [SMALLEST, SMALL] {
             let footer = footer(&mut app, size);
             assert!(footer.contains("^c stop"), "{focus:?}: {footer}");

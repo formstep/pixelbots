@@ -101,7 +101,7 @@ pub enum Msg {
         search: String,
         events: Vec<EventRecord>,
     },
-    /// A bot's memories, for its Memory tab.
+    /// A bot's memories, for its page.
     Memories {
         bot: String,
         list: MemoryList,

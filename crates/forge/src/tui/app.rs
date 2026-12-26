@@ -19,6 +19,8 @@ use super::details::Level;
 use super::drafts::Drafts;
 use super::factory::{self, FactoryPage};
 use super::first_launch::LaunchForm;
+pub use super::focus::Focus;
+use super::focus::Keys;
 use super::folds::Folds;
 use super::install::InstallForm;
 use super::keys::Moves;
@@ -32,10 +34,12 @@ use super::panes::Panes;
 use super::project_files::ProjectFiles;
 use super::projects::Projects;
 use super::routines::RoutinesTab;
-pub use super::screens::{Focus, Part, Screen};
+pub use super::screens::{Part, Screen};
 use super::secrets::SecretsPage;
 use super::selection::Selection;
 use super::settings::Settings;
+pub use super::settling::CARD_SETTLE;
+use super::settling::Seen;
 use super::spots::Spots;
 use super::to_card::Plan;
 use super::view::Laid;
@@ -47,7 +51,6 @@ use forge_proto::{
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Connection {
@@ -79,17 +82,11 @@ pub enum Build {
     Another,
 }
 
-/// How long a card is on screen before it takes keys, so a key pressed as
-/// it appears (while typing, or a double press) answers nothing.
-pub const CARD_SETTLE: Duration = Duration::from_millis(400);
-/// The lines a terminal needs for a card to say what it asks, or that it
-/// leaves something out: in a shorter one it takes no keys.
-pub const CARD_HEIGHT: u16 = 14;
-
 #[derive(Debug)]
 pub struct App {
     pub screen: Screen,
-    pub focus: Focus,
+    /// What the keys act on, which [`App::focus`] says.
+    pub(super) keys: Keys,
     /// Whether every screen shows its details (spec §17.1).
     pub details: Level,
     /// The projects' pages, each as you left it.
@@ -157,11 +154,13 @@ pub struct App {
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
     pub asks: Asks,
+    /// What asked you on screen as last drawn, and since when.
+    pub(super) seen: Option<Seen>,
     /// The item Waiting has selected.
     pub waiting_at: super::waiting::Selection,
     /// The cards by column: the open project's, or all.
     pub board: Board,
-    /// The Memory tab of a bot.
+    /// The memories of a bot.
     pub memory: MemoryTab,
     /// The Settings screen's secrets and servers.
     pub secrets: SecretsPage,
@@ -206,7 +205,7 @@ impl Default for App {
     fn default() -> Self {
         Self {
             screen: Screen::Chat,
-            focus: Focus::Typing,
+            keys: Keys::default(),
             details: Level::default(),
             pages: super::project::Pages::default(),
             moves: Moves::default(),
@@ -239,6 +238,7 @@ impl Default for App {
             search: None,
             last_seq: 0,
             asks: Asks::default(),
+            seen: None,
             waiting_at: super::waiting::Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
@@ -277,6 +277,8 @@ impl App {
     /// What a key, the mouse or forged did, once the page you're on now fits
     /// it.
     pub(super) fn settled(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
+        self.settle_focus();
+        self.hold_the_lit();
         self.settle_project();
         self.settle_page();
         self.settle_said();
@@ -396,6 +398,7 @@ impl App {
     /// rows that kept its messages in place go.
     fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
         let was = std::mem::replace(&mut self.panes, Panes { width, height });
+        self.settle_focus();
         if was != self.panes
             && *self.place_here() != Place::Newest
             && let Some(place) = super::view::without_blanks(self)
@@ -493,45 +496,6 @@ impl App {
         effects
     }
 
-    /// The screen was drawn at `at`: a card first shown now starts
-    /// settling, if the terminal has room for one.
-    pub fn drawn(&mut self, at: Instant) {
-        let room = self.panes.height >= CARD_HEIGHT;
-        // A dialog over it hides it: it settles once that's gone.
-        let room = room && self.dialog.is_none();
-        let card = self.card().or_else(|| self.saying_whats_missing());
-        let card = card.filter(|_| room).map(|a| a.id);
-        self.asks.drawn(card, at);
-        self.may_go_on_drawn(room, at);
-        // The form settles as a card does, from when it's first drawn
-        // with its preview; hidden, it starts again.
-        let shown = room && self.install_form().is_some();
-        if let Some(form) = self.install.as_mut() {
-            let ready = matches!(form.stage, super::install::Stage::Shown(_));
-            form.drawn = match form.drawn {
-                Some(since) if shown && ready => Some(since),
-                _ if shown && ready => Some(at),
-                _ => None,
-            };
-        }
-        let shown = room && self.launch_form().is_some() && self.install_form().is_none();
-        if let Some(form) = self.launch.as_mut() {
-            form.drawn = match form.drawn {
-                Some(since) if shown => Some(since),
-                _ if shown => Some(at),
-                _ => None,
-            };
-        }
-    }
-
-    /// The card that takes keys now: one drawn and on screen for
-    /// [`CARD_SETTLE`] (spec §17.3: a key never answers an ask you haven't
-    /// seen).
-    pub fn live_card(&self) -> Option<u64> {
-        let id = self.card()?.id;
-        self.asks.settled(id, CARD_SETTLE).then_some(id)
-    }
-
     /// What Enter sends now: the composer's text, to the open chat or,
     /// under a page, where it says (`page_prompt`); or why it can't be sent.
     pub fn outgoing(&self) -> Result<Outgoing, String> {
@@ -556,7 +520,7 @@ impl App {
     /// else now. Ignored if you edited it or went to another chat or page
     /// meanwhile.
     fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
-        let writing = message.about.is_none() || self.focus == Focus::Typing;
+        let writing = message.about.is_none() || self.focus() == Focus::Typing;
         let still = writing && self.outgoing().as_ref() == Ok(&message);
         match answer {
             Err(why) if still => self.refuse(why),
@@ -585,7 +549,7 @@ impl App {
         self.keep_plan(&message);
         self.composer.take();
         if message.about.is_some() {
-            self.focus = self.screen.focus(Focus::Within);
+            self.put_keys(Focus::Within);
         }
         if message.channel == *self.here() {
             self.show_newest();
@@ -792,21 +756,13 @@ impl App {
     /// that takes long enough to say so soon. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
-        // In a terminal too short for a card, none settles.
-        let room = self.panes.height >= CARD_HEIGHT;
-        let settling = room
-            && ((self.card().is_some() && self.live_card().is_none())
-                || self.install_form().is_some_and(|f| {
-                    matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
-                })
-                || (self.launch_form().is_some() && !self.launch_settled()));
         // The factory page says how long each run has gone on, a roll call's
         // too, which no bot's status tells of.
         let timed = self.screen == Screen::Factory && self.running() > 0;
         self.bots.iter().any(working)
             || self.moves.held.is_some()
             || self.replies.writing().next().is_some()
-            || settling
+            || self.settles()
             || timed
             || self.will_say_file_loads()
     }
@@ -837,8 +793,8 @@ impl App {
         self.waiting_items().len()
     }
 
-    /// The ask that's shown: the oldest one in the place you're in that you
-    /// haven't put off (spec §17.3, focused card), and on Waiting the lit one
+    /// The ask that's shown: the oldest one in the place you're in (spec
+    /// §17.3, focused card), and on Waiting the lit one
     /// while it's whole in view. On a card's page it stands
     /// as you write too, and has the keys while you don't. In a chat it has
     /// them as it shows, and so isn't there while you're writing a message: a

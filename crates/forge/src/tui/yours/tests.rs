@@ -182,7 +182,7 @@ fn a_draft_and_its_cursor_stay_as_they_were() {
     for key in ['p', 'p', 'n', 'n'] {
         assert_eq!(ctrl(&mut app, key), []);
         assert_eq!(format!("{:?}", app.composer), draft, "^{key}");
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
     }
 }
 

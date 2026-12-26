@@ -155,8 +155,8 @@ impl App {
         self.go_to(view::place_of_older(self));
     }
 
-    /// The ask of a mention is answered or put off: its message isn't looked
-    /// for any longer.
+    /// The ask of a mention is answered: its message isn't looked for any
+    /// longer.
     pub(super) fn forget_mention(&mut self) {
         let other = |search: &Search| !matches!(search, Search::Mention(_));
         self.search = self.search.take().filter(other);

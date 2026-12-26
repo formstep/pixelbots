@@ -226,7 +226,7 @@ column, so nothing a bot wrote starts a row where a name does.
   screen above. The places, where they have the screen to themselves, have none.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
-  last one: the bot's spark and name and `is on it · its answer is in #shop`, or `×` and why
+  last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why
   it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in the factory's
   chat: can't reach forged`). A message that goes to a card names it first: `goes to #80, and starts developer`,
   `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
@@ -267,6 +267,9 @@ column, so nothing a bot wrote starts a row where a name does.
   out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
+- **Forge's own item on Waiting that doesn't fit** (an interrupted run, one that isn't started yet) keeps its
+  first row, its title and its keys. What explains it gives way from its end, and its last row ends in `…`.
+  The runs that may go on after a limit are never left out: `y` is about them.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.

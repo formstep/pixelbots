@@ -58,7 +58,8 @@ impl EventLog {
     /// ends.
     pub fn step(&mut self, by: isize) {
         let last = self.events.len().saturating_sub(1);
-        self.from_newest = self.from_newest.saturating_add_signed(-by).min(last);
+        let back = by.saturating_neg();
+        self.from_newest = self.from_newest.saturating_add_signed(back).min(last);
     }
 
     /// Select the event numbered `seq`, if it's still kept.

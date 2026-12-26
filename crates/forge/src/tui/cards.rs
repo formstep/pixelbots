@@ -85,7 +85,7 @@ impl App {
             let effects = if self.screen == Screen::Chat {
                 Vec::new()
             } else {
-                let effects = self.show(Screen::Chat, Focus::Navigating);
+                let effects = self.go_to_chat(&self.current.clone(), Focus::Navigating);
                 self.show_newest();
                 effects
             };
@@ -255,7 +255,7 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "half a thought");
         app.open_card(63);
-        assert_eq!((app.card_page(), app.focus), (Some(63), Focus::Within));
+        assert_eq!((app.card_page(), app.focus()), (Some(63), Focus::Within));
         assert!(app.composer.is_empty(), "it isn't this card's");
         app.open_card(61);
         assert_eq!(app.composer.text(), "half a thought");
@@ -372,7 +372,7 @@ mod tests {
             assert!(shown.contains("the boards are still loading"), "{shown}");
             // What you write here next isn't what's missing on that card.
             assert!(!app.were_whats_missing("/knowledge"), "{key}");
-            assert_ne!(app.focus, Focus::Typing, "{key}");
+            assert_ne!(app.focus(), Focus::Typing, "{key}");
         }
     }
 
@@ -419,7 +419,7 @@ mod tests {
         let mut app = with_cards();
         type_text(&mut app, "#61");
         let effects = press(&mut app, KeyCode::Enter);
-        assert_eq!((app.card_page(), app.focus), (Some(61), Focus::Within));
+        assert_eq!((app.card_page(), app.focus()), (Some(61), Focus::Within));
         assert_eq!(app.in_project(), Some("shop"));
         assert!(app.composer.is_empty());
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
@@ -465,7 +465,7 @@ mod tests {
             effects.any(|e| matches!(e, Effect::Request(Request::Post(_))))
         };
         assert!(!sends(&effects), "{effects:?}");
-        assert_eq!(app.focus, Focus::Within, "the keys are on its cards");
+        assert_eq!(app.focus(), Focus::Within, "the keys are on its cards");
 
         // Another row picked goes in; so written out it opens.
         let mut app = with_cards();

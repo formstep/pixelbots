@@ -30,7 +30,7 @@ fn as_you() -> App {
 
 fn drawn(app: &App, asked: &ApprovalInfo, width: u16, most: usize) -> Vec<String> {
     let theme = Theme::plain();
-    let rows = super::super::card(app, asked, &theme, width, Room::Roomy, most);
+    let rows = card(app, asked, &theme, width, Room::Roomy, most);
     let words = |row: &Row| row.line.to_string().replace('\u{a0}', " ");
     rows.iter().map(words).collect()
 }
@@ -192,7 +192,7 @@ fn a_long_run_of_blanks_is_counted_and_the_words_after_it_stay_in_its_row() {
     }
     // Forge's count is in Forge's color.
     let theme = Theme::color();
-    let card = super::super::card(&app(), &asked, &theme, 102, Room::Tight, 60);
+    let card = card(&app(), &asked, &theme, 102, Room::Tight, 60);
     let spans = card.iter().flat_map(|row| &row.line.spans);
     let counts: Vec<_> = spans.filter(|s| s.content.contains('⋯')).collect();
     assert_eq!(counts.len(), 12);

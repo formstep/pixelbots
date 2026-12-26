@@ -141,7 +141,7 @@ mod tests {
         app.show(Screen::Knowledge, Focus::Within);
         app.update(Msg::Setup(SetupMsg::Started));
         assert_eq!((app.screen, &*app.current), (Screen::Chat, LEAD_CHAT));
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
 
         let list = SetupList {
             setups: vec![SetupInfo {

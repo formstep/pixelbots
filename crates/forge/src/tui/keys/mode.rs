@@ -65,8 +65,11 @@ impl App {
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return KeyMode::AskEdit(id);
         }
-        if self.new_factory_form().is_some() && self.focus == Focus::Typing {
+        if self.new_factory_form().is_some() && self.focus() == Focus::Typing {
             return KeyMode::NewFactory;
+        }
+        if self.out_of_the_page() {
+            return self.focus_mode();
         }
         if self.install_form().is_some() {
             return KeyMode::Install {
@@ -93,13 +96,12 @@ impl App {
     /// Whether the ask on screen has the keys: one on a card's page, and all
     /// of Waiting's, stand there as you write under them.
     pub fn ask_has_keys(&self) -> bool {
-        !self.out_of_the_page() && (self.screen == Screen::Chat || self.focus != Focus::Typing)
+        !self.out_of_the_page() && (self.screen == Screen::Chat || self.focus() != Focus::Typing)
     }
 
-    /// The mode the focus gives, as if no card were shown. A focus the
-    /// screen doesn't have is read as the nearest it has.
+    /// The mode the focus gives, as if no card were shown.
     pub fn focus_mode(&self) -> KeyMode {
-        let focus = match self.keys_on() {
+        let focus = match self.focus() {
             // There's no prompt under a page until there's a factory.
             Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
                 Focus::Within

@@ -91,7 +91,7 @@ const OTHER_VIEWS: &[State] = &[
 
 fn in_factory(part: Part) -> App {
     let mut app = acme();
-    app.go_to_factory(part);
+    app.open_part(part);
     app
 }
 

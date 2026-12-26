@@ -27,6 +27,7 @@ use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::view::tests::screen;
 use crate::tui::work::tests::at_work;
 use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -394,10 +395,20 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("in the sidebar, on a bot, something waits", || {
         let mut app = wide(at_work());
         app.update(Msg::Runs(vec![run(7, "shop", RunStatus::Interrupted)]));
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         app
     }),
     ("in what a bot works on", at_work),
+    ("in a bot's work, on a run without a chat", || {
+        let mut app = at_work();
+        app.update(Msg::Runs(vec![run(
+            20,
+            "@developer",
+            RunStatus::Interrupted,
+        )]));
+        app.light_run(20);
+        app
+    }),
     ("under a bot's work, a message", || {
         prompts::written(at_work(), "again")
     }),
@@ -594,6 +605,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         let mut app = with_bots();
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
         app.open_waiting();
+        settle(&mut app);
         app
     }),
     ("a template being fetched", || {
@@ -639,12 +651,36 @@ pub(super) const FIXTURES: &[Fixture] = &[
     }),
     ("first launch, your answer", answering),
     ("first launch, the bots", picking),
+    ("a template's form, the keys in the sidebar", || {
+        out_of_it(wide(installing(3)), Focus::Navigating)
+    }),
+    ("a template's form, the keys on the views", || {
+        out_of_it(installing(3), Focus::Navigating)
+    }),
+    ("a template's form under the places", || {
+        out_of_it(installing(3), Focus::Places)
+    }),
+    ("first launch, the keys in the sidebar", || {
+        out_of_it(wide(asking()), Focus::Navigating)
+    }),
+    ("first launch, the keys on the views", || {
+        out_of_it(asking(), Focus::Navigating)
+    }),
+    ("first launch under the places", || {
+        out_of_it(picking(), Focus::Places)
+    }),
     ("a template that can't be installed", || {
         let mut p = preview(1);
         p.refused = vec!["bot `bot-0` is also bots/bot-0".into()];
         shown(p)
     }),
 ];
+
+/// `app`, its form on screen or covered, with the keys out of the page.
+fn out_of_it(mut app: App, focus: Focus) -> App {
+    app.put_keys(focus);
+    app
+}
 
 /// `app` with the prompt hidden.
 fn hidden(mut app: App) -> App {
@@ -704,6 +740,35 @@ fn every_key_the_footer_names_does_something() {
         "hinted keys that do nothing:\n{}",
         idle.join("\n")
     );
+}
+
+/// Wherever the arrows go through a list or a text, `home` and `end` go to
+/// its ends: as far as the arrows get, held.
+#[test]
+fn home_and_end_go_as_far_as_the_arrows_do() {
+    let mut wrong = Vec::new();
+    for (name, fixture) in FIXTURES {
+        // A project's files have a text beside the list, and it's that they
+        // go through.
+        let mode = fixture().key_mode();
+        if !matches!(mode, KeyMode::Within(screen) if screen != Screen::ProjectFiles) {
+            continue;
+        }
+        // Down first, so that the way up has something to go through.
+        let ends = [(KeyCode::Down, KeyCode::End), (KeyCode::Up, KeyCode::Home)];
+        let (mut held, mut at_once) = (fixture(), fixture());
+        for (arrow, end) in ends {
+            for _ in 0..200 {
+                press(&mut held, arrow);
+            }
+            press(&mut at_once, end);
+            let [far, there] = [&held, &at_once].map(|app| screen(app, 80, 24));
+            if far != there {
+                wrong.push(format!("{name}, {end:?}:\n{far}\n{there}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Asks, forms and what's being filled in a list have `⇧tab` for

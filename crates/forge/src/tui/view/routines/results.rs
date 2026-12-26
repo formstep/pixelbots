@@ -251,9 +251,9 @@ fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
             let fg = theme.muted.fg.unwrap_or_default();
             assert_eq!(drawn[(FROM, end)].fg, fg, "{n}");
         }
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         click_on(&mut app, "   …");
-        assert!(app.focus == Focus::Within, "the list has the keys");
+        assert!(app.focus() == Focus::Within, "the list has the keys");
 
         failed(&mut app, off(n), &long(last));
         let shown = pane(&app);

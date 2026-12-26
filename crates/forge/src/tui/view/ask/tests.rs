@@ -1,13 +1,27 @@
 //! The cards as drawn: what each says, and what it says when it's cut.
 
-use super::{Room, Theme};
-use crate::tui::app::{App, CARD_HEIGHT, Msg, Screen};
+use super::{Room, Start, Theme, card_in_chat};
+use crate::tui::app::{App, Msg, Screen};
 use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::rows::Row;
 use crate::tui::view::tests::{app, flat, in_shop, screen};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, CardColumn, Keep, RunStatus};
 use ratatui::crossterm::event::KeyCode;
+
+/// The card of `asked` in a chat that its message, if it's about one, has
+/// scrolled out of.
+fn card(
+    app: &App,
+    asked: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+) -> Vec<Row> {
+    card_in_chat(app, asked, t, width, room, most, Start::OutOfView)
+}
 
 /// A new file of `lines`.
 fn write(lines: &[&str]) -> forge_proto::AskedWrite {

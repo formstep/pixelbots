@@ -1,6 +1,6 @@
-//! Where you are in the TUI (spec §17.2, §17.3): the screen showing, and
-//! what the keys act on. The places and the views the screens are of are
-//! `places`'; how keys move between them is in `keys::nav`.
+//! Where you are in the TUI (spec §17.2): the screen showing. The places and
+//! the views the screens are of are `places`', what the keys act on there is
+//! `focus`'; how keys move between them is in `keys::nav`.
 
 /// Which screen is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,15 +36,6 @@ impl Screen {
     /// one, and Settings has the app's own look too.
     pub fn of_a_factory(self) -> bool {
         !matches!(self, Self::Chat | Self::Settings)
-    }
-
-    /// The focus this screen can have that is nearest to `wanted`: a chat
-    /// has no list, so out of its prompt you're out of the page.
-    pub fn focus(self, wanted: Focus) -> Focus {
-        match (self, wanted) {
-            (Self::Chat, Focus::Within) => Focus::Navigating,
-            (_, wanted) => wanted,
-        }
     }
 }
 
@@ -82,22 +73,4 @@ impl Part {
             Self::Log => "log",
         }
     }
-}
-
-/// What the keys act on (spec §17.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Focus {
-    /// Writing in the composer, the chat's or under a page: letters are
-    /// text.
-    Typing,
-    /// The places over the whole screen, where a terminal is too narrow for
-    /// the sidebar; beside one it's [`Navigating`](Self::Navigating).
-    Places,
-    /// Out of the page: in the sidebar, where ↑/↓ go to another place and
-    /// ←/→ to another view, or in a terminal too narrow for it on the page's
-    /// views.
-    Navigating,
-    /// In a screen's own list or text (a project's cards, the runs, what's
-    /// said on a card): ↑/↓ move in it and letters act on what's selected.
-    Within,
 }

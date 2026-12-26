@@ -337,5 +337,5 @@ fn a_card_that_cant_be_opened_is_no_link() {
         "✢ developer is on it · its answer is on #777"
     );
     click_on(&mut app, "its answer is on #777");
-    assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
+    assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Typing));
 }

@@ -252,7 +252,7 @@ impl App {
         app.prompt_off = !display.prompt;
         if app.prompt_off {
             // The keys in it would have it drawn.
-            app.focus = Focus::Navigating;
+            app.put_keys(Focus::Navigating);
         }
         app.settings = Settings {
             colors: display.colors,
@@ -303,6 +303,8 @@ impl App {
         match (key.code, &line) {
             (KeyCode::Up | KeyCode::Char('k'), _) => self.walk_on(false),
             (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
+            (KeyCode::Home, _) => self.walk_to_the_end(false),
+            (KeyCode::End, _) => self.walk_to_the_end(true),
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
                 return self.switch_setting(*setting);
             }
@@ -338,6 +340,16 @@ impl App {
     fn walk_on(&mut self, down: bool) {
         let walk = view::settings_walk(self, down);
         self.walk(walk, if down { 1 } else { -1 });
+    }
+
+    /// `end` (`down`) or `home`: the last line or the first, and past it what
+    /// the arrows would still read.
+    fn walk_to_the_end(&mut self, down: bool) {
+        self.settings_step(if down { isize::MAX } else { isize::MIN });
+        self.settings.read = None;
+        while let walk @ SettingsWalk::Read(_) = view::settings_walk(self, down) {
+            self.walk(walk, 0);
+        }
     }
 
     /// Do what `walk` says, one line on (`1`) or back (`-1`).
@@ -479,7 +491,7 @@ pub(crate) mod tests {
         let (mut kept, display) = Kept::read(path.clone());
         let mut app = App::with_display(display, false, path.clone());
         assert!(app.prompt_shown());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         press(&mut app, KeyCode::BackTab);
         kept.keep(app.display()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -589,7 +601,7 @@ pub(crate) mod tests {
             );
         }
         let mut app = on_settings();
-        assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+        assert_eq!((app.screen, app.focus()), (Screen::Settings, Focus::Within));
         press(&mut app, KeyCode::Enter);
         assert!(app.details.shown());
         select(&mut app, Setting::Colors);
@@ -602,12 +614,9 @@ pub(crate) mod tests {
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
-        for (key, focus) in [
-            (KeyCode::Up, Focus::Within),
-            (KeyCode::Esc, Focus::Navigating),
-        ] {
+        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
             press(&mut app, key);
-            assert_eq!((app.screen, app.focus), (Screen::Settings, focus));
+            assert_eq!((app.screen, app.focus()), (Screen::Settings, focus));
             assert_eq!(app.settings_line(), Line::default(), "it stays there");
         }
     }

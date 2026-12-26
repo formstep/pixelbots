@@ -13,7 +13,7 @@ use crate::tui::places::View;
 use forge_proto::{MemoryInfo, MemoryList};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-/// The Memory tab's state.
+/// What a bot's memory page shows.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryTab {
     /// The bot whose memories these are.
@@ -26,7 +26,7 @@ pub struct MemoryTab {
     pub least_used: bool,
 }
 
-/// A call to forged for the Memory tab.
+/// A call to forged for a bot's memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemoryCall {
     /// Load a bot's memories, the last written or the least used first.
@@ -39,7 +39,7 @@ pub enum MemoryCall {
     Delete(i64),
 }
 
-/// What your editor opens for the Memory tab.
+/// The memory your editor opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryEdit {
     pub bot: String,
@@ -80,7 +80,7 @@ impl MemoryTab {
 }
 
 impl App {
-    /// Open `bot`'s Memory tab; its memories load.
+    /// Go to `bot`'s memory, which loads.
     pub(crate) fn open_memory(&mut self, bot: &str) -> Vec<Effect> {
         if !self.bots.iter().any(|b| b.id == bot) {
             self.note(&format!("there's no bot `{bot}` here"));
@@ -97,12 +97,14 @@ impl App {
         Vec::new()
     }
 
-    /// A key on the Memory tab.
+    /// A key in a bot's memory.
     pub(super) fn memory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let current = self.memory.current().cloned();
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.pick_memory(-1),
             KeyCode::Down | KeyCode::Char('j') => self.pick_memory(1),
+            KeyCode::Home => self.pick_memory(isize::MIN),
+            KeyCode::End => self.pick_memory(isize::MAX),
             KeyCode::Esc => self.go_out(),
             KeyCode::Char('e') => {
                 if let Some(m) = current {
@@ -197,9 +199,12 @@ pub(crate) mod tests {
             (Screen::Memory, "developer")
         );
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.focus, Focus::Within);
+        assert_eq!(app.focus(), Focus::Within);
         assert_eq!(press(&mut app, KeyCode::Esc), []);
-        assert_eq!((app.screen, app.focus), (Screen::Memory, Focus::Navigating));
+        assert_eq!(
+            (app.screen, app.focus()),
+            (Screen::Memory, Focus::Navigating)
+        );
         press(&mut app, KeyCode::Left);
         assert_eq!(app.screen, Screen::Work);
         assert_eq!(app.open_memory("nobody"), []);

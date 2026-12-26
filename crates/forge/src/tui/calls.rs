@@ -240,7 +240,7 @@ async fn call(
     }))
 }
 
-/// A call for a bot's Memory tab. Your text for a memory replaces its
+/// A call for a bot's memory. Your text for a memory replaces its
 /// text and keeps its tags; a new one has none.
 async fn memory(
     client: &Client,
@@ -520,7 +520,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
 
 /// A call for the factory's routines. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
-/// tab, where you asked.
+/// page, where you asked.
 async fn routines(client: &Client, factory: Option<String>, call: RoutineCall) -> RoutinesMsg {
     let asked = call.clone();
     routine_call(client, factory, call)

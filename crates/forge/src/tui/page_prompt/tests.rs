@@ -214,12 +214,12 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
     for (name, page) in pages() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
-            app.focus = focus;
+            app.put_keys(focus);
             // Among the places the footer has room only for what they do.
-            let says = says_tab(&app) || app.keys_on() == Focus::Places;
+            let says = says_tab(&app) || app.focus() == Focus::Places;
             assert!(says, "{name}, {focus:?}: {}", hint_line(&app));
             press(&mut app, KeyCode::Tab);
-            assert_eq!(app.focus, Focus::Typing, "{name}, {focus:?}");
+            assert_eq!(app.focus(), Focus::Typing, "{name}, {focus:?}");
             // On a bot's page it's to that bot.
             let to = if name == "a bot" { " to developer" } else { "" };
             assert!(
@@ -238,7 +238,7 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
             // From a card it leads to its project, which has another draft.
             let on_card = screen == Screen::Card;
             let back = if on_card { Screen::Project } else { screen };
-            assert_eq!((app.screen, app.focus), (back, Focus::Within), "{name}");
+            assert_eq!((app.screen, app.focus()), (back, Focus::Within), "{name}");
             if on_card {
                 app.open_card(64);
             }
@@ -252,9 +252,9 @@ fn a_click_on_it_hands_it_the_keys_and_does_nothing_else() {
     for (name, page, about) in PAGES {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
-            app.focus = focus;
+            app.put_keys(focus);
             // Among the places over the whole screen there's none to click.
-            if app.keys_on() == Focus::Places {
+            if app.focus() == Focus::Places {
                 assert_eq!(composer_area(&app, 80, 24), None, "{name}");
                 continue;
             }
@@ -262,7 +262,7 @@ fn a_click_on_it_hands_it_the_keys_and_does_nothing_else() {
             assert_eq!(area.height, 1, "{name}: one row");
             let effects = click(&mut app, Position::new(area.x + 4, area.y));
             assert_eq!(effects, [], "{name}");
-            assert_eq!(app.focus, Focus::Typing, "{name}");
+            assert_eq!(app.focus(), Focus::Typing, "{name}");
             let says = app.page_about().and_then(About::line);
             // Out of the page no card is lit for it to be about.
             let out_of_it = name == "a project" && focus == Focus::Navigating;
@@ -278,7 +278,7 @@ fn a_page_with_nobody_to_ask_has_no_prompt() {
     app.connection = Connection::NoFactory;
     assert!(!app.has_page_prompt());
     press(&mut app, KeyCode::Tab);
-    assert_eq!(app.focus, Focus::Within, "no prompt to write in");
+    assert_eq!(app.focus(), Focus::Within, "no prompt to write in");
 }
 
 /// Where `text` goes from `page`, or why nowhere.
@@ -367,7 +367,7 @@ fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
         "Name a bot with @: the factory's files don't say who leads."
     );
     assert_eq!(app.composer.text(), "split it");
-    assert_eq!(app.focus, Focus::Typing, "to name one now");
+    assert_eq!(app.focus(), Focus::Typing, "to name one now");
     type_text(&mut app, " @");
     assert_eq!(app.page_said(), None, "said until you write");
 }
@@ -526,7 +526,7 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         [Effect::Request(Request::Post(message.clone()))]
     );
     assert!(app.composer.is_empty());
-    assert_eq!(app.focus, Focus::Within, "the keys are the page's again");
+    assert_eq!(app.focus(), Focus::Within, "the keys are the page's again");
 }
 
 #[test]
@@ -534,7 +534,7 @@ fn a_message_you_no_longer_confirm_there_is_a_draft() {
     let mut app = confirming();
     press(&mut app, KeyCode::Esc);
     assert!(app.composer.plan().is_none(), "esc edits it");
-    assert_eq!(app.focus, Focus::Typing);
+    assert_eq!(app.focus(), Focus::Typing);
 
     let mut app = confirming();
     app.show(Screen::Chat, Focus::Typing);
@@ -585,7 +585,7 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
     let app = answered(Err(why.into()));
     assert_eq!(refusal(&app), why);
     assert_eq!(app.composer.text(), "split it");
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
 
     // What you've written meanwhile is not written over, and the chat it was
     // for has what you wrote before.
@@ -629,7 +629,7 @@ fn a_message_forged_will_not_preview_says_why_and_stays() {
     });
     assert_eq!(refusal(&app), "no such bot");
     assert_eq!(app.composer.text(), "@developer split it");
-    assert_eq!(app.focus, Focus::Typing);
+    assert_eq!(app.focus(), Focus::Typing);
 }
 
 #[test]
@@ -675,7 +675,7 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
     assert!(app.completion().is_some(), "the commands");
     press(&mut app, KeyCode::Esc);
     assert!(app.completion().is_none(), "esc closes it first");
-    assert_eq!(app.focus, Focus::Typing);
+    assert_eq!(app.focus(), Focus::Typing);
 }
 
 #[test]
@@ -745,7 +745,7 @@ fn hidden(mut page: App) -> App {
 
 fn chat() -> App {
     let mut app = with_bots();
-    app.focus = Focus::Navigating;
+    app.put_keys(Focus::Navigating);
     app
 }
 
@@ -759,14 +759,14 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
     for (name, screen) in screens() {
         for focus in [Focus::Within, Focus::Navigating, Focus::Typing] {
             let mut app = screen();
-            app.focus = app.screen.focus(focus);
+            app.put_keys(focus);
+            let on = match app.focus() {
+                Focus::Typing if app.screen == Screen::Chat => Focus::Navigating,
+                Focus::Typing => Focus::Within,
+                elsewhere => elsewhere,
+            };
             press(&mut app, KeyCode::BackTab);
-            let on = app.screen.focus(if focus == Focus::Typing {
-                Focus::Within
-            } else {
-                focus
-            });
-            assert_eq!(app.focus, on, "{name}: the keys are the screen's");
+            assert_eq!(app.focus(), on, "{name}: the keys are the screen's");
             assert_eq!(composer_area(&app, 80, 24), None, "{name}, {focus:?}");
             assert!(app.prompt_off, "{name}, {focus:?}");
             // It's hidden everywhere, until you show it.
@@ -774,7 +774,7 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
             assert_eq!(composer_area(&app, 80, 24), None, "{name}: on knowledge");
             press(&mut app, KeyCode::BackTab);
             assert!(app.prompt_shown() && !app.prompt_off, "{name}, {focus:?}");
-            assert_eq!(app.focus, Focus::Within, "it takes no keys");
+            assert_eq!(app.focus(), Focus::Within, "it takes no keys");
         }
     }
 }
@@ -785,12 +785,12 @@ fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
         let mut app = hidden(page());
         assert!(says_tab(&app), "{name}: {}", hint_line(&app));
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.focus, Focus::Typing, "{name}");
+        assert_eq!(app.focus(), Focus::Typing, "{name}");
         type_text(&mut app, "look");
         assert!(composer_area(&app, 80, 24).is_some(), "{name}");
         let card = app.card_page();
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus, Focus::Within, "{name}");
+        assert_eq!(app.focus(), Focus::Within, "{name}");
         assert_eq!(composer_area(&app, 80, 24), None, "{name}");
         // What you wrote waits there.
         card.map(|card| app.open_card(card));
@@ -802,7 +802,7 @@ fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
     let mut app = hidden(chat());
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, "look");
-    assert_eq!((app.focus, app.composer.text()), (Focus::Typing, "look"));
+    assert_eq!((app.focus(), app.composer.text()), (Focus::Typing, "look"));
     assert!(composer_area(&app, 80, 24).is_some());
     press(&mut app, KeyCode::BackTab);
     assert_eq!(composer_area(&app, 80, 24), None, "as esc does");
@@ -815,7 +815,7 @@ fn hidden_the_prompt_says_what_came_of_a_message_until_you_hide_that_too() {
     let refused = |page| answered_on(page, Err("can't reach forged".into()));
     for sent in [sent_from, refused] {
         let mut app = sent(hidden(on_board()));
-        assert_eq!(app.focus, Focus::Within);
+        assert_eq!(app.focus(), Focus::Within);
         assert!(app.page_said().is_some());
         assert!(composer_area(&app, 80, 24).is_some());
         press(&mut app, KeyCode::BackTab);
@@ -837,7 +837,7 @@ fn hiding_the_prompt_while_you_confirm_starts_nothing_and_leaves_a_draft() {
         assert_eq!(app.composer_mode(), ComposerMode::Message);
         assert_eq!(app.composer.text(), "@developer split it");
         assert!(!app.prompt_shown());
-        assert_ne!(app.focus, Focus::Typing);
+        assert_ne!(app.focus(), Focus::Typing);
     }
 }
 
@@ -859,7 +859,7 @@ fn an_asks_card_and_its_edited_command_keep_shift_tab() {
     assert!(app.asks.picked(7).is_some() && !app.prompt_off, "it picks");
 
     let mut app = asked();
-    app.focus = Focus::Navigating;
+    app.put_keys(Focus::Navigating);
     press(&mut app, KeyCode::BackTab);
     assert!(app.asks.picked(7).is_none() && !app.prompt_shown());
 
@@ -868,10 +868,10 @@ fn an_asks_card_and_its_edited_command_keep_shift_tab() {
     app.prompt_off = true;
     press(&mut app, KeyCode::Char('e'));
     let editing = (Focus::Typing, ComposerMode::AskEdit(7));
-    assert_eq!((app.focus, app.composer_mode()), editing);
+    assert_eq!((app.focus(), app.composer_mode()), editing);
     assert!(composer_area(&app, 80, 24).is_some());
     press(&mut app, KeyCode::BackTab);
-    assert_eq!((app.focus, app.composer_mode()), editing, "the keys stay");
+    assert_eq!((app.focus(), app.composer_mode()), editing, "the keys stay");
     assert!(app.prompt_shown());
 }
 
@@ -908,7 +908,7 @@ fn without_a_factory_shift_tab_hides_nothing() {
     press(&mut app, KeyCode::BackTab);
     assert!(!app.prompt_off);
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.focus, Focus::Navigating);
+    assert!(app.out_of_the_page());
     press(&mut app, KeyCode::BackTab);
     assert!(!app.prompt_off && !hint_line(&app).contains("⇧tab"));
 }

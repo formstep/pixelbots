@@ -410,13 +410,13 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Not sent, from its page",
         60,
-        "── × not sent, it's in #shop: can't reach forged ──── #83 ──
+        "── × not sent, it's in shop's chat: can't reach fo… ─ #83 ──
    And the quotes",
     ),
     (
         "Not sent, from its page",
         80,
-        "── × not sent, it's in #shop: can't reach forged ──────────────────────── #83 ──
+        "── × not sent, it's in shop's chat: can't reach forged ────────────────── #83 ──
    And the quotes",
     ),
     (

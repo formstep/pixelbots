@@ -25,6 +25,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     ]));
     assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
     for (width, height) in [(164, 40), (90, 28)] {
+        app.update(Msg::Resized { width, height });
         let text = screen(&app, width, height);
         // The sidebar counts it where that shows, else the header.
         let counted = if width < 110 {

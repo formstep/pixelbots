@@ -202,7 +202,7 @@ fn why_forged_serves_no_factory_shows_in_the_chat() {
 fn an_ask_under_the_form_takes_no_key() {
     use crate::tui::keys::asks::tests::{ask, show};
     let mut app = asked();
-    app.focus = Focus::Navigating;
+    app.put_keys(Focus::Navigating);
     show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
     assert!(!screen(&app, 108, 40).contains("allow once"));
     assert!(app.live_card().is_none());
@@ -217,11 +217,10 @@ fn other_screens_say_where_to_make_one_and_a_command_can_be_written() {
     let mut app = asked();
     press(&mut app, KeyCode::Esc);
     for screen_shown in [Screen::Project, Screen::Knowledge, Screen::Factory] {
-        app.show(screen_shown, Focus::Navigating);
-        // Beside the places, or once you're in it.
-        let beside = screen(&app, 120, 32);
-        app.focus = Focus::Within;
-        for text in [beside, screen(&app, 80, 24)] {
+        app.show(screen_shown, Focus::Within);
+        for (width, height) in [(120, 32), (80, 24)] {
+            app.update(Msg::Resized { width, height });
+            let text = screen(&app, width, height);
             assert!(text.contains("No factory yet."), "{text}");
             assert!(!text.to_lowercase().contains("loading"), "{text}");
         }

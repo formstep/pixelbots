@@ -42,7 +42,7 @@ pub(super) fn rows(app: &App, width: u16, height: u16) -> u16 {
 
 /// Whether it shows a draft's first row alone: the keys are elsewhere.
 fn folded(app: &App) -> bool {
-    app.focus != Focus::Typing
+    app.focus() != Focus::Typing
 }
 
 /// Draw it in `area`: your text's [`rows`], and `pad` blank ones over them
@@ -52,7 +52,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let asks = app.card().is_some() && app.screen == Screen::Chat;
     let form = asks || app.launch_form().is_some();
     let typing = app.dialog.is_none()
-        && app.focus == Focus::Typing
+        && app.focus() == Focus::Typing
         && (!form || app.composer_mode() != ComposerMode::Empty);
     let row = |written: Span<'static>| Row::new(0, vec![written]);
     let text_area = Rect {
@@ -292,7 +292,7 @@ mod tests {
             assert!(its_own(&app), "empty, the keys its own");
             type_text(&mut app, "one");
             assert!(its_own(&app), "written in");
-            app.focus = Focus::Navigating;
+            app.put_keys(Focus::Navigating);
             assert!(!its_own(&app), "the keys move between screens");
 
             let mut asked = in_shop();

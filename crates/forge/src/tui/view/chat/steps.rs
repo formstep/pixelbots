@@ -297,6 +297,10 @@ mod tests {
             ("read_file", "src/lib.rs", false),
             ("edit_file", "src/lib.rs", false),
         ]);
+        app.update(Msg::Resized {
+            width: 120,
+            height: 32,
+        });
         let text = screen(&app, 120, 32);
         assert!(
             text.contains("│       · 1 edit · 1 read · 1 command · × 1 failed"),

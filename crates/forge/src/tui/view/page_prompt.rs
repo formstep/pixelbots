@@ -18,7 +18,7 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::{LEADS_CHAT, at_place, card_of, clean, place as chat_name};
+use forge::text::{LEADS_CHAT, card_of, clean};
 use forge_proto::LEAD_CHAT;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -116,7 +116,7 @@ pub(super) fn over(
 /// Say on the `rule` under `page` what a message from there is about or that
 /// the chat goes on below, and at the left what it would do or did.
 fn rule_says(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, page: Rect) {
-    let writing = app.focus == Focus::Typing;
+    let writing = app.focus() == Focus::Typing;
     let about = app.page_about().filter(|_| writing);
     let about = about.and_then(About::picked).map(|about| AtRight {
         words: Line::styled(about, t.strong),
@@ -171,8 +171,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         // The place first: a narrow window cuts the reason.
         Said::NotSent { channel, why } => {
-            let at = at_place(channel, LEADS_CHAT);
-            let (says, style) = failure(&format!("not sent, it's {at}: {why}"), t);
+            let (says, style) = failure(&format!("not sent, it's {}: {why}", at(channel)), t);
             return Line::styled(tail_cut(&says, width), style);
         }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
@@ -185,21 +184,22 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let says = "that file was removed · its versions stay 30 days";
             return Line::styled(tail_cut(says, width), t.muted);
         }
-        Said::PlaceGone(name) => {
-            let gone = format!("{} isn't there any more", clean(name));
-            return Line::styled(tail_cut(&gone, width), t.muted);
+        Said::PlaceGone(name) => return Line::styled(tail_cut(&gone(name), width), t.muted),
+        Said::DraftKept(place) => {
+            let kept = format!("your draft is in {LEADS_CHAT}");
+            let whole = place
+                .as_ref()
+                .map(|name| format!("{} · {kept}", gone(name)));
+            let says = whole.filter(|whole| wide(whole) <= width).unwrap_or(kept);
+            return Line::styled(tail_cut(&says, width), t.muted);
         }
         Said::DraftMoved(place) => {
-            let at = match card_of(place) {
-                Some(card) => format!("on #{card}"),
-                None => format!("in {}", chat_of(place)),
-            };
-            let says = format!("your draft is {at}");
+            let says = format!("your draft is {}", at(place));
             return Line::styled(tail_cut(&says, width), t.muted);
         }
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let place = chat_name(channel, LEADS_CHAT);
+    let there = at(channel);
     let mut spans = Vec::new();
     for (i, bot) in posted.bots.iter().enumerate() {
         if i > 0 {
@@ -209,17 +209,17 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
     }
     // Whom it only called the roll of may have nothing to say.
     let mut rest = match (posted.bots.as_slice(), posted.asked.as_slice()) {
-        ([], []) => format!("It's in {place}, and starts no bot"),
-        ([_], []) => format!(" is on it · its answer is in {place}"),
-        (_, []) => format!(" are on it · their answers are in {place}"),
-        ([], [bot]) => format!("asked {} · any answer is in {place}", clean(bot)),
-        ([], all) => format!("asked all {} · any answers are in {place}", all.len()),
+        ([], []) => format!("It's {there}, and starts no bot"),
+        ([_], []) => format!(" is on it · its answer is {there}"),
+        (_, []) => format!(" are on it · their answers are {there}"),
+        ([], [bot]) => format!("asked {} · any answer is {there}", clean(bot)),
+        ([], all) => format!("asked all {} · any answers are {there}", all.len()),
         ([_], more) => format!(
-            " is on it · asked {} more · any answers are in {place}",
+            " is on it · asked {} more · any answers are {there}",
             more.len()
         ),
         (_, more) => format!(
-            " are on it · asked {} more · any answers are in {place}",
+            " are on it · asked {} more · any answers are {there}",
             more.len()
         ),
     };
@@ -232,6 +232,11 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         t.muted,
     ));
     Line::from(spans)
+}
+
+/// That the project or the bot called `name` went.
+fn gone(name: &str) -> String {
+    format!("{} isn't there any more", clean(name))
 }
 
 /// A bot's spark and its name, in its hue.
@@ -340,6 +345,14 @@ fn to_who_waits(app: &App, about: About) -> String {
         None => format!("in {}", chat_of(&place)),
     };
     format!("Write to {bot} {at}{}", another_bot(app))
+}
+
+/// Where something stands, as a sentence says it: `in shop's chat`, `on #61`.
+fn at(place: &str) -> String {
+    match card_of(place) {
+        Some(card) => format!("on #{card}"),
+        None => format!("in {}", chat_of(place)),
+    }
 }
 
 /// A chat as a sentence names it: `shop's chat`.

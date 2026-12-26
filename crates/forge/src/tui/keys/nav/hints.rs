@@ -4,18 +4,18 @@
 
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::keys::hint::{self, Goes, Hint};
-use crate::tui::screens::{Focus, Part};
+use crate::tui::screens::Part;
 use crate::tui::view;
 
 /// The keys out of the page, by the step they're on.
 pub(in crate::tui::keys) fn hints(app: &App) -> Vec<Hint> {
-    if app.keys_on() == Focus::Places {
+    if !app.page_on_screen() {
         let mut keys = vec![places(app), Hint::new("⏎", "open")];
         // Forge's state gives way to it here.
         keys.extend(waits(app).map(|hint| hint.going(Goes::Next)));
         return keys;
     }
-    let beside = view::has_sidebar(app);
+    let beside = app.panes.has_sidebar();
     let mut keys = Vec::new();
     if beside {
         keys.push(places(app));
@@ -42,7 +42,7 @@ fn places(app: &App) -> Hint {
         Connection::NoFactory => "place",
         _ => "project or bot",
     };
-    let what = if view::has_sidebar(app) || app.keys_on() == Focus::Places {
+    let what = if app.panes.has_sidebar() || !app.page_on_screen() {
         what
     } else {
         match app.connection {

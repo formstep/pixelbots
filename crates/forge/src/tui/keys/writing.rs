@@ -295,7 +295,7 @@ mod tests {
         assert!(app.completion().is_none());
         press(&mut app, KeyCode::End);
         assert!(app.completion().is_some());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
     }
 
     #[test]

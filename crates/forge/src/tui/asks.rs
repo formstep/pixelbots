@@ -4,10 +4,16 @@
 //! does.
 
 use super::not_done::whether_done;
-use forge::asks::Act;
+use forge::asks::{Act, Answer, answers};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+
+/// The answers `ask`'s card shows: those it's offered.
+pub fn answers_shown(ask: &Ask) -> Vec<Answer> {
+    let mut shown = answers(ask);
+    shown.retain(Answer::offered);
+    shown
+}
 
 #[derive(Debug, Default)]
 pub struct Asks {
@@ -21,8 +27,6 @@ pub struct Asks {
     /// The answer you're on in an ask's card, before `⏎` gives it. There's
     /// none until you pick one, so no `⏎` typed for something else answers.
     picked: Option<(u64, Act)>,
-    /// The card last drawn, and when it first was.
-    shown: Option<(u64, Instant)>,
 }
 
 impl Asks {
@@ -56,12 +60,6 @@ impl Asks {
         self.list.iter().find(|a| {
             whether_done(a).is_some_and(|done| done.card == number) && !self.answering(a.id)
         })
-    }
-
-    /// Ask `id` takes a card again, with no answer picked.
-    pub fn open_again(&mut self, id: u64) {
-        self.answered.remove(&id);
-        self.picked = None;
     }
 
     /// Ask `id`, unless you answered it and forged hasn't replied.
@@ -144,27 +142,10 @@ impl Asks {
         self.picked = None;
     }
 
-    /// The screen was drawn at `at` with `card` on it: a card first shown
-    /// now starts settling.
-    pub fn drawn(&mut self, card: Option<u64>, at: Instant) {
-        // A pick lasts while its card is on screen.
-        self.picked = self.picked.filter(|(id, _)| card == Some(*id));
-        self.shown = match (self.shown, card) {
-            (Some((shown, since)), Some(id)) if shown == id => Some((shown, since)),
-            (_, Some(id)) => Some((id, at)),
-            (_, None) => None,
-        };
-    }
-
-    /// Whether `card` has been on screen for `settle` (spec §17.3: a key
-    /// never answers an ask you haven't seen).
-    pub fn settled(&self, card: u64, settle: Duration) -> bool {
-        matches!(self.shown, Some((shown, since)) if shown == card && since.elapsed() >= settle)
-    }
-
-    /// Forget when the card was first shown, as if it just came.
-    pub fn unseen(&mut self) {
-        self.shown = None;
+    /// The screen was drawn with the card of ask `id` on it, or with none: a
+    /// pick lasts while its card is there.
+    pub fn on_screen(&mut self, id: Option<u64>) {
+        self.picked = self.picked.filter(|(picked, _)| id == Some(*picked));
     }
 }
 
@@ -220,25 +201,5 @@ mod tests {
         assert_eq!(asks.edit_for(3), None);
         asks.edited(3, String::new());
         assert_eq!(asks.edit_for(3), None, "an empty edit is none");
-    }
-
-    #[test]
-    fn a_card_settles_from_when_it_was_first_drawn() {
-        let mut asks = asks();
-        let then = Instant::now();
-        asks.drawn(Some(1), then);
-        assert!(!asks.settled(1, Duration::from_secs(60)));
-        assert!(asks.settled(1, Duration::ZERO));
-        assert!(!asks.settled(2, Duration::ZERO), "only the card drawn");
-        asks.drawn(Some(1), Instant::now() + Duration::from_secs(60));
-        assert!(
-            asks.settled(1, Duration::ZERO),
-            "drawn again, it keeps its start"
-        );
-        asks.drawn(None, Instant::now());
-        assert!(
-            !asks.settled(1, Duration::ZERO),
-            "gone from screen, it starts over"
-        );
     }
 }

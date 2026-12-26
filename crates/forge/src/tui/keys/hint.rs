@@ -4,7 +4,6 @@
 //! more than one page; which hints there are now is `hints`'.
 
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::view;
 use std::borrow::Cow;
 
 /// When a footer too narrow for all its hints leaves one out.
@@ -79,7 +78,7 @@ pub(super) fn way_out(does: impl Into<Cow<'static, str>>) -> Hint {
 
 /// `esc` in a page, out to its place.
 pub(super) fn out(app: &App) -> Hint {
-    if view::has_sidebar(app) {
+    if app.panes.has_sidebar() {
         way_out("projects and bots").or("back")
     } else {
         way_out("back")

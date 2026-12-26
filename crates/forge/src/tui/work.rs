@@ -222,7 +222,7 @@ impl App {
 
     /// What the keys are on, while they're in the page.
     pub fn work_at(&self) -> Option<Item> {
-        let within = self.focus == Focus::Within;
+        let within = self.focus() == Focus::Within;
         within.then(|| self.work_lit()).flatten()
     }
 
@@ -276,15 +276,29 @@ impl App {
         Vec::new()
     }
 
+    /// The chat `run` is in; none if it's the one you had with a bot alone,
+    /// which has no page any more.
+    fn chat_of_run(&self, run: u64) -> Option<&str> {
+        let chat = self.run_numbered(run)?.channel.as_str();
+        (!chat.starts_with('@')).then_some(chat)
+    }
+
+    /// Whether `⏎` opens anything on what the keys are on.
+    pub fn work_opens(&self) -> bool {
+        match self.work_lit() {
+            Some(Item::Card(_) | Item::Done(_)) => true,
+            Some(Item::Run(run)) => self.chat_of_run(run).is_some(),
+            None => false,
+        }
+    }
+
     /// `⏎`: the card, the chat a run without one is in, or the rest of what's
     /// done, with the keys on the first of those.
     fn open_work(&mut self) -> Vec<Effect> {
         match self.work_lit() {
             Some(Item::Card(card)) => self.open_card(card),
             Some(Item::Run(run)) => {
-                let run = self.run_numbered(run).map(|run| run.channel.clone());
-                // What was said to it alone has no page any more.
-                let chat = run.filter(|chat| !chat.starts_with('@'));
+                let chat = self.chat_of_run(run).map(String::from);
                 chat.map_or_else(Vec::new, |chat| self.go_to_chat(&chat, Focus::Navigating))
             }
             Some(item @ Item::Done(_)) => {

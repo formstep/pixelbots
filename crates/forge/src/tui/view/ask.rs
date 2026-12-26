@@ -4,28 +4,27 @@
 //! what it leaves out, so nothing of an ask is hidden without a word. What
 //! a bot, a server or a file says is in a box of its own, so none of it can
 //! pass for what Forge says; a mention's message isn't on its card at all.
+//! Here a card is put together; what each kind of ask says on it is
+//! `kinds`', and what gives way where it doesn't fit is `fit`'s.
 
 mod done;
 mod fit;
+mod kinds;
 mod mention;
 mod permission;
 
 use super::Theme;
-use super::chat::shows_whole;
 use super::rows::Row;
-use super::text::{tail_cut, wrap_styled, wrap_whole};
-use crate::tui::app::{App, Screen};
+use super::text::{wrap_styled, wrap_whole};
+use crate::tui::app::App;
+use crate::tui::asks::answers_shown;
 use crate::tui::spots::Broken;
 use crate::tui::waiting::Item;
 use fit::Part;
-use forge::asks::{
-    Act, Answer, Proposed, ProposedKind, start_warning, trust_words, whole_text, works_in,
-};
+use forge::asks::{Act, Answer};
 use forge::columns::{cut, wide};
-use forge::text::{LEADS_CHAT, Stretch, at_place, clean, closed_up, exactly, place};
-use forge_proto::{
-    ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
-};
+use forge::text::{Stretch, clean, closed_up, exactly};
+use forge_proto::{ApprovalInfo, DiffKind, DiffLine};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
@@ -91,11 +90,21 @@ pub(super) enum Start {
     OutOfView,
 }
 
+/// Where an ask's card stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    /// Under a chat or what's said on a card.
+    Chat(Start),
+    /// On the page of what waits, under the row that says whose it is and
+    /// with the message it's about.
+    Waiting,
+}
+
 /// What decides which of its words a card says, besides its room.
 #[derive(Debug, Clone, Copy)]
 struct Says {
     rule: Rule,
-    start: Start,
+    page: Page,
 }
 
 /// What the last row put on a card is: it decides whether a blank one goes
@@ -603,20 +612,8 @@ fn borrowed(parts: &[(String, Style)]) -> Vec<(&str, Style)> {
     parts.map(|(text, style)| (text.as_str(), *style)).collect()
 }
 
-/// The card for an ask in a pane with room for `width` columns, at most
-/// `most` rows tall.
-pub(super) fn card(
-    app: &App,
-    a: &ApprovalInfo,
-    t: &Theme,
-    width: u16,
-    room: Room,
-    most: usize,
-) -> Vec<Row> {
-    card_in_chat(app, a, t, width, room, most, Start::OutOfView)
-}
-
-/// [`card`] under the chat, where a mention's message starts at `start`.
+/// The card for an ask under the chat, in a pane with room for `width`
+/// columns, at most `most` rows tall. A mention's message starts at `start`.
 pub(super) fn card_in_chat(
     app: &App,
     a: &ApprovalInfo,
@@ -626,14 +623,25 @@ pub(super) fn card_in_chat(
     most: usize,
     start: Start,
 ) -> Vec<Row> {
-    let width = width.min(WIDEST);
-    let says = |rule| Says { rule, start };
-    let card = built(app, a, t, width, room, most, says(Rule::InSight));
+    fitted(app, a, t, width, room, most, Page::Chat(start)).rows
+}
+
+/// The card for an ask on `page`, cut to `most` rows.
+fn fitted(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+    page: Page,
+) -> UnderItsName {
+    let says = |rule| Says { rule, page };
+    let mut card = built(app, a, t, width, room, most, says(Rule::InSight));
     if card.leaves_out_its_rule(a.id, most) {
-        let card = built(app, a, t, width, card.room, most, says(Rule::LeftOut));
-        return card.fit(a.id, most);
+        card = built(app, a, t, width, card.room, most, says(Rule::LeftOut));
     }
-    card.fit(a.id, most)
+    UnderItsName::of(card, a.id, most)
 }
 
 /// An ask's card under the row that says whose it is.
@@ -642,6 +650,18 @@ pub(super) struct UnderItsName {
     /// How many of them say what it wants: what its bot said of it comes
     /// after those.
     pub titled: usize,
+}
+
+impl UnderItsName {
+    /// The `card` of ask `id`, cut to `most` rows.
+    fn of(card: Card<'_>, id: u64, most: usize) -> Self {
+        let titled = card.titled;
+        let rows = card.fit(id, most);
+        Self {
+            titled: titled.min(rows.len()),
+            rows,
+        }
+    }
 }
 
 /// The tight card for an ask on the page of what waits, at most `most` rows
@@ -653,20 +673,11 @@ pub(super) fn under_its_name(
     width: u16,
     most: usize,
 ) -> UnderItsName {
-    let says = Says {
-        rule: Rule::InSight,
-        start: Start::OutOfView,
-    };
-    let titled = built(app, a, t, width, Room::Tight, most, says).titled;
-    let rows = card(app, a, t, width, Room::Tight, most);
-    UnderItsName {
-        titled: titled.min(rows.len()),
-        rows,
-    }
+    fitted(app, a, t, width, Room::Tight, most, Page::Waiting)
 }
 
-/// Whether the card for an ask leaves nothing out in `most` rows, once its
-/// blank ones are gone.
+/// Whether the card for an ask under the chat leaves nothing out in `most`
+/// rows, once its blank ones are gone.
 pub(super) fn fits(
     app: &App,
     a: &ApprovalInfo,
@@ -677,14 +688,14 @@ pub(super) fn fits(
 ) -> bool {
     let says = Says {
         rule: Rule::InSight,
-        start,
+        page: Page::Chat(start),
     };
-    let card = built(app, a, t, width.min(WIDEST), Room::Tight, most, says);
+    let card = built(app, a, t, width, Room::Tight, most, says);
     card.rows.len() <= most
 }
 
-/// The tight card for an ask in one row less than `most`, which leaves that
-/// row to what stands above it. `None` where the row would cost any of a
+/// [`under_its_name`] in one row less than `most`, which leaves that row to
+/// what stands above it. `None` where the row would cost any of a
 /// card that fits whole, or of one that's cut anyway more than a row of its
 /// box.
 pub(super) fn card_less_a_row(
@@ -697,18 +708,11 @@ pub(super) fn card_less_a_row(
     let less = most.checked_sub(1)?;
     let says = Says {
         rule: Rule::InSight,
-        start: Start::OutOfView,
+        page: Page::Waiting,
     };
-    let card = built(app, a, t, width.min(WIDEST), Room::Tight, less, says);
+    let card = built(app, a, t, width, Room::Tight, less, says);
     let spares = card.rows.len() <= less || card.spares_a_row(a.id, most);
-    let titled = card.titled;
-    spares.then(|| {
-        let rows = card.fit(a.id, less);
-        UnderItsName {
-            titled: titled.min(rows.len()),
-            rows,
-        }
-    })
+    spares.then(|| UnderItsName::of(card, a.id, less))
 }
 
 /// The card for an ask, before it's cut to `most` rows: roomy if that
@@ -722,260 +726,26 @@ fn built<'t>(
     most: usize,
     says: Says,
 ) -> Card<'t> {
-    let mut card = Card::new(t, width, room);
+    let mut card = Card::new(t, width.min(WIDEST), room);
     card.rule = says.rule;
     card.picked = app.asks.picked(a.id);
-    card.takes = app.answers_shown(&a.ask);
-    let lit = app.waiting_selected() == Some(Item::Ask(a.id));
-    card.keys = match app.screen {
+    card.takes = answers_shown(&a.ask);
+    let lit = || app.waiting_selected() == Some(Item::Ask(a.id));
+    card.keys = match says.page {
         _ if !app.ask_has_keys() => Keys::Wait,
-        Screen::Waiting if lit => Keys::Lit,
-        Screen::Waiting => Keys::Wait,
-        _ => Keys::Work,
+        Page::Waiting if lit() => Keys::Lit,
+        Page::Waiting => Keys::Wait,
+        Page::Chat(_) => Keys::Work,
     };
-    card.whose = (app.screen == Screen::Waiting).then(|| clean(&a.requested_by));
+    card.whose = (says.page == Page::Waiting).then(|| clean(&a.requested_by));
     card.gap();
-    let leads = LEADS_CHAT;
-    match &a.ask {
-        Ask::Permission(p) => permission::permission(&mut card, app, a, p),
-        Ask::Budget(b) => budget(&mut card, a, b),
-        Ask::Trust(ask) => trust(&mut card, ask),
-        // Waiting has the message itself on the card.
-        Ask::Mention(m) if app.screen == Screen::Waiting => mention::asks(&mut card, m),
-        Ask::Mention(m) => {
-            let does = (says.start == Start::OutOfView).then_some("shows it");
-            let place = place(&m.channel, leads);
-            let stands = app.where_stands(m);
-            mention::mention(&mut card, m, (stands, &place), a.created_at_ms, does);
-        }
-        Ask::RunStart(r) => run_start(&mut card, r, leads),
-        Ask::Proposal(p) => proposal(&mut card, p),
-        Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
-        Ask::Brief(b) => proposed(&mut card, a, &b.into()),
-        Ask::Term(t) => proposed(&mut card, a, &t.into()),
-        Ask::Decision(d) => proposed(&mut card, a, &d.into()),
-        Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
-        Ask::Done(d) => {
-            let (level, rest) = shows_whole(app, d.card);
-            done::done(&mut card, a, d, (level, &rest));
-        }
-        Ask::Gate(_) => {
-            about(&mut card, &forge::asks::what(a, leads), None);
-            card.stay();
-            let stopped = "Stopped there, it waits for you, and resuming it asks again.";
-            decided(&mut card, stopped);
-        }
-    }
+    kinds::say(&mut card, app, a, says.page);
     card.gap();
     // Blank lines go before words do.
     if card.rows.len() > most && room == Room::Roomy {
         return built(app, a, t, width, Room::Tight, most, says);
     }
     card
-}
-
-/// A bot's request for work: its message, what makes a yes fail, then what
-/// would start, for which project and where, `leads` being the words for the
-/// lead's chat.
-fn run_start(card: &mut Card<'_>, r: &RunStartAsk, leads: &str) {
-    let (bot, by) = (clean(&r.bot), clean(&r.by));
-    let place = at_place(&r.channel, leads);
-    let title = format!("{by} asks {bot} for work {place}");
-    let why =
-        format!("! {by} had read content from outside: {bot} would count as having read it too");
-    about(card, &title, r.tainted.then_some(why.as_str()));
-    card.quote(&r.text);
-    card.stay();
-    card.gap();
-    let bad = card.t.bad;
-    let mut sign = "! ";
-    for line in start_warning(r) {
-        card.warning_beside(vec![Span::styled(sign, bad)], &line);
-        sign = "  ";
-    }
-    let on = r.model.as_deref().map(|m| format!(" on {}", clean(m)));
-    let on = on.unwrap_or_default();
-    let project = r.project.as_deref().map(|p| format!(", for {}", clean(p)));
-    let project = project.unwrap_or_default();
-    let mut facts = vec![("starts", format!("{bot}{on} {place}{project}"))];
-    facts.extend(works_in(r).map(|folder| ("in", folder)));
-    facts.push(("reads it", format!("as {by}'s words, not yours")));
-    card.facts(&facts);
-    card.gap();
-    card.answers();
-}
-
-/// The most of a tool's description an ask shows.
-const MAX_DESCRIPTION: usize = 300;
-
-/// An MCP server's tools to OK (spec §11): its entry, then each tool in
-/// the server's own words. What doesn't fit (a long description, each
-/// tool's input schema) is named, and `forge approval show` prints it: an
-/// OK covers all the model is shown.
-fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
-    let warn = if m.server_only() {
-        "! Its command line or address is the factory's; OK it only if you know it."
-    } else {
-        "! What each tool says it does is the server's, not yours or the factory's."
-    };
-    about(card, &forge::asks::mcp_tools_words(m), Some(warn));
-    if !m.settings.is_empty() {
-        card.named("entry", &m.settings.join(" · "));
-    }
-    for tool in &m.tools {
-        let state = if tool.changed { "changed" } else { "new" };
-        let description = clean(&tool.description);
-        let description = tail_cut(description.trim(), MAX_DESCRIPTION);
-        let arguments = tool.arguments.join(", ");
-        card.inset(&format!(
-            "{} ({arguments}) · {state}: {description}",
-            tool.name
-        ));
-    }
-    if m.server_only() {
-        let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
-                    only once you OK it, and then asks about its tools.";
-        card.stay();
-        card.gap();
-        decided(card, what);
-        return;
-    }
-    let schemas = format!(
-        "Bots are also given each tool's input schema, in the server's words: \
-         `forge approval show {id}` shows them, and every description whole."
-    );
-    card.gap();
-    card.text(&[(&schemas, card.t.muted)]);
-    let what = "Bots are offered only these versions; each call is still ruled by their \
-                permissions.";
-    card.stay();
-    decided(card, what);
-}
-
-/// A factory file that changed outside Forge (spec §8.6): what changed,
-/// since your OK puts it in force.
-fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
-    let (title, _, _) = trust_words(trust);
-    let unsaid = "! Forge can't show what changed: read the file before you answer.";
-    let unsaid = (trust.diff.is_empty() && !trust.stale).then_some(unsaid);
-    about(card, &title, unsaid);
-    card.diff(&trust.diff);
-    card.more(trust.more, "read them in the file");
-    card.gap();
-    if trust.stale {
-        let stale = "! It changed again since you were asked: trusting it is refused, and Forge \
-                     asks about it as it is now.";
-        card.warning(stale);
-    }
-    let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-    card.stay();
-    decided(card, why);
-}
-
-/// A text a bot proposes for a factory file, a change to one of its skills
-/// (spec §5.2), a new brief (ADR 19), a glossary term or a decision record
-/// (ADR 24): why, its diff, and the answers.
-/// Nothing is written until you accept it.
-fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
-    let (stale, what) = match p.kind {
-        ProposedKind::SkillChange => (
-            format!(
-                "! The file changed since: accepting is refused. Reject it, and {} can propose \
-                 again from the file as it is.",
-                p.bot
-            ),
-            UNCOMMITTED,
-        ),
-        ProposedKind::Brief => (
-            "! A file has its name now: accepting is refused, and Forge won't write over it. \
-             Reject it."
-                .to_string(),
-            UNCOMMITTED,
-        ),
-        ProposedKind::Term => (
-            "! The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
-            "writes its row there, uncommitted, and the wording check blocks the words it \
-             avoids",
-        ),
-        ProposedKind::Decision => (
-            "! A decision has its name now: accepting is refused, and Forge won't make another. \
-             Reject it."
-                .to_string(),
-            "writes it there, numbered then, uncommitted: commit and push it to share it",
-        ),
-    };
-    let from = "! from a run that read content from outside";
-    about(card, &p.title(), p.tainted.then_some(from));
-    card.named("reason", p.reason);
-    card.diff(p.diff);
-    card.more(p.more, &whole_text(a.id));
-    card.stay();
-    card.gap();
-    if p.stale {
-        card.warning(&stale);
-        card.gap();
-    }
-    accepting(card, p.file, what);
-}
-
-/// What accepting most proposals does.
-const UNCOMMITTED: &str = "writes it there, uncommitted: commit and push it to share it";
-
-/// A proposal's facts, the file it's for and what `accept` does there, then
-/// its answers.
-fn accepting(card: &mut Card<'_>, file: &str, accept: &str) {
-    card.facts(&[("file", file.into()), ("accept", accept.into())]);
-    card.gap();
-    card.answers();
-}
-
-/// Rules proposed for the team (spec §8.4): what would be added to the
-/// bot's `bot.toml`, as a diff, and what accepting does.
-fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
-    let title = format!("{} proposes a rule for the team", p.bot);
-    about(card, &title, None);
-    for rule in &p.rules {
-        card.exact_with("+ ", rule, " = always");
-    }
-    card.stay();
-    card.gap();
-    let accept = "writes it there as yours, uncommitted: commit and push it to share it";
-    accepting(card, &p.file, accept);
-}
-
-/// A run that reached a budget, asking whether to go on (spec §7.3).
-fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
-    let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
-    let title = format!("{} reached {}{run}", a.requested_by, b.reached);
-    about(card, &title, None);
-    yes_no(card, &[]);
-}
-
-/// The head of an ask answered `y` or `n`: its title, and a warning under
-/// it if there's one.
-fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
-    card.title(title);
-    if let Some(warn) = warn {
-        card.warning(warn);
-    }
-    card.gap();
-}
-
-/// The part of a yes-or-no ask that stays on screen: its `facts`, then the
-/// answers.
-fn yes_no(card: &mut Card<'_>, facts: &[(&str, String)]) {
-    card.stay();
-    card.gap();
-    card.facts(facts);
-    card.gap();
-    card.answers();
-}
-
-/// What a yes does, in a sentence, then the answers.
-fn decided(card: &mut Card<'_>, what: &str) {
-    card.text(&[(what, card.t.muted)]);
-    card.gap();
-    card.answers();
 }
 
 #[cfg(test)]

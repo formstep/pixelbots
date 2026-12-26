@@ -92,7 +92,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut empty = app();
     empty.update(Msg::Runs(Vec::new()));
     let mut navigating = talked();
-    navigating.focus = Focus::Navigating;
+    navigating.put_keys(Focus::Navigating);
     let mut typing = talked();
     crate::tui::keys::tests::type_text(
         &mut typing,

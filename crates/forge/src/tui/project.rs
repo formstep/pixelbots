@@ -8,10 +8,10 @@
 //! A card is held by its number, so one that comes, moves or goes never
 //! takes a key onto another one unseen.
 
-use super::app::{App, CARD_SETTLE, Effect, Focus, Request, Screen};
-use super::board::{BoardCall, Notice};
+use super::app::{App, CARD_SETTLE, Effect, Focus, Screen};
+use super::board::Notice;
 use super::page_prompt::{About, Said};
-use super::places::View;
+use super::places::{Place, View};
 use super::view;
 use forge_proto::LEAD_CHAT;
 use std::time::Instant;
@@ -42,7 +42,7 @@ impl App {
     /// The card the keys are on, on a project's board. With the keys out of
     /// the page there's none, and in the prompt it's the one you write about.
     pub fn card_at(&self) -> Option<u64> {
-        let on_cards = match self.focus {
+        let on_cards = match self.focus() {
             Focus::Within => true,
             Focus::Typing => matches!(self.writes_about(), Some(About::Project(Some(_)))),
             Focus::Navigating | Focus::Places => false,
@@ -60,9 +60,8 @@ impl App {
 
     /// Show project `name`'s board, with the keys in it.
     pub(super) fn go_to_project(&mut self, name: &str) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Project, Focus::Within);
-        effects.extend(self.open(name));
-        effects
+        let place = Place::Project(name.into());
+        self.go_to_view(&place, Some(View::Board), Focus::Within)
     }
 
     /// `esc` on a card: its project's board, with the keys on it.
@@ -77,29 +76,18 @@ impl App {
         card.map_or_else(Vec::new, |card| self.open_card(card))
     }
 
-    /// Show card `number` of `project`, and ask for all of it.
-    pub(super) fn show_card(&mut self, project: &str, number: u64) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Card, Focus::Within);
-        effects.extend(self.open(project));
-        self.enter_card(number);
-        self.settle_draft();
-        let details = Effect::Request(Request::Board(BoardCall::Open(number)));
-        effects.extend([details, Self::read_card(number)]);
-        effects
-    }
-
-    /// Show the chat `name`, and open it if it isn't, with the keys on
-    /// `focus` or the nearest it has. What was said to a bot alone has no
-    /// page any more, so there it's the bot's.
+    /// Show the chat `name`, with the keys on `focus` or the nearest it has.
+    /// What was said to a bot alone has no page any more, so there it's the
+    /// bot's.
     pub(super) fn go_to_chat(&mut self, name: &str, focus: Focus) -> Vec<Effect> {
         if let Some(bot) = name.strip_prefix('@') {
             return self.go_to_bot(bot, View::Work);
         }
-        let mut effects = self.show(Screen::Chat, focus);
-        if name != self.current {
-            effects.extend(self.open(name));
-        }
-        effects
+        let place = match name {
+            LEAD_CHAT => Place::Factory,
+            project => Place::Project(project.into()),
+        };
+        self.go_to_view(&place, Some(View::Chat), focus)
     }
 
     /// Read what the project is about `by` rows on, or back.

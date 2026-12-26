@@ -1,11 +1,11 @@
 use super::*;
-use crate::tui::app::{Msg, Request};
-use crate::tui::board::BoardCall;
-use crate::tui::keys::tests::{press, with_bots};
+use crate::tui::app::Msg;
+use crate::tui::keys::tests::{ctrl, press, run, with_bots};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::knowledge;
 use crate::tui::messages::{Place as Scrolled, tests::opened};
 use crate::tui::projects::tests::{listed, project, shop};
+use forge_proto::RunStatus;
 
 /// `shop` and `checkout` and two bots, on `shop`'s board in a terminal
 /// `width` wide, the keys out of the page.
@@ -41,7 +41,7 @@ fn beside_the_page_the_arrows_go_to_another_place_and_another_view() {
         press(&mut app, KeyCode::Up);
     }
     assert_eq!(at(&app), (Place::Waiting, None), "the first");
-    assert_eq!(app.keys_on(), Focus::Navigating, "all along");
+    assert_eq!(app.focus(), Focus::Navigating, "all along");
 }
 
 #[test]
@@ -59,14 +59,28 @@ fn a_place_opens_on_the_view_you_left_it_on() {
 fn enter_goes_in_and_esc_comes_out_and_goes_no_further() {
     let mut app = on_shop(120);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.keys_on(), Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.keys_on(), Focus::Navigating);
+    assert_eq!(app.focus(), Focus::Navigating);
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.keys_on(), Focus::Navigating, "nothing");
+    assert_eq!(app.focus(), Focus::Navigating, "nothing");
     press(&mut app, KeyCode::Right);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.keys_on(), Focus::Typing, "a chat is written in");
+    assert_eq!(app.focus(), Focus::Typing, "a chat is written in");
+}
+
+#[test]
+fn ctrl_o_opens_what_waits_and_leads_nowhere_while_nothing_does() {
+    for width in [80, 120] {
+        let mut app = on_shop(width);
+        let before = (at(&app), app.focus());
+        assert_eq!(ctrl(&mut app, 'o'), []);
+        assert_eq!((at(&app), app.focus()), before, "at {width}");
+        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+        ctrl(&mut app, 'o');
+        assert_eq!(app.place_lit(), Place::Waiting, "at {width}");
+        assert_eq!(app.focus(), Focus::Within, "at {width}");
+    }
 }
 
 /// The views are a step of their own there, and the places have the whole
@@ -74,24 +88,36 @@ fn enter_goes_in_and_esc_comes_out_and_goes_no_further() {
 #[test]
 fn a_narrow_terminal_has_the_places_a_step_out_of_the_views() {
     let mut app = on_shop(80);
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.place_lit(), in_project("shop"), "nothing");
+    for key in [KeyCode::Down, KeyCode::Up] {
+        press(&mut app, key);
+        assert_eq!(app.place_lit(), in_project("shop"), "nothing");
+        assert!(app.page_on_screen());
+    }
     press(&mut app, KeyCode::Right);
     assert_eq!(app.view_lit(), Some(View::Chat));
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.keys_on(), Focus::Places);
+    assert_eq!(app.focus(), Focus::Places);
+    assert!(!app.page_on_screen(), "the places are in its stead");
     press(&mut app, KeyCode::Right);
     assert_eq!(app.view_lit(), Some(View::Chat), "it has no views in view");
     press(&mut app, KeyCode::Down);
     assert_eq!(app.place_lit(), in_project("checkout"));
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.keys_on(), Focus::Navigating);
+    assert_eq!(app.focus(), Focus::Navigating);
     // A place without views has no step between.
     app.go_to_place(&Place::Knowledge, Focus::Places);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.keys_on(), Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.keys_on(), Focus::Places);
+    assert_eq!(app.focus(), Focus::Places);
+    // And the next one's views are the step into that again.
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        (app.place_lit(), app.focus()),
+        (Place::Factory, Focus::Places)
+    );
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.focus(), Focus::Navigating);
 }
 
 #[test]
@@ -99,7 +125,7 @@ fn a_terminal_that_gets_wider_or_narrower_keeps_the_keys_on_their_step() {
     let mut app = on_shop(120);
     let resized = |app: &mut App, width| {
         app.update(Msg::Resized { width, height: 32 });
-        app.keys_on()
+        app.focus()
     };
     assert_eq!(resized(&mut app, 80), Focus::Navigating, "the views");
     press(&mut app, KeyCode::Esc);
@@ -133,6 +159,83 @@ fn a_place_loads_once_you_have_rested_on_it() {
     press(&mut app, KeyCode::Up);
     let loads = press(&mut app, KeyCode::Enter);
     assert!(loads.contains(&load("shop")), "{loads:?}");
+}
+
+/// The two bots show the same board, `all`: the one you pass picks it, and
+/// it's still to be asked for on the one you rest on.
+#[test]
+fn a_place_you_hurry_to_loads_what_the_one_before_would_have() {
+    let load = |name: &str| Effect::Request(Request::Board(BoardCall::Load(name.into())));
+    let chat = |loads: &[Effect], name: &str| {
+        let asks = |effect: &Effect| matches!(effect, Effect::Request(Request::LoadHistory(chat)) if chat == name);
+        loads.iter().any(asks)
+    };
+    for steps in [2, 3] {
+        let mut app = on_shop(120);
+        app.now_ms = 1_000;
+        for step in 1..=steps {
+            app.now_ms += 100 * step;
+            assert_eq!(press(&mut app, KeyCode::Down), []);
+        }
+        assert!(matches!(app.place_lit(), Place::Bot(_)));
+        app.now_ms += REST_MS;
+        let loads = app.update(Msg::Tick);
+        assert!(loads.contains(&load("all")), "{steps}: {loads:?}");
+        assert!(!loads.contains(&load("checkout")), "{steps}: {loads:?}");
+        assert!(!chat(&loads, "checkout"), "{steps}: {loads:?}");
+        assert_eq!(app.update(Msg::Tick), [], "once");
+    }
+}
+
+/// `esc` leads out to the places, and there the arrows go through them all.
+#[test]
+fn from_a_page_without_views_the_arrows_stay_among_the_places() {
+    for place in [Place::Waiting, Place::Knowledge, Place::Settings] {
+        let mut app = on_shop(80);
+        app.go_to_place(&place, Focus::Within);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus(), Focus::Places, "{place:?}");
+        for _ in 0..9 {
+            press(&mut app, KeyCode::Up);
+            assert_eq!(app.focus(), Focus::Places, "{place:?}");
+        }
+        assert_eq!(app.place_lit(), Place::Waiting);
+        for _ in 0..9 {
+            press(&mut app, KeyCode::Down);
+            assert_eq!(app.focus(), Focus::Places, "{place:?}");
+        }
+        assert_eq!(app.place_lit(), Place::Settings);
+        assert!(!app.page_on_screen(), "{place:?}");
+    }
+}
+
+/// A click on a place shows its page, also where a narrow terminal has the
+/// places over it.
+#[test]
+fn a_click_on_a_place_shows_its_page() {
+    use crate::tui::mouse::tests::click_on;
+    use crate::tui::view::tests::screen;
+    for (name, place) in [
+        ("waiting", Place::Waiting),
+        ("knowledge", Place::Knowledge),
+        ("settings", Place::Settings),
+        ("checkout", in_project("checkout")),
+        ("developer", Place::Bot("developer".into())),
+    ] {
+        let mut app = on_shop(80);
+        app.put_keys(Focus::Places);
+        screen(&app, 80, 32);
+        click_on(&mut app, name);
+        assert_eq!(app.place_lit(), place);
+        assert!(app.page_on_screen(), "{name}");
+        let views = app.views_of(&place);
+        let within = if views.is_empty() {
+            Focus::Within
+        } else {
+            Focus::Navigating
+        };
+        assert_eq!(app.focus(), within, "{name}");
+    }
 }
 
 #[test]
@@ -201,7 +304,7 @@ fn in_the_page_the_arrows_leave_neither_the_place_nor_its_view() {
     let both = [KeyCode::Right, KeyCode::Left];
     for key in both.into_iter().flat_map(|key| [key; 9]) {
         press(&mut app, key);
-        assert_eq!((at(&app), app.keys_on()), (board.clone(), Focus::Within));
+        assert_eq!((at(&app), app.focus()), (board.clone(), Focus::Within));
     }
     press(&mut app, KeyCode::Enter);
     for key in both {

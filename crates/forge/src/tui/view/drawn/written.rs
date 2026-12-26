@@ -219,7 +219,7 @@ fn what_was_written_from_the_factorys_chat_opens_in_the_main_project() {
     assert_eq!(app.current, "shop");
     press(&mut app, KeyCode::Esc);
     let on_its_views = (Screen::ProjectFiles, Focus::Navigating);
-    assert_eq!((app.screen, app.focus), on_its_views);
+    assert_eq!((app.screen, app.focus()), on_its_views);
 }
 
 /// Where it doesn't all fit, what else it did is counted in fewer words

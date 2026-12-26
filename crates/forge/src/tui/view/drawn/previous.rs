@@ -80,7 +80,7 @@ const STATES: &[State] = &[
     }),
     ("The prompt hidden", |size| {
         let mut app = asked(LEAD_CHAT, size);
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         press(&mut app, KeyCode::BackTab);
         ctrl(&mut app, 'p');
         app

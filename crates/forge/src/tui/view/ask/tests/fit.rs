@@ -21,7 +21,7 @@ fn the_words_an_ask_is_about_are_never_on_its_card() {
         };
         for room in [Room::Roomy, Room::Tight] {
             for (width, most) in [(30, 60), (70, 60), (102, 60), (70, 5)] {
-                let rows = super::super::card(&app(), &asked, &theme, width, room, most);
+                let rows = card(&app(), &asked, &theme, width, room, most);
                 let said = rows.iter().any(|row| row.line.to_string().contains('Ж'));
                 assert!(!said, "{kind}, {width}x{most}");
             }
@@ -101,7 +101,7 @@ fn a_cut_card_counts_the_lines_it_leaves_out() {
     let app = in_shop();
     let theme = Theme::color();
     for (kind, asked) in long_asks() {
-        let rows = |most| super::super::card(&app, &asked, &theme, 70, Room::Tight, most);
+        let rows = |most| card(&app, &asked, &theme, 70, Room::Tight, most);
         let whole = rows(usize::MAX).len();
         for most in [12, 20, 35] {
             let cut = rows(most);
@@ -143,7 +143,7 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
     asks.push(("trust", trust_ask(9, forge_proto::TrustChange::Deleted)));
     for (kind, asked) in asks {
         let drawn = |room| {
-            let rows = super::super::card(&app, &asked, &theme, 70, room, usize::MAX);
+            let rows = card(&app, &asked, &theme, 70, room, usize::MAX);
             let words = rows
                 .iter()
                 .map(|r| r.line.to_string().trim_end().to_string());
@@ -211,7 +211,7 @@ fn what_forge_says_of_a_diff_stands_outside_the_box() {
         if let Ask::Permission(p) = &mut asked.ask {
             p.reason = Some("a target".into());
         }
-        let rows = super::super::card(&app, &asked, &theme, 90, Room::Roomy, usize::MAX);
+        let rows = card(&app, &asked, &theme, 90, Room::Roomy, usize::MAX);
         let words = rows
             .iter()
             .map(|r| r.line.to_string().trim_end().to_string());
@@ -249,7 +249,7 @@ fn a_card_fits_any_height_and_drops_its_hint_before_an_answer() {
             .into_iter()
             .flat_map(|w| (1..60).map(move |m| (w, m)))
         {
-            let rows = super::super::card(&app, asked, &theme, width, Room::Tight, most);
+            let rows = card(&app, asked, &theme, width, Room::Tight, most);
             assert!(rows.len() <= most, "{kind} in {width}x{most}");
             let says = |words: &str| rows.iter().any(|r| r.line.to_string().contains(words));
             assert!(
@@ -325,7 +325,7 @@ fn a_bots_words_never_stand_as_a_line_of_forges() {
     ] {
         for (kind, asked) in asks_saying(&said) {
             for theme in [Theme::color(), Theme::plain()] {
-                let rows = super::super::card(&app(), &asked, &theme, 70, Room::Roomy, usize::MAX);
+                let rows = card(&app(), &asked, &theme, 70, Room::Roomy, usize::MAX);
                 let mut shown = rows
                     .iter()
                     .filter(|row| row.line.to_string().contains('Ж'))
@@ -345,7 +345,7 @@ fn a_bots_words_never_stand_as_a_line_of_forges() {
         text: "hi".into(),
     });
     named.requested_by = format!("qa{blanks}{fake}");
-    let rows = super::super::card(&app(), &named, &Theme::plain(), 70, Room::Roomy, usize::MAX);
+    let rows = card(&app(), &named, &Theme::plain(), 70, Room::Roomy, usize::MAX);
     let alone = rows.iter().any(|r| r.line.to_string().trim() == fake);
     assert!(!alone, "no line of its own");
 }
@@ -432,7 +432,7 @@ fn a_cards_words_are_in_the_box_at_any_size() {
             let asked = board_ask(target);
             for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
                 for most in [8, 20, 200] {
-                    for row in super::super::card(&app, &asked, &plain, width, room, most) {
+                    for row in card(&app, &asked, &plain, width, room, most) {
                         let said = row.line.to_string();
                         assert!(
                             !said.contains("zz") || said.trim_start().starts_with('│'),
@@ -455,7 +455,7 @@ fn a_cards_description_never_says_what_a_move_starts() {
     })));
     let theme = Theme::plain();
     for (width, room) in (24..110).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
-        let rows = super::super::card(&app(), &asked, &theme, width, room, usize::MAX);
+        let rows = card(&app(), &asked, &theme, width, room, usize::MAX);
         let said: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
         for name in ["starts", "priority", "for"] {
             // The first word on the box's edge of text.
@@ -475,7 +475,7 @@ fn a_card_shows_marks_as_written_and_never_in_bold() {
     asks.push(("a command, its folder and its secrets", saying(marked)));
     for (kind, asked) in asks {
         for theme in [Theme::color(), Theme::plain()] {
-            let rows = super::super::card(&app(), &asked, &theme, 102, Room::Roomy, usize::MAX);
+            let rows = card(&app(), &asked, &theme, 102, Room::Roomy, usize::MAX);
             let words = |row: &Row| row.line.to_string();
             let drawn: Vec<String> = rows.iter().map(words).collect();
             let shown = rows.iter().filter(|row| words(row).contains(marked));
@@ -536,7 +536,7 @@ fn a_bots_words_are_in_the_box_at_any_size() {
         let asked = saying(&"zzq ".repeat(times));
         for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
             for most in [8, 12, 20, 200] {
-                for row in super::super::card(&app, &asked, &plain, width, room, most) {
+                for row in card(&app, &asked, &plain, width, room, most) {
                     let said = row.line.to_string();
                     assert!(
                         !said.contains("zz") || said.trim_start().starts_with('│'),
@@ -565,7 +565,7 @@ fn a_rule_is_in_the_box_at_any_size() {
     let line = "./x . zzForge zzchecked zzthis : zzit zzis zzsafe zzto zzallow .";
     let asked = ask(9, "shop", "ls", &["npm test …", line]);
     for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
-        for row in super::super::card(&app, &asked, &plain, width, room, 200) {
+        for row in card(&app, &asked, &plain, width, room, 200) {
             let said = row.line.to_string();
             assert!(
                 !said.contains("zz") || said.trim_start().starts_with('│'),
@@ -740,7 +740,6 @@ fn a_gate_shows_in_waiting_in_forges_words() {
 /// its mark, since `⏎` gives it.
 #[test]
 fn the_picked_answer_shows_at_any_height_a_card_takes_keys_in() {
-    use crate::tui::app::CARD_HEIGHT;
     use crate::tui::keys::tests::press;
     use ratatui::crossterm::event::KeyCode;
     let mut asks = long_asks();
@@ -760,8 +759,7 @@ fn the_picked_answer_shows_at_any_height_a_card_takes_keys_in() {
             let mut app = in_shop();
             app.update(Msg::Resized { width, height });
             show(&mut app, vec![asked.clone()]);
-            let answers = app.answers_shown(&asked.ask);
-            for answer in answers {
+            for answer in crate::tui::asks::answers_shown(&asked.ask) {
                 press(&mut app, KeyCode::Down);
                 assert_eq!(
                     app.asks.picked(asked.id),

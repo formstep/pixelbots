@@ -9,8 +9,10 @@ use crate::tui::keys::tests::{ctrl, hint_line, press, run, with_bots};
 use crate::tui::settings::Setting;
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::view::tests::{flat, screen};
+use crate::tui::waiting::Item;
 use forge_proto::{RunStatus, RunSummary, WaitReason};
 use ratatui::crossterm::event::KeyCode;
+use std::time::Instant;
 
 fn told(go_on_after_limit: bool) -> Msg {
     Msg::MacSettings(Ok(MacSettings { go_on_after_limit }))
@@ -184,7 +186,7 @@ fn y_lets_every_run_go_on_that_the_item_counted_and_no_other_key_does() {
     assert!(hint_line(&app).starts_with(keys), "{}", hint_line(&app));
     app.drawn(Instant::now());
     assert_eq!(press(&mut app, KeyCode::Char('y')), [], "just come up");
-    settle_item(&mut app);
+    settle(&mut app);
     for key in ['n', 'r', 'd', 'o'] {
         assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
     }
@@ -198,7 +200,7 @@ fn y_lets_every_run_go_on_that_the_item_counted_and_no_other_key_does() {
     assert_eq!(press(&mut app, KeyCode::Char('y')), let_go(&[3, 4]));
     app.drawn(Instant::now());
     assert_eq!(press(&mut app, KeyCode::Char('y')), [], "it says 3 now");
-    settle_item(&mut app);
+    settle(&mut app);
     assert_eq!(press(&mut app, KeyCode::Char('y')), let_go(&[3, 4, 7]));
 
     // One that goes leaves the rest as settled as they were.
@@ -209,12 +211,6 @@ fn y_lets_every_run_go_on_that_the_item_counted_and_no_other_key_does() {
     assert_eq!(app.waiting(), 0, "the item goes with its last run");
 }
 
-/// The item has been on screen long enough to take keys.
-fn settle_item(app: &mut App) {
-    app.after_limit.drawn = None;
-    settle(app);
-}
-
 #[test]
 fn an_opened_card_whose_run_may_go_on_takes_y_and_stops_it() {
     let mut app = at_work();
@@ -223,7 +219,7 @@ fn an_opened_card_whose_run_may_go_on_takes_y_and_stops_it() {
         run.status = RunStatus::Waiting;
         run.wait_reason = Some(WaitReason::GoOn);
     });
-    app.focus = Focus::Within;
+    app.put_keys(Focus::Within);
     let footer = hint_line(&app);
     assert!(footer.contains("y go on · ^c stop it"), "{footer}");
     assert_eq!(press(&mut app, KeyCode::Char('y')), let_go(&[7]));
@@ -235,7 +231,7 @@ fn an_opened_card_whose_run_may_go_on_takes_y_and_stops_it() {
     assert_eq!(app.composer.text(), "y");
 
     let mut works = at_work();
-    works.focus = Focus::Within;
+    works.put_keys(Focus::Within);
     assert_eq!(press(&mut works, KeyCode::Char('y')), [], "it works");
     assert!(!hint_line(&works).contains("go on"));
 }

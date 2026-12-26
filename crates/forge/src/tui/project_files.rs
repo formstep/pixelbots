@@ -9,6 +9,7 @@
 
 use super::app::{App, Connection, Effect, Focus, Request, Screen};
 use super::page_prompt::{About, Said};
+use super::places::{Place, View};
 use super::view::{self, Reading};
 use forge_proto::{EventRecord, FileChanged, FileDetail, FileInfo, LEAD_CHAT};
 use serde::Deserialize;
@@ -56,6 +57,9 @@ pub struct ProjectFiles {
     pub from: usize,
     /// The file your draft was about is removed, and you lit none since.
     adrift: bool,
+    /// You turned to another chat since a list was asked for: what's known of
+    /// the files it names may be old.
+    old: bool,
 }
 
 /// What's known of one project's files.
@@ -161,9 +165,26 @@ impl App {
         Some(Effect::Request(Request::ProjectFiles(call)))
     }
 
+    /// You turned to another chat: what's known of the files it names may be
+    /// old by now.
+    pub(super) fn files_may_be_old(&mut self) {
+        self.project_files.old = true;
+    }
+
+    /// Ask for those files if what's known of them may be old, or if they
+    /// aren't known.
+    pub(super) fn load_old_files(&mut self) -> Option<Effect> {
+        let old = std::mem::take(&mut self.project_files.old);
+        if old || !self.files_are_listed() {
+            self.load_files_written_here()
+        } else {
+            None
+        }
+    }
+
     /// Whether those files were listed, the last time they were asked for
     /// too.
-    pub(super) fn files_are_listed(&self) -> bool {
+    fn files_are_listed(&self) -> bool {
         self.files_written_here()
             .is_some_and(|known| known.failed.is_none())
     }
@@ -185,13 +206,11 @@ impl App {
         let Some(project) = all.find_map(|(of, known)| holds(known).then(|| of.clone())) else {
             return Vec::new();
         };
-        let mut effects = self.go_to_project(&project);
         if let Some(known) = self.project_files.of.get_mut(&project) {
             known.lit = Some(number);
         }
         self.read_files_anew();
-        effects.extend(self.show(Screen::ProjectFiles, Focus::Within));
-        effects
+        self.go_to_view(&Place::Project(project), Some(View::Files), Focus::Within)
     }
 
     /// You come to a project's files: the lit one is read from its top.
@@ -250,7 +269,7 @@ impl App {
             return Vec::new();
         }
         if none_left {
-            self.turn_to(Screen::Project, self.focus);
+            self.turn_to(Screen::Project, self.focus());
         }
         if gone.is_some() {
             self.lit_file_removed();

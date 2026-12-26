@@ -327,6 +327,7 @@ mod tests {
             }],
         )));
         for width in BESIDE {
+            app.update(Msg::Resized { width, height: 40 });
             let text = screen(&app, width, 40);
             for said in ["routines", "off after failing"] {
                 assert!(text.contains(said), "{said}: {text}");
@@ -582,6 +583,7 @@ mod tests {
         ];
         let its_line = ["review         on ", "on a commit to main  on "];
         for (width, line) in BESIDE.into_iter().zip(its_line) {
+            app.update(Msg::Resized { width, height: 44 });
             let text = screen(&app, width, 44);
             for said in stays.iter().chain(&machinery).chain([&line]) {
                 assert!(text.contains(said), "{said}: {text}");

@@ -3,13 +3,11 @@
 //! whether they may go on. The words of Forge's line in the chat are here
 //! too, as they go by the switch.
 
-use super::app::{App, CARD_SETTLE, Effect, Request};
-use super::waiting::Item;
-use forge::runs::{asks_to_go_on, may_go_on};
+use super::app::{App, Effect, Request};
+use forge::runs::asks_to_go_on;
 use forge::text::clean;
 use forge::when::{date, near};
 use forge_proto::MacSettings;
-use std::time::Instant;
 
 /// The switch, as far as this TUI knows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,9 +25,6 @@ pub enum Switch {
 #[derive(Debug, Default)]
 pub struct AfterLimit {
     pub switch: Switch,
-    /// The runs that Waiting's item counted when it was last drawn, and since
-    /// when it counts none but these.
-    drawn: Option<(Vec<u64>, Instant)>,
 }
 
 impl App {
@@ -55,35 +50,12 @@ impl App {
         vec![Effect::Request(Request::SetMacSettings(settings))]
     }
 
-    /// The screen was drawn at `at`, `shown` if a card on it could be seen
-    /// whole: Waiting's item starts settling when it's first there, and again
-    /// once it counts a run more.
-    pub(super) fn may_go_on_drawn(&mut self, shown: bool, at: Instant) {
-        let lit = self.waiting_selected() == Some(Item::GoOn);
-        let shown = shown && lit && self.lit_is_whole();
-        let runs = may_go_on(&self.runs).into_iter().map(|run| run.number);
-        let runs: Vec<u64> = runs.filter(|_| shown).collect();
-        self.after_limit.drawn = match self.after_limit.drawn.take() {
-            _ if runs.is_empty() => None,
-            Some((was, since)) if runs.iter().all(|run| was.contains(run)) => Some((runs, since)),
-            _ => Some((runs, at)),
-        };
-    }
-
-    /// Forget when Waiting's item was first drawn, as if it just came.
-    pub(super) fn go_on_unseen(&mut self) {
-        self.after_limit.drawn = None;
-    }
-
     /// `y` on Waiting's item: the runs it counted go on, and none that came
     /// since.
     pub(super) fn let_them_go_on(&self) -> Vec<Effect> {
-        match &self.after_limit.drawn {
-            Some((runs, since)) if since.elapsed() >= CARD_SETTLE => {
-                vec![Effect::Request(Request::GoOn(runs.clone()))]
-            }
-            _ => Vec::new(),
-        }
+        let asked = self.asked_to_go_on().map(<[u64]>::to_vec);
+        let go_on = asked.map(|runs| Effect::Request(Request::GoOn(runs)));
+        go_on.into_iter().collect()
     }
 
     /// The open card's run, if it asks whether it may go on: its page is in
