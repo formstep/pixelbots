@@ -4,6 +4,7 @@
 # The iPhone app: what XcodeGen and SwiftPM make, and your own team and app id.
 /apps/ios/Forge.xcodeproj/
 /apps/ios/build/
+/apps/ios/phone/target/
 /apps/ios/Config/Local.xcconfig
 /apps/ios/Packages/*/.build/
 /apps/ios/Packages/*/.swiftpm/

@@ -1,0 +1,62 @@
+# crates/forge-phone for Swift (docs/spec-relay.md §4.3). It's a workspace of
+# its own: UniFFI writes `unsafe` code, which the workspace of crates/ forbids.
+[workspace]
+
+[package]
+name = "forge-phone-swift"
+description = "forge-phone for the iPhone app: UniFFI exports, and nothing else."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[lib]
+# The static one goes in the app, the other in the tests.
+crate-type = ["staticlib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+required-features = ["bindgen"]
+
+[features]
+# Writing the Swift file: the app holds none of it.
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+forge-phone = { path = "../../../crates/forge-phone" }
+thiserror = "2"
+uniffi = "0.33"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The levels of the workspace of crates/, but for `unsafe`: what UniFFI writes
+# passes, and what a hand writes doesn't.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+redundant_lifetimes = "warn"
+unused_lifetimes = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+dbg_macro = "warn"
+map_err_ignore = "warn"
+todo = "warn"
+unwrap_used = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+# It's in every copy of the app.
+lto = true
+
+[profile.release.build-override]
+# Stripped, a macro's library can't be loaded on macOS 27 ("mis-aligned
+# LINKEDIT string pool"), and rustc says it can't find the crate.
+strip = false

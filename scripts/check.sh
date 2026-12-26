@@ -79,7 +79,9 @@ dependencies() {
     echo "cargo-deny isn't installed: cargo install --locked cargo-deny"
     return 1
   fi
-  cargo deny check
+  cargo deny check || return 1
+  # With a list of its own, for UniFFI's license.
+  cargo deny --manifest-path apps/ios/phone/Cargo.toml check
 }
 
 # The extension, in a Chrome of its own: no test of Rust runs its code. Its
@@ -107,11 +109,21 @@ ios_package() {
   bash apps/ios/scripts/test.sh
 }
 
+# forge-phone for the app: a workspace of its own, which the steps above
+# don't see. Building it for an iPhone is the app's script's.
+phone_package() {
+  local at=(--manifest-path apps/ios/phone/Cargo.toml)
+  cargo fmt "${at[@]}" --check &&
+    cargo clippy "${at[@]}" --all-targets --all-features --locked -- -D warnings &&
+    cargo test "${at[@]}" --locked --no-fail-fast
+}
+
 step "format" cargo fmt --all --check
 step "file size" file_size
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast
 step "relay" relay
+step "phone package" phone_package
 step "ios package" ios_package
 step "Forge extension" extension
 step "oldest Rust" oldest_rust
