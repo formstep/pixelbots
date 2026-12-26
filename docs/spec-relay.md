@@ -786,7 +786,7 @@ code's alphanumeric set. It encodes these bytes and nothing after them:
 | 16 | 32 | the hash of the Mac's key |
 | 48 | 16 | the pairing secret |
 | 64 | 1 | N, the length of the relay's address: 4 to 100 |
-| 65 | N | the relay's address in ASCII, lowercase: a host name, with `:port` when it isn't 443 |
+| 65 | N | the relay's address in ASCII, lowercase: a host name, with `:port` when it isn't 443 (for `localhost` and `127.0.0.1`, which are reached by `ws`, when it's neither 443 nor 80) |
 
 The door for pairing isn't in the code but made from the secret, which the relay never sees:
 
@@ -800,8 +800,10 @@ and 45 columns. The longest address makes it 49 modules: 29 lines and 57 columns
 [§5.10](#510-the-tui) says what happens in a smaller terminal.
 
 `parsePairingCode` refuses, each with its own words: another prefix, a character outside the
-alphabet, fewer bytes than 69, a length that isn't 65 + N, N outside 4 to 100, and an address with
-anything but letters, digits, `-`, `.` and `:`.
+alphabet, fewer bytes than 69, a length that isn't 65 + N, N outside 4 to 100, an address with
+anything but small letters, digits, `-`, `.` and `:`, and an address that isn't a host name with at
+most one port. One relay has one spelling, so a port that goes without saying (443), zeros in front
+of a port and a dot at the end of the name are refused too.
 
 ### 4.5 Pairing, step by step
 

@@ -212,12 +212,11 @@ async fn dial(
     longest: usize,
 ) -> Result<WebSocketStream<Box<dyn Stream>>, LinkError> {
     let request = request(relay, path, end, headers).map_err(unreachable)?;
-    let (host, port) = relay.parts();
-    // Bytes that name a door or a pass go over TLS, but on this Mac.
-    let usual = if relay.is_here() { 80 } else { 443 };
-    let tcp = TcpStream::connect((host, port.unwrap_or(usual))).await;
+    let host = relay.host();
+    let tcp = TcpStream::connect((host, relay.port())).await;
     let tcp = tcp.map_err(unreachable)?;
     tcp.set_nodelay(true).map_err(unreachable)?;
+    // Bytes that name a door or a pass go over TLS, but on this Mac.
     let stream: Box<dyn Stream> = if relay.is_here() {
         Box::new(tcp)
     } else {

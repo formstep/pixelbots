@@ -357,12 +357,15 @@ mod tests {
             "relay:65536",
             "relay:x",
             "a:1:2",
+            "relay:443",
+            "relay:0443",
+            "relay:08787",
         ] {
             let refused = with_address(address.as_bytes());
             assert_eq!(refused, Err(AddressError::Port.into()), "{address:?}");
         }
         let code = with_address(b"localhost:8787").unwrap();
-        assert_eq!(code.relay.parts(), ("localhost", Some(8787)));
+        assert_eq!((code.relay.host(), code.relay.port()), ("localhost", 8787));
     }
 
     /// Whatever is pasted: it's refused, or it's a code as Forge writes it.

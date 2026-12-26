@@ -127,7 +127,7 @@ pub(crate) fn named(what_for: &str, secret: &[u8]) -> Id {
 }
 
 /// Where a relay is reached: a host name in lowercase, with `:port` when it
-/// isn't 443.
+/// isn't 443 (on this machine, 80). One relay is written in one way.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
 pub struct RelayAddress(String);
@@ -152,19 +152,31 @@ impl RelayAddress {
         &self.0
     }
 
-    /// The host name, and the port if it names one.
-    pub fn parts(&self) -> (&str, Option<u16>) {
+    pub fn host(&self) -> &str {
+        self.0.split_once(':').map_or(&self.0, |(host, _)| host)
+    }
+
+    pub fn port(&self) -> u16 {
         match self.0.split_once(':') {
-            Some((host, port)) => (host, port.parse().ok()),
-            None => (&self.0, None),
+            Some((_, port)) => port.parse().expect("it was read as a port"),
+            None => usual_port(self.host()),
         }
     }
 
     /// Whether it's this machine, the one place reached without TLS: how
     /// the tests reach a relay.
     pub fn is_here(&self) -> bool {
-        matches!(self.parts().0, "localhost" | "127.0.0.1")
+        is_here(self.host())
     }
+}
+
+fn is_here(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1")
+}
+
+/// The port of an address that names none: `wss`'s, or `ws`'s.
+fn usual_port(host: &str) -> u16 {
+    if is_here(host) { 80 } else { 443 }
 }
 
 impl FromStr for RelayAddress {
@@ -182,8 +194,14 @@ impl FromStr for RelayAddress {
         let (host, port) = text
             .split_once(':')
             .map_or((text, None), |(host, port)| (host, Some(port)));
-        let is_port = |port: &str| port.parse::<u16>().is_ok_and(|port| port != 0);
-        if host.is_empty() || !port.is_none_or(is_port) {
+        // One relay has one spelling: no zeros in front, no port that goes
+        // without saying, no dot at the end.
+        let is_port = |text: &str| {
+            text.parse::<u16>().is_ok_and(|port| {
+                port.to_string() == text && ![0, 443, usual_port(host)].contains(&port)
+            })
+        };
+        if host.is_empty() || host.ends_with('.') || !port.is_none_or(is_port) {
             return Err(AddressError::Port);
         }
         Ok(Self(text.to_string()))
@@ -395,6 +413,16 @@ mod tests {
             ("https://relay.example", AddressError::Character),
             ("Relay.example", AddressError::Character),
             ("relay.example:0", AddressError::Port),
+            // Other spellings of `relay.example`, `localhost` and
+            // `relay.example:8787`.
+            ("relay.example:443", AddressError::Port),
+            ("relay.example:0443", AddressError::Port),
+            ("relay.example.", AddressError::Port),
+            ("localhost:80", AddressError::Port),
+            ("localhost:443", AddressError::Port),
+            ("127.0.0.1:80", AddressError::Port),
+            ("relay.example:08787", AddressError::Port),
+            ("relay.example.:8787", AddressError::Port),
         ] {
             assert_eq!(text.parse::<RelayAddress>(), Err(why), "{text}");
             let as_json = serde_json::from_value::<RelayAddress>(text.into());
@@ -403,6 +431,11 @@ mod tests {
         let here = |text: &str| text.parse::<RelayAddress>().unwrap().is_here();
         assert!(here("localhost:8787") && here("127.0.0.1:8787"));
         assert!(!here("localhost.example") && !here("127.0.0.1.example:80"));
+        let port = |text: &str| text.parse::<RelayAddress>().unwrap().port();
+        assert_eq!(port("relay.example"), 443);
+        assert_eq!(port("relay.example:80"), 80);
+        assert_eq!(port("localhost"), 80);
+        assert_eq!(port("localhost:8787"), 8787);
     }
 
     /// Whatever a socket brings: no frame panics, and one that names a
