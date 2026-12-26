@@ -125,6 +125,7 @@ private struct LineView: View {
                 Text(verbatim: marker)
                     .foregroundStyle(Paint.muted)
                     .frame(minWidth: Space.xl, alignment: .leading)
+                    .accessibilityHidden(marker == Self.bullet)
             }
             if line.rule == .across {
                 Rectangle()
@@ -157,11 +158,14 @@ private struct LineView: View {
         .accessibilityAddTraits(line.isHeading ? .isHeader : [])
     }
 
+    /// It says nothing, so it isn't heard. A number is.
+    private static let bullet = "•"
+
     /// A bullet for a dash, and a number as it's written.
     private var marker: String? {
         guard let first = line.pieces.first, first.look.voice == .marker else { return nil }
         let written = markup.text(first.at)
-        return ["-", "*", "+"].contains(written) ? "•" : "\(written) "
+        return ["-", "*", "+"].contains(written) ? Self.bullet : "\(written) "
     }
 
     private func words(_ ink: Ink) -> AttributedString {

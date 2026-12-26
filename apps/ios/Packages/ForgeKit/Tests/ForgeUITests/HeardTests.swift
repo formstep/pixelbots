@@ -140,6 +140,23 @@ import Testing
         }
     }
 
+    /// A list's bullet says nothing; which step it is does. A Mac's tree has
+    /// no words that can be selected, so the items' own aren't here.
+    @Test func aListIsHeardWithoutItsBullets() async throws {
+        let link = StagedLink(answers: [
+            .channelHistory: #"""
+            [{"seq": 1, "id": "m", "channel": "all", "ts_ms": 1798109000000, "author": "lead",
+              "author_kind": "bot", "approval": null,
+              "text": "- One\n  - Two\n\n1. First\n2. Second"}]
+            """#
+        ], isWriting: false)
+        let session = try await Demo(link: link).session
+        let heard = try await Stage(FirstScreen(session: session, tab: .lead), of: session).heard()
+        let labels = heard.map(\.label)
+        #expect(!labels.contains { $0.contains("•") }, "\(labels)")
+        #expect(labels.contains("1. ") && labels.contains("2. "), "\(labels)")
+    }
+
     /// The dot says something new in the lead's chat, which is in view while
     /// its tab is in front.
     @Test(arguments: ["all", "@lead"])
