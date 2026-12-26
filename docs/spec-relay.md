@@ -9,8 +9,9 @@ The ADR's names, methods and limits are kept. Where this file needs more than th
 marked **Unconfirmed** where it stands, and listed with how to find out in
 [§15](#15-what-couldnt-be-confirmed).
 
-Built so far: R1 of [§12](#12-milestones), the relay alone, deployed nowhere. "Today" means the
-code on `main` at `9d880efa`.
+Built so far: R1 and R2 of [§12](#12-milestones), the relay alone, deployed nowhere, and
+`forge-phone` with a fake phone; forged knows no phone yet. "Today" means the code on `main` at
+`9d880efa`.
 
 ---
 
@@ -101,8 +102,7 @@ relay/
 ```
 
 `wire.ts` and `crates/forge-phone/src/relay.rs` hold the same numbers and names; `cases.json` is what
-keeps them the same. Until R2 makes `forge-phone`, the Rust ones are in
-`crates/forge-testkit/src/relay/wire.rs`.
+keeps them the same.
 
 `@cloudflare/vitest-plugin` is the new name of `@cloudflare/vitest-pool-workers`, which gets no more
 updates. It brings the same `workerd` as the pinned `wrangler`, and the two are updated together.
@@ -648,10 +648,15 @@ crates/forge-phone/src/
 ├── tls.rs        the two rustls configs and their verifiers (§4.2)
 ├── channel.rs    Channel: bytes in, bytes out, lines in, lines out
 ├── pairing.rs    the pairing code's text, the pairing door, the six digits (§4.4, §4.5)
-├── answer.rs     the bytes a phone signs for an answer, and their check (§6.2)
+├── answer.rs     the bytes a phone signs for an answer (§6.2); `PublicKey::signed` checks them
 ├── relay.rs      routes, headers, frames, control messages, close codes, sizes (§3.3 to §3.6)
 └── link.rs       feature `link`: the WebSocket to a relay with tokio, for forged and the fake phone
 ```
+
+`link` has a `MacLink` with an `Outbox` that any task may send by, and a `PhoneLink` with its
+`Channel` in it. Both ping, and end with a `LinkError` that says how: refused with an HTTP status,
+closed with a code of [§3.6](#36-what-it-answers-when-somethings-wrong), silent, lost, or ended by
+the TLS inside. When to connect again is the caller's.
 
 **It does no I/O.** Without `link` the crate has no socket, clock or thread: bytes are handed in
 and taken out. The app drives it with `URLSessionWebSocketTask` and forged with tokio, and a test
@@ -675,7 +680,8 @@ impl Channel {
     pub fn to_send(&mut self) -> Option<Vec<u8>>;
     /// Queue one line of the protocol. An error before the handshake is done.
     pub fn send_line(&mut self, line: &str) -> Result<(), Error>;
-    /// The next whole line from the peer, without its newline.
+    /// The next whole line from the peer, without its newline. `Closed` once the peer has ended the
+    /// connection as TLS does and every line was taken; while it's `None`, a socket that ends was cut.
     pub fn next_line(&mut self) -> Result<Option<String>, Error>;
     pub fn is_open(&self) -> bool;
     /// The peer's key once the handshake is done; on the pairing door, the key that asks.
@@ -703,13 +709,15 @@ hashes with SHA-256 and gives DER, the form TLS wants. `Error` has the cases a c
 **Where it sits.** `forged` depends on it with `link`. The client `forge` doesn't: forged hands it
 the pairing code's text, and the client only draws it. Its row in forge-rust-style's table:
 `forge-phone` may depend on rustls, aws-lc-rs, sha2, serde, serde_json and thiserror, with `link`
-also tokio and tokio-tungstenite, and on no crate of Forge.
+also tokio, tokio-tungstenite, futures-util, tokio-rustls and rustls-platform-verifier (the last
+two are reqwest's way of speaking TLS and of asking the system's roots), and on no crate of Forge.
 
 **To Swift.** The app gets it through `apps/ios/phone`, a crate `forge-phone-swift` that holds only
 [UniFFI](https://mozilla.github.io/uniffi-rs/latest/swift/overview.html) exports and decides
 nothing. It's outside `crates/` and has a `[workspace]` of its own, because UniFFI writes `unsafe`
 code and the workspace forbids it (`unsafe_code = "forbid"`, which no crate can lift for itself);
-no `unsafe` is written there by hand. How the Swift package is built from it (sources, header and
+no `unsafe` is written there by hand (`unsafe_code = "deny"` there, which passes what UniFFI writes
+and fails on ours). How the Swift package is built from it (sources, header and
 module map from
 [`uniffi-bindgen-swift`](https://mozilla.github.io/uniffi-rs/latest/swift/uniffi-bindgen-swift.html),
 for the device and the simulator) is the app's spec's. What Swift sees:
@@ -733,19 +741,29 @@ protocol PhoneSigner: AnyObject, Sendable {         // Signs, which the app impl
 
 struct PairingCode { var relay: String; var place: Data; var mac: Data; var secret: Data; var door: Data }
 func parsePairingCode(text: String) throws -> PairingCode                                      // §4.4
-func pairingDigits(mac: Data, connectionKey: Data, answerKey: Data?, secret: Data) -> String   // §4.5
+func pairingDigits(mac: Data, connectionKey: Data, answerKey: Data?,
+                   secret: Data) throws -> String                                              // §4.5
 enum PhoneAnswer { case once, deny }
 func answerMessage(mac: Data, factory: String, approval: UInt64, answer: PhoneAnswer,
                    shown: Data, requestId: String) throws -> Data                              // §6.2
 
-enum PhoneError: Error {
-    case wrongKey, handshake(String), notOpen, lineTooLong, notText, closed, signing, badCode(String)
+enum PhoneError: Error {                            // UniFFI writes an error's cases with a capital
+    case WrongKey, Handshake(String), NotOpen, LineTooLong, NotText, Closed, Signing,
+         BadCode(String), BadValue(String)
 }
-// and the relay's paths, header names and close codes (§3.3, §3.6) as constants
+
+struct RelayWire { … }                              // §3.3, §3.4: phonePath, healthPath, placeHeader,
+func relayWire() -> RelayWire                       // doorHeader, pingEvery, pongWithin, handshakeWithin,
+                                                    // longestMessage
+func closeReason(code: UInt16) -> CloseReason?      // §3.6: .door, .noMac, .again, …; nil for any other
+func relayRefusal(status: UInt16) -> RelayRefusal?  // §3.6: .notFound, .slowDown, …
 ```
 
-`PhoneSigner` is a [trait Swift implements](https://mozilla.github.io/uniffi-rs/latest/foreign_traits.html).
-Every call returns at once, and a `PhoneChannel` may be called from any thread, one call at a time.
+`BadValue` is a mistake of the app: a key that's none, a hash or a secret of another length, a
+request's id that's no UUID. `PhoneSigner` is a
+[trait Swift implements](https://mozilla.github.io/uniffi-rs/latest/foreign_traits.html); whatever
+its `sign` throws is `Signing`. It's called while its channel works, so it doesn't call the channel
+back. Every call returns at once, and a `PhoneChannel` may be called from any thread, one call at a time.
 Nothing asynchronous crosses the border. The app's loop: on a binary message call `received`, then
 take lines with `nextLine` until it gives none, then send every `toSend` as a binary message; after
 `sendLine`, send every `toSend`.
@@ -823,7 +841,7 @@ anything but letters, digits, `-`, `.` and `:`.
    The app shows the digits once its hello is sent. The Mac asks:
    `iPhone 15 asks to be paired. Does it show 483 921?   y pair   n refuse`.
 7. **`y`.** forged writes the phone into `phone.toml` with a number, its name, its two public keys
-   and a new door, closes the pairing door, opens the phone's, and answers the hello:
+   and a new door, opens that door beside the pairing door, and answers the hello:
 
    ```json
    {"jsonrpc":"2.0","id":1,"result":{
@@ -832,7 +850,10 @@ anything but letters, digits, `-`, `.` and `:`.
      "paired":{"number":1,"door":"<32 hex>"}}}
    ```
 
-   Then it closes the channel, and the app connects again by its own door. forged waits up to 30
+   Then it ends the channel's TLS and closes the pairing door once the relay says the channel is
+   closed, or after 2 seconds. Not before: with a door the relay closes the socket that came by it,
+   and the answer would be lost on the way. A second connection by the pairing door gets nothing
+   meanwhile. The app connects again by its own door. forged waits up to 30
    seconds for that first connection. If it doesn't come (the answer was lost on the way), forged
    removes the phone again and says "the phone didn't come back; start again", and the app, which
    got no answer, drops its keys and says the same. Only then is `forge phone pair` done:
@@ -1828,11 +1849,14 @@ and none is ever removed or weakened.
 
   A case one relay can't take is marked for which (the limit for each address exists only with
   Cloudflare's binding), so a mark is visible and not a silent skip.
-- **The fake phone.** `forge-fake-phone` is a binary of `forge-phone` (with `link`), as
-  `forge-fake-claude` is one of the tests' model. Its keys are files where a phone has the Secure
-  Enclave: `pair <code>`, `call <method> <params>`, `listen`, `put <file>`,
-  `answer <id> once|deny`. `forge_testkit::phone` is the same as a library. With it every milestone
-  before the app can be tried by hand and by test.
+- **The fake phone.** `forge-fake-phone` is a binary of `forge-testkit`, as `forge-fake-claude` is
+  one of the tests' model: `pair <code>`, `call <method> [params]`, `listen <params>`, and with the
+  steps that build forged's side of them `put <file>` (R8) and `answer <id> once|deny` (R9). Its keys
+  are files where a phone has the Secure Enclave, in `$FORGE_HOME/fake-phone`, and it doesn't run
+  without `FORGE_HOME`. So it isn't in `forge-phone`, whose code the app and forged hold.
+  `forge_testkit::fake_phone` is the same as a library. With it every milestone before the app can
+  be tried by hand and by test. `forge_testkit::fake_mac` is a Mac's end that answers what a test
+  tells it, for what needs no forged.
 - **A fake gateway** (the mock HTTP server the GitHub tests use) stands in for `/v1/push` in
   forged's tests; the gateway's own tests mock Apple.
 
@@ -1865,8 +1889,10 @@ relay() {
 }
 
 phone_package() {
-  cargo clippy --manifest-path apps/ios/phone/Cargo.toml --all-targets --locked -- -D warnings &&
-    cargo test --manifest-path apps/ios/phone/Cargo.toml --locked
+  local at=(--manifest-path apps/ios/phone/Cargo.toml)
+  cargo fmt "${at[@]}" --check &&
+    cargo clippy "${at[@]}" --all-targets --all-features --locked -- -D warnings &&
+    cargo test "${at[@]}" --locked --no-fail-fast
 }
 
 step "relay" relay
@@ -2007,7 +2033,7 @@ Listed for when this is built. None is made now.
 
   ```sh
   (cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)   # the relay, in workerd on this Mac
-  cargo run -p forge-phone --features link --bin forge-fake-phone -- pair <code>   # a phone without an iPhone
+  cargo run -p forge-testkit --bin forge-fake-phone -- pair <code>   # a phone without an iPhone
   ```
 
   and "Never deploy the relay, change its secrets or send a notification without Onur's OK."
@@ -2021,7 +2047,7 @@ Listed for when this is built. None is made now.
   ```
 
 - **forge-rust-style,** the table of who may depend on what, gets
-  `| forge-phone | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with link: tokio, tokio-tungstenite. No crate of Forge, no clock |`,
+  `| forge-phone | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with link: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Forge; without link no clock and no I/O |`,
   `forged`'s "everything above" then includes it. `forge`'s row stays as it is: it draws the QR
   code from the text forged gives it, with `qrcode`, which is no crate of Forge.
   The rule on `unsafe` gets: "`apps/ios/phone` is outside the workspace because UniFFI writes

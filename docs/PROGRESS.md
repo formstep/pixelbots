@@ -337,7 +337,8 @@ To the real factory:
 
 - [x] The riskiest part, tried on 2026-12-26: rustls, aws-lc-rs and UniFFI build for an iPhone and
   run in the simulator, called from Swift; `ring` isn't needed (spec-ios §17)
-- [ ] R2: `forge-phone`, the keys and TLS, and a fake phone
+- [x] R2: `forge-phone`, the keys and TLS, and a fake phone (#205); `crates/forge-phone/**` and
+  `apps/ios/phone/**` in `forge/forge.toml`'s `never_paths` are Onur's to add
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
 - [ ] R4: the hosted relay, deployed by Onur
 - [ ] I6 with R10: the Swift package, pairing, and the real factory, read only

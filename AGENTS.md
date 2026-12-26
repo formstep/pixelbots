@@ -44,7 +44,8 @@ forge/            the factory whose bots develop Forge, `forge-dev` by its id (s
                   skills, glossary, ADRs. The client is crates/forge/
 relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on workerd
 apps/ios/         the iPhone app: SwiftUI over the Swift package ForgeKit; PRODUCT.md and
-                  DESIGN.md are `ios-designer`'s
+                  DESIGN.md are `ios-designer`'s; phone/ is forge-phone for Swift, a Cargo
+                  workspace of its own
 docs/             spec.md, spec-ios.md (the iPhone app), HANDOFF.md, PROGRESS.md, design/ (mockups
                   of the TUI, and of the iPhone app in design/ios/)
 scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
@@ -64,12 +65,14 @@ bash scripts/check.sh            # all of these, the Forge extension in Google C
                                  # cargo-deny; from a clean worktree
 (cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)   # the relay, in workerd on this Mac
 bash apps/ios/scripts/test.sh    # the iPhone app's ForgeKit, on this Mac: no Xcode project, no simulator
+cargo test --manifest-path apps/ios/phone/Cargo.toml --locked    # forge-phone for Swift: `--workspace` doesn't see it
 
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
 cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
 cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots, `forge` suggests them
 cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
+cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```
 
 `FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
