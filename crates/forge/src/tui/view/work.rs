@@ -5,9 +5,9 @@
 
 use super::chat::told;
 use super::panes::Listing;
-use super::project::{state_now, style_of};
+use super::project::{state_now, style_of, unread};
 use super::rows::{Row, paint};
-use super::text::{tail_cut, wrap, wrap_under};
+use super::text::{tail_cut, wrap};
 use super::words::{EDGE, HANG};
 use super::{MARGIN, Theme, airy, avatar, lit};
 use crate::tui::app::App;
@@ -15,7 +15,7 @@ use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Standing, Task, of_run};
 use forge::cards::{State, column};
 use forge::columns::wide;
-use forge::text::{clean, one_line};
+use forge::text::{card_of, clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -114,19 +114,15 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
     }
 }
 
-/// What stands for a list that's empty: that it isn't loaded, that it can't
-/// be, or what will be there.
+/// What stands for a list that's empty: why it isn't loaded, or what will be
+/// there.
 fn nothing(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let (mark, says, style) = match (&app.board.info, &app.board.failed) {
-        (None, Some(why)) => ("× ", format!("can't be read: {}", one_line(why)), t.bad),
-        (None, None) => ("", "loading…".into(), t.muted),
-        (Some(_), _) => {
-            let says = format!("What {} works on stands here.", clean(&app.work.bot));
-            ("", says, t.muted)
-        }
-    };
-    let lines = wrap_under(mark, &says, width).into_iter();
-    lines.map(|line| Row::text(MARGIN, line, style)).collect()
+    if app.board.info.is_none() {
+        return unread(app, t, width);
+    }
+    let says = format!("What {} works on stands here.", clean(&app.work.bot));
+    let lines = wrap(&says, width).into_iter();
+    lines.map(|line| Row::text(MARGIN, line, t.muted)).collect()
 }
 
 /// The parts of a project's list that a blank row stands between.
@@ -176,6 +172,13 @@ impl Drawn<'_> {
                 let number = format!("#{}", card.number);
                 (number, one_line(&card.title), state_now(app, card))
             }
+            Task::Answer(card, run) => {
+                let number = format!("#{}", card.number);
+                (number, one_line(&card.title), Some(of_run(run)))
+            }
+            Task::Run(run) if card_of(&run.channel).is_some() => {
+                (clean(&run.channel), String::new(), Some(of_run(run)))
+            }
             Task::Run(run) => {
                 let name = run
                     .routine
@@ -189,7 +192,7 @@ impl Drawn<'_> {
         let (says, style) = match (&state, task) {
             (Some(state), _) => (self.says(state), style_of(state, t)),
             (None, Task::Card(card)) => (column(&card.place().column), t.muted),
-            (None, Task::Run(_)) => (String::new(), t.muted),
+            (None, Task::Answer(..) | Task::Run(_)) => (String::new(), t.muted),
         };
         let title = if number.is_empty() {
             title

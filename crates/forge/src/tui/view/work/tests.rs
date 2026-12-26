@@ -82,4 +82,8 @@ fn a_bot_with_nothing_to_do_says_what_will_stand_here() {
     assert!(shown.contains("What qa works on stands here."), "{shown}");
     app.board.info = None;
     assert!(screen(&app, 120, 32).contains("loading…"));
+    // As a project's board says it: nothing loads until Forge is back.
+    app.update(Msg::Disconnected);
+    let shown = screen(&app, 120, 32);
+    assert!(shown.contains("Forge stopped, and is"), "{shown}");
 }

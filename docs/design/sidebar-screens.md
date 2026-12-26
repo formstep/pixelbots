@@ -466,7 +466,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   the name have a row of their own, and the list starts at the margin.
 - **A row** is at most 100 cells wide: number and title at the left, state at the right. A title that doesn't
   fit is cut with `…`, never its number or the state.
-- **Its cards** are those assigned to it, and the one its run is on if that's somebody else's.
+- **Its cards** are those assigned to it, and the one its run is on if that's somebody else's. A run that
+  only answers in a card's comments counts too: the card has one row, with that run's state and words until
+  it ends. A card that isn't loaded is its number alone, never `chat`.
 - **Their order:** projects with work under way first, then as in the sidebar. In a project: at work; what
   failed, asks you or is finished; ready; backlog; then the three done last and `↓ 6 more`, which `⏎` opens.
 - **Under a card at work:** the bot's last message behind `│`, what the run did, and its newest command. Under a

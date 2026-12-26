@@ -8,6 +8,7 @@ use super::memory::MemoryTab;
 use super::places::{Place, View};
 use super::roll_call;
 use forge::cards::{State, ended, shown, state};
+use forge::text::card_of;
 use forge_proto::{Actor, BotInfo, BotStatus, CardColumn, CardInfo, RunStatus, RunSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::HashSet;
@@ -52,14 +53,17 @@ pub enum Standing {
 #[derive(Debug, Clone, Copy)]
 pub enum Task<'a> {
     Card(&'a CardInfo),
+    /// A card it doesn't work on now, with its run that answers there.
+    Answer(&'a CardInfo, &'a RunSummary),
+    /// A run without a card, or one that answers on a card that isn't loaded.
     Run(&'a RunSummary),
 }
 
 impl Task<'_> {
     pub fn item(&self) -> Item {
         match self {
-            Self::Card(card) => Item::Card(card.number),
-            Self::Run(run) => Item::Run(run.number),
+            Self::Card(card) | Self::Answer(card, _) => Item::Card(card.number),
+            Self::Run(run) => card_of(&run.channel).map_or(Item::Run(run.number), Item::Card),
         }
     }
 
@@ -67,7 +71,7 @@ impl Task<'_> {
         let state = match self {
             Self::Card(card) if card.column == CardColumn::Done => return Standing::Done,
             Self::Card(card) => state(card),
-            Self::Run(run) => Some(of_run(run)),
+            Self::Answer(_, run) | Self::Run(run) => Some(of_run(run)),
         };
         match (state, self) {
             (Some(State::Run { status, .. } | State::Workflow { status, .. }), _) => match status {
@@ -84,7 +88,7 @@ impl Task<'_> {
     }
 }
 
-/// How a run without a card stands, as a card says it of its own.
+/// How a run stands that works on no card, as a card says it of its own.
 pub fn of_run(run: &RunSummary) -> State {
     State::Run {
         number: run.number,
@@ -164,22 +168,33 @@ impl App {
 
     fn work_in<'a>(&'a self, project: Option<&'a str>) -> InPlace<'a> {
         let bot = self.work.bot.as_str();
-        let its = |card: &&CardInfo| {
-            let assigned = card.assignee == Some(Actor::Bot(bot.into()));
+        let its = |card: &'a CardInfo| {
             let runs = card.run.as_ref();
-            let runs = runs.is_some_and(|run| run.bot == bot && !ended(run.status));
-            Some(card.project.as_str()) == project && (assigned || runs)
+            if runs.is_some_and(|run| run.bot == bot && !ended(run.status)) {
+                return Some(Task::Card(card));
+            }
+            let assigned = card.assignee == Some(Actor::Bot(bot.into()));
+            let answer = self.answer_on(card.number);
+            let answer = answer.map(|run| Task::Answer(card, run));
+            answer.or(assigned.then_some(Task::Card(card)))
         };
+        let here = |card: &&CardInfo| Some(card.project.as_str()) == project;
         let cards = self.board.info.iter().flat_map(|board| &board.cards);
-        let mut tasks: Vec<_> = cards.filter(its).map(Task::Card).collect();
+        let mut tasks: Vec<_> = cards.filter(here).filter_map(its).collect();
         let alone = |run: &&RunSummary| {
-            let there = self.projects.named(&run.channel);
-            let there = there.map(|project| project.name.as_str());
-            // Reading for a roll call is no work (spec §17.2).
-            let works = !ended(run.status) && !roll_call::is_of_one(run);
-            run.bot == bot && run.card.is_none() && works && there == project
+            let place = match card_of(&run.channel) {
+                // The card's own row says it, or the newest run there does.
+                Some(card) if self.board.card(card).is_some() => return false,
+                Some(card) if self.answer_on(card).is_some_and(|a| a.number != run.number) => {
+                    return false;
+                }
+                Some(card) => self.board.project_of(card).unwrap_or(&run.project),
+                None => &run.channel,
+            };
+            let there = self.projects.named(place);
+            there.map(|project| project.name.as_str()) == project
         };
-        tasks.extend(self.runs.iter().filter(alone).map(Task::Run));
+        tasks.extend(self.without_a_card().filter(alone).map(Task::Run));
         // The cards done last come last on the board.
         let done = tasks.iter().filter(|t| t.standing() == Standing::Done);
         let done = done.count();
@@ -196,12 +211,28 @@ impl App {
         }
     }
 
+    /// The bot's runs that haven't ended and work on no card. Reading for a
+    /// roll call is no work (spec §17.2).
+    fn without_a_card(&self) -> impl Iterator<Item = &RunSummary> {
+        let its = |run: &&RunSummary| run.bot == self.work.bot && run.card.is_none();
+        let works = |run: &&RunSummary| !ended(run.status) && !roll_call::is_of_one(run);
+        self.runs.iter().filter(its).filter(works)
+    }
+
+    /// The newest of those that answers on card `number`.
+    fn answer_on(&self, number: u64) -> Option<&RunSummary> {
+        let there = |run: &&RunSummary| card_of(&run.channel) == Some(number);
+        self.without_a_card()
+            .filter(there)
+            .max_by_key(|run| run.number)
+    }
+
     /// The bot's run on `task` that says most of it: the one its card is on,
     /// or its newest there.
-    pub fn run_of_task(&self, task: Task<'_>) -> Option<&RunSummary> {
+    pub fn run_of_task<'a>(&'a self, task: Task<'a>) -> Option<&'a RunSummary> {
         let card = match task {
             Task::Card(card) => card,
-            Task::Run(run) => return self.run_numbered(run.number),
+            Task::Answer(_, run) | Task::Run(run) => return Some(run),
         };
         let its = |run: &&RunSummary| run.card == Some(card.number) && run.bot == self.work.bot;
         let runs = self.runs.iter().filter(its);
