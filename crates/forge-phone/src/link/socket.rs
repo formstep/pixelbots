@@ -17,6 +17,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, Sleep, sleep_until, timeout};
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Request, header::USER_AGENT};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -212,17 +213,15 @@ async fn dial(
     longest: usize,
 ) -> Result<WebSocketStream<Box<dyn Stream>>, LinkError> {
     let request = request(relay, path, end, headers).map_err(unreachable)?;
-    let host = relay.host();
-    let tcp = TcpStream::connect((host, relay.port())).await;
+    let tcp = TcpStream::connect((relay.host(), relay.port())).await;
     let tcp = tcp.map_err(unreachable)?;
     tcp.set_nodelay(true).map_err(unreachable)?;
     // Bytes that name a door or a pass go over TLS, but on this Mac.
     let stream: Box<dyn Stream> = if relay.is_here() {
         Box::new(tcp)
     } else {
-        let name = ServerName::try_from(host.to_string()).map_err(unreachable)?;
-        let connector = TlsConnector::from(Arc::new(outer_tls().map_err(unreachable)?));
-        Box::new(connector.connect(name, tcp).await.map_err(unreachable)?)
+        let config = outer_tls().map_err(unreachable)?;
+        Box::new(over_tls(relay, tcp, config).await?)
     };
     let config = WebSocketConfig::default()
         .max_message_size(Some(longest))
@@ -256,6 +255,18 @@ fn request(
     Ok(request)
 }
 
+/// TLS with whoever shows a certificate for the relay's name, which `config`
+/// checks.
+async fn over_tls(
+    relay: &RelayAddress,
+    tcp: TcpStream,
+    config: ClientConfig,
+) -> Result<TlsStream<TcpStream>, LinkError> {
+    let name = ServerName::try_from(relay.host().to_string()).map_err(unreachable)?;
+    let connected = TlsConnector::from(Arc::new(config)).connect(name, tcp);
+    connected.await.map_err(unreachable)
+}
+
 /// Ordinary TLS to the relay, checked against the system's roots.
 fn outer_tls() -> Result<ClientConfig, rustls::Error> {
     let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
@@ -263,4 +274,59 @@ fn outer_tls() -> Result<ClientConfig, rustls::Error> {
         .with_platform_verifier()?
         .with_no_client_auth();
     Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_testkit::certificate::SelfSigned;
+    use rustls::ServerConfig;
+    use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+    use rustls_platform_verifier::Verifier;
+    use tokio::net::TcpListener;
+    use tokio_rustls::TlsAcceptor;
+
+    /// Connect to `relay`, where a server shows a certificate for `host`.
+    /// The system would trust it, so that its name alone is in question.
+    async fn shown_one_for(host: &str, relay: &str) -> Result<(), LinkError> {
+        let SelfSigned { der, pkcs8 } = SelfSigned::of(host);
+        let shown = CertificateDer::from(der);
+        let provider = Arc::new(default_provider());
+        let trusts = Verifier::new_with_extra_roots([shown.clone()], Arc::clone(&provider));
+        let phone = ClientConfig::builder_with_provider(Arc::clone(&provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(trusts.unwrap()))
+            .with_no_client_auth();
+        let server = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![shown], PrivatePkcs8KeyDer::from(pkcs8).into())
+            .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tcp = TcpStream::connect(listener.local_addr().unwrap()).await;
+        let relay = relay.parse().unwrap();
+        let (connected, _) = tokio::join!(over_tls(&relay, tcp.unwrap(), phone), async {
+            let (stream, _) = listener.accept().await.unwrap();
+            TlsAcceptor::from(Arc::new(server)).accept(stream).await
+        });
+        connected.map(drop)
+    }
+
+    #[tokio::test]
+    async fn refuses_a_relays_certificate_for_another_name() {
+        for relay in ["relay.example", "relay.example:8787"] {
+            assert_eq!(shown_one_for("relay.example", relay).await, Ok(()));
+        }
+        for other in ["other.example", "example", "a.relay.example", "127.0.0.1"] {
+            let refused = shown_one_for(other, "relay.example").await;
+            let Err(LinkError::Unreachable(why)) = refused else {
+                panic!("it took one for {other}: {refused:?}");
+            };
+            assert!(why.contains("NotValidForName"), "{why}");
+        }
+    }
 }

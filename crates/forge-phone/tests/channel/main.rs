@@ -274,7 +274,9 @@ fn refuses_tls_1_2() {
     let pair = Pair::new();
     let mut mac = pair.macs_end();
     let said = OtherEnd::phone(&Shows::key(&pair.phone).with_tls12()).talk(&mut mac);
-    failed(&said, "Tls12NotOffered");
+    // rustls's word for a version that's turned off. The Mac's own check, if
+    // it ever got there, would say `Tls12NotOffered`.
+    failed(&said, "Tls12NotOfferedOrEnabled");
     refused(&mut mac);
 
     let mut phone = pair.phones_end();
@@ -409,10 +411,16 @@ fn refuses_a_line_before_the_handshake() {
     assert_eq!(phone.send_line("early"), Err(Error::NotOpen));
 
     // As a record of TLS that says it holds a line, and as the line itself.
-    for early in [&b"\x17\x03\x03\x00\x03{}\n"[..], b"{}\n{}\n{}\n"] {
+    for (early, why) in [
+        (
+            &b"\x17\x03\x03\x00\x03{}\n"[..],
+            "got ApplicationData when expecting Handshake",
+        ),
+        (b"{}\n{}\n{}\n", "InvalidContentType"),
+    ] {
         for mut end in [pair.phones_end(), pair.macs_end()] {
             let said = end.received(early);
-            failed(&said, "");
+            failed(&said, why);
             refused(&mut end);
         }
     }
