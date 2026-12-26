@@ -90,8 +90,25 @@ pub async fn serve_until(
     // launchd starts it over and over.
     upkeep::small_log(cfg.log.as_deref());
 
+    // Before the factories too: a run taken up as one opens connects to it.
+    // Whatever connects waits there until it's served.
+    let socket = cfg.socket.clone();
+    let listener = server::bind(&socket)?;
+    let served = serve_on(listener, cfg, stop).await;
+    // However it ended, and while the lock is held: a later forged's stays.
+    let _ = std::fs::remove_file(&socket);
+    served
+}
+
+/// Start the daemon and serve it on `listener` until `stop` completes or a
+/// client asks it to restart. A start that fails closes `listener`, which
+/// lets go of the clients that wait on it.
+async fn serve_on(
+    listener: tokio::net::UnixListener,
+    cfg: DaemonConfig,
+    stop: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
     let daemon = Daemon::start(cfg).await?;
-    let listener = server::bind(&daemon.cfg.socket)?;
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
     daemon.in_background(routines::keep_looking(Arc::clone(&daemon)));
@@ -109,7 +126,6 @@ pub async fn serve_until(
 
     daemon.drain(DRAIN_GRACE).await;
     server.abort();
-    let _ = std::fs::remove_file(&daemon.cfg.socket);
     tracing::info!("forged stopped");
     Ok(())
 }

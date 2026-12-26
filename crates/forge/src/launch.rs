@@ -15,9 +15,10 @@ use anyhow::{Context, bail};
 use forge::{Client, ClientError};
 use forge_proto::{Check, CheckStatus, DaemonStatus, method, paths};
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::time::Instant;
 
 /// Set, it keeps a Forge apart from your login item: forge starts its forged
 /// in the background itself.
@@ -38,34 +39,48 @@ const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// Connect, starting forged first if it isn't running.
 pub async fn connect() -> anyhow::Result<Client> {
     let socket = paths::socket_path();
-    match Client::connect(&socket).await {
-        Ok(c) => return Ok(c),
-        Err(ClientError::Io(_)) => {}
-        Err(e) => return Err(e.into()),
-    }
     let log = log::Since::now();
+    let deadline = Instant::now() + COMES_UP_WITHIN;
+    match connect_by(&socket, deadline).await {
+        Ok(c) => return Ok(c),
+        Err(e) if !e.is_not_up() => return Err(e.into()),
+        // One is there, and still starting.
+        Err(e) if Instant::now() >= deadline => return Err(didnt_come_up(&log, e)),
+        Err(_) => {}
+    }
     start()?;
-    let mut asked = tokio::time::Instant::now();
+    let mut asked = Instant::now();
     let deadline = asked + COMES_UP_WITHIN;
     loop {
         tokio::time::sleep(TRIED_AGAIN_AFTER).await;
-        match Client::connect(&socket).await {
+        match connect_by(&socket, deadline).await {
             Ok(c) => return Ok(c),
-            Err(ClientError::Io(_)) if tokio::time::Instant::now() < deadline => {
+            Err(e) if e.is_not_up() && Instant::now() < deadline => {
                 if use_launchd() && asked.elapsed() >= ASKED_AGAIN_AFTER {
                     start()?;
-                    asked = tokio::time::Instant::now();
+                    asked = Instant::now();
                 }
             }
-            Err(e) => {
-                let said = log.path().display();
-                return Err(match log.error() {
-                    Some(why) => anyhow::anyhow!("forged didn't come up ({said}):\n  {why}"),
-                    None => anyhow::Error::new(e)
-                        .context(format!("forged didn't come up; its log is {said}")),
-                });
-            }
+            Err(e) => return Err(didnt_come_up(&log, e)),
         }
+    }
+}
+
+/// Connect, giving up at `deadline`: a forged that's starting has its
+/// socket already, and answers on it only once it serves.
+async fn connect_by(socket: &Path, deadline: Instant) -> Result<Client, ClientError> {
+    tokio::time::timeout_at(deadline, Client::connect(socket))
+        .await
+        .unwrap_or_else(|late| Err(ClientError::Io(late.into())))
+}
+
+/// What's said when forged isn't up in time, `e` being the last try's: why,
+/// if its log has it.
+fn didnt_come_up(log: &log::Since, e: ClientError) -> anyhow::Error {
+    let said = log.path().display();
+    match log.error() {
+        Some(why) => anyhow::anyhow!("forged didn't come up ({said}):\n  {why}"),
+        None => anyhow::Error::new(e).context(format!("forged didn't come up; its log is {said}")),
     }
 }
 
@@ -199,6 +214,41 @@ pub fn forged_binary() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::UnixListener;
+
+    /// Its socket is there before it serves: one that never gets that far
+    /// is given up on in time.
+    #[tokio::test]
+    async fn a_forged_that_never_gets_to_serving_isnt_waited_for_past_the_deadline() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("s");
+        let _starting = UnixListener::bind(&socket).expect("a socket");
+        let deadline = Instant::now() + Duration::from_millis(50);
+        let tried = tokio::time::timeout(COMES_UP_WITHIN, connect_by(&socket, deadline));
+        let late = tried.await.expect("given up").expect_err("nobody answers");
+        assert!(late.is_not_up(), "{late}");
+    }
+
+    /// A start that fails lets go of who connected meanwhile: that's
+    /// forged not up, which is started again, or why it isn't is told.
+    #[tokio::test]
+    async fn a_forged_that_goes_away_as_it_starts_isnt_up() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("s");
+        let starting = UnixListener::bind(&socket).expect("a socket");
+        let fails = async {
+            let (mut client, _) = starting.accept().await.expect("a client");
+            // Its hello is taken, so that it's the answer that doesn't come.
+            let read = client.read(&mut [0; 4096]).await.expect("read");
+            assert!(read > 0, "it said hello");
+        };
+        let deadline = Instant::now() + COMES_UP_WITHIN;
+        let (tried, ()) = tokio::join!(connect_by(&socket, deadline), fails);
+        let gone = tried.expect_err("nobody answers");
+        assert!(matches!(gone, ClientError::Closed), "{gone}");
+        assert!(gone.is_not_up());
+    }
 
     /// Installing or removing it would stop the forged you use and start
     /// another in its place. This asks for the login item only: nothing

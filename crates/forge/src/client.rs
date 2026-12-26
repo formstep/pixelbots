@@ -38,6 +38,12 @@ impl ClientError {
     pub fn is_another_version(&self) -> bool {
         matches!(self, Self::Rpc(refused) if refused.code == code::VERSION_MISMATCH)
     }
+
+    /// Whether no forged answered: none is there, or the one that was
+    /// starting or stopping went away.
+    pub fn is_not_up(&self) -> bool {
+        matches!(self, Self::Io(_) | Self::Closed)
+    }
 }
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
