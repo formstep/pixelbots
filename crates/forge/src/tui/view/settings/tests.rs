@@ -285,7 +285,7 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   forge   ✹ lead  projects  files  factory  settings"),
+        text.starts_with("   ✹ lead  projects  files  factory  settings"),
         "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
@@ -303,28 +303,23 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 70 columns the five tabs fit 2 apart beside what waits on you;
-    // narrower, they close up, then `forge` goes, then the count's word.
+    // At 62 columns the five tabs fit 2 apart beside what waits on you;
+    // narrower, they close up, then the count's word goes.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            70,
-            "   forge   ✹ lead  projects  files  factory  settings   ◆ 0 waiting",
+            62,
+            "   ✹ lead  projects  files  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            70,
-            "   forge   ✹ lead  projects  files  factory ‹settings›  ◆ 0 waiting",
-        ),
-        (
-            Focus::Within,
-            65,
-            "   forge   ✹ lead projects files factory settings  ◆ 0 waiting",
+            62,
+            "   ✹ lead  projects  files  factory ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            65,
-            "   forge   ✹ lead projects files factory‹settings› ◆ 0 waiting",
+            57,
+            "   ✹ lead projects files factory‹settings› ◆ 0 waiting",
         ),
         (
             Focus::Within,

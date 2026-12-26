@@ -3,8 +3,8 @@
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
-it (but for `files`, `routines` and `used`), the projects page and their keys. Not built yet: cards #171, #172,
-#179, #182, #183 and #184 build the rest, and correct the older documents as they do.
+it (but for `files`, `routines` and `used`), the projects page and their keys. Card #184 built the header. Not
+built yet: cards #171, #172, #179, #182 and #183 build the rest, and correct the older documents as they do.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -15,6 +15,11 @@ What isn't drawn here isn't wanted: leave it out, or ask.
 3. A file's older versions aren't shown. They're kept, and the lead can put one back.
 
 ## The header
+
+Built by card #184, with `files` until the tab is `knowledge`. **Every older drawing** in this folder has the
+word `forge` at the left of this row. It's gone at every size: the tabs start at the margin, and nothing else in
+those drawings changes by it. They aren't redrawn. To print the header:
+`cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1`.
 
 60, 80, 120 and 164:
 ```
