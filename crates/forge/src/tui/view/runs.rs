@@ -15,6 +15,7 @@ use crate::tui::factory::has_ended;
 use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
+use forge::runs::waits_for_claude;
 use forge::text::{clean, tilde_home};
 use forge::when::{clock, date, day, lasted, near};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -115,7 +116,12 @@ fn time(app: &App, r: &RunSummary) -> String {
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
-    let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
+    let look = forge::cards::look(r.status, r.wait_reason);
+    let status = if waits_for_claude(r.status, r.wait_reason) {
+        t.muted
+    } else {
+        t.text
+    };
     let time = time(app, r);
     let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
@@ -132,7 +138,7 @@ fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) 
             t.strong,
         ),
         Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
-        Span::styled(r.status.to_string(), t.text),
+        Span::styled(r.status.to_string(), status),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
     if used + 1 + wide(&time) <= width {

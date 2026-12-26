@@ -4,7 +4,7 @@
 
 use super::text::tail_cut;
 use super::{Theme, avatar};
-use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
+use crate::tui::app::{App, Build, Connection, Part, Screen};
 use crate::tui::keys::{Goes, Hint, hints};
 use crate::tui::looking::Search;
 use crate::tui::roll_call;
@@ -20,13 +20,12 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
+mod at_limit;
+
 /// Blank columns at the left and right edge of the header and footer.
 const MARGIN: usize = super::MARGIN as usize;
 
 /// The header, and the rule under it with the current tab underlined.
-/// While you navigate, the current tab stands between `‹` and `›`: that's
-/// what ←/→ move. They have a column of the gaps beside it, so nothing
-/// moves.
 pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, rule: Rect) {
     let width = usize::from(line.width);
     let fitted = Fitted::of(app, width);
@@ -46,11 +45,6 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
             let under = part(rule, at, wide);
             let bar = "━".repeat(usize::from(under.width));
             frame.render_widget(Span::styled(bar, t.accent), under);
-        }
-        if current && app.focus == Focus::Navigating {
-            frame.buffer_mut().set_style(own, t.picked);
-            frame.render_widget(Span::styled("‹", t.accent), part(line, at - 1, 1));
-            frame.render_widget(Span::styled("›", t.accent), part(line, at + wide, 1));
         }
         let spot = part(tabs, at - beside, wide + 2 * beside);
         app.spots.note(spot, Target::Tab(tab));
@@ -292,7 +286,8 @@ const BETWEEN: usize = 2;
 /// right, always, how Forge's background service is doing: in full where
 /// every key fits beside it but the one that hides the prompt, shorter
 /// while the keys said nowhere else do, and in a word before those go. How
-/// to send and how to move stay on a narrow terminal.
+/// to send and how to move stay on a narrow terminal. At your Claude limit
+/// it says that instead, each of its forms where every key fits.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     let hints = match app.copied() {
         Some(1) => vec![Hint::new("copied", "1 line")],
@@ -321,16 +316,20 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
         Connection::Lost => without(&[Goes::AtOnce, Goes::First, Goes::Next]),
         _ => unsaid,
     };
-    let needed = [
-        (Words::Full, all),
-        (Words::Short, unsaid),
-        (Words::Only, last),
-    ];
-    let state = needed
-        .into_iter()
+    let mut states: Vec<_> = match at_limit::forms(app, t) {
+        Some(forms) => forms.into_iter().map(|form| (form, all)).collect(),
+        None => [
+            (Words::Full, all),
+            (Words::Short, unsaid),
+            (Words::Only, last),
+            (Words::Least, 0),
+        ]
         .map(|(words, keys)| (service(app, t, words), keys))
-        .find(|(state, keys)| room_beside(state) >= *keys)
-        .map_or_else(|| service(app, t, Words::Least), |(state, _)| state);
+        .into(),
+    };
+    let fits = |(state, keys): &(Vec<Span<'_>>, usize)| room_beside(state) >= *keys;
+    let shown = states.iter().position(fits).unwrap_or(states.len() - 1);
+    let (state, _) = states.swap_remove(shown);
     let state_width: usize = state.iter().map(Span::width).sum();
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
     let room = room_beside(&state);
@@ -399,6 +398,20 @@ fn page_says_who_works(app: &App) -> bool {
     (counts || !said.is_empty()) && at_work.all(|run| said.contains(&run.bot) || counted(run))
 }
 
+/// How many bots are at work, to follow what the footer says of Forge; none
+/// where the page says it of each.
+fn at_work(app: &App, t: &Theme) -> Option<Span<'static>> {
+    if page_says_who_works(app) {
+        return None;
+    }
+    let work = match app.running() {
+        0 => "no bot working".to_string(),
+        1 => "1 bot working".to_string(),
+        n => format!("{n} bots working"),
+    };
+    Some(Span::styled(format!(" · {work}"), t.muted))
+}
+
 /// Forge's background service (`forged`) in plain words: whether it's
 /// running and, where the page doesn't say what each bot does, how many
 /// are at work. What waits on you is the header's to say.
@@ -423,15 +436,9 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                     by(another, another, "! another build", t.bad)
                 }
             };
-            if matches!(words, Words::Only | Words::Least) || page_says_who_works(app) {
-                return spans;
+            if matches!(words, Words::Full | Words::Short) {
+                spans.extend(at_work(app, t));
             }
-            let work = match app.running() {
-                0 => "no bot working".to_string(),
-                1 => "1 bot working".to_string(),
-                n => format!("{n} bots working"),
-            };
-            spans.push(Span::styled(format!(" · {work}"), t.muted));
             spans
         }
         Connection::Connecting => by(
@@ -544,45 +551,33 @@ pub(super) fn edge(frame: &mut Frame<'_>, area: Rect) {
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
-    use crate::tui::app::{Effect, Msg};
+    use crate::tui::app::{Effect, Focus, Msg};
     use crate::tui::keys::tests::run;
     use crate::tui::projects::tests::{listed, project, shop};
     use forge_proto::{BotInfo, BotStatus};
 
+    /// Only its rule tells the current tab: nothing in the header changes as
+    /// you leave the prompt.
     #[test]
-    fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
+    fn the_header_is_the_same_out_of_the_prompt() {
         let mut app = app();
-        let typing = screen(&app, 100, 24);
-        assert!(
-            typing.starts_with("   ✹ Travis  projects  knowledge  factory"),
-            "{typing}"
-        );
+        let header = |app: &App, t: &Theme| {
+            let drawn = buffer(app, t, 100, 24);
+            drawn.content()[..200].to_vec()
+        };
+        let color = Theme::color();
+        let writing = [&color, &Theme::plain()].map(|t| header(&app, t));
         app.focus = Focus::Navigating;
+        assert_eq!([&color, &Theme::plain()].map(|t| header(&app, t)), writing);
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  ‹✹ Travis› projects  knowledge  factory"),
+            text.starts_with("   ✹ Travis  projects  knowledge  factory"),
             "{text}"
         );
+        let footer = text.lines().last().expect("a footer");
         assert!(
-            text.lines()
-                .last()
-                .unwrap()
-                .starts_with("   ←/→ screens   ⏎ or type to write  "),
-            "{text}"
-        );
-        app.screen = Screen::Factory;
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.starts_with("   ✹ Travis  projects  knowledge ‹factory›"),
-            "nothing else moves: {text}"
-        );
-        assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
-        let plain = buffer(&app, &Theme::plain(), 100, 24);
-        assert!(
-            plain[(34, 0)]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED),
-            "without color the tab is reversed"
+            footer.starts_with("   ←/→ screens   ⏎ or type to write  "),
+            "{footer}"
         );
     }
 

@@ -1,5 +1,5 @@
-//! This Mac's display (spec §17.2, settings): which screens show their
-//! details, whether colors are on, whether the TUI takes the mouse,
+//! This Mac's display (spec §17.2, settings): whether the details show,
+//! whether colors are on, whether the TUI takes the mouse,
 //! and whether the prompt is at the foot of every screen. The TUI keeps it
 //! in `tui.toml` in Forge's data
 //! folder, never in forged's `local.toml`: it's read once when the TUI
@@ -16,14 +16,13 @@
 
 pub mod lines;
 
-use super::app::{App, Effect, Focus, Screen};
-use super::details::Details;
+use super::app::{App, Effect, Focus};
+use super::details::Level;
 use super::view::{self, SettingsWalk};
 use anyhow::Context;
 use lines::Line;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -31,9 +30,9 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "tui.toml";
 
 /// This Mac's display: what `tui.toml` keeps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Display {
-    pub details: Details,
+    pub details: Level,
     /// Whether you want colors; `NO_COLOR` still wins.
     pub colors: bool,
     /// Whether the TUI takes the mouse.
@@ -43,11 +42,11 @@ pub struct Display {
 }
 
 impl Default for Display {
-    /// Every screen's details off, colors on, the mouse taken and the prompt
+    /// The details off, colors on, the mouse taken and the prompt
     /// shown.
     fn default() -> Self {
         Self {
-            details: Details::default(),
+            details: Level::default(),
             colors: true,
             mouse: true,
             prompt: true,
@@ -55,44 +54,50 @@ impl Default for Display {
     }
 }
 
-/// `tui.toml` as it's written: screens by name, every key optional.
+/// `tui.toml` as it's written, every key optional.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
     colors: bool,
     mouse: bool,
     prompt: bool,
-    details: BTreeMap<String, bool>,
+    details: Details,
+}
+
+/// Whether the details show, as `tui.toml` has it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Details {
+    OnEveryScreen(bool),
+    /// From before there was one switch: one for each screen, which says
+    /// nothing anymore.
+    ByScreen(toml::Table),
 }
 
 impl Default for File {
     fn default() -> Self {
-        Self::from(&Display::default())
+        Self::from(Display::default())
     }
 }
 
-impl From<&Display> for File {
-    fn from(d: &Display) -> Self {
-        let details = Details::SCREENS
-            .iter()
-            .map(|s| (s.name().to_string(), d.details.shows(*s)))
-            .collect();
+impl From<Display> for File {
+    fn from(d: Display) -> Self {
         Self {
             colors: d.colors,
             mouse: d.mouse,
             prompt: d.prompt,
-            details,
+            details: Details::OnEveryScreen(d.details.shown()),
         }
     }
 }
 
 impl From<File> for Display {
-    /// What the file says: a screen it names that has no details is left
-    /// out.
     fn from(f: File) -> Self {
-        let shown = |s: &&Screen| f.details.get(s.name()).copied().unwrap_or(false);
         Self {
-            details: Details::SCREENS.iter().filter(shown).copied().collect(),
+            details: match f.details {
+                Details::OnEveryScreen(true) => Level::Details,
+                Details::OnEveryScreen(false) | Details::ByScreen(_) => Level::Overview,
+            },
             colors: f.colors,
             mouse: f.mouse,
             prompt: f.prompt,
@@ -112,7 +117,7 @@ impl Display {
 
     /// Keep it in `path`, whole or not at all: a crash never leaves half
     /// a file.
-    pub fn write(&self, path: &Path) -> anyhow::Result<()> {
+    pub fn write(self, path: &Path) -> anyhow::Result<()> {
         let text = toml::to_string(&File::from(self)).context("can't write the display")?;
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(dir)
@@ -141,7 +146,7 @@ impl Kept {
         let display = Display::read(&path);
         let kept = Self {
             path,
-            written: display.clone(),
+            written: display,
         };
         (kept, display)
     }
@@ -151,14 +156,14 @@ impl Kept {
     }
 
     /// Whether `now` isn't what was last written.
-    pub fn differs(&self, now: &Display) -> bool {
-        *now != self.written
+    pub fn differs(&self, now: Display) -> bool {
+        now != self.written
     }
 
     /// Write `now` if it changed. A write that failed isn't tried again
     /// until the display changes again, so its error is said once.
     pub fn keep(&mut self, now: Display) -> anyhow::Result<()> {
-        if !self.differs(&now) {
+        if !self.differs(now) {
             return Ok(());
         }
         self.written = now;
@@ -175,8 +180,8 @@ pub fn no_color_set() -> bool {
 /// One line of the Settings screen's This Mac part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
-    /// Whether a screen shows its details.
-    Details(Screen),
+    /// Whether every screen shows its details.
+    Details,
     Colors,
     Mouse,
     /// Whether the prompt is drawn while you aren't writing in it.
@@ -187,23 +192,14 @@ pub enum Setting {
 }
 
 impl Setting {
-    /// The lines in the order they stand: one for each screen in
-    /// [`Details::SCREENS`], so a screen added there is listed too, then
-    /// the rest.
-    pub const ALL: [Self; Details::SCREENS.len() + 4] = {
-        const N: usize = Details::SCREENS.len();
-        let mut all = [Self::Colors; N + 4];
-        let mut i = 0;
-        while i < N {
-            all[i] = Self::Details(Details::SCREENS[i]);
-            i += 1;
-        }
-        all[N] = Self::Colors;
-        all[N + 1] = Self::Mouse;
-        all[N + 2] = Self::Prompt;
-        all[N + 3] = Self::AfterLimit;
-        all
-    };
+    /// The lines in the order they stand.
+    pub const ALL: [Self; 5] = [
+        Self::Details,
+        Self::Colors,
+        Self::Mouse,
+        Self::Prompt,
+        Self::AfterLimit,
+    ];
 }
 
 /// The Settings screen: what only it holds, and where its list is.
@@ -270,7 +266,7 @@ impl App {
     /// The display as it is now, to keep.
     pub fn display(&self) -> Display {
         Display {
-            details: self.details.clone(),
+            details: self.details,
             colors: self.settings.colors,
             mouse: self.mouse_captured,
             prompt: !self.prompt_off,
@@ -305,7 +301,6 @@ impl App {
             return Vec::new();
         }
         match (key.code, &line) {
-            (KeyCode::Esc, _) => self.step_out(),
             (KeyCode::Up | KeyCode::Char('k'), _) => self.walk_on(false),
             (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
@@ -338,8 +333,7 @@ impl App {
     }
 
     /// `↓` (`down`) or `↑`: the next line or the one before, or on through
-    /// rows no line stands on that haven't been shown yet; up from the
-    /// first line and the page's top, the header again.
+    /// rows no line stands on that haven't been shown yet.
     fn walk_on(&mut self, down: bool) {
         let walk = view::settings_walk(self, down);
         self.walk(walk, if down { 1 } else { -1 });
@@ -353,14 +347,13 @@ impl App {
                 self.settings.read = None;
             }
             SettingsWalk::Read(top) => self.settings.read = Some(top),
-            SettingsWalk::Out => self.step_out(),
             SettingsWalk::Stay => {}
         }
     }
 
     fn switch_setting(&mut self, setting: Setting) -> Vec<Effect> {
         match setting {
-            Setting::Details(screen) => self.switch_details_of(screen),
+            Setting::Details => self.switch_details(),
             Setting::Colors => self.settings.colors = !self.settings.colors,
             Setting::Mouse => return vec![self.switch_mouse()],
             Setting::Prompt if self.prompt_off => self.show_prompt(),
@@ -374,12 +367,13 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::tui::app::Screen;
     use crate::tui::keys::tests::{press, type_text, with_bots};
 
     /// A display unlike the defaults in every way.
     fn changed() -> Display {
         Display {
-            details: [Screen::Knowledge, Screen::Chat].into_iter().collect(),
+            details: Level::Details,
             colors: false,
             mouse: false,
             prompt: false,
@@ -393,8 +387,7 @@ pub(crate) mod tests {
         changed().write(&path).unwrap();
         assert_eq!(Display::read(&path), changed());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("knowledge = true"), "screens by name: {text}");
-        assert!(text.contains("projects = false"), "{text}");
+        assert!(text.contains("details = true"), "one switch: {text}");
 
         Display::default().write(&path).unwrap();
         assert_eq!(Display::read(&path), Display::default());
@@ -416,9 +409,10 @@ pub(crate) mod tests {
         assert!(read.prompt, "from before the prompt could be hidden");
     }
 
-    /// Also with a width that was never one.
+    /// Also with a width that was never one. What it says of the details of
+    /// each screen counts for nothing.
     #[test]
-    fn a_file_from_before_projects_had_one_page_is_read_and_loses_what_is_gone() {
+    fn a_file_from_before_there_was_one_switch_is_read_and_loses_what_is_gone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         for width in ["34", "-3", "\"wide\""] {
@@ -430,7 +424,7 @@ pub(crate) mod tests {
             std::fs::write(&path, kept).unwrap();
             let read = Display::read(&path);
             let still_there = Display {
-                details: std::iter::once(Screen::Chat).collect(),
+                details: Level::Overview,
                 ..changed()
             };
             assert_eq!(read, still_there, "{width}: its other settings kept");
@@ -438,32 +432,19 @@ pub(crate) mod tests {
             read.write(&path).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
             for gone in [
-                "sidebar", "waiting", "runs", "files", "board", "git", "secrets",
+                "[details]",
+                "chat",
+                "sidebar",
+                "waiting",
+                "runs",
+                "files",
+                "board",
+                "git",
+                "secrets",
             ] {
                 assert!(!text.contains(gone), "{gone}: {text}");
             }
         }
-    }
-
-    #[test]
-    fn settings_lists_a_details_switch_for_each_screen_that_has_details() {
-        let switches: Vec<Screen> = Setting::ALL
-            .iter()
-            .filter_map(|s| match s {
-                Setting::Details(screen) => Some(*screen),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(switches, Details::SCREENS);
-        assert_eq!(
-            Setting::ALL[Details::SCREENS.len()..],
-            [
-                Setting::Colors,
-                Setting::Mouse,
-                Setting::Prompt,
-                Setting::AfterLimit
-            ]
-        );
     }
 
     #[test]
@@ -478,14 +459,14 @@ pub(crate) mod tests {
         let mut app = App::with_display(display, false, path.clone());
         app.show(Screen::Knowledge, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
-        assert!(kept.differs(&app.display()));
+        assert!(kept.differs(app.display()));
         kept.keep(app.display()).unwrap();
         let read = Display::read(&path);
-        assert!(read.details.shows(Screen::Knowledge), "the switch is kept");
-        assert!(!kept.differs(&app.display()));
+        assert!(read.details.shown(), "the switch is kept");
+        assert!(!kept.differs(app.display()));
 
         let again = App::with_display(read, false, path);
-        assert!(again.details.shows(Screen::Knowledge), "and comes back");
+        assert!(again.details.shown(), "and comes back");
     }
 
     /// A prompt you've hidden stays hidden: the chat, where Forge opens, has
@@ -505,9 +486,9 @@ pub(crate) mod tests {
 
         let mut again = App::with_display(Display::read(&path), false, path);
         assert!(!again.prompt_shown());
-        assert!(!kept.differs(&again.display()));
+        assert!(!kept.differs(again.display()));
         press(&mut again, KeyCode::BackTab);
-        assert!(again.prompt_shown() && kept.differs(&again.display()));
+        assert!(again.prompt_shown() && kept.differs(again.display()));
     }
 
     #[test]
@@ -550,9 +531,9 @@ pub(crate) mod tests {
         assert!(!app.settings.colored(), "colors off");
 
         let on = Display::default();
-        let app = App::with_display(on.clone(), false, "/t/tui.toml".into());
+        let app = App::with_display(on, false, "/t/tui.toml".into());
         assert!(app.settings.colored());
-        let app = App::with_display(on.clone(), true, "/t/tui.toml".into());
+        let app = App::with_display(on, true, "/t/tui.toml".into());
         assert!(!app.settings.colored(), "NO_COLOR wins over colors on");
         assert_eq!(app.display(), on, "and isn't kept as colors off");
     }
@@ -603,7 +584,7 @@ pub(crate) mod tests {
         let mut app = on_settings();
         assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
         press(&mut app, KeyCode::Enter);
-        assert!(app.details.shows(Screen::Chat));
+        assert!(app.details.shown());
         select(&mut app, Setting::Colors);
         press(&mut app, KeyCode::Enter);
         assert!(!app.display().colors);
@@ -614,8 +595,11 @@ pub(crate) mod tests {
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Navigating, "up from the top");
+        for key in [KeyCode::Up, KeyCode::Esc] {
+            press(&mut app, key);
+            assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+            assert_eq!(app.settings_line(), Line::default(), "it stays there");
+        }
     }
 
     #[test]
@@ -654,32 +638,32 @@ pub(crate) mod tests {
         };
         let rows = [
             (
-                Line::Mac(Setting::Details(Screen::Chat)),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
+                Line::Mac(Setting::Details),
+                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   tab ask   ⏎ give it back   esc screens",
+                "↑/↓ setting   tab ask   ⏎ give it back   ←/→ screens",
             ),
             (
                 Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
             ),
             (
                 Line::Routine("heal-incident".into()),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   tab ask   ⏎ replace   d delete   esc screens",
+                "↑/↓ setting   tab ask   ⏎ replace   d delete   ←/→ screens",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   tab ask   ⏎ connect   esc screens",
+                "↑/↓ setting   tab ask   ⏎ connect   ←/→ screens",
             ),
         ];
         for (line, footer) in rows {
@@ -691,18 +675,18 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ take it   esc screens"
+            "↑/↓ setting   tab ask   ⏎ take it   ←/→ screens"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ set   esc screens"
+            "↑/↓ setting   tab ask   ⏎ set   ←/→ screens"
         );
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   esc screens"
+            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   ←/→ screens"
         );
     }
 }

@@ -137,7 +137,7 @@ fn a_message_that_wasnt_posted_is_that_places_draft_again() {
         refused(&mut app, message);
         assert_eq!(app.composer.text(), "for #84", "{place}");
         assert_eq!(app.page_said(), None, "{place}: it isn't about #84");
-        let says = ["forge: can't reach forged."];
+        let says = ["can't reach forged."];
         assert_eq!(notes(&mut app, place), says, "{place}");
         assert_eq!(app.composer.text(), "Keep the comma", "{place}");
     }
@@ -157,7 +157,7 @@ fn a_message_that_finds_another_draft_in_its_place_is_said_whole() {
             }
             refused(&mut app, message);
             assert_eq!(app.page_said(), None, "{place}");
-            let says = ["forge: can't reach forged. You wrote: Keep the comma"];
+            let says = ["can't reach forged. You wrote: Keep the comma"];
             assert_eq!(notes(&mut app, place), says, "{place}");
             assert_eq!(app.composer.text(), "And the quotes", "{place}");
         }
@@ -176,7 +176,7 @@ fn when_two_messages_arent_posted_the_rule_keeps_to_the_one_in_the_prompt() {
     assert_eq!(app.composer.text(), "And the quotes");
     let why = Said::Refused("can't reach forged.".into());
     assert_eq!(app.page_said(), Some(&why));
-    let says = ["forge: can't reach forged. You wrote: Keep the comma"];
+    let says = ["can't reach forged. You wrote: Keep the comma"];
     assert_eq!(notes(&mut app, "shop"), says);
 }
 
@@ -194,7 +194,7 @@ fn a_message_that_finds_another_draft_under_the_page_is_said_on_the_rule() {
     assert!(shown.contains(rule), "{shown}");
     assert_eq!(app.composer.text(), "And the quotes");
 
-    let says = ["forge: can't reach forged. You wrote: Keep the comma"];
+    let says = ["can't reach forged. You wrote: Keep the comma"];
     assert_eq!(notes(&mut app, "shop"), says);
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.page_said(), None, "it has been said");
@@ -229,7 +229,7 @@ fn a_message_that_couldnt_be_previewed_stays_and_says_why_in_its_place() {
     fails(&mut app, message);
     assert_eq!((app.page_said(), app.composer.text()), (None, ""));
     assert_eq!(notes(&mut app, "#84"), [""; 0], "it isn't #84's");
-    let says = ["forge: can't reach forged."];
+    let says = ["can't reach forged."];
     assert_eq!(notes(&mut app, "shop"), says);
     assert_eq!(app.composer.text(), "@developer go on");
 }

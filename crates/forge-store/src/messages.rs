@@ -115,6 +115,18 @@ pub fn insert_limit(tx: &mut Tx<'_>, m: NewMessage<'_>, resets_at_ms: i64) -> Re
     write(tx, m, beside)
 }
 
+/// When the limit resets by Forge's newest notice that `run` reached it.
+pub fn limit_told(conn: &Connection, run: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT limit_resets_at FROM messages
+             WHERE run_id = ?1 AND limit_resets_at IS NOT NULL
+             ORDER BY seq DESC LIMIT 1",
+        )?
+        .query_row([run], |r| r.get(0))
+        .optional()?)
+}
+
 fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> {
     if !channels::exists(tx.conn(), m.channel)? {
         return Err(StoreError::NotFound(match Place::read(m.channel) {

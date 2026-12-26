@@ -55,7 +55,7 @@ const STATES: &[State] = &[
             run.wait_reason = Some(WaitReason::Provider);
             app.update(Msg::Runs(runs));
         },
-        "· ! at a limit",
+        "tokens",
         &[
             "session · ! reached 100% tomorrow 01:00",
             "Run #152 goes on by itself once the limit resets.",

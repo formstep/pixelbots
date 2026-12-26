@@ -100,7 +100,7 @@ impl App {
             self.write_whats_missing();
             self.refuse(why);
         } else {
-            self.note(&format!("forge: {why}. You wrote: {words}"));
+            self.note(&format!("{why}. You wrote: {words}"));
         }
         Vec::new()
     }

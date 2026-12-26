@@ -35,6 +35,7 @@ use forge_core::conversation::ChatMessage;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
+pub use session::said_resets;
 use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;

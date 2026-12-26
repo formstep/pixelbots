@@ -34,7 +34,7 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         app,
         t,
         width,
-        level: app.level_here(),
+        level: app.details,
     };
     match app.card_page() {
         Some(number) => on_card(page, number),

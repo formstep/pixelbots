@@ -73,7 +73,7 @@ fn the_arrows_go_through_every_part() {
             assert_eq!(app.factory_item().as_ref(), Some(item));
             press(&mut app, KeyCode::Up);
         }
-        assert_eq!(app.focus, Focus::Navigating, "up from the first");
+        assert_eq!(app.factory_item().as_ref(), items.first(), "and there");
         assert_eq!(app.factory.part, part);
     }
 }

@@ -2,7 +2,7 @@
 //! `factory`'s; here are those of the two pages with keys of their own, the
 //! runs and the log.
 
-use crate::tui::app::{App, Effect, Focus, Part, Request};
+use crate::tui::app::{App, Effect, Part, Request};
 use forge_proto::RunSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -19,8 +19,6 @@ impl App {
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
             KeyCode::Esc => return self.leave_part(),
-            // Up from the first run is the header again.
-            KeyCode::Char('k') | KeyCode::Up if self.run_cursor == 0 => self.step_out(),
             KeyCode::Char('j') | KeyCode::Down => {
                 return self.step_run(1);
             }
@@ -42,8 +40,7 @@ impl App {
     /// The runs, listed anew. The selection is a run, not a row, as newer
     /// ones come above it; it's the newest until you go to the list.
     pub(in crate::tui) fn runs_listed(&mut self, runs: Vec<RunSummary>) -> Vec<Effect> {
-        let in_it = self.on_runs() && self.focus != Focus::Navigating;
-        let chosen = self.run_cursor > 0 || in_it;
+        let chosen = self.run_cursor > 0 || self.on_runs();
         let selected = self.runs.get(self.run_cursor).filter(|_| chosen);
         let selected = selected.map(|r| r.number);
         self.follow_ends(&runs);
@@ -151,15 +148,16 @@ mod tests {
         assert_eq!(
             hint_line(&app),
             "↑/↓ move · tab ask · ⇧tab hide · f find · esc clear search · \
-             / commands · ! shell"
+             ←/→ screens · / commands · ! shell"
         );
         assert_eq!(press(&mut app, KeyCode::Esc), [all]);
         assert_eq!(app.factory.part, Part::Log, "it only ends the search");
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Factory, Focus::Navigating)
+            (app.screen, app.focus, app.factory.part),
+            (Screen::Factory, Focus::Within, Part::Overview),
+            "esc leaves no tab"
         );
     }
 }

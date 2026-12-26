@@ -7,9 +7,13 @@ use crate::tui::app::{App, Part};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::tail_cut;
 use crate::tui::view::{Theme, avatar, routines as told};
+use forge::cards::WAITS_FOR_CLAUDE;
 use forge::columns::wide;
+use forge::runs::{waits_for_claude, waits_for_you};
 use forge::text::{clean, flowing, one_line};
-use forge_proto::{BotInfo, BotStatus, McpServerInfo, RoutineAction, RoutineInfo, RoutineSwitch};
+use forge_proto::{
+    BotInfo, BotStatus, McpServerInfo, RoutineAction, RoutineInfo, RoutineSwitch, RunSummary,
+};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -85,7 +89,7 @@ fn bots(lines: &mut Lines<'_>) {
         lines.say("No bots yet. Each is a folder in the factory's bots/.");
     }
     for bot in &app.bots {
-        let (words, style) = doing(bot, lines.t);
+        let (words, style) = doing(app, bot, lines.t);
         let mut said = Vec::new();
         let mut room = lines.room();
         if !words.is_empty() {
@@ -104,8 +108,10 @@ fn bots(lines: &mut Lines<'_>) {
 
 /// What a bot is doing in words, and that notes wait for it: nothing for an
 /// idle one. What it works on, the page's first list says.
-fn doing(bot: &BotInfo, t: &Theme) -> (String, Style) {
+fn doing(app: &App, bot: &BotInfo, t: &Theme) -> (String, Style) {
+    let limited = only_waits_for_claude(app, bot);
     let words = match bot.status {
+        BotStatus::Waiting if limited => Some(WAITS_FOR_CLAUDE),
         BotStatus::Running => Some("working"),
         BotStatus::Queued => Some("queued"),
         BotStatus::Waiting => Some("asking you"),
@@ -115,8 +121,21 @@ fn doing(bot: &BotInfo, t: &Theme) -> (String, Style) {
     let notes = usize::try_from(bot.notes).unwrap_or(usize::MAX);
     let notes = (notes > 0).then(|| counted(notes, "note"));
     let said: Vec<String> = words.map(String::from).into_iter().chain(notes).collect();
-    let tone = t.tone(forge::glyphs::bot(bot.status).tone);
-    (said.join(" · "), tone)
+    let style = if limited {
+        t.muted
+    } else {
+        t.tone(forge::glyphs::bot(bot.status).tone)
+    };
+    (said.join(" · "), style)
+}
+
+/// Whether `bot` waits for your Claude limit, and none of its runs for you.
+/// Its status says only that its newest run waits, not for what.
+fn only_waits_for_claude(app: &App, bot: &BotInfo) -> bool {
+    let newest = bot.run.and_then(|run| app.run_numbered(run));
+    let limited = newest.is_some_and(|run| waits_for_claude(run.status, run.wait_reason));
+    let asks = |run: &RunSummary| run.bot == bot.id && waits_for_you(run.status, run.wait_reason);
+    limited && !app.runs.iter().any(asks)
 }
 
 fn routines(lines: &mut Lines<'_>) {

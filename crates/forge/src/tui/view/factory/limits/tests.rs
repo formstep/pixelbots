@@ -97,8 +97,8 @@ fn from_90_percent_its_nearly_used_and_from_100_reached() {
         (89, "", None),
         (90, " · ! nearly used", Some("! near a limit")),
         (99, " · ! nearly used", Some("! near a limit")),
-        (100, " · ! reached", Some("! at a limit")),
-        (130, " · ! reached", Some("! at a limit")),
+        (100, " · ! reached", None),
+        (130, " · ! reached", None),
     ] {
         let app = claude(now(), |_, read| read.limits[0].percent = percent);
         let rows = under_the_title(&app);
@@ -115,14 +115,15 @@ fn from_90_percent_its_nearly_used_and_from_100_reached() {
     }
 }
 
-/// Of several the furthest is what the list warns of.
+/// The footer says that one is reached, and nothing else that another nearly
+/// is.
 #[test]
-fn the_list_warns_of_the_furthest_limit() {
+fn the_list_warns_of_a_limit_nearly_used_beside_one_reached() {
     let app = claude(now(), |_, read| {
         read.limits[0].percent = 100;
         read.limits[1].percent = 95;
     });
-    assert_eq!(warning(&app), Some("! at a limit"));
+    assert_eq!(warning(&app), Some("! near a limit"));
 }
 
 #[test]

@@ -13,10 +13,11 @@ use forge_proto::{
     ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, LimitsRead, McpConnect,
     McpServerInfo, McpToolsAsk, ProviderLimits, RoutineAction, RoutineFire, RoutineInfo,
     RoutineList, RoutineSwitch, RunStatus, RunSummary, TriggerKind, UsageLimit, UsageLimits,
-    UsageSummary, Used, UsedInDay,
+    UsageSummary, Used, UsedInDay, WaitReason,
 };
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
+use ratatui::buffer::Cell;
 
 const HOUR: i64 = 3_600_000;
 
@@ -267,6 +268,65 @@ pub(super) fn says(text: &str, all: &[&str]) {
     let flat = flat(text);
     for said in all {
         assert!(flat.contains(said), "{said}: {text}");
+    }
+}
+
+/// A bot asks you if any of its runs does. One that only waits for the reset
+/// doesn't, until the limit has reset and it needs your yes.
+#[test]
+fn a_bot_that_only_waits_for_claude_isnt_asking_you() {
+    let waiting = |number, why| RunSummary {
+        bot: "designer".into(),
+        wait_reason: why,
+        ..run(number, "all", RunStatus::Waiting)
+    };
+    let limit = Some(WaitReason::Provider);
+    let t = Theme::color();
+    for (runs, says, style) in [
+        (
+            vec![waiting(151, limit)],
+            "waits for Claude · 2 notes",
+            t.muted,
+        ),
+        (
+            vec![waiting(151, limit), waiting(148, None)],
+            "asking you · 2 notes",
+            t.accent,
+        ),
+        (
+            vec![
+                waiting(151, limit),
+                waiting(148, Some(WaitReason::Question)),
+            ],
+            "waits for Claude · 2 notes",
+            t.muted,
+        ),
+        (
+            vec![waiting(151, Some(WaitReason::GoOn))],
+            "asking you · 2 notes",
+            t.accent,
+        ),
+    ] {
+        let mut app = acme();
+        let mut bots = app.bots.clone();
+        let designer = bots.iter_mut().find(|bot| bot.id == "designer");
+        designer.expect("a designer").notes = 2;
+        app.update(Msg::Bots(bots));
+        app.update(Msg::Runs(runs));
+        app.update(Msg::Resized {
+            width: 80,
+            height: 40,
+        });
+        app.open_part(Part::Bots);
+        let drawn = buffer(&app, &t, 80, 40);
+        let rows: Vec<&[Cell]> = drawn.content().chunks(80).collect();
+        let text = |row: &[Cell]| row.iter().map(Cell::symbol).collect::<String>();
+        let line = rows.iter().find(|row| text(row).contains(" designer "));
+        let line = line.expect("its line");
+        let said = text(line);
+        assert!(said.contains(&format!(" {says} · ")), "{said}");
+        let from = said[..said.find(says).expect("said")].chars().count();
+        assert_eq!(Some(line[from].fg), style.fg, "{said}");
     }
 }
 

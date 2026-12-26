@@ -417,6 +417,6 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    ✢ developer 01:00
    │ I'll start with the writer.
 
-     forge 01:00 · forge: can't reach forged. You wrote: Keep the comma",
+     forge 01:00 · can't reach forged. You wrote: Keep the comma",
     ),
 ];

@@ -11,7 +11,7 @@
 //! `view::secrets`'.
 
 use super::{Page, Value};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::routines::Said;
 use crate::tui::settings::lines::Line;
@@ -42,7 +42,7 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     // The main one, then by name, as the board has them.
     let mut list: Vec<_> = app.projects.list.iter().collect();
     list.sort_by_key(|project| (!project.main, &project.name));
-    let details = app.details.level(Screen::Settings) == Level::Details;
+    let details = app.details.shown();
     for p in list {
         let (folder, style) = match (&p.folder, &p.path) {
             (Some(folder), None) => {
@@ -91,7 +91,7 @@ pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         }
         return;
     };
-    let level = app.details.level(Screen::Settings);
+    let level = app.details;
     let why = match level {
         Level::Details => none_start(list, RESUME),
         Level::Overview => none_start_briefly(list),
@@ -151,7 +151,7 @@ pub(super) fn files(page: &mut Page, app: &App, t: &Theme) {
            factory's folder; a change to permissions waits for your yes.",
         ],
     );
-    let details = app.details.level(Screen::Settings) == Level::Details;
+    let details = app.details.shown();
     let (factory, bot) = if details {
         (
             "[defaults] model, [budgets]",

@@ -4,6 +4,9 @@ Date: 2026-12-19 · Status: accepted (Onur, 2026-12-19, "do recommended": Settin
 what the daemon reports, the insights page stays after 1.0, the `git` tab hides until Git is
 built)
 
+Since 2026-12-26 (card #179) one switch holds for every page, in place of one per page:
+[terminal-after-review-screens.md](../../../docs/design/terminal-after-review-screens.md#one-switch-for-details).
+
 ## Context
 
 Onur, 2026-12-19: Forge shouldn't feel complicated. A person should get an overview of what

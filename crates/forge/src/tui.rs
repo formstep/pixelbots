@@ -381,7 +381,7 @@ fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
 /// crash keeps it; what went wrong is a note.
 fn keep_display(app: &mut App, kept: &mut settings::Kept) {
     let now = app.display();
-    if !kept.differs(&now) {
+    if !kept.differs(now) {
         return;
     }
     // A small file, but a write all the same: off the async threads.
@@ -671,7 +671,7 @@ async fn record(shot: Shot, session: Arc<Session>, tx: mpsc::UnboundedSender<Inp
     };
     let recorded: Result<PostResult, _> = client.call(method::SHELL_RECORD, params).await;
     if let Err(e) = recorded {
-        note(format!("forge: {e}"));
+        note(e.to_string());
     }
 }
 

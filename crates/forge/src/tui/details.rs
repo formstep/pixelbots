@@ -1,207 +1,104 @@
-//! The details switch (spec §17.1 "Overview first", ADR 27): for each
-//! screen that has one, whether it shows the machinery under the work
-//! (each step, run and step numbers, paths, tokens) or folds it away.
-//! Every such screen starts with its details off; `v` in a screen's list
-//! switches that screen's, `/details` those of the chat you're in, where keys
-//! type, and the Settings screen any one's. The factory page has no switch: it
-//! is where you go for the machinery, so it always shows it, and Waiting never
-//! folds what waits on you. What a screen folds is its view's to decide,
-//! not this module's; keeping the switches on this Mac is `settings`'.
+//! The details switch (spec §17.1 "Overview first", ADR 27): whether every
+//! screen shows the machinery under the work (each step, run and step
+//! numbers, ids, paths, tokens) or folds it away. There's one for all of
+//! them, off at first: `v` in any list, `/details` in a chat, where keys
+//! type, and a line in Settings change the same one. The factory page is
+//! where you go for the machinery, so it always shows it and `v` does nothing
+//! there, and what an ask must show never depends on it. What a screen folds
+//! is its view's to decide, not this module's; keeping the switch on this Mac
+//! is `settings`'.
 
 use super::app::{App, Screen};
 use super::commands::{Ran, Refusal};
 use super::keys::KeyMode;
-use std::collections::HashSet;
-
-/// Which screens show their details now.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Details {
-    shown: HashSet<Screen>,
-}
-
-impl FromIterator<Screen> for Details {
-    fn from_iter<I: IntoIterator<Item = Screen>>(iter: I) -> Self {
-        Self {
-            shown: iter.into_iter().collect(),
-        }
-    }
-}
 
 /// How much a screen shows: the work in words, or its machinery too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    #[default]
     Overview,
     Details,
 }
 
-impl Details {
-    /// The screens whose details switch, in the header's order: the ones
-    /// the Settings screen lists and `tui.toml` keeps. The factory isn't one:
-    /// it always shows its details; nor is Waiting: what waits on you never
-    /// folds.
-    /// The projects' is for a project's page and what opens from it.
-    pub const SCREENS: [Screen; 5] = [
-        Screen::Chat,
-        Screen::Projects,
-        Screen::Knowledge,
-        Screen::Settings,
-        Screen::Memory,
-    ];
-
-    pub fn shows(&self, screen: Screen) -> bool {
-        self.shown.contains(&screen)
+impl Level {
+    /// Whether the details show.
+    pub fn shown(self) -> bool {
+        self == Self::Details
     }
 
-    /// [`Details::shows`] as a [`Level`], for views that pass it down.
-    pub fn level(&self, screen: Screen) -> Level {
-        if self.shows(screen) {
-            Level::Details
-        } else {
-            Level::Overview
-        }
-    }
-
-    /// Hide `screen`'s details if they show, else show them; a screen
-    /// without a switch stays as it is.
-    fn switch(&mut self, screen: Screen) {
-        if Self::SCREENS.contains(&screen) && !self.shown.remove(&screen) {
-            self.shown.insert(screen);
+    fn other(self) -> Self {
+        match self {
+            Self::Overview => Self::Details,
+            Self::Details => Self::Overview,
         }
     }
 }
 
-/// Whether `v` switches details in `mode`: in the lists that take letters
-/// (spec §17.3) of the screens that have a switch, on a card, in a project's
-/// files and in what it's about. The composer types `v`, so `/details` does it there; the
-/// overview, the factory and Waiting have none.
+/// Whether `v` switches details in `mode`: in every list that takes letters
+/// (spec §17.3) but the factory page's.
 pub fn switched_by_v(mode: KeyMode) -> bool {
-    match mode {
-        KeyMode::Within(Screen::Project | Screen::Card | Screen::ProjectFiles | Screen::About) => {
-            true
-        }
-        KeyMode::Within(Screen::Projects) => false,
-        KeyMode::Within(screen) => Details::SCREENS.contains(&screen),
-        _ => false,
-    }
+    matches!(mode, KeyMode::Within(screen) if screen != Screen::Factory)
 }
 
 impl App {
-    /// The switch for what's on show: a project's page and all that opens
-    /// from it have the projects'.
-    pub(super) fn details_here(&self) -> Screen {
-        match self.in_project() {
-            Some(_) => Screen::Projects,
-            None => self.screen,
-        }
-    }
-
-    /// `v`: show or hide the details of what's on show.
+    /// Show or hide the details, on every screen.
     pub(in crate::tui) fn switch_details(&mut self) {
-        self.switch_details_of(self.details_here());
-    }
-
-    /// Show or hide `screen`'s details.
-    pub(in crate::tui) fn switch_details_of(&mut self, screen: Screen) {
-        self.details.switch(screen);
+        self.details = self.details.other();
     }
 }
 
-/// `/details`: show or hide the details of the chat you're in, and say which
-/// it is now.
+/// `/details`: show or hide the details, and say which it is now.
 pub fn command(app: &mut App, args: &[&str]) -> Ran {
     if !args.is_empty() {
         return Err(Refusal::Words);
     }
     app.switch_details();
-    app.note(if app.details.shows(app.details_here()) {
-        "the chat shows its details · /details hides them"
-    } else {
-        "the chat shows the work without its details · /details shows them"
+    app.note(match app.details {
+        Level::Details => "details show on every screen · /details hides them",
+        Level::Overview => "details are hidden · /details shows them",
     });
     Ok(Vec::new())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Details;
+    use super::Level;
     use crate::tui::app::{Focus, Msg, Part, Screen};
-    use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
 
     #[test]
-    fn v_switches_the_details_of_the_list_it_is_pressed_in_and_no_other() {
-        let mut app = with_bots();
-        assert!(
-            (Details::SCREENS.iter()).all(|s| !app.details.shows(*s)),
-            "every screen starts with its details off"
-        );
-        app.show(Screen::Knowledge, Focus::Within);
-        press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Knowledge));
-        assert!(!app.details.shows(Screen::Memory), "only the documents'");
-        press(&mut app, KeyCode::Char('v'));
-        assert!(!app.details.shows(Screen::Knowledge), "again hides them");
-
-        for screen in [Screen::Knowledge, Screen::Memory] {
-            app.show(screen, Focus::Within);
-            press(&mut app, KeyCode::Char('v'));
-            assert!(app.details.shows(screen), "{screen:?}");
-        }
-    }
-
-    /// A card is one thing to look at, in its column or opened: what you see
-    /// of it is the same.
-    #[test]
-    fn a_projects_page_and_its_cards_have_one_switch() {
-        let mut app = crate::tui::keys::project::tests::on_board();
-        press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Projects));
-        assert!(!app.details.shows(Screen::Chat), "the lead's has its own");
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Char('v'));
-        assert!(!app.details.shows(Screen::Projects));
-    }
-
-    #[test]
-    fn only_the_screens_with_details_have_a_switch() {
-        assert!(
-            !Details::SCREENS.contains(&Screen::Waiting),
-            "what waits on you never folds"
-        );
-        assert!(
-            !Details::SCREENS.contains(&Screen::Factory),
-            "the runs always show theirs"
-        );
-        let mut app = with_bots();
-        app.show(Screen::Waiting, Focus::Within);
-        press(&mut app, KeyCode::Char('v'));
-        assert!(!app.details.shows(Screen::Waiting), "v does nothing there");
+    fn v_in_any_list_switches_the_details_of_every_screen() {
         for screen in [
-            Screen::Chat,
+            Screen::Projects,
             Screen::Knowledge,
-            Screen::Factory,
             Screen::Settings,
             Screen::Waiting,
             Screen::Memory,
         ] {
-            assert_eq!(
-                super::switched_by_v(KeyMode::Within(screen)),
-                Details::SCREENS.contains(&screen),
-                "v switches the details a list has, {screen:?}"
-            );
+            let mut app = with_bots();
+            assert_eq!(app.details, Level::Overview, "off at first");
+            app.show(screen, Focus::Within);
+            press(&mut app, KeyCode::Char('v'));
+            assert!(app.details.shown(), "{screen:?}");
+            app.show(Screen::Chat, Focus::Typing);
+            assert!(app.details.shown(), "{screen:?}: the chat's too");
+            app.show(screen, Focus::Within);
+            press(&mut app, KeyCode::Char('v'));
+            assert!(!app.details.shown(), "{screen:?}: again hides them");
         }
-        // The overview shows none, though a project's page does.
-        assert!(!super::switched_by_v(KeyMode::Within(Screen::Projects)));
-        for screen in [
-            Screen::Project,
-            Screen::Card,
-            Screen::ProjectFiles,
-            Screen::About,
-        ] {
-            assert!(super::switched_by_v(KeyMode::Within(screen)), "{screen:?}");
-        }
+    }
+
+    #[test]
+    fn v_switches_them_on_a_projects_page_and_on_its_cards() {
+        let mut app = crate::tui::keys::project::tests::on_board();
+        press(&mut app, KeyCode::Char('v'));
+        assert!(app.details.shown());
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.screen, Screen::Card);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(!app.details.shown());
     }
 
     #[test]
@@ -211,10 +108,10 @@ mod tests {
         app.open_part(Part::Runs);
         for part in [Part::Overview, Part::Runs, Part::Log] {
             app.factory.part = part;
-            let before = (app.details.clone(), app.factory.part, app.run_cursor);
+            let before = (app.details, app.factory.part, app.run_cursor);
             assert_eq!(press(&mut app, KeyCode::Char('v')), [], "{part:?}");
             assert_eq!(
-                (app.details.clone(), app.factory.part, app.run_cursor),
+                (app.details, app.factory.part, app.run_cursor),
                 before,
                 "{part:?}"
             );
@@ -222,28 +119,28 @@ mod tests {
     }
 
     #[test]
-    fn v_is_a_letter_while_typing_and_nothing_while_navigating() {
+    fn v_is_a_letter_in_a_chat_in_its_prompt_or_out_of_it() {
         let mut app = with_bots();
         type_text(&mut app, "v");
         assert_eq!(app.composer.text(), "v", "typed");
-        assert!(!app.details.shows(Screen::Chat));
-        app.show(Screen::Knowledge, Focus::Navigating);
-        assert_eq!(press(&mut app, KeyCode::Char('v')), []);
-        assert!(!app.details.shows(Screen::Knowledge), "not from the header");
+        assert!(!app.details.shown());
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('v'));
+        assert_eq!(app.composer.text(), "vv");
+        assert!(!app.details.shown());
     }
 
     #[test]
-    fn slash_details_switches_the_chats_and_says_so() {
+    fn slash_details_switches_them_from_a_chat_and_says_so() {
         let mut app = with_bots();
-        type_text(&mut app, "/details");
-        press(&mut app, KeyCode::Enter);
-        assert!(app.details.shows(Screen::Chat));
-        assert_eq!(
-            app.entries().last().unwrap().text,
-            "the chat shows its details · /details hides them"
-        );
-        type_text(&mut app, "/details");
-        press(&mut app, KeyCode::Enter);
-        assert!(!app.details.shows(Screen::Chat));
+        for (shown, says) in [
+            (true, "details show on every screen · /details hides them"),
+            (false, "details are hidden · /details shows them"),
+        ] {
+            type_text(&mut app, "/details");
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.details.shown(), shown);
+            assert_eq!(app.entries().last().unwrap().text, says);
+        }
     }
 }

@@ -18,7 +18,7 @@ async fn driven() -> (tempfile::TempDir, Agent) {
 }
 
 /// [`driven`], with no setup.
-async fn without_a_setup() -> (tempfile::TempDir, Agent) {
+pub(in crate::runs) async fn without_a_setup() -> (tempfile::TempDir, Agent) {
     let home = tempfile::tempdir().expect("a home");
     let cfg = DaemonConfig {
         // Never started: the tests make the calls.

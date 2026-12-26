@@ -79,7 +79,7 @@ fn a_refusal_is_said_once_and_connecting_ends_it() {
         app.update(Msg::Refused(why.into()));
     }
     let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(shown, ["forge: several factories", "forge: no factory `x`"]);
+    assert_eq!(shown, ["several factories", "no factory `x`"]);
 
     app.update(Msg::Connected {
         daemon: "0.1.0".into(),
@@ -357,7 +357,7 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
             reply: Err("#80 has changed".into()),
         });
         let said = &app.entries().last().expect("a note").text;
-        assert_eq!(said, "forge: #80 has changed");
+        assert_eq!(said, "#80 has changed");
     }
 }
 
@@ -498,12 +498,10 @@ fn the_selected_run_stays_selected_when_another_starts() {
         Msg::Runs(runs.collect())
     };
     let mut app = App::default();
-    app.open_part(Part::Runs);
-    app.focus = Focus::Navigating;
     app.update(list(&[2, 1]));
     app.update(list(&[3, 2, 1]));
     assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");
-    app.focus = Focus::Within;
+    app.open_part(Part::Runs);
     app.update(list(&[4, 3, 2, 1]));
     assert_eq!(app.runs[app.run_cursor].number, 3);
     app.update(list(&[4]));

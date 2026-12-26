@@ -23,6 +23,8 @@ pub(super) struct Row {
     bots: Vec<String>,
     /// Whether it counts the bots that read for your `@all`.
     readers: bool,
+    /// Whether it's of a limit of yours that's reached.
+    limit_reached: bool,
     /// The columns before its own text: marks, and what it's set in by.
     edge: u16,
     /// How it came of the row above, if that one was too long.
@@ -139,6 +141,13 @@ impl Row {
         self
     }
 
+    /// The row as one that says a limit of yours is reached.
+    #[must_use]
+    pub fn saying_limit_reached(mut self) -> Self {
+        self.limit_reached = true;
+        self
+    }
+
     /// Whether part of the row is filled with `style`.
     #[cfg(test)]
     pub fn filled(&self, style: Style) -> bool {
@@ -147,7 +156,8 @@ impl Row {
 }
 
 /// [`paint`], and note in `spots` what a click on each row goes to, which of
-/// its columns are its own text and which bots it says the work of.
+/// its columns are its own text and what it says that the footer then
+/// doesn't.
 pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
     paint(frame, area, rows);
     note_targets(spots, area, rows);
@@ -163,6 +173,9 @@ pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, ro
         }
         if row.readers {
             spots.note_readers();
+        }
+        if row.limit_reached {
+            spots.note_limit_reached();
         }
     }
 }

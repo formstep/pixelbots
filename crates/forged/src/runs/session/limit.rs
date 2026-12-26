@@ -5,8 +5,9 @@
 use crate::after_limit;
 use crate::host::post_limit;
 use crate::runs::agent::Agent;
-use forge_store::StoreError;
 use forge_store::runs::at_limit;
+use forge_store::{Connection, StoreError, messages};
+use std::collections::HashMap;
 
 /// How long the run waits when Claude Code didn't say when the limit
 /// resets.
@@ -43,6 +44,27 @@ impl Limit {
     }
 }
 
+/// When the limit resets by Claude Code's own word, from the two times
+/// [`Agent::wait_for_limit`] keeps: a reset that was said is before the end
+/// of the wait. If none was, both are when Forge tries again, which says
+/// nothing of the limit.
+fn said_reset(resets_at_ms: i64, over_at_ms: i64) -> Option<i64> {
+    (resets_at_ms < over_at_ms).then_some(resets_at_ms)
+}
+
+/// When your limit resets for each run that waits for it, by the run's id;
+/// none for one where Claude Code didn't say.
+pub fn said_resets(conn: &Connection) -> Result<HashMap<String, i64>, StoreError> {
+    let mut resets = HashMap::new();
+    for (run, over_at_ms) in at_limit::waiting_for_reset(conn)? {
+        let told = messages::limit_told(conn, &run)?;
+        if let Some(at_ms) = told.and_then(|told| said_reset(told, over_at_ms)) {
+            resets.insert(run, at_ms);
+        }
+    }
+    Ok(resets)
+}
+
 impl Agent {
     /// The subscription's limit is reached: the run waits until it resets,
     /// also if forged stops first.
@@ -65,6 +87,9 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runs::agent::tests::without_a_setup;
+    use forge_core::run::RunStatus;
+    use forge_store::runs;
 
     const NOW_MS: i64 = 1_800_000_000_000;
 
@@ -95,6 +120,44 @@ mod tests {
             };
             assert!(limit.over_at_ms(NOW_MS) > NOW_MS, "{odd}");
             assert_eq!(limit.resets_at_ms(NOW_MS), odd, "said as it was");
+        }
+    }
+
+    /// Both kinds as a run writes them and as they're read again, one after
+    /// the other on the same run: what's kept tells them apart only by how
+    /// the two times stand to each other, so another minute or hour has to
+    /// pass here.
+    #[tokio::test]
+    async fn a_reset_is_known_only_if_claude_code_said_it() {
+        let (_home, agent) = without_a_setup().await;
+        let in_ten_minutes = agent.daemon.now_ms() / 1000 + 600;
+        for (resets_at, waits_ms) in [
+            (Some(in_ten_minutes), 660_000),
+            (None, 3_600_000),
+            (Some(in_ten_minutes), 660_000),
+        ] {
+            let before = agent.daemon.now_ms();
+            let limit = Limit { resets_at };
+            agent.wait_for_limit(limit).await.expect("it waits");
+
+            let read = |c: &Connection| Ok((said_resets(c)?, at_limit::waiting_for_reset(c)?));
+            let (known, waiting) = agent.host.store.read(read).await.expect("read");
+            let said = resets_at.map(|at| ("r".to_string(), at * 1000));
+            assert_eq!(known, said.into_iter().collect(), "{resets_at:?}");
+            let [(_, over_at_ms)] = waiting[..] else {
+                panic!("one run waits: {waiting:?}");
+            };
+            // The said reset is in whole seconds, and the clock goes on.
+            let waited = over_at_ms - before;
+            let about = waits_ms - 1000..=waits_ms + 30_000;
+            assert!(about.contains(&waited), "{resets_at:?}: {waited}");
+
+            let goes_on = |tx: &mut forge_store::Tx<'_>| {
+                runs::set_status(tx, "r", RunStatus::Running, None, None).map(drop)
+            };
+            agent.host.write(1, goes_on).await.expect("it runs");
+            let known = agent.host.store.read(said_resets).await.expect("read");
+            assert!(known.is_empty(), "it waits no more: {known:?}");
         }
     }
 }

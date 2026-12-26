@@ -45,6 +45,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         routine: None,
         asked: None,
         said: None,
+        limit_resets_at_ms: None,
     }
 }
 

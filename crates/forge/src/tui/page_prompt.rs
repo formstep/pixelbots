@@ -413,7 +413,7 @@ impl App {
         let here = self.writes_in(&channel);
         if !self.give_back(&channel, &text) {
             let why = why.trim_end_matches('.').to_string();
-            let note = format!("forge: {why}. You wrote: {text}");
+            let note = format!("{why}. You wrote: {text}");
             self.note_in(channel.clone(), &note);
             // Where no messages show, only the prompt can say it.
             if here && !self.shows_a_place() {
@@ -422,7 +422,7 @@ impl App {
         } else if here {
             self.refuse(why);
         } else {
-            self.note_in(channel, &format!("forge: {why}"));
+            self.note_in(channel, &why);
         }
     }
 }

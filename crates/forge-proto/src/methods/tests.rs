@@ -535,9 +535,10 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         routine: Some("nightly-e2e".into()),
         asked: Some("@developer add the export".into()),
         said: Some("The export is in.".into()),
+        limit_resets_at_ms: Some(9),
     };
     let wire = json!({
-        "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
+        "limit_resets_at_ms": 9, "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
         "wait_reason": "permission", "authorization": "you_confirmed", "mode": "interactive",
         "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 10,
         "tokens_out": 20, "project": "shop", "card": 62, "card_title": "Export button",
@@ -558,6 +559,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
     assert_eq!(least.card_title, None);
     assert!(!least.tainted && least.taint_sources.is_empty());
     assert_eq!((least.routine, least.asked, least.said), (None, None, None));
+    assert_eq!(least.limit_resets_at_ms, None);
     let step = StepInfo {
         n: 2,
         kind: StepKind::ToolCall,

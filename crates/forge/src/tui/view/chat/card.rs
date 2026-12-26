@@ -19,12 +19,17 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, Words, bar, mine};
 use forge::arrivals::CANT_START;
-use forge::cards::{State, activity, column, replaced, says_something, workflow_state};
+use forge::cards::{
+    CAN_GO_ON, State, WAITS_FOR_CLAUDE, activity, column, held_by_limit, replaced, says_something,
+    workflow_state,
+};
 use forge::columns::wide;
 use forge::text::{clean, one_line, tilde_home};
 use forge::when::clock;
 use forge::works;
-use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, EventRecord, RunStatus};
+use forge_proto::{
+    Actor, CardDetail, CardInfo, CardPriority, EventRecord, RunStatus, WorkflowStatus,
+};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -56,7 +61,7 @@ pub(super) fn under_title(app: &App, t: &Theme, number: u64, width: usize) -> Ve
     let Some(card) = app.board.card(number) else {
         return Vec::new();
     };
-    let labels = match app.level_here() {
+    let labels = match app.details {
         Level::Details => card.labels.len(),
         Level::Overview => labels_shown(app, card, t, width),
     };
@@ -85,7 +90,7 @@ fn works(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Row> {
         .into_iter()
         .map(|fact| vec![Span::styled(fact, t.muted)]);
     let mut rows = laid_out(facts.collect(), t, width);
-    let folder = works::copy_folder(works).filter(|_| app.level_here() == Level::Details);
+    let folder = works::copy_folder(works).filter(|_| app.details.shown());
     let folder = folder.map_or_else(Vec::new, |folder| wrap(&folder, width));
     rows.extend(folder.into_iter().map(|line| Row::text(0, line, t.muted)));
     rows
@@ -174,6 +179,14 @@ fn workflow(card: &CardInfo) -> Option<String> {
         return Some(format!("workflow {}", one_line(name)));
     };
     let name = one_line(&run.workflow);
+    // A step that a limit stopped holds up the workflow run, which still says
+    // it runs.
+    let runs = run.status == WorkflowStatus::Running;
+    match held_by_limit(card).filter(|_| runs) {
+        Some(State::CanGoOn(_)) => return Some(format!("workflow {name} {CAN_GO_ON}")),
+        Some(_) => return Some(format!("workflow {name} {WAITS_FOR_CLAUDE}")),
+        None => {}
+    }
     let State::Workflow { status, .. } = workflow_state(run) else {
         return Some(format!("workflow {name}"));
     };

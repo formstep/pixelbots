@@ -28,7 +28,8 @@ pub enum KeyMode {
     Completing(What),
     /// Writing in the composer.
     Typing(ComposerMode),
-    /// Moving between screens, projects and bots.
+    /// Out of a chat's prompt, or on a screen that has nothing to show yet:
+    /// the arrows scroll, and change the tab.
     Navigating(Screen),
     /// In a screen's own list or text: letters act on what's selected.
     Within(Screen),

@@ -133,7 +133,7 @@ impl App {
     fn wheel_settings(&mut self, by: isize) {
         for _ in 0..by.unsigned_abs() {
             match view::settings_walk(self, by > 0) {
-                SettingsWalk::Out | SettingsWalk::Stay => return,
+                SettingsWalk::Stay => return,
                 walk => self.walk(walk, by.signum()),
             }
         }
@@ -213,7 +213,7 @@ mod tests {
                 asked
             )))]
         );
-        assert_eq!(app.focus, Focus::Navigating, "the keys are where they were");
+        assert_eq!(app.focus, Focus::Within, "the keys are where they were");
     }
 
     #[test]

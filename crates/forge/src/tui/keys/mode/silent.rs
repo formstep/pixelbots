@@ -120,14 +120,9 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "Settings has the switch of each screen's details",
+        why: "Settings has the switch too, and says so",
         keys: "v",
         at: |app| matches!(mode(app), KeyMode::Within(_)),
-    },
-    Silent {
-        why: "↓ does the same",
-        keys: "⏎",
-        at: |app| matches!(mode(app), KeyMode::Navigating(_)),
     },
     Silent {
         why: "the ask's card names its digits, and an answer it can't take says why",

@@ -1,15 +1,18 @@
-//! Moving around the TUI (spec §17.3). Esc steps out to navigating, from
-//! the composer or from a screen's own list. While navigating, ←/→ change
-//! the tab in the header's order (`tabs`). In the lead's chat and a bot's
-//! ↑/↓ scroll then; tab opens what waits in the lead's, and in a bot's
-//! another esc goes back to where you opened it. A project's pages have no
-//! such place: esc leads from its chat to its page (`project`). Enter or
-//! typing goes back to the composer, and ↓ or Enter steps into the list of a
-//! screen that has one. Arrows alone do it all: no letter is needed to move.
-//! From a page's list or its header, tab writes in the prompt under it
-//! (`page_prompt`), and esc there goes back to the list.
+//! Moving around the TUI (spec §17.3). ←/→ change the tab in the header's
+//! order (`tabs`) from every list, but on a card in the columns, where they
+//! change the column. In a prompt they move the cursor, and on an ask that has
+//! the keys they do nothing. In the lead's chat and a bot's esc leaves the
+//! prompt: ↑/↓ scroll then, and ←/→ are the tabs'; tab opens what waits in
+//! the lead's, and in a bot's another esc goes back to where you opened it. A
+//! project's pages have no such place: esc leads from its chat to its page
+//! (`project`). Enter or typing goes back to the composer. On a tab's first
+//! list esc does nothing. Arrows alone do it all: no letter is needed to move.
+//! From a page's list tab writes in the prompt under it (`page_prompt`), and
+//! esc there goes back to the list.
 
+use super::KeyMode;
 use crate::tui::app::{App, Effect, Focus, Screen};
+use crate::tui::project::At;
 use crate::tui::tabs::Tab;
 use crate::tui::view::Reading;
 use forge_proto::LEAD_CHAT;
@@ -59,14 +62,26 @@ impl App {
         std::mem::replace(&mut self.screen, screen)
     }
 
-    /// A key while navigating.
+    /// ←/→ in `mode`, if they change the tab there.
+    pub(super) fn arrow_to_tab(&mut self, mode: KeyMode, key: KeyEvent) -> Option<Vec<Effect>> {
+        let by = match key.code {
+            KeyCode::Left => -1,
+            KeyCode::Right => 1,
+            _ => return None,
+        };
+        let changes = match mode {
+            KeyMode::Within(Screen::Project) => self.at() != At::Cards,
+            KeyMode::Within(Screen::Card) => false,
+            KeyMode::Within(Screen::Waiting) => self.waiting_ask().is_none(),
+            KeyMode::Within(_) | KeyMode::Navigating(_) => true,
+            _ => false,
+        };
+        changes.then(|| self.step_tab(by))
+    }
+
+    /// A key out of a chat's prompt.
     pub(super) fn navigating(&mut self, key: KeyEvent) -> Vec<Effect> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Left => return self.step_tab(-1),
-            KeyCode::Right => return self.step_tab(1),
-            _ => {}
-        }
         let leads = self.tab() == Tab::Lead;
         match (self.screen, key.code) {
             (Screen::Chat, KeyCode::Up) => return self.scroll_chat(-1),
@@ -89,9 +104,6 @@ impl App {
             (Screen::Chat, KeyCode::Char(c)) if !ctrl => {
                 self.focus = Focus::Typing;
                 self.composer.push(c);
-            }
-            (screen, KeyCode::Down | KeyCode::Enter) if screen.has_list() => {
-                self.focus = Focus::Within;
             }
             _ => {}
         }
@@ -128,11 +140,6 @@ impl App {
         Vec::new()
     }
 
-    /// Esc or ↑ at the top of a screen's own list: back to navigating.
-    pub(in crate::tui) fn step_out(&mut self) {
-        self.focus = Focus::Navigating;
-    }
-
     /// The chat a command is written in, where what comes of it is said: from
     /// a project's pages that project's, from a bot's chat its own, and from
     /// anywhere else the lead's.
@@ -161,12 +168,75 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Focus, Msg, Screen};
-    use crate::tui::keys::tests::press;
+    use crate::tui::app::{Focus, Msg, Part, Screen};
+    use crate::tui::keys::asks::tests::{ask, settle, show};
+    use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use crate::tui::knowledge::KnowledgeMsg;
     use crate::tui::knowledge::tests::knowledge;
     use crate::tui::messages::{Place, tests::opened};
+    use crate::tui::tabs::Tab;
+    use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
+
+    #[test]
+    fn the_arrows_change_the_tab_in_every_list() {
+        for (screen, right, left) in [
+            (Screen::Waiting, Tab::Projects, Tab::Lead),
+            (Screen::Projects, Tab::Knowledge, Tab::Lead),
+            (Screen::ProjectFiles, Tab::Knowledge, Tab::Lead),
+            (Screen::About, Tab::Knowledge, Tab::Lead),
+            (Screen::Knowledge, Tab::Factory, Tab::Projects),
+            (Screen::Factory, Tab::Settings, Tab::Knowledge),
+            (Screen::Settings, Tab::Settings, Tab::Factory),
+        ] {
+            for (key, tab) in [(KeyCode::Right, right), (KeyCode::Left, left)] {
+                let mut app = with_bots();
+                app.show(screen, Focus::Within);
+                press(&mut app, key);
+                assert_eq!(app.tab(), tab, "{key} from {screen:?}");
+            }
+        }
+        for part in [Part::Bots, Part::Runs, Part::Log] {
+            let mut app = with_bots();
+            app.open_part(part);
+            press(&mut app, KeyCode::Right);
+            assert_eq!(app.screen, Screen::Settings, "{part:?}");
+        }
+        let mut app = with_bots();
+        app.open("@developer");
+        app.open_memory("developer");
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.screen, Screen::Knowledge, "from a bot's memory");
+    }
+
+    /// In the columns they change the column, and there and in the card
+    /// opened from them they never leave the project.
+    #[test]
+    fn the_arrows_stay_on_a_card_and_on_an_ask_that_has_the_keys() {
+        let mut app = crate::tui::keys::project::tests::on_board();
+        for _ in 0..9 {
+            press(&mut app, KeyCode::Right);
+            assert_eq!(app.screen, Screen::Project);
+        }
+        press(&mut app, KeyCode::Enter);
+        for key in [KeyCode::Right, KeyCode::Left] {
+            press(&mut app, key);
+            assert_eq!(app.screen, Screen::Card);
+        }
+
+        let mut app = with_bots();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        app.open_waiting();
+        settle(&mut app);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.screen, Screen::Waiting);
+        assert!(!hint_line(&app).contains("←/→"), "{}", hint_line(&app));
+        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+        press(&mut app, KeyCode::Down);
+        assert!(hint_line(&app).contains("←/→ screens"));
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.tab(), Tab::Projects, "from what's no ask");
+    }
 
     /// Its chat isn't in view there.
     #[test]

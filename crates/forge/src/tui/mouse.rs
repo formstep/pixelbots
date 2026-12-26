@@ -62,7 +62,7 @@ impl App {
             Target::Covered => {}
             // Its name leads back to its list from the pages that opens.
             Target::Tab(Tab::Factory) if self.screen == Screen::Factory => {
-                self.focus = Focus::Navigating;
+                self.focus = Focus::Within;
                 return self.back_to_overview();
             }
             Target::Tab(Tab::Projects) if self.tab() == Tab::Projects => {
@@ -219,10 +219,7 @@ pub(crate) mod tests {
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
         click_target(&mut app, Target::Tab(Tab::Knowledge));
-        assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Knowledge, Focus::Navigating)
-        );
+        assert_eq!((app.screen, app.focus), (Screen::Knowledge, Focus::Within));
         click_target(&mut app, Target::Tab(Tab::Lead));
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
         assert_eq!(app.composer.text(), "half a thought");

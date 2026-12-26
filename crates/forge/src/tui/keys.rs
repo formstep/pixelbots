@@ -175,21 +175,21 @@ impl App {
             self.write_here();
             return Vec::new();
         }
+        if let Some(effects) = self.arrow_to_tab(mode, key) {
+            return effects;
+        }
         match mode {
             KeyMode::Warning => self.warning_key(key),
             KeyMode::Form => self.form_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {
-                let arrows = matches!(
-                    key.code,
-                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
-                );
+                let scrolls = matches!(key.code, KeyCode::Up | KeyCode::Down);
                 let tabs = matches!(key.code, KeyCode::Tab | KeyCode::BackTab);
                 let letters = matches!(key.code, KeyCode::Char(' ' | 'v'));
                 let under = self.focus_mode();
                 let not_the_asks = match under {
-                    KeyMode::Navigating(_) => arrows || tabs,
+                    KeyMode::Navigating(_) => scrolls || tabs,
                     KeyMode::Within(_) => tabs || letters,
                     _ => false,
                 };
@@ -349,11 +349,11 @@ impl App {
             effects.extend(commands::run(self, command));
             return effects;
         }
-        // A card's number and nothing else: you're going to it, not
-        // telling the chat its number.
-        if let Some(card) = self.card_alone(&text) {
+        // A card's number or a project's name and nothing else: you're going
+        // to it, not telling the chat.
+        if let Some(named) = self.named_alone(&text) {
             self.composer.clear();
-            return self.open_card(card);
+            return self.open_named(&named);
         }
         let message = match self.outgoing() {
             Ok(message) => message,
@@ -469,6 +469,7 @@ pub(crate) mod tests {
             routine: None,
             asked: None,
             said: None,
+            limit_resets_at_ms: None,
         }
     }
 
@@ -673,7 +674,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_screens_own_list_is_one_step_in_and_esc_steps_out() {
+    fn the_arrows_go_from_list_to_list_and_esc_only_out_of_one_it_opened() {
         let mut app = with_bots();
         app.update(Msg::Runs(vec![
             run(2, "all", RunStatus::Interrupted),
@@ -683,17 +684,7 @@ pub(crate) mod tests {
         for _ in 0..3 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Factory, Focus::Navigating)
-        );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('d')),
-            [],
-            "not from the header"
-        );
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.focus, Focus::Within);
+        assert_eq!((app.screen, app.focus), (Screen::Factory, Focus::Within));
         // The runs have a page of their own in it, one more step in.
         app.pick_item_of_factory(Item::Page(Part::Runs));
         press(&mut app, KeyCode::Enter);
@@ -706,9 +697,7 @@ pub(crate) mod tests {
             [Effect::Request(Request::Resume(2))]
         );
         press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Navigating, "up from the first run");
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(app.factory.part, Part::Runs, "it's still what's open");
+        assert_eq!((app.focus, app.run_cursor), (Focus::Within, 0), "the first");
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.focus, app.factory.part, app.factory_item()),
@@ -716,14 +705,15 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            (app.screen, app.focus),
-            (Screen::Factory, Focus::Navigating)
+            (app.screen, app.focus, app.factory.part),
+            (Screen::Factory, Focus::Within, Part::Overview),
+            "it's the tab's first list"
         );
     }
 
     #[test]
     fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
-        // Board and factory lists, the factory's second line, and each screen's header.
+        // Board and factory lists, the factory's second line, and what a project is about.
         let reach: [(usize, &[KeyCode]); 6] = [
             (2, &[]),
             (2, &[KeyCode::Down]),
@@ -761,10 +751,11 @@ pub(crate) mod tests {
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
-        press(&mut app, KeyCode::Right);
-        assert_eq!(app.current, "shop", "arrows still move");
-        press(&mut app, KeyCode::Left);
-        crate::tui::keys::asks::tests::settle(&mut app);
+        for arrow in [KeyCode::Right, KeyCode::Left] {
+            assert_eq!(press(&mut app, arrow), []);
+            assert_eq!(app.screen, Screen::Chat, "nor do ←/→ leave it");
+            assert!(app.live_card().is_some());
+        }
         assert!(app.live_card().is_some());
         press(&mut app, KeyCode::Char('/'));
         assert!(app.completion().is_some(), "/ is never an answer");

@@ -4,8 +4,10 @@ Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
 it, the projects page and their keys. Card #171 built `files`, card #172 `routines` and `used`, card
-#184 the header, card #170 the `knowledge` tab, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
-the rest, and corrects the older documents as it does.
+#184 the header, card #170 the `knowledge` tab, card #182 the usage page, card #183 the limit switch, card #179 the switch for
+details, `←/→`, a project's name alone in the prompt, the words `waits for Claude` and what the footer says at a
+reached limit. To print what card #179 built:
+`cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1`.
 
 Since 2026-12-26 the header, a project's page with its rows, the projects page and the table of keys are
 replaced by [sidebar-screens.md](sidebar-screens.md) (ADR 58, not built: card #196).
@@ -421,6 +423,7 @@ Agreed with designer as it was built:
 - **Loading or failed:** the heading without its column heads, and `loading…` or `× can't be read: ‹why›` under it, nothing more.
 - **A routine that switched itself off** is said after the failed runs where the list isn't beside: `2 runs failed · 1 routine switched itself off`.
 - **Where the page is cut** the rows keep their order: today's total isn't said again on top.
+- **A wide budget:** `of 1000000M a day` gets the columns it needs, and the tokens move left with their head, so a blank always stands between two columns. Where there's no room left the title or the day is cut with `…`, never a number.
 - **Styles:** `Used in this factory` is `strong`, the numbers and column heads `muted`.
 - **A full week** still fits whole at 80×24.
 
@@ -435,7 +438,8 @@ It stands at the right of the footer on every page, in the accent, in place of `
 | `! at a limit` | the same |
 
 - **The shortest form never goes;** keys give way first. On another day it's `until tomorrow 01:00` or `until tue 10:00`.
-- **It comes** when one of Forge's own runs hits the limit. **It goes** when the time has passed or a later run gets through. A limit you reach outside Forge isn't known here until then.
+- **It comes** when a run of Forge's waits for the reset. **It goes** when none does, and stays while another run works. A limit you reach outside Forge isn't known here until then.
+- **The time** is the latest reset still ahead that a waiting run was told of. Where Claude Code gave none, or it has passed and a run still waits, there's no time.
 - **Forge off** and another version of Forge come before it.
 - **A run that waits for Claude has no mark,** like a card that waits for another card. Its words are `waits for Claude`, `muted`, wherever `asks you` stood. It isn't counted in `◆ N waiting`.
 ```
@@ -446,18 +450,37 @@ It stands at the right of the footer on every page, in the accent, in place of `
 ```
 - **Said once:** the factory's usage line loses `! at a limit` and keeps `! near a limit`. While the usage table shows its `! reached` row, the footer says `● Forge is on` as always.
 
+Agreed as card #179 was built, with designer, and with Onur when the mark comes and goes:
+
+- **How many bots work** follows only the longest form, `muted`: `! at Claude's limit until 14:05 · 1 bot working`. It goes first, then the forms get shorter, and only then keys go.
+- **Without a time** Forge tries again an hour after. That hour is never shown as `until …`, nor is the minute a run waits past a reset that was given.
+- **`! near a limit`** stays in the usage line for a limit from 90% while another is reached.
+- **`waits for Claude`** is also what a card's workflow, a bot in `bots` and a card's run with details on (`run #152 waits for Claude`) say. In the runs list the mark's cell is blank and `waiting` is `muted`.
+- **What asks you is said first:** `◆ asks you` if the card's workflow or an older run on it does, `asking you` if any run of the bot does.
+- **The facts of an opened card** say `workflow build-feature waits for Claude`, and once the limit has reset and its run needs your yes `workflow build-feature can go on`, `muted` as all facts are.
+
 ## One switch for details
 
 - `details` in Settings, off at first, is the only one: each step, run and step numbers, ids, paths and tokens,
   on every screen. The old values per screen are ignored.
 - `v` shows or hides them in any list, and `/details` in a chat. `v details` is its only label.
 - The factory page always shows its details, so `v` does nothing there. What an ask must show never depends on it.
+- **In Settings** the help's third line is `The factory page always shows them.`
+- **`/details`** answers `details show on every screen · /details hides them`, or `details are hidden · /details shows them`.
 
 ## `←/→`
 
 They change the tab, except in three places where they have a job of their own: in the prompt they move the
 cursor, on a card they change the column, and on an ask that has the keys they do nothing. The `‹…›` round a
 tab's name goes. `esc` on a tab's first list does nothing and isn't named.
+
+Decided by designer as card #179 was built:
+
+- **The header never has the keys.** Under 110 columns a factory page that's opened still has `esc list`.
+- **In Settings** they change the tab, never a value. While you type in a field they move the cursor.
+- **In Travis's chat** the prompt's footer says `esc screens`. After it: `←/→ screens   ↑/↓ scroll   tab what waits   ⏎ or type to write`, with `↑/↓` only if the chat scrolls and `tab` only while something waits. A second `esc` does nothing. In a project's chat `esc` goes to its project at once.
+- **In Waiting** they change the tab while no ask has the keys.
+- **On an opened card** they do nothing, and the footer doesn't name them.
 
 ## `#csv-export` alone in the prompt
 
@@ -481,7 +504,7 @@ At 164 it's the 80-column row, with Forge's state in full.
 | `↑/↓` | project | row or card | scroll, or pick an answer | your text's rows | file, or scroll |
 | `←/→` | screens | on a card the column, on a row the screens | nothing | the cursor | screens |
 | `⏎` | open | open | give the picked answer | send | nothing |
-| `esc` | nothing | projects | its project | its project | its project |
+| `esc` | nothing | projects | its project | its project; in Travis's chat, out of the prompt | its project |
 | `tab` | ask Travis | ask Travis | write to its bot | fill in a name | ask Travis |
 | `pgup/pgdn` | a page | nothing | read | read | read |
 | `home/end` | first, last | `chat`, the column's last card | what it asks for, newest | the line's ends | top, end |

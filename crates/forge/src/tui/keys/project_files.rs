@@ -18,8 +18,6 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => return self.step_project_file(1),
             KeyCode::Home => self.read_file_on(|reading| reading.moved(isize::MIN)),
             KeyCode::End => self.read_file_on(|reading| reading.moved(isize::MAX)),
-            KeyCode::Left => return self.step_tab(-1),
-            KeyCode::Right => return self.step_tab(1),
             KeyCode::Esc => return self.back_to_project(),
             _ => {}
         }

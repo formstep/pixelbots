@@ -9,7 +9,6 @@
 use super::tests::{FIXTURES, Fixture, keys, on, runs};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::keys::hints;
-use crate::tui::keys::mode::KeyMode;
 use crate::tui::keys::tests::{press, run, with_bots};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::{knowledge, of_the_project};
@@ -191,7 +190,7 @@ fn app(fixture: fn() -> App, on: bool, height: u16) -> App {
         width: WIDTH,
         height,
     });
-    if on != app.details.shows(app.details_here()) {
+    if on != app.details.shown() {
         app.switch_details();
     }
     app
@@ -199,13 +198,12 @@ fn app(fixture: fn() -> App, on: bool, height: u16) -> App {
 
 /// The movement keys the 80×24 footer of `app` shows.
 fn moves(app: &App, footer: &str) -> Vec<KeyEvent> {
-    let navigating = matches!(app.key_mode(), KeyMode::Navigating(_));
     hints::hints(app)
         .into_iter()
         .filter(|hint| {
             MOVES.contains(&hint.key.as_ref())
                 && footer.contains(&format!("{} {}", hint.key, hint.does))
-                && !(navigating && hint.key == "←/→")
+                && hint.does != "screens"
         })
         .flat_map(|hint| keys(&hint.key).0)
         .collect()

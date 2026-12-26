@@ -584,7 +584,7 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
     assert_eq!(app.composer.text(), "and");
     app.show(Screen::Chat, Focus::Typing);
     let last = app.entries().last().expect("a note");
-    assert_eq!(last.text, format!("forge: {why}. You wrote: split it"));
+    assert_eq!(last.text, format!("{why}. You wrote: split it"));
 
     // The prompt of the chat you've gone to is the same place's.
     let mut app = written(on_board(), "split it");

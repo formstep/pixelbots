@@ -27,8 +27,6 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.step_page(1),
             KeyCode::Left | KeyCode::Char('h') if on_cards => self.board.step_column(-1),
             KeyCode::Right | KeyCode::Char('l') if on_cards => self.board.step_column(1),
-            KeyCode::Left => return self.step_tab(-1),
-            KeyCode::Right => return self.step_tab(1),
             KeyCode::Home => self.go_at(At::Chat),
             KeyCode::End => {
                 self.go_at(At::Cards);
@@ -66,8 +64,6 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.read_about(1),
             KeyCode::Home => self.read_about(isize::MIN),
             KeyCode::End => self.read_about(isize::MAX),
-            KeyCode::Left => return self.step_tab(-1),
-            KeyCode::Right => return self.step_tab(1),
             KeyCode::Esc => return self.back_to_project(),
             _ => {}
         }

@@ -105,6 +105,9 @@ fn a_run_that_waits_says_what_for() {
         });
         let line = line(&app, "developer");
         assert!(line.ends_with(&format!(" · {said}")), "{why:?}: {line}");
+        // What waits for Claude asks you nothing, so it has no mark.
+        let marked = line.contains('◆') || line.contains('●');
+        assert_eq!(marked, why != Some(WaitReason::Provider), "{line}");
     }
     for (status, said) in [
         (RunStatus::Queued, "queued"),

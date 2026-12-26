@@ -15,7 +15,7 @@ use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
 use super::composer::{Outgoing, Posted};
-use super::details::Details;
+use super::details::Level;
 use super::drafts::Drafts;
 use super::factory::{self, FactoryPage};
 use super::first_launch::LaunchForm;
@@ -89,8 +89,8 @@ pub const CARD_HEIGHT: u16 = 14;
 pub struct App {
     pub screen: Screen,
     pub focus: Focus,
-    /// Which screens show their details (spec §17.1).
-    pub details: Details,
+    /// Whether every screen shows its details (spec §17.1).
+    pub details: Level,
     /// The projects' pages, each as you left it.
     pub(super) pages: super::project::Pages,
     /// Where a bot's chat was opened from.
@@ -211,7 +211,7 @@ impl Default for App {
         Self {
             screen: Screen::Chat,
             focus: Focus::Typing,
-            details: Details::default(),
+            details: Level::default(),
             pages: super::project::Pages::default(),
             bot_from: super::bot_chat::From::default(),
             overview: super::overview::Overview::default(),
@@ -303,8 +303,7 @@ impl App {
             Msg::Refused(why) => {
                 // Why is said in the chat, which the form would cover.
                 self.close_new_factory();
-                let text = format!("forge: {why}");
-                self.unserved(Connection::Refused(why), &text)
+                self.unserved(Connection::Refused(why.clone()), &why)
             }
             Msg::Event(e) => self.heard(e),
             Msg::Board(m) => {
@@ -433,7 +432,7 @@ impl App {
             self.note(&if open {
                 format!("ask {id} is still open: {why}")
             } else {
-                format!("forge: {why}")
+                why
             });
         }
         Vec::new()
@@ -568,7 +567,7 @@ impl App {
             Err(why) if still => self.refuse(why),
             // It's a draft there. Changed since, its next `⏎` asks anew.
             Err(why) if !self.writes_in(&message.channel) => {
-                self.note_in(message.channel, &format!("forge: {why}"));
+                self.note_in(message.channel, &why);
             }
             Ok(preview) if still => {
                 let mentions = preview.mentioned && !preview.runs.is_empty();

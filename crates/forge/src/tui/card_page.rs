@@ -5,7 +5,6 @@
 //! How it looks is `view::chat::card`'s.
 
 use super::app::{App, ComposerMode, Screen};
-use super::details::Level;
 use super::messages::{Author, Entry, Place};
 use super::page_prompt::About;
 use super::{roll_call, view};
@@ -132,11 +131,6 @@ impl App {
             Some(_) => self.board.place = Some(place),
             None => self.place = place,
         }
-    }
-
-    /// How much the screen you're on shows of a run's machinery.
-    pub fn level_here(&self) -> Level {
-        self.details.level(self.details_here())
     }
 
     /// Open card `number`'s page where you left it, or where it opens, with

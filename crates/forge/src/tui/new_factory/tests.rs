@@ -192,7 +192,7 @@ fn why_forged_serves_no_factory_shows_in_the_chat() {
     for mut app in [asked(), made] {
         app.update(Msg::Refused(why.into()));
         let text = screen(&app, 108, 24);
-        assert!(text.contains(&format!("forge: {why}")), "{text}");
+        assert!(text.contains(why), "{text}");
     }
 }
 

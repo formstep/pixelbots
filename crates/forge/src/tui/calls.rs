@@ -82,7 +82,7 @@ async fn said(request: Request, session: &Session) -> Option<(Msg, Option<String
         Ok(msg) => msg?,
         Err(e) => {
             let why = e.to_string();
-            return Some((Msg::Note(format!("forge: {why}")), Some(why)));
+            return Some((Msg::Note(why.clone()), Some(why)));
         }
     };
     let refused = match &msg {
@@ -472,7 +472,7 @@ async fn starter(client: &Client, factory: Option<String>, call: StarterCall) ->
                 .map(StarterMsg::Added)
         }
     };
-    reply.unwrap_or_else(|e| StarterMsg::Failed(asked, format!("forge: {e}")))
+    reply.unwrap_or_else(|e| StarterMsg::Failed(asked, e.to_string()))
 }
 
 /// A call for `/install`'s form. A path on this Mac is made whole from
@@ -515,7 +515,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
                 .map(TemplateMsg::Installed)
         }
     };
-    reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, format!("forge: {e}")))
+    reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, e.to_string()))
 }
 
 /// A call for the factory's routines. What it changes comes back as
@@ -579,7 +579,7 @@ async fn routine_call(
     Ok(RoutinesMsg::Did(asked, note))
 }
 
-/// The newest runs.
+/// The newest runs, and every older one that hasn't ended.
 async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
     let params = RunListParams {
         factory,

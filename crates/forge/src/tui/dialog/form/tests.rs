@@ -105,7 +105,7 @@ pub fn sent() -> App {
 pub fn refused() -> App {
     let mut app = sent();
     let no = "run #8 has ended";
-    let answer = answer(&app, Msg::Note(format!("forge: {no}")), Some(no));
+    let answer = answer(&app, Msg::Note(no.into()), Some(no));
     app.update(answer);
     settle(&mut app);
     app
@@ -234,7 +234,7 @@ fn a_refusal_keeps_the_form_and_what_you_picked() {
     press(&mut app, KeyCode::Up);
     let words = form(&app).words();
     let no = "run #8 has ended";
-    let answered = answer(&app, Msg::Note(format!("forge: {no}")), Some(no));
+    let answered = answer(&app, Msg::Note(no.into()), Some(no));
     let notes = app.entries().len();
     app.update(answered);
     assert_eq!(app.entries().len(), notes, "said once, in the form");
@@ -255,11 +255,11 @@ fn a_refusal_keeps_the_form_and_what_you_picked() {
 #[test]
 fn a_form_closed_before_the_answer_leaves_it_to_the_chat() {
     let mut app = sent();
-    let no = answer(&app, Msg::Note("forge: ended".into()), Some("ended"));
+    let no = answer(&app, Msg::Note("ended".into()), Some("ended"));
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.dialog, None);
     app.update(no.clone());
-    assert_eq!(last_note(&app), "forge: ended");
+    assert_eq!(last_note(&app), "ended");
     // Another form that waits by then isn't the one it answers.
     app.update(Msg::Runs(vec![listed_run(9, "all", RunStatus::Running)]));
     enter(&mut app, "/cancel");

@@ -312,10 +312,13 @@ column, so nothing a bot wrote starts a row where a name does.
   of whose it is, and why the line is there. Times stand in one column within a group. Coral says
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
+  What waits for your Claude limit to reset asks you nothing: `waits for Claude`, muted, without a mark.
 - **Your limits** (the usage page): what your account has used of each provider's limits, a table for each,
   over one of what the factory used each day this week. The title says once that all your use counts. A limit from 90% says
   `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent; the factory
-  list's usage line then ends in `! near a limit` or `! at a limit`. Numbers over 10 minutes old say
+  list's usage line ends in `! near a limit` for the first. While a run waits for a reached limit to
+  reset, the footer says `! at Claude's limit until 14:05` in the accent in place of `● Forge is on`, or
+  shorter before a key goes, but not where the table's own `! reached` is in view. Numbers over 10 minutes old say
   `as of 19:05` after the provider's name, so no row moves when new ones come. No meters.
 - **What's cut of a text you read** (a file, what's picked on the factory page) is said on a muted row
   where it's cut: `… 24 more lines · pgdn` below, `… 12 lines above · pgup` above. A click on the row

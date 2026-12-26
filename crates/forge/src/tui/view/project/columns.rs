@@ -14,8 +14,9 @@ use crate::tui::spots::{List, Listed, Pane};
 use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
+use forge::runs::{asks_to_go_on, waits_for_you};
 use forge::text::one_line;
-use forge_proto::{Actor, BotStatus, CardColumn, CardInfo};
+use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -278,9 +279,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
     };
     let room = width.saturating_sub(spans.iter().map(Span::width).sum());
     let (says, style) = match state_now(app, card) {
-        Some(state) if app.details.shows(app.details_here()) => {
-            (state.words(), style_of(&state, t))
-        }
+        Some(state) if app.details.shown() => (state.words(), style_of(&state, t)),
         Some(state) => (state.overview(), style_of(&state, t)),
         None => (name, t.muted),
     };
@@ -306,7 +305,7 @@ fn style_of(state: &State, t: &Theme) -> Style {
                 tone => t.tone(tone),
             }
         }
-        State::WaitsFor(_) => t.muted,
+        State::WaitsFor(_) | State::WaitsForClaude(_) => t.muted,
         State::CanGoOn(_) | State::NoBot | State::DidntComeIn => t.accent,
         State::NoBranch(_) => t.bad,
         State::ComesIn { .. } => t.good,
@@ -321,7 +320,21 @@ fn state_now(app: &App, card: &CardInfo) -> Option<State> {
     if missed.is_some_and(|missed| missed.again) {
         return Some(State::DidntComeIn);
     }
-    state(card)
+    let state = state(card);
+    // The card names only its newest run: an older one may ask you.
+    let older = |run: &&RunSummary| {
+        let asks = waits_for_you(run.status, run.wait_reason);
+        run.card == Some(card.number) && asks && !asks_to_go_on(run.status, run.wait_reason)
+    };
+    if let Some(State::WaitsForClaude(_)) = state
+        && let Some(asking) = app.runs.iter().find(older)
+    {
+        return Some(State::Run {
+            number: asking.number,
+            status: asking.status,
+        });
+    }
+    state
 }
 
 #[cfg(test)]
