@@ -830,8 +830,8 @@ of a port and a dot at the end of the name are refused too.
    ```
 
 5. **forged checks the secret** in constant time. If it's wrong, used or late, the answer is
-   `FORBIDDEN`, "this pairing code is used up or wrong; make a new one with forge phone pair", the
-   channel closes and that pairing is over.
+   `FORBIDDEN`, "this pairing code is used up or wrong; make a new one with forge phone pair", and
+   that pairing is over. The channel and the door close as after a `y` (below).
 6. **Both ends work out six digits** and show them:
 
    ```text
@@ -856,22 +856,27 @@ of a port and a dot at the end of the name are refused too.
 
    Then it ends the channel's TLS and closes the pairing door once the relay says the channel is
    closed, or after 2 seconds. Not before: with a door the relay closes the socket that came by it,
-   and the answer would be lost on the way. A second connection by the pairing door gets nothing
-   meanwhile. The app connects again by its own door. forged waits up to 30
-   seconds for that first connection. If it doesn't come (the answer was lost on the way), forged
+   and the answer would be lost on the way. The app connects again by its own door. forged waits up
+   to 30 seconds for that first connection. If it doesn't come (the answer was lost on the way), forged
    removes the phone again and says "the phone didn't come back; start again", and the app, which
    got no answer, drops its keys and says the same. Only then is `forge phone pair` done:
    `Paired as phone 1.` The Mac shows a notification, "A phone was paired with Forge (phone 1)", whoever started the pairing. It holds
    the number and not the name, which is the phone's own words (`platform/notify.rs` shows no
    words from outside on a screen that may be locked).
 8. **`n`, or 120 seconds without an answer:** `FORBIDDEN`, "pairing was refused on the Mac" or
-   "nobody confirmed on the Mac in time", and everything about it is forgotten.
+   "nobody confirmed on the Mac in time", and everything about it is forgotten. The channel and the
+   door close as after a `y`, so that the phone hears why. If no phone had come in by then, the door
+   just closes.
+
+**The pairing door lets one hello in.** From the first hello on, whatever the answer to it will be,
+forged answers every new `open` by the pairing door with `close` and makes no `Channel` for it, also
+while the door stays open for an answer to arrive. And once a hello was read, a new connection to
+the relay doesn't open that door again: its `doors` holds the paired phones' doors alone.
 
 Until step 7 the pairing channel may send that one hello and nothing else; any other line closes
 it. If that channel closes before your `y`, for whatever reason (the phone lost its network, or
 someone else came in by the pairing door and the relay closed the older socket), the pairing is
-over: the Mac says "the phone left; start again", and a `y` after it does nothing. A second
-connection by the pairing door gets no try of its own.
+over: the Mac says "the phone left; start again", and a `y` after it does nothing.
 
 **Why the first connection can be trusted.** The phone knows the Mac's key from the Mac's own
 screen, so no relay can stand between them. The Mac knows the phone saw that screen, from the
@@ -1828,9 +1833,10 @@ and none is ever removed or weakened.
 |---|---|
 | The relay | every row of [§3.6](#36-what-it-answers-when-somethings-wrong) and every limit of [§3.5](#35-limits); a Mac with a wrong pass, with none, with `PASSES` empty; a phone by a door that's unknown, removed, or of another place; bytes for a channel that's gone; a `console` call in `src/`; a `wrangler.jsonc` with logs on |
 | The gateway | every row of [§9.2](#92-the-gateway); a `kind` of its own words; a body over the size |
-| `forge-phone`, TLS | a Mac with another key; a phone with another key; a phone with no key; TLS 1.2; a certificate in place of a raw key; another ALPN; a resumed session; a line over 6 MiB; a line before the handshake; a stream cut without `close_notify` |
+| `forge-phone`, TLS | a Mac with another key; a phone with another key; a phone with no key; TLS 1.2; a certificate in place of a raw key; another ALPN; a resumed session; a relay's certificate that nobody signed, or for another name; a line over 6 MiB; a line while 16 MiB wait to be sent; a line before the handshake; a stream cut without `close_notify` |
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
-| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; a second connection by the pairing door; a phone that doesn't come back by its own door within 30 seconds (it's removed again); a ninth phone |
+| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again); a ninth phone |
+| forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)) |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; a write it had begun is finished and not answered |
@@ -1911,7 +1917,8 @@ step "phone package" phone_package
 `pnpm run check` is `wrangler types` (Cloudflare's types, which aren't committed), `tsc --noEmit` and
 the tests that read files (`wrangler.jsonc`, `src/` for `console` and `storage`, `package.json` for
 a dependency when it runs). The `dependencies` step also runs `cargo deny` on `apps/ios/phone/Cargo.toml`, with
-that folder's own `deny.toml` ([§13.3](#133-agentsmd-never_paths-and-the-rules)). The
+that folder's own `deny.toml` ([§13.3](#133-agentsmd-never_paths-and-the-rules)), whether or not the
+workspace's passed. The steps for a file's size and the oldest Rust cover that folder too. The
 first `pnpm install` needs the network, as `rustup toolchain install` in the script does today.
 Building the Swift package for a device is the app's spec's step, as it needs Xcode.
 

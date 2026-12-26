@@ -59,7 +59,8 @@ step() {
 # forge-rust-style: a file past 1000 lines is split first.
 file_size() {
   local big
-  big="$(find crates -name '*.rs' -exec wc -l {} + | awk '$2 != "total" && $1 > 1000')"
+  big="$(find crates apps/ios/phone -name target -prune -o -name '*.rs' -exec wc -l {} + |
+    awk '$2 != "total" && $1 > 1000')"
   [ -z "$big" ] && return 0
   echo "Rust files over 1000 lines:"
   echo "$big"
@@ -67,21 +68,26 @@ file_size() {
 }
 
 oldest_rust() {
-  local version
+  local version ok=0
   version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
   [ -n "$version" ] || { echo "Cargo.toml names no rust-version"; return 1; }
   rustup toolchain install "$version" --profile minimal || return 1
-  RUSTFLAGS="-D warnings" cargo "+$version" check --workspace --locked
+  RUSTFLAGS="-D warnings" cargo "+$version" check --workspace --locked || ok=1
+  RUSTFLAGS="-D warnings" cargo "+$version" check \
+    --manifest-path apps/ios/phone/Cargo.toml --all-features --locked || ok=1
+  return "$ok"
 }
 
 dependencies() {
+  local ok=0
   if ! command -v cargo-deny >/dev/null; then
     echo "cargo-deny isn't installed: cargo install --locked cargo-deny"
     return 1
   fi
-  cargo deny check || return 1
+  cargo deny check || ok=1
   # With a list of its own, for UniFFI's license.
-  cargo deny --manifest-path apps/ios/phone/Cargo.toml check
+  cargo deny --manifest-path apps/ios/phone/Cargo.toml check || ok=1
+  return "$ok"
 }
 
 # The extension, in a Chrome of its own: no test of Rust runs its code. Its
@@ -109,8 +115,8 @@ ios_package() {
   bash apps/ios/scripts/test.sh
 }
 
-# forge-phone for the app: a workspace of its own, which the steps above
-# don't see. Building it for an iPhone is the app's script's.
+# forge-phone for the app: a workspace of its own, which `--workspace`
+# doesn't see. Building it for an iPhone is the app's script's.
 phone_package() {
   local at=(--manifest-path apps/ios/phone/Cargo.toml)
   cargo fmt "${at[@]}" --check &&
