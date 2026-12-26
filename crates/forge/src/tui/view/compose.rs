@@ -106,6 +106,16 @@ fn placeholder(app: &App, width: usize) -> String {
     if let Some(form) = app.launch_form() {
         return first_launch::placeholder(form).to_string();
     }
+    if app.no_to().is_some() {
+        // Gone, the ask takes no words any more, and the rule says so.
+        return app.saying_no_to().map_or_else(String::new, |ask| {
+            match ask.ask {
+                Ask::Done(_) => "What's missing?",
+                _ => "Say why, or what to do instead, if you like",
+            }
+            .into()
+        });
+    }
     // On a page it says where a message there goes, whoever has the keys.
     if let Some(ask) = app.card().filter(|_| app.screen == Screen::Chat) {
         let whose = clean(&ask.requested_by);

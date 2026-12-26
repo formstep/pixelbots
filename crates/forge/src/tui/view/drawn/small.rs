@@ -134,7 +134,7 @@ mod a_commands_ask_in_a_small_terminal_as_drawn {
           this Mac
        4  always allow, and share with the team ·
           proposes developer's bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
 ────────────────────────────────────────────────────────────",
         );

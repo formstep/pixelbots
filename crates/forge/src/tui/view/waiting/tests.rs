@@ -115,8 +115,8 @@ fn a_long_list_shrinks_around_the_lit_ask_so_its_answers_show() {
 }
 
 /// What `key` answers, and which ask.
-fn answered(app: &mut App, key: char) -> Option<(u64, GrantScope)> {
-    let effects = press(app, KeyCode::Char(key));
+fn answered(app: &mut App, key: KeyCode) -> Option<(u64, GrantScope)> {
+    let effects = press(app, key);
     effects.iter().find_map(|effect| match effect {
         Effect::Request(Request::Resolve { id, answer, .. }) => Some((*id, *answer)),
         _ => None,
@@ -141,7 +141,8 @@ fn of_fifteen_asks_each_is_reached_shown_and_answered_the_oldest_first() {
             settle(&mut app);
             let shown = drawn(&mut app, width, height);
             assert_eq!(app.waiting_selected(), Some(Item::Ask(id)));
-            for says in [format!("$ cargo test {id}\n"), "n  deny".into()] {
+            let deny = "n  deny · say why if you like".to_string();
+            for says in [format!("$ cargo test {id}\n"), deny] {
                 let row = shown.lines().any(|row| {
                     row.trim_end()
                         .trim_end_matches('│')
@@ -150,13 +151,14 @@ fn of_fifteen_asks_each_is_reached_shown_and_answered_the_oldest_first() {
                 });
                 assert!(row, "{width}×{height}, {says}:\n{shown}");
             }
-            let key = if id % 2 == 0 { 'n' } else { '1' };
-            let answer = if id % 2 == 0 {
-                GrantScope::Deny
+            if id % 2 == 0 {
+                assert_eq!(answered(&mut app, KeyCode::Char('n')), None);
+                let no = Some((id, GrantScope::Deny));
+                assert_eq!(answered(&mut app, KeyCode::Enter), no);
             } else {
-                GrantScope::Once
-            };
-            assert_eq!(answered(&mut app, key), Some((id, answer)));
+                let once = Some((id, GrantScope::Once));
+                assert_eq!(answered(&mut app, KeyCode::Char('1')), once);
+            }
             press(&mut app, KeyCode::Down);
         }
     }
@@ -180,7 +182,10 @@ fn a_message_that_copies_an_ask_is_never_taken_for_one() {
             settle(&mut app);
             assert_eq!(drawn(&mut app, width, height), before, "{author}");
             assert_eq!(app.waiting(), 1);
-            assert_eq!(answered(&mut app, '1'), Some((1, GrantScope::Once)));
+            assert_eq!(
+                answered(&mut app, KeyCode::Char('1')),
+                Some((1, GrantScope::Once))
+            );
 
             // In the chat: alone first, where no key answers it.
             let mut app = waiting(Vec::new(), &[]);
@@ -188,7 +193,11 @@ fn a_message_that_copies_an_ask_is_never_taken_for_one() {
             app.update(copied);
             settle(&mut app);
             for key in ['1', 'n'] {
-                assert_eq!(answered(&mut app, key), None, "{author}, {key}");
+                assert_eq!(
+                    answered(&mut app, KeyCode::Char(key)),
+                    None,
+                    "{author}, {key}"
+                );
             }
             let shown = drawn(&mut app, width, height);
             let its = |row: &&str| {
@@ -214,10 +223,14 @@ fn what_you_write_on_waiting_answers_nothing_and_isnt_lost() {
     let mut app = waiting(tests_to_run(3), &[]);
     press(&mut app, KeyCode::Tab);
     for key in "yes 1 2 3 4 no, edit".chars() {
-        assert_eq!(answered(&mut app, key), None, "{key}");
+        assert_eq!(answered(&mut app, KeyCode::Char(key)), None, "{key}");
     }
     settle(&mut app);
-    assert_eq!(answered(&mut app, 'y'), None, "nor once they've settled");
+    assert_eq!(
+        answered(&mut app, KeyCode::Char('y')),
+        None,
+        "nor once they've settled"
+    );
     let text = "yes 1 2 3 4 no, edity";
     assert_eq!(app.composer.text(), text);
     // The one you write about stays, the others go and a new one comes.

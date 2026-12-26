@@ -30,6 +30,16 @@ use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
 pub fn hints(app: &App) -> Vec<Hint> {
     match app.key_mode() {
         KeyMode::AskEdit(_) => vec![Hint::new("⏎", "keep edit"), hint::way_out("drop edit")],
+        KeyMode::SayingNo(_) => {
+            // Gone, the ask takes no answer any more.
+            let does = app.saying_no_to().map(|ask| match ask.ask {
+                Ask::Done(_) => "send",
+                _ => "deny",
+            });
+            let mut keys = Vec::from_iter(does.map(|does| Hint::new("⏎", does)));
+            keys.push(hint::way_out("back"));
+            keys
+        }
         KeyMode::Card { .. } => {
             let mut keys = fixed(&[("↑/↓", "pick")]);
             if let Some(card) = app.card() {
@@ -140,9 +150,6 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     } else {
         hint::way_out("then ←/→ view").or("back")
     };
-    if app.saying_whats_missing().is_some() {
-        return vec![Hint::new("⏎", "send"), out];
-    }
     match mode {
         ComposerMode::Shell => vec![
             Hint::new("⏎", "run in your shell"),

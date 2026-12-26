@@ -148,15 +148,20 @@ fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
     frame.render_widget(Clear, right);
 }
 
-/// What the prompt's rule says of the message you confirm, or of the last
-/// one you sent.
+/// What the prompt's rule says of the message you confirm, of the last one
+/// you sent, or of what you write.
 fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'static>> {
     let starts = confirm::line(app, t, width).filter(|_| writing);
     let came = || app.page_said().map(|said| came_of_it(app, t, said, width));
     let does = || {
-        let does = app.does_on_card().filter(|_| writing)?;
+        let does = app.no_does().or_else(|| app.does_on_card());
+        let does = does.filter(|_| writing)?;
         Some(Line::styled(tail_cut(&clean(&does), width), t.muted))
     };
+    if app.no_is_too_late() {
+        let (says, style) = failure("that ask is gone, so nothing is sent", t);
+        return Some(Line::styled(tail_cut(&says, width), style));
+    }
     starts
         .or_else(|| came_of_a_key(app, t, width))
         .or_else(came)
@@ -250,9 +255,6 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
 /// What you could write under a page, while nothing is, with `width` columns
 /// to say it in.
 pub(super) fn placeholder(app: &App, about: About, width: usize) -> String {
-    if app.saying_whats_missing().is_some() {
-        return "What's missing?".into();
-    }
     let shop = || clean(&app.current);
     let to_project = |about: &str| format!("Write to {}{about}{}", shop(), a_bot(app));
     match about {

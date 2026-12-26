@@ -1,10 +1,12 @@
 //! What you are writing at the bottom of a chat (spec §6): a draft, a
-//! message whose runs you are confirming, or the command of an ask you are
-//! editing. One value, so what keys and Enter do is read from one place.
+//! message whose runs you are confirming, the command of an ask you are
+//! editing, or why you say no to one. One value, so what keys and Enter do is
+//! read from one place.
 
 mod writing;
 
 use super::page_prompt::About;
+use super::saying_no::NoTo;
 use super::to_card::Plan;
 use forge::mentions::mentions;
 use forge_proto::ALL;
@@ -145,6 +147,8 @@ pub enum Composer {
     },
     /// The command of the ask you are editing (spec §8.4).
     AskEdit { id: u64, text: Writing },
+    /// Why you say no to an ask (spec §8.4).
+    SayingNo { to: NoTo, text: Writing },
 }
 
 /// What the composer holds, and so what keys and Enter do with it.
@@ -159,6 +163,8 @@ pub enum ComposerMode {
     Shell,
     /// The command of the ask you are editing (spec §8.4).
     AskEdit(u64),
+    /// Why you say no to this ask: words, whatever they start with.
+    SayingNo(u64),
 }
 
 impl Default for Composer {
@@ -181,7 +187,10 @@ impl Composer {
     /// The text and where you are in it.
     pub fn writing(&self) -> &Writing {
         match self {
-            Self::Draft(text) | Self::Confirm { text, .. } | Self::AskEdit { text, .. } => text,
+            Self::Draft(text)
+            | Self::Confirm { text, .. }
+            | Self::AskEdit { text, .. }
+            | Self::SayingNo { text, .. } => text,
         }
     }
 
@@ -194,6 +203,7 @@ impl Composer {
     pub fn mode(&self) -> ComposerMode {
         match self {
             Self::AskEdit { id, .. } => ComposerMode::AskEdit(*id),
+            Self::SayingNo { to, .. } => ComposerMode::SayingNo(to.id),
             Self::Confirm { .. } => ComposerMode::Confirm,
             Self::Draft(text) if text.text().is_empty() => ComposerMode::Empty,
             Self::Draft(text) if text.text().trim_start().starts_with('!') => ComposerMode::Shell,
@@ -205,7 +215,7 @@ impl Composer {
     pub fn plan(&self) -> Option<&Plan> {
         match self {
             Self::Confirm { plan, .. } => Some(plan),
-            Self::Draft(_) | Self::AskEdit { .. } => None,
+            Self::Draft(_) | Self::AskEdit { .. } | Self::SayingNo { .. } => None,
         }
     }
 
@@ -213,7 +223,7 @@ impl Composer {
     pub fn confirming(&self) -> Option<&Outgoing> {
         match self {
             Self::Confirm { message, .. } => Some(message),
-            Self::Draft(_) | Self::AskEdit { .. } => None,
+            Self::Draft(_) | Self::AskEdit { .. } | Self::SayingNo { .. } => None,
         }
     }
 
@@ -242,11 +252,16 @@ impl Composer {
         self.writing_mut().insert(c);
     }
 
-    /// Whether what you write can have several lines: a message can, a
-    /// command is one.
+    /// Whether what you write can have several lines: a message can and why
+    /// you say no, a command is one.
     pub fn takes_lines(&self) -> bool {
-        let message = matches!(self.mode(), ComposerMode::Message | ComposerMode::Confirm);
-        message && !self.text().trim_start().starts_with('/')
+        match self.mode() {
+            ComposerMode::SayingNo(_) => true,
+            ComposerMode::Message | ComposerMode::Confirm => {
+                !self.text().trim_start().starts_with('/')
+            }
+            ComposerMode::Empty | ComposerMode::Shell | ComposerMode::AskEdit(_) => false,
+        }
     }
 
     /// Start a new line, where what you write can have one; `false` where
@@ -303,14 +318,17 @@ impl Composer {
     /// where it has line breaks (spec §8.4).
     fn breaks(&self) -> Breaks {
         match self {
-            Self::Draft(_) | Self::Confirm { .. } => Breaks::EndRows,
+            Self::Draft(_) | Self::Confirm { .. } | Self::SayingNo { .. } => Breaks::EndRows,
             Self::AskEdit { .. } => Breaks::Marked,
         }
     }
 
     fn writing_mut(&mut self) -> &mut Writing {
         match self {
-            Self::Draft(text) | Self::Confirm { text, .. } | Self::AskEdit { text, .. } => text,
+            Self::Draft(text)
+            | Self::Confirm { text, .. }
+            | Self::AskEdit { text, .. }
+            | Self::SayingNo { text, .. } => text,
         }
     }
 }

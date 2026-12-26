@@ -5,7 +5,7 @@ use super::held;
 use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request, Screen};
 use crate::tui::asks::answers_shown;
 use forge::asks::{Act, Answer, answers};
-use forge_proto::{Ask, AskTarget, PermissionAsk};
+use forge_proto::{Ask, AskTarget, GrantScope, PermissionAsk};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -51,17 +51,25 @@ impl App {
         self.asks.pick(id, &shown, by);
     }
 
-    /// Give `answer` to ask `id`. One that keeps a rule takes no edited
-    /// command.
+    /// Give `answer` to ask `id`; a no that takes words once you've had a
+    /// chance to write them (`saying_no`). One that keeps a rule takes no
+    /// edited command.
     fn give(&mut self, id: u64, ask: &Ask, answer: &Answer) -> Vec<Effect> {
         if let Some(why) = &answer.refused {
             self.note(why);
             return Vec::new();
         }
         let scope = match answer.act {
+            Act::Answer(GrantScope::Deny) if matches!(ask, Ask::Permission(_)) => {
+                self.say_no(id);
+                return Vec::new();
+            }
+            Act::SayWhatsMissing => {
+                self.say_no(id);
+                return Vec::new();
+            }
             Act::Answer(scope) => scope,
             Act::Edit => return self.edit_ask(id, ask),
-            Act::SayWhatsMissing => return self.say_whats_missing(id),
         };
         let command = self.edit_for(id).map(String::from);
         if scope.keeps() && command.is_some() {
@@ -125,6 +133,11 @@ impl App {
     /// the keys. In a chat it has them over the composer's.
     fn back_to_the_ask(&mut self) {
         self.take_draft_back();
+        self.keys_to_the_ask();
+    }
+
+    /// The ask has the keys again, now that the prompt is done with it.
+    pub(in crate::tui) fn keys_to_the_ask(&mut self) {
         if self.screen != Screen::Chat {
             self.put_keys(Focus::Within);
         }
@@ -255,7 +268,6 @@ pub(crate) mod tests {
             ('2', GrantScope::Run),
             ('3', GrantScope::Mac),
             ('4', GrantScope::Team),
-            ('n', GrantScope::Deny),
         ] {
             let mut app = in_shop();
             show(
@@ -277,8 +289,8 @@ pub(crate) mod tests {
         assert!(app.composer.is_empty());
         press(&mut app, KeyCode::Enter);
         assert_eq!(
-            press(&mut app, KeyCode::Char('n')),
-            [resolve(7, GrantScope::Deny)],
+            press(&mut app, KeyCode::Char('1')),
+            [resolve(7, GrantScope::Once)],
             "back in, it has the keys again"
         );
     }
@@ -431,7 +443,11 @@ pub(crate) mod tests {
             "↑/↓ pick · 1 allow once · n deny · e edit · esc back",
             "the footer offers no answer that keeps a rule"
         );
-        assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [resolve(7, GrantScope::Deny)]
+        );
     }
 
     #[test]
@@ -706,6 +722,9 @@ pub(crate) mod tests {
                     press(&mut app, KeyCode::Down).is_empty(),
                     "a pick asks nothing"
                 );
+            }
+            if answer == GrantScope::Deny {
+                assert_eq!(press(&mut app, KeyCode::Enter), [], "it takes your words");
             }
             assert_eq!(press(&mut app, KeyCode::Enter), [resolve(7, answer)]);
             assert!(app.card().is_none(), "answered: its card goes");

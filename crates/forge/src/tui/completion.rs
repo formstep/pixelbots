@@ -95,9 +95,7 @@ impl App {
     /// The list, while the composer holds something it can complete.
     pub fn completion(&self) -> Option<Completion> {
         let composes = self.screen == Screen::Chat || self.has_page_prompt();
-        // What's missing on a card is words, and none of them starts a bot.
-        let words = self.saying_whats_missing().is_some();
-        if !composes || self.focus() != Focus::Typing || words {
+        if !composes || self.focus() != Focus::Typing {
             return None;
         }
         let Composer::Draft(writing) = &self.composer else {

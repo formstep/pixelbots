@@ -349,7 +349,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
        2  allow for this run · recommended
        3  always allow `cargo test …` for qa, on this Mac
        4  always allow, and share with the team · proposes qa's bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
 ────────────────────────────────────────────────────────────────────────────────
    Write to qa: it reads it when its run ends · @ another bot

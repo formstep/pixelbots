@@ -30,6 +30,7 @@ fn mode(app: &App) -> KeyMode {
 fn writes(app: &App) -> bool {
     match mode(app) {
         KeyMode::AskEdit(_)
+        | KeyMode::SayingNo(_)
         | KeyMode::Form
         | KeyMode::NewFactory
         | KeyMode::Completing(_)

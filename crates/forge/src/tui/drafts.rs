@@ -81,7 +81,9 @@ impl App {
                 draft_for(&self.page_place(about), self.page_bot(about).as_deref())
             })
             .collect();
+        // One set aside for an ask is back in the composer first.
         let kept = self.drafts.kept.iter();
+        let kept = kept.filter(|(of, _)| **of != self.drafts.of);
         let mut moves: Vec<_> = kept
             .filter_map(|(of, draft)| {
                 let on = self.goes_on(of, &asked)?;
@@ -145,7 +147,7 @@ impl App {
 
     /// The project that's gone of which `place` is the chat or a card, once
     /// forged has listed those there are.
-    fn project_gone(&self, place: &str) -> Option<String> {
+    pub(super) fn project_gone(&self, place: &str) -> Option<String> {
         let listed = matches!(self.projects.asked, Some(Ok(())));
         if !listed || place == LEAD_CHAT {
             return None;
@@ -183,6 +185,7 @@ impl App {
     }
 
     fn turn_drafts_to(&mut self, here: String) {
+        self.leave_no();
         self.composer.unconfirm();
         let place = here.rsplit(' ').next().unwrap_or(&here);
         if let Some(card) = card_of(place)
@@ -201,8 +204,11 @@ impl App {
     }
 
     /// Set the draft aside while the composer is needed for an ask's
-    /// command.
+    /// command, or for why you say no to it.
     pub(super) fn set_draft_aside(&mut self) {
+        // Settled only later, the draft of the place you're in now would take
+        // the place of what you write for the ask, which would be a message.
+        self.settle_draft();
         self.composer.unconfirm();
         let draft = std::mem::take(&mut self.composer);
         if !draft.is_empty() {

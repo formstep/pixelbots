@@ -133,9 +133,6 @@ pub struct PagePrompt {
     /// Where that goes and to whom, if it's about what waits on you: that may
     /// go meanwhile, and what you write is still for the one who asked.
     to: Option<(String, Option<String>)>,
-    /// Whether you're saying what's missing on a card that isn't done
-    /// (`not_done`), while you write.
-    pub(super) says_whats_missing: bool,
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
@@ -159,7 +156,7 @@ impl App {
     }
 
     /// Whether the prompt is drawn. Hidden, it still is while you write in
-    /// it, confirm a message there or edit an ask's command, and while it
+    /// it, confirm a message there or are at an ask in it, and while it
     /// says what came of a message: the keys are never in a prompt you
     /// can't see.
     pub fn prompt_shown(&self) -> bool {
@@ -192,7 +189,6 @@ impl App {
             app.unsay();
             app.composer.unconfirm();
             if app.focus() == Focus::Typing {
-                app.page_prompt.says_whats_missing = false;
                 app.put_keys(Focus::Within);
             }
         });
@@ -274,6 +270,7 @@ impl App {
     /// Another screen shows: what was said on the last one goes, and a
     /// message being confirmed there is a draft again.
     pub(super) fn left_page(&mut self) {
+        self.leave_no();
         self.page_prompt = PagePrompt::default();
         self.composer.unconfirm();
     }

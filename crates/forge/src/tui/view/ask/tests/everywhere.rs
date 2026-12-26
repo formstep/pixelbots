@@ -74,7 +74,6 @@ fn every_kind_is_answered_alike_on_waiting_and_on_its_card() {
                 if first.is_some() {
                     assert_eq!(answer(&after), None, "{kind}, {key}: answered once");
                 }
-                // Waiting opens the card where you say what's missing.
                 let edits = effects.iter().any(|e| matches!(e, Effect::Edit(_)));
                 (first, edits, app.composer.text().to_owned())
             });
@@ -82,9 +81,10 @@ fn every_kind_is_answered_alike_on_waiting_and_on_its_card() {
             given.extend(here.0);
         }
         assert!(given.contains(&GrantScope::Once), "{kind}: {given:?}");
-        // `n` on a finished card asks what's missing first.
+        // `n` answers at once, except where it takes your words first.
         let refuses = given.contains(&GrantScope::Deny);
-        assert_eq!(refuses, kind != "done", "{kind}: {given:?}");
+        let takes_words = matches!(asked.ask, Ask::Permission(_) | Ask::Done(_));
+        assert_eq!(refuses, !takes_words, "{kind}: {given:?}");
     }
 }
 

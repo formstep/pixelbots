@@ -278,6 +278,9 @@ impl App {
     /// it.
     pub(super) fn settled(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
         self.settle_focus();
+        if self.focus() != Focus::Typing {
+            self.leave_no();
+        }
         self.hold_the_lit();
         self.settle_project();
         self.settle_page();
@@ -381,7 +384,7 @@ impl App {
             Msg::ReadAgain => self.out_of_date(),
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
-            Msg::WhatsMissingRefused { answer, why } => self.whats_missing_refused(&answer, why),
+            Msg::NoRefused { no, why } => self.no_refused(no, &why),
         }
     }
 
@@ -780,9 +783,12 @@ impl App {
     }
 
     /// The asks waiting on you, as loaded: an ask's command you were
-    /// editing goes with the ask.
+    /// editing goes with the ask, and what you wrote for a no never does.
     fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
-        self.asks.take(asks);
+        for no in self.asks.take(asks) {
+            self.say_what_wasnt_sent(&no);
+        }
+        self.settle_no();
         if matches!(self.composer, Composer::AskEdit { id, .. } if self.asks.get(id).is_none()) {
             self.take_draft_back();
         }
@@ -802,7 +808,7 @@ impl App {
     pub fn card(&self) -> Option<&ApprovalInfo> {
         let shows = match self.screen {
             Screen::Waiting => return self.waiting_ask().filter(|_| self.lit_is_whole()),
-            Screen::Card => self.saying_whats_missing().is_none(),
+            Screen::Card => true,
             // A form is where the chat's card goes, and yours to finish.
             // The factory's has none: what waits there stands on Waiting.
             Screen::Chat => {
@@ -813,7 +819,12 @@ impl App {
             }
             _ => false,
         };
-        shows.then(|| self.asks.card_in(&self.here())).flatten()
+        if !shows {
+            return None;
+        }
+        // The one you say no to is the one you see, whatever else asks.
+        self.saying_no_to()
+            .or_else(|| self.asks.card_in(&self.here()))
     }
 
     /// Whether the chat has room for a card or a form: it's on screen and you

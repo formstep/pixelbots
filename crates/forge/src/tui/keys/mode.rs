@@ -13,6 +13,8 @@ pub enum KeyMode {
     Form,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
+    /// Writing why you say no to an ask in the composer.
+    SayingNo(u64),
     /// An ask's card in the chat (spec §17.3, focused card). It takes the
     /// keys once it has been on screen long enough to be seen; until then
     /// they go where they would without it.
@@ -62,8 +64,10 @@ impl App {
         if let Some(dialog) = &self.dialog {
             return dialog.mode();
         }
-        if let ComposerMode::AskEdit(id) = self.composer_mode() {
-            return KeyMode::AskEdit(id);
+        match self.composer_mode() {
+            ComposerMode::AskEdit(id) => return KeyMode::AskEdit(id),
+            ComposerMode::SayingNo(id) => return KeyMode::SayingNo(id),
+            _ => {}
         }
         if self.new_factory_form().is_some() && self.focus() == Focus::Typing {
             return KeyMode::NewFactory;
@@ -94,9 +98,12 @@ impl App {
     }
 
     /// Whether the ask on screen has the keys: one on a card's page, and all
-    /// of Waiting's, stand there as you write under them.
+    /// of Waiting's, stand there as you write under them, and so does one
+    /// anywhere as you write why you say no to it.
     pub fn ask_has_keys(&self) -> bool {
-        !self.out_of_the_page() && (self.screen == Screen::Chat || self.focus() != Focus::Typing)
+        let writes_under_it = self.screen != Screen::Chat || self.no_to().is_some();
+        let writes = writes_under_it && self.focus() == Focus::Typing;
+        !self.out_of_the_page() && !writes
     }
 
     /// The mode the focus gives, as if no card were shown.

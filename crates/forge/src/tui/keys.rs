@@ -36,6 +36,7 @@ impl App {
     /// it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
         self.selection = None;
+        self.asks.went_on();
         if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
@@ -56,6 +57,11 @@ impl App {
         let mut effects = Vec::new();
         match mode {
             KeyMode::AskEdit(_) => line.chars().for_each(|c| self.composer.push(c)),
+            KeyMode::SayingNo(_) => {
+                let kept = |c| if c == '\n' { c } else { blanked(c) };
+                let words = text.trim_end_matches('\n').chars();
+                words.for_each(|c| self.composer.push(kept(c)));
+            }
             KeyMode::Typing(_) | KeyMode::Completing(_) => {
                 for c in text.trim_end_matches('\n').chars() {
                     if c == '\n' && self.composer.new_line() {
@@ -85,6 +91,7 @@ impl App {
         if !quits && self.is_for_the_card_that_left() {
             return Vec::new();
         }
+        self.asks.went_on();
         // On a project's pages what a key did is said until the next one.
         if self.in_project().is_some() {
             self.board.notice = None;
@@ -202,6 +209,7 @@ impl App {
             KeyMode::Form => self.form_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
+            KeyMode::SayingNo(_) => self.saying_no_key(key),
             KeyMode::Card { id, settled: true } => {
                 let tabs = matches!(key.code, KeyCode::Tab | KeyCode::BackTab);
                 let letters = matches!(key.code, KeyCode::Char(' ' | 'v'));
@@ -256,25 +264,15 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // From what's missing on a card back to its ask, else out of the
-            // card or the chat; out of any other prompt to the page over it.
-            KeyCode::Esc => {
-                let was_missing = std::mem::take(&mut self.page_prompt.says_whats_missing);
-                if !was_missing && self.screen == Screen::Card {
-                    self.back_to_project();
-                } else {
-                    self.put_keys(Focus::Within);
-                }
-            }
+            // Out of the card or the chat; out of any other prompt to the page
+            // over it.
+            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
+            KeyCode::Esc => self.put_keys(Focus::Within),
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
             KeyCode::Down => self.down(),
-            KeyCode::Char('!')
-                if self.composer.is_empty() && self.saying_whats_missing().is_none() =>
-            {
-                return self.shell_here();
-            }
+            KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             _ => self.write(key),
         }
         Vec::new()
@@ -314,13 +312,6 @@ impl App {
     fn submit(&mut self) -> Vec<Effect> {
         let text = self.composer.text().trim().to_string();
         if text.is_empty() {
-            return Vec::new();
-        }
-        // Words, whatever they start with.
-        if let Some(ask) = self.saying_whats_missing().map(|ask| ask.id) {
-            return self.answer_whats_missing(ask);
-        }
-        if self.were_whats_missing(&text) {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
