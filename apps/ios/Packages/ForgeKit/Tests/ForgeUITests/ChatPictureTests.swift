@@ -132,6 +132,32 @@ import Testing
         }
     }
 
+    /// It opens scrolled, so its code block fades out under the bar.
+    @Test func aChatThatOpensAtItsEndHasTheFade() async throws {
+        let demo = try await Demo()
+        let edge = CGRect(
+            x: Space.margin, y: Stage.bar, width: Setting.dark.screen.width - 2 * Space.margin,
+            height: Space.xs)
+        let solid = try await stage(.old("qa"), demo.session, .dark.with { $0.isSolid = true })
+        try #require(try solid.picture().has(.panel, in: edge), "no code is at the edge")
+        let drawn = try await stage(.old("qa"), demo.session).picture()
+        #expect(!drawn.has(.panel, in: edge))
+    }
+
+    /// A chat that has only just outgrown its room, by what you sent from its
+    /// project's page.
+    @Test func aChatOpensAtWhatYouJustSent() async throws {
+        let demo = try await Demo()
+        _ = await demo.store.send("Look at the header row @developer", to: .project("csv-export"))
+        for setting in [Setting.dark, .light, .narrow] {
+            let heard = try await stage(.chat("csv-export"), demo.session, setting).heard()
+            let yours = try #require(heard.last { $0.label.contains("Look at the header row") })
+            let prompt = try #require(heard.first { $0.role == "AXTextField" })
+            #expect(yours.frame.maxY < prompt.frame.minY, "\(setting.name)")
+            #expect(!heard.contains { $0.label == "To the newest message" }, "\(setting.name)")
+        }
+    }
+
     /// A message over 12,000 characters is cut, and opens whole.
     @Test func aVeryLongMessageOpensOnItsOwn() async throws {
         let text = String(repeating: "Twelve words that go on and on until the message is long. ", count: 300)

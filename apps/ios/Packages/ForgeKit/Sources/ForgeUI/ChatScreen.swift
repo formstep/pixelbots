@@ -19,6 +19,9 @@ struct ChatScreen: View {
     /// up, and again once you're back.
     @State private var follows = true
     @State private var isMoving = false
+    /// Whether it's on its own way back to the end. It's corrected once it's
+    /// there.
+    @State private var isReturning = false
     @State private var isNearTop = false
     @State private var isWriting = false
     /// How much of the top the reach line and a card's head take, and how
@@ -139,14 +142,10 @@ struct ChatScreen: View {
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
-        .onScrollGeometryChange(for: CGFloat.self) { $0.faded } action: { faded = $1 }
-        .onScrollGeometryChange(for: Bool.self) { $0.isAtEnd } action: { isAtEnd = $1 }
-        .onScrollGeometryChange(for: Bool.self) { $0.isNearTop } action: { isNearTop = $1 }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.offEnd } action: { _, off in
-            // The rows it hasn't drawn yet have a guessed height: where that
-            // was wrong it would stand past its end, or before it.
-            if !isMoving { keepsEnd(off) }
-        }
+        // All of it in one: while a long chat opens SwiftUI drops some of
+        // several changes in a frame, and a value of its own that then stays
+        // the same is never told again.
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { stands($1) }
         .onScrollPhaseChange { _, phase, context in
             isMoving = phase != .idle
             switch phase {
@@ -190,9 +189,27 @@ struct ChatScreen: View {
         .onDisappear { if talk == .lead { whereabouts.seesWaiting = false } }
     }
 
+    /// Told at each step of a scroll, so it writes only what's new.
+    private func stands(_ now: ScrollGeometry) {
+        if faded != now.faded { faded = now.faded }
+        if isAtEnd != now.isAtEnd { isAtEnd = now.isAtEnd }
+        if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
+        // The rows it hasn't drawn yet have a guessed height: where that was
+        // wrong it would stand past its end, or before it.
+        if !isMoving, !isReturning { keepsEnd(now.offEnd) }
+    }
+
+    /// At once, whatever else moves: a scroll that's animated while the chat
+    /// opens has been seen to stop at the top and never say that it's over.
     private func keepsEnd(_ off: CGFloat) {
         guard follows, !startsAtTop, abs(off) > 1 else { return }
-        position.scrollTo(edge: .bottom)
+        jumpToEnd()
+    }
+
+    private func jumpToEnd() {
+        var atOnce = Transaction()
+        atOnce.disablesAnimations = true
+        withTransaction(atOnce) { position.scrollTo(edge: .bottom) }
     }
 
     private struct Top: Equatable {
@@ -202,7 +219,18 @@ struct ChatScreen: View {
 
     private func toEnd() {
         follows = true
-        withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .bottom) }
+        if isStill { return jumpToEnd() }
+        isReturning = true
+        // Removed and not only complete: before that the scroll still moves,
+        // and a jump has no effect.
+        withAnimation(.default, completionCriteria: .removed) {
+            position.scrollTo(edge: .bottom)
+        } completion: {
+            isReturning = false
+            // The system's scroll ends up to three points short, and the end
+            // may have moved meanwhile.
+            if follows { jumpToEnd() }
+        }
     }
 
     @ViewBuilder
