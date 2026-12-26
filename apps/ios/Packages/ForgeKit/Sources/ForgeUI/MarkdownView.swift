@@ -331,7 +331,7 @@ struct CodeBlock: View {
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
 
-    static let most = 40
+    nonisolated static let most = 40
 
     var body: some View {
         // The line that's about to come isn't there yet.
