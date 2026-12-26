@@ -7,10 +7,10 @@ import Testing
 @testable import ForgeWire
 
 private func message(
-    _ seq: Int, in place: String = "all", run: String? = nil, reply: Int? = nil
+    _ seq: Int, run: String? = nil, reply: Int? = nil
 ) -> MessageInfo {
     MessageInfo(
-        seq: seq, id: "m\(seq)", channel: place, author: "lead", authorKind: .known(.bot),
+        seq: seq, id: "m\(seq)", channel: "all", author: "lead", authorKind: .known(.bot),
         text: "\(seq)", tsMs: seq, runId: run, reply: reply)
 }
 
@@ -19,29 +19,35 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         factory: "acme", run: 9, runId: run, reply: reply, bot: "lead", channel: "all", text: text)
 }
 
-/// The lead's chat is read from two places, and shown as one.
 @MainActor
 @Suite struct Pages {
-    @Test func twoPlacesReadAsOneWithoutAHole() {
+    @Test func whatsOlderComesBeforeWhatsThere() {
         let chat = ChatStore(.lead)
-        chat.take(newest: [message(5), message(9)], of: "all", limit: 2)
-        chat.take(newest: [message(2, in: "@lead"), message(8, in: "@lead")], of: "@lead", limit: 9)
-        #expect(chat.messages.map(\.seq) == [5, 8, 9], "2 waits: there may be a 3 in all")
-        #expect(chat.older?.place == "all")
-        #expect(chat.older?.before == 5)
-        chat.take(older: [message(3)], of: "all", limit: 2)
-        #expect(chat.messages.map(\.seq) == [2, 3, 5, 8, 9])
+        #expect(!chat.isSettled)
+        chat.take(newest: [message(5), message(9)], limit: 2)
+        #expect(chat.isSettled && chat.hasOlder)
+        chat.take(older: [message(3), message(5)], limit: 2)
+        #expect(chat.messages.map(\.seq) == [3, 5, 9], "5 is there once")
+        #expect(chat.hasOlder)
+        chat.take(older: [message(2)], limit: 2)
+        #expect(chat.messages.map(\.seq) == [2, 3, 5, 9])
         #expect(!chat.hasOlder)
+    }
+
+    @Test func anEmptyChatWasReadToo() {
+        let chat = ChatStore(.lead)
+        chat.take(newest: [], limit: 2)
+        #expect(chat.isSettled && !chat.hasOlder)
     }
 
     @Test func whatWasReadStaysOnlyWhereTheNewestMeetsIt() {
         let chat = ChatStore(.lead)
-        chat.take(newest: [message(1), message(2)], of: "all", limit: 2)
-        chat.take(older: [], of: "all", limit: 2)
-        chat.take(newest: [message(2), message(3)], of: "all", limit: 2)
+        chat.take(newest: [message(1), message(2)], limit: 2)
+        chat.take(older: [], limit: 2)
+        chat.take(newest: [message(2), message(3)], limit: 2)
         #expect(chat.messages.map(\.seq) == [1, 2, 3])
         #expect(!chat.hasOlder)
-        chat.take(newest: [message(8), message(9)], of: "all", limit: 2)
+        chat.take(newest: [message(8), message(9)], limit: 2)
         #expect(chat.messages.map(\.seq) == [8, 9], "4 to 7 are missing")
         #expect(chat.hasOlder)
     }
@@ -63,7 +69,7 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(!chat.take(piece("two")))
         #expect(chat.take(piece("Next", reply: 1)))
         #expect(chat.replies.map(\.text) == ["One two", "Next"])
-        chat.take(newest: [message(5, run: "r", reply: 0)], of: "all", limit: 50)
+        chat.take(newest: [message(5, run: "r", reply: 0)], limit: 50)
         #expect(chat.replies.map(\.text) == ["Next"])
         #expect(!chat.take(piece("late")), "a piece after its message is dropped")
         #expect(chat.replies.count == 1)
@@ -80,14 +86,14 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         let chat = ChatStore(.lead)
         // It began before anything was read: after all that is.
         _ = chat.take(piece("One "))
-        chat.take(newest: [message(1), message(2)], of: "all", limit: 50)
+        chat.take(newest: [message(1), message(2)], limit: 50)
         #expect(order(chat) == ["m1", "m2", "r/0"])
-        chat.take(newest: [message(1), message(2), message(3)], of: "all", limit: 50)
+        chat.take(newest: [message(1), message(2), message(3)], limit: 50)
         #expect(order(chat) == ["m1", "m2", "r/0", "m3"])
         _ = chat.take(piece("Next", run: "s"))
         #expect(order(chat) == ["m1", "m2", "r/0", "m3", "s/0"])
         let all = [message(1), message(2), message(3), message(4, run: "r", reply: 0)]
-        chat.take(newest: all, of: "all", limit: 50)
+        chat.take(newest: all, limit: 50)
         #expect(order(chat) == ["m1", "m2", "r/0", "m3", "s/0"], "a message now, in its place")
     }
 
@@ -119,12 +125,11 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         return (world, store)
     }
 
-    @Test func theLeadsChatIsReadFromBothPlaces() async throws {
+    @Test func theLeadsChatIsReadFromItsOnePlace() async throws {
         let world = try await World.open()
         try world.acme.show([.chat(.lead)])
         await world.session.settled()
-        #expect(
-            world.link.asked() == ["channel.history acme all", "channel.history acme @lead"])
+        #expect(world.link.asked() == ["channel.history acme all"])
         #expect(try world.acme.chat(.lead).messages.count == 2)
     }
 

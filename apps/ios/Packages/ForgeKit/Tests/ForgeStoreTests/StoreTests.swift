@@ -262,21 +262,21 @@ import Testing
         try await world.happen("message.posted", "channel:@ops")
         #expect(store.hasNews(in: "@ops"))
         #expect(!store.hasNews(in: "all"))
-        store.opened(chat: "@ops")
+        store.opened(.bot("ops"))
         #expect(!store.hasNews(in: "@ops"))
         try await world.happen("message.posted", "channel:@ops")
         #expect(store.hasNews(in: "@ops"))
         #expect(!store.hasNewsInLeadsChat)
     }
 
-    /// The Mac still has two places for it.
+    /// What names the lead by its id is its chat's too.
     @Test(arguments: ["all", "@lead"])
-    func theLeadsChatHasNewsFromBothItsPlaces(place: String) async throws {
+    func theLeadsChatHasNewsHoweverItsNamed(place: String) async throws {
         let world = try await World.open()
         let store = try world.acme
         try await world.happen("message.posted", "channel:\(place)")
         #expect(store.hasNewsInLeadsChat)
-        store.opened(chat: place)
+        store.opened(.lead)
         #expect(!store.hasNewsInLeadsChat)
     }
 }

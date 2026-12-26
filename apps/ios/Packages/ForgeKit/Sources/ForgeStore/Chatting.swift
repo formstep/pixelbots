@@ -18,27 +18,18 @@ extension FactoryStore {
 
     /// The runs of a chat, the newest first.
     public func runs(in talk: Talk) -> [RunSummary] {
-        let places = talk.places(leader)
-        return (runs.value ?? []).filter { places.contains($0.channel) }
-    }
-
-    /// The chat is on screen: what's in it was read.
-    public func opened(_ talk: Talk) {
-        talk.places(leader).forEach(opened(chat:))
+        let leader = leader
+        return (runs.value ?? []).filter { Talk(place: $0.channel, leader) == talk }
     }
 
     // MARK: Reading
 
     func loadChat(_ talk: Talk) async {
-        // The lead's chat is read from its bot's place too, once it's known.
-        if talk == .lead { await leaderIsKnown() }
         let chat = chat(talk)
         do {
-            for place in talk.places(leader) {
-                let params = HistoryParams(factory: id, channel: place, limit: Self.page)
-                let messages: [MessageInfo] = try await link.call(.channelHistory, params)
-                chat.take(newest: messages, of: place, limit: Self.page)
-            }
+            let params = HistoryParams(factory: id, channel: talk.source, limit: Self.page)
+            let messages: [MessageInfo] = try await link.call(.channelHistory, params)
+            chat.take(newest: messages, limit: Self.page)
             chat.problem = nil
             chat.forget(runs.value ?? [])
             wasRead(.chat(talk))
@@ -50,13 +41,16 @@ extension FactoryStore {
     /// Reads the messages before those that are there.
     public func readOlder(in talk: Talk) async {
         let chat = chat(talk)
-        guard !chat.isReadingOlder, let (place, before) = chat.older else { return }
+        guard !chat.isReadingOlder, chat.hasOlder, let before = chat.messages.first?.seq else {
+            return
+        }
         chat.isReadingOlder = true
         defer { chat.isReadingOlder = false }
-        let params = HistoryParams(factory: id, channel: place, before: before, limit: Self.page)
+        let params = HistoryParams(
+            factory: id, channel: talk.source, before: before, limit: Self.page)
         do {
             let messages: [MessageInfo] = try await link.call(.channelHistory, params)
-            chat.take(older: messages, of: place, limit: Self.page)
+            chat.take(older: messages, limit: Self.page)
         } catch {
             chat.problem = Self.words(for: error) ?? chat.problem
         }

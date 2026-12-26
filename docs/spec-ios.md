@@ -385,8 +385,8 @@ A tap opens the project ([§5.7](#57-a-project)). There's no row for a bot: the 
 
 - **The lead** is the bot of `bot.list` whose `id` is `answers` of the main project; its spark, on its tab
   too, is worked out from its `id` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)).
-- **Where the lead's chat is on the wire:** ADR 50 makes `all` and the lead's own chat one place.
-  Until the Mac does, asks and messages of both count as the lead's chat.
+- **Where the lead's chat is on the wire:** `all`, the one place ADR 50 makes of it and the lead's own
+  chat. What's old may still name the lead by its `id` (`@lead`): that counts as the lead's chat too.
 - **A factory without a lead,** which the Mac still allows until then, has "#all" for its first tab, with
   two bubbles in place of a spark, and its prompt says "Name a bot with @".
 

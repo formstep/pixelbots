@@ -197,9 +197,12 @@ public final class FactoryStore: Identifiable {
         news[channel, default: 0] > read[channel, default: 0]
     }
 
-    /// The chat is open: what's in it was read.
-    public func opened(chat channel: String) {
-        read[channel] = news[channel, default: 0]
+    /// The chat is on screen: what's in it was read.
+    public func opened(_ talk: Talk) {
+        let leader = leader
+        for (channel, newest) in news where Talk(place: channel, leader) == talk {
+            read[channel] = newest
+        }
     }
 
     // MARK: What the session tells it
@@ -374,11 +377,6 @@ public final class FactoryStore: Identifiable {
 
     /// This moment, as the wire has times.
     var now: Int { Int(clock.now().timeIntervalSince1970 * 1_000) }
-
-    /// Waits for what says who leads, if it's being read.
-    func leaderIsKnown() async {
-        for need in [Need.projects, .bots] { await asking[need]?.value }
-    }
 
     /// Waits until nothing is being asked for.
     func settled() async {

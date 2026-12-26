@@ -25,24 +25,19 @@ public enum Talk: Hashable, Sendable {
         }
     }
 
-    /// Where what's written in it goes.
-    public var place: String? {
+    /// The place on the wire it's read from.
+    var source: String {
         switch self {
         case .lead: Leader.everyones
         case .project(let name): name
         case .card(let number): "#\(number)"
-        case .bot: nil
+        case .bot(let id): "@\(id)"
         }
     }
 
-    /// The places on the wire it's read from.
-    func places(_ leader: Leader) -> [String] {
-        switch (self, leader) {
-        // Until card #127 the lead's chat is two (`Leader.isChat`).
-        case (.lead, .bot(let lead)): [Leader.everyones, "@\(lead.id)"]
-        case (.bot(let id), _): ["@\(id)"]
-        default: [place].compactMap(\.self)
-        }
+    /// Where what's written in it goes.
+    public var place: String? {
+        if case .bot = self { nil } else { source }
     }
 }
 
@@ -93,14 +88,12 @@ public enum Sent: Hashable, Sendable {
 /// for it.
 @MainActor @Observable
 public final class ChatStore {
-    /// What's read of one place, the oldest first, with no hole in it.
-    struct Page {
-        var messages: [MessageInfo] = []
-        var hasOlder = false
-    }
-
     public let talk: Talk
-    private(set) var pages: [String: Page] = [:]
+    /// What's written here as far as it's read, the oldest first, with no
+    /// hole in it.
+    public private(set) var messages: [MessageInfo] = []
+    public private(set) var hasOlder = false
+    private var wasRead = false
     public internal(set) var problem: String?
     /// The replies being written, in the order they began. One of a run
     /// that was stopped stays, as nothing else has its words.
@@ -130,68 +123,41 @@ public final class ChatStore {
     }
 
     /// Whether the first read is over, however it went.
-    public var isSettled: Bool { !pages.isEmpty || problem != nil }
-
-    /// What's written here, the oldest first. Where one place's older
-    /// messages aren't read yet, the other's from before those wait too, or
-    /// there'd be a hole nobody sees.
-    public var messages: [MessageInfo] {
-        let from = pages.values.filter(\.hasOlder).compactMap { $0.messages.first?.seq }.max() ?? 0
-        return pages.values.flatMap(\.messages).filter { $0.seq >= from }.sorted { $0.seq < $1.seq }
-    }
+    public var isSettled: Bool { wasRead || problem != nil }
 
     /// Them and the replies being written, in the order they're shown.
     public var words: ChatWords {
         ChatWords(messages, writing: replies.map { ($0.id, $0.runId) }, spots: spots)
     }
 
-    public var hasOlder: Bool { pages.values.contains(where: \.hasOlder) }
-
-    /// The place whose older messages come next, and what they come before.
-    var older: (place: String, before: Int)? {
-        let open = pages.compactMap { place, page in
-            page.hasOlder ? page.messages.first.map { (place: place, before: $0.seq) } : nil
-        }
-        return open.max { $0.before < $1.before }
-    }
-
     // MARK: What the Mac says
 
-    /// The newest messages of a place. Where they don't reach what was
-    /// there, that goes: what's between isn't known.
-    func take(newest messages: [MessageInfo], of place: String, limit: Int) {
-        let had = pages[place] ?? Page()
-        let isWhole = messages.count < limit
-        let first = messages.first?.seq ?? 0
-        let meets = had.messages.last.map { $0.seq >= first } ?? false
-        if isWhole {
-            pages[place] = Page(messages: messages)
-        } else {
-            let kept = meets ? had.messages.filter { $0.seq < first } : []
-            pages[place] = Page(
-                messages: kept + messages, hasOlder: kept.isEmpty || had.hasOlder)
-        }
-        came(messages)
+    /// The newest messages. Where they don't reach what was there, that
+    /// goes: what's between isn't known.
+    func take(newest: [MessageInfo], limit: Int) {
+        let isWhole = newest.count < limit
+        let first = newest.first?.seq ?? 0
+        let meets = messages.last.map { $0.seq >= first } ?? false
+        let kept = meets && !isWhole ? messages.filter { $0.seq < first } : []
+        hasOlder = !isWhole && (kept.isEmpty || hasOlder)
+        messages = kept + newest
+        wasRead = true
+        came(newest)
     }
 
-    func take(older messages: [MessageInfo], of place: String, limit: Int) {
-        var page = pages[place] ?? Page()
-        let first = page.messages.first?.seq ?? .max
-        page.messages = messages.filter { $0.seq < first } + page.messages
-        page.hasOlder = messages.count >= limit
-        pages[place] = page
+    func take(older: [MessageInfo], limit: Int) {
+        let first = messages.first?.seq ?? .max
+        messages = older.filter { $0.seq < first } + messages
+        hasOlder = older.count >= limit
     }
 
     /// The Mac took a message of yours, into this chat.
     func take(posted message: MessageInfo, note: String?) {
         if let note { notes[message.id] = note }
         // Unread, it comes with the rest.
-        guard var page = pages[message.channel],
-            !page.messages.contains(where: { $0.seq == message.seq })
-        else { return }
-        page.messages.append(message)
-        page.messages.sort { $0.seq < $1.seq }
-        pages[message.channel] = page
+        guard wasRead, !messages.contains(where: { $0.seq == message.seq }) else { return }
+        messages.append(message)
+        messages.sort { $0.seq < $1.seq }
     }
 
     private func came(_ messages: [MessageInfo]) {
