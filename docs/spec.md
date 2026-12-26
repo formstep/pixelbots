@@ -475,6 +475,8 @@ When a bot needs something it isn't allowed, the run pauses and asks in its chat
 
 **An ask is one, wherever you see it.** It stands whole in Waiting and where it arose, on its card or in its chat, with the same keys and the same answers. The first answer counts: with it the ask is gone from every place, terminal and phone, and a later one is refused. It's always in Forge's words, never the lead's. A bot's message can copy how an ask looks, but every row of it stands behind the edge a bot's words have, it isn't in Waiting, and it takes no key.
 
+A no can say why (`forge approval resolve 709 deny --say "use edit_file"`). The run reads your words in the call's result (`The person said no: use edit_file`); without words it's told that nothing ran and not to try it another way. It's told your no also when the call couldn't run any more anyway: the command's folder is gone, a `never` came to cover the call, or its MCP tool isn't offered now. Your words are kept with the ask, stand in the chat's line about it, and are cleared of secrets first. At most 4,000 characters; empty words, words with a yes, and words on an ask that is neither for permission nor whether a card is done are refused, and the ask stays open. They count as yours, so only you can give them: a bot's session can't answer an ask, with or without words.
+
 In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits. You get one for each finished card too (§10.1), whoever started its work: `#80 is finished: done? Open Forge to answer.`
 
 **Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. What a bot said is shown as a message, apart from what Forge says, and an ask about work that had read content from outside says so. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change.
@@ -746,7 +748,7 @@ Method groups (`group.verb`, paginated lists):
 | channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`, `@qa` |
 | shell | record (your `!` command and output, run by the client) |
 | run | propose, start, list, get, steps, cancel, resume, discard |
-| approval | list, get, resolve (with scope and an edited command) |
+| approval | list, get, resolve (with scope and an edited command, or words with a no) |
 | bot | list, get, create, update, permissions.get, permissions.set, setup.start, setup.skip |
 | memory | list, search, create, update, delete |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |

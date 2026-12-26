@@ -220,7 +220,7 @@ const TOOLS: [(&str, &str); 4] = [
 /// A daemon whose `github` you OK'd with [`TOOLS`]; developer may always
 /// call `echo` and `image`, and never `delete_repo`; `policy`, if any, is a
 /// factory policy.
-async fn okd(policy: &str) -> (Daemon, Client, UnboundedReceiver<Notification>) {
+pub async fn okd(policy: &str) -> (Daemon, Client, UnboundedReceiver<Notification>) {
     let policy = policy.to_string();
     let d = Daemon::start_with([], move |f| {
         tools(f, &TOOLS);

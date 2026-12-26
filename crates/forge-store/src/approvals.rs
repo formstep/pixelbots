@@ -422,6 +422,7 @@ mod tests {
             answer,
             command: None,
             rules: Vec::new(),
+            words: None,
         }
     }
 
