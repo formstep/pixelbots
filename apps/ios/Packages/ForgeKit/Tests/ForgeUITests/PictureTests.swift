@@ -211,6 +211,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     @Test func aFirstLoadHasItsNameAndTheDockAtOnceAndThenThreeRows() async throws {
+        #expect(EnvironmentValues().skeletonPause == .milliseconds(400))
         let held: Set<StagedLink.Method> = [
             .botList, .projectList, .approvalList, .boardShow, .runList, .channelHistory,
         ]
@@ -219,17 +220,15 @@ struct Scene: Equatable, CustomTestStringConvertible {
         try await until { session.shown != nil }
         for scene in [Scene.projects, .csvExport, .factory] {
             for setting in Setting.all {
-                let stage = try await stage(scene, session, setting)
                 let list = CGRect(x: 0, y: 180, width: setting.screen.width, height: 400)
                 if setting.size == .large {
-                    #expect(try stage.picture().isOnly(.canvas, in: list, setting.scheme))
+                    let early = setting.with { $0.pause = .seconds(3_600) }
+                    let before = try await self.stage(scene, session, early).picture()
+                    #expect(before.isOnly(.canvas, in: list, setting.scheme))
+                    #expect(before.has(.text, setting.scheme))
                 }
-                var drawn = try stage.picture()
-                for _ in 0..<50 {
-                    guard drawn.isOnly(.canvas, in: list, setting.scheme) else { break }
-                    try await stage.settle()
-                    drawn = try stage.picture()
-                }
+                let stage = try await stage(scene, session, setting)
+                let drawn = try stage.picture()
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme))
                 #expect(drawn.has(.text, setting.scheme))
                 expectOneLine(drawn, setting, scene)

@@ -107,13 +107,17 @@ struct ReachLine: View {
     }
 }
 
+extension EnvironmentValues {
+    /// How long a list's place stays empty before the skeleton shows.
+    @Entry var skeletonPause = Duration.milliseconds(400)
+}
+
 /// Three still rows of a list's own shape, once a first load takes long
 /// enough to be seen. VoiceOver passes over them.
 struct Skeleton: View {
-    /// How long the list's place stays empty first.
-    var pause: Duration = .milliseconds(400)
     @State private var isShown = false
 
+    @Environment(\.skeletonPause) private var pause
     @Environment(\.measures) private var measures
 
     /// The two lines of each row, as shares of the width.
@@ -132,7 +136,7 @@ struct Skeleton: View {
             }
         }
         .foregroundStyle(Paint.raised)
-        .opacity(isShown || pause == .zero ? 1 : 0)
+        .opacity(isShown ? 1 : 0)
         .animation(Motion.fade, value: isShown)
         .accessibilityHidden(true)
         .task {

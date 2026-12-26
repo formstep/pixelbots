@@ -20,6 +20,8 @@ struct Setting {
     /// With Reduce Motion, as a turning spark never comes to rest. The prompt
     /// moves all the same.
     var isStill = true
+    /// How long a skeleton waits. A test waits for none.
+    var pause = Duration.zero
 
     static let keyboard: CGFloat = 336
 
@@ -135,6 +137,7 @@ final class Stage {
             .environment(whereabouts)
             .environment(\.colorScheme, setting.scheme)
             .environment(\.dynamicTypeSize, setting.size)
+            .environment(\.skeletonPause, setting.pause)
             .environment(\._accessibilityReduceTransparency, setting.isSolid)
             .environment(\._accessibilityReduceMotion, setting.isStill)
         host = NSHostingView(rootView: page)
