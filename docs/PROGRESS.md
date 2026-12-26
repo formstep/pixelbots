@@ -606,9 +606,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `deliver`, and `go_on` with `Ended::Again`); one inbox per run (spec §14.1) and one function
   that gives results either as replies or in the resume note would replace both. `Held` and
   `Seen` want a `LiveSession`; `Agent` has about 20 public fields across three files.
-  `runs/claude.rs` mixes the protected launch code with stream parsing; split it (launch,
-  events, process) so a parser change doesn't touch protected code. `Session` should own its
-  `mcp.json`. `server.rs` keeps a connection's state as `hello` and `session`; a `Peer` enum
+  `server.rs` keeps a connection's state as `hello` and `session`; a `Peer` enum
   would make "a session calls only tools" explicit, and `send()`'s doc comment sits on
   `tools()`. `ANNOUNCED` falls through silently after 10 s. `wait_for_limit` starts runs from
   a detached timer. `forge-fake-claude` is a test fixture shipped as a daemon binary. The
@@ -996,7 +994,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   runner's tests), and `crates/forged/src/browser/proxy.rs`. And `bots/**` and
   `policies/**` stand for folders at the repository's root, while this factory's are in `forge/`. Add
   these three, and `forge/**` in place of `forge/skills/**`? (Proposed: yes, before auto-merge is
-  built.)
+  built.) Since card #177 how every session of Claude Code starts, and what one may have, is in
+  `runs/claude.rs`, which is on the list; `crates/forged/src/runs/claude/**` (what a run's session
+  tells, its tokens among it) and `crates/forged/src/limits/**` (the check of the session that reads
+  your limits) aren't. (Proposed: add both.)
 - **One web page marks every run after it** (spec §16.1; seen in the dogfood on 2026-12-23). A run
   that has read a page is marked, so is what it writes (memories, notes, messages, cards), and so is
   each run that reads one of those. Designer read two pages in run #114, and 14 of the 18 runs since
@@ -2061,7 +2062,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   may be sent, for the config load, the MCP client and the sign-in page alike. The house
   style (`forge/skills/forge-rust-style`) lists forge-core's dependencies as serde,
   thiserror, toml and uuid and calls adding one a design change; say yes and the list gains
-  `url`.
+  `url`. Since card #177 it has `serde_json` too, for a tool's JSON Schema in
+  `forge_core::conversation`, and `forge-llm` depends on `forge-core`, as spec §14.3 has it and
+  the house style doesn't.
 
 - (M3) a remote MCP server with OAuth to test against (bots' browser is Forge's own, ADR 7).
 

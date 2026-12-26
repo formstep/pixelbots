@@ -2,6 +2,7 @@
 
 use super::Reply;
 use crate::daemon::Daemon;
+use crate::runs::claude;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
@@ -51,7 +52,7 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
             Some(why) => fail(&name, why),
         });
     }
-    checks.push(claude(daemon).await);
+    checks.push(claude_code(daemon).await);
     checks.push(chrome(daemon));
     checks
 }
@@ -74,20 +75,14 @@ fn chrome(daemon: &Daemon) -> Check {
 
 /// Bots run in Claude Code on your subscription (ADR 0006): is it there,
 /// and are you logged in?
-async fn claude(daemon: &Daemon) -> Check {
-    let login = daemon.login_env().await;
-    let program = daemon
-        .cfg
-        .claude
-        .clone()
-        .or_else(|| crate::runs::claude::find_claude(&login));
-    let Some(program) = program else {
+async fn claude_code(daemon: &Daemon) -> Check {
+    let Some(program) = claude::find(daemon).await else {
         return fail(
             "Claude Code",
             "not installed: there's no `claude` on your PATH",
         );
     };
-    match crate::runs::claude::auth_status(&program, &login).await {
+    match claude::auth_status(&program, &*daemon.login_env().await).await {
         Ok(how) => ok("Claude Code", how),
         Err(why) => fail("Claude Code", why),
     }

@@ -1,7 +1,8 @@
 //! What the scripted model says, and what it was sent.
 
 use super::Daemon;
-use forge_llm::{ChatMessage, FakeTurn, Role};
+use forge_core::conversation::{ChatMessage, Role};
+use forge_llm::FakeTurn;
 use serde_json::json;
 
 /// What the model was sent from the chat, in the last request.

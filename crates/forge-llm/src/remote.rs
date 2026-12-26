@@ -1,12 +1,13 @@
 //! The fake model over a Unix socket. A test serves its scripted
-//! [`FakeProvider`] with [`serve`]; the fake `claude` executable, a separate
+//! [`FakeModel`] with [`serve`]; the fake `claude` executable, a separate
 //! process, asks it for each turn through [`RemoteFake`], so scripted turns
 //! reach Forge by the path a real session takes.
 //!
 //! One turn per connection: the request as a JSON line, then a [`Streamed`]
 //! line per text delta and one line that ends the turn.
 
-use crate::{ChatRequest, Completion, DeltaSender, FakeProvider, LlmError, Provider, Usage};
+use crate::{ChatRequest, Completion, DeltaSender, FakeModel, LlmError, Model, Usage};
+use forge_core::conversation::ToolCall;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,7 +24,7 @@ pub enum Streamed {
     },
     Done {
         text: String,
-        tool_calls: Vec<crate::ToolCall>,
+        tool_calls: Vec<ToolCall>,
         usage: Usage,
     },
     /// The turn failed; `usage_limit` says the subscription's limit was
@@ -34,27 +35,27 @@ pub enum Streamed {
     },
 }
 
-/// Serve `provider` on `listener` until the task is dropped.
-pub async fn serve(provider: Arc<FakeProvider>, listener: UnixListener) {
+/// Serve `model` on `listener` until the task is dropped.
+pub async fn serve(model: Arc<FakeModel>, listener: UnixListener) {
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             return;
         };
-        let provider = Arc::clone(&provider);
+        let model = Arc::clone(&model);
         tokio::spawn(async move {
             // A broken connection is the client's problem: it ends its turn.
-            let _ = turn(&provider, stream).await;
+            let _ = turn(&model, stream).await;
         });
     }
 }
 
-async fn turn(provider: &FakeProvider, stream: UnixStream) -> std::io::Result<()> {
+async fn turn(model: &FakeModel, stream: UnixStream) -> std::io::Result<()> {
     let (read, mut write) = stream.into_split();
     let mut line = String::new();
     BufReader::new(read).read_line(&mut line).await?;
     let request: ChatRequest = serde_json::from_str(&line).map_err(std::io::Error::other)?;
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let reply = provider.stream(request, tx).await;
+    let reply = model.stream(request, tx).await;
     while let Ok(text) = rx.try_recv() {
         send(&mut write, &Streamed::Delta { text }).await?;
     }
@@ -81,14 +82,14 @@ async fn send(
     write.write_all(text.as_bytes()).await
 }
 
-/// A [`Provider`] that asks a fake model served on `socket`.
+/// A [`Model`] that asks a fake model served on `socket`.
 #[derive(Debug)]
 pub struct RemoteFake {
     pub socket: PathBuf,
 }
 
 #[async_trait::async_trait]
-impl Provider for RemoteFake {
+impl Model for RemoteFake {
     fn name(&self) -> &'static str {
         "fake"
     }

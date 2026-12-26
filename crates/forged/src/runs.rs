@@ -31,8 +31,8 @@ use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
 use forge_core::config::Factory;
+use forge_core::conversation::ChatMessage;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
-use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
 use slots::{Line, Slots};
@@ -391,18 +391,12 @@ async fn prepare(
             run.bot
         )));
     };
-    let claude = match daemon.cfg.claude.clone() {
-        Some(path) => path,
-        None => match claude::find_claude(&*daemon.login_env().await) {
-            Some(path) => path,
-            None => {
-                return Ok(Err(
-                    "Claude Code isn't installed: there's no `claude` on your PATH. Install it, \
-                     log in once with `claude`, then resume the run"
-                        .into(),
-                ));
-            }
-        },
+    let Some(claude) = claude::find(daemon).await else {
+        return Ok(Err(
+            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
+             once with `claude`, then resume the run"
+                .into(),
+        ));
     };
     let run = &match copies::placed(daemon, host, run, control.stopping()).await {
         Ok(run) => run,

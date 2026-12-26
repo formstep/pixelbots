@@ -6,17 +6,14 @@
 use super::Outcome;
 use super::files::read::{MAX_IMAGE, image_kind};
 use crate::redaction;
+use crate::runs::claude;
 use forge_core::config::McpServer;
+use forge_core::conversation::ToolSpec;
 use forge_core::ids::Slug;
 use forge_core::redact::Redactor;
-use forge_llm::ToolSpec;
 use forge_mcp::{Called, Content};
 use forge_proto::ToolImage;
 use serde_json::{Map, Value};
-
-/// The longest name a tool can be offered under: Claude Code calls it
-/// `mcp__forge__<name>`, and a tool's name is at most 64 characters.
-const MAX_NAME: usize = 64 - "mcp__forge__".len();
 
 /// The most of a result the model is given, in characters.
 pub const MAX_RESULT: usize = 100_000;
@@ -41,11 +38,7 @@ impl Offered {
     /// Claude Code takes, never changed to fit.
     pub fn new(server: &McpServer, tool: &str, hash: &str, json: &str) -> Option<Self> {
         let name = name(&server.id, tool);
-        let fits = name.len() <= MAX_NAME
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-        if !fits {
+        if !claude::takes(&name) {
             return None;
         }
         let kept: Value = serde_json::from_str(json).ok()?;

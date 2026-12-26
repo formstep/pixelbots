@@ -759,9 +759,9 @@ Eight crates, not sixteen:
 | Crate | Contents | Depends on |
 |---|---|---|
 | `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
-| `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, `Clock` and `IdGen` traits | nothing in Forge; no tokio, SQL or network |
+| `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, a run's conversation (messages, tools and calls), `Clock` and `IdGen` traits | nothing in Forge; no tokio, SQL or network |
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
-| `forge-llm` | chat and tool-call types; the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
+| `forge-llm` | the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, schema hashing | core |
 | `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |

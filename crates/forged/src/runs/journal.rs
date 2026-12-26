@@ -1,8 +1,8 @@
 //! A run's conversation as it is stored (`run_messages`) and as the model
 //! sees it.
 
+use forge_core::conversation::{ChatMessage, Role, ToolCall};
 use forge_core::run::MessageRole;
-use forge_llm::{ChatMessage, Role, ToolCall};
 use forge_store::run_messages::{self, NewRunMessage, RunMessage};
 use forge_store::{StoreError, Tx};
 

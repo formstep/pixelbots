@@ -14,6 +14,7 @@ use crate::workflows::{Begin, StartError, Told};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat;
+use forge_core::conversation::ChatMessage;
 use forge_core::github::Repo;
 use forge_core::redact::Redactor;
 use forge_core::routine::{
@@ -21,7 +22,6 @@ use forge_core::routine::{
 };
 use forge_core::run::{MAX_DEPTH, RunMode, RunStatus, WorkspaceKind};
 use forge_core::workflow::Input;
-use forge_llm::ChatMessage;
 use forge_store::cards::{Authors, Card};
 use forge_store::routines;
 use forge_store::runs::{NewRun, Run, StartedBy};

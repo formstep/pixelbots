@@ -307,9 +307,9 @@ async fn clients_must_say_hello_and_speak_a_known_protocol() {
 fn scripted_model(
     home: &Path,
     turns: Vec<forge_llm::FakeTurn>,
-) -> (std::sync::Arc<forge_llm::FakeProvider>, String) {
+) -> (std::sync::Arc<forge_llm::FakeModel>, String) {
     let model = home.join("model.sock");
-    let fake = std::sync::Arc::new(forge_llm::FakeProvider::scripted(turns, Duration::ZERO));
+    let fake = std::sync::Arc::new(forge_llm::FakeModel::scripted(turns, Duration::ZERO));
     let listener = tokio::net::UnixListener::bind(&model).expect("the model's socket");
     tokio::spawn(forge_llm::serve(std::sync::Arc::clone(&fake), listener));
     (fake, model.display().to_string())
@@ -450,7 +450,8 @@ async fn go_on_until_done(you: &Client, notes: &mut UnboundedReceiver<Notificati
 /// session hears the result, not only Claude Code's "cut off".
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_held_at_the_budget_survives_a_killed_daemon() {
-    use forge_llm::{FakeTurn, Role};
+    use forge_core::conversation::Role;
+    use forge_llm::FakeTurn;
     let home = tempfile::tempdir().expect("a home");
     let factory = forge_testkit::temp_factory();
     let bot = factory.path().join("bots/developer/bot.toml");

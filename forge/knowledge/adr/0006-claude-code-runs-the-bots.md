@@ -6,6 +6,9 @@ Amended the same day: an ask holds the session's call open instead of stopping t
 which is now the fallback; building it showed the fallback is needed either way, and holding
 the call gives the model its real result.
 
+Corrected on 2026-12-26 (card #177): it said that forged drives a run "through one interface",
+whatever the runtime. There never was one.
+
 ## Context
 
 Onur wants bots to use the subscriptions he already pays for, starting with Claude, instead
@@ -20,10 +23,10 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
 
 ## Decision
 
-- **A run is driven by an agent runtime.** forged starts, resumes and stops a run's session
-  through one interface; the run, its budgets, journal and asks don't know which runtime it
-  is. Claude Code is the only real runtime. The fake model in tests drives a fake `claude`,
-  so Forge has no agent loop of its own.
+- **A run is driven by an agent runtime.** Claude Code is the only one, and forged starts,
+  resumes and stops a run's session by calling its module (`runs/claude.rs`); there's no
+  interface for others. The run's budgets, journal and asks know none of its formats. The
+  fake model in tests drives a fake `claude`, so Forge has no agent loop of its own.
 - **Bots work with Forge's tools only (Onur's choice).** forged launches
   `claude -p --output-format stream-json` with its built-in tools off (`--tools ""`), only
   Forge's MCP server (`--strict-mcp-config --mcp-config …`, `--allowedTools mcp__forge__*`),
@@ -68,8 +71,8 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
   same MCP path, so every scenario, and every refusal, is tested on the path real bots
   take. Tests with the real CLI are opt-in (`FORGE_LIVE_CLAUDE=1`) and never part of
   the normal gate, because they spend your subscription.
-- Other agent CLIs (Codex, Gemini) can be added as runtimes later behind the same interface
-  if they can run with only Forge's tools.
+- Other agent CLIs (Codex, Gemini) can be added as runtimes later if they prove what
+  [0057](0057-what-a-second-provider-must-prove.md) asks, only Forge's tools first of all.
 - Anthropic's terms limit offering claude.ai login inside third-party products. Forge only
   launches the official CLI on your own Mac with your own login; distributing Forge to other
   people needs that checked first.

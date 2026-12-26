@@ -24,12 +24,12 @@ use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
 };
 use forge_core::browser::Sites;
+use forge_core::conversation::ToolCall;
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{FileOp, RunMode, RunStatus, WaitReason};
 use forge_core::text::start;
-use forge_llm::ToolCall;
 use forge_store::runs;
 use forge_store::{StoreError, approvals, permission_decisions};
 

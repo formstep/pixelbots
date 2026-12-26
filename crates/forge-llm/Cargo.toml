@@ -1,6 +1,6 @@
 [package]
 name = "forge-llm"
-description = "The model side of Forge's tests: chat types and the fake model a fake `claude` runs."
+description = "The model side of Forge's tests: the fake model a fake `claude` runs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+forge-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

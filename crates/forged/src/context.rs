@@ -27,8 +27,8 @@ pub use recalled::{Recalled, files_there, notes_given, recalled};
 
 use forge_core::chat::Place;
 use forge_core::config::{Bot, Factory};
+use forge_core::conversation::ChatMessage;
 use forge_core::run::WorkspaceKind;
-use forge_llm::ChatMessage;
 use forge_store::messages::Message;
 use forge_store::projects::Projects;
 use std::fmt::Write as _;
@@ -278,7 +278,7 @@ fn skills(bot: &Bot) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_llm::Role;
+    use forge_core::conversation::Role;
 
     fn message(author: &str, kind: &str, text: &str) -> Message {
         Message {

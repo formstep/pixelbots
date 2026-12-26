@@ -14,7 +14,7 @@ mod resume;
 mod starting;
 
 use super::agent::{Agent, End, Settled};
-use super::claude::{self, Event, Launch, Start};
+use super::claude::{self, Event, Launch, Start, Surroundings};
 use super::{StopKind, roll_calls};
 use crate::board::{Ended as CardWork, Starter};
 use crate::copies;
@@ -23,8 +23,8 @@ use crate::requests;
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
 use forge_core::chat::{Asked, Writer, asked};
+use forge_core::conversation::{ChatMessage, ToolCall};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus};
-use forge_llm::{ChatMessage, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::Run;
@@ -77,7 +77,7 @@ struct Seen {
 struct Announced {
     /// The model message that made it.
     message: String,
-    /// The tool's name as Claude Code knows it (`mcp__forge__read_file`).
+    /// The tool's name as Claude Code has it ([`claude::tool`]).
     name: String,
     input: Value,
 }
@@ -175,16 +175,18 @@ impl Agent {
         let system = self.system_prompt() + &self.without_tools().await?;
         let login = self.daemon.login_env().await;
         let launch = Launch {
-            program: &self.claude,
+            surroundings: Surroundings {
+                program: &self.claude,
+                dir: &dir,
+                login: &login,
+                extra_env: &self.daemon.cfg.session_env,
+            },
             bridge: &self.daemon.cfg.bridge,
             socket: &self.daemon.cfg.socket,
             token: &open.token,
-            dir: &dir,
             start,
             system_prompt: &system,
             model: model.as_deref(),
-            login: &login,
-            extra_env: &self.daemon.cfg.session_env,
             message: &message,
         };
         seen.starting = Some(Starting::now());
@@ -208,12 +210,9 @@ impl Agent {
             self.never_ran(starting);
         }
         self.replies.session_ended();
-        session.kill();
-        let stderr = session.finish().await;
+        let stderr = session.end().await;
         drop(open);
         let given = self.control.close();
-        // Claude Code read its config when it started.
-        let _ = std::fs::remove_file(dir.join("mcp.json"));
         let end = match end? {
             Some(end) => end,
             None => End::Failed {
@@ -321,7 +320,7 @@ impl Agent {
         name: &str,
         arguments: &Value,
     ) -> Result<Found, StoreError> {
-        let full = format!("mcp__{}__{name}", claude::SERVER);
+        let full = claude::tool(name);
         let deadline = tokio::time::Instant::now() + ANNOUNCED;
         loop {
             if let Some(at) = held
@@ -593,15 +592,8 @@ impl Agent {
             self.has_started(starting).await?;
         }
         match event {
-            Event::Init {
-                tools,
-                servers,
-                plugins,
-                api_key_source,
-            } => {
-                if let Err(why) = claude::check_init(tools.as_deref(), &servers, &api_key_source)
-                    .and_then(|()| claude::check_plugins(plugins.as_deref()))
-                {
+            Event::Init(has) => {
+                if let Err(why) = has.only_forges() {
                     return Ok(Some(End::Failed {
                         step: seen.turn,
                         why,

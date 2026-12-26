@@ -11,7 +11,8 @@ use crate::routines::project;
 use crate::workflows::{until, workflow};
 use forge::Client;
 use forge_core::chat::Visibility;
-use forge_llm::{FakeTurn, Role};
+use forge_core::conversation::Role;
+use forge_llm::FakeTurn;
 use forge_proto::{
     AskTarget, CardInfo, GrantScope, MessageInfo, PostPreview, PostResult, WorkflowRunInfo,
     WorkflowStatus, method,

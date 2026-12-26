@@ -6,7 +6,8 @@ use crate::harness::{
     Daemon, WAIT, file_permissions, next_event, post, resume_note, run_detail, tool_results,
 };
 use forge::Client;
-use forge_llm::{ChatMessage, FakeTurn, Role};
+use forge_core::conversation::{ChatMessage, Role};
+use forge_llm::FakeTurn;
 use forge_proto::{Notification, RunParams, RunStatus, RunSummary, StepKind, method, notify};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
