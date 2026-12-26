@@ -160,8 +160,11 @@ test("a count starts over after a minute", async () => {
   const scene = new Scene("a minute later", "192.0.2.4");
   const mac = await scene.mac();
   const doors = await scene.filled('{"t":"doors","doors":[]}');
-  for (let n = 0; n < 600; n += 1) mac.send(doors);
-  await scene.settle();
+  // Nothing answers them, so it's looked now and then whether they came.
+  for (let n = 1; n <= 600; n += 1) {
+    mac.send(doors);
+    if (n % 100 === 0) await scene.settle();
+  }
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
   try {

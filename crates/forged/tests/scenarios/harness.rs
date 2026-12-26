@@ -11,7 +11,8 @@ mod calls;
 mod model;
 
 pub use awaited::{
-    event, eventually, next_ask, next_ask_id, next_ask_of, next_event, run_answering, run_to_end,
+    event, eventually, held, next_ask, next_ask_id, next_ask_of, next_event, run_answering,
+    run_to_end,
 };
 pub use calls::{
     all_approvals, approval, approval_notices, approvals, asked_by_runs, assert_refused, budget,

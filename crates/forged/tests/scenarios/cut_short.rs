@@ -3,8 +3,7 @@
 //! said or did anything is resumed.
 
 use crate::harness::{
-    Daemon, WAIT, eventually, file_permissions, next_event, post, resume_note, run_detail,
-    tool_results,
+    Daemon, WAIT, file_permissions, next_event, post, resume_note, run_detail, tool_results,
 };
 use forge::Client;
 use forge_llm::{ChatMessage, FakeTurn, Role};
@@ -26,12 +25,7 @@ const UNHEARD: [&str; 2] = ["unsaved", "saved"];
 /// Wait for run #1's session to stop where it's held; its pid.
 async fn held(d: &Daemon, client: &Client) -> String {
     let run_id = run_detail(client, 1).await.run.id;
-    let path = d.session_dir(&run_id).join("fake-claude.held");
-    eventually("the session is held", async || {
-        let pid = std::fs::read_to_string(&path).ok()?;
-        pid.ends_with('\n').then(|| pid.trim().to_string())
-    })
-    .await
+    crate::harness::held(d, &run_id).await
 }
 
 /// Wait for run #1 to end, which must be well.

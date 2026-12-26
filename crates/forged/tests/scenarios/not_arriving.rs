@@ -76,7 +76,7 @@ async fn a_conflict_goes_to_the_bot_and_then_to_you() {
     );
     let new = &done.branch.as_ref().expect("a branch").new;
     assert_eq!(new[0].path, "src/lib.rs");
-    let parents = git(shop.at(), &["log", "-1", "--format=%P", "forge/card-1"]);
+    let parents = shop.solved().await;
     assert_eq!(parents.split(' ').nth(1), Some(main.as_str()), "a merge");
     nothing_changed(&shop, &main);
 
@@ -237,7 +237,7 @@ async fn a_conflict_that_leaves_no_marks_is_committed_once_its_decided() {
 
         post(&shop.client, "#1", "@developer keep it").await;
         shop.asks().await;
-        let parents = git(shop.at(), &["log", "-1", "--format=%P", "forge/card-1"]);
+        let parents = shop.solved().await;
         assert_eq!(parents, format!("{was} {}", shop.main()), "a merge");
         let there = format!("forge/card-1:{file}");
         assert_eq!(git(shop.at(), &["show", &there]), kept);
@@ -263,6 +263,7 @@ async fn you_can_decide_for_a_bot_whose_sandbox_keeps_it_from_that() {
     git(&at, &["add", "logo.png"]);
     post(&shop.client, "#1", "@developer I've added it").await;
     shop.asks().await;
+    shop.solved().await;
     let kept = git(shop.at(), &["show", "forge/card-1:logo.png"]);
     assert_eq!(kept, "\0card");
 }
@@ -278,6 +279,7 @@ async fn trying_again_decides_nothing() {
     ];
     let mut shop = conflicts_unmarked((CARDS_LOGO, YOUR_LOGO), turns, |_| {}).await;
     let asked = shop.asks().await;
+    shop.solved().await;
     you_run(&shop, "printf '\\0yours again\\n' > logo.png");
     let (main, tip) = (shop.main(), git(shop.at(), &["rev-parse", "forge/card-1"]));
     shop.yes(&asked).await;

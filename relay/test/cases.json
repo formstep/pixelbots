@@ -665,7 +665,11 @@
       "name": "a Mac's 601st control message in a minute ends its connection",
       "steps": [
         { "mac": "mac" },
-        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] }, "times": 600 },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] }, "times": 200 },
+        { "settle": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] }, "times": 200 },
+        { "settle": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] }, "times": 200 },
         { "settle": "mac" },
         { "phone": "phone", "door": "a" },
         { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },

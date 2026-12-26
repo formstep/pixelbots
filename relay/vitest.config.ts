@@ -4,6 +4,9 @@ import { passHash } from "./src/wire.ts";
 import { PASS } from "./test/pass.ts";
 
 export default defineConfig(async () => ({
+  // A test waits for each message by itself, and not for long (`End.next`). This only ends one that
+  // hangs on something else.
+  test: { testTimeout: 300_000 },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
