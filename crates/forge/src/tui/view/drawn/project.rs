@@ -151,7 +151,7 @@ const ELSEWHERE: &[State] = &[
 ];
 
 /// `shop` with its forty cards, what it's about, and what was said there.
-fn said() -> App {
+pub(super) fn said() -> App {
     let mut app = forty();
     let ids = ["developer", "designer", "qa", "reviewer", "ios-developer"];
     let about = "What belongs to no feature: small fixes, and the upkeep of the shop \

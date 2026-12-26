@@ -13,9 +13,8 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use std::ops::Range;
 
-/// The fewest rows beside the picked line's that spare one to count what's
-/// out of view.
-const COUNTED: usize = 4;
+/// [`Listing::spare`] of a list that says nothing else.
+const SPARE: usize = 4;
 
 /// A list, as its pane draws it.
 pub(super) struct Listing {
@@ -31,6 +30,9 @@ pub(super) struct Listing {
     /// The row each line starts at, where those out of view are counted in
     /// the pane's last row; none in a list that only goes back in time.
     pub starts: Vec<usize>,
+    /// The fewest rows beside the picked line's that spare one for that
+    /// count.
+    pub spare: usize,
 }
 
 /// The words of what's picked in a list, as its line shows them. Its detail
@@ -66,6 +68,7 @@ impl Listing {
             picked: 0..0,
             cut: None,
             starts: Vec::new(),
+            spare: SPARE,
         }
     }
 
@@ -131,7 +134,7 @@ impl Listing {
     /// the list. The picked line's own rows go first.
     pub fn counts(&self, room: usize) -> bool {
         let spare = room.saturating_sub(self.picked.len());
-        !self.starts.is_empty() && self.rows.len() > room && spare >= COUNTED
+        !self.starts.is_empty() && self.rows.len() > room && spare >= self.spare
     }
 
     /// Draw it in `area`, its picked line in view under what's held.

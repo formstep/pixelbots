@@ -38,9 +38,17 @@ impl Outgoing {
     /// picked on a project's page. One written on a card's own page is on
     /// the card, and names none.
     pub fn page_card(&self) -> Option<u64> {
-        match self.about {
-            Some(About::Project(card)) => card,
-            _ => None,
+        match self.about? {
+            About::Project(card) => card,
+            // A file's number and a run's aren't a card's.
+            About::ProjectFile(_)
+            | About::Runs(_)
+            | About::Card(_)
+            | About::Projects
+            | About::Files
+            | About::Factory
+            | About::Log
+            | About::Settings => None,
         }
     }
 

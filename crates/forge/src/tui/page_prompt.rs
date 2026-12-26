@@ -23,6 +23,8 @@ pub enum About {
     Projects,
     /// A project's page or what it's about, and the card that's picked there.
     Project(Option<u64>),
+    /// A project's files: the lit one, by its number.
+    ProjectFile(u64),
     /// A card's own page: what you write there is said on the card.
     Card(u64),
     Files,
@@ -36,14 +38,16 @@ pub enum About {
 }
 
 impl About {
-    /// What's picked, by its number.
+    /// What's picked, by its number, for the prompt's rule.
     pub fn picked(self) -> Option<String> {
         match self {
             Self::Project(card) => card.map(|n| format!("#{n}")),
             // `run` before it: `#152` alone would be a card's number.
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
-            // The page's title says it.
+            // The page's title says it, or its list, where a file has a name
+            // and no number.
             Self::Projects
+            | Self::ProjectFile(_)
             | Self::Card(_)
             | Self::Files
             | Self::Factory
@@ -55,7 +59,9 @@ impl About {
     /// The name of the header's tab the page stands under.
     fn tab(self) -> &'static str {
         let screen = match self {
-            Self::Projects | Self::Project(_) | Self::Card(_) => Screen::Projects,
+            Self::Projects | Self::Project(_) | Self::ProjectFile(_) | Self::Card(_) => {
+                Screen::Projects
+            }
             Self::Files => Screen::Files,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
@@ -63,9 +69,15 @@ impl About {
         screen.name()
     }
 
-    /// Whether `other` is about the same page, whatever is picked there.
+    /// Whether `other` is about the same page, whatever is picked there. A
+    /// project's pages are one: when a file is removed, what you wrote about
+    /// it is about the project.
     fn is_the_page_of(self, other: Self) -> bool {
-        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+        let page = |about| match about {
+            Self::ProjectFile(_) => Self::Project(None),
+            about => about,
+        };
+        std::mem::discriminant(&page(self)) == std::mem::discriminant(&page(other))
     }
 }
 
@@ -75,6 +87,7 @@ impl fmt::Display for About {
         match self {
             Self::Runs(None) => f.write_str(" · runs"),
             Self::Log => f.write_str(" · log"),
+            Self::ProjectFile(file) => write!(f, " · file {file}"),
             Self::Projects
             | Self::Project(_)
             | Self::Card(_)
@@ -106,13 +119,16 @@ pub enum Said {
     NotSent { channel: String, why: String },
     /// `card` was open and isn't one of `project`'s any more.
     Gone { card: u64, project: String },
+    /// The file you read is one of the project's no more.
+    FileRemoved,
 }
 
 /// What the prompt keeps besides what you write, which is the composer's.
 #[derive(Debug, Default)]
 pub struct PagePrompt {
     /// What you're writing about, from when the keys came to the prompt: a
-    /// card or a run that comes meanwhile doesn't change it.
+    /// card or a run that comes meanwhile doesn't change it, but another of a
+    /// project's files does once you light it.
     about: Option<About>,
     /// Whether you're saying what's missing on a card that isn't done
     /// (`not_done`), while you write.
@@ -188,6 +204,10 @@ impl App {
             Screen::Chat | Screen::Waiting | Screen::Memory => None,
             Screen::Projects => Some(About::Projects),
             Screen::Project | Screen::About => Some(About::Project(self.card_at())),
+            Screen::ProjectFiles => {
+                let lit = self.lit_file().filter(|_| !self.is_adrift());
+                Some(lit.map_or(About::Project(None), |lit| About::ProjectFile(lit.number)))
+            }
             Screen::Card => self.board.open.map(About::Card),
             Screen::Files => Some(About::Files),
             Screen::Factory => Some(match self.factory.part {
@@ -223,11 +243,19 @@ impl App {
         }
         // Who a message starts depends on where it's written.
         self.composer.unconfirm();
+        self.settle_adrift();
         self.page_prompt = PagePrompt {
             about: self.about_now(),
             ..PagePrompt::default()
         };
         self.focus = Focus::Typing;
+    }
+
+    /// What you write is about something else from now on. Who it starts may
+    /// be too, so a message being confirmed is a draft again.
+    pub(super) fn turn_draft_to(&mut self, about: About) {
+        self.composer.unconfirm();
+        self.page_prompt.about = Some(about);
     }
 
     /// Another screen shows: what was said on the last one goes, and a
@@ -305,7 +333,7 @@ impl App {
     pub(super) fn page_place(&self, about: About) -> String {
         match about {
             About::Card(card) => format!("#{card}"),
-            About::Project(_) => self.current.clone(),
+            About::Project(_) | About::ProjectFile(_) => self.current.clone(),
             About::Projects
             | About::Files
             | About::Factory

@@ -69,6 +69,7 @@ impl App {
             Screen::Projects
             | Screen::Project
             | Screen::Card
+            | Screen::ProjectFiles
             | Screen::About
             | Screen::Chat
             | Screen::Memory => Tab::Projects,

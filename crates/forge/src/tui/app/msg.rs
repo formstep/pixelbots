@@ -11,6 +11,7 @@ use crate::tui::install::TemplateMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
 use crate::tui::not_done::WhatsMissing;
+use crate::tui::project_files::ProjectFilesMsg;
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
@@ -136,6 +137,7 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
+    ProjectFiles(ProjectFilesMsg),
     Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),

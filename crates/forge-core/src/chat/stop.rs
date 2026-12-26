@@ -100,6 +100,9 @@ fn is_page_line(line: &str) -> bool {
     };
     match page.split_once(" · ") {
         None => ["projects", "board", "files", "factory", "settings"].contains(&page),
+        Some(("projects", file)) if file.starts_with("file ") => {
+            file.strip_prefix("file ").is_some_and(number)
+        }
         Some(("projects" | "board", card)) => card.strip_prefix('#').is_some_and(number),
         Some(("factory", "runs" | "log")) => true,
         Some(("factory", run)) => run.strip_prefix("run #").is_some_and(number),
@@ -229,6 +232,15 @@ mod tests {
         for text in [
             "@all stop\nfrom projects · #",
             "@all stop\nfrom projects · csv-export",
+            "@all stop\nfrom projects · file",
+            "@all stop\nfrom projects · file ",
+            "@all stop\nfrom projects · file x",
+            "@all stop\nfrom projects · file websites.md",
+            "@all stop\nfrom projects · file 7 version 3",
+            "@all stop\nfrom projects · file #7",
+            "@all stop\nfrom projects · 7",
+            "@all stop\nfrom board · file 7",
+            "@all stop\nfrom files · file 7",
             "@all stop from board",
             "@all stop\nfrom board · #61 please",
             "@all stop\nfrom board · #61\nplease",

@@ -3,9 +3,9 @@
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
 older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
-it (but for `files`, `routines` and `used`), the projects page and their keys. Card #184 built the header, card
-#182 the usage page. Not built yet: cards #171, #172, #179 and #183 build the rest, and correct the older
-documents as they do.
+it (but for `files`, `routines` and `used`), the projects page and their keys. Card #171 built `files`, card
+#184 the header, card #182 the usage page. Not built yet: cards #172, #179 and #183 build the rest, and correct
+the older documents as they do.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -227,6 +227,18 @@ The ask has the keys at once, but no answer is picked, so a second `⏎` does no
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ file   pgup/pgdn read   tab ask   esc back               ● Forge is on
 ```
+
+What the drawing leaves open, designer decided on 2026-12-26 as card #171 was built:
+
+- **The row `files`** names at most two files, then `N more`. One if two don't fit, and that one is cut with `…` if it has to be. `! ` and `N more` are never cut.
+- **A long name** goes before who wrote it: first who goes, then the day, and the name is cut only if it doesn't fit alone. What the row drops stands over the text: a cut name `strong`, who and day `muted`.
+- **With details** a `muted` row over the text says `run #412 · card #61 · version 9`, on the same row as who and day.
+- **A new version while you read** takes the old one's place with its `!`, once it's loaded. You stay where you read, and nothing is said.
+- **Files that can't be listed:** the row says `× can't read the files`, and the page why. If they were listed before, they stay, without a `×`. While they load for the first time there's no row.
+- **The lit file is removed:** the next one is lit, and the prompt's rule says `that file was removed · its versions stay 30 days`. A draft you had begun is about no file until you light one yourself, so its message ends in `from projects`.
+- **Under 110 columns** the list has at most a third of the height, not half as on the `knowledge` tab. Its last row counts the files out of view at every size: `↓ 37 more`.
+- **Light another file while you write,** with the wheel or a click, and your draft is about that one. A message you were confirming is a draft again. The wheel at the list's end lights nothing, so the draft stays as it was.
+- **The last file is removed:** you're back on the project, on `chat`, and the rule says the same. In the prompt the keys and your draft stay.
 
 **About.** The facts come first, so long instructions never push them away.
 ```

@@ -16,7 +16,7 @@ to meet Travis among the projects. Shown three layouts, they took the recommende
 1. In the terminal the tabs are `Travis · projects · files · factory · settings`. `chat` and `board` go.
 2. The lead's chat is the first tab, no longer a row in the sidebar.
 3. `projects` opens on all projects, or on the only one there is. A project is one page: its cards in
-   columns, with the rows `chat` and `about` over them. Its chat, what it's about and a card each open over
+   columns, with the rows `chat`, `files` (ADR 55) and `about` over them. Its chat, files, what it's about and a card each open over
    the whole width, and `esc` leads back.
 4. There's no second view of the cards: no list beside the chat, no board behind a key, and none of every
    project's cards. All projects show how many cards each has, by column.

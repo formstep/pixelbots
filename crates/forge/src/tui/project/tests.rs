@@ -360,6 +360,7 @@ fn where_you_were_waits_for_you() {
 fn enter_asks_for_all_of_the_card() {
     let mut app = forty();
     crate::tui::messages::tests::none_said(&mut app, "shop");
+    crate::tui::project_files::tests::listed(&mut app, Vec::new());
     on(&mut app, 83);
     let details = Effect::Request(Request::Board(BoardCall::Open(83)));
     let effects = press(&mut app, KeyCode::Enter);

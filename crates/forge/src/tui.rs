@@ -40,6 +40,7 @@ mod page_prompt;
 mod panes;
 mod picked;
 mod project;
+mod project_files;
 mod projects;
 mod roll_call;
 mod routines;

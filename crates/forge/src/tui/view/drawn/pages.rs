@@ -147,6 +147,10 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("project-own-columns", own_columns),
         ("card", card),
         ("files", files()),
+        (
+            "project-files",
+            crate::tui::page_prompt::tests::on_project_files(),
+        ),
         ("settings", on_factory()),
         (
             "warning",

@@ -585,6 +585,7 @@ mod tests {
             (Screen::Chat, "waiting   acme"),
             (Screen::Project, "waiting   acme"),
             (Screen::About, "waiting   acme"),
+            (Screen::ProjectFiles, "waiting   acme"),
             (Screen::Files, "waiting   acme / shop"),
         ] {
             app.screen = page;

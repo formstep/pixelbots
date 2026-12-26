@@ -16,7 +16,10 @@ impl App {
     /// A key on a project's page.
     pub(super) fn project_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let on_cards = self.at() == At::Cards;
-        if matches!(self.page_said(), Some(Said::Gone { .. })) {
+        if matches!(
+            self.page_said(),
+            Some(Said::Gone { .. } | Said::FileRemoved)
+        ) {
             self.unsay();
         }
         match key.code {
