@@ -1,6 +1,11 @@
 # A project's files, its routines and use, and the `knowledge` tab: the screens
 
-Drawn by designer for card #164, accepted by Onur on 2026-12-25 with ADR 55. Not built yet. The widths of the
+Drawn by designer for card #164, accepted by Onur on 2026-12-25 with ADR 55.
+[terminal-after-review-screens.md](terminal-after-review-screens.md) (2026-12-26) holds where it says something
+else: a project's files are built as drawn there (card #171), with part 6's states here where they still have a
+place, and no older versions on the screen. A project's routines and use are two rows of `about` there, and
+the line under a bot's message is built as part 3 ends (both card #172). The `knowledge` tab isn't built yet.
+The widths of the
 lists, texts and footers were counted by a script and the full screens put together by hand, so the build
 prints them in a test.
 
@@ -247,6 +252,14 @@ At 164 the right side has the same rows from column 50, one blank row down, with
 - Two or more files: `wrote 2 files`, and a click lights the newest.
 - Where it doesn't fit: `· wrote websites.md · 12 steps`, then `· 13 steps`.
 - A write that was refused counts as `failed`. An opened step has the verb `write` and the name.
+
+Designer decided the rest on 2026-12-26, as card #172 was built:
+
+- `! ` stands before the name of a marked file, in the accent and not underlined: `· wrote ! websites.md`. Not before `2 files`, nor in an opened step, which is one write and not the file as it is now.
+- A file that's removed is `muted` and not underlined, and a click there opens the steps. `2 files` opens the last written one that's still there.
+- One the bot named by a number that's gone is `project file 12`.
+- A refused write is no `edit`: `· 12 reads · 1 other step · 1 failed`.
+- In the lead's chat and a bot's the files are the main project's.
 
 ## 4. Routines and use
 

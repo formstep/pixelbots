@@ -45,6 +45,21 @@ pub(super) fn tail_cut(text: &str, width: usize) -> String {
     out
 }
 
+/// [`tail_cut`] that never cuts in a card's number: half of `#83` is another
+/// card's.
+pub(super) fn tail_cut_whole(text: &str, width: usize) -> String {
+    let shown = tail_cut(text, width);
+    let Some(kept) = shown.strip_suffix('…').filter(|_| shown != text) else {
+        return shown;
+    };
+    let is_digit = |c: char| c.is_ascii_digit();
+    let goes_on = text[kept.len()..].starts_with(is_digit);
+    match kept.trim_end_matches(is_digit).strip_suffix('#') {
+        Some(before) if goes_on => format!("{}…", before.trim_end()),
+        _ => shown,
+    }
+}
+
 /// The first `most` of `lines`, `width` columns wide; the last of them ends
 /// in `…` if there are more.
 pub(super) fn first_lines(mut lines: Vec<String>, most: usize, width: usize) -> Vec<String> {
@@ -235,6 +250,17 @@ mod tests {
         assert_eq!(wrap("one two three", 7), ["one two", "three"]);
         assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(wrap("a\n\nb", 10), ["a", "", "b"]);
+    }
+
+    #[test]
+    fn a_cards_number_is_whole_or_gone() {
+        let says = "waits for #83, #190";
+        assert_eq!(tail_cut_whole(says, 19), says);
+        for width in [15, 17, 18] {
+            assert_eq!(tail_cut_whole(says, width), "waits for #83,…", "{width}");
+        }
+        assert_eq!(tail_cut_whole(says, 13), "waits for…");
+        assert_eq!(tail_cut_whole("ends in 2026", 11), "ends in 20…");
     }
 
     #[test]

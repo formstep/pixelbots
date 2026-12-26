@@ -100,14 +100,13 @@ which you open from the `projects` tab, on a card and in another bot's own chat.
 is every bot; in a project's chat are its bots and the lead.
 
 The `projects` tab lists all projects: what each is about, its cards by column, who works on which,
-and whether one asks you something. `⏎` opens one, and `^j`/`^k` go to the next one and the one before from anywhere. Projects nobody has
-touched for three days are counted at the end (`4 quiet`); `⏎` there lists them. With one project the
-tab opens on it.
+and whether one asks you something. `⏎` opens one. Projects nobody has touched for three days stand last. With one project the tab opens
+on it.
 
-A project is one page: its cards at the left, by column, and at the right its chat or the card you're
-on. `esc` goes from the prompt to the cards, and from there back to all projects. On the cards `↑`/`↓`
-move, `⏎` goes into a card, `tab` writes on it, and `home` goes to the project's name, where you write
-in its chat. What you began to write stays with its card or its chat.
+A project is one page: its cards in columns, and over them the rows `chat`, `files` once it has
+some, and `about`. The arrows move, `⏎` opens its chat, its files, what it's about or a card, and `esc` goes back to the page and from there to all
+projects. On an open card `tab` writes on it; on the page it asks the lead. What you began to write stays
+with its card or its chat.
 
 Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
 shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat
@@ -156,6 +155,17 @@ what it's asked. See and prune them with `/memory docs-writer`, or:
 
 ```sh
 forge memory list docs-writer --least-used
+```
+
+A project's bots can also keep files for it, such as a list or a plan, that every bot working in
+that project reads and writes without asking you. They're in no folder and not in Git: Forge keeps
+them on your Mac, with their older versions. One marked `!` was written after its bot read
+something from outside. Read them under `files` on the project's page, or from a shell, where you
+can see an older version too:
+
+```sh
+forge file list docs
+forge file show docs outline.md --version 2
 ```
 
 ## Models and budgets

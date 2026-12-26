@@ -3,8 +3,9 @@
 //! page at a time, and a scroll, an answer or leaving the chat ends that.
 //! What the mention's card and Waiting say of it is the view's to draw.
 
-use super::app::{App, Effect};
-use super::messages::{Older, Place};
+use super::app::{App, Effect, Focus};
+use super::looking::Search;
+use super::messages::Older;
 use super::view;
 use forge::mentions::mentions;
 use forge::text::card_of;
@@ -35,16 +36,7 @@ pub struct Sought {
     pub at_ms: i64,
     pub channel: String,
     /// The chat ends before it: there's no such message.
-    missing: bool,
-}
-
-/// How far looking for a mention's message is, where the footer says so.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Looking<'a> {
-    /// An older page is on its way.
-    On(&'a Sought),
-    /// It isn't in the chat.
-    Missing(&'a Sought),
+    pub missing: bool,
 }
 
 impl App {
@@ -115,27 +107,31 @@ impl App {
         };
         let mut effects = Vec::new();
         if !self.shows_a_place() {
-            effects = self.read_in(&sought.channel);
-        } else if self.sought.take().is_some_and(|before| before == sought) {
+            effects = self.go_to_chat(&sought.channel, Focus::Navigating);
+        } else if self.search == Some(Search::Mention(sought.clone())) {
+            self.search = None;
             return effects;
         }
-        self.sought = Some(sought);
+        self.search = Some(Search::Mention(sought));
         effects.extend(self.look_on());
         effects
     }
 
-    /// Go on looking for a mention's message, if you are: in what's loaded,
-    /// then in the page before it.
-    pub(super) fn look_on(&mut self) -> Vec<Effect> {
+    /// Go on looking for a mention's message, unless it's missing: in what's
+    /// loaded, then in the page before it.
+    pub(super) fn look_on_for_mention(&mut self) -> Vec<Effect> {
         let here = self.here().into_owned();
-        let Some(sought) = self.sought.as_mut().filter(|sought| !sought.missing) else {
+        let Some(Search::Mention(sought)) = &mut self.search else {
             return Vec::new();
         };
+        if sought.missing {
+            return Vec::new();
+        }
         let Some(log) = self.logs.get(&here) else {
             return Vec::new();
         };
         if let Some(spot) = log.spot_of(&sought.message) {
-            self.sought = None;
+            self.search = None;
             self.go_to(view::place_of(self, &spot));
             return Vec::new();
         }
@@ -152,41 +148,28 @@ impl App {
         Vec::new()
     }
 
-    /// The page before the oldest message didn't load: looking for one ends
-    /// where the chat says why.
-    pub(super) fn looking_failed(&mut self) {
-        if self.sought.take().is_some() {
-            self.go_to(view::place_of_older(self));
-        }
+    /// The page before the oldest message didn't load: looking for a mention's
+    /// ends where the chat says why.
+    pub(super) fn mention_not_reached(&mut self) {
+        self.search = None;
+        self.go_to(view::place_of_older(self));
     }
 
-    /// What the footer says of looking for a mention's message, if you are.
-    pub(super) fn looking(&self) -> Option<Looking<'_>> {
-        let sought = self.sought.as_ref()?;
-        if sought.missing {
-            return Some(Looking::Missing(sought));
-        }
-        (*self.older() == Older::Loading).then_some(Looking::On(sought))
-    }
-
-    /// A key was pressed: that a message is missing has been said.
-    pub(super) fn heard_missing(&mut self) {
-        self.sought = self.sought.take().filter(|sought| !sought.missing);
-    }
-
-    /// The place you're in at its newest message, whatever it looked for.
-    pub(super) fn show_newest(&mut self) {
-        self.sought = None;
-        self.go_to(Place::Newest);
+    /// The ask of a mention is answered or put off: its message isn't looked
+    /// for any longer.
+    pub(super) fn forget_mention(&mut self) {
+        let other = |search: &Search| !matches!(search, Search::Mention(_));
+        self.search = self.search.take().filter(other);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Request, Screen};
+    use crate::tui::app::{Msg, Request, Screen};
     use crate::tui::keys::asks::tests::{mention_ask, settle, show, written_in};
     use crate::tui::keys::tests::{hint_line, press};
+    use crate::tui::messages::Place;
     use crate::tui::messages::tests::{SIZES, older, opened, page};
     use crate::tui::mouse::tests::at;
     use crate::tui::view::tests::screen;
@@ -257,7 +240,7 @@ mod tests {
             assert!(press(&mut app, KeyCode::Char('o')).is_empty(), "it's here");
             assert_on_top(&app, 400, size);
             assert!(app.live_card().is_some(), "its card has the keys");
-            assert_eq!(app.sought, None);
+            assert_eq!(app.search, None);
         }
     }
 
@@ -448,7 +431,7 @@ mod tests {
             app.show(place, Focus::Within);
             settle(&mut app);
             press(&mut app, KeyCode::Char('o'));
-            assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+            assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
 
             let mut app = opened(300, SMALL);
             show(&mut app, vec![mention_ask(8)]);

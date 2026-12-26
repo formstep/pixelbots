@@ -8,19 +8,16 @@ use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::tabs::Tab;
 use forge_proto::LEAD_CHAT;
 
-/// `old` and `older`, both quiet, `older` used a day before.
-fn quiet_ones() -> [ProjectInfo; 2] {
-    [("older", 1), ("old", 2)].map(|(name, day)| ProjectInfo {
+/// `shop`, `web` and `docs`, and two that are quiet, `older` used a day
+/// before `old`.
+fn some() -> Vec<ProjectInfo> {
+    let quiet = [("older", 1), ("old", 2)].map(|(name, day)| ProjectInfo {
         quiet: true,
         last_at_ms: day * 86_400_000,
         ..project(name, &[])
-    })
-}
-
-/// `shop`, `web` and `docs`, and two that are quiet.
-fn some() -> Vec<ProjectInfo> {
+    });
     let mut all = vec![project("docs", &[]), project("web", &[])];
-    all.extend(quiet_ones());
+    all.extend(quiet);
     all.push(shop(&["developer"]));
     all
 }
@@ -31,21 +28,6 @@ pub(crate) fn on_projects() -> App {
     app.update(listed(some()));
     app.go_to_tab(Tab::Projects, Focus::Within);
     assert_eq!(app.screen, Screen::Projects);
-    app
-}
-
-/// The same with the row of the quiet ones lit.
-pub(crate) fn on_quiet() -> App {
-    let mut app = on_projects();
-    press(&mut app, KeyCode::End);
-    app
-}
-
-/// The quiet ones listed, and the first of them lit.
-pub(crate) fn on_a_quiet_one() -> App {
-    let mut app = on_quiet();
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Down);
     app
 }
 
@@ -65,23 +47,13 @@ pub(crate) fn in_a_project(focus: Focus) -> App {
     app
 }
 
-/// Every entry by its name.
-fn names(app: &App) -> Vec<String> {
-    let entries = app.overview_entries().into_iter();
-    let named = |entry| match entry {
-        Entry::Project(project) => project.name.clone(),
-        Entry::Quiet(count) => format!("{count} quiet"),
-        Entry::QuietProject(project) => format!("quiet {}", project.name),
-    };
-    entries.map(named).collect()
+fn names(app: &App) -> Vec<&str> {
+    let projects = app.overview_projects().into_iter();
+    projects.map(|project| project.name.as_str()).collect()
 }
 
 fn lit(app: &App) -> String {
-    match app.overview_lit() {
-        Some(Lit::Project(name)) => name,
-        Some(Lit::Quiet) => "quiet".into(),
-        None => "none".into(),
-    }
+    app.overview_lit().unwrap_or_else(|| "none".into())
 }
 
 /// `app` in a terminal of 80 by 24.
@@ -94,9 +66,9 @@ fn small(mut app: App) -> App {
 }
 
 #[test]
-fn the_main_one_is_first_then_the_newest_and_the_quiet_ones_are_counted() {
+fn the_main_one_is_first_then_the_newest_and_the_quiet_ones_stand_last() {
     let app = on_projects();
-    assert_eq!(names(&app), ["shop", "web", "docs", "2 quiet"]);
+    assert_eq!(names(&app), ["shop", "web", "docs", "old", "older"]);
     assert_eq!(lit(&app), "shop");
 }
 
@@ -105,26 +77,23 @@ fn the_arrows_go_through_the_list_and_stop_at_its_ends() {
     let mut app = on_projects();
     press(&mut app, KeyCode::Up);
     assert_eq!((app.focus, &*lit(&app)), (Focus::Within, "shop"));
-    for name in ["web", "docs", "quiet", "quiet"] {
+    for name in ["web", "docs", "old", "older", "older"] {
         press(&mut app, KeyCode::Down);
         assert_eq!(lit(&app), name);
     }
     press(&mut app, KeyCode::Home);
     assert_eq!(lit(&app), "shop");
     press(&mut app, KeyCode::End);
-    assert_eq!(lit(&app), "quiet");
+    assert_eq!(lit(&app), "older");
 }
 
 #[test]
-fn enter_opens_the_lit_projects_chat_with_the_keys_in_its_prompt() {
+fn enter_opens_the_lit_project_and_esc_comes_back_to_it() {
     let mut app = on_projects();
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, &*app.current), (Screen::Chat, "web"));
-    assert_eq!((app.focus, app.tab()), (Focus::Typing, Tab::Projects));
-    // Out again, one step at a time, on the project you were in.
-    press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
+    assert_eq!((app.screen, &*app.current), (Screen::Project, "web"));
+    assert_eq!((app.focus, app.tab()), (Focus::Within, Tab::Projects));
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, &*lit(&app)), (Screen::Projects, "web"));
     press(&mut app, KeyCode::Esc);
@@ -132,43 +101,18 @@ fn enter_opens_the_lit_projects_chat_with_the_keys_in_its_prompt() {
 }
 
 #[test]
-fn enter_on_the_quiet_ones_lists_them_the_last_used_first_and_folds_them() {
-    let mut app = on_quiet();
-    assert!(hint_line(&app).contains("⏎ open"), "{}", hint_line(&app));
-    press(&mut app, KeyCode::Enter);
-    let all = ["shop", "web", "docs", "2 quiet", "quiet old", "quiet older"];
-    assert_eq!(names(&app), all);
-    assert_eq!(lit(&app), "quiet");
-    assert!(hint_line(&app).contains("⏎ fold"), "{}", hint_line(&app));
-    press(&mut app, KeyCode::Enter);
-    assert_eq!(names(&app).len(), 4);
-
-    let mut app = on_a_quiet_one();
-    press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, &*app.current), (Screen::Chat, "old"));
-}
-
-#[test]
-fn b_shows_every_projects_cards_in_columns() {
-    let mut app = on_projects();
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Char('b'));
-    assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
-    assert_eq!(app.board.picked, ALL);
-}
-
-#[test]
 fn page_keys_go_as_many_on_as_are_in_view() {
     let mut app = small(many());
     press(&mut app, KeyCode::PageDown);
-    assert_eq!(app.overview_at(), Some(5), "of three rows each");
+    let shown = app.overview_at().expect("one is lit");
+    assert!(shown > 1);
     press(&mut app, KeyCode::PageUp);
     assert_eq!(app.overview_at(), Some(0));
     for project in &mut app.projects.list {
         project.about = "What it's about.".into();
     }
     press(&mut app, KeyCode::PageDown);
-    assert_eq!(app.overview_at(), Some(4), "of four");
+    assert_eq!(app.overview_at(), Some(shown - 1), "each has a row more");
 }
 
 /// The footer says `/ commands` only where the prompt doesn't.
@@ -212,23 +156,7 @@ fn whats_lit_stays_lit_as_projects_come_and_go() {
     let mut fewer = some();
     fewer.retain(|project| project.name != "web");
     app.update(listed(fewer));
-    assert_eq!((app.screen, &*lit(&app)), (Screen::Projects, "quiet"));
-}
-
-#[test]
-fn one_that_gets_quiet_stays_until_you_leave_the_page() {
-    let mut app = on_projects();
-    press(&mut app, KeyCode::Down);
-    let mut later = some();
-    for project in &mut later {
-        project.quiet |= project.name == "web";
-    }
-    app.update(listed(later));
-    assert_eq!(names(&app), ["shop", "web", "docs", "2 quiet"]);
-    assert_eq!(lit(&app), "web");
-    app.show(Screen::Files, Focus::Within);
-    app.show(Screen::Projects, Focus::Within);
-    assert_eq!(names(&app), ["shop", "docs", "3 quiet"]);
+    assert_eq!((app.screen, &*lit(&app)), (Screen::Projects, "docs"));
 }
 
 /// What you write under the page goes to the lead's chat, whichever project
@@ -253,10 +181,5 @@ fn a_click_lights_a_project_and_a_second_opens_it() {
     click_on(&mut app, "docs");
     assert_eq!((app.screen, &*lit(&app)), (Screen::Projects, "docs"));
     click_on(&mut app, "docs");
-    assert_eq!((app.screen, &*app.current), (Screen::Chat, "docs"));
-    let mut app = small(on_projects());
-    click_on(&mut app, "2 quiet");
-    assert_eq!(names(&app).len(), 4, "only lit");
-    click_on(&mut app, "2 quiet");
-    assert_eq!(names(&app).len(), 6, "listed");
+    assert_eq!((app.screen, &*app.current), (Screen::Project, "docs"));
 }

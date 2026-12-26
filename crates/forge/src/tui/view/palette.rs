@@ -421,9 +421,9 @@ mod tests {
         ] {
             assert!(text.contains(want), "no {want:?} in:\n{text}");
         }
-        // Two columns at the canvas's size: a group sits beside the board.
-        let board = text.lines().find(|l| l.contains("/board")).unwrap();
-        assert_eq!(board.matches(" /").count(), 2, "\n{text}");
+        // Two columns at the canvas's size: a group sits beside the first.
+        let first = text.lines().find(|l| l.contains("/projects")).unwrap();
+        assert_eq!(first.matches(" /").count(), 2, "\n{text}");
     }
 
     #[test]
@@ -431,7 +431,7 @@ mod tests {
         let mut app = app();
         type_text(&mut app, "/");
         let text = screen(&app, 90, 26);
-        assert!(text.contains("/board"), "{text}");
+        assert!(text.contains("/projects"), "{text}");
         assert!(!text.contains("/help"), "it doesn't fit: {text}");
         assert!(
             text.contains("↓ ") && text.contains(" more lines"),
@@ -445,7 +445,7 @@ mod tests {
         let text = screen(&app, 90, 26);
         assert!(text.contains("/help"), "{text}");
         assert!(!text.contains("   ↓ "), "{text}");
-        assert!(!text.contains("/board"), "{text}");
+        assert!(!text.contains("/projects"), "{text}");
         assert!(text.contains("↑ "), "what's above: {text}");
         assert!(
             text.contains("commands · type to filter"),

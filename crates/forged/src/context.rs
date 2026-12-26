@@ -23,7 +23,7 @@ pub use asked::{
 pub use at_work::at_work;
 pub use came_back::came_back;
 pub use cards::{card_given, card_task, cards_about, cards_given};
-pub use recalled::{Recalled, notes_given, recalled};
+pub use recalled::{Recalled, files_there, notes_given, recalled};
 
 use forge_core::chat::Place;
 use forge_core::config::{Bot, Factory};
@@ -63,6 +63,10 @@ impl<'a> Work<'a> {
             about: projects.get(project).map_or("", |p| p.about.as_str()),
             workspace,
         }
+    }
+
+    pub fn project(self) -> &'a str {
+        self.project
     }
 }
 
@@ -291,6 +295,7 @@ mod tests {
             visibility: forge_core::chat::Visibility::All,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
             tainted: false,
         }
     }

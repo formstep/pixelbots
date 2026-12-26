@@ -21,6 +21,7 @@ pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) ->
         visibility: forge_proto::Visibility::All,
         approval: None,
         news: None,
+        limit_resets_at_ms: None,
     }
 }
 
@@ -105,6 +106,7 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory("all".into())),
             Effect::Request(Request::LoadMe),
+            Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
             Effect::Request(Request::Board(BoardCall::Load("all".into()))),
@@ -422,7 +424,8 @@ fn heard(app: &mut App, kind: &str) -> Vec<Effect> {
 fn an_open_ask_is_read_again_when_a_project_or_a_folder_changes() {
     for screen in [
         Screen::Chat,
-        Screen::Board,
+        Screen::Project,
+        Screen::Card,
         Screen::Factory,
         Screen::Waiting,
         Screen::Files,
@@ -475,7 +478,7 @@ fn runs_that_start_while_you_are_elsewhere_leave_the_newest_selected() {
     use crate::tui::keys::tests::run;
     let mut app = App::default();
     app.update(Msg::Runs(vec![run(7, "all", RunStatus::Completed)]));
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Project, Focus::Within);
     app.update(Msg::Runs(vec![
         run(8, "all", RunStatus::Running),
         run(7, "all", RunStatus::Completed),

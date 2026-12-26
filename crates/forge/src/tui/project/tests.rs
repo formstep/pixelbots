@@ -1,13 +1,12 @@
-//! What's lit in a project's list and what becomes of it, on the forty cards
-//! of the sketch (docs/design/project-page-screens.md, part 1), which
-//! `view::drawn::project` prints.
+//! Where the keys are on a project's page and what becomes of them, on the
+//! forty cards that `view::drawn::project` prints.
 
 use super::*;
 use crate::tui::app::Msg;
 use crate::tui::app::tests::{message, posted};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, five, running, written_on};
-use crate::tui::keys::tests::{ctrl, press, type_text};
+use crate::tui::keys::tests::{press, type_text};
 use crate::tui::messages::Place;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
@@ -17,7 +16,7 @@ use forge_proto::{Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, Ru
 use ratatui::crossterm::event::KeyCode;
 
 pub(crate) const SMALL: (u16, u16) = (80, 24);
-pub(crate) const BIG: (u16, u16) = (120, 40);
+pub(crate) const BIG: (u16, u16) = (164, 44);
 pub(crate) const SMALLEST: (u16, u16) = (60, 20);
 
 pub(crate) fn resize(app: &mut App, (width, height): (u16, u16)) {
@@ -128,8 +127,7 @@ fn at_work(id: &str, card: u64) -> BotInfo {
     }
 }
 
-/// The page of `shop`, with `csv-export` beside it, and the keys on its
-/// name in the list.
+/// The page of `shop` as it opens, with `csv-export` beside it.
 pub(crate) fn forty() -> App {
     let mut app = App::default();
     app.update(Msg::Connected {
@@ -150,8 +148,9 @@ pub(crate) fn forty() -> App {
         bot("designer", BotStatus::Idle, None),
         at_work("ios-developer", 86),
     ]));
-    app.go_to_chat("shop", Focus::Within);
+    app.go_to_project("shop");
     cards_of(&mut app, "shop", forty_cards());
+    resize(&mut app, SMALL);
     app
 }
 
@@ -162,300 +161,245 @@ fn change(app: &mut App, how: impl FnOnce(&mut Vec<CardInfo>)) {
     cards_of(app, "shop", cards);
 }
 
-pub(crate) fn column(id: &str) -> Group {
-    Group::Column(id.into())
-}
-
-/// The cards the list has rows for, from its top.
-fn listed_cards(app: &App) -> Vec<u64> {
-    let listing = app.listing();
-    let cards = listing.lit_rows().filter_map(|lit| match lit {
-        Lit::Card(number) => Some(number),
-        Lit::Name | Lit::More(_) => None,
-    });
-    cards.collect()
-}
-
-/// The first row of the list under the project's name, as it's drawn.
-fn top_row(app: &App) -> String {
-    let (width, height) = SMALL;
-    let shot = screen(app, width, height);
-    let row = shot.lines().nth(3).expect("a row");
-    row.split('│').next().expect("the list").trim().into()
-}
-
-/// The keys go to card `number` in the list, and what was said on it is
-/// here.
+/// The keys go to card `number` on the page.
 pub(crate) fn on(app: &mut App, number: u64) {
-    app.light(Lit::Card(number));
-    written_on(
-        app,
-        number,
-        &[("developer", "bot", "I'll start with the writer.")],
-    );
+    app.board.pick(number);
+    app.go_at(At::Cards);
 }
 
-/// What's cut is one row away, and what goes on is never cut.
+/// Card `number` is open, with what was said on it.
+pub(crate) fn read(app: &mut App, number: u64) {
+    app.open_card(number);
+    let said = [("developer", "bot", "I'll start with the writer.")];
+    written_on(app, number, &said);
+}
+
+#[test]
+fn a_project_opens_on_its_chat_and_down_goes_to_where_the_work_is() {
+    let mut app = forty();
+    assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.at(), At::About);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.card_at(), Some(83));
+    // Up from a column's top card, and back to the column you were in.
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.card_at(), Some(80));
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.at(), At::About);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.card_at(), Some(80));
+}
+
 #[test]
 fn every_one_of_forty_cards_is_reached_with_the_arrows() {
     let mut app = forty();
-    resize(&mut app, SMALL);
-    let cut = listed_cards(&app);
-    assert_eq!(cut[..3], [97, 98, 99], "the backlog in the board's order");
-    assert_eq!(cut[3..11], [88, 90, 91, 83, 84, 85, 86, 80]);
-    assert_eq!(cut[11..], [79, 78, 77], "what was done last, first");
-
+    on(&mut app, 97);
     let mut reached = Vec::new();
     loop {
-        let before = app.lit().clone();
-        press(&mut app, KeyCode::Down);
-        if let Lit::More(group) = app.lit().clone() {
-            press(&mut app, KeyCode::Enter);
-            assert!(app.is_opened(&group));
+        let top = app.card_at().expect("a card");
+        reached.push(top);
+        loop {
+            let before = app.card_at();
+            press(&mut app, KeyCode::Down);
+            if app.card_at() == before {
+                break;
+            }
+            reached.extend(app.card_at());
         }
-        match *app.lit() {
-            _ if *app.lit() == before => break,
-            Lit::Card(number) => reached.push(number),
-            _ => panic!("no card is lit after {before:?}"),
+        on(&mut app, top);
+        press(&mut app, KeyCode::Right);
+        if app.card_at() == Some(top) {
+            break;
         }
     }
+    assert_eq!(reached[..3], [97, 98, 99], "in the board's order");
+    assert_eq!(reached[19..22], [79, 78, 77], "what was done last, first");
     let mut all: Vec<u64> = forty_cards().iter().map(|card| card.number).collect();
     all.sort_unstable();
     reached.sort_unstable();
     assert_eq!(reached, all, "each once");
-    press(&mut app, KeyCode::Home);
-    assert_eq!(app.lit(), &Lit::Name);
 }
 
+/// There's nothing for the keys to be on in one.
 #[test]
-fn what_stands_at_the_right_is_the_lit_ones_and_nothing_on_other_pages() {
+fn an_empty_column_is_passed_by_and_without_cards_there_are_only_the_rows() {
     let mut app = forty();
-    resize(&mut app, SMALL);
-    assert_eq!(app.right(), Some(Right::Chat));
-    on(&mut app, 83);
-    assert_eq!(app.right(), Some(Right::Card(83)));
-    app.light(Lit::More(column("backlog")));
-    assert_eq!(app.right(), Some(Right::Chat));
-    on(&mut app, 83);
-    press(&mut app, KeyCode::Char('b'));
-    assert_eq!((app.screen, app.right()), (Screen::Board, None));
-    app.go_to_chat(LEAD_CHAT, Focus::Within);
-    assert_eq!((app.screen, app.right()), (Screen::Chat, None));
-}
-
-#[test]
-fn a_card_you_go_to_has_a_row_and_its_column_is_cut_again_once_you_leave() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    app.open_card(5);
-    assert_eq!((app.card_page(), app.lit()), (Some(5), &Lit::Card(5)));
-    assert!(listed_cards(&app).contains(&5));
-    assert!(!listed_cards(&app).contains(&103), "the backlog stays cut");
-
-    app.light(Lit::Name);
-    app.go_to_chat("csv-export", Focus::Within);
-    app.go_to_chat("shop", Focus::Within);
-    assert!(!listed_cards(&app).contains(&5));
-}
-
-/// A column with one card more than it's cut to shows it: the row that
-/// counted it would take as much room.
-#[test]
-fn a_row_never_counts_one_card() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
     change(&mut app, |cards| {
-        cards.retain(|card| !(104..=108).contains(&card.number) && card.number != 103);
-        cards.retain(|card| card.number != 102);
+        cards.retain(|card| card.column != CardColumn::Review);
     });
-    assert_eq!(listed_cards(&app)[..4], [97, 98, 99, 101]);
-    change(&mut app, |cards| {
-        cards.push(card(110, CardColumn::Backlog, "One more"));
-    });
-    assert_eq!(listed_cards(&app)[..4], [97, 98, 99, 88]);
+    on(&mut app, 83);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.card_at(), Some(79));
+    change(&mut app, Vec::clear);
+    assert_eq!((app.at(), app.card_at()), (At::Chat, None));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.at(), At::About);
 }
 
 #[test]
-fn a_card_that_changes_column_stays_lit_with_the_keys_where_they_were() {
+fn a_card_that_changes_column_keeps_the_keys_and_stays_open() {
+    use CardColumn::{Backlog, Done, Review};
     let mut app = forty();
-    resize(&mut app, SMALL);
+    let moves = |app: &mut App, to| {
+        change(app, |cards| {
+            let mut its = cards.iter_mut();
+            its.find(|card| card.number == 83).expect("#83").column = to;
+        });
+    };
     on(&mut app, 83);
-    for focus in [Focus::Within, Focus::Reading, Focus::Typing] {
+    for to in [Done, Review, Backlog] {
+        moves(&mut app, to);
+        assert_eq!(app.card_at(), Some(83), "{to:?}");
+    }
+    read(&mut app, 83);
+    for focus in [Focus::Within, Focus::Typing] {
         app.focus = focus;
-        for to in [CardColumn::Done, CardColumn::Review, CardColumn::Backlog] {
-            change(&mut app, |cards| {
-                let mut its = cards.iter_mut();
-                its.find(|card| card.number == 83).expect("#83").column = to;
-            });
-            let at = (app.lit(), app.card_page(), app.focus);
-            assert_eq!(at, (&Lit::Card(83), Some(83), focus), "{to:?}");
-            assert!(listed_cards(&app).contains(&83), "{to:?} isn't cut there");
+        for to in [Done, Review, Backlog] {
+            moves(&mut app, to);
+            assert_eq!((app.card_page(), app.focus), (Some(83), focus), "{to:?}");
         }
     }
 }
 
 #[test]
-fn a_card_that_is_made_above_the_lit_one_takes_nothing_from_it() {
+fn a_card_that_is_made_above_yours_takes_nothing_from_it() {
     let mut app = forty();
-    resize(&mut app, SMALL);
     on(&mut app, 88);
     change(&mut app, |cards| {
         cards.insert(0, card(120, CardColumn::Ready, "Made just now"));
     });
-    assert!(listed_cards(&app).contains(&120));
-    assert_eq!((app.lit(), app.card_page()), (&Lit::Card(88), Some(88)));
+    assert_eq!(app.card_at(), Some(88));
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.lit(), &Lit::Card(120));
+    assert_eq!(app.card_at(), Some(120));
 }
 
 #[test]
-fn when_the_lit_card_goes_the_one_in_its_place_is_lit() {
+fn when_your_card_goes_the_keys_are_on_the_one_in_its_place() {
     let mut app = forty();
-    resize(&mut app, SMALL);
     let goes = |app: &mut App, number| {
         on(app, number);
         change(app, |cards| cards.retain(|card| card.number != number));
-        (app.lit().clone(), app.card_page())
+        app.card_at()
     };
-    assert_eq!(goes(&mut app, 83), (Lit::Card(84), Some(84)));
+    assert_eq!(goes(&mut app, 83), Some(84));
+    assert_eq!(goes(&mut app, 86), Some(85), "it was last");
     change(&mut app, |cards| {
         cards.retain(|card| [84, 80].contains(&card.number));
     });
-    assert_eq!(goes(&mut app, 80), (Lit::Card(84), Some(84)), "it was last");
-    assert_eq!(goes(&mut app, 84), (Lit::Name, None), "it was the only one");
+    assert_eq!(goes(&mut app, 80), Some(84), "its column is empty");
+    assert_eq!(goes(&mut app, 84), None, "it was the only one");
 }
 
-/// What you were typing for the card that left must not be keys on the next.
+/// What you were typing for the card that left must not be keys on the page.
 #[test]
-fn the_list_takes_no_key_until_youve_stopped_typing_for_the_card_that_left() {
+fn the_page_takes_no_key_until_youve_stopped_typing_for_the_card_that_left() {
     let mut app = forty();
-    resize(&mut app, SMALL);
-    on(&mut app, 83);
+    read(&mut app, 83);
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, "Keep the com");
     change(&mut app, |cards| cards.retain(|card| card.number != 83));
-    assert_eq!((app.lit(), app.focus), (&Lit::Card(84), Focus::Within));
+    let on_the_next = (Screen::Project, Some(84), Focus::Within);
+    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
     let gone = |app: &App| screen(app, 80, 24).contains("── #83 is no longer in shop ──");
     assert!(gone(&app));
 
     type_text(&mut app, "mab");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    let at = (app.screen, app.lit(), app.focus);
-    assert_eq!(at, (Screen::Chat, &Lit::Card(84), Focus::Within));
-    assert!(gone(&app), "until the list takes a key");
+    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
+    assert!(gone(&app), "until the page takes a key");
     assert_eq!(app.composer.text(), "");
 
-    app.lists.left_you = Instant::now().checked_sub(CARD_SETTLE);
+    app.pages.left_you = Instant::now().checked_sub(CARD_SETTLE);
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.lit(), &Lit::Card(85));
+    assert_eq!(app.card_at(), Some(85));
     assert!(!gone(&app));
 }
 
-/// With the keys on the list you weren't typing: the next one works.
+/// On the page you weren't typing: the next key works.
 #[test]
-fn a_card_that_leaves_the_list_under_your_arrows_holds_no_key_back() {
+fn a_card_that_leaves_under_your_arrows_holds_no_key_back() {
     let mut app = forty();
-    resize(&mut app, SMALL);
     on(&mut app, 83);
     change(&mut app, |cards| cards.retain(|card| card.number != 83));
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.lit(), &Lit::Card(85));
+    assert_eq!(app.card_at(), Some(85));
 }
 
-/// Each project keeps its card, where you were on it, and the list's place,
-/// and the chat its own.
+/// Each project keeps where the keys were, a card where you were on it, and
+/// the chat its own place.
 #[test]
-fn what_is_lit_and_where_you_scrolled_wait_for_you() {
+fn where_you_were_waits_for_you() {
     let mut app = forty();
-    resize(&mut app, SMALL);
     let at = |lines| Place::At { spot: None, lines };
+    app.go_to_chat("shop", Focus::Typing);
     app.go_to(at(7));
-    on(&mut app, 83);
+    read(&mut app, 85);
     app.go_to(at(3));
-    app.open_rest(column("backlog"));
-    app.light(Lit::Card(83));
-    let top = top_row(&app);
-    assert_ne!(top, "backlog 11", "it's scrolled");
-    let is_as_left = |app: &App, by: &str| {
-        assert_eq!((app.lit(), app.focus), (&Lit::Card(83), Focus::Within));
-        assert_eq!(app.place_here(), &at(3), "{by}");
-    };
+    press(&mut app, KeyCode::Esc);
     for tab in [Tab::Files, Tab::Settings, Tab::Factory] {
         app.go_to_tab(tab, Focus::Within);
         app.go_to_tab(Tab::Projects, Focus::Within);
-        is_as_left(&app, "another tab");
-        assert_eq!(top_row(&app), top);
+        assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(85)));
     }
-    ctrl(&mut app, 'j');
-    assert_eq!(app.project_page(), Some("csv-export"));
-    assert_eq!(app.lit(), &Lit::Name, "the other has its own");
-    ctrl(&mut app, 'k');
+    app.go_to_project("csv-export");
+    assert_eq!(app.at(), At::Chat, "the other has its own");
+    app.go_to_project("shop");
+    assert_eq!(app.card_at(), Some(85), "before its board is loaded again");
     cards_of(&mut app, "shop", forty_cards());
-    is_as_left(&app, "another project");
-    app.light(Lit::Name);
-    assert_eq!(app.place_here(), &at(7), "the chat has its own");
-}
-
-#[test]
-fn the_list_stands_where_you_turned_it_when_you_come_back_to_its_project() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    on(&mut app, 97);
+    assert_eq!(app.card_at(), Some(85));
     press(&mut app, KeyCode::Enter);
-    screen(&app, 80, 24);
-    app.turn_list(3);
-    let top = top_row(&app);
-    assert_eq!(top, "#99 Print a recei…");
-    ctrl(&mut app, 'j');
-    screen(&app, 80, 24);
-    ctrl(&mut app, 'k');
-    cards_of(&mut app, "shop", forty_cards());
-    assert_eq!(top_row(&app), top);
-}
-
-/// Going past ten cards asks forged for none of them.
-#[test]
-fn a_card_is_read_once_the_keys_rest_on_it_or_at_once_with_enter() {
-    let read = |number| {
-        let details = Effect::Request(Request::Board(BoardCall::Open(number)));
-        vec![details, App::read_card(number)]
-    };
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    for _ in 0..6 {
-        assert_eq!(press(&mut app, KeyCode::Down), []);
-    }
-    let Lit::Card(number) = *app.lit() else {
-        panic!("{:?} is lit", app.lit());
-    };
-    assert!(app.rested_at().is_some_and(|at| at > Instant::now()));
-    assert!(screen(&app, 80, 24).contains("loading what was said…"));
-    assert_eq!(app.update(Msg::Rested), read(number));
-    assert_eq!(app.rested_at(), None);
-    assert_eq!(app.update(Msg::Rested), [], "once");
-
-    press(&mut app, KeyCode::Down);
-    let Lit::Card(next) = *app.lit() else {
-        panic!("{:?} is lit", app.lit());
-    };
-    assert_eq!(press(&mut app, KeyCode::Enter), read(next));
-    // Opened by its number it's read at once too.
-    assert!(app.open_card(83).ends_with(&read(83)));
+    assert_eq!(app.place_here(), &at(3));
+    app.go_to_chat("shop", Focus::Typing);
+    assert_eq!(app.place_here(), &at(7));
 }
 
 #[test]
-fn a_cards_number_in_the_chat_lights_that_card_in_the_list() {
+fn enter_asks_for_all_of_the_card() {
     let mut app = forty();
-    resize(&mut app, SMALL);
+    crate::tui::messages::tests::none_said(&mut app, "shop");
+    crate::tui::project_files::tests::listed(&mut app, Vec::new());
+    on(&mut app, 83);
+    let details = Effect::Request(Request::Board(BoardCall::Open(83)));
+    let effects = press(&mut app, KeyCode::Enter);
+    assert_eq!(effects, [details, App::read_card(83)]);
+}
+
+#[test]
+fn a_cards_number_in_the_chat_opens_it_and_esc_leads_to_its_project() {
+    let mut app = forty();
+    app.go_to_chat("shop", Focus::Typing);
     app.update(posted(
         61,
         &message(61, "shop", "lead", "bot", "I put it on #90."),
     ));
     click_on(&mut app, "#90.");
-    let at = (app.lit(), app.card_page(), app.focus);
-    assert_eq!(at, (&Lit::Card(90), Some(90), Focus::Reading));
+    assert_eq!((app.card_page(), app.focus), (Some(90), Focus::Within));
     press(&mut app, KeyCode::Esc);
+    assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(90)));
+}
+
+/// What a project is about is read on to its end and no further, so that the
+/// way back moves at once.
+#[test]
+fn long_instructions_are_read_on_row_by_row() {
+    let mut app = forty();
+    for project in &mut app.projects.list {
+        let lines: Vec<String> = (1..=40).map(|n| format!("- rule {n}")).collect();
+        project.about = lines.join("\n");
+    }
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let shows = |app: &App, words: &str| screen(app, 80, 24).contains(words);
+    assert!(shows(&app, "folder") && !shows(&app, "rule 40"));
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Down);
+    assert!(shows(&app, "rule 40") && !shows(&app, "folder"));
+    let end = screen(&app, 80, 24);
+    press(&mut app, KeyCode::Up);
+    assert_ne!(screen(&app, 80, 24), end);
     press(&mut app, KeyCode::Home);
-    assert!(screen(&app, 80, 24).contains("I put it on #90."));
+    assert!(shows(&app, "folder"));
 }

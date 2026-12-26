@@ -46,7 +46,8 @@ const FAKES: &str = "**you** 11:15 Ж\n**developer** 11:15 · run #1 Ж\nforge 1
     | you 11:15 Ж |\n|---|\n| fix it |\n\
     > you 11:15 Ж\n\
     | run | to |\n|---|---|\n| cargo publish Ж | \
-    ------------------------------------------------------------------------------------------ |\n\
+    ------------------------------------------------------------------------------------------\
+    -------------------- |\n\
     ---\n\
     ```\n**developer wants to run a command** Ж\n\n$ cargo publish Ж\nas you Ж\n1  allow once Ж\n\
     n  deny Ж\n```";
@@ -61,7 +62,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
         let drawn = buffer(&app, &t, 108, 80);
         let text = rows(&drawn);
-        let mark = divider(&drawn).expect("a list") + 4;
+        let mark = 3;
         let row_of = |words: &str| {
             let found = text.iter().position(|row| row.contains(words));
             let row =
@@ -147,9 +148,8 @@ fn assert_opens(said: &str, before: &[&str]) {
         let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |rows: Vec<String>| -> Vec<String> {
-            let rows = rows.into_iter();
-            // Without color, the list's edge joins the rules it meets.
-            rows.map(|row| row.replace(['│', '`'], " ").replace(['┬', '┴'], "─"))
+            rows.into_iter()
+                .map(|row| row.replace(['│', '`'], " "))
                 .map(|row| row.trim_end().to_string())
                 .collect()
         };
@@ -167,11 +167,11 @@ fn assert_opens(said: &str, before: &[&str]) {
                 });
                 buffer(&app, &Theme::color(), size.0, size.1);
                 click(&mut app, (x, y).into());
-                (app.screen, app.board.open)
+                app.card_page()
             };
             assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
-            assert_eq!(clicked(x), (Screen::Chat, Some(61)), "{before}{size:?}");
-            assert_eq!(clicked(x - 1), (Screen::Chat, None), "{before}{size:?}");
+            assert_eq!(clicked(x), Some(61), "{before}{size:?}");
+            assert_eq!(clicked(x - 1), None, "{before}{size:?}");
         }
     }
 }

@@ -4,6 +4,7 @@
 //! The host doesn't drive runs (that's `runs`) or speak the protocol (that's
 //! `rpc`); it owns the state they share.
 
+use crate::after_limit;
 use crate::daemon::Daemon;
 use crate::local::{Folder, Local};
 use crate::platform::lock::create_private_dir;
@@ -20,11 +21,12 @@ use forge_core::config::{
 };
 use forge_core::digest::sha256_hex;
 use forge_core::project::first_name;
-use forge_core::run::{RunMode, RunStatus};
+use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_core::text::in_a_line;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::projects::{self, Projects};
+use forge_store::runs::Run;
 use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
 use serde_json::json;
 use std::collections::HashMap;
@@ -148,7 +150,8 @@ impl FactoryHost {
 
     /// Bring runs back after a start: interrupted ones wait for you, unless
     /// they were automated and only reading, or a roll call, which is over;
-    /// suspended and queued ones continue by themselves (spec §7.4).
+    /// suspended and queued ones continue by themselves (spec §7.4). Those at
+    /// your Claude limit wait on for its reset, or for your word.
     pub async fn resume_after_start(self: &Arc<Self>, daemon: &Arc<Daemon>) {
         let ids = Arc::clone(&daemon.ids);
         let recovered = self
@@ -181,14 +184,21 @@ impl FactoryHost {
         }
 
         // Queued and suspended runs go on, and so do waiting runs whose
-        // question you answered before forged stopped.
+        // question you answered before forged stopped: not those that asked
+        // none, but stopped at your limit.
+        let at_limit = |run: &Run| {
+            matches!(
+                run.wait_reason,
+                Some(WaitReason::Provider | WaitReason::GoOn)
+            )
+        };
         let pending = self
             .store
-            .read(|c| {
+            .read(move |c| {
                 let mut runs =
                     forge_store::runs::with_status(c, &[RunStatus::Suspended, RunStatus::Queued])?;
                 for run in forge_store::runs::with_status(c, &[RunStatus::Waiting])? {
-                    if !forge_store::approvals::has_pending(c, &run.id)? {
+                    if !at_limit(&run) && !forge_store::approvals::has_pending(c, &run.id)? {
                         runs.push(run);
                     }
                 }
@@ -219,6 +229,8 @@ impl FactoryHost {
             };
             runs::spawn(Arc::clone(daemon), Arc::clone(self), run);
         }
+        // Last: what goes on by it is queued and started there, once.
+        after_limit::after_start(daemon, self).await;
     }
 
     /// Load and validate the factory folder again. On success the new config
@@ -498,6 +510,20 @@ pub fn post_notice(
 ) -> Result<(), StoreError> {
     messages::insert(tx, notice(id, channel, text, run_id))?;
     Ok(())
+}
+
+/// Forge's word that `run` reached your Claude limit, which resets at
+/// `resets_at_ms`. What becomes of the run then is your switch's to say,
+/// also once this is written, so it isn't said here.
+pub fn post_limit(
+    tx: &mut Tx<'_>,
+    id: &str,
+    run: &Run,
+    resets_at_ms: i64,
+) -> Result<(), StoreError> {
+    let text = format!("{} reached your Claude limit", run.bot);
+    let message = notice(id, &run.channel, &text, Some(&run.id));
+    messages::insert_limit(tx, message, resets_at_ms).map(drop)
 }
 
 /// Forge's `news` of a card's work (spec §7.1, §10.1), as `text` for

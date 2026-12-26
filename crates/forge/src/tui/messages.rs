@@ -9,7 +9,6 @@
 use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
 use super::keys::KeyMode;
-use super::project::Right;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
@@ -53,6 +52,9 @@ pub struct Entry {
     pub approval: Option<ApprovalNotice>,
     /// For what Forge says of a card's work: that it came in, or why not.
     pub news: Option<CardNews>,
+    /// For what Forge says of your Claude limit when it stops a run: when it
+    /// resets.
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 impl Entry {
@@ -83,6 +85,7 @@ impl Entry {
             hidden: false,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
         }
     }
 }
@@ -107,8 +110,10 @@ impl From<MessageInfo> for Entry {
             reply: m.reply,
             hidden,
             approval: m.approval.map(notices::taken),
-            // Only Forge has news of a card's work, whatever a message says.
+            // Only Forge has news of a card's work or says what your limit
+            // does, whatever a message says.
             news: m.news.filter(|_| kind == Author::Forge),
+            limit_resets_at_ms: m.limit_resets_at_ms.filter(|_| kind == Author::Forge),
         }
     }
 }
@@ -306,7 +311,7 @@ impl App {
     /// The newest messages of `channel` didn't load, and why.
     pub(super) fn history_unread(&mut self, channel: String, why: &str) -> Vec<Effect> {
         if channel == *self.here() {
-            self.sought = None;
+            self.search = None;
         }
         let log = self.logs.entry(channel).or_default();
         log.unread(why, self.now_ms);
@@ -319,10 +324,10 @@ impl App {
         channel: String,
         answer: Result<Page, String>,
     ) -> Vec<Effect> {
-        let failed = answer.is_err() && channel == *self.here();
+        let here = channel == *self.here();
         self.logs.entry(channel).or_default().older_came(answer);
-        if failed {
-            self.looking_failed();
+        if here && let Older::Failed(why) = self.older().clone() {
+            self.looking_failed(&why);
         }
         self.look_on()
     }
@@ -342,9 +347,9 @@ impl App {
     /// oldest message that's loaded, the ones before it are asked for;
     /// after they failed to load, only from where the row that says why
     /// shows from its start, so it can be read first. It ends looking for a
-    /// mention's message: the chat goes where you take it.
+    /// message: the chat goes where you take it.
     pub(super) fn scroll_chat(&mut self, by: isize) -> Vec<Effect> {
-        self.sought = None;
+        self.search = None;
         let scrolled = view::scroll_chat(self, by);
         self.go_to(scrolled.place);
         let wanted = match self.older() {
@@ -365,28 +370,24 @@ impl App {
 
     /// Whether `home` goes to what the card asks for, on its page.
     pub fn home_is_the_text(&self) -> bool {
-        let has_text = match self.right() {
-            Some(Right::Card(_)) => true,
-            Some(Right::Chat) | None => false,
-        };
-        has_text && self.ends_are_the_places()
+        self.card_page().is_some() && self.ends_are_the_places()
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
-    /// of what you write or of a project's list.
-    fn ends_are_the_places(&self) -> bool {
+    /// of what you write or of a list.
+    pub(super) fn ends_are_the_places(&self) -> bool {
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
-            KeyMode::Reading => true,
-            KeyMode::Card { .. } => self.project_page().is_some(),
+            KeyMode::Within(Screen::Card) => true,
+            KeyMode::Card { .. } => self.in_project().is_some(),
             _ => false,
         }
     }
 
     /// `home`: what the card asks for, from its first row.
     pub(super) fn show_the_text(&mut self) {
-        self.sought = None;
+        self.search = None;
         self.go_to(view::first_place(self));
     }
 
@@ -412,17 +413,17 @@ impl App {
         let leads = bot.is_some() && bot == self.lead();
         let channel = if leads { LEAD_CHAT } else { channel };
         self.folds.left();
-        self.sought = None;
+        self.search = None;
         self.composer.unconfirm();
         self.unsay();
+        // What's known of its files may be old by now.
+        let ask_for_files = self.current != channel || !self.files_are_listed();
         if self.current != channel {
-            self.leaving_list();
             self.leave_card();
             let place = self.places.remove(channel).unwrap_or_default();
             let place = std::mem::replace(&mut self.place, place);
             let left = std::mem::replace(&mut self.current, channel.to_string());
             self.places.insert(left, place);
-            self.arrived_at_list();
         }
         let mut effects = if channel.starts_with('@') {
             Vec::new()
@@ -434,7 +435,10 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
-        effects.extend(self.settle_project());
+        if ask_for_files {
+            effects.extend(self.load_files_written_here());
+        }
+        self.settle_project();
         effects
     }
 

@@ -41,8 +41,8 @@ pub const BOTS: &[(&str, &str, &str)] = &[
 /// against this list, since neither can see the other's code.
 pub const PAGE_LINES: [&str; 9] = [
     "from projects",
-    "from board",
-    "from board · #61",
+    "from projects · #61",
+    "from projects · file 7",
     "from files",
     "from factory",
     "from factory · runs",

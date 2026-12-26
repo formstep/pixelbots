@@ -2,13 +2,13 @@
 //! [`mode::KeyMode`], which the footer's [`hints`] match on too.
 
 pub(crate) mod asks;
-pub(super) mod board;
 mod hint;
 mod hints;
 pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
-mod project;
+pub(super) mod project;
+mod project_files;
 mod runs;
 pub(super) mod stops;
 mod writing;
@@ -79,13 +79,13 @@ impl App {
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.selection = None;
-        self.heard_missing();
+        self.heard_of_search();
         let quits = held(key) && key.code == KeyCode::Char('q');
         if !quits && self.is_for_the_card_that_left() {
             return Vec::new();
         }
-        // On a card's page what a key did is said until the next one.
-        if self.card_page().is_some() {
+        // On a project's pages what a key did is said until the next one.
+        if self.in_project().is_some() {
             self.board.notice = None;
         }
         let effects = self.handle(key);
@@ -124,11 +124,16 @@ impl App {
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
-            KeyCode::Char('j') if ctrl => return self.step_project(1),
-            KeyCode::Char('k') if ctrl => return self.step_project(-1),
+            KeyCode::Char('o') if ctrl && self.waiting() > 0 => return self.open_waiting(),
+            KeyCode::Char('p') if ctrl => return self.go_to_previous(),
+            KeyCode::Char('n') if ctrl => {
+                self.go_to_next();
+                return Vec::new();
+            }
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
-            KeyCode::End if self.end_is_newest() => {
+            // At the newest message already, it still ends a search.
+            KeyCode::End if self.ends_are_the_places() => {
                 self.show_newest();
                 return Vec::new();
             }
@@ -152,7 +157,7 @@ impl App {
             }
         }
         // A list's keys are plain ones: `^d`, meant to scroll, isn't `d`.
-        if matches!(mode, KeyMode::Within(_) | KeyMode::Reading) && held(key) {
+        if matches!(mode, KeyMode::Within(_)) && held(key) {
             return Vec::new();
         }
         // `v` is the same key in every list that takes letters (spec
@@ -165,11 +170,8 @@ impl App {
             self.switch_prompt();
             return Vec::new();
         }
-        let on_the_page = matches!(
-            mode,
-            KeyMode::Within(_) | KeyMode::Navigating(_) | KeyMode::Reading
-        );
-        if on_the_page && key.code == KeyCode::Tab && self.tab_writes() {
+        let on_the_page = matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_));
+        if on_the_page && key.code == KeyCode::Tab && self.has_page_prompt() {
             self.write_here();
             return Vec::new();
         }
@@ -179,22 +181,22 @@ impl App {
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {
-                let moves = matches!(
+                let arrows = matches!(
                     key.code,
-                    KeyCode::Left
-                        | KeyCode::Right
-                        | KeyCode::Up
-                        | KeyCode::Down
-                        | KeyCode::Tab
-                        | KeyCode::BackTab
+                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
                 );
+                let tabs = matches!(key.code, KeyCode::Tab | KeyCode::BackTab);
+                let letters = matches!(key.code, KeyCode::Char(' ' | 'v'));
                 let under = self.focus_mode();
+                let not_the_asks = match under {
+                    KeyMode::Navigating(_) => arrows || tabs,
+                    KeyMode::Within(_) => tabs || letters,
+                    _ => false,
+                };
                 match key.code {
-                    // Neither answers an ask, so the card doesn't hold them.
+                    // None of these answers an ask, so it doesn't hold them.
                     KeyCode::Char('/') if key.modifiers.is_empty() => self.start_command(),
-                    _ if moves && matches!(under, KeyMode::Navigating(_)) => {
-                        self.key_in(under, key)
-                    }
+                    _ if not_the_asks => self.key_in(under, key),
                     _ => self.card_key(key, id),
                 }
             }
@@ -216,18 +218,21 @@ impl App {
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
             KeyMode::Typing(_) => self.typing(key),
             KeyMode::Navigating(_) => self.navigating(key),
-            KeyMode::Reading => self.card_text_key(key),
             // Each screen's list takes what it's writing or confirming
             // first.
             KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
-                Screen::Board => self.board_key(key),
+                Screen::Project => self.project_key(key),
+                Screen::Card => self.card_text_key(key),
+                Screen::ProjectFiles => self.project_files_key(key),
+                Screen::About => self.about_key(key),
                 Screen::Factory => self.factory_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
                 Screen::Waiting => self.waiting_key(key),
                 Screen::Projects => self.overview_key(key),
-                Screen::Chat => self.project_key(key),
+                // It has no list for the keys to be in.
+                Screen::Chat => Vec::new(),
             },
         }
     }
@@ -237,10 +242,15 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // Out of the chat's composer; back to the list of a page.
+            // From what's missing on a card back to its ask, else out of a
+            // project's chat or card; out of any other composer to what's
+            // over it.
             KeyCode::Esc => {
-                self.page_prompt.says_whats_missing = false;
-                self.focus = self.nearest(Focus::Within);
+                let was_missing = std::mem::take(&mut self.page_prompt.says_whats_missing);
+                if !was_missing && self.shows_a_place() && self.in_project().is_some() {
+                    return self.back_to_project();
+                }
+                self.focus = self.screen.focus(Focus::Within);
             }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
@@ -381,7 +391,6 @@ impl App {
     }
 }
 
-pub(super) use hint::ask;
 pub use hint::{Goes, Hint};
 pub use hints::hints;
 
@@ -454,6 +463,7 @@ pub(crate) mod tests {
             tokens_out: 0,
             project: "shop".into(),
             card: None,
+            card_title: None,
             tainted: false,
             taint_sources: Vec::new(),
             routine: None,
@@ -631,12 +641,12 @@ pub(crate) mod tests {
             |keys| format!("←/→ screens · {keys} · ⇧tab hide · / commands · ! shell · ^q quit");
         assert_eq!(hint_line(&app), around("⏎ or type to write"));
         press(&mut app, KeyCode::Right);
-        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
-        assert_eq!(app.focus, Focus::Within, "on its list");
-        let listed = "⏎ write · b columns · ←/→ screens · ⇧tab hide · / commands · ! shell";
+        assert_eq!(
+            (app.screen, app.current.as_str()),
+            (Screen::Project, "shop")
+        );
+        let listed = "↑/↓ pick · ⏎ open · tab ask · ⇧tab hide · ←/→ screens";
         assert_eq!(hint_line(&app), listed);
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "shop", "with no card there's one row");
         press(&mut app, KeyCode::Left);
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
         press(&mut app, KeyCode::Esc);
@@ -670,7 +680,7 @@ pub(crate) mod tests {
             run(1, "all", RunStatus::Completed),
         ]));
         press(&mut app, KeyCode::Esc);
-        for _ in 0..4 {
+        for _ in 0..3 {
             press(&mut app, KeyCode::Right);
         }
         assert_eq!(

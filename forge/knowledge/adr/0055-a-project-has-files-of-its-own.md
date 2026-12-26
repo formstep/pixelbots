@@ -1,6 +1,8 @@
 # 55. A project has files of its own, and what all projects share is Knowledge
 
-Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25), not built yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
+Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Points 2 to 13 and 15 to 18 are built (card #169),
+and a project's files, routines and use in the terminal, as decided on 2026-12-26 (cards #171 and #172, below);
+the `knowledge` tab (1) and what you send (14) aren't yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
 ADR 30 where that says what the Files screen lists.
 
 ## Context
@@ -53,6 +55,12 @@ a markdown file."
     paired phone may call. A phone is refused them until the relay's spec lists them. `usage.summary` takes a project.
 18. **Shell:** `forge file list <project>` (with `--removed`) and
     `forge file show <project> <name> [--version n]`.
+
+**On the screen, 2026-12-26:** the row `files` on a project's page opens the list and the text of the file
+that's lit, always its newest version. Older versions are kept (9) but not shown, and nothing on the screen
+asks for one: Onur accepted that with
+[docs/design/terminal-after-review-screens.md](../../../docs/design/terminal-after-review-screens.md). The
+lead can put one back when you ask, and `forge file show … --version n` still prints one (18).
 
 ## Tests
 

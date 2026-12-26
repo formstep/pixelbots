@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::tui::first_launch::tests as launch;
+use crate::tui::keys::project::tests::on_board;
 use crate::tui::new_factory::tests as new_factory;
 use crate::tui::new_factory::{Field, Made};
 use crate::tui::settings::lines::tests::on_factory;
@@ -86,14 +87,6 @@ fn talked() -> App {
     app
 }
 
-/// `app` on a board that names its own columns.
-fn with_own_columns(mut app: App) -> App {
-    let prospects = crate::tui::view::board::tests::prospects();
-    app.open("shop");
-    app.update(Msg::Board(BoardMsg::Loaded(prospects)));
-    app
-}
-
 /// Each screen by its name.
 pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut empty = app();
@@ -124,13 +117,9 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         }));
         files
     };
-    let on_board = || {
-        let mut board = on(Screen::Board);
-        board.board.column = 2;
-        board
-    };
-    let mut review = on_board();
-    review.board.step_column(1);
+    let mut own_columns = on_board();
+    let prospects = crate::tui::view::project::tests::prospects();
+    own_columns.update(Msg::Board(BoardMsg::Loaded(prospects)));
     let mut card = crate::tui::card_page::tests::at_work();
     crate::tui::card_page::tests::asks_for(&mut card, REPORT);
     let mut picked = launch::asking();
@@ -154,11 +143,14 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-command", asking()),
         ("ask-file", file_asking()),
         ("waiting", waiting()),
-        ("board", on_board()),
-        ("board-own-columns", with_own_columns(on_board())),
-        ("board-empty-column", review),
+        ("project-lit", on_board()),
+        ("project-own-columns", own_columns),
         ("card", card),
         ("files", files()),
+        (
+            "project-files",
+            crate::tui::page_prompt::tests::on_project_files(),
+        ),
         ("settings", on_factory()),
         (
             "warning",

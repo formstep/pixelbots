@@ -3,7 +3,9 @@
 //! asks for. What the TUI shows and how keys behave live in `app`, `keys` and
 //! `view`, which don't touch the terminal or the socket.
 
+mod about;
 mod activity;
+mod after_limit;
 mod app;
 mod asks;
 mod board;
@@ -26,6 +28,7 @@ mod folds;
 mod install;
 mod keys;
 mod log;
+mod looking;
 mod markup;
 mod memory;
 mod mentions;
@@ -40,6 +43,7 @@ mod page_prompt;
 mod panes;
 mod picked;
 mod project;
+mod project_files;
 mod projects;
 mod roll_call;
 mod routines;
@@ -57,6 +61,7 @@ mod to_card;
 mod view;
 mod waiting;
 mod wheel;
+mod yours;
 
 use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
@@ -268,7 +273,6 @@ async fn event_loop(
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
-            () = reach(app.rested_at()) => Some(Input::App(Msg::Rested)),
             _ = again.tick(), if !app.out_of_date().is_empty() => Some(Input::App(Msg::ReadAgain)),
         };
         let Some(first_input) = next else {
@@ -356,14 +360,6 @@ fn every(period: Duration) -> tokio::time::Interval {
     ticks
 }
 
-/// Wait until `at`, or for ever where there's no such time.
-async fn reach(at: Option<Instant>) {
-    match at {
-        Some(at) => tokio::time::sleep_until(at.into()).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// The app as it opens: this Mac's display, read once (and written again
 /// whenever it changes), at the terminal's size, with the mouse if the
 /// display takes it.
@@ -382,11 +378,10 @@ fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
 }
 
 /// Write the app's display to `tui.toml` if it changed: at once, so a
-/// crash keeps it, but not in the middle of a drag; what went wrong is a
-/// note.
+/// crash keeps it; what went wrong is a note.
 fn keep_display(app: &mut App, kept: &mut settings::Kept) {
     let now = app.display();
-    if app.panes.dragging || !kept.differs(&now) {
+    if !kept.differs(&now) {
         return;
     }
     // A small file, but a write all the same: off the async threads.

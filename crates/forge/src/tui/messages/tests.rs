@@ -104,13 +104,20 @@ fn row_of(rows: &[String], words: &str) -> usize {
 }
 
 /// Asserts that the rows from the one that ends in `words` on are where
-/// they were in `before`, all the way down.
+/// they were in `before`, all the way down. The way to your previous message
+/// may come or go on the prompt's rule: older messages have one or not.
 fn assert_unmoved(app: &App, size: Size, before: &[String], words: &str, what: &str) {
     let from = row_of(before, words);
+    let without = |rows: &[String]| -> Vec<String> {
+        let rule = "─".repeat(23);
+        let rows = rows[from..].iter();
+        rows.map(|row| row.replace(" ↑ previous message ^p ", &rule))
+            .collect()
+    };
     let now = rows(app, size);
     assert_eq!(
-        now[from..],
-        before[from..],
+        without(&now),
+        without(before),
         "{what}, {size:?}: {words:?} and what's below it moved"
     );
 }
@@ -282,7 +289,9 @@ fn one_page_is_asked_for_at_a_time_and_shows_only_in_its_chat() {
         assert_eq!(rows(&app, size), before, "{size:?}");
         assert_eq!(seqs(&app), [900]);
 
-        assert_eq!(app.open("all"), [], "what came is kept there");
+        let asked = app.open("all");
+        let said = |e: &Effect| matches!(e, Effect::Request(Request::LoadHistory(_)));
+        assert!(!asked.iter().any(said), "what came is kept there");
         assert_eq!(seqs(&app), (51..=450).collect::<Vec<_>>());
         assert_eq!(to_the_top(&mut app), asks(51));
     }
@@ -389,24 +398,26 @@ fn a_line_written_before_the_messages_load_stands_after_those_from_before_it() {
     assert_eq!(own, Some(200), "the page's messages are all older");
 }
 
-/// What stands at the right on the project's name and on a card of it.
+/// `shop`'s chat or a card of it, open.
+fn in_place(place: &str) -> App {
+    let mut app = crate::tui::project::tests::forty();
+    match forge::text::card_of(place) {
+        Some(card) => app.open_card(card),
+        None => app.go_to_chat(place, crate::tui::app::Focus::Typing),
+    };
+    app
+}
+
+/// In a project's chat and on a card of it.
 #[test]
 fn whats_said_is_loading_then_there_or_why_it_isnt() {
-    use crate::tui::project::Lit;
-    use crate::tui::project::tests::{forty, resize};
     use crate::tui::theme::Theme;
-    use crate::tui::view::tests::{beside_list, buffer};
+    use crate::tui::view::tests::buffer;
     const NOTHING: &str = "Nothing here yet.";
-    let why = "the database is busy with another write that holds the messages.";
-    for (lit, place, other) in [(Lit::Name, "shop", "#83"), (Lit::Card(83), "#83", "shop")] {
-        let mut app = forty();
-        resize(&mut app, (80, 24));
-        app.light(lit);
-        let right = |app: &App| -> Vec<String> {
-            let shown = screen(app, 80, 24);
-            let rows = beside_list(&shown).into_iter();
-            rows.map(|row| row.trim_end().to_string()).collect()
-        };
+    let why = "the database is busy with another write that holds all of the messages.";
+    for (place, other) in [("shop", "#83"), ("#83", "shop")] {
+        let mut app = in_place(place);
+        let right = |app: &App| rows(app, (80, 24));
         let has = |app: &App, says: &str| right(app).iter().any(|row| row == says);
         let loading = "     loading what was said…";
         assert!(has(&app, loading), "{place}: {:#?}", right(&app));
@@ -421,11 +432,10 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
             .position(|row| row.starts_with("     × what was"));
         let at = at.unwrap_or_else(|| panic!("{place}: {shown:#?}"));
         assert_eq!(
-            shown[at..at + 3],
+            shown[at..at + 2],
             [
-                "     × what was said didn't load: the database is",
-                "       busy with another write that holds the",
-                "       messages",
+                "     × what was said didn't load: the database is busy with another write",
+                "       that holds all of the messages",
             ],
             "{place}: whole, under its first word"
         );
@@ -434,7 +444,6 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
         let t = Theme::color();
         let drawn = buffer(&app, &t, 80, 24);
         let mark = drawn.content().iter().find(|cell| cell.symbol() == "×");
-        // `#84`'s own × comes later on the screen.
         assert_eq!(mark.map(|cell| Some(cell.fg)), Some(t.bad.fg), "{place}");
 
         none_said(&mut app, place);
@@ -448,8 +457,6 @@ fn whats_said_is_loading_then_there_or_why_it_isnt() {
 #[test]
 fn why_nothing_loaded_stands_where_it_is_missing() {
     use crate::tui::board::tests::written_on;
-    use crate::tui::project::Lit;
-    use crate::tui::project::tests::{forty, resize};
     let order = |app: &App, words: &[&str]| {
         let shown = rows(app, (80, 24));
         let at = |words: &&str| {
@@ -458,8 +465,7 @@ fn why_nothing_loaded_stands_where_it_is_missing() {
         };
         assert!(words.iter().map(at).is_sorted(), "{}", shown.join("\n"));
     };
-    let mut app = forty();
-    resize(&mut app, (80, 24));
+    let mut app = in_place("shop");
     app.update(posted(5, &said("shop", 5)));
     unread(&mut app, "shop", "it's busy");
     order(&app, &["didn't load: it's busy", "message 5"]);
@@ -467,10 +473,8 @@ fn why_nothing_loaded_stands_where_it_is_missing() {
     unread(&mut app, "shop", "it's locked");
     assert!(!screen(&app, 80, 24).contains("busy"));
 
-    for (lit, place) in [(Lit::Name, "shop"), (Lit::Card(83), "#83")] {
-        let mut app = forty();
-        resize(&mut app, (80, 24));
-        app.light(lit);
+    for place in ["shop", "#83"] {
+        let mut app = in_place(place);
         match place {
             "#83" => written_on(&mut app, 83, &[("qa", "bot", "message 1")]),
             _ => {

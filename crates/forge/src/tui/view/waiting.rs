@@ -1,10 +1,11 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): everything waiting on you, grouped by kind and oldest first in each
 //! group, with the selected item in full under the list: an ask's card with
 //! its answers, a mention's under the message it's about and a finished
-//! card's under what its bot said last, an interrupted run
-//! and what resuming does, or a run whose Claude Code doesn't start and where
+//! card's under what its bot said last, the runs that may go on after your
+//! limit (`go_on`), an interrupted run and what resuming does, or a run whose Claude Code doesn't start and where
 //! to look.
 
+mod go_on;
 mod quoted;
 
 use super::ask::{Room, WIDEST, card};
@@ -152,6 +153,7 @@ fn line(app: &App, t: &Theme, kind: &str, item: Item, picked: bool, width: u16) 
                 (what, source)
             },
         ),
+        Item::GoOn => (go_on::question(app), Vec::new()),
         Item::Starting(n) => of_run(app, n, "waits for Claude Code to start"),
         Item::Run(n) => of_run(app, n, "was interrupted"),
     };
@@ -162,7 +164,7 @@ fn line(app: &App, t: &Theme, kind: &str, item: Item, picked: bool, width: u16) 
     // again: as many of them go as it takes to say it whole. One that's too
     // long for the row alone still says who.
     let kept = |n: usize| source[..n].join(" · ");
-    let least = usize::from(wide(&what) > room);
+    let least = usize::from(wide(&what) > room).min(source.len());
     let fits = |n: &usize| {
         let source = wide(&kept(*n));
         source <= room / 3 && (*n == least || wide(&what) + 2 + source <= room)
@@ -225,6 +227,7 @@ fn detail(
                 None => card(app, a, t, width, room, most),
             }
         }
+        Some(Item::GoOn) => go_on::asked(app, t, width),
         Some(Item::Starting(n)) => {
             let Some(run) = app.runs.iter().find(|r| r.number == n) else {
                 return Vec::new();

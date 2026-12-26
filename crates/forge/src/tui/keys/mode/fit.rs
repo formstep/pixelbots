@@ -65,12 +65,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "in the settings, changing the list's width",
-        Details::Both,
-        "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
-         gives ↑/↓ back",
-    ),
-    (
         "under the settings, a message",
         Details::Both,
         "the rest of the settings stay out of view while you write under them; esc gives \
@@ -118,8 +112,13 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open tab covers the mark of one that starts there.
-    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && rows[2][*at] == "│");
+    // The line under the open tab covers the mark of one that starts there:
+    // it runs down to the mark at its end, as the edge of a message doesn't.
+    let ends = |at: usize| {
+        let mut down = rows[2..].iter().map(|row| row[at].as_str());
+        rows[2][at] == "│" && down.find(|cell| *cell != "│") == Some("┴")
+    };
+    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && ends(*at));
     let dividers: Vec<usize> = (0..usize::from(WIDTH)).filter(starts).collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
@@ -138,6 +137,16 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         Some(rule) => (&rows[2..rule], &rows[rule..rows.len() - 2]),
         None => (&rows[2..rows.len() - 2], &rows[..0]),
     };
+    if app.screen == Screen::Project {
+        // Its columns scroll each by itself: what's beside a card isn't its.
+        let parts = |row: &Vec<String>| {
+            let row = row.concat().replace('›', " ");
+            let parts = row.split("  ").map(normal);
+            parts.filter(|part| !part.is_empty()).collect::<Vec<_>>()
+        };
+        let prompt = prompt.iter().flat_map(parts).collect();
+        return (vec![body.iter().flat_map(parts).collect(), prompt], footer);
+    }
     for row in body {
         let mut from = 0;
         for (column, to) in dividers.iter().chain([&row.len()]).enumerate() {
@@ -351,6 +360,7 @@ const WALKED: &[Fixture] = &[
         app
     }),
     ("40 files", many_files),
+    ("40 files of a project", many_project_files),
     ("40 files, every one pinned", || {
         let mut app = many_files();
         for file in app.files.list.as_mut().expect("files listed") {
@@ -438,19 +448,19 @@ fn marks_a_line(app: &App) -> bool {
 /// Apps of this test's own, each with more than 24 rows hold.
 const TALL_FIXTURES: &[Fixture] = &[
     ("a chat of 40 messages", long_chat),
-    ("a project's list of 40 cards", forty),
-    ("writing beside a list of 40 cards", || {
+    ("a project of 40 cards", || {
         let mut app = forty();
-        app.focus = Focus::Typing;
+        crate::tui::project::tests::on(&mut app, 79);
         app
     }),
     ("all of 14 projects", overview::many),
-    ("a board of 40 cards", full_board),
+    ("a project of 40 long titles", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),
     ("30 routines", many_routines),
     ("a log of 60 events", long_log),
     ("40 files", many_files),
+    ("40 files of a project", many_project_files),
     ("40 memories", many_memories),
     ("settings with 12 of each part", full_settings),
     ("waiting, 30 asks", many_asks),
@@ -497,7 +507,7 @@ fn cards(n: u64) -> Vec<forge_proto::CardInfo> {
 
 fn full_board() -> App {
     use crate::tui::board::BoardMsg;
-    use crate::tui::keys::board::tests::on_board;
+    use crate::tui::keys::project::tests::on_board;
     let mut app = on_board();
     app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
         project: "shop".into(),
@@ -641,6 +651,24 @@ fn many_files() -> App {
         id,
         text: Ok(text.join("\n")),
     }));
+    app
+}
+
+/// The same of a project, with details on over a text longer than the screen.
+fn many_project_files() -> App {
+    use crate::tui::project_files::tests::{four, listed, open, sends};
+    let mut app = forty();
+    let first = four().remove(0);
+    let file = |number| forge_proto::FileInfo {
+        number,
+        name: format!("file-{number}.md"),
+        ..first.clone()
+    };
+    listed(&mut app, (1..=40).map(file).collect());
+    app.switch_details();
+    open(&mut app);
+    let text: Vec<String> = (1..=60).map(long).collect();
+    sends(&mut app, &text.join("\n"));
     app
 }
 

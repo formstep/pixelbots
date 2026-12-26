@@ -1,17 +1,18 @@
 //! The keys valid right now, as the footer shows them (spec §17.3):
 //! exactly the keys `keys` handles for the focus you're in, arrows first.
 
-use super::hint::{self, Goes, Hint, ITS_CARDS, TAKE_BACK, fixed};
+use super::hint::{self, Goes, Hint, TAKE_BACK, fixed};
 use super::mode::KeyMode;
+use super::project;
+use super::project_files;
 use super::stops::Stops;
-use super::{board, project};
+use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
 use crate::tui::mentions::Stands;
 use crate::tui::new_factory::{Field, Stage};
-use crate::tui::overview::{Entry, Quiet};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -51,9 +52,13 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 keys.extend(answers(app, &card.ask));
                 keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
-            // Beside a project's list it isn't put off: it stays there.
-            let out = match app.project_page() {
-                Some(_) => ITS_CARDS,
+            if app.screen == Screen::Card {
+                keys.push(hint::write());
+                keys.extend(hint::hides(app));
+            }
+            // In a project it isn't put off: it stays there.
+            let out = match app.in_project() {
+                Some(_) => "back",
                 None => "later",
             };
             keys.push(hint::way_out(app, out));
@@ -72,20 +77,29 @@ pub fn hints(app: &App) -> Vec<Hint> {
         }
         KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
         KeyMode::Navigating(screen) => navigating(app, screen),
-        KeyMode::Reading => project::text_hints(app),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
-            Screen::Board => board::hints(app),
+            Screen::Project => project::page_hints(app),
+            Screen::Card => project::card_hints(app),
+            Screen::ProjectFiles => project_files::hints(app),
+            Screen::About => project::about_hints(app),
             Screen::Factory => factory(app),
             Screen::Memory => memory(app),
             Screen::Settings => settings(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
             Screen::Projects => projects(app),
-            Screen::Chat => project::list_hints(app),
+            // It has no list for the keys to be in.
+            Screen::Chat => Vec::new(),
         },
     };
-    // The empty composer names both, so a narrow footer needn't.
-    if mode.commands_and_shell() {
+    // The empty composer names both, so a narrow footer needn't. A project's
+    // page has keys enough of its own, and its files and `about` say the two
+    // themselves.
+    let of_its_own = matches!(
+        app.screen,
+        Screen::Project | Screen::ProjectFiles | Screen::About
+    );
+    if mode.commands_and_shell() && !of_its_own {
         // The empty prompt under all projects says the first one too.
         let said = app.screen == Screen::Projects && crate::tui::view::prompt_names_commands(app);
         if !said {
@@ -149,9 +163,9 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 
 /// Writing in the composer.
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
-    let beside = app.project_page().is_some();
-    let out = if beside {
-        ITS_CARDS
+    let in_project = app.shows_a_place() && app.in_project().is_some();
+    let out = if in_project {
+        "back"
     } else if app.has_page_prompt() {
         "back to the page"
     } else {
@@ -178,10 +192,11 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 Some(_) => "open the card",
                 None => "send",
             };
-            let mut keys = vec![Hint::new("⏎", enter), out];
-            if beside && app.has_overview() {
-                keys.push(Hint::new("^j/^k", "next project"));
+            let mut keys = vec![Hint::new("⏎", enter)];
+            if in_project && crate::tui::view::chat_scrolls(app) {
+                keys.push(Hint::new("pgup/pgdn", "read"));
             }
+            keys.push(out);
             if app.tab_opens_waiting() {
                 keys.push(what_waits());
             }
@@ -202,7 +217,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 keys.push(Hint::new("alt+⏎", "new line").going(Goes::First));
             }
             if app.recalls() {
-                keys.push(Hint::new("↑", "your last message").going(Goes::First));
+                keys.push(Hint::new("↑", "reuse your last message").going(Goes::First));
             }
             keys
         }
@@ -214,12 +229,17 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
 fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
     let down = match screen {
         Screen::Chat => return in_a_chat(app),
-        Screen::Board => Some("cards"),
         Screen::Factory => Some(app.factory.part.name()),
         Screen::Files => Some("files"),
         Screen::Settings => Some("settings"),
         // They're a list, and nothing beside it to go around in.
-        Screen::Projects | Screen::Waiting | Screen::Memory => None,
+        Screen::Projects
+        | Screen::Project
+        | Screen::Card
+        | Screen::ProjectFiles
+        | Screen::About
+        | Screen::Waiting
+        | Screen::Memory => None,
     };
     let mut keys = vec![hint::screens()];
     keys.extend(down.map(|to| Hint::new("↓", to)));
@@ -241,6 +261,8 @@ fn in_a_chat(app: &App) -> Vec<Hint> {
         if app.waiting() > 0 {
             keys.push(what_waits());
         }
+    } else if app.in_project().is_some() {
+        keys.push(hint::way_out(app, "back"));
     } else {
         keys.push(Hint::new("esc", app.way_out_of_bot_chat()));
         if app.chat_bot().is_some() {
@@ -254,19 +276,15 @@ fn in_a_chat(app: &App) -> Vec<Hint> {
 
 /// On the page of all projects.
 fn projects(app: &App) -> Vec<Hint> {
-    let entries = app.overview_entries();
     let mut keys = Vec::new();
-    if entries.len() > 1 {
+    if app.projects.list.len() > 1 {
         keys.push(Hint::new("↑/↓", "project"));
     }
-    let lit = app.overview_at().and_then(|at| entries.get(at));
-    keys.extend(lit.map(|entry| match entry {
-        Entry::Quiet(_) if app.overview_quiet() == Quiet::Listed => Hint::new("⏎", "fold"),
-        _ => Hint::new("⏎", "open"),
-    }));
-    keys.push(hint::columns());
+    if !app.projects.list.is_empty() {
+        keys.push(Hint::new("⏎", "open"));
+    }
     keys.extend(hint::prompt(app));
-    // Like the columns, they have another way there: the header's tabs.
+    // They have another way there: the header's tabs.
     keys.push(hint::screens().going(Goes::Next));
     keys
 }
@@ -287,22 +305,14 @@ fn memory(app: &App) -> Vec<Hint> {
 }
 
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
-/// says how; `d` deletes a secret's value, disconnects a server or gives
-/// a project's list the terminal's width again. `space` and `s` do as `⏎` where
-/// they switch or set, unsaid. A value is typed hidden, and a width being
-/// changed takes only `←`/`→`, `⏎` and `esc`. While
-/// `↑`/`↓` read past the selected line, only they and `esc` are said.
+/// says how; `d` deletes a secret's value or disconnects a server. `space`
+/// and `s` do as `⏎` where they switch or set, unsaid. A value is typed
+/// hidden. While `↑`/`↓` read past the selected line, only they and `esc`
+/// are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
-    }
-    if app.settings.resizing.is_some() {
-        return fixed(&[
-            ("←/→", "narrower, wider"),
-            ("⏎", "keep"),
-            ("esc", "put back"),
-        ]);
     }
     let mut hints = fixed(&[("↑/↓", "setting")]);
     // Without a factory there's nobody to write to.
@@ -325,12 +335,11 @@ fn settings(app: &App) -> Vec<Hint> {
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
         (Line::Mac(Setting::Prompt), _) if app.prompt_off => keys.push(("⏎", "show it")),
         (Line::Mac(Setting::Prompt), _) => keys.push(("⏎", "hide it")),
-        (Line::Mac(Setting::ListWidth), _) => {
-            keys.push(("⏎", "change"));
-            if app.panes.wanted.is_some() {
-                keys.push(("d", "terminal's width"));
-            }
-        }
+        (Line::Mac(Setting::AfterLimit), _) => match app.after_limit.switch {
+            Switch::GoesOn => keys.push(("⏎", on_off(true))),
+            Switch::AsksYou => keys.push(("⏎", on_off(false))),
+            Switch::Loading | Switch::Failed(_) => {}
+        },
         (Line::Routine(name), _) => {
             let on = app.routines.shown().into_iter().find(|a| a.name == *name);
             if let Some(a) = on {
@@ -594,12 +603,15 @@ fn waiting(app: &App) -> Vec<Hint> {
 }
 
 /// The keys of the item Waiting has selected: an ask's answers, from its
-/// card, or an interrupted run's resume and discard, and where it arose.
+/// card, an interrupted run's resume and discard, or the yes to runs that may
+/// go on after your limit; and where it arose.
 fn waiting_item(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
+        // It arose in several places, or none that says more.
+        (Some(Item::GoOn), _) => return fixed(&[("y", "go on")]),
         (Some(Item::Ask(_)), Some(card)) => {
             // Nothing else here names it until you've picked an answer,
             // which the card then marks.
@@ -732,18 +744,12 @@ mod tests {
     }
 
     #[test]
-    fn esc_leads_from_a_projects_chat_to_its_cards_and_on_to_all_projects_where_there_are_more() {
+    fn esc_leads_from_a_projects_chat_back_to_its_page() {
         use crate::tui::overview::tests::in_a_project;
-        let mut only = with_bots();
-        only.open("shop");
-        let writing = "⏎ send · esc its cards · ⇧tab hide";
-        assert_eq!(hint_line(&only), writing);
-        let next = "⏎ send · esc its cards · ^j/^k next project · ⇧tab hide";
-        assert_eq!(hint_line(&in_a_project(Focus::Typing)), next);
-        only.focus = Focus::Within;
-        assert!(!hint_line(&only).contains("esc"), "{}", hint_line(&only));
-        let several = hint_line(&in_a_project(Focus::Within));
-        assert!(several.contains("esc projects"), "{several}");
+        let writing = hint_line(&in_a_project(Focus::Typing));
+        assert_eq!(writing, "⏎ send · esc back · ⇧tab hide");
+        let around = hint_line(&in_a_project(Focus::Navigating));
+        assert!(around.contains("esc back"), "{around}");
     }
 
     #[test]

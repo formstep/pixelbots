@@ -2,8 +2,10 @@
 
 Drawn by designer for card #175 and accepted by Onur on 2026-12-25 and 26, after two earlier versions they
 found too complicated: "Only the columns", and "make stuff simple and not overcomplicate". It holds where an
-older drawing, ADR 54 or ADR 55 says something else. Not built yet: cards #149, #171, #172, #179, #182, #183
-and #184 build it, and correct the older documents as they do.
+older drawing, ADR 54 or ADR 55 says something else. Card #149 built the page of a project with what opens from
+it, the projects page and their keys. Card #171 built `files`, card #172 `routines` and `used`, card
+#184 the header, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
+the rest, and corrects the older documents as it does.
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 
@@ -14,6 +16,11 @@ What isn't drawn here isn't wanted: leave it out, or ask.
 3. A file's older versions aren't shown. They're kept, and the lead can put one back.
 
 ## The header
+
+Built by card #184, with `files` until the tab is `knowledge`. **Every older drawing** in this folder has the
+word `forge` at the left of this row. It's gone at every size: the tabs start at the margin, and nothing else in
+those drawings changes by it. They aren't redrawn. To print the header:
+`cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1`.
 
 60, 80, 120 and 164:
 ```
@@ -221,6 +228,18 @@ The ask has the keys at once, but no answer is picked, so a second `⏎` does no
    ↑/↓ file   pgup/pgdn read   tab ask   esc back               ● Forge is on
 ```
 
+What the drawing leaves open, designer decided on 2026-12-26 as card #171 was built:
+
+- **The row `files`** names at most two files, then `N more`. One if two don't fit, and that one is cut with `…` if it has to be. `! ` and `N more` are never cut.
+- **A long name** goes before who wrote it: first who goes, then the day, and the name is cut only if it doesn't fit alone. What the row drops stands over the text: a cut name `strong`, who and day `muted`.
+- **With details** a `muted` row over the text says `run #412 · card #61 · version 9`, on the same row as who and day.
+- **A new version while you read** takes the old one's place with its `!`, once it's loaded. You stay where you read, and nothing is said.
+- **Files that can't be listed:** the row says `× can't read the files`, and the page why. If they were listed before, they stay, without a `×`. While they load for the first time there's no row.
+- **The lit file is removed:** the next one is lit, and the prompt's rule says `that file was removed · its versions stay 30 days`. A draft you had begun is about no file until you light one yourself, so its message ends in `from projects`.
+- **Under 110 columns** the list has at most a third of the height, not half as on the `knowledge` tab. Its last row counts the files out of view at every size: `↓ 37 more`.
+- **Light another file while you write,** with the wheel or a click, and your draft is about that one. A message you were confirming is a draft again. The wheel at the list's end lights nothing, so the draft stays as it was.
+- **The last file is removed:** you're back on the project, on `chat`, and the rule says the same. In the prompt the keys and your draft stay.
+
 **About.** The facts come first, so long instructions never push them away.
 ```
    shop · about
@@ -240,6 +259,15 @@ The ask has the keys at once, but no answer is picked, so a second `⏎` does no
 ────────────────────────────────────────────────────────────────────────────────
    tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on
 ```
+
+What the drawing leaves open, designer decided on 2026-12-26 as card #172 was built:
+
+- **A routine:** its name, when it's next, and what it starts. One that a commit or the like starts says that instead: `review · on a commit to main · starts reviewer`. One that's off says only `off`, or `off after failing` (`bad`). They stand in the factory page's order. One that names no project is the main project's.
+- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`. `v` adds what to do about it. While they're paused each says `paused` in the place of when.
+- **A row too long** breaks after a `·` and goes on 2 cells further in. Nothing is cut, and all of them show.
+- **`used`** with nothing today is `nothing today · 410k tokens this week`, and with nothing at all `nothing this week`.
+- **No routines:** no row, also while they load for the first time. `used` says `loading…` then.
+- **What can't be read** says so on its own row, `× can't be read: …`, and what was read before stays. With Forge off and nothing read before, neither row is there.
 
 ## The projects page
 
@@ -272,6 +300,9 @@ The ask has the keys at once, but no answer is picked, so a second `⏎` does no
 
 ## The limit switch
 
+Built by card #183. To print it:
+`cargo test -p forge --locked --bin forge the_limit_switch_as_drawn -- --nocapture --test-threads 1`.
+
 ```
  › go on after a limit         on
 
@@ -291,6 +322,13 @@ With it off, this one item stands with Travis after the reset:
 ```
 - **It counts as one** in `◆ N waiting`. Its key is `y`, as yes is everywhere else.
 - **On a card** its run says `◆ can go on`. Once opened, `y` lets that run go on and `^c` ends it.
+
+Agreed with designer as it was built:
+
+- **In Settings** it's the last line of "This Mac". Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
+- **The time in the chat** is the reset's own, with `at` only for one today: `Forge asks you tomorrow 01:00`. Until Forge knows the switch the line ends after `reached`. Once the time has passed it's `● Claude's limit was reached`, with nothing after.
+- **The item** stands after the asks, and goes with its last run. One run is `may #83 go on?`, and one without a card `may developer go on?`, with where it talks under it. `y` lets go on the runs it counted when it was drawn, and none that came since. There's no `n`.
+- **In a chat** `y` is only a letter: the run is answered in Waiting.
 
 ## The usage page
 
@@ -376,8 +414,10 @@ With it off, this one item stands with Travis after the reset:
    ↑/↓ pick   tab ask   ⇧tab hide   p pause all   ←/→ screens   ! shell                                                                             ● Forge is on
 ```
 - **Today's row** goes beside the list, because the list's own line has it, as now. If today is the week's only day, the table goes too.
-- **A used budget:** `Routines start nothing more today: the budget is used.` stands right under the table, in the accent.
-- **Loading or failed:** the heading, and `loading…` or `× can't be read: ‹why›` under it.
+- **A used budget:** `Routines start nothing more today: the budget is used.` stands right under the table, in the accent, or in its place with a blank row above and below.
+- **Loading or failed:** the heading without its column heads, and `loading…` or `× can't be read: ‹why›` under it, nothing more.
+- **A routine that switched itself off** is said after the failed runs where the list isn't beside: `2 runs failed · 1 routine switched itself off`.
+- **Where the page is cut** the rows keep their order: today's total isn't said again on top.
 - **Styles:** `Used in this factory` is `strong`, the numbers and column heads `muted`.
 - **A full week** still fits whole at 80×24.
 

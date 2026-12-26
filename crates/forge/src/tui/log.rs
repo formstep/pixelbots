@@ -3,7 +3,8 @@
 //! subscription.
 
 use forge::text::{at_place, clean, place};
-use forge_proto::{EventRecord, ToolCalled};
+use forge_proto::{EventRecord, ToolCalled, WaitReason};
+use serde::Deserialize;
 use serde_json::Value;
 
 /// The most events the page holds; older ones fall off the top.
@@ -123,9 +124,8 @@ pub fn describe(e: &EventRecord, leads: &str) -> String {
                 .as_str()
                 .map(|e| format!(": {e}"))
                 .unwrap_or_default();
-            let waits = d["wait_reason"]
-                .as_str()
-                .map(|w| format!(" · waits: {w}"))
+            let waits = WaitReason::deserialize(&d["wait_reason"])
+                .map(|why| format!(" · {}", forge::runs::waits(why)))
                 .unwrap_or_default();
             let place = at_place(s("channel"), leads);
             format!("{} {place}{waits}{error}", s("bot"))

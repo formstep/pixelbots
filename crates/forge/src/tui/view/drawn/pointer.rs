@@ -8,6 +8,7 @@ use crate::tui::app::{Effect, Request};
 use crate::tui::board::BoardCall;
 use crate::tui::files::FilesCall;
 use crate::tui::mouse::tests::click;
+use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::view::tests::screen;
@@ -26,7 +27,9 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadRun(_)
                 | Request::LoadRuns
                 | Request::LoadUsage
+                | Request::LoadUsageOf(_)
                 | Request::LoadLimits
+                | Request::LoadMacSettings
                 | Request::Board(
                     BoardCall::Load(_)
                         | BoardCall::Boards
@@ -34,6 +37,7 @@ fn reads(effect: &Effect) -> bool {
                         | BoardCall::Workflows
                 )
                 | Request::Files(FilesCall::Get(_) | FilesCall::List)
+                | Request::ProjectFiles(ProjectFilesCall::List(_) | ProjectFilesCall::Read { .. })
                 | Request::Routines(RoutineCall::Load | RoutineCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)
         )
@@ -54,12 +58,10 @@ fn kept(app: &App) -> String {
 }
 
 /// Where the keys are. Over a list that has them the wheel moves what's lit,
-/// so what stands beside a project's isn't told.
+/// so that isn't told.
 fn keys_at(app: &App) -> String {
     let place = (app.screen, app.focus, app.factory.part, &app.current);
-    let on_list = app.project_page().is_some() && app.focus == Focus::Within;
-    let open = app.board.open.filter(|_| !on_list);
-    format!("{place:?} {open:?} {:?}", app.factory.open)
+    format!("{place:?} {:?} {:?}", app.card_page(), app.factory.open)
 }
 
 fn cells(width: u16, height: u16) -> impl Iterator<Item = Position> {

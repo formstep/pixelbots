@@ -1,6 +1,7 @@
 //! Your limits as sketched, at 22:12 on the day they were drawn.
 
 use super::*;
+use crate::tui::after_limit::tests::{asks_you, goes_on};
 use crate::tui::app::Msg;
 use crate::tui::view::factory::tests::{acme, limits, local};
 use forge_proto::{LimitsRead, UsageLimits};
@@ -34,6 +35,7 @@ fn told(limits: Result<UsageLimits, String>) -> App {
     let mut app = acme();
     app.now_ms = now();
     app.factory.limits = None;
+    app.update(goes_on());
     app.update(Msg::Limits(limits));
     app
 }
@@ -139,6 +141,20 @@ Run #152 goes on by itself once the limit resets.";
     waits(&mut app, 3);
     let three = "\n3 runs go on by themselves once the limit resets.";
     assert!(under_the_title(&app).ends_with(three));
+
+    // As the switch is now, whatever it was when they stopped.
+    app.update(asks_you());
+    let three = "\nForge asks you about 3 runs once the limit resets.";
+    assert!(under_the_title(&app).ends_with(three));
+    let mut app = claude(now(), reached);
+    app.update(asks_you());
+    waits(&mut app, 1);
+    let one = "\nForge asks you about run #152 once the limit resets.";
+    assert!(under_the_title(&app).ends_with(one));
+    app.update(Msg::MacSettings(Err("no answer".into())));
+    let rows = under_the_title(&app);
+    assert!(!rows.contains("once the limit"), "unknown: {rows}");
+
     // Claude can be busy for other reasons.
     let mut app = claude(now(), |_, read| read.limits[0].percent = 99);
     waits(&mut app, 1);

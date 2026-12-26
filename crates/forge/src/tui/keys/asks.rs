@@ -36,10 +36,10 @@ impl App {
             return self.give(id, &ask, answer);
         }
         match key.code {
-            // Beside a project's list the way out leaves it where it is.
-            KeyCode::Esc if self.project_page().is_some() => self.back_to_list(),
+            // In a project the way out leaves it where it is.
+            KeyCode::Esc if self.in_project().is_some() => return self.back_to_project(),
             KeyCode::Esc => {
-                self.sought = None;
+                self.forget_mention();
                 self.asks.put_off(id);
             }
             KeyCode::Char('o') => return self.show_mention(id),
@@ -82,7 +82,7 @@ impl App {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
-        self.sought = None;
+        self.forget_mention();
         self.asks.answer(id);
         vec![Effect::Request(Request::Resolve {
             id,
@@ -133,11 +133,11 @@ impl App {
     }
 
     /// The command is edited: the prompt has your draft again, and the ask
-    /// the keys. In the lead's chat it has them over the composer's.
+    /// the keys. In a chat it has them over the composer's.
     fn back_to_the_ask(&mut self) {
         self.take_draft_back();
-        if self.project_page().is_some() {
-            self.focus = Focus::Reading;
+        if self.screen == Screen::Card {
+            self.focus = Focus::Within;
         }
     }
 }
@@ -419,7 +419,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             hint_line(&app),
-            "↑/↓ pick · 1 allow once · n deny · e edit command · esc later",
+            "↑/↓ pick · 1 allow once · n deny · e edit · esc later",
             "the footer offers no answer that keeps a rule"
         );
         assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);

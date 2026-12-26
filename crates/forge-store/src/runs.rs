@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+pub mod at_limit;
 mod lately;
 mod of_bot;
 mod recovery;
@@ -215,6 +216,22 @@ pub fn tainted(conn: &Connection, id: &str) -> Result<bool> {
         .query_row("SELECT tainted FROM runs WHERE id = ?1", [id], |r| r.get(0))
         .optional()?
         .unwrap_or(true))
+}
+
+/// Whether a run is part of a setup of its bot (ADR 23), which it stays once
+/// that's over; or can't be found, so none passes for another by mistake.
+pub fn of_setup(conn: &Connection, id: &str) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT setup FROM runs WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(true))
+}
+
+/// The run is part of its bot's setup from now on: never taken back.
+pub(crate) fn joins_setup(tx: &Tx<'_>, id: &str) -> Result<()> {
+    tx.conn()
+        .execute("UPDATE runs SET setup = 1 WHERE id = ?1", [id])?;
+    Ok(())
 }
 
 pub fn get(conn: &Connection, id: &str) -> Result<Option<Run>> {

@@ -90,10 +90,10 @@ mod tests {
         let message = Outgoing {
             channel: "@lead".into(),
             text: "split it".into(),
-            about: Some(About::Board(Some(61))),
+            about: Some(About::Project(Some(61))),
         };
         let params = params(Some("acme".into()), &message);
         assert_eq!(params.channel, "@lead");
-        assert_eq!(params.text, "split it\nfrom board · #61");
+        assert_eq!(params.text, "split it\nfrom projects · #61");
     }
 }

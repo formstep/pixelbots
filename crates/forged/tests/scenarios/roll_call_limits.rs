@@ -87,6 +87,8 @@ fn calls_that_do_more() -> Vec<(&'static str, Value)> {
         ("propose_adr", adr),
         ("save_memory", json!({ "text": "Ship on friday." })),
         ("leave_note", json!({ "bot": "lead", "text": "Look." })),
+        ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),
+        ("remove_kept_file", json!({ "file": "plan.md" })),
         ("ask_bot", json!({ "bot": "lead", "question": "And you?" })),
         ("finish_setup", json!({})),
         ("github__echo", json!({ "text": "hi" })),
@@ -132,6 +134,8 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
         "list_files",
         "search_files",
         "read_skill",
+        "list_kept_files",
+        "read_kept_file",
         // developer leads here.
         "factory_overview",
     ];
@@ -159,6 +163,9 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
     assert_eq!(approvals(&client).await, [], "nothing waits for you");
     assert_eq!(runs(&client).await.len(), 1, "it asked no bot");
     assert_eq!(notes_waiting(&client).await, 0);
+    let files = json!({ "project": MAIN });
+    let files: Vec<forge_proto::FileInfo> = call(&client, method::FILE_LIST, files).await;
+    assert_eq!(files, [], "no project file");
 }
 
 /// The rule for reads, and whether the file is read under it.

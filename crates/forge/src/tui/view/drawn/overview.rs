@@ -1,4 +1,4 @@
-//! The page of all projects (docs/design/project-page-screens.md, part 2),
+//! The page of all projects (docs/design/terminal-after-review-screens.md),
 //! beside the sketch's rows. To print it:
 //!
 //! ```sh
@@ -24,18 +24,6 @@ const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (120, 40)];
 
 const STATES: &[State] = &[
     ("Four projects", four),
-    ("Its quiet ones lit", || {
-        let mut app = four();
-        press(&mut app, KeyCode::End);
-        app
-    }),
-    ("Its quiet ones listed", || {
-        let mut app = four();
-        press(&mut app, KeyCode::End);
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Down);
-        app
-    }),
     ("Under it a message", || {
         let mut app = four();
         press(&mut app, KeyCode::Tab);
@@ -45,9 +33,7 @@ const STATES: &[State] = &[
     ("Fifteen projects", many),
     ("Fifteen projects, the last one lit", || {
         let mut app = many();
-        for _ in 0..14 {
-            press(&mut app, KeyCode::Down);
-        }
+        press(&mut app, KeyCode::End);
         app
     }),
     ("No project yet", || {
@@ -90,22 +76,33 @@ fn four() -> App {
             ..project("tax-reports", &[])
         },
     ));
+    let mut boards = quiet_boards(&all);
+    boards.extend([
+        board("shop", [5, 1, 1, 1, 24], &[61, 102, 103]),
+        board("csv-export", [0, 1, 2, 0, 1], &[80, 82, 83, 84]),
+        board("ios-pairing", [1, 1, 1, 0, 1], &[88, 91, 92]),
+        board("tax-reports", [0; 5], &[]),
+    ]);
     app.update(Msg::Projects(Ok(all)));
     let mut bots = app.bots.clone();
     bots.retain(|bot| bot.id != "reviewer");
     bots.push(on("reviewer", BotStatus::Running, 61));
     bots.push(bot("retro-bot", BotStatus::Idle, None));
     app.update(Msg::Bots(bots));
-    app.update(Msg::Board(BoardMsg::Boards(vec![
-        board("shop", [5, 1, 1, 1, 24], &[61, 102, 103]),
-        board("csv-export", [0, 1, 2, 0, 1], &[80, 82, 83, 84]),
-        board("ios-pairing", [1, 1, 1, 0, 1], &[88, 91, 92]),
-        board("tax-reports", [0; 5], &[]),
-    ])));
+    app.update(Msg::Board(BoardMsg::Boards(boards)));
     on_page(app)
 }
 
-/// Fifteen projects, `refunds` lit, each with a line and three cards.
+/// The boards of the quiet ones among `all`: nearly all of it is done.
+fn quiet_boards(all: &[ProjectInfo]) -> Vec<BoardSummary> {
+    let quiet = all.iter().filter(|project| project.quiet);
+    quiet
+        .map(|project| board(&project.name, [1, 0, 0, 0, 6], &[]))
+        .collect()
+}
+
+/// Fifteen projects and the quiet ones, `refunds` lit, each with a line and
+/// some cards.
 fn many() -> App {
     let mut app = fifteen("refunds");
     let mut all = oldest_first(&app);
@@ -113,11 +110,11 @@ fn many() -> App {
         project.about = format!("What {} is about, in a line.", project.name);
     }
     let names = all.iter().filter(|project| !project.quiet);
-    let boards = names.map(|project| match project.name.as_str() {
+    let mut boards = quiet_boards(&all);
+    boards.extend(names.map(|project| match project.name.as_str() {
         "refunds" => board("refunds", [1, 0, 1, 0, 0], &[61]),
         name => board(name, [3, 0, 0, 0, 0], &[]),
-    });
-    let boards = boards.collect();
+    }));
     app.update(Msg::Projects(Ok(all)));
     app.update(Msg::Board(BoardMsg::Boards(boards)));
     on_page(app)
@@ -169,7 +166,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Four projects",
         60,
-        "   ✹ Travis projects board files factory settings     ◆ 0
+        "   ✹ Travis projects files factory settings   ◆ 0 waiting
 ────────────━━━━━━━━────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.
@@ -177,31 +174,31 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 
    tax-reports
    Accountants get a month's VAT as one file.
-   no cards yet                                no bot yet
+   no cards yet
 
    csv-export
    Customers can export their orders as CSV, so that the…
    ready 1 · in progress 2 · done 1    ✢ developer on #83
 
-   ↓ 1 more   asks you
-   12 quiet
+   ↓ 13 more   asks you
+
 ────────────────────────────────────────────────────────────
    Ask Travis for something · @ another bot · / commands
 ────────────────────────────────────────────────────────────
-   ↑/↓ project   ⏎ open   b columns   tab ask        ● on",
+   ↑/↓ project   ⏎ open   tab ask   ←/→ screens      ● on",
     ),
     (
         "Four projects",
         80,
-        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 0 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────
+        "   ✹ Travis  projects  files  factory  settings            ◆ 0 waiting   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────
  › shop
    The web shop, and what belongs to no other project.
    backlog 5 · ready 1 · in progress 1 · review 1           ✢ reviewer on #61
 
    tax-reports
    Accountants get a month's VAT as one file.
-   no cards yet                                                    no bot yet
+   no cards yet
 
    csv-export
    Customers can export their orders as CSV, so that their bookkeeping opens…
@@ -211,29 +208,19 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    The iPhone app pairs over the same network.
    backlog 1 · ready 1 · in progress 1 · done 1        ✢ ios-developer on #91
 
-   12 quiet
+   ↓ 12 more
 
 ────────────────────────────────────────────────────────────────────────────────
    Ask Travis for something · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ project   ⏎ open   b columns   tab ask   ←/→ screens     ● Forge is on",
+   ↑/↓ project   ⏎ open   tab ask   ←/→ screens   ! shell       ● Forge is on",
     ),
     (
         "Four projects",
         120,
         " › shop
    The web shop, and what belongs to no other project.
-   backlog 5 · ready 1 · in progress 1 · review 1 · done 24                  ✢ reviewer on #61 · dec 18",
-    ),
-    (
-        "Its quiet ones listed",
-        80,
-        "   12 quiet
- › csv-import                                                          dec 18
-   checkout-retry                                                      dec 17
-   new-shop-page                                                       dec 16
-   order-search                                                        dec 15
-   ↑ 1 more · ↓ 8 more",
+   backlog 5 · ready 1 · in progress 1 · review 1 · done 24                           ✢ reviewer on #61",
     ),
     (
         "Under it a message",
@@ -246,17 +233,19 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "Fifteen projects",
         80,
         "
-   ↓ 11 more   asks you
-   12 quiet
+   ↓ 23 more   asks you
+
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "Fifteen projects, the last one lit",
         80,
-        "
-   ↑ 11 more   asks you
- › 12 quiet
-────────────────────────────────────────────────────────────────────────────────",
+        " › first-shop
+   Shops bring their orders from another system as a CSV file. Nothing is wr…
+   backlog 1 · done 6
+
+   ↑ 23 more   asks you
+",
     ),
     ("No project yet", 80, "   no projects yet"),
 ];

@@ -1,13 +1,12 @@
 //! Cards named in chat (spec §6.2): `#62` in a message is the card with
 //! that number. Here is what counts as naming one, what `#` completes to
-//! while you write (cards and projects), and how a named card is opened
-//! on its project's page. Everything is read from the board the TUI already has;
+//! while you write (cards and projects), and how a named card is opened.
+//! Everything is read from the board the TUI already has;
 //! nothing here calls forged for a card it wasn't asked to open.
 
 use super::app::{App, Effect, Focus, Screen};
 use super::board::Listed;
 use super::completion::{Item, Kind, What};
-use super::project::Lit;
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
 use std::ops::Range;
@@ -42,10 +41,8 @@ impl App {
         self.known(number).then_some(number)
     }
 
-    /// Show card `number` on its project's page: it's lit in the list there,
-    /// and the keys are on what stands beside it. One that isn't found may be
-    /// on a board that isn't here yet: that there's none is said only once
-    /// they all are.
+    /// Show card `number`. One that isn't found may be on a board that isn't
+    /// here yet: that there's none is said only once they all are.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
         let Some(project) = self.board.project_of(number).map(String::from) else {
             let why = match &self.board.listed {
@@ -55,7 +52,7 @@ impl App {
                     format!("can't open #{number}: the boards didn't load: {why}")
                 }
             };
-            // Waiting and the board have no place for it. The chat may have
+            // Only a chat has a place for it. That may have
             // been left scrolled up, and the line is its last.
             let effects = if self.screen == Screen::Chat {
                 Vec::new()
@@ -67,10 +64,7 @@ impl App {
             self.note(&why);
             return effects;
         };
-        self.will_light(&project, Lit::Card(number));
-        let mut effects = self.go_to_chat(&project, Focus::Reading);
-        effects.extend(self.read_lit());
-        effects
+        self.show_card(&project, number)
     }
 
     /// What the `#` word at the end of `text` could be: a project by the
@@ -233,7 +227,7 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "half a thought");
         app.open_card(63);
-        assert_eq!((app.board.open, app.focus), (Some(63), Focus::Reading));
+        assert_eq!((app.card_page(), app.focus), (Some(63), Focus::Within));
         assert!(app.composer.is_empty(), "it isn't this card's");
         app.open_card(61);
         assert_eq!(app.composer.text(), "half a thought");
@@ -241,30 +235,27 @@ mod tests {
 
     /// Wherever you opened it from, and through whichever cards.
     #[test]
-    fn esc_from_a_card_goes_to_its_projects_cards() {
-        use crate::tui::keys::tests::hint_line;
+    fn esc_from_a_card_goes_to_its_project_on_that_card() {
         let mut app = with_cards();
         for (screen, focus) in [
             (Screen::Chat, Focus::Typing),
             (Screen::Waiting, Focus::Within),
-            (Screen::Board, Focus::Within),
+            (Screen::Project, Focus::Within),
             (Screen::Files, Focus::Within),
         ] {
             app.show(screen, focus);
             app.open_card(63);
             app.open_card(61);
-            let footer = hint_line(&app);
-            assert!(footer.contains("esc its cards"), "{footer}");
+            arrives(&mut app, crate::tui::board::tests::shop_board());
             press(&mut app, KeyCode::Esc);
-            assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Within));
-            assert_eq!(app.project_page(), Some("shop"), "{screen:?}");
-            assert_eq!(*app.lit(), Lit::Card(61), "{screen:?}");
+            assert_eq!(app.in_project(), Some("shop"), "{screen:?}");
+            assert_eq!(app.card_at(), Some(61), "{screen:?}");
         }
     }
 
-    /// Every project's cards are links, whichever project's page shows.
+    /// Every project's cards are links, whichever project you're in.
     #[test]
-    fn a_card_of_another_project_opens_on_that_projects_page() {
+    fn a_card_of_another_project_opens_in_that_project() {
         use crate::tui::board::tests::{card, shop_board};
         let mut app = with_cards();
         app.open("shop");
@@ -277,8 +268,7 @@ mod tests {
         assert_eq!(app.card_alone("#9"), None);
 
         let effects = app.open_card(7);
-        assert_eq!(app.project_page(), Some("web"));
-        assert_eq!((app.board.open, app.lit()), (Some(7), &Lit::Card(7)));
+        assert_eq!((app.in_project(), app.card_page()), (Some("web"), Some(7)));
         let asked = |request: Request| {
             let asked = Effect::Request(request);
             effects.iter().filter(|e| **e == asked).count()
@@ -286,7 +276,7 @@ mod tests {
         assert_eq!(asked(Request::Board(BoardCall::Load("web".into()))), 1);
         assert_eq!(asked(Request::Board(BoardCall::Open(7))), 1);
         assert_eq!(asked(Request::LoadHistory("#7".into())), 1);
-        // Its board isn't here yet, and that doesn't light another one.
+        // Its board isn't here yet, and that doesn't open another one.
         let mut its = card(7, CardColumn::InProgress, "Faster search");
         its.project = "web".into();
         app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
@@ -300,7 +290,8 @@ mod tests {
         let mut web = shop_board();
         (web.project, web.cards) = ("web".into(), vec![its]);
         app.update(Msg::Board(BoardMsg::Loaded(web)));
-        assert_eq!(app.lit(), &Lit::Card(7));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.card_at(), Some(7));
     }
 
     /// A card that isn't known may be on a board that isn't here yet, right
@@ -352,7 +343,7 @@ mod tests {
             let shown = flat(&screen(&app, 80, 24));
             assert!(shown.contains("the boards are still loading"), "{shown}");
             // What you write here next isn't what's missing on that card.
-            assert!(!app.were_whats_missing("/board"), "{key}");
+            assert!(!app.were_whats_missing("/files"), "{key}");
             assert_ne!(app.focus, Focus::Typing, "{key}");
         }
     }
@@ -396,13 +387,12 @@ mod tests {
     }
 
     #[test]
-    fn enter_on_a_card_alone_opens_it_on_its_projects_page() {
+    fn enter_on_a_card_alone_opens_it() {
         let mut app = with_cards();
         type_text(&mut app, "#61");
         let effects = press(&mut app, KeyCode::Enter);
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Reading));
-        assert_eq!(app.project_page(), Some("shop"));
-        assert_eq!(app.board.open, Some(61));
+        assert_eq!((app.card_page(), app.focus), (Some(61), Focus::Within));
+        assert_eq!(app.in_project(), Some("shop"));
         assert!(app.composer.is_empty());
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
         assert!(effects.contains(&open), "{effects:?}");

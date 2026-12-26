@@ -1,6 +1,6 @@
 //! What becomes of the runs an unclean stop cut off (spec §7.4).
 
-use super::{Run, event_data, must_get, set_status, subject, with_status};
+use super::{Run, at_limit, event_data, must_get, set_status, subject, with_status};
 use crate::{Result, Tx, steps};
 use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, params};
@@ -12,18 +12,22 @@ pub const CUT_OFF: &str = "forged stopped before it answered";
 /// After an unclean stop: runs that were going become `interrupted`.
 ///
 /// That is every run that was running, or waiting on something only a live
-/// run can wait for (a provider); their unfinished steps become `unknown`.
-/// Nothing is retried. A run waiting for your answer keeps waiting: the
-/// answer starts it again. An automated run that [`goes_on`] is `queued`
-/// again at once. A roll call has `failed`: its answer would come too late
-/// to be one, and it never waits for you (spec §6.2).
+/// run can wait for (its session's start); their unfinished steps become
+/// `unknown`. Nothing is retried. A run waiting for your answer keeps
+/// waiting: the answer starts it again. So does one waiting for your limit
+/// to reset, once its time is kept ([`at_limit`]). An automated run that
+/// [`goes_on`] is `queued` again at once. A roll call has `failed`: its
+/// answer would come too late to be one, and it never waits for you (spec
+/// §6.2).
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
+    let at_limit = at_limit::waiting_for_reset(tx.conn())?;
+    let keeps_waiting = |run: &Run| {
+        run.wait_reason.is_some_and(WaitReason::outlives_forged)
+            || at_limit.iter().any(|(id, _)| *id == run.id)
+    };
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
-        .filter(|r| {
-            r.status == RunStatus::Running
-                || !r.wait_reason.is_some_and(WaitReason::outlives_forged)
-        })
+        .filter(|run| run.status == RunStatus::Running || !keeps_waiting(run))
         .collect();
     let mut recovered = Vec::with_capacity(stuck.len());
     for run in stuck {

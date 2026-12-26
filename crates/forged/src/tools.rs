@@ -16,6 +16,7 @@ pub mod mcp;
 pub mod memory;
 pub mod notes;
 pub mod overview;
+pub mod project_files;
 pub mod proposals;
 pub mod questions;
 pub mod setup;
@@ -26,6 +27,7 @@ pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool
 pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
 pub use overview::OverviewArgs;
+pub use project_files::ProjectFileCall;
 pub use questions::AskBotArgs;
 pub use skills::SkillCall;
 
@@ -62,6 +64,10 @@ pub enum Tool {
     ProposeAdr,
     SaveMemory,
     LeaveNote,
+    ListKeptFiles,
+    ReadKeptFile,
+    WriteKeptFile,
+    RemoveKeptFile,
     AskBot,
     FactoryOverview,
     FinishSetup,
@@ -81,6 +87,9 @@ pub enum Access {
     /// None: the bot's own memory, saved freely (spec §5.4), and its
     /// notes to other bots (§5.5).
     Own,
+    /// None: the project's own files (ADR 55), which every run reads and
+    /// a run that does work writes.
+    ProjectFiles,
     /// None: a question to another bot, within depth (§5.5).
     Ask,
     /// None: the factory's lead alone (ADR 48), whatever a bot's rules say.
@@ -100,7 +109,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 26] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -120,6 +129,10 @@ impl Tool {
         Self::ProposeAdr,
         Self::SaveMemory,
         Self::LeaveNote,
+        Self::ListKeptFiles,
+        Self::ReadKeptFile,
+        Self::WriteKeptFile,
+        Self::RemoveKeptFile,
         Self::AskBot,
         Self::FactoryOverview,
         Self::FinishSetup,
@@ -128,7 +141,7 @@ impl Tool {
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
-        use Access::{Ask, Board, Command, Files, Lead, Own, Setup, Skills};
+        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Setup, Skills};
         use Effect::{Changes, Reads};
         match self {
             Self::ReadFile => ("read_file", Files(FileOp::Read), Reads),
@@ -155,6 +168,10 @@ impl Tool {
             Self::ProposeAdr => ("propose_adr", Board(BoardAction::ProposeAdr), Changes),
             Self::SaveMemory => ("save_memory", Own, Changes),
             Self::LeaveNote => ("leave_note", Own, Changes),
+            Self::ListKeptFiles => ("list_kept_files", ProjectFiles, Reads),
+            Self::ReadKeptFile => ("read_kept_file", ProjectFiles, Reads),
+            Self::WriteKeptFile => ("write_kept_file", ProjectFiles, Changes),
+            Self::RemoveKeptFile => ("remove_kept_file", ProjectFiles, Changes),
             Self::AskBot => ("ask_bot", Ask, Changes),
             Self::FactoryOverview => ("factory_overview", Lead, Reads),
             Self::FinishSetup => ("finish_setup", Setup, Changes),
@@ -203,6 +220,10 @@ impl Tool {
             Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
+            Self::ListKeptFiles => project_files::list_spec(),
+            Self::ReadKeptFile => project_files::read_spec(),
+            Self::WriteKeptFile => project_files::write_spec(),
+            Self::RemoveKeptFile => project_files::remove_spec(),
             Self::AskBot => questions::spec(),
             Self::FactoryOverview => overview::spec(),
             Self::FinishSetup => setup::spec(),
@@ -257,13 +278,14 @@ pub enum Call {
     Mcp(mcp::McpCall),
 }
 
-/// A call of one of the bot's own tools: its skills, its memory, and the
-/// lead's overview.
+/// A call of one of the bot's own tools: its skills, its memory, its
+/// project's files, and the lead's overview.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnCall {
     Skill(SkillCall),
     SaveMemory(SaveMemoryArgs),
     LeaveNote(LeaveNoteArgs),
+    ProjectFile(ProjectFileCall),
     Overview(OverviewArgs),
     FinishSetup,
 }
@@ -318,13 +340,26 @@ impl Call {
             Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(args(name, arguments)?)),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(args(name, arguments)?)),
             Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(args(name, arguments)?)),
+            Tool::ListKeptFiles => {
+                no_args(name, arguments)?;
+                Self::Own(OwnCall::ProjectFile(ProjectFileCall::List))
+            }
+            Tool::ReadKeptFile => {
+                let args = args(name, arguments)?;
+                Self::Own(OwnCall::ProjectFile(ProjectFileCall::Read(args)))
+            }
+            Tool::WriteKeptFile => {
+                let args = args(name, arguments)?;
+                Self::Own(OwnCall::ProjectFile(ProjectFileCall::Write(args)))
+            }
+            Tool::RemoveKeptFile => {
+                let args = args(name, arguments)?;
+                Self::Own(OwnCall::ProjectFile(ProjectFileCall::Remove(args)))
+            }
             Tool::AskBot => Self::Ask(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
             Tool::FinishSetup => {
-                let given: serde_json::Map<String, serde_json::Value> = args(name, arguments)?;
-                if let Some(name) = given.keys().next() {
-                    return Err(format!("finish_setup takes no arguments, not `{name}`"));
-                }
+                no_args(name, arguments)?;
                 Self::Own(OwnCall::FinishSetup)
             }
         })
@@ -361,6 +396,12 @@ impl Call {
             Self::Knowledge(knowledge::Args::Decision(_)) => Tool::ProposeAdr,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
+            Self::Own(OwnCall::ProjectFile(f)) => match f {
+                ProjectFileCall::List => Tool::ListKeptFiles,
+                ProjectFileCall::Read(_) => Tool::ReadKeptFile,
+                ProjectFileCall::Write(_) => Tool::WriteKeptFile,
+                ProjectFileCall::Remove(_) => Tool::RemoveKeptFile,
+            },
             Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
             Self::Own(OwnCall::FinishSetup) => Tool::FinishSetup,
             Self::Ask(_) => Tool::AskBot,
@@ -400,6 +441,7 @@ impl Call {
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
+            Self::Own(OwnCall::ProjectFile(f)) => Cow::Borrowed(f.target()),
             Self::Own(OwnCall::Overview(o)) => {
                 Cow::Borrowed(o.part.map_or("", crate::context::overview::Part::name))
             }
@@ -431,6 +473,14 @@ impl Call {
 /// what the model is told.
 fn args<T: DeserializeOwned>(name: &str, json: &str) -> Result<T, String> {
     serde_json::from_str(json).map_err(|e| format!("The arguments for `{name}` aren't valid: {e}."))
+}
+
+/// Refuse arguments for a tool that takes none.
+fn no_args(name: &str, json: &str) -> Result<(), String> {
+    let given: serde_json::Map<String, serde_json::Value> = args(name, json)?;
+    given.keys().next().map_or(Ok(()), |given| {
+        Err(format!("{name} takes no arguments, not `{given}`"))
+    })
 }
 
 /// What running a call produced.
@@ -470,6 +520,9 @@ pub enum Write {
     Memory(MemorySave),
     /// A note sent to another bot.
     Note(NoteSend),
+    /// A version of a project's file, or one removed; boxed, as it carries
+    /// its text.
+    ProjectFile(Box<project_files::FileWrite>),
     /// The answer to a question, from the run (its id) it started.
     Answer(String),
     /// A bot's setup said done; boxed, as it carries the bots to offer.
@@ -562,6 +615,8 @@ mod tests {
                 Tool::ListFiles,
                 Tool::SearchFiles,
                 Tool::ReadSkill,
+                Tool::ListKeptFiles,
+                Tool::ReadKeptFile,
                 Tool::FactoryOverview
             ]
         );
@@ -714,6 +769,19 @@ mod tests {
         }
         let extra = Call::parse("finish_setup", r#"{"done":true}"#).unwrap_err();
         assert!(extra.contains("takes no arguments, not `done`"), "{extra}");
+        // A project's file is the run's own project's: none can be named.
+        for (tool, args) in [
+            ("list_kept_files", r#"{"project":"shop"}"#),
+            ("read_kept_file", r#"{"file":"a.md","project":"shop"}"#),
+            (
+                "write_kept_file",
+                r#"{"file":"a.md","text":"x","project":"shop"}"#,
+            ),
+            ("remove_kept_file", r#"{"file":"a.md","project":"shop"}"#),
+        ] {
+            let refused = Call::parse(tool, args).unwrap_err();
+            assert!(refused.contains("`project`"), "{tool}: {refused}");
+        }
         let missing = Call::parse("write_file", r#"{"path":"a"}"#).unwrap_err();
         assert!(missing.contains("`write_file` aren't valid"), "{missing}");
         Call::parse("delete_file", r#"{"path":"a","force":true}"#).unwrap_err();

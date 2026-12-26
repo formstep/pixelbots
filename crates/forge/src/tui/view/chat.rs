@@ -1,9 +1,8 @@
-//! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the open
-//! chat, or beside a project's list the card that's lit there: what it is,
-//! its messages with what bots did and are writing, and an ask in place.
-//! With the details off (spec §17.1) a message's run number and its calls
-//! fold away, and a `!` command's long output folds to its end. The list is
-//! `view::project`'s.
+//! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the open chat,
+//! or the open card: what it is, its messages with what bots did and are
+//! writing, and an ask in place. With the details off (spec §17.1) a
+//! message's run number and its calls fold away, and a `!` command's long
+//! output folds to its end.
 
 mod arrival;
 mod card;
@@ -21,8 +20,7 @@ use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
-use super::on_rule::AtRight;
-use super::project;
+use super::on_rule::{AtRight, InPlace};
 use super::rows::{Row, paint_targets};
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
@@ -30,9 +28,8 @@ use crate::tui::app::App;
 use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
-use crate::tui::panes::list_width;
-use crate::tui::project::Right;
 use crate::tui::spots::{Pane, Target};
+use crate::tui::yours::Above;
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
@@ -42,32 +39,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use talk::message_rows;
-use top::{Beside, top};
+use top::top;
 
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
 pub(super) const MEASURE: u16 = 100;
-
-/// A project's list, its edge and what stands at the right, side by side in
-/// `area`: beside the lead's chat and a bot's there's no list.
-pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
-    let list = match app.project_page() {
-        Some(_) => list_width(area.width, app.panes.wanted),
-        None => 0,
-    };
-    Layout::horizontal([
-        Constraint::Length(list),
-        Constraint::Length(u16::from(list > 0)),
-        Constraint::Min(20),
-    ])
-    .areas(area)
-}
-
-/// The part of `area` that a place's messages have.
-fn main_of(app: &App, area: Rect) -> Rect {
-    let [_, _, main] = panes(app, area);
-    main
-}
 
 /// The theme the chat is drawn in. Where a key or the wheel takes the chat
 /// is read from its layout in the same one, though no color decides it:
@@ -81,7 +57,7 @@ fn theme(app: &App) -> Theme {
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
     let t = theme(app);
-    let parts = Parts::of(app, &t, main_of(app, area));
+    let parts = Parts::of(app, &t, area);
     let flow = message_rows(app, &t, parts.body.width);
     (flow, usize::from(parts.messages.height))
 }
@@ -146,18 +122,18 @@ pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
 /// Whether the first row of message `id` is in view in a chat screen whose
 /// body is `area`.
 pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
-    start_of(app, &theme(app), main_of(app, area), id) == Start::InView
+    start_of(app, &theme(app), area, id) == Start::InView
 }
 
-/// Where the first row of message `id` is in the open chat in `main`.
+/// Where the first row of message `id` is in the open chat in `area`.
 /// It's decided with the longer of its card's two notes. The shorter one
 /// only makes the messages' pane taller, so what's in view stays in view.
-fn start_of(app: &App, t: &Theme, main: Rect, id: &str) -> Start {
+fn start_of(app: &App, t: &Theme, area: Rect, id: &str) -> Start {
     let log = app.logs.get(&*app.here());
     let Some(spot) = log.and_then(|log| log.spot_of(id)) else {
         return Start::OutOfView;
     };
-    let parts = Parts::with_note(app, t, main, Start::OutOfView);
+    let parts = Parts::with_note(app, t, area, Start::OutOfView);
     let flow = message_rows(app, t, parts.body.width);
     let height = usize::from(parts.messages.height);
     if flow.starts_in_view(&spot, app.chat_place(), height) {
@@ -179,27 +155,57 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     let Some(form) = app.install_form() else {
         return (0, 0);
     };
-    let parts = Parts::of(app, &theme(app), main_of(app, area));
+    let parts = Parts::of(app, &theme(app), area);
     (install::count(form, parts.body.width), parts.room)
 }
 
-pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    if app.list_covers() {
-        return project::list(frame, app, t, area);
-    }
-    let [list, edge, main] = panes(app, area);
-    if list.width > 0 {
-        project::beside(frame, app, t, [list, edge]);
-    }
-    messages(frame, app, t, main);
+/// The chat's flow and the rows it has, where `^p` and `^n` go through your
+/// messages in it: some of it must show.
+fn yours_in(app: &App, area: Rect) -> Option<(Flow, usize)> {
+    let laid = app.goes_through_yours().then(|| flow_in(app, area));
+    laid.filter(|(_, height)| *height > 0)
 }
 
-/// Whether the open card's page cuts its labels in a screen whose body is
-/// `area`.
-pub(super) fn cuts_labels(app: &App, area: Rect) -> bool {
-    let width = usize::from(inside(main_of(app, area)).width);
-    let card = app.card_page();
-    card.is_some_and(|card| card::cuts_labels(app, &theme(app), card, width))
+/// What there is of yours above what a chat screen whose body is `area`
+/// shows; none where nothing goes through your messages.
+pub(in crate::tui) fn above_of_yours(app: &App, area: Rect) -> Option<Above> {
+    let (flow, height) = yours_in(app, area)?;
+    Some(flow.above_of_yours(app.chat_place(), height, app.older()))
+}
+
+/// The place with your next message on top, or the newest; none where
+/// nothing goes through your messages.
+pub(in crate::tui) fn next_of_yours(app: &App, area: Rect) -> Option<Place> {
+    let (flow, height) = yours_in(app, area)?;
+    Some(flow.next_of_yours(app.chat_place(), height))
+}
+
+/// How far from the chat's right edge the way to your previous message
+/// starts: left of the longest that [`newer`] says.
+const PREVIOUS_FROM: u16 = 50;
+
+/// That a message of yours is above what you read in a chat screen whose body
+/// is `area`, or may be, and the key that goes there, for the rule under it.
+/// At the newest message it's said only while none of yours starts on screen,
+/// as after a long answer. What a card asks for has a row of its own that
+/// says so.
+pub(super) fn previous(app: &App, t: &Theme, area: Rect) -> Option<InPlace> {
+    if app.is_selecting() {
+        return None;
+    }
+    let (flow, height) = yours_in(app, area)?;
+    let place = app.chat_place();
+    let above = flow.above_of_yours(place, height, app.older());
+    let said = matches!(above, Above::Message(_) | Above::Older)
+        && (flow.more_below(place, height) || !flow.yours_starts_in_view(place, height));
+    said.then(|| InPlace {
+        words: Line::from(vec![
+            Span::styled("↑ previous message ", t.accent),
+            Span::styled("^p", t.muted),
+        ]),
+        click: Target::Previous,
+        from: PREVIOUS_FROM,
+    })
 }
 
 /// That there's more below what you read in a chat screen whose body is
@@ -246,63 +252,50 @@ struct Parts {
 }
 
 impl Parts {
-    fn of(app: &App, t: &Theme, main: Rect) -> Self {
+    fn of(app: &App, t: &Theme, area: Rect) -> Self {
         let start = match app.card().and_then(|ask| app.mention_in(ask)) {
-            Some((_, Stands::Message(id))) => start_of(app, t, main, id),
+            Some((_, Stands::Message(id))) => start_of(app, t, area, id),
             _ => Start::OutOfView,
         };
-        Self::with_note(app, t, main, start)
+        Self::with_note(app, t, area, start)
     }
 
     /// The parts, with a mention's card saying what fits a message that
     /// starts at `start`.
-    fn with_note(app: &App, t: &Theme, main: Rect, start: Start) -> Self {
+    fn with_note(app: &App, t: &Theme, area: Rect, start: Start) -> Self {
         // Blank lines around the parts where the terminal is tall enough.
-        let room = if super::roomy(app, main) {
+        let room = if super::roomy(app, area) {
             Room::Roomy
         } else {
             Room::Tight
         };
         let pad = u16::from(room == Room::Roomy);
-        let inner = inside(main);
+        let inner = inside(area);
         let hang = HANG.min(inner.width);
         let body = Rect {
             x: inner.x + hang,
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        // Beside a list that has a blank row on top, one stands here too,
-        // unless an ask needs it.
-        let beside_blank = main.x > 0 && app.card().is_none() && app.listing().pad > 0;
-        let top_pad = pad.max(u16::from(beside_blank));
-        let mut head = vec![Row::blank(); usize::from(top_pad)];
+        let mut head = vec![Row::blank(); usize::from(pad)];
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
         let form = app.install_form().is_some() || app.launch_form().is_some();
         let ask = app.card().or_else(|| app.saying_whats_missing());
         let ask = ask.filter(|_| !form);
-        match app.right() {
-            Some(Right::Card(card)) => {
-                head.extend(card::title(app, t, card, width));
-                // An ask that needs their rows to be whole has them.
-                let under = card::under_title(app, t, card, width);
-                let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
-                if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
-                    head.extend(under);
-                }
+        if let Some(card) = app.card_page() {
+            head.extend(card::title(app, t, card, width));
+            // An ask that needs their rows to be whole has them.
+            let under = card::under_title(app, t, card, width);
+            let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
+            if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
+                head.extend(under);
             }
-            Some(Right::Chat) | None => {
-                let beside = if main.x > 0 {
-                    Beside::List
-                } else {
-                    Beside::Nothing
-                };
-                let left = usize::from(inner.height.saturating_sub(top_pad));
-                head.extend(top(app, t, beside, width.min(measure), left));
-            }
+        } else {
+            head.extend(top(app, t, width.min(measure)));
         }
         // Messages stand apart from what's over them, if anything is.
-        let apart = u16::from(head.len() > usize::from(top_pad));
+        let apart = u16::from(head.len() > usize::from(pad));
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
@@ -378,9 +371,8 @@ impl Parts {
 /// asks for is above. What came of a key may need more rows than the reason
 /// has: it takes the next one too, and the text's first ones.
 fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
-    match app.right() {
-        Some(Right::Card(_)) => {}
-        Some(Right::Chat) | None => return Vec::new(),
+    if app.card_page().is_none() {
+        return Vec::new();
     }
     let reason = parts.unopened.len();
     let notice = card::notice(app, t, usize::from(parts.body.width + HANG));
@@ -400,11 +392,10 @@ fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
     said
 }
 
-/// The place you're in, in `main`: what it is, its messages, and what's
-/// asked there.
-fn messages(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
-    let parts = Parts::of(app, t, main);
-    app.spots.pane(main, Pane::Text);
+/// The place you're in: what it is, its messages, and what's asked there.
+pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let parts = Parts::of(app, t, area);
+    app.spots.pane(area, Pane::Text);
     paint_targets(frame, &app.spots, parts.head_area, &parts.head);
     note_links(app, t, parts.head_area, &parts.head);
     let flow = message_rows(app, t, parts.body.width);
@@ -447,7 +438,7 @@ mod tests {
     use crate::tui::messages::tests::opened;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, lists_edge, screen};
+    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, screen};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -476,15 +467,15 @@ mod tests {
             &message(4, "shop", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
-        for row in ["│   ▌ you ", "│   ▌ fix the build", "│   ▌ and the docs"] {
+        for row in ["\n   ▌ you ", "\n   ▌ fix the build", "\n   ▌ and the docs"] {
             assert!(text.contains(row), "your bar beside {row:?}:\n{text}");
         }
-        assert!(text.contains("│   ✢ developer "), "{text}");
-        assert!(text.contains("│   │ Done."), "under its name: {text}");
-        assert!(text.contains("│   ❋ qa "), "each bot its spark: {text}");
-        assert!(text.contains("│   │ Checked."), "{text}");
+        assert!(text.contains("\n   ✢ developer "), "{text}");
+        assert!(text.contains("\n   │ Done."), "under its name: {text}");
+        assert!(text.contains("\n   ❋ qa "), "each bot its spark: {text}");
+        assert!(text.contains("\n   │ Checked."), "{text}");
         assert!(
-            text.contains("│     forge "),
+            text.contains("\n     forge "),
             "no mark for a notice: {text}"
         );
 
@@ -602,7 +593,7 @@ mod tests {
             "only the left button"
         );
         assert!(!click(&mut app, (x + 2, y).into()).is_empty());
-        assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+        assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
     }
 
     /// An ask's card, however tall it is for its room, is drawn whole, and
@@ -647,30 +638,6 @@ mod tests {
             }
         }
         assert!(filled > 0, "no card was as tall as its room");
-    }
-
-    #[test]
-    fn the_divider_is_drawn_where_you_dragged_it_and_lit_while_held() {
-        use crate::tui::mouse::tests::at;
-        use ratatui::crossterm::event::{MouseButton, MouseEventKind};
-        let mut app = in_shop();
-        app.update(crate::tui::app::Msg::Resized {
-            width: 120,
-            height: 32,
-        });
-        assert_eq!(lists_edge(&screen(&app, 120, 32)), Some(46));
-        app.mouse(at(MouseEventKind::Down(MouseButton::Left), 46, 9));
-        app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 41, 9));
-        let text = screen(&app, 120, 32);
-        assert_eq!(lists_edge(&text), Some(41), "{text}");
-        let t = Theme::color();
-        let held = buffer(&app, &t, 120, 32);
-        assert_eq!(held[(41, 9)].bg, t.accent.fg.unwrap(), "lit while held");
-        app.mouse(at(MouseEventKind::Up(MouseButton::Left), 41, 9));
-        let let_go = buffer(&app, &t, 120, 32);
-        assert_eq!(let_go[(41, 9)].bg, t.canvas.bg.unwrap());
-        assert_eq!(lists_edge(&screen(&app, 80, 24)), Some(35), "less in less");
-        assert_eq!(lists_edge(&screen(&app, 60, 20)), None, "none when narrow");
     }
 
     /// The step is counted in the rows the prompt leaves the chat.
@@ -723,13 +690,11 @@ mod tests {
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"
             );
-            let side = lists_edge(&text);
-            assert_eq!(side.is_some(), width >= 64, "{width}: {text}");
             // No message line is wider than the measure, however wide.
             let widest = rows
                 .iter()
                 .filter(|r| r.contains("sentence long enough"))
-                .map(|r| r.chars().skip(side.unwrap_or(0)).count())
+                .map(|r| r.chars().count())
                 .max()
                 .unwrap();
             assert!(widest <= 110, "{width}: a line of {widest} columns");

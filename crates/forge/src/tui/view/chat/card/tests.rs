@@ -8,7 +8,7 @@ use crate::tui::card_page::tests::{
     BIG, SMALL, asks_for, at, at_work, change, detailed, in_backlog, resize, row_of, rows,
 };
 use crate::tui::keys::tests::{hint_line, press};
-use forge_proto::{CardColumn, CardWorkflowRun, WorkflowStatus};
+use forge_proto::{CardWorkflowRun, WorkflowStatus};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
@@ -43,15 +43,16 @@ fn a_long_title_and_many_facts_wrap() {
         card.due = Some("2026-12-31".into());
     });
     assert_eq!(
-        top(&app, (91, 24)),
+        top(&app, (67, 24)),
         [
             "#84 Answer the thread on moving two hundred clients off",
             "spreadsheets by spring",
-            "backlog · ✢ developer · waits for #83 · workflow feature ·",
-            "high priority · labels export, orders · due 2026-12-31",
+            "csv-export · backlog · ✢ developer · waits for #83 ·",
+            "workflow feature · high priority · labels export, orders ·",
+            "due 2026-12-31",
         ]
     );
-    let wide = "backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
+    let wide = "csv-export · backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
                 labels export, orders · due 2026-12-31";
     assert_eq!(top(&app, (170, 40))[1..], [wide]);
 }
@@ -93,11 +94,13 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
             card.waits_for.clear();
             how(card);
         });
-        top(&app, BIG).remove(1)
+        let facts = top(&app, BIG).remove(1);
+        let its = facts.strip_prefix("csv-export · backlog · ");
+        its.expect("its project and column").to_string()
     };
-    assert_eq!(facts(&|card| card.assignee = None), "backlog · no bot");
+    assert_eq!(facts(&|card| card.assignee = None), "no bot");
     let yours = facts(&|card| card.assignee = Some(Actor::You));
-    assert_eq!(yours, "backlog · you");
+    assert_eq!(yours, "you");
     for (status, you_paused, says) in [
         (WorkflowStatus::Running, false, "workflow feature working"),
         (WorkflowStatus::Paused, true, "workflow feature paused"),
@@ -113,7 +116,7 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 you_paused,
             });
         });
-        assert_eq!(line, format!("backlog · ✢ developer · {says}"));
+        assert_eq!(line, format!("✢ developer · {says}"));
     }
 }
 
@@ -169,13 +172,13 @@ fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
     let app = in_backlog();
     let t = Theme::color();
     let drawn = buffer(&app, &t, 80, 24);
-    // `backlog · ✢ developer · waits for #83`, from the page's column 3 on, right of the list.
-    let fg = |x: u16| Some(drawn[(27 + x, 4)].fg);
-    assert_eq!(fg(3), t.muted.fg);
+    // `csv-export · backlog · ✢ developer · waits for #83`, from column 3 on.
+    let fg = |x: u16| Some(drawn[(3 + x, 3)].fg);
+    assert_eq!((fg(0), fg(13)), (t.muted.fg, t.muted.fg));
     let hue = avatar::hue(&app, &t, "developer").fg;
-    assert_eq!((fg(13), fg(15)), (hue, hue));
-    assert_eq!(fg(27), t.muted.fg);
-    assert_eq!(fg(37), t.accent.fg);
+    assert_eq!((fg(23), fg(25)), (hue, hue));
+    assert_eq!(fg(37), t.muted.fg);
+    assert_eq!(fg(47), t.accent.fg);
 }
 
 /// What a bot wrote in a card has its edge on every row and its marks
@@ -319,22 +322,5 @@ fn a_card_with_nothing_on_it_says_so() {
         page: crate::tui::messages::Page::new(Vec::new()),
     });
     let rows = rows(&app, SMALL);
-    assert_eq!(rows[5..7], ["", "     It has only its title."], "{rows:#?}");
-}
-
-/// The boards' names stand over the columns, not over a card: its project's
-/// is over the list beside it.
-#[test]
-fn no_boards_names_stand_over_a_card() {
-    use crate::tui::board::shown_tests::boards;
-    let mut app = in_backlog();
-    app.update(Msg::Board(BoardMsg::Boards(boards())));
-    let text = crate::tui::view::tests::screen(&app, 120, 24);
-    let row = text.lines().nth(3).expect("under a blank row");
-    assert!(row.starts_with("   csv-export "), "{text}");
-    assert!(row.contains("│   #84 Export button"), "{text}");
-    assert_eq!(
-        app.board.current().map(|c| c.column),
-        Some(CardColumn::Backlog)
-    );
+    assert_eq!(rows[4..6], ["", "     It has only its title."], "{rows:#?}");
 }

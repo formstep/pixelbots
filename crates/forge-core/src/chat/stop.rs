@@ -85,7 +85,7 @@ fn is_punctuation(c: char) -> bool {
 }
 
 /// `text` without the last line the TUI adds to what you write under a page
-/// (spec §17.3), such as `from board · #61`: you didn't write it.
+/// (spec §17.3), such as `from projects · #61`: you didn't write it.
 fn without_page_line(text: &str) -> &str {
     match text.trim_end().rsplit_once('\n') {
         Some((yours, last)) if is_page_line(last) => yours,
@@ -100,6 +100,9 @@ fn is_page_line(line: &str) -> bool {
     };
     match page.split_once(" · ") {
         None => ["projects", "board", "files", "factory", "settings"].contains(&page),
+        Some(("projects", file)) if file.starts_with("file ") => {
+            file.strip_prefix("file ").is_some_and(number)
+        }
         Some(("projects" | "board", card)) => card.strip_prefix('#').is_some_and(number),
         Some(("factory", "runs" | "log")) => true,
         Some(("factory", run)) => run.strip_prefix("run #").is_some_and(number),
@@ -221,12 +224,23 @@ mod tests {
             assert_eq!(told("all", &asks), None, "{line}");
             assert_eq!(told("all", line), None, "{line}");
         }
-        // The TUI writes it once a project is one page (ADR 54).
-        let from_a_card = "@all stop\nfrom projects · #61";
-        assert_eq!(told("all", from_a_card), Some(Stop::Everyone));
+        // A TUI from before a project was one page (ADR 54) writes these.
+        for line in ["from board", "from board · #61"] {
+            let stop = format!("@all stop\n{line}");
+            assert_eq!(told("all", &stop), Some(Stop::Everyone), "{line}");
+        }
         for text in [
             "@all stop\nfrom projects · #",
             "@all stop\nfrom projects · csv-export",
+            "@all stop\nfrom projects · file",
+            "@all stop\nfrom projects · file ",
+            "@all stop\nfrom projects · file x",
+            "@all stop\nfrom projects · file websites.md",
+            "@all stop\nfrom projects · file 7 version 3",
+            "@all stop\nfrom projects · file #7",
+            "@all stop\nfrom projects · 7",
+            "@all stop\nfrom board · file 7",
+            "@all stop\nfrom files · file 7",
             "@all stop from board",
             "@all stop\nfrom board · #61 please",
             "@all stop\nfrom board · #61\nplease",

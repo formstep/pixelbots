@@ -14,17 +14,22 @@ const AS_BEFORE: &str = "
     UPDATE cards SET project = CASE number WHEN 1 THEN NULL ELSE 'app' END
         WHERE project = 'test-factory';
     UPDATE runs SET project = NULL;
+    DROP TABLE project_file_versions;
+    DROP TABLE project_files;
     DROP TABLE projects;
     DROP TABLE card_copies;
     DROP TABLE card_checkouts;
     DROP TABLE card_arrivals;
     DROP TABLE cards_held;
     ALTER TABLE messages DROP COLUMN news;
+    ALTER TABLE messages DROP COLUMN limit_resets_at;
+    ALTER TABLE runs DROP COLUMN limit_over_at;
     ALTER TABLE watched_refs RENAME COLUMN folder TO project;
     ALTER TABLE file_changes DROP COLUMN shown;
     ALTER TABLE file_changes DROP COLUMN added;
     ALTER TABLE file_changes DROP COLUMN removed;
     ALTER TABLE run_steps DROP COLUMN result;
+    ALTER TABLE runs DROP COLUMN setup;
     PRAGMA user_version = 40;
 ";
 

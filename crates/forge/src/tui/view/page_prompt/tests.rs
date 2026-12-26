@@ -2,9 +2,9 @@
 //! while and after you write, and the page over it.
 
 use super::*;
-use crate::tui::app::{Msg, Screen};
+use crate::tui::app::Msg;
 use crate::tui::composer::Posted;
-use crate::tui::keys::board::tests::on_board;
+use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, starts, type_text};
 use crate::tui::mouse::tests::click;
 use crate::tui::page_prompt::tests::{self as pages, PAGES, send, started, written};
@@ -35,10 +35,10 @@ fn prompt(app: &App, t: &Theme, size: (u16, u16)) -> [String; 2] {
     [row(&drawn, area.y - 1), text]
 }
 
-/// What's said on a rule, from the left.
+/// What's said on a rule, from the left. A divider over it may end in it.
 fn words(rule: &str) -> Vec<String> {
     let words = rule
-        .split('─')
+        .split(['─', '┴'])
         .map(str::trim)
         .filter(|said| !said.is_empty());
     words.map(ToString::to_string).collect()
@@ -60,16 +60,15 @@ fn it_says_whom_you_would_ask_and_about_what() {
     for (name, page, _) in PAGES {
         let says = match name {
             "all projects" => "Ask lead for something · @ another bot · / commands",
-            "the board" => "Ask lead about #64 · @ another bot",
+            "a project" => "Ask lead about #64 · @ another bot",
+            "a project's files" => "Ask lead about this file · @ another bot",
             "runs" => "Ask lead about run #1 · @ another bot",
             _ => ask,
         };
         let app = sized(page(), SMALL);
         for t in [Theme::color(), Theme::plain()] {
             let rows = prompt(&app, &t, SMALL);
-            // Without color the edge between two panes joins the rule.
-            let rule = rows[0].replace('┴', "─");
-            assert_eq!(rule, "─".repeat(80), "{name}");
+            assert_eq!(rows[0], "─".repeat(80), "{name}");
             assert_eq!(rows[1], format!("{EDGE}{says}"), "{name}");
         }
     }
@@ -107,18 +106,13 @@ fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it(
     }
 }
 
-/// At 80×24 the board's strip needs 18 rows, and the prompt has two of the
-/// body's 20 whether you write a line there or not.
+/// It has two of the body's 20 whether you write a line there or not.
 #[test]
-fn it_takes_two_rows_at_80_by_24_and_the_board_keeps_its_strip() {
+fn it_takes_two_rows_at_80_by_24_until_what_you_write_needs_more() {
     for app in [on_board(), written(on_board(), "split it")] {
-        let mut app = sized(app, SMALL);
-        app.board.column = 2;
+        let app = sized(app, SMALL);
         let whole = crate::tui::view::body(&app);
         assert_eq!(whole.height - page(&app, whole).height, 2);
-        let text = screen(&app, 80, 24);
-        let strip = "\n   then        #63 starts when #61 is done\n";
-        assert!(text.contains(strip), "{text}");
     }
     let mut tall = written(on_board(), "split it");
     type_text(
@@ -141,7 +135,7 @@ fn while_you_write_its_rule_names_what_it_is_about_and_not_where_you_are() {
             assert_eq!(posted, format!("look at it\n{about}"), "{name}: posted");
             for t in [Theme::color(), Theme::plain()] {
                 let [rule, text] = prompt(&app, &t, size);
-                let said = words(&rule.replace('┴', "─"));
+                let said = words(&rule);
                 assert_eq!(said, Vec::from_iter(number(about)), "{name}: {rule}");
                 assert_eq!(text, format!("{EDGE}look at it"), "{name}");
             }
@@ -243,7 +237,7 @@ fn a_long_line_on_the_rule_leaves_the_number_whole_at_60_columns() {
     let app = sized(app, (60, 20));
     for t in [Theme::color(), Theme::plain()] {
         let [rule, _] = prompt(&app, &t, (60, 20));
-        let said = words(&rule.replace('┴', "─"));
+        let said = words(&rule);
         assert_eq!(said.len(), 2, "{rule}");
         assert!(said[0].starts_with("starts developer, lead"), "{rule}");
         assert!(rule.ends_with("─ #64 ──"), "{rule}");
@@ -359,9 +353,7 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
 fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
     let ids = |bots: &[&str]| bots.iter().map(ToString::to_string).collect::<Vec<_>>();
     let said = |bots: &[&str], asked: &[&str]| {
-        let mut page = on_board();
-        page.open("all");
-        let mut app = written(page, "@all @developer look");
+        let mut app = written(pages::on_files(), "@all @developer look");
         confirm(&mut app, &["developer", "lead"]);
         let message = app.outgoing().expect("everyone's");
         press(&mut app, KeyCode::Enter);
@@ -472,8 +464,7 @@ fn every_pages_footer_says_how_to_write_at_80_columns() {
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().expect("a footer");
         assert!(
-            footer.starts_with("   ⏎ send   esc back to the page")
-                || footer.starts_with("   ⏎ send   esc its cards"),
+            footer.starts_with("   ⏎ send   esc back"),
             "{name}: {footer} of {}",
             hint_line(&app)
         );
@@ -523,7 +514,7 @@ fn the_chat_has_the_prompt_the_pages_have() {
         let whole = crate::tui::view::body(&app);
         let left = page(&app, whole);
         assert!(left.height < whole.height);
-        app.show(Screen::Chat, Focus::Typing);
+        app.go_to_chat("shop", Focus::Typing);
         assert_eq!(composer_area(&app, size.0, size.1), area, "{size:?}");
         assert_eq!(page(&app, whole), left, "{size:?}");
         let [rule, there] = prompt(&app, &t, size);

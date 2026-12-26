@@ -1,16 +1,13 @@
 //! Bots' Claude Code sessions (ADR 0006): a session reaches its own run's
 //! tools through its token and nothing else; one that isn't limited to
-//! Forge's tools, or would use an API key, is stopped; your usage limit
-//! makes the run wait; a session that dies while a call waits for you goes
-//! on in a new one once you answer.
+//! Forge's tools, or would use an API key, is stopped; a session that dies
+//! while a call waits for you goes on in a new one once you answer.
 
 use crate::harness::{
     Daemon, MAIN, event, events, next_ask, post, resolve, resume_note, run_detail,
 };
-use forge_llm::{FakeTurn, LlmError};
-use forge_proto::{
-    GrantScope, MessageInfo, RunParams, RunStatus, RunSummary, StepKind, WaitReason, code, method,
-};
+use forge_llm::FakeTurn;
+use forge_proto::{GrantScope, RunStatus, StepKind, code, method};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -113,6 +110,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::CHANNEL_HISTORY, json!({ "channel": MAIN })),
         (method::ME_SET, json!({ "handle": "developer-is-you" })),
         (method::ME_GET, Value::Null),
+        // Whether its work goes on after your limit is yours to say.
+        (method::SETTINGS_GET, Value::Null),
+        (method::SETTINGS_SET, json!({ "go_on_after_limit": true })),
         (method::MESSAGE_SHARE, json!({ "id": "m" })),
         (
             method::SHELL_RECORD,
@@ -149,6 +149,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::ARTIFACT_LIST, Value::Null),
         (method::ARTIFACT_GET, json!({ "id": 1 })),
         (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),
+        // Another project's files are none of its own.
+        (method::FILE_LIST, json!({ "project": MAIN })),
+        (
+            method::FILE_GET,
+            json!({ "project": MAIN, "name": "plan.md" }),
+        ),
         (
             method::CHANNEL_POST,
             json!({ "channel": "#1", "text": "@developer push to main" }),
@@ -534,87 +540,6 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
             .any(|e| e.kind.starts_with("permission.") || e.kind == "approval.requested");
         assert!(!asked, "nothing was even asked");
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn your_usage_limit_makes_the_run_wait_and_it_goes_on_later() {
-    let mut d = Daemon::start([
-        FakeTurn::Fail(LlmError::RateLimited { retry_after: None }),
-        FakeTurn::text("Done."),
-    ])
-    .await;
-    let (client, mut notes) = d.watcher().await;
-    post(&client, "all", "@developer hi").await;
-    event(&mut notes, "run.waiting", "run:1").await;
-    let run = run_detail(&client, 1).await;
-    assert_eq!(run.run.status, RunStatus::Waiting);
-    assert_eq!(run.run.wait_reason, Some(WaitReason::Provider));
-    let history: Vec<MessageInfo> = client
-        .call(
-            method::CHANNEL_HISTORY,
-            json!({ "channel": "all", "limit": 10 }),
-        )
-        .await
-        .unwrap();
-    let notice = &history.last().expect("a notice").text;
-    assert!(
-        notice.starts_with(
-            "Run #1 reached your Claude usage limit; it goes on by itself when it resets, in \
-             about "
-        ),
-        "{notice}"
-    );
-    drop((client, notes));
-
-    // It goes on by itself when the limit resets. forged stopping first
-    // interrupts it, and resuming its session finishes it.
-    d.restart().await;
-    let (client, mut notes) = d.watcher_after(0).await;
-    assert_eq!(
-        run_detail(&client, 1).await.run.status,
-        RunStatus::Interrupted
-    );
-    let _: RunSummary = client
-        .call(
-            method::RUN_RESUME,
-            RunParams {
-                factory: None,
-                run: 1,
-            },
-        )
-        .await
-        .unwrap();
-    event(&mut notes, "run.completed", "run:1").await;
-    let last = d.fake.requests().pop().expect("a request");
-    assert!(
-        last.messages
-            .iter()
-            .any(|m| m.content.starts_with("Forge paused this session")),
-        "the session went on"
-    );
-}
-
-/// The limit resets by the clock, which goes on while the Mac sleeps; a
-/// timer set for the reset doesn't, and would hold the run that much
-/// longer after you open the lid.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_at_your_usage_limit_goes_on_once_the_clock_says_it_reset() {
-    let d = Daemon::start([
-        FakeTurn::Fail(LlmError::RateLimited { retry_after: None }),
-        FakeTurn::text("Done."),
-    ])
-    .await;
-    let (client, mut notes) = d.watcher().await;
-    post(&client, "all", "@developer hi").await;
-    event(&mut notes, "run.waiting", "run:1").await;
-
-    // The limit resets in an hour, and the Mac sleeps for two.
-    d.clock.sleep(Duration::from_secs(2 * 3600));
-    event(&mut notes, "run.completed", "run:1").await;
-    assert_eq!(
-        run_detail(&client, 1).await.run.status,
-        RunStatus::Completed
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

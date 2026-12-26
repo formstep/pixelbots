@@ -4,10 +4,9 @@
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
 in [columns of its own](#columns-of-your-own).
-In the TUI they're listed on the project's page, in the `projects` tab; `b` there shows them in columns,
-and so does the Board tab (`/board`), where `p` shows the next project's and `P` the one before. To
-add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what you want done
-with the card you're on. Or from a shell:
+In the TUI a project opens on them, in the `projects` tab: the arrows move from card to card, and `⏎`
+opens one. To add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what
+you want done with the card you're on. Or from a shell:
 
 ```sh
 forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high
@@ -42,7 +41,7 @@ Writing `#41` in a message gives each bot you ask that card to read. If you name
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
 on it there.
 
-**You can write on a card.** In the TUI, go to it in its project's list and press `tab`: the prompt says whether
+**You can write on a card.** In the TUI, open it and press `tab`: the prompt says whether
 your message starts somebody before you send it. Or from a shell:
 
 ```sh
@@ -175,10 +174,6 @@ A column's id is its name in small letters with dashes, `draft-it`, unless you g
 draft-it`; `forge card list`
 shows them. To rename a column, give it the id it had, and its cards stay in it. Take a column
 away, and its cards show in the first one that acts the same; put it back, and so are they.
-
-Under each column's name the board says what a card that comes into it starts: `starts a card's
-bot`, or the bot of a routine that's on before it, `starts writer, a card's bot`. It names a
-routine that waits there and is off, too: `off: draft-posts`.
 
 A factory from before had its columns in a file, `boards.toml`. Forge refuses a factory that still
 has one, and says which commands give each board its columns again before you delete the file.

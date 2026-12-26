@@ -1,8 +1,9 @@
 //! How much of your subscriptions' limits is used
-//! (docs/design/usage-limits-screens.md): the rows over what the day used,
+//! (docs/design/usage-limits-screens.md): the rows over what the week used,
 //! and the words on the list's line once one runs out. A limit whose reset
 //! has passed says so until it's read again, and warns of nothing.
 
+use crate::tui::after_limit::Switch;
 use crate::tui::app::App;
 use crate::tui::view::Theme;
 use crate::tui::view::rows::Row;
@@ -15,7 +16,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The columns after a limit's name. What's used ends where the tokens end
-/// in the day's tables under it.
+/// in the week's table under it.
 const USED: usize = 9;
 const RESETS: usize = 16;
 
@@ -205,20 +206,22 @@ impl Said<'_> {
     }
 }
 
-/// What becomes of the runs that wait for a limit to reset, if any do.
+/// What becomes of the runs that wait for a limit to reset, if any do: as
+/// your switch in Settings is now, and nothing until that's known.
 fn waiting(app: &App) -> Option<String> {
     let waits = |run: &&forge_proto::RunSummary| {
         run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Provider)
     };
     let runs: Vec<u64> = app.runs.iter().filter(waits).map(|r| r.number).collect();
-    Some(match runs[..] {
-        [] => return None,
-        [run] => format!("Run #{run} goes on by itself once the limit resets."),
-        _ => format!(
-            "{} runs go on by themselves once the limit resets.",
-            runs.len()
-        ),
-    })
+    let all = runs.len();
+    let then = match (runs.as_slice(), &app.after_limit.switch) {
+        ([], _) | (_, Switch::Loading | Switch::Failed(_)) => return None,
+        ([run], Switch::GoesOn) => format!("Run #{run} goes on by itself"),
+        (_, Switch::GoesOn) => format!("{all} runs go on by themselves"),
+        ([run], Switch::AsksYou) => format!("Forge asks you about run #{run}"),
+        (_, Switch::AsksYou) => format!("Forge asks you about {all} runs"),
+    };
+    Some(format!("{then} once the limit resets."))
 }
 
 #[cfg(test)]

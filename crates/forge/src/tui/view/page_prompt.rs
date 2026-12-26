@@ -12,7 +12,7 @@ use super::on_rule::{self, AtRight};
 use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
-use crate::tui::app::{App, Focus};
+use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
@@ -123,7 +123,8 @@ fn rule_says(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, page: Rect
         after: on_rule::TO_THE_EDGE,
     });
     let right = about.or_else(|| chat::newer(app, t, page));
-    on_rule::say(frame, app, t, rule, right, |room| {
+    let before = chat::previous(app, t, page);
+    on_rule::say(frame, app, t, rule, (before, right), |room| {
         said(app, t, writing, room)
     });
 }
@@ -175,6 +176,10 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         Said::Gone { card, project } => {
             let gone = format!("#{card} is no longer in {}", clean(project));
             return Line::styled(tail_cut(&gone, width), t.muted);
+        }
+        Said::FileRemoved => {
+            let says = "that file was removed · its versions stay 30 days";
+            return Line::styled(tail_cut(says, width), t.muted);
         }
         Said::Sent { channel, posted } => (channel, posted),
     };
@@ -251,36 +256,34 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
     fits.unwrap_or_else(|| line(None, &here))
 }
 
-/// What you could write under a page, while nothing is: on a board with no
-/// card, what brings it one.
+/// What you could write under a page, while nothing is.
 pub(super) fn placeholder(app: &App, about: About) -> String {
     if app.saying_whats_missing().is_some() {
         return "What's missing?".into();
     }
-    if let About::Card(card) = about {
-        return on_card(app, app.stage(card));
-    }
-    let card = if app.on_bare_board() {
-        " for a card"
-    } else {
-        ""
+    let of = match about {
+        About::Card(card) => return on_card(app, app.stage(card)),
+        About::Project(None) if app.screen == Screen::About => {
+            format!(" about {}, or to change it", clean(&app.current))
+        }
+        About::Project(None) if app.screen == Screen::ProjectFiles => " for something".into(),
+        About::Project(None) => return in_a_project(app),
+        About::ProjectFile(_) => " about this file".into(),
+        _ => about
+            .picked()
+            .map_or_else(String::new, |picked| format!(" about {picked}")),
     };
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
-        return format!("@ a bot to ask it{card}");
+        return "@ a bot to ask it".into();
     };
     if about == About::Projects {
         return for_something(app, &lead);
     }
-    let picked = about.picked().map(|picked| format!(" about {picked}"));
-    let of = picked.unwrap_or_else(|| card.into());
-    if app.bots.len() == 1 {
-        return format!("Ask {lead}{of}");
-    }
-    format!("Ask {lead}{of} · @ another bot")
+    format!("Ask {lead}{of}{}", another_bot(app))
 }
 
-/// What you could write in a project's own chat, which its lead reads: with
-/// no card in it, what brings it one.
+/// What you could write in a project's own chat, or under its rows: with no
+/// card in it, what brings it one.
 pub(super) fn in_a_project(app: &App) -> String {
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
         return "Ask for something · @ a bot · / commands".into();

@@ -211,7 +211,7 @@ fn the_key_that_stops_a_run_never_stops_the_next_one() {
 #[test]
 fn a_run_is_only_kept_to_while_the_page_is_open() {
     let mut app = acme();
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     app.factory = FactoryPage::default();
     let runs = app.runs.iter().filter(|r| r.status.is_active()).cloned();
     let runs: Vec<_> = runs.collect();
@@ -269,7 +269,7 @@ fn the_key_that_switches_a_routine_never_switches_the_next_one() {
     // What came of it stays while you move, and goes with the page.
     press(&mut app, KeyCode::Up);
     assert!(app.factory_items().contains(&line));
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     app.show(Screen::Factory, Focus::Within);
     assert!(!app.factory_items().contains(&line));
 }
@@ -296,7 +296,7 @@ fn a_run_you_read_stays_whatever_else_is_done() {
     assert!(!app.factory_items().contains(&line), "you left it");
     app.pick_item_of_factory(Item::Run(179));
     app.factory.picked = Some(line.clone());
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     app.show(Screen::Factory, Focus::Within);
     assert_ne!(app.factory_item(), Some(line), "it was only there for you");
     // A routine that trips over it doesn't take its place.

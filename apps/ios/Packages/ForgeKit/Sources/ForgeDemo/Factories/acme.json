@@ -316,7 +316,7 @@
       "status": "running", "wait_reason": null, "authorization": "you_confirmed",
       "mode": "interactive", "created_at_ms": 1798108920000, "updated_at_ms": 1798108925000,
       "error": null, "tokens_in": 18000, "tokens_out": 2000, "project": "shop", "card": null,
-      "tainted": false, "taint_sources": [], "routine": null,
+      "card_title": null, "tainted": false, "taint_sources": [], "routine": null,
       "asked": "The docs site shows a 404 on /export. Find out why.", "said": null
     },
     {
@@ -324,6 +324,7 @@
       "status": "waiting", "wait_reason": "permission", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108260000, "updated_at_ms": 1798108280000,
       "error": null, "tokens_in": 131000, "tokens_out": 9000, "project": "csv-export", "card": 61,
+      "card_title": "Export endpoint GET /orders.csv",
       "tainted": false, "taint_sources": [], "routine": null, "asked": null, "said": null
     },
     {
@@ -331,14 +332,16 @@
       "status": "waiting", "wait_reason": "you", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798107600000, "updated_at_ms": 1798107620000,
       "error": null, "tokens_in": 64000, "tokens_out": 6000, "project": "csv-export", "card": 62,
+      "card_title": "Export button",
       "tainted": false, "taint_sources": [], "routine": null, "asked": null, "said": null
     },
     {
       "number": 149, "id": "01JFW6ZK3T0000000000000149", "bot": "lead", "channel": "all",
       "status": "completed", "wait_reason": null, "authorization": "routine", "mode": "autonomous",
       "created_at_ms": 1798047840000, "updated_at_ms": 1798047900000, "error": null,
-      "tokens_in": 21000, "tokens_out": 1000, "project": "shop", "card": null, "tainted": false,
-      "taint_sources": [], "routine": "board-summary", "asked": null,
+      "tokens_in": 21000, "tokens_out": 1000, "project": "shop", "card": null,
+      "card_title": null, "tainted": false, "taint_sources": [], "routine": "board-summary",
+      "asked": null,
       "said": "The board has 2 cards in progress and nothing blocked."
     },
     {
@@ -346,7 +349,7 @@
       "status": "failed", "wait_reason": null, "authorization": "you_confirmed",
       "mode": "interactive", "created_at_ms": 1798041540000, "updated_at_ms": 1798041720000,
       "error": "playwright exited 1", "tokens_in": 33000, "tokens_out": 2000, "project": "shop",
-      "card": null, "tainted": false, "taint_sources": [], "routine": null,
+      "card": null, "card_title": null, "tainted": false, "taint_sources": [], "routine": null,
       "asked": "Check the export in Safari", "said": null
     },
     {
@@ -354,6 +357,7 @@
       "status": "completed", "wait_reason": null, "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798037400000, "updated_at_ms": 1798039200000,
       "error": null, "tokens_in": 210000, "tokens_out": 14000, "project": "csv-export", "card": 58,
+      "card_title": "Paginate GET /orders",
       "tainted": false, "taint_sources": [], "routine": null, "asked": null,
       "said": "Paginated GET /orders, with 3 tests."
     }
@@ -614,17 +618,6 @@
   },
   "usage.summary": {
     "daily_tokens": 2000000, "today": { "tokens": 412000, "runs": 7 },
-    "by_bot": [
-      { "name": "developer", "tokens": 164000, "runs": 3 },
-      { "name": "designer", "tokens": 121000, "runs": 2 },
-      { "name": "ops", "tokens": 127000, "runs": 2 }
-    ],
-    "by_start": [{ "name": null, "tokens": 412000, "runs": 7 }],
-    "by_card": [
-      { "card": 61, "title": "Export endpoint GET /orders.csv", "tokens": 164000, "runs": 3 },
-      { "card": 62, "title": "Export button", "tokens": 121000, "runs": 2 },
-      { "card": null, "title": null, "tokens": 127000, "runs": 2 }
-    ],
     "week": [
       { "from_ms": 1797811200000, "tokens": 903000, "runs": 14 },
       { "from_ms": 1797897600000, "tokens": 1210000, "runs": 19 },

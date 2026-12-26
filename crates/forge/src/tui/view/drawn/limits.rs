@@ -1,11 +1,12 @@
 //! Your limits on the factory page (docs/design/usage-limits-screens.md),
-//! the list and usage opened, beside the sketch's rows. To print them:
+//! the list and usage opened; the page where all is well is held to its
+//! sketch by `usage`. To print them:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
 //! ```
 
-use super::{assert_holds, buffer, rows};
+use super::{buffer, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::theme::Theme;
@@ -24,7 +25,7 @@ type State = (
 
 /// The smallest window, the usual one, and one with the list and usage side
 /// by side.
-const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
+pub(super) const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
 
 const MINUTE: i64 = 60_000;
 
@@ -151,7 +152,7 @@ fn claude(app: &mut App, change: impl FnOnce(&mut ProviderLimits, &mut LimitsRea
 
 /// `shown` with the weekday the weeks reset on, four days from now, as it's
 /// sketched.
-fn on_a_tuesday(shown: Vec<String>) -> Vec<String> {
+pub(super) fn on_a_tuesday(shown: Vec<String>) -> Vec<String> {
     let day = today().checked_add(jiff::Span::new().days(4));
     let day = day.expect("a day").strftime("%a").to_string();
     let resets = format!("{} 10:00", day.to_lowercase());
@@ -196,34 +197,7 @@ fn your_limits_as_drawn() {
                 for said in *says {
                     assert!(page.contains(said), "{name}, {size:?}: no {said:?}: {page}");
                 }
-                if *name == "All well" && size.0 == 80 {
-                    assert_holds(&shown, USAGE_OPENED, name);
-                }
             }
         }
     }
 }
-
-/// 80×24, all well, down to the footer.
-const USAGE_OPENED: &str = "   \
-   Your limits · all your use counts, also outside Forge
-
-   Claude                                                used          resets
-   session                                                47%  tomorrow 01:00
-   week                                                   49%       tue 10:00
-   week, Fable                                            41%       tue 10:00
-
-   Usage today
-   412k of 2M tokens
-
-   by bot                                              tokens    share   runs
-   ✢ developer                                           238k      58%     14
-   ❋ designer                                            121k      29%      9
-   ✽ reviewer                                             41k      10%     12
-   ✺ qa                                                   12k       3%      1
-
-   by what started it                                  tokens    share   runs
-   … 16 more lines · pgdn
-────────────────────────────────────────────────────────────────────────────────
-   Ask lead · @ another bot
-────────────────────────────────────────────────────────────────────────────────";

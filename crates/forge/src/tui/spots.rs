@@ -8,8 +8,7 @@ use super::app::Part;
 use super::dialog::form::Line as FormLine;
 use super::factory;
 use super::folds;
-use super::overview;
-use super::project;
+use super::project::At;
 use super::settings::lines::Line;
 use super::tabs::Tab;
 use super::waiting::Item;
@@ -30,25 +29,23 @@ pub enum Target {
     BotChat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
+    /// A project's file named in a chat, by its number: it opens.
+    WrittenFile(u64),
     /// The run a card started, by its number, on the factory page.
     Run(u64),
-    /// Another project's board, by the project's name.
-    Board(String),
     /// The line that counts what a run did.
     Steps(folds::Line),
     /// The chat's newest message, from above it.
     Newest,
+    /// Your message before what's on screen.
+    Previous,
     /// What the card asks for, from below it on its page.
     Text,
-    /// What the project is about, at the chat's top, where it's long.
-    About,
     /// What's out of view here: the wheel turned this many notches brings
     /// it in.
     More(isize),
     /// A line of the list of what you could write, by what it writes.
     Offer(String),
-    /// The edge of a project's list, which you can drag.
-    Edge,
     /// What you write: where its text stands and the first of its rows
     /// shown.
     Composer {
@@ -70,18 +67,20 @@ pub enum Listed {
     /// A line of the factory page's list.
     Factory(factory::Item),
     Item(Item),
-    /// A column of the board, from the left.
+    /// A row over a project's cards.
+    Row(At),
+    /// A column of a project's cards, from the left.
     Column(usize),
     Card(u64),
     File(u64),
+    /// A file of the open project, by its number.
+    ProjectFile(u64),
     Run(u64),
     /// An event in the log, by its sequence number.
     Event(i64),
     Memory(i64),
-    /// An entry of the page of all projects.
-    Overview(overview::Lit),
-    /// A row of a project's list.
-    Project(project::Lit),
+    /// A project of the page of them all, by its name.
+    Overview(String),
     Setting(Line),
 }
 
@@ -123,8 +122,8 @@ pub enum List {
     Memories,
     /// The projects of the page of them all.
     Overview,
-    /// A project's cards by column, under its name.
-    Project,
+    /// The files of the open project.
+    ProjectFiles,
     Runs,
     Waiting,
 }

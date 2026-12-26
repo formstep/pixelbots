@@ -18,10 +18,12 @@ mod methods;
 mod notices;
 pub mod paths;
 mod program;
+mod project_files;
 mod projects;
 mod reader;
 mod routines;
 mod secrets;
+mod settings;
 mod setups;
 mod status;
 mod templates;
@@ -72,6 +74,9 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
+pub use project_files::{
+    FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
+};
 pub use projects::{
     FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
     ProjectChangeParams, ProjectInfo, ProjectNewParams,
@@ -86,6 +91,7 @@ pub use routines::{
     RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
 };
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
+pub use settings::MacSettings;
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
     SetupState,
@@ -103,7 +109,7 @@ pub use templates::{
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
-pub use usage::{UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
+pub use usage::{UsageSummary, UsageSummaryParams, Used, UsedInDay};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 pub use workflows::{
     WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,
@@ -112,11 +118,20 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 30;
 /// The protocol of the oldest client this build's forged still serves.
 ///
-/// 27 has `usage.limits`, which an older forged doesn't know and an older
-/// client does without: it's still served.
+/// 30: a run may wait for your word that it may go on, your Claude limit
+/// having reset (wait reason `go_on`), which an older client can't read.
+/// `settings.get` and `settings.set` are new, which an older forged doesn't
+/// know, and a message says when your limit resets (`limit_resets_at_ms`).
+/// 29: `usage.summary` no longer tells the day's use apart (`by_bot`,
+/// `by_start` and `by_card` are gone), which an older client can't read.
+/// `run.list` says the title of the card a run works on (`card_title`).
+/// 28 has `file.list` and `file.get`, which an older forged doesn't know,
+/// and a `project` in `usage.summary`, which an older forged doesn't heed:
+/// it answers for the whole factory.
+/// 27 has `usage.limits`, which an older forged doesn't know.
 /// 26: your yes to a finished card brings its work in, which an older client
 /// can't read: a card says how far that got (`coming`) or that your checkout
 /// is on no branch (`on_no_branch`), `card.show` which copy a card gets
@@ -205,7 +220,7 @@ pub const PROTOCOL_VERSION: u32 = 27;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 26;
+pub const MIN_PROTOCOL_VERSION: u32 = 30;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {
@@ -251,6 +266,21 @@ pub(crate) mod testing {
         assert_eq!(&serde_json::to_value(value).expect("it's sent"), wire);
         let read: T = serde_json::from_value(wire.clone()).expect("it's read");
         assert_eq!(&read, value);
+    }
+
+    /// The methods a paired phone may call, as the relay's spec lists them
+    /// (§5.4); it's refused the rest.
+    pub(crate) fn what_a_phone_may_call() -> Vec<&'static str> {
+        let spec = include_str!("../../../docs/spec-relay.md");
+        let (_, section) = spec
+            .split_once("### 5.4 What a phone may call")
+            .expect("the section");
+        section
+            .lines()
+            .filter(|line| line.starts_with("| Read |") || line.starts_with("| Write |"))
+            .take(2)
+            .flat_map(|line| line.split('`').skip(1).step_by(2))
+            .collect()
     }
 
     /// What a peer that says only `wire` is taken to mean.

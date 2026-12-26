@@ -12,7 +12,6 @@ use super::{HANG, Theme, arrival, card, steps};
 use crate::tui::app::App;
 use crate::tui::folds::Line;
 use crate::tui::messages::{Author, ChatLog, Entry, Older, Spot};
-use crate::tui::project::Right;
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
@@ -37,9 +36,9 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         width,
         level: app.level_here(),
     };
-    match app.right() {
-        Some(Right::Card(number)) => on_card(page, number),
-        Some(Right::Chat) | None => in_a_chat(page),
+    match app.card_page() {
+        Some(number) => on_card(page, number),
+        None => in_a_chat(page),
     }
 }
 
@@ -67,7 +66,7 @@ fn said_here(page: Page<'_>) -> Flow {
 /// on it, and last what you wrote that its bot has yet to read.
 fn on_card(page: Page<'_>, number: u64) -> Flow {
     let Page { app, t, width, .. } = page;
-    // A card that has left its project isn't lit, so what's missing comes.
+    // A card that has left its project closes, so what's missing comes.
     let here = app.board.card(number).filter(|_| app.has_all_of(number));
     let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
     let Some(card) = here else {
@@ -441,7 +440,7 @@ impl<'a> Talk<'a> {
         if let Some(under) = did.under.filter(|_| !self.page.details()) {
             let calls = app.activity.between(did.run, did.from, did.until);
             let calls: Vec<_> = calls.collect();
-            if let Some(row) = steps::told(&calls, did.earlier, t, width) {
+            if let Some(row) = steps::told(app, &calls, did.earlier, t, width) {
                 let run = did.run.to_string();
                 self.flow.count(Line { run, under }, row);
             }
@@ -525,11 +524,11 @@ mod tests {
     pub fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");
-        let above = text.lines().take(usize::from(composer.y));
-        let rows = above.filter_map(|row| row.split_once('│'));
-        let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
-        // A blank row is over both sides of a project's page.
-        let mut rows: Vec<String> = rows.skip_while(String::is_empty).collect();
+        let above = text.lines().take(usize::from(composer.y) - 1);
+        // Under the header and the chat's name.
+        let rows = above.skip_while(|row| !row.ends_with(" · chat")).skip(1);
+        let rows = rows.skip_while(|row| row.is_empty()).map(String::from);
+        let mut rows: Vec<String> = rows.collect();
         while rows.last().is_some_and(String::is_empty) {
             rows.pop();
         }

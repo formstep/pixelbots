@@ -3,6 +3,7 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
+use crate::cards::CAN_GO_ON;
 use crate::text::{LEADS_CHAT, at_place, clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
@@ -47,6 +48,25 @@ pub fn doesnt_start(run: &RunSummary) -> bool {
     run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Start)
 }
 
+/// The runs that ask whether they may go on, by number: your Claude limit
+/// stopped them and has reset, and the switch in Settings has them ask.
+pub fn may_go_on(runs: &[RunSummary]) -> Vec<&RunSummary> {
+    by_number(runs, |r| asks_to_go_on(r.status, r.wait_reason))
+}
+
+/// Whether a run that stands so waits for your word that it may go on.
+pub fn asks_to_go_on(status: RunStatus, wait: Option<WaitReason>) -> bool {
+    status == RunStatus::Waiting && wait == Some(WaitReason::GoOn)
+}
+
+/// What a run waits for, where its details are said: `waits: budget`.
+pub fn waits(why: WaitReason) -> String {
+    match why {
+        WaitReason::GoOn => CAN_GO_ON.into(),
+        why => format!("waits: {why}"),
+    }
+}
+
 fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&RunSummary> {
     let mut found: Vec<_> = runs.iter().filter(|r| which(r)).collect();
     found.sort_unstable_by_key(|r| r.number);
@@ -57,6 +77,9 @@ fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&R
 pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of its own, as it \
                                 can after an update of Claude Code. The run goes on by itself \
                                 once Claude Code starts.";
+
+/// What a run that your Claude limit stopped asks once it has reset.
+pub const MAY_GO_ON: &str = "Claude's limit has reset: may it go on?";
 
 /// A run that waits on you among the asks `forge approval list` prints,
 /// with the commands that answer it. The asks' id column stays blank: a
@@ -69,6 +92,11 @@ pub fn waiting_line(r: &RunSummary) -> String {
         return format!(
             "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
              · forge run cancel {n}"
+        );
+    }
+    if asks_to_go_on(r.status, r.wait_reason) {
+        return format!(
+            "      limit        {who}: {MAY_GO_ON} forge run resume {n} · forge run cancel {n}"
         );
     }
     format!(
@@ -148,6 +176,7 @@ mod tests {
             tokens_out: 0,
             project: "shop".into(),
             card: None,
+            card_title: None,
             tainted: false,
             taint_sources: Vec::new(),
             routine: None,
@@ -280,6 +309,35 @@ mod tests {
         let runs = [r, limited, second];
         let numbers: Vec<u64> = not_starting(&runs).iter().map(|r| r.number).collect();
         assert_eq!(numbers, [2, 4], "a usage limit resets by itself");
+    }
+
+    #[test]
+    fn a_run_that_may_go_on_says_how_to_let_it() {
+        let asks = RunSummary {
+            status: RunStatus::Waiting,
+            wait_reason: Some(WaitReason::GoOn),
+            ..summary()
+        };
+        assert_eq!(
+            waiting_line(&asks),
+            "      limit        developer (run #4) in the lead's chat: Claude's limit has reset: \
+             may it go on? forge run resume 4 · forge run cancel 4"
+        );
+        let still = RunSummary {
+            wait_reason: Some(WaitReason::Provider),
+            ..asks.clone()
+        };
+        let went_on = RunSummary {
+            status: RunStatus::Running,
+            ..asks.clone()
+        };
+        let second = RunSummary {
+            number: 2,
+            ..asks.clone()
+        };
+        let runs = [asks, still, went_on, second];
+        let numbers: Vec<u64> = may_go_on(&runs).iter().map(|r| r.number).collect();
+        assert_eq!(numbers, [2, 4]);
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

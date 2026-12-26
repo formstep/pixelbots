@@ -103,6 +103,11 @@ pub mod method {
     pub const ARTIFACT_GET: &str = "artifact.get";
     pub const ARTIFACT_PIN: &str = "artifact.pin";
 
+    /// A project's files (ADR 55), to read. Yours alone; a bot's session
+    /// can't call them.
+    pub const FILE_LIST: &str = "file.list";
+    pub const FILE_GET: &str = "file.get";
+
     /// Only for a bot's session, on a connection that said hello with its
     /// token.
     pub const TOOL_LIST: &str = "tool.list";
@@ -202,6 +207,11 @@ pub mod method {
     /// alone; a bot's session can't call them.
     pub const ME_GET: &str = "me.get";
     pub const ME_SET: &str = "me.set";
+
+    /// What you switched on this Mac that forged goes by. Yours alone; a
+    /// bot's session can't call them, nor a paired phone.
+    pub const SETTINGS_GET: &str = "settings.get";
+    pub const SETTINGS_SET: &str = "settings.set";
 }
 
 /// Notification names.
@@ -436,6 +446,10 @@ pub struct MessageInfo {
     /// it, which `text` says in short.
     #[serde(default)]
     pub news: Option<CardNews>,
+    /// For a notice from Forge that your Claude limit is reached: when it
+    /// resets. Few messages are one, so the others don't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resets_at_ms: Option<i64>,
 }
 
 fn everyone() -> Visibility {
@@ -551,6 +565,9 @@ pub struct RunSummary {
     /// The card it works on, when a card in Ready started it (spec §10.1).
     #[serde(default)]
     pub card: Option<u64>,
+    /// That card's title now. Only `run.list` says it, `asked` and `said`.
+    #[serde(default)]
+    pub card_title: Option<String>,
     /// It has read untrusted content (spec §16.1).
     #[serde(default)]
     pub tainted: bool,
@@ -560,8 +577,7 @@ pub struct RunSummary {
     /// The routine that started it, or the run that led to it.
     #[serde(default)]
     pub routine: Option<String>,
-    /// How the message that asked for it begins, if one did. Only
-    /// `run.list` says it, and `said`.
+    /// How the message that asked for it begins, if one did.
     #[serde(default)]
     pub asked: Option<String>,
     /// How the last thing its bot wrote there begins, which says of a run that completed what came of it.

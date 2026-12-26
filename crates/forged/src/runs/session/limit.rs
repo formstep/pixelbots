@@ -1,12 +1,12 @@
 //! Your Claude usage limit, reached in the middle of a run: the run waits
-//! until it resets, and goes on by itself then.
+//! until it resets, and then goes on or asks you, as you switched
+//! ([`after_limit`]).
 
-use crate::daemon::Daemon;
-use crate::host::post_notice;
+use crate::after_limit;
+use crate::host::post_limit;
 use crate::runs::agent::Agent;
-use forge_core::run::{RunStatus, WaitReason};
-use forge_store::{StoreError, runs};
-use std::sync::Arc;
+use forge_store::StoreError;
+use forge_store::runs::at_limit;
 
 /// How long the run waits when Claude Code didn't say when the limit
 /// resets.
@@ -22,7 +22,7 @@ pub(super) struct Limit {
 }
 
 impl Limit {
-    /// When a run that reached it at `now_ms` goes on.
+    /// When the wait of a run that reached it at `now_ms` is over.
     fn over_at_ms(self, now_ms: i64) -> i64 {
         match self.resets_at {
             Some(at) => at
@@ -33,69 +33,32 @@ impl Limit {
         }
     }
 
-    /// When it resets, as it's said where the run writes at `now_ms`.
-    fn when(self, now_ms: i64) -> String {
+    /// When it resets, as you're told; if that wasn't said, when Forge tries
+    /// again.
+    fn resets_at_ms(self, now_ms: i64) -> i64 {
         match self.resets_at {
-            Some(at) => {
-                let minutes = at.saturating_sub(now_ms / 1000).max(0) / 60 + 1;
-                format!("when it resets, in about {minutes} minutes")
-            }
-            None => "when it resets".to_string(),
+            Some(at) => at.saturating_mul(1000),
+            None => self.over_at_ms(now_ms),
         }
     }
 }
 
 impl Agent {
     /// The subscription's limit is reached: the run waits until it resets,
-    /// then goes on by itself. If forged stops first, the run is
-    /// interrupted, for you to resume.
+    /// also if forged stops first.
     pub(super) async fn wait_for_limit(&self, limit: Limit) -> Result<(), StoreError> {
-        let (run_id, channel, number) = (
-            self.run.id.clone(),
-            self.run.channel.clone(),
-            self.run.number,
-        );
+        let run = self.run.clone();
         let notice_id = self.daemon.ids.new_uuid().to_string();
         let now_ms = self.daemon.now_ms();
-        let when = limit.when(now_ms);
+        let (over_at_ms, resets_at_ms) = (limit.over_at_ms(now_ms), limit.resets_at_ms(now_ms));
         self.host
             .write(now_ms, move |tx| {
-                let why = Some(WaitReason::Provider);
-                runs::set_status(tx, &run_id, RunStatus::Waiting, why, None)?;
-                let text = format!(
-                    "Run #{number} reached your Claude usage limit; it goes on by itself {when}."
-                );
-                post_notice(tx, &notice_id, &channel, &text, Some(&run_id))
+                at_limit::waits_for_reset(tx, &run.id, over_at_ms)?;
+                post_limit(tx, &notice_id, &run, resets_at_ms)
             })
             .await?;
-        let (daemon, host, run) = (
-            Arc::clone(&self.daemon),
-            Arc::clone(&self.host),
-            self.run.clone(),
-        );
-        let over_at_ms = limit.over_at_ms(now_ms);
-        self.daemon.in_background(async move {
-            until(&daemon, over_at_ms).await;
-            let id = run.id.clone();
-            let still = host.store.read(move |c| runs::get(c, &id)).await;
-            if let Ok(Some(r)) = still
-                && r.status == RunStatus::Waiting
-                && r.wait_reason == Some(WaitReason::Provider)
-            {
-                crate::runs::spawn(daemon, host, r);
-            }
-        });
+        after_limit::wake(&self.daemon, &self.host, self.run.id.clone(), over_at_ms);
         Ok(())
-    }
-}
-
-/// Wait until forged's clock says `at_ms`, looking at it again and again:
-/// a timer set for then stops while the Mac sleeps, and the clock doesn't.
-async fn until(daemon: &Daemon, at_ms: i64) {
-    let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    while daemon.now_ms() < at_ms {
-        ticks.tick().await;
     }
 }
 
@@ -106,15 +69,15 @@ mod tests {
     const NOW_MS: i64 = 1_800_000_000_000;
 
     #[test]
-    fn a_run_goes_on_a_minute_past_the_reset_or_in_an_hour_if_none_was_said() {
+    fn a_wait_is_over_a_minute_past_the_reset_or_in_an_hour_if_none_was_said() {
         let said = Limit {
             resets_at: Some(NOW_MS / 1000 + 600),
         };
         assert_eq!(said.over_at_ms(NOW_MS), NOW_MS + 660_000);
-        assert_eq!(said.when(NOW_MS), "when it resets, in about 11 minutes");
+        assert_eq!(said.resets_at_ms(NOW_MS), NOW_MS + 600_000);
         let unsaid = Limit { resets_at: None };
         assert_eq!(unsaid.over_at_ms(NOW_MS), NOW_MS + 3_600_000);
-        assert_eq!(unsaid.when(NOW_MS), "when it resets");
+        assert_eq!(unsaid.resets_at_ms(NOW_MS), NOW_MS + 3_600_000);
     }
 
     /// A reset Claude Code says is already past, or absurdly far off,
@@ -125,13 +88,13 @@ mod tests {
             resets_at: Some(NOW_MS / 1000 - 600),
         };
         assert_eq!(past.over_at_ms(NOW_MS), NOW_MS + 60_000);
-        assert_eq!(past.when(NOW_MS), "when it resets, in about 1 minutes");
+        assert_eq!(past.resets_at_ms(NOW_MS), NOW_MS - 600_000);
         for odd in [i64::MAX, i64::MIN] {
             let limit = Limit {
                 resets_at: Some(odd),
             };
             assert!(limit.over_at_ms(NOW_MS) > NOW_MS, "{odd}");
-            assert!(limit.when(NOW_MS).starts_with("when it resets, in about "));
+            assert_eq!(limit.resets_at_ms(NOW_MS), odd, "said as it was");
         }
     }
 }

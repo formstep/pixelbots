@@ -4,8 +4,8 @@
 //! chat, where `esc` goes back to. The arrows pick an item.
 //!
 //! The selected item shows in full, its keys with it: an ask is answered with
-//! the keys its card shows, an interrupted run is resumed (`r`) or discarded
-//! (`d`), one whose Claude Code doesn't start is stopped (`^c`), and `o` opens
+//! the keys its card shows, the runs your Claude limit stopped go on (`y`), an
+//! interrupted run is resumed (`r`) or discarded (`d`), one whose Claude Code doesn't start is stopped (`^c`), and `o` opens
 //! where it arose, at a mention's message.
 //!
 //! The selection is held by what it is, not by its place, so an item
@@ -23,6 +23,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 pub enum Item {
     /// An ask, by approval id.
     Ask(u64),
+    /// Every run that asks whether it may go on, now that your Claude limit
+    /// has reset: one question for them all.
+    GoOn,
     /// A run whose Claude Code doesn't start, by number.
     Starting(u64),
     /// An interrupted run, by number.
@@ -41,6 +44,7 @@ pub enum Group {
     Mention,
     Trust,
     Proposal,
+    Limit,
     Starting,
     Interrupted,
 }
@@ -57,6 +61,7 @@ impl Group {
             Self::Mention => "mention",
             Self::Trust => "trust",
             Self::Proposal => "proposal",
+            Self::Limit => "limit",
             Self::Starting => "not started",
             Self::Interrupted => "interrupted",
         }
@@ -99,6 +104,9 @@ impl App {
             .into_iter()
             .map(|(g, a)| (g, Item::Ask(a.id)))
             .collect();
+        if !forge::runs::may_go_on(&self.runs).is_empty() {
+            items.push((Group::Limit, Item::GoOn));
+        }
         let runs = forge::runs::not_starting(&self.runs).into_iter();
         items.extend(runs.map(|r| (Group::Starting, Item::Starting(r.number))));
         let runs = forge::runs::interrupted(&self.runs).into_iter();
@@ -159,6 +167,8 @@ impl App {
     /// ask's card shows.
     fn item_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match (key.code, self.waiting_selected()) {
+            (KeyCode::Char('y'), Some(Item::GoOn)) => self.let_them_go_on(),
+            (_, Some(Item::GoOn)) => Vec::new(),
             (KeyCode::Char('o'), Some(item)) => self.open_source(item),
             (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
             (KeyCode::Char('d'), Some(Item::Run(n))) => self.warn_of_discard(n),
@@ -220,14 +230,15 @@ impl App {
             return self.open_card(card);
         }
         match place {
-            Some(place) => self.read_in(&place),
+            Some(place) => self.go_to_chat(&place, Focus::Navigating),
             None => self.show(Screen::Chat, Focus::Navigating),
         }
     }
 
-    /// Where `item` arose, if it's still known.
+    /// Where `item` arose, if it's still known and one place.
     pub(super) fn arose_in(&self, item: Item) -> Option<&str> {
         match item {
+            Item::GoOn => None,
             Item::Ask(id) => self.asks.get(id)?.channel.as_deref(),
             Item::Run(n) | Item::Starting(n) => {
                 Some(self.runs.iter().find(|r| r.number == n)?.channel.as_str())
@@ -534,7 +545,7 @@ mod tests {
             press(app, KeyCode::Tab);
             assert!(hint_line(app).contains("o its card"), "{}", hint_line(app));
             press(app, KeyCode::Char('o'));
-            assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+            assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
         };
         on_a_card(&mut waiting_on(
             vec![ask(3, "#61", "cargo test", &["cargo test"])],

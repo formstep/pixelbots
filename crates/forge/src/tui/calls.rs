@@ -3,9 +3,10 @@
 //! here draws or reads a key; the connection itself is the runtime's.
 
 mod board;
+mod each;
 mod posts;
+mod project_files;
 mod projects;
-mod roll_call;
 
 use super::activity;
 use super::app::{Msg, Request};
@@ -27,14 +28,14 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MacSettings,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
     SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
     SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
-    TemplatePreviewParams, method,
+    TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -104,13 +105,19 @@ fn unsent(request: &Request, why: String) -> Msg {
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
+        Request::ProjectFiles(call) => project_files::refused(call, why),
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
+        Request::LoadUsageOf(project) => Msg::UsageOf {
+            project: project.clone(),
+            answer: Err(why),
+        },
         Request::LoadLimits => Msg::Limits(Err(why)),
+        Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -152,10 +159,18 @@ async fn call(
                 .await?,
         ),
         Request::LoadRuns => runs(client, factory).await?,
-        Request::LoadUsage => usage(client, factory).await,
+        Request::LoadUsage => Msg::Usage(usage(client, factory, None).await),
+        Request::LoadUsageOf(project) => Msg::UsageOf {
+            answer: usage(client, factory, Some(project.clone())).await,
+            project,
+        },
         Request::LoadLimits => {
             let limits = client.call(method::USAGE_LIMITS, ()).await;
             Msg::Limits(limits.map_err(|e| e.to_string()))
+        }
+        Request::LoadMacSettings => mac_settings(client.call(method::SETTINGS_GET, ()).await),
+        Request::SetMacSettings(settings) => {
+            mac_settings(client.call(method::SETTINGS_SET, settings).await)
         }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProjects => projects(client, factory).await,
@@ -193,7 +208,10 @@ async fn call(
         }
         Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
-        Request::StopRollCall(runs) => return roll_call::stop(client, factory, runs).await,
+        Request::StopRollCall(runs) => {
+            return each::run(client, factory, method::RUN_CANCEL, runs).await;
+        }
+        Request::GoOn(runs) => return each::run(client, factory, method::RUN_RESUME, runs).await,
         Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
         Request::Doctor => Msg::Doctor(launch::doctor(client).await?),
         Request::LoadLog(search) => {
@@ -214,6 +232,7 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
+        Request::ProjectFiles(call) => project_files::make(client, factory, call).await,
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
@@ -569,11 +588,22 @@ async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::Cl
     Ok(Msg::Runs(client.call(method::RUN_LIST, params).await?))
 }
 
-/// What the factory's runs used; its page says why it can't be read, as
-/// where an older forged can't say.
-async fn usage(client: &Client, factory: Option<String>) -> Msg {
-    let asked = client.call(method::USAGE_SUMMARY, FactoryParams { factory });
-    Msg::Usage(asked.await.map_err(|e| e.to_string()))
+/// What the runs of `project` used, or the whole factory's; the page that
+/// shows it says why it can't be read, as where an older forged can't say.
+async fn usage(
+    client: &Client,
+    factory: Option<String>,
+    project: Option<String>,
+) -> Result<UsageSummary, String> {
+    let params = UsageSummaryParams { factory, project };
+    let asked = client.call(method::USAGE_SUMMARY, params);
+    asked.await.map_err(|e| e.to_string())
+}
+
+/// This Mac's settings as forged has them now; their line says why it
+/// couldn't read or keep them.
+fn mac_settings(answer: Result<MacSettings, forge::ClientError>) -> Msg {
+    Msg::MacSettings(answer.map_err(|e| e.to_string()))
 }
 
 /// The newest messages of a chat, which says why when they don't load.
@@ -740,6 +770,7 @@ mod tests {
     use crate::tui::board::BoardCall;
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
+    use crate::tui::project_files::{ProjectFilesCall, ProjectFilesMsg};
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {
@@ -793,6 +824,24 @@ mod tests {
         assert!(matches!(
             unsent(&open, String::new()),
             Msg::Board(BoardMsg::Unopened { card: 83, .. })
+        ));
+        let list = Request::ProjectFiles(ProjectFilesCall::List("shop".into()));
+        assert!(matches!(
+            unsent(&list, String::new()),
+            Msg::ProjectFiles(ProjectFilesMsg::Listed { project, answer: Err(_) })
+                if project == "shop"
+        ));
+        let read = Request::ProjectFiles(ProjectFilesCall::Read {
+            project: "shop".into(),
+            number: 7,
+            name: "plan.md".into(),
+        });
+        assert!(matches!(
+            unsent(&read, String::new()),
+            Msg::ProjectFiles(ProjectFilesMsg::Read {
+                number: 7,
+                answer: Err(_)
+            })
         ));
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),

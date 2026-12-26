@@ -4,7 +4,7 @@
 //! A file's path, its run and that it isn't committed yet show with the
 //! Files screen's details (spec §17.1).
 
-use super::chrome::{Grip, edge, hrule};
+use super::chrome::{edge, hrule};
 use super::links::note_links;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
@@ -52,7 +52,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         app.spots.pane(detail, Pane::Text);
     }
     if beside {
-        edge(frame, t, rule, Grip::Free);
+        edge(frame, rule);
     } else if tab.list.is_some() {
         hrule(frame, t, rule);
     }
@@ -97,7 +97,7 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     let head = head_rows(app, a, &t, detail, level, &shown).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
-    let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
+    let all = text_rows(app, a.path.as_deref(), text, &t, usize::from(detail.width)).len();
     if all <= room + 1 { 0 } else { all - room }
 }
 
@@ -228,7 +228,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
                 .map(|l| Row::text(0, l, t.muted)),
         ),
         Some(Ok(text)) => {
-            let lines = text_rows(app, a, text, t, width);
+            let lines = text_rows(app, a.path.as_deref(), text, t, width);
             let room = height.saturating_sub(rows.len()).max(1);
             let page = wheel::page(room);
             let from = tab.scroll.min(lines.len().saturating_sub(1));
@@ -251,13 +251,20 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
     rows
 }
 
-/// A file's text in rows: what it marks up drawn as in the chat, or as it
-/// is when it isn't Markdown.
-fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> {
+/// The text of the file at `path` in rows: what it marks up drawn as in the
+/// chat, or as it is when it isn't Markdown. A project's file has its name
+/// for a path.
+pub(super) fn text_rows(
+    app: &App,
+    path: Option<&str>,
+    text: &str,
+    t: &Theme,
+    width: usize,
+) -> Vec<Row> {
     let text = clean(text);
     let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
     // What a run made and Forge keeps has no file: it's a bot's text.
-    if !a.path.as_deref().is_none_or(marked) {
+    if !path.is_none_or(marked) {
         let lines = text.lines().flat_map(|l| wrap_whole(&[(l, t.text)], width));
         return lines
             .map(|(line, broken)| Row::line(line).broken(broken))

@@ -452,7 +452,7 @@ fn permission(p: &PermissionAsk) -> Vec<Answer> {
         Answer::new(&['n'], Act::Answer(GrantScope::Deny), "deny"),
     ];
     if matches!(p.target, AskTarget::Command { .. }) {
-        answers.push(Answer::new(&['e'], Act::Edit, "edit command"));
+        answers.push(Answer::new(&['e'], Act::Edit, "edit"));
     }
     answers
 }

@@ -41,7 +41,7 @@ const KEY: usize = 3;
 pub(super) const PICKED: &str = "› ";
 pub(super) const UNPICKED: &str = "  ";
 /// Before what an ask wants: what waits on you has this sign everywhere.
-const WAITS: &str = "◆ ";
+pub(super) const WAITS: &str = "◆ ";
 /// The column of a name: `in` or `reason` in the box, a fact's under it.
 /// What's named stands beside it, on every row it takes.
 const NAME: usize = 9;

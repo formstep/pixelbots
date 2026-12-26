@@ -1,178 +1,161 @@
-//! The keys of a project's page (spec §17.3): of its list, and of the card
-//! or the ask at the right of it. `esc` goes one out, from there to the list
-//! and on to all projects; `⏎` goes one in. A letter that has no use does
-//! nothing: you write with `tab`, or with `⏎` on the project's name.
+//! The keys of a project's pages (spec §17.3): of its rows and columns, of a
+//! card and of what the project is about. `⏎` goes one in and `esc` one out,
+//! on to all projects. A letter that has no use does nothing: no key moves,
+//! adds, assigns or edits a card, as you ask a bot for that in the prompt
+//! under the page (ADR 38).
 
-use super::hint::{self, Goes, Hint, ITS_CARDS};
+use super::hint::{self, Goes, Hint};
 use super::stops::Stops;
-use crate::tui::app::{App, Effect, Focus};
-use crate::tui::project::{Lit, Right};
+use crate::tui::app::{App, Effect, Focus, Request};
+use crate::tui::page_prompt::Said;
+use crate::tui::project::At;
 use crate::tui::view;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
-    /// A key on a project's list.
+    /// A key on a project's page.
     pub(super) fn project_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        // That the card you were on is gone has been said.
-        self.unsay();
+        let on_cards = self.at() == At::Cards;
+        if matches!(
+            self.page_said(),
+            Some(Said::Gone { .. } | Said::FileRemoved)
+        ) {
+            self.unsay();
+        }
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.step_list(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.step_list(1),
-            KeyCode::Home => self.step_list(isize::MIN),
-            KeyCode::End => self.step_list(isize::MAX),
+            KeyCode::Up | KeyCode::Char('k') => self.step_page(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.step_page(1),
+            KeyCode::Left | KeyCode::Char('h') if on_cards => self.board.step_column(-1),
+            KeyCode::Right | KeyCode::Char('l') if on_cards => self.board.step_column(1),
             KeyCode::Left => return self.step_tab(-1),
             KeyCode::Right => return self.step_tab(1),
-            KeyCode::Enter => return self.enter_lit(),
+            KeyCode::Home => self.go_at(At::Chat),
+            KeyCode::End => {
+                self.go_at(At::Cards);
+                self.board.step_card(isize::MAX);
+            }
+            KeyCode::Enter => return self.open_at(),
             KeyCode::Esc if self.has_overview() => return self.show_overview(),
-            code => return self.card_or_columns(code),
+            _ => {}
         }
         Vec::new()
     }
 
-    /// A key in the text of the card at the right.
+    /// A key in the text of a card.
     pub(super) fn card_text_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.scroll_chat(-1),
             KeyCode::Down | KeyCode::Char('j') => self.scroll_chat(1),
-            KeyCode::Esc => {
-                self.back_to_list();
-                Vec::new()
+            KeyCode::Esc => self.back_to_project(),
+            // Pauses the card's workflow run, or lets one you paused go on;
+            // never one a step paused, which asks you.
+            KeyCode::Char(' ') if !self.board.awaiting => self.hold_card(),
+            KeyCode::Char('y') => {
+                let run = self.may_go_on_here().into_iter();
+                run.map(|run| Effect::Request(Request::GoOn(vec![run])))
+                    .collect()
             }
-            code => self.card_or_columns(code),
+            _ => Vec::new(),
         }
     }
 
-    /// The keys that are the same on the list and in a card's text.
-    fn card_or_columns(&mut self, code: KeyCode) -> Vec<Effect> {
-        if code == KeyCode::Char('b') {
-            return self.columns_here();
+    /// A key in what a project is about.
+    pub(super) fn about_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.read_about(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.read_about(1),
+            KeyCode::Home => self.read_about(isize::MIN),
+            KeyCode::End => self.read_about(isize::MAX),
+            KeyCode::Left => return self.step_tab(-1),
+            KeyCode::Right => return self.step_tab(1),
+            KeyCode::Esc => return self.back_to_project(),
+            _ => {}
         }
-        match self.right() {
-            Some(Right::Card(_)) => self.key_on_card(code).unwrap_or_default(),
-            Some(Right::Chat) | None => Vec::new(),
-        }
+        Vec::new()
     }
 
-    /// `⏎` on the list: into the card or the ask in the project's chat; from
-    /// the name it writes there, and from what counts the rest of a group it
-    /// brings that in.
-    pub(in crate::tui) fn enter_lit(&mut self) -> Vec<Effect> {
-        match self.lit().clone() {
-            Lit::More(group) => {
-                self.open_rest(group);
-                Vec::new()
-            }
-            Lit::Name if self.card().is_none() => {
-                self.write_here();
-                Vec::new()
-            }
-            Lit::Name | Lit::Card(_) => {
-                self.focus = Focus::Reading;
-                self.read_lit()
-            }
+    /// A click on the row `at` of a project's page, with the keys on `was`
+    /// before it: the keys are there, and clicked again it's `⏎`.
+    pub(in crate::tui) fn click_row(&mut self, at: At, was: Focus) -> Vec<Effect> {
+        if was == Focus::Within && self.at() == at {
+            return self.open_at();
         }
+        self.go_at(at);
+        Vec::new()
     }
 
-    /// A click on `lit` in the list, with the keys on `was` before it: it's
-    /// lit and has the keys, and clicked again it's `⏎`. The project's name
-    /// and what counts a group's rest have nothing to read first.
-    pub(in crate::tui) fn click_row(&mut self, lit: Lit, was: Focus) -> Vec<Effect> {
-        let again = was == Focus::Within && *self.lit() == lit;
-        let at_once = !matches!(lit, Lit::Card(_));
-        self.back_to_list();
-        self.light(lit);
-        if at_once || again {
-            self.enter_lit()
-        } else {
-            Vec::new()
+    /// The same on card `number`.
+    pub(in crate::tui) fn click_card(&mut self, number: u64, was: Focus) -> Vec<Effect> {
+        if was == Focus::Within && self.card_at() == Some(number) {
+            return self.open_at();
         }
-    }
-
-    /// The keys are the list's again. An answer you had picked in an ask is
-    /// picked no more, so `⏎` on the way back in never gives it.
-    pub(in crate::tui) fn back_to_list(&mut self) {
-        self.sought = None;
-        self.asks.unpick();
-        self.focus = Focus::Within;
+        self.board.pick(number);
+        self.go_at(At::Cards);
+        Vec::new()
     }
 }
 
-/// The keys of the list, by what's lit.
-pub(super) fn list_hints(app: &App) -> Vec<Hint> {
-    let mut keys = Vec::new();
-    if app.listing().lit_rows().nth(1).is_some() {
-        keys.push(Hint::new("↑/↓", "card"));
-    }
-    let asks = app.card().is_some();
-    let enter = match app.lit() {
-        Lit::More(_) => "show them",
-        Lit::Name | Lit::Card(_) if asks => "answer",
-        Lit::Name => "write",
-        Lit::Card(_) => "read",
+/// The keys of a project's page, by what they're on.
+pub(super) fn page_hints(app: &App) -> Vec<Hint> {
+    let on_card = app.card_at().is_some();
+    let mut keys = if on_card {
+        let column = Hint::new("←/→", "column").going(Goes::Next);
+        vec![Hint::new("↑/↓", "card"), column]
+    } else {
+        vec![Hint::new("↑/↓", "pick")]
     };
-    keys.push(Hint::new("⏎", enter));
-    // On the name `⏎` says it already.
-    let tab_too = asks || *app.lit() != Lit::Name;
-    if tab_too {
-        keys.push(hint::write());
-        keys.extend(hint::hides(app));
-    }
-    keys.extend(on_the_card(app));
-    keys.push(hint::columns());
+    keys.push(Hint::new("⏎", "open"));
+    keys.push(hint::ask().going(Goes::Next));
+    keys.extend(hint::hides(app));
     if app.has_overview() {
         keys.push(hint::way_out(app, "projects"));
     }
-    keys.push(hint::screens().going(Goes::Next));
-    keys.extend(with_its_run(app));
-    if !tab_too {
-        keys.extend(hint::hides(app));
-    }
+    keys.push(if on_card {
+        Hint::new("v", "details").going(Goes::Next)
+    } else {
+        hint::screens().going(Goes::Next)
+    });
     keys
 }
 
 /// The keys in a card's text: how to move first, where there's more than the
 /// screen shows.
-pub(super) fn text_hints(app: &App) -> Vec<Hint> {
-    let mut keys = Vec::new();
-    if view::chat_scrolls(app) {
-        keys.push(Hint::new("↑/↓", "scroll"));
-    }
+pub(super) fn card_hints(app: &App) -> Vec<Hint> {
+    let scrolls = view::chat_scrolls(app).then(|| Hint::new("↑/↓", "scroll"));
+    let mut keys: Vec<Hint> = scrolls.into_iter().collect();
     keys.push(hint::write());
     keys.extend(hint::hides(app));
-    keys.extend(on_the_card(app));
-    keys.extend(with_its_run(app));
-    keys.push(hint::way_out(app, ITS_CARDS));
+    let stops = app.to_stop();
+    let may_go_on = app.may_go_on_here();
+    keys.extend(may_go_on.map(|_| Hint::new("y", "go on").going(Goes::NextToLast)));
+    let does = |stops: Stops| match stops {
+        // The other answer to the same question.
+        Stops::Run(run) if may_go_on == Some(run) => "stop it",
+        stops => stops.does(),
+    };
+    keys.extend(stops.map(|stops| hint::stop(app, does(stops))));
+    let hold = app.board.hold_hint();
+    keys.extend(hold.map(|hold| Hint::new("space", hold.hint()).going(Goes::Next)));
+    keys.push(Hint::new("v", "details").going(Goes::Next));
+    keys.push(hint::way_out(app, "back"));
     keys
 }
 
-/// What stops here, and what holds the lit card's work.
-fn on_the_card(app: &App) -> impl Iterator<Item = Hint> {
-    let stops = app.to_stop().map(|stops| hint::stop(app, stops.does()));
-    let hold = app.card_page().and_then(|_| app.board.hold_hint());
-    let hold = hold.map(|hold| Hint::new("space", hold.hint()).going(Goes::Next));
-    stops.into_iter().chain(hold)
-}
-
-/// The keys that show more of a card's run.
-fn with_its_run(app: &App) -> impl Iterator<Item = Hint> {
-    let card = app.card_page();
-    // Until a run has started there's nothing `v` opens but labels.
-    let shows = card.and_then(|card| {
-        if app.has_started(card) {
-            Some("steps")
-        } else {
-            view::cuts_labels(app).then_some("details")
-        }
-    });
-    let shows = shows.map(|what| Hint::new("v", what));
-    let run = card.and_then(|_| app.board.run_of());
-    let run = run.map(|_| Hint::new("o", "open run"));
-    let both = shows.into_iter().chain(run);
-    both.map(|hint| hint.going(Goes::Next))
+/// The keys in what a project is about.
+pub(super) fn about_hints(app: &App) -> Vec<Hint> {
+    let scrolls = (!view::about_reading(app).fits()).then(|| Hint::new("↑/↓", "scroll"));
+    let mut keys: Vec<Hint> = scrolls.into_iter().collect();
+    keys.extend(hint::prompt(app));
+    keys.push(hint::way_out(app, "back"));
+    keys.push(hint::screens().going(Goes::Next));
+    // The empty prompt names neither here.
+    keys.push(Hint::new("/", "commands").going(Goes::Next));
+    keys.push(Hint::new("!", "shell").going(Goes::Next));
+    keys
 }
 
 impl Stops {
-    /// What `^c` does then, beside a list.
+    /// What `^c` does then, on a card.
     fn does(&self) -> &'static str {
         match self {
             Self::Run(_) => "stop",
@@ -183,4 +166,4 @@ impl Stops {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,7 +1,8 @@
 //! What a new run starts from (spec §5.2, §5.5, §6.2), in this order:
 //! - its instructions;
 //! - what it's given: the bot's memories that fit its request, the notes
-//!   other bots left it, and for the factory's lead how the factory is;
+//!   other bots left it, which files its project has, and for the factory's
+//!   lead how the factory is;
 //! - what it reads of its chat;
 //! - its task.
 //!
@@ -19,6 +20,7 @@ use forge_core::run::RunMode;
 use forge_llm::ChatMessage;
 use forge_store::messages::Message;
 use forge_store::notes::{self, Note};
+use forge_store::project_files::{self, Which};
 use forge_store::runs::{self, NewRun, Run};
 use forge_store::{Connection, StoreError, Tx, memories};
 
@@ -57,7 +59,7 @@ impl Opening {
     /// Its bot's instructions and what it reads of its chat. Between them
     /// go its bot's memories that fit what it's asked and, unless the run
     /// only answers, the notes waiting for the bot, each without the
-    /// secrets known now.
+    /// secrets known now, and the names of its project's files.
     pub fn of(conn: &Connection, basis: &Basis<'_>) -> Result<Self, StoreError> {
         let Basis {
             factory,
@@ -93,6 +95,10 @@ impl Opening {
             if tainted {
                 sources.push("a note left after reading untrusted content".into());
             }
+        }
+        let files = project_files::list(conn, work.project(), Which::Current)?;
+        if let Some(text) = context::files_there(work.project(), &files, secrets) {
+            given.push(ChatMessage::user(text));
         }
         sources.extend(trust::of_messages(history));
         Ok(Self {

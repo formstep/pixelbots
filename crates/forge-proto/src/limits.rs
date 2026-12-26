@@ -112,16 +112,7 @@ mod tests {
     /// refused the rest. This one isn't there until Onur says so.
     #[test]
     fn a_paired_phone_may_not_ask_for_your_limits_yet() {
-        let spec = include_str!("../../../docs/spec-relay.md");
-        let (_, section) = spec
-            .split_once("### 5.4 What a phone may call")
-            .expect("the section");
-        let listed: Vec<&str> = section
-            .lines()
-            .filter(|line| line.starts_with("| Read |") || line.starts_with("| Write |"))
-            .take(2)
-            .flat_map(|line| line.split('`').skip(1).step_by(2))
-            .collect();
+        let listed = crate::testing::what_a_phone_may_call();
         for may in [method::USAGE_SUMMARY, method::RUN_CANCEL] {
             assert!(listed.contains(&may), "the list is read: {listed:?}");
         }

@@ -17,11 +17,13 @@ mod github;
 mod mcp;
 mod me;
 mod memory;
+mod project_files;
 mod projects;
 mod reader;
 mod routines;
 mod runs;
 mod secrets;
+mod settings;
 mod setup;
 mod starter;
 mod templates;
@@ -165,6 +167,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ARTIFACT_LIST => ok(artifacts::list(daemon, params(p)?).await?),
         method::ARTIFACT_GET => ok(artifacts::get(daemon, params(p)?).await?),
         method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
+        method::FILE_LIST => ok(project_files::list(daemon, params(p)?).await?),
+        method::FILE_GET => ok(project_files::get(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),
@@ -204,7 +208,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
     }
 }
 
-/// Templates, the starter and workflows (M5, M6).
+/// Templates, the starter, settings and workflows (M5, M6).
 async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
     match name {
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
@@ -213,6 +217,8 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::TEMPLATE_UPDATE => ok(templates::update(daemon, params(p)?).await?),
         method::STARTER_SUGGEST => ok(starter::suggest(daemon, params(p)?).await?),
         method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
+        method::SETTINGS_GET => ok(settings::get(daemon).await),
+        method::SETTINGS_SET => ok(settings::set(daemon, params(p)?).await?),
         method::SETUP_LIST => ok(setup::list(daemon, params(p)?).await?),
         method::SETUP_START => ok(setup::start(daemon, params(p)?).await?),
         method::SETUP_LATER => ok(setup::later(daemon, params(p)?).await?),
@@ -327,6 +333,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
         },
         approval: m.approval.map(approval_notice),
         news: m.news.map(arrivals::news),
+        limit_resets_at_ms: m.limit_resets_at_ms,
     }
 }
 
@@ -334,7 +341,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
 fn waits_for_you(reason: forge_core::run::WaitReason) -> bool {
     use forge_core::run::WaitReason as D;
     match reason {
-        D::Permission | D::Gate | D::Budget => true,
+        D::Permission | D::Gate | D::Budget | D::GoOn => true,
         D::Question | D::Provider | D::Start => false,
     }
 }
@@ -377,6 +384,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::Gate => W::Gate,
         D::Budget => W::Budget,
         D::Provider => W::Provider,
+        D::GoOn => W::GoOn,
         D::Question => W::Question,
         D::Start => W::Start,
     }
@@ -514,6 +522,7 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         tokens_out: wire(r.tokens_out),
         project: r.project.clone(),
         card: r.card.map(wire),
+        card_title: None,
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
         routine: r.routine.clone(),

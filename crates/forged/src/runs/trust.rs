@@ -103,6 +103,7 @@ mod tests {
             visibility: Visibility::All,
             approval: None,
             news: None,
+            limit_resets_at_ms: None,
             tainted,
         }
     }

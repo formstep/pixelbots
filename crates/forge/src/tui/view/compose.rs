@@ -110,9 +110,8 @@ fn placeholder(app: &App) -> String {
     if let Some(form) = app.launch_form() {
         return first_launch::placeholder(form).to_string();
     }
-    // Beside a project's list it says what a message there does, whoever has
-    // the keys.
-    if let Some(ask) = app.card().filter(|_| app.project_page().is_none()) {
+    // On a card it says what a message there does, whoever has the keys.
+    if let Some(ask) = app.card().filter(|_| app.card_page().is_none()) {
         let whose = clean(&ask.requested_by);
         let what = match &ask.ask {
             Ask::Mention(_) => "mention",
@@ -124,7 +123,7 @@ fn placeholder(app: &App) -> String {
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
     }
-    if app.project_page().is_some() {
+    if app.in_project().is_some() {
         return page_prompt::in_a_project(app);
     }
     // With one bot there's no other to ask.

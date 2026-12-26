@@ -2,17 +2,17 @@
 //! the composer or from a screen's own list. While navigating, ←/→ change
 //! the tab in the header's order (`tabs`). In the lead's chat and a bot's
 //! ↑/↓ scroll then; tab opens what waits in the lead's, and in a bot's
-//! another esc goes back to where you opened it. A project's page has its
-//! list to be in instead (`project`). Enter or
+//! another esc goes back to where you opened it. A project's pages have no
+//! such place: esc leads from its chat to its page (`project`). Enter or
 //! typing goes back to the composer, and ↓ or Enter steps into the list of a
 //! screen that has one. Arrows alone do it all: no letter is needed to move.
 //! From a page's list or its header, tab writes in the prompt under it
 //! (`page_prompt`), and esc there goes back to the list.
 
-use crate::tui::app::{App, Effect, Focus, Screen, board};
+use crate::tui::app::{App, Effect, Focus, Screen};
 use crate::tui::tabs::Tab;
 use crate::tui::view::Reading;
-use forge_proto::{ALL, LEAD_CHAT};
+use forge_proto::LEAD_CHAT;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -20,9 +20,8 @@ impl App {
     /// screen has; what it shows is loaded.
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
         let from = self.turn_to(screen, focus);
-        let mut effects = self.settle_project();
-        effects.extend(match screen {
-            Screen::Board => board(self.board.visit()),
+        self.settle_project();
+        match screen {
             Screen::Factory => {
                 if from != Screen::Factory {
                     self.factory_opened();
@@ -30,35 +29,34 @@ impl App {
                 self.show_part(self.factory.part)
             }
             Screen::Files => vec![Self::load_files()],
+            Screen::ProjectFiles => self.load_files_page(),
             Screen::Settings => self.load_settings(),
-            Screen::Chat | Screen::Projects | Screen::Waiting | Screen::Memory => Vec::new(),
-        });
-        effects
+            Screen::About => self.load_about(),
+            Screen::Chat
+            | Screen::Projects
+            | Screen::Project
+            | Screen::Card
+            | Screen::Waiting
+            | Screen::Memory => Vec::new(),
+        }
     }
 
     /// Turn to `screen`, with nothing loaded yet; the screen you were on.
     pub(in crate::tui) fn turn_to(&mut self, screen: Screen, focus: Focus) -> Screen {
-        // A width not kept with ⏎ is put back when you leave, and
         // Settings shows its selected line again when you come back.
-        self.settings.resizing = None;
         self.settings.read = None;
         // A chat you left isn't moved behind your back.
-        self.sought = None;
+        self.search = None;
         self.leaving_projects();
         if self.screen != screen {
-            if self.screen == Screen::Projects {
-                self.left_overview();
-            }
             self.left_page();
             self.folds.left();
         }
-        // The board's columns have no card open over them.
-        if screen == Screen::Board {
+        if screen != Screen::Card {
             self.leave_card();
         }
-        let from = std::mem::replace(&mut self.screen, screen);
-        self.focus = self.nearest(focus);
-        from
+        self.focus = screen.focus(focus);
+        std::mem::replace(&mut self.screen, screen)
     }
 
     /// A key while navigating.
@@ -75,6 +73,9 @@ impl App {
             (Screen::Chat, KeyCode::Down) => return self.scroll_chat(1),
             (Screen::Chat, KeyCode::Tab) if leads && self.waiting() > 0 => {
                 return self.open_waiting();
+            }
+            (Screen::Chat, KeyCode::Esc) if self.in_project().is_some() => {
+                return self.back_to_project();
             }
             (Screen::Chat, KeyCode::Esc) if !leads => return self.leave_bot_chat(),
             (Screen::Chat, KeyCode::Enter | KeyCode::Backspace) => self.focus = Focus::Typing,
@@ -99,27 +100,26 @@ impl App {
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): the file on the Files screen; a page of all
-    /// projects; on the factory page a page of what's picked, or of the
-    /// selected run's steps; else what was said on the open card or in the
-    /// chat.
+    /// projects, or of a project's file; what a project is about; on the
+    /// factory page a page of what's picked, or of the selected run's steps;
+    /// else what was said on the open card or in the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
             return Vec::new();
         }
+        let page = if by > 0 {
+            Reading::next_page
+        } else {
+            Reading::page_back
+        };
         match self.screen {
             Screen::Files => self.read_on(by),
             Screen::Projects => self.page_overview(by),
-            // What it would scroll is out of view, under the list.
-            Screen::Chat if self.list_covers() => {}
-            Screen::Factory if self.factory.part.is_list() => {
-                let page = if by > 0 {
-                    Reading::next_page
-                } else {
-                    Reading::page_back
-                };
-                self.read_picked(page);
-            }
+            Screen::Project => {}
+            Screen::ProjectFiles => self.read_file_on(page),
+            Screen::About => self.read_about(by),
+            Screen::Factory if self.factory.part.is_list() => self.read_picked(page),
             Screen::Factory if crate::tui::view::steps_scroll(self) => {
                 self.steps_from = crate::tui::view::steps_paged(self, by > 0);
             }
@@ -134,20 +134,16 @@ impl App {
     }
 
     /// The chat a command is written in, where what comes of it is said: from
-    /// a project's chat or its board that project's, from a bot's its own,
-    /// and from anywhere else the lead's.
+    /// a project's pages that project's, from a bot's chat its own, and from
+    /// anywhere else the lead's.
     pub(super) fn go_to_commands(&mut self) -> Vec<Effect> {
-        let chat = match self.screen {
-            Screen::Chat | Screen::Memory => self.current.clone(),
-            Screen::Board if self.board.picked != ALL => self.board.picked.clone(),
-            Screen::Board
-            | Screen::Projects
-            | Screen::Files
-            | Screen::Factory
-            | Screen::Settings
-            | Screen::Waiting => LEAD_CHAT.to_string(),
+        let of_a_chat = matches!(self.screen, Screen::Chat | Screen::Memory);
+        let chat = if of_a_chat || self.in_project().is_some() {
+            self.current.clone()
+        } else {
+            LEAD_CHAT.to_string()
         };
-        self.write_in_project(&chat)
+        self.go_to_chat(&chat, Focus::Typing)
     }
 
     /// `/` anywhere but in a draft: a chat's composer with the command
@@ -172,29 +168,16 @@ mod tests {
     use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
 
-    /// Under 64 columns the list has the screen, and what the keys would
-    /// scroll is out of view.
+    /// Its chat isn't in view there.
     #[test]
-    fn page_keys_on_a_list_move_only_what_stands_beside_it() {
-        use crate::tui::project::tests::{SMALL, SMALLEST, forty, resize};
-        for (size, moves) in [(SMALL, true), (SMALLEST, false)] {
-            let mut app = forty();
-            resize(&mut app, size);
-            app.update(Msg::History {
-                channel: "shop".into(),
-                page: crate::tui::messages::tests::page("shop", 100, None),
-            });
-            let effects = press(&mut app, KeyCode::PageUp);
-            assert_eq!(app.place != Place::Newest, moves, "{size:?}");
-            assert_eq!(effects, [], "{size:?}: nothing older is asked for");
-            app.go_to(Place::At {
-                spot: None,
-                lines: 3,
-            });
-            let at = app.place.clone();
-            press(&mut app, KeyCode::PageDown);
-            assert_eq!(app.place != at, moves, "{size:?}");
-        }
+    fn page_keys_do_nothing_on_a_projects_page() {
+        let mut app = crate::tui::project::tests::forty();
+        app.update(Msg::History {
+            channel: "shop".into(),
+            page: crate::tui::messages::tests::page("shop", 100, None),
+        });
+        assert_eq!(press(&mut app, KeyCode::PageUp), []);
+        assert_eq!(app.place, Place::Newest);
     }
 
     #[test]
@@ -211,7 +194,7 @@ mod tests {
         press(&mut app, KeyCode::PageDown);
         assert_eq!(app.place, Place::Newest, "never past the newest message");
 
-        app.show(Screen::Board, Focus::Within);
+        app.show(Screen::Settings, Focus::Within);
         press(&mut app, KeyCode::PageUp);
         assert_eq!(
             app.place, up,

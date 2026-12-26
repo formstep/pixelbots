@@ -6,10 +6,11 @@ use super::text::tail_cut;
 use super::{Theme, avatar};
 use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, hints};
-use crate::tui::mentions::{Looking, Sought};
+use crate::tui::looking::Search;
 use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use crate::tui::tabs::Tab;
+use crate::tui::yours::Sought;
 use forge::columns::wide;
 use forge::text::{clean, place as chat_name};
 use forge::when::clock;
@@ -30,14 +31,11 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     let width = usize::from(line.width);
     let fitted = Fitted::of(app, width);
     hrule(frame, t, rule);
-    if fitted.brand == Brand::Shown {
-        frame.render_widget(Span::styled("forge", t.strong), part(line, MARGIN, 5));
-    }
     // A tab's rule is a part of it, and where there's room the column on
     // each side of its name.
     let tabs = Rect { height: 2, ..line };
     let beside = fitted.apart / 2;
-    let mut at = fitted.before();
+    let mut at = MARGIN;
     for tab in Tab::ALL {
         let current = tab == app.tab();
         let name = tab_name(app, t, tab, fitted.lead, current);
@@ -60,14 +58,24 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     }
 
     let mut right = waiting(app, t, fitted.count);
-    let waits: usize = right.iter().map(Span::width).sum();
     let room = fitted.place_room();
     let cut = || {
         let place = places(app).pop();
         let place = place.filter(|_| room >= PLACE && !names_its_place(app));
         place.map(|place| tail_cut(&place, room))
     };
-    if let Some(place) = place(app, line.width).or_else(cut) {
+    let place = place(app, line.width).or_else(cut);
+    // The key has only what the rest leaves over, so it's the first to go,
+    // and it's back where something else that went leaves it room.
+    let named = place
+        .as_deref()
+        .map_or(0, |place| wide(place) + AROUND_PLACE);
+    let elsewhere = app.waiting() > 0 && app.tab() != Tab::Lead;
+    if elsewhere && fitted.left >= named + wide(TO_WAITING) {
+        right.push(Span::styled(TO_WAITING, t.muted));
+    }
+    let waits: usize = right.iter().map(Span::width).sum();
+    if let Some(place) = place {
         right.push(Span::styled(format!("   {place}"), t.muted));
     }
     let taken: usize = right.iter().map(Span::width).sum();
@@ -95,7 +103,6 @@ fn tab_name(app: &App, t: &Theme, tab: Tab, lead: usize, current: bool) -> Line<
             return Line::from(vec![spark, Span::raw(" "), Span::styled(name, style)]);
         }
         Tab::Projects => Screen::Projects.name(),
-        Tab::Board => Screen::Board.name(),
         Tab::Files => Screen::Files.name(),
         Tab::Factory => Screen::Factory.name(),
         Tab::Settings => Screen::Settings.name(),
@@ -118,13 +125,11 @@ const LEAST_LEAD: usize = 8;
 pub(super) const TAB_GAP: usize = 2;
 /// The fewest blank columns between the last tab and the count.
 const BEFORE_COUNT: usize = 2;
-
-/// Whether the header has `forge` before its tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Brand {
-    Shown,
-    Gone,
-}
+/// The columns the factory's name needs beside its own: three blank ones go
+/// before it, and one more before the count.
+const AROUND_PLACE: usize = 4;
+/// The key that opens what waits, after the count.
+const TO_WAITING: &str = " ^o";
 
 /// How much the header's count says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +143,6 @@ enum Count {
 /// How the header's tabs and its count share a terminal's width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Fitted {
-    brand: Brand,
     /// The columns between two tabs.
     apart: usize,
     /// The columns of the lead's tab.
@@ -150,8 +154,8 @@ struct Fitted {
 
 impl Fitted {
     /// What a terminal `width` wide has room for. The tabs stand a column
-    /// closer first, then `forge` goes, then the lead's name is cut, and the
-    /// word after the count goes last: how many wait always shows.
+    /// closer first, then the lead's name is cut, and the word after the
+    /// count goes last: how many wait always shows.
     fn of(app: &App, width: usize) -> Self {
         let columns = |tab| tab_name(app, &Theme::plain(), tab, width, false).width();
         let lead = columns(Tab::Lead);
@@ -160,59 +164,52 @@ impl Fitted {
             let count = waiting(app, &Theme::plain(), fitted.count);
             let count: usize = count.iter().map(Span::width).sum();
             let gaps = fitted.apart * (Tab::ALL.len() - 1);
-            let tabs = fitted.before() + all - lead + fitted.lead + gaps;
+            let tabs = MARGIN + all - lead + fitted.lead + gaps;
             width.checked_sub(tabs + BEFORE_COUNT + count + MARGIN)
         };
         let whole = Self {
-            brand: Brand::Shown,
             apart: TAB_GAP,
             lead,
             count: Count::Words,
             left: 0,
         };
         let closer = Self { apart: 1, ..whole };
-        let alone = Self {
-            brand: Brand::Gone,
-            ..closer
-        };
         for fitted in [whole, closer] {
             if let Some(left) = left(fitted) {
                 return Self { left, ..fitted };
             }
         }
-        // Without `forge` the lead's name is cut by no more than the others
-        // need, so mostly not at all.
+        // The lead's name is cut by no more than the others need.
         let least = lead.min(LEAST_LEAD);
         for count in [Count::Words, Count::Number] {
             let shortest = Self {
                 lead: least,
                 count,
-                ..alone
+                ..closer
             };
             if let Some(spare) = left(shortest) {
-                let lead = lead.min(least + spare);
-                return Self { lead, ..shortest };
+                let more = spare.min(lead - least);
+                return Self {
+                    lead: least + more,
+                    left: spare - more,
+                    ..shortest
+                };
             }
         }
         Self {
             lead: least,
             count: Count::Number,
-            ..alone
+            ..closer
         }
     }
 
-    /// The columns before the first tab.
-    fn before(self) -> usize {
-        match self.brand {
-            Brand::Shown => MARGIN + "forge".len() + 3,
-            Brand::Gone => MARGIN,
-        }
-    }
-
-    /// The columns there are for the factory's name: three blank ones go
-    /// before it, and one more before the count.
+    /// The columns there are for the factory's name: none once the count's
+    /// word has gone, which goes after it.
     fn place_room(self) -> usize {
-        self.left.saturating_sub(4)
+        match self.count {
+            Count::Words => self.left.saturating_sub(AROUND_PLACE),
+            Count::Number => 0,
+        }
     }
 }
 
@@ -257,11 +254,9 @@ fn waiting(app: &App, t: &Theme, says: Count) -> Vec<Span<'static>> {
 }
 
 /// What the header names, longest first: the factory, and with it a project
-/// where the page doesn't say which one it's about. A project's page has its
-/// name over its cards, and the board over its columns, where there's more
-/// than one board.
-/// Every other page is the whole factory's, and names the main project after
-/// it where there's room.
+/// where the page doesn't say which one it's about. A project's pages have
+/// its name on top. Those that show the whole factory name the main project
+/// after it where there's room.
 fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return Vec::new();
@@ -269,9 +264,7 @@ fn places(app: &App) -> Vec<String> {
     let both = |project: &str| format!("{factory} / {project}");
     let main = || app.projects.main().map(|main| both(&main.name));
     match app.screen {
-        // Over the only board no row says whose it is.
-        Screen::Board if app.has_other_boards() => vec![factory.clone()],
-        Screen::Board | Screen::Files | Screen::Factory | Screen::Settings => {
+        Screen::Files | Screen::Factory | Screen::Settings => {
             main().into_iter().chain([factory.clone()]).collect()
         }
         _ => vec![factory.clone()],
@@ -354,19 +347,31 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     frame.render_widget(Line::from(spans), line);
 }
 
-/// What's said, in the keys' place, of looking for a mention's message.
-fn looks(app: &App, looking: Looking<'_>) -> String {
-    let message = |sought: &Sought| {
-        let bot = clean(&sought.bot);
-        format!("{bot}'s message of {}", clock(sought.at_ms))
-    };
-    match looking {
-        Looking::On(sought) => format!("looking for {}…", message(sought)),
-        Looking::Missing(sought) => {
+/// What's said, in the keys' place, of looking for a message.
+fn looks(app: &App, search: &Search) -> String {
+    match search {
+        Search::Mention(sought) => {
+            let bot = clean(&sought.bot);
+            let message = format!("{bot}'s message of {}", clock(sought.at_ms));
+            if sought.missing {
+                let chat = chat_name(&sought.channel, &app.leads_chat());
+                format!("{message} isn't in {chat}")
+            } else {
+                format!("looking for {message}…")
+            }
+        }
+        Search::Yours(Sought::Looking { .. }) => "looking for your previous message…".into(),
+        Search::Yours(Sought::NoneHere) => "no earlier message of yours here".into(),
+        Search::Yours(Sought::NoneIn(count)) => {
+            format!("none of yours in the last {count} · ^p looks on")
+        }
+        Search::Yours(Sought::NoneBefore(count)) => {
+            format!("none of yours in {count} older ones · ^p looks on")
+        }
+        Search::Yours(Sought::Failed(why)) => {
             format!(
-                "{} isn't in {}",
-                message(sought),
-                chat_name(&sought.channel, &app.leads_chat())
+                "^p tries again · older messages didn't load: {}",
+                clean(why)
             )
         }
     }
@@ -512,17 +517,10 @@ pub(super) fn hrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
     );
 }
 
-/// Whether the edge of a pane is held with the mouse, to drag it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Grip {
-    Free,
-    Held,
-}
-
 /// The edge of a list beside the page, in `area`'s first column: only space,
 /// with the row picked lit up to it. Without color it's a line, joined to
-/// the rules it meets above and below. It's lit while it's held.
-pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
+/// the rules it meets above and below.
+pub(super) fn edge(frame: &mut Frame<'_>, area: Rect) {
     let buffer = frame.buffer_mut();
     let mut line = false;
     for y in area.y..area.bottom() {
@@ -531,10 +529,7 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
         let background = beside.unwrap_or(Color::Reset);
         line |= background == Color::Reset;
         if let Some(cell) = buffer.cell_mut(Position::new(area.x, y)) {
-            let style = match grip {
-                Grip::Free => Style::new().fg(background).bg(background),
-                Grip::Held => Theme::solid(t.accent),
-            };
+            let style = Style::new().fg(background).bg(background);
             cell.set_symbol("│").set_style(style);
         }
     }
@@ -561,13 +556,13 @@ mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("   forge   ✹ Travis  projects  board  files  factory"),
+            typing.starts_with("   ✹ Travis  projects  files  factory"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge  ‹✹ Travis› projects  board  files  factory"),
+            text.starts_with("  ‹✹ Travis› projects  files  factory"),
             "{text}"
         );
         assert!(
@@ -580,33 +575,30 @@ mod tests {
         app.screen = Screen::Factory;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge   ✹ Travis  projects  board  files ‹factory›"),
+            text.starts_with("   ✹ Travis  projects  files ‹factory›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(45, 0)]
+            plain[(30, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
         );
     }
 
-    /// A project's page has its name over its cards, and the board over its
-    /// columns.
     #[test]
     fn the_header_names_a_project_only_where_the_page_doesnt() {
         let mut app = app();
-        app.screen = Screen::Board;
-        let one = screen(&app, 120, 32);
-        assert!(one.lines().next().unwrap().ends_with("acme / shop"));
         app.update(listed(vec![shop(&[]), project("web", &[])]));
         app.open("shop");
         let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
         for (page, names) in [
             (Screen::Chat, "waiting   acme"),
-            (Screen::Board, "waiting   acme"),
+            (Screen::Project, "waiting   acme"),
+            (Screen::About, "waiting   acme"),
+            (Screen::ProjectFiles, "waiting   acme"),
             (Screen::Files, "waiting   acme / shop"),
         ] {
             app.screen = page;
@@ -624,20 +616,88 @@ mod tests {
             })
         };
         app.projects.list[0].name = "reddit-signals".into();
-        assert_eq!(headers(&mut app, 94), ["acme"; 3]);
+        assert_eq!(headers(&mut app, 86), ["acme"; 3]);
         if let Connection::Connected { factory, .. } = &mut app.connection {
             *factory = "reddit-signals".into();
         }
         let cut = "reddit-sign…";
-        assert_eq!(headers(&mut app, 94), ["", cut, cut]);
-        assert_eq!(headers(&mut app, 80), ["", "", ""]);
+        assert_eq!(headers(&mut app, 79), ["", cut, cut]);
+        assert_eq!(headers(&mut app, 65), ["", "", ""]);
+    }
+
+    /// The key goes first, then the project, then the factory's name; the
+    /// key is back wherever one of them, or what goes after them, leaves it
+    /// room.
+    #[test]
+    fn a_narrow_header_gives_up_the_key_to_what_waits_then_the_project_then_the_factory() {
+        use crate::tui::keys::asks::tests::{ask, show};
+        let mut app = app();
+        app.projects.list[0].name = "forge".into();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        app.show(Screen::Files, Focus::Within);
+        let named = |app: &mut App, name: &str| {
+            if let Connection::Connected { factory, .. } = &mut app.connection {
+                *factory = name.into();
+            }
+        };
+        let right = |app: &App, width| {
+            let shown = screen(app, width, 24);
+            let header = shown.lines().next().expect("a header");
+            header[header.find('◆').expect("a count")..].to_string()
+        };
+        named(&mut app, "forge-dev");
+        for (width, says) in [
+            (87, "◆ 1 waiting ^o   forge-dev / forge"),
+            (86, "◆ 1 waiting   forge-dev / forge"),
+            (84, "◆ 1 waiting   forge-dev / forge"),
+            (83, "◆ 1 waiting ^o   forge-dev"),
+            (78, "◆ 1 waiting   forge-dev"),
+            (75, "◆ 1 waiting   forge-d…"),
+            (74, "◆ 1 waiting ^o"),
+            (65, "◆ 1 waiting"),
+            (62, "◆ 1 waiting ^o"),
+            (61, "◆ 1 waiting"),
+            (58, "◆ 1 ^o"),
+            (53, "◆ 1"),
+        ] {
+            assert_eq!(right(&app, width), says, "{width}");
+        }
+        named(&mut app, "web");
+        assert_eq!(right(&app, 58), "◆ 1 ^o", "the name went before the word");
+    }
+
+    /// It's named where it leads somewhere: while something waits, and not
+    /// on the lead's own tab.
+    #[test]
+    fn the_key_to_what_waits_is_muted_beside_the_count_and_clicked_with_it() {
+        use crate::tui::keys::asks::tests::{ask, show};
+        let mut app = app();
+        let has_key = |app: &App| {
+            let shown = screen(app, 120, 24);
+            shown.lines().next().expect("a header").contains("^o")
+        };
+        app.show(Screen::Files, Focus::Within);
+        assert!(!has_key(&app), "nothing waits");
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        assert!(has_key(&app));
+        let t = Theme::color();
+        let drawn = buffer(&app, &t, 120, 24);
+        let key = (0..120).find(|x| drawn[(*x, 0)].symbol() == "^");
+        let key = key.expect("the key");
+        assert_eq!(Some(drawn[(key, 0)].fg), t.muted.fg);
+        let spot = app.spots.at(Position::new(key, 0));
+        assert!(matches!(spot, Some(Target::Waiting)), "{spot:?}");
+        for page in [Screen::Chat, Screen::Waiting] {
+            app.show(page, Focus::Navigating);
+            assert!(!has_key(&app), "{page:?}");
+        }
     }
 
     /// Down to the narrowest terminal every tab but the lead's keeps its
-    /// whole name: first they stand a column closer, then `forge` goes, then
-    /// the lead's name is cut, and the count's word goes last.
+    /// whole name: first they stand a column closer, then the lead's name is
+    /// cut, and the count's word goes last.
     #[test]
-    fn a_narrow_header_gives_up_forge_then_the_leads_name_then_a_word() {
+    fn a_narrow_header_gives_up_a_gap_then_the_leads_name_then_a_word() {
         let mut app = app();
         let lead = app.lead().expect("a lead").to_string();
         let mut bots = app.bots.clone();
@@ -648,19 +708,19 @@ mod tests {
         });
         app.update(Msg::Bots(bots));
         for (width, starts, count) in [
-            (83, "   forge   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
-            (82, "   forge   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (77, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
-            (69, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
-            (65, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
-            (60, "   ✹ Bartholo… projects ", "  ◆ 0"),
+            (68, "   ✹ Bartholomew  projects  ", "  ◆ 0 waiting"),
+            (67, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (64, "   ✹ Bartholomew projects ", "  ◆ 0 waiting"),
+            (63, "   ✹ Bartholom… projects ", "  ◆ 0 waiting"),
+            (59, "   ✹ Barth… projects ", "  ◆ 0 waiting"),
+            (54, "   ✹ Bartholo… projects ", "  ◆ 0"),
         ] {
             let shown = screen(&app, width, 20);
             let header = shown.lines().next().expect("a header");
             assert!(header.starts_with(starts), "{width}: {header}");
             assert!(header.ends_with(count), "{width}: {header}");
             let rest = header.split_whitespace().collect::<Vec<_>>().join(" ");
-            let tabs = "projects board files factory settings ◆ 0";
+            let tabs = "projects files factory settings ◆ 0";
             assert!(rest.contains(tabs), "{width}: {header}");
         }
     }
@@ -744,7 +804,7 @@ mod tests {
             let footer = text.lines().last().unwrap();
             assert!(footer.ends_with(says), "{footer}");
         }
-        app.show(Screen::Board, Focus::Navigating);
+        app.go_to_project("shop");
         let text = flat(&screen(&app, 80, 24));
         assert!(
             text.contains("Another version of Forge runs now."),
@@ -827,7 +887,7 @@ mod tests {
             ("shop", Screen::Chat, true, true),
             ("shop", Screen::Memory, true, true),
             ("shop", Screen::Factory, true, false),
-            ("shop", Screen::Board, true, true),
+            ("shop", Screen::Project, true, true),
             ("shop", Screen::Settings, true, true),
         ] {
             app.open(chat);

@@ -10,6 +10,7 @@ use crate::tui::messages::{Older, Place, Spot};
 use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
+use crate::tui::yours::Above;
 use forge::text::clean;
 use ratatui::layout::Rect;
 use std::ops::Range;
@@ -121,6 +122,7 @@ struct Placed {
     words: usize,
     /// How many; none for a notice that another says already.
     rows: usize,
+    yours: bool,
 }
 
 #[derive(Default)]
@@ -196,6 +198,7 @@ impl Flow {
                 start,
                 words: start + block.head,
                 rows: block.rows.len(),
+                yours: block.yours,
             });
         }
         self.rows.append(block.rows);
@@ -207,10 +210,10 @@ impl Flow {
     }
 
     /// The `line` that counts what a run did, which `row` says: a click on
-    /// it opens the run.
+    /// it opens the run, but for one on a file it names.
     pub fn count(&mut self, line: Line, row: Row) {
         self.steps.push((line.clone(), self.rows.len()));
-        self.rows.push(row.on(Target::Steps(line)));
+        self.rows.push(row.on_the_rest(Target::Steps(line)));
     }
 
     /// The `line` with its row, or the last one of its run: a run that has
@@ -347,15 +350,57 @@ impl Flow {
     /// if it isn't here.
     pub fn place_at(&self, spot: &Spot, height: usize) -> Option<Place> {
         let block = self.blocks.iter().find(|b| b.spot == *spot)?;
+        Some(self.on_top(block, height))
+    }
+
+    fn on_top(&self, block: &Placed, height: usize) -> Place {
         let start = signed(block.start);
-        Some(if start >= self.last(height) {
+        if start >= self.last(height) {
             Place::Newest
         } else {
             Place::At {
-                spot: Some(spot.clone()),
+                spot: Some(block.spot.clone()),
                 lines: start - signed(block.words),
             }
+        }
+    }
+
+    /// Your messages, and what the card asks for if you wrote it.
+    fn yours(&self) -> impl DoubleEndedIterator<Item = &Placed> {
+        self.blocks.iter().filter(|b| b.yours)
+    }
+
+    /// What there is of yours above the top row of a pane at `place`, with
+    /// `older` messages not loaded. They'd stand between what the card asks
+    /// for and the oldest one here, and so are above only from there on.
+    pub fn above_of_yours(&self, place: &Place, height: usize, older: &Older) -> Above {
+        let top = self.top(place, height);
+        let nearest = self.yours().rfind(|b| signed(b.start) < top);
+        if let Some(message) = nearest.filter(|b| b.spot != Spot::Text) {
+            return Above::Message(self.on_top(message, height));
+        }
+        if *older != Older::None && (self.older_at == 0 || top >= signed(self.older_at)) {
+            return Above::Older;
+        }
+        nearest.map_or(Above::Nothing, |text| {
+            Above::Text(self.on_top(text, height))
         })
+    }
+
+    /// The place with your next message below the top row of a pane at
+    /// `place` on top, or the newest where there's none.
+    pub fn next_of_yours(&self, place: &Place, height: usize) -> Place {
+        let top = self.top(place, height);
+        let next = self.yours().find(|b| signed(b.start) > top);
+        next.map_or(Place::Newest, |next| self.on_top(next, height))
+    }
+
+    /// Whether one of yours has its first row among those a pane shows at
+    /// `place`.
+    pub fn yours_starts_in_view(&self, place: &Place, height: usize) -> bool {
+        let top = self.top(place, height);
+        let shown = top..top + signed(height);
+        self.yours().any(|b| shown.contains(&signed(b.start)))
     }
 
     /// Whether the first row of `spot`'s message, its head if it has one, is

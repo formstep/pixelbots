@@ -3,7 +3,7 @@
 //! scrolls so that the picked line stays in view, under what's held above
 //! it. What the lines say is `factory`'s and `runs`'.
 
-use super::chrome::{Grip, edge, hrule};
+use super::chrome::{edge, hrule};
 use super::rows::{Row, paint_targets};
 use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
@@ -13,9 +13,8 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use std::ops::Range;
 
-/// The fewest rows beside the picked line's that spare one to count what's
-/// out of view.
-const COUNTED: usize = 4;
+/// [`Listing::spare`] of a list that says nothing else.
+const SPARE: usize = 4;
 
 /// A list, as its pane draws it.
 pub(super) struct Listing {
@@ -31,6 +30,9 @@ pub(super) struct Listing {
     /// The row each line starts at, where those out of view are counted in
     /// the pane's last row; none in a list that only goes back in time.
     pub starts: Vec<usize>,
+    /// The fewest rows beside the picked line's that spare one for that
+    /// count.
+    pub spare: usize,
 }
 
 /// The words of what's picked in a list, as its line shows them. Its detail
@@ -66,6 +68,7 @@ impl Listing {
             picked: 0..0,
             cut: None,
             starts: Vec::new(),
+            spare: SPARE,
         }
     }
 
@@ -131,7 +134,7 @@ impl Listing {
     /// the list. The picked line's own rows go first.
     pub fn counts(&self, room: usize) -> bool {
         let spare = room.saturating_sub(self.picked.len());
-        !self.starts.is_empty() && self.rows.len() > room && spare >= COUNTED
+        !self.starts.is_empty() && self.rows.len() > room && spare >= self.spare
     }
 
     /// Draw it in `area`, its picked line in view under what's held.
@@ -235,7 +238,7 @@ impl Panes {
         let list = list(list_area.width);
         list.draw(frame, app, t, kind, list_area);
         if self.side_by_side() {
-            edge(frame, t, rule, Grip::Free);
+            edge(frame, rule);
         } else {
             hrule(frame, t, rule);
         }

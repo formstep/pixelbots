@@ -81,6 +81,21 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] TUI polish, responsive layout and completion (dd92a5f and after)
 - [x] Files screen collections; artifacts (§10.2) (`scenarios/files.rs`). Nothing makes a file
   from a run or brings one in yet, and the code link has no Git screen (under "Needs you").
+- [x] A project's files (ADR 55), 1: the store, the bots' four tools, what a run is told, `file.*`,
+  `usage.summary` by project and `forge file list|show` (card #169; protocol 28, database 47;
+  `scenarios/project_files.rs`)
+- [x] A project's files, 2: the row on its page, their list and reading one, and `from projects · file 7`
+  (card #171; [design/terminal-after-review-screens.md](design/terminal-after-review-screens.md); the
+  TUI's `a_projects_files_as_drawn`)
+- [x] The usage page without its token tables (card #182; protocol 29): `usage.summary` no longer tells the
+  day's use apart, and `run.list` says the title of a run's card
+- [x] What becomes of work that stopped at your Claude limit (card #183; protocol 30, database 48): a
+  switch in Settings, and the reset kept over a restart (spec §7.2; `scenarios/after_limit.rs`, the
+  TUI's `the_limit_switch_as_drawn`)
+- [x] A project's files, 3: its routines and what it used on `about`, and `· wrote websites.md` under a bot's
+  message, which opens the file (card #172; the TUI's `what_a_project_is_about_as_drawn` and
+  `what_a_bot_wrote_as_drawn`)
+- [ ] A project's files, the rest: the `knowledge` tab; then what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
@@ -582,9 +597,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   disarms are read once per command line. Test helpers are duplicated between `held.rs` and
   `survives_kill.rs`, and the fake `claude`'s `FORGE_FAKE_*` switches keep growing.
 - Claude Code sessions (ADR 0006): each held ask keeps an idle `claude` process, with no cap;
-  many at once could be stopped and resumed instead (the fallback path exists). `waiting:
-  provider` is lost on a restart (the run is interrupted, for you to resume); it could go on by
-  itself. An answer handed to a held session that dies before taking it goes on in a new session
+  many at once could be stopped and resumed instead (the fallback path exists). An answer handed to a held session that dies before taking it goes on in a new session
   (`Ended::Again`), untested because it's a race; an answer in the microseconds before `close()`
   asks the same budget question again. A session that dies while a call runs fails the run,
   where it could be interrupted and resumed. `forge run replay` and a replay of recorded runs
@@ -1138,6 +1151,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     the factory's name. Its words are in the spec's §6.1 and §17, in DESIGN.md, PRODUCT.md and the guide.
     Each place says when what was said there loads or didn't, and a message that wasn't posted is its draft
     again. An ask that's too tall is cut before words a bot set apart with blanks.
+  - **A project is one page, 3: only the columns** (card #149, ADR 54 as you changed it on 2026-12-26; no
+    change to the protocol, the database or what bots may do). A project opens on its cards in columns, with
+    the rows `chat` and `about` over them, and each of these opens over the whole width. The list beside the
+    chat goes, and with it `b`, `^j/^k`, `p`, the `board` tab and the list's width in Settings. A `tui.toml`
+    that still names them loads. A message from a card's page ends in `from projects · #61`; forged still
+    reads the old `from board` line of an older TUI as Forge's own, so a stop sent from there is a stop. Its
+    words are in the spec's §17, DESIGN.md, PRODUCT.md, ADR 50 and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

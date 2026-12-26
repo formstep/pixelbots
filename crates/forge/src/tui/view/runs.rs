@@ -81,11 +81,8 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         }
     }
     Listing {
-        held: Vec::new(),
-        rows,
         picked: selected..selected + 2,
-        cut: None,
-        starts: Vec::new(),
+        ..Listing::unpicked(rows)
     }
 }
 
@@ -151,7 +148,7 @@ fn came(app: &App, r: &RunSummary) -> String {
     // A project's chat has its name.
     let project = Some(&r.project).filter(|p| **p != r.channel);
     parts.extend(project.map(|p| clean(p)));
-    parts.extend(r.wait_reason.map(|why| format!("waits: {why}")));
+    parts.extend(r.wait_reason.map(forge::runs::waits));
     parts.join(" · ")
 }
 

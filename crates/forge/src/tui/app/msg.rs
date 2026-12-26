@@ -11,13 +11,14 @@ use crate::tui::install::TemplateMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
 use crate::tui::not_done::WhatsMissing;
+use crate::tui::project_files::ProjectFilesMsg;
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
-    ApprovalInfo, BotInfo, Check, EventRecord, MemoryList, PostPreview, ProjectInfo, RunDelta,
-    RunDetail, RunSummary, UsageLimits, UsageSummary,
+    ApprovalInfo, BotInfo, Check, EventRecord, MacSettings, MemoryList, PostPreview, ProjectInfo,
+    RunDelta, RunDetail, RunSummary, UsageLimits, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -69,9 +70,17 @@ pub enum Msg {
     },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
+    /// What a project's runs used, or why forged couldn't say.
+    UsageOf {
+        project: String,
+        answer: Result<UsageSummary, String>,
+    },
     /// How much of your subscriptions' limits is used, or why forged
     /// couldn't say.
     Limits(Result<UsageLimits, String>),
+    /// This Mac's settings that forged goes by, or why it couldn't read or
+    /// keep them.
+    MacSettings(Result<MacSettings, String>),
     /// The factory's projects, or why forged couldn't list them.
     Projects(Result<Vec<ProjectInfo>, String>),
     /// The folder your `!` commands run in.
@@ -115,8 +124,6 @@ pub enum Msg {
     Filled(Box<Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
-    /// The keys rested on a card ([`App::rested_at`](super::App::rested_at)).
-    Rested,
     /// Time passed while something on screen goes out of date
     /// ([`App::out_of_date`](super::App::out_of_date)).
     ReadAgain,
@@ -138,6 +145,7 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
+    ProjectFiles(ProjectFilesMsg),
     Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),

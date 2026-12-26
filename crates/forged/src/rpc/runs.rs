@@ -4,12 +4,11 @@
 use super::{Failure, admitting, host, run_summary};
 use crate::daemon::Daemon;
 use crate::rpc::stored;
-use forge_core::run::RunStatus;
 use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
-use forge_store::runs::Run;
-use forge_store::{events, messages, runs, steps};
+use forge_store::runs::{Run, at_limit};
+use forge_store::{cards, events, messages, runs, steps};
 use std::sync::Arc;
 
 /// The newest runs, and the older ones that haven't ended: what a bot is
@@ -19,7 +18,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
     const BEGINNING: u32 = 400;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(500);
-    let (found, mut said, asked) = host
+    let (found, mut said, asked, titles) = host
         .store
         .read(move |c| {
             let mut found = runs::list(c, limit)?;
@@ -30,7 +29,9 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             let asks = found.iter().filter_map(|r| r.trigger_message.as_deref());
             let said = messages::last_said_by(c, &ids, BEGINNING)?;
             let asked = messages::beginnings_of(c, &asks.collect::<Vec<_>>(), BEGINNING)?;
-            Ok((found, said, asked))
+            let on: Vec<i64> = found.iter().filter_map(|r| r.card).collect();
+            let titles = cards::titles(c, &on)?;
+            Ok((found, said, asked, titles))
         })
         .await?;
     let listed = found.iter().map(|run| RunSummary {
@@ -40,6 +41,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             .as_ref()
             .and_then(|id| asked.get(id).cloned()),
         said: said.remove(&run.id),
+        card_title: run.card.and_then(|card| titles.get(&card).cloned()),
         ..run_summary(run)
     });
     Ok(listed.collect())
@@ -80,22 +82,14 @@ pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure
     Ok(run_summary(&cancelled))
 }
 
-/// Queue an interrupted or suspended run again; it continues from its journal.
+/// Queue an interrupted or suspended run again, or one that asks whether it
+/// may go on after your limit; it continues from its journal.
 pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let run = find(&host, p.run).await?;
-    if !matches!(run.status, RunStatus::Interrupted | RunStatus::Suspended) {
-        return Err(Failure::conflict(format!(
-            "run #{} is {}; only interrupted or suspended runs can be resumed",
-            p.run, run.status
-        )));
-    }
-    let id = run.id.clone();
+    let id = find(&host, p.run).await?.id;
     let queued = host
-        .write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &id, RunStatus::Queued, None, None)
-        })
+        .write(daemon.now_ms(), move |tx| at_limit::resume(tx, &id))
         .await?;
     crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), queued.clone());
     Ok(run_summary(&queued))
