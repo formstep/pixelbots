@@ -513,10 +513,13 @@ pub struct Resolution {
     /// The rules the answer granted (run, Mac or team).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
+    /// Why you said no, without secrets, if you said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 impl Resolution {
-    /// The answer to a yes-or-no ask: nothing edited, no rules.
+    /// The answer to a yes-or-no ask: nothing edited, no rules, no words.
     pub fn yes_no(answer: YesNo) -> Self {
         Self {
             answer: match answer {
@@ -525,6 +528,7 @@ impl Resolution {
             },
             command: None,
             rules: Vec::new(),
+            words: None,
         }
     }
 

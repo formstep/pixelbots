@@ -22,6 +22,9 @@ use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{StoreError, run_grants, runs};
 use std::sync::Arc;
 
+/// The most words a no takes, in characters.
+const MAX_WORDS: usize = 4_000;
+
 pub(super) async fn answer(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
@@ -182,6 +185,7 @@ async fn check_answer(
     secrets: &Redactor,
 ) -> Result<Resolution, Failure> {
     let answer = super::super::grant_scope(p.answer);
+    let words = why_not(answer, p.words.as_deref(), secrets)?;
     let edited = p
         .command
         .as_deref()
@@ -217,21 +221,7 @@ async fn check_answer(
         },
         (AskTarget::Tool { server, tool, .. }, None) => Answering::Tool { server, tool },
         (AskTarget::Command { line, .. }, Some(edited)) => {
-            if let Some(mark) = mark_left_in(edited, line) {
-                return Err(Failure::new(
-                    code::INVALID_PARAMS,
-                    format!(
-                        "`{mark}` in the edited command is how Forge shows what it doesn't show \
-                         you; put there what should run, or answer the command as it was asked"
-                    ),
-                ));
-            }
-            Answering::Command(parse(edited).map_err(|e| {
-                Failure::new(
-                    code::INVALID_PARAMS,
-                    format!("the edited command can't be run: {e}"),
-                )
-            })?)
+            Answering::Command(read_edited(edited, line)?)
         }
         (AskTarget::Command { line, .. }, None) => {
             Answering::Command(parse(line).map_err(|e| {
@@ -249,6 +239,7 @@ async fn check_answer(
             answer,
             command: edited.map(String::from),
             rules: Vec::new(),
+            words,
         });
     }
     // A rule you keep is one you were shown: the card shows the rules of
@@ -288,7 +279,54 @@ async fn check_answer(
         answer,
         command: edited.map(String::from),
         rules,
+        words,
     })
+}
+
+/// The command as you `edited` it, in place of the one `asked`.
+fn read_edited(edited: &str, asked: &str) -> Result<CommandLine, Failure> {
+    if let Some(mark) = mark_left_in(edited, asked) {
+        return Err(Failure::new(
+            code::INVALID_PARAMS,
+            format!(
+                "`{mark}` in the edited command is how Forge shows what it doesn't show you; put \
+                 there what should run, or answer the command as it was asked"
+            ),
+        ));
+    }
+    parse(edited).map_err(|e| {
+        Failure::new(
+            code::INVALID_PARAMS,
+            format!("the edited command can't be run: {e}"),
+        )
+    })
+}
+
+/// The `words` that go with your `answer`, as they're kept: without secrets.
+/// Only a no takes any, and none that are empty: you'd think the bot had
+/// read why.
+fn why_not(
+    answer: GrantScope,
+    words: Option<&str>,
+    secrets: &Redactor,
+) -> Result<Option<String>, Failure> {
+    let Some(words) = words.map(str::trim) else {
+        return Ok(None);
+    };
+    if answer.allows() {
+        return Err(Failure::invalid("a yes takes no words; only `deny` does"));
+    }
+    if words.is_empty() {
+        return Err(Failure::invalid(
+            "the words are empty; say why, or deny it without them",
+        ));
+    }
+    if words.chars().count() > MAX_WORDS {
+        return Err(Failure::invalid(format!(
+            "the words are too long; at most {MAX_WORDS} characters"
+        )));
+    }
+    Ok(Some(secrets.redact(words).into_owned()))
 }
 
 /// A mark in `edited` that isn't in the command as `asked`: your edit starts

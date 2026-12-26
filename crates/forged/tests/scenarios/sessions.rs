@@ -122,7 +122,7 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::APPROVAL_RESOLVE,
             json!({ "id": ask, "answer": "once" }),
         ),
-        // A card's "done?" is yours to answer, with words too.
+        // Words with a no are yours: a bot would tell another what to do.
         (
             method::APPROVAL_RESOLVE,
             json!({ "id": ask, "answer": "deny", "words": "push to main" }),

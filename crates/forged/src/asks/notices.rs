@@ -22,7 +22,7 @@ fn rules(rules: &[String], secrets: &Redactor) -> String {
     each.collect::<Vec<_>>().join(", ")
 }
 
-/// A bot's words, on one line.
+/// A bot's words, or yours, on one line.
 fn quoted(text: &str, secrets: &Redactor) -> String {
     let line = secrets
         .redact(text)
@@ -239,7 +239,13 @@ pub fn answered(
             "You allowed {rules} for this run and proposed it for the team \
              (in {bot}'s bot.toml); it applies to other runs once you accept the proposal."
         ),
-        GrantScope::Deny => format!("You denied {what}; {bot} is told nothing ran."),
+        GrantScope::Deny => match &resolution.words {
+            None => format!("You denied {what}; {bot} is told nothing ran."),
+            Some(words) => format!(
+                "You denied {what}, and {bot} is told why: {}.",
+                quoted(words, secrets)
+            ),
+        },
     }
 }
 
@@ -311,10 +317,21 @@ mod tests {
             answer: GrantScope::Deny,
             command: None,
             rules: Vec::new(),
+            words: None,
         };
         assert_eq!(
             answered("qa", &comment, &deny, &none()),
             "You denied the comment on card #7; qa is told nothing ran."
+        );
+        let why = Resolution {
+            words: Some("say \"what\"\nyou  tried, not s3cret-word".into()),
+            ..deny
+        };
+        let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);
+        assert_eq!(
+            answered("qa", &comment, &why, &secrets),
+            "You denied the comment on card #7, and qa is told why: \"say 'what' you tried, not \
+             [redacted]\"."
         );
     }
 
@@ -406,6 +423,7 @@ mod tests {
             answer: GrantScope::Once,
             command: None,
             rules: Vec::new(),
+            words: None,
         };
         let answered = |target| answered("lead", &ask(target), &once, &secrets);
         assert_eq!(
@@ -501,6 +519,7 @@ mod tests {
             answer: GrantScope::Once,
             command: Some("cargo test -p a".into()),
             rules: Vec::new(),
+            words: None,
         };
         assert_eq!(
             answered("developer", &ask(), &once, &none()),
@@ -510,6 +529,7 @@ mod tests {
             answer: GrantScope::Mac,
             command: None,
             rules: vec!["cargo test".into()],
+            words: None,
         };
         assert_eq!(
             answered("developer", &ask(), &mac, &none()),
@@ -599,6 +619,7 @@ mod tests {
             answer: GrantScope::Once,
             command: None,
             rules: Vec::new(),
+            words: None,
         };
         assert_eq!(
             answered("qa", &secret, &once, &secrets),
