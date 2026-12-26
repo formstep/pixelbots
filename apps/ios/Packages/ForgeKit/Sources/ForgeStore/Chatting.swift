@@ -1,0 +1,220 @@
+import ForgeLink
+import ForgeText
+import ForgeWire
+import Foundation
+
+/// What the factory's store reads and sends for its chats
+/// (docs/spec-ios.md §5.3, §5.4, §10.2).
+extension FactoryStore {
+    static let page = 50
+
+    /// The chat of `talk`, the same each time.
+    public func chat(_ talk: Talk) -> ChatStore {
+        if let chat = chats[talk] { return chat }
+        let chat = ChatStore(talk)
+        chats[talk] = chat
+        return chat
+    }
+
+    /// The runs of a chat, the newest first.
+    public func runs(in talk: Talk) -> [RunSummary] {
+        let leader = leader
+        return (runs.value ?? []).filter { Talk(place: $0.channel, leader) == talk }
+    }
+
+    // MARK: Reading
+
+    func loadChat(_ talk: Talk) async {
+        let chat = chat(talk)
+        do {
+            let params = HistoryParams(factory: id, channel: talk.source, limit: Self.page)
+            let messages: [MessageInfo] = try await link.call(.channelHistory, params)
+            chat.take(newest: messages, limit: Self.page)
+            chat.problem = nil
+            chat.forget(runs.value ?? [])
+            wasRead(.chat(talk))
+        } catch {
+            chat.problem = Self.words(for: error) ?? chat.problem
+        }
+    }
+
+    /// Reads the messages before those that are there.
+    public func readOlder(in talk: Talk) async {
+        let chat = chat(talk)
+        guard !chat.isReadingOlder, chat.hasOlder, let before = chat.messages.first?.seq else {
+            return
+        }
+        chat.isReadingOlder = true
+        defer { chat.isReadingOlder = false }
+        let params = HistoryParams(
+            factory: id, channel: talk.source, before: before, limit: Self.page)
+        do {
+            let messages: [MessageInfo] = try await link.call(.channelHistory, params)
+            chat.take(older: messages, limit: Self.page)
+        } catch {
+            chat.problem = Self.words(for: error) ?? chat.problem
+        }
+    }
+
+    /// A piece of a reply came.
+    func take(_ delta: RunDelta) {
+        let chat = chat(Talk(place: delta.channel, leader))
+        if chat.take(delta), isWanted(.run(delta.run)) {
+            changed(.run(delta.run), isShown: true)
+        }
+    }
+
+    /// The runs were read again: what those that ended were writing is a
+    /// message now, or it never will be.
+    func runsWereRead() {
+        for chat in chats.values {
+            let ended = (runs.value ?? []).filter { run in
+                !run.isActive && chat.replies.contains { $0.runId == run.id }
+            }
+            guard !ended.isEmpty else { continue }
+            chat.ending.formUnion(ended.map(\.id))
+            ask(.chat(chat.talk))
+        }
+    }
+
+    // MARK: Sending
+
+    /// What sending `text` would start. None when the Mac doesn't say.
+    public func preview(_ text: String, to talk: Talk) async -> PostPreview? {
+        guard isConnected, let place = talk.place else { return nil }
+        return try? await link.call(
+            .channelPreview, PostParams(factory: id, channel: place, text: text))
+    }
+
+    /// Puts a message in its chat and sends it once those before it have an
+    /// answer. One of a page that's refused goes back to that page.
+    public func send(_ text: String, to talk: Talk, fromPage: Bool = false) async -> Sent {
+        let chat = chat(talk)
+        let message = Outgoing(id: UUID(), text: text, state: isConnected ? .going : .held)
+        chat.outgoing.append(message)
+        guard isConnected else { return .held }
+        let sent = await deliver(message, in: chat)
+        if fromPage, case .refused = sent { chat.delete(message.id) }
+        return sent
+    }
+
+    /// You asked for one that stayed to be sent.
+    public func sendAgain(_ id: Outgoing.ID, in talk: Talk) async -> Sent {
+        let chat = chat(talk)
+        guard isConnected, let message = chat.outgoing.first(where: { $0.id == id }) else {
+            return .held
+        }
+        chat.change(id, to: .going)
+        return await deliver(message, in: chat)
+    }
+
+    /// The Mac is reached again: what was held in the chat on screen goes.
+    /// The rest stays, since a message starts a bot, and one that goes
+    /// hours later, unseen, would surprise.
+    func sendHeld() {
+        for case .chat(let talk) in front {
+            let chat = chat(talk)
+            for message in chat.outgoing where message.state == .held {
+                chat.change(message.id, to: .going)
+                _ = queued(message, in: chat)
+            }
+        }
+    }
+
+    private func deliver(_ message: Outgoing, in chat: ChatStore) async -> Sent {
+        await queued(message, in: chat).value
+    }
+
+    private func queued(_ message: Outgoing, in chat: ChatStore) -> Task<Sent, Never> {
+        let before = chat.sending
+        let task = Task {
+            _ = await before?.value
+            return await post(message, in: chat)
+        }
+        chat.sending = task
+        return task
+    }
+
+    private func post(_ message: Outgoing, in chat: ChatStore) async -> Sent {
+        // Only a bot's old chat has none, and it has no prompt.
+        guard let place = chat.talk.place else { return .held }
+        let params = PostParams(
+            factory: id, channel: place, text: message.text, requestId: message.id)
+        do {
+            let result: PostResult = try await link.call(.channelPost, params)
+            chat.outgoing.removeAll { $0.id == message.id }
+            // One that names a card may go to that card.
+            let went = Talk(place: result.message.channel, leader)
+            chats[went]?.take(posted: result.message, note: result.note)
+            return .posted(result)
+        } catch LinkError.refused(let refusal) {
+            chat.change(message.id, to: .refused(refusal.message))
+            return .refused(refusal.message)
+        } catch LinkError.notConnected {
+            chat.change(message.id, to: .held)
+            return .held
+        } catch {
+            // It may be there. Sent again by itself, it could be there twice.
+            chat.change(message.id, to: .unconfirmed)
+            return .unconfirmed
+        }
+    }
+
+    // MARK: Stopping
+
+    /// Stops a run. Gives the Mac's words if it didn't. Without an answer it
+    /// may have, so the next tap asks the same again and not a second thing.
+    public func stop(_ run: RunSummary) async -> String? {
+        guard isConnected else { return nil }
+        let request = stopping[run.id] ?? UUID()
+        stopping[run.id] = request
+        do {
+            let _: Taken = try await link.call(
+                .runCancel, RunParams(factory: id, run: run.number, requestId: request))
+            stopping[run.id] = nil
+            chat(Talk(place: run.channel, leader)).stopped[run.id] = now
+            return nil
+        } catch {
+            if case LinkError.refused = error { stopping[run.id] = nil }
+            return Self.words(for: error)
+        }
+    }
+
+    // MARK: Steps
+
+    /// What a run did, once it's read.
+    public func steps(of run: Int) -> [StepInfo]? {
+        self[run: run].value?.steps
+    }
+
+    /// What a bot did between the message it wrote before and this one, as
+    /// far as that's known: with a message between them that isn't here, it
+    /// isn't.
+    public func steps(of message: MessageInfo, among messages: [MessageInfo]) -> [Step] {
+        guard let run = runs.value?.first(where: { $0.id == message.runId }),
+            let steps = steps(of: run.number)
+        else { return [] }
+        let its = messages.filter { $0.runId == message.runId && $0.authorKind == .known(.bot) }
+        let before = its.last { $0.seq < message.seq }
+        guard before != nil || (message.reply ?? 0) == 0 else { return [] }
+        return steps.done(after: before?.tsMs ?? 0, until: message.tsMs)
+    }
+
+    /// What it did since its last message, while it writes the next.
+    public func steps(of reply: Reply, among messages: [MessageInfo]) -> [Step] {
+        let before = messages.last { $0.runId == reply.runId && $0.authorKind == .known(.bot) }
+        guard before != nil || reply.number == 0 else { return [] }
+        return (steps(of: reply.run) ?? []).done(after: before?.tsMs ?? 0, until: .max)
+    }
+}
+
+extension [StepInfo] {
+    fileprivate func done(after: Int, until: Int) -> [Step] {
+        filter { step in
+            step.kind == .known(.toolCall)
+                && step.finishedAtMs.map { $0 > after && $0 <= until } ?? false
+        }.map {
+            Step(tool: $0.tool ?? "", summary: $0.summary ?? "", isFailed: $0.status == .known(.failed))
+        }
+    }
+}

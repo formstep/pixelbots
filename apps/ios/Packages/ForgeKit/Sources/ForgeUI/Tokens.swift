@@ -38,7 +38,7 @@ enum Typeface: CaseIterable {
 
     /// The system's serif, New York, where words are read at length and for
     /// a page's name. Everything else is the sans.
-    fileprivate var isSerif: Bool {
+    var isSerif: Bool {
         self == .reading || self == .title2
     }
 }
@@ -98,11 +98,42 @@ enum Fixed {
     static let barMark: CGFloat = 80
     /// How wide the column of the facts' names is, in ems.
     static let factName: CGFloat = 4.6
+    /// Over and under the words in your bubble, and how much of the screen's
+    /// width it takes at most.
+    static let bubbleWords: CGFloat = 10
+    static let bubbleShare: CGFloat = 0.8
+    /// What a line that's read, as a chat's is, is higher than a row's: 24
+    /// for 22 at Large.
+    static let chatLeading: CGFloat = 2
+    /// Code in a line, against the text around it, and what a step acted on.
+    static let codeShare: CGFloat = 0.9
+    static let stepShare: CGFloat = 0.92
+    /// How far a line of code that goes on is set in, two characters, in ems.
+    static let codeHang: CGFloat = 1.2
+    /// Over and under a table's cell.
+    static let cell: CGFloat = 2
+    /// The caret, in ems, the room before it, and how far it hangs under the
+    /// line.
+    static let caret = CGSize(width: 0.45, height: 1)
+    static let caretRoom: CGFloat = 3
+    static let caretCorner: CGFloat = 2
+    static let caretDrop: CGFloat = 0.16
+    /// How far a spark in running text hangs under the line, in ems.
+    static let sparkDrop: CGFloat = 0.12
+    /// A chip's sides, and from a mark to its words.
+    static let chipSides: CGFloat = 14
+    static let markRoom: CGFloat = 6
+    /// The spark over a bot's page.
+    static let bigSpark: CGFloat = 64
+    /// How high its line is, in ems.
+    static let bigSparkLine: CGFloat = 0.8
+    /// How faint the arrow is on what opens something.
+    static let opens: Double = 0.6
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
 /// AX3 and AX5; a size between two of them is between their numbers.
-struct Measures {
+struct Measures: Equatable {
     /// A text style's size and the height of its line.
     struct Scale: Equatable {
         let size: CGFloat
@@ -144,15 +175,11 @@ struct Measures {
         footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
     }
 
-    /// What a line of text that's read at length has more than a row's: 24
-    /// for 22 at Large.
-    private static let readingRoom: CGFloat = 2
-
     func scale(_ face: Typeface) -> Scale {
         switch face {
         case .title2: title2
         case .headline, .body: body
-        case .reading: Scale(size: body.size, line: body.line + Self.readingRoom)
+        case .reading: Scale(size: body.size, line: body.line + Fixed.chatLeading)
         case .subheadline, .subheadlineSemibold: subheadline
         case .footnote: footnote
         }
@@ -162,15 +189,24 @@ struct Measures {
     /// don't grow, so there, where only tests run, it's drawn at the size a
     /// phone has.
     func font(_ face: Typeface) -> Font {
+        font(face, face.weight)
+    }
+
+    /// A style's words that stand out in it: bold in Markdown, a heading.
+    func strong(_ face: Typeface) -> Font {
+        font(face, .semibold)
+    }
+
+    private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
         if face.isSerif {
             let font =
                 isPhone
                 ? Font.system(face.style, design: .serif)
                 : .system(size: scale(face).size, design: .serif)
-            return font.weight(face.weight)
+            return font.weight(weight)
         }
         Faces.register()
-        let name = Faces.name(face.weight, isBold: isBold)
+        let name = Faces.name(weight, isBold: isBold)
         // It grows as the system's text style does.
         return isPhone
             ? .custom(name, size: Measures(.large).scale(face).size, relativeTo: face.style)
@@ -186,6 +222,16 @@ struct Measures {
             : .custom(name, fixedSize: scale(face).size * share)
     }
 
+    /// What a machine reads, as code and what a step acted on, in the
+    /// system's monospaced face: the sans has none.
+    func mono(_ face: Typeface, share: CGFloat = 1) -> Font {
+        let font =
+            isPhone
+            ? Font.system(face.style, design: .monospaced)
+            : .system(size: scale(face).size, design: .monospaced)
+        return font.weight(face.weight).scaled(by: share)
+    }
+
     /// The face of a spark, in the terminal's cell.
     func spark() -> Font {
         Self.spark(leadSize)
@@ -193,7 +239,14 @@ struct Measures {
 
     /// A spark beside a name in running text: Menlo draws them small.
     func spark(beside face: Typeface) -> Font {
-        Self.spark(scale(face).size * 1.4)
+        Self.spark(scale(face).size * Self.beside)
+    }
+
+    private static let beside: CGFloat = 1.4
+
+    /// The same font, for its characters' shapes.
+    static func menlo(beside size: CGFloat) -> CTFont {
+        CTFontCreateWithName("Menlo-Bold" as CFString, size * beside, nil)
     }
 
     /// A spark of a size that doesn't grow.
@@ -210,12 +263,13 @@ extension EnvironmentValues {
 
 private struct SetIn: ViewModifier {
     let face: Typeface
+    var more: CGFloat = 0
     @Environment(\.measures) private var measures
 
     func body(content: Content) -> some View {
         content
             .font(measures.font(face))
-            .lineHeight(.exact(points: measures.scale(face).line))
+            .lineHeight(.exact(points: measures.scale(face).line + more))
     }
 }
 
@@ -223,5 +277,11 @@ extension View {
     /// Sets text in a style, each line as high as DESIGN.md says.
     func type(_ face: Typeface) -> some View {
         modifier(SetIn(face: face))
+    }
+
+    /// Your words in a chat: in the sans, their lines as far apart as those
+    /// of a bot's, which are `.reading`.
+    func reads() -> some View {
+        modifier(SetIn(face: .body, more: Fixed.chatLeading))
     }
 }

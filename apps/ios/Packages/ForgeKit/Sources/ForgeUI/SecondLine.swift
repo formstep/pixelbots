@@ -58,13 +58,15 @@ extension Text {
     /// A mark and a word, or for a word the app doesn't know the word alone.
     /// Only the mark has the state's color. A line never breaks between the
     /// mark and the first word, nor inside "asks you".
-    static func status(_ standing: Standing, _ measures: Measures) -> Text {
+    static func status(
+        _ standing: Standing, _ measures: Measures, in face: Typeface = .subheadline
+    ) -> Text {
         let isWhole = standing.word == "asks you"
         let said = isWhole ? standing.word.replacing(" ", with: "\u{A0}") : standing.word
         let word = Text(verbatim: said).foregroundStyle(Paint(wordOf: standing.tone))
         guard let mark = standing.mark else { return word }
         let symbol = Symbol(mark)
-        let image = symbol.drawn(marking: .subheadline, measures)
+        let image = symbol.drawn(marking: face, measures)
             .foregroundStyle(Paint(markOf: standing))
         return Text("\(image)\u{A0}\(word)")
     }

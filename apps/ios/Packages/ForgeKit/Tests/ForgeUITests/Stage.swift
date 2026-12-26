@@ -20,6 +20,8 @@ struct Setting {
     /// With Reduce Motion, as a turning spark never comes to rest. The prompt
     /// moves all the same.
     var isStill = true
+    /// How long a skeleton waits. A test waits for none.
+    var pause = Duration.zero
 
     static let keyboard: CGFloat = 336
 
@@ -135,6 +137,7 @@ final class Stage {
             .environment(whereabouts)
             .environment(\.colorScheme, setting.scheme)
             .environment(\.dynamicTypeSize, setting.size)
+            .environment(\.skeletonPause, setting.pause)
             .environment(\._accessibilityReduceTransparency, setting.isSolid)
             .environment(\._accessibilityReduceMotion, setting.isStill)
         host = NSHostingView(rootView: page)
@@ -166,10 +169,30 @@ final class Stage {
         for _ in 0..<800 where same < Self.atRest {
             try await Task.sleep(for: Self.turn)
             let next = try shot(scale: 1)
-            same = next.isSame(as: last) ? same + 1 : 1
+            same = next.isSame(as: last) && draftsHaveTheirHeight ? same + 1 : 1
             last = next
         }
-        try #require(same == Self.atRest, "it never came to rest")
+        let drafts = drafts.map { "\($0.frame.height) high, wants \(wanted($0))" }
+        try #require(same == Self.atRest, "it never came to rest; drafts: \(drafts)")
+    }
+
+    /// SwiftUI has been seen to lay out a draft at the height of a field drawn
+    /// before it, at another text size, and to set that right only 150 to
+    /// 530 ms later. Until then nothing moves, and the field itself already
+    /// asks for its own height.
+    private var draftsHaveTheirHeight: Bool {
+        drafts.allSatisfy { abs($0.frame.height - wanted($0)) < 1 }
+    }
+
+    /// The fields with something in them. To an empty one the prompt gives
+    /// its height.
+    private var drafts: [NSTextField] {
+        views(NSTextField.self).filter { $0.isEditable && !$0.stringValue.isEmpty }
+    }
+
+    /// Wrapped at its width, and no more lines than it may have.
+    private func wanted(_ field: NSTextField) -> CGFloat {
+        field.sizeThatFits(CGSize(width: field.frame.width, height: .greatestFiniteMagnitude)).height
     }
 
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
@@ -200,6 +223,21 @@ final class Stage {
         }
         try #require(try abs(clip.bounds.minY - end()) < Space.hair, "it never came there")
         return clip.bounds.minY - start
+    }
+
+    /// Drags the list up by so many points, as a finger does: the list is
+    /// told that somebody moves it.
+    func scrollUp(by points: CGFloat) async throws {
+        let list = try #require(views(NSScrollView.self).first)
+        let clip = list.contentView
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+        let last = max(-list.contentInsets.top, clip.bounds.minY - points)
+        clip.scroll(to: CGPoint(x: 0, y: last))
+        list.reflectScrolledClipView(clip)
+        center.post(name: NSScrollView.didLiveScrollNotification, object: list)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        try await settle()
     }
 
     /// Taps the prompt.
@@ -239,6 +277,8 @@ final class Stage {
         var isSelected: Bool
         /// From the screen's top left.
         var frame: CGRect
+        /// Does what a tap on it does.
+        var press: @MainActor () -> Void
     }
 
     /// What's on the screen, from the top down.
@@ -277,7 +317,9 @@ final class Stage {
         let isSelected = element.isAccessibilitySelected()
         let value = element.accessibilityValue() as? String
         return [
-            Heard(role: role, label: label, value: value, isSelected: isSelected, frame: turned)
+            Heard(
+                role: role, label: label, value: value, isSelected: isSelected, frame: turned
+            ) { _ = element.accessibilityPerformPress() }
         ] + below
     }
 }

@@ -13,8 +13,7 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.
 - **Still in the old look, in the new colors, until their milestone:** every page under First run and
   Outside the app; every ask but `ask-done`, whose sheets still stand over the old first tab;
-  `chat-ask`, `chat-long`, `chat-held`, `chat-failed`, `project-writing`, `project-pictures`,
-  `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
+  `project-pictures`, `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
 - **The factory is for one product, the shop, and each project is a feature of it:** csv-export,
   order-search, refunds. The project shop is the main one, for what belongs to no feature.
 - **Something waits in another factory too** (notes-app), so acme's name has the grey tray wherever it
@@ -127,9 +126,9 @@ How to write a page is in the designer's skill,
 
 | Page | Shows |
 |---|---|
-| [chat-held](chat-held.html) | A stopped run, and a message held while the Mac is away |
-| [chat-ask](chat-ask.html) | On a card: an ask's notice where it arose, and an open fold |
-| [chat-long](chat-long.html) | Markdown, a table, a long block and a long message |
+| [chat-held](chat-held.html) | Travis's chat: a run you stopped, and a message held while the Mac is away |
+| [chat-ask](chat-ask.html) | On a card: an open fold with a step that failed, and an ask's notice |
+| [chat-long](chat-long.html) | Scrolled up in a project's chat: Markdown, a table, a long block (drawn with 5 of its 40 lines) and a long message |
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
 | [picture](picture.html) | A picture, whole |
 | [picture-outside](picture-outside.html) | A picture made after reading content from outside |

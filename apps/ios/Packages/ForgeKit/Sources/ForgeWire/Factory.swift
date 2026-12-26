@@ -41,25 +41,6 @@ public struct ProjectInfo: Decodable, Hashable, Sendable {
     public var main: Bool
 }
 
-public struct RunSummary: Decodable, Hashable, Sendable {
-    public var number: Int
-    public var bot: String
-    /// The place it's in: `all`, a project's name, a bot's chat as `@qa`, or
-    /// a card as `#62`.
-    public var channel: String
-    public var status: Word<RunStatus>
-    public var waitReason: Word<WaitReason>?
-    public var createdAtMs: Int
-    public var updatedAtMs: Int
-    public var error: String?
-    public var card: Int?
-    public var routine: String?
-    /// How the message that asked for it begins.
-    public var asked: String?
-    /// How the last thing its bot wrote begins.
-    public var said: String?
-}
-
 public struct RoutineList: Decodable, Hashable, Sendable {
     /// Whether the Mac that answers is the one that runs them.
     public var here: Bool
@@ -101,6 +82,12 @@ public struct UsageSummary: Decodable, Hashable, Sendable {
         public var tokens: Int
     }
 
+    public struct BotUse: Decodable, Hashable, Sendable {
+        public var name: String
+        public var tokens: Int
+        public var runs: Int
+    }
+
     public struct Day: Decodable, Hashable, Sendable {
         public var fromMs: Int
     }
@@ -108,6 +95,8 @@ public struct UsageSummary: Decodable, Hashable, Sendable {
     /// The tokens a day that routines start nothing over.
     public var dailyTokens: Int
     public var today: Used
+    /// What each bot used today, by its id.
+    public var byBot: [BotUse]?
     /// This week by day, from Monday to today.
     public var week: [Day]
 }

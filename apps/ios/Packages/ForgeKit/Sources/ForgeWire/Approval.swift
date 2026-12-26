@@ -22,8 +22,24 @@ public enum Ask: Hashable, Sendable {
     case runStart(bot: String)
     /// The bot's few words for what it asks.
     case question(about: String)
+    /// Whether a card whose work ended by itself is done.
+    case done(Done)
     /// Any other kind, one this app doesn't know too, by its word.
     case other(String)
+
+    public struct Done: Decodable, Hashable, Sendable {
+        /// Its number.
+        public var card: Int
+        /// The workflow it has gone through. None if a run of its bot ended.
+        public var workflow: String?
+        /// Why its work didn't come in on your last yes.
+        public var missed: Missed?
+
+        public struct Missed: Decodable, Hashable, Sendable {
+            /// Twice in a row, so you're asked whether to try again.
+            public var again: Bool
+        }
+    }
 
     public enum Target: Hashable, Sendable {
         case command
@@ -48,6 +64,7 @@ extension Ask: Decodable {
         case "gate": self = .gate
         case "run_start": self = .runStart(bot: try container.decode(String.self, forKey: .bot))
         case "question": self = .question(about: try container.decode(String.self, forKey: .about))
+        case "done": self = .done(try Done(from: decoder))
         case let kind: self = .other(kind)
         }
     }

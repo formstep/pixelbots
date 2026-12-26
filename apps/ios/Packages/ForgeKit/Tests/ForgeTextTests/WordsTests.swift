@@ -51,7 +51,9 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
     @Test func aRunsThatWaits() {
         let asks: Row = ("asks you", .asks, .accent)
         let rows: [(WaitReason, Row)] = [
-            (.permission, asks), (.gate, asks), (.budget, asks), (.question, asks), (.you, asks),
+            (.permission, asks), (.gate, asks), (.budget, asks), (.you, asks),
+            // Another bot's answer: it's at work, as everywhere on the Mac.
+            (.question, ("working", .goes, .good)),
             (.provider, ("waits for Claude", .asks, .accent)),
             (.start, ("Claude Code doesn't start", .failed, .bad)),
         ]
@@ -159,6 +161,36 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
     ] as [(Ask, String?)])
 func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
     #expect(ask.inAFewWords(card: nil, .unknown) == said)
+}
+
+@Test func aNoticeSaysWhoAsks() {
+    let notice = { (by: String, ask: Ask) in
+        ApprovalInfo(id: 1, requestedBy: by, ask: ask, createdAtMs: 0).notice(.bot(travis))
+    }
+    #expect(notice("developer", .permission(.command)) == "developer asks to run a command")
+    #expect(notice("lead", .budget) == "Travis asks to go on")
+    #expect(notice("forge", .other("oracle")) == "Forge asks you something")
+}
+
+/// Letter for letter as crates/forge/src/asks/done.rs.
+@Test func whetherACardIsDoneIsAskedAsOnTheMac() {
+    let asked = { (done: Ask.Done) in
+        ApprovalInfo(id: 1, requestedBy: "developer", ask: .done(done), createdAtMs: 0)
+            .notice(.bot(travis))
+    }
+    #expect(asked(.init(card: 80)) == "#80 is finished: done?")
+    #expect(asked(.init(card: 80, workflow: "feature")) == "#80 has gone through feature: done?")
+    #expect(asked(.init(card: 80, workflow: "a\u{202E}b")) == "#80 has gone through a⟨U+202E⟩b: done?")
+    #expect(asked(.init(card: 80, missed: .init(again: false))) == "#80 is finished: done?")
+    #expect(
+        asked(.init(card: 80, workflow: "feature", missed: .init(again: true)))
+            == "#80 didn't come in, twice in a row: try again?")
+}
+
+@Test func whatABotUsedIsSaidShort() {
+    let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
+    #expect(used(164_200, 3) == "164k tokens in 3 runs")
+    #expect(used(96, 1) == "96 tokens in 1 run")
 }
 
 @Test func aQuestionNamesItsCard() {

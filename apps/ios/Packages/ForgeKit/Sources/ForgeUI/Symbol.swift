@@ -29,6 +29,7 @@ enum Symbol: String, CaseIterable {
     case tooMany = "clock"
     case add = "plus"
     case send = "arrow-up"
+    case newest = "arrow-down"
 
     init(_ mark: Standing.Mark) {
         self =
@@ -83,6 +84,7 @@ enum Symbol: String, CaseIterable {
         case .tooMany: "\u{E19A}"
         case .add: "\u{E3D4}"
         case .send: "\u{E08E}"
+        case .newest: "\u{E03E}"
         }
     }
 

@@ -10,14 +10,19 @@ public enum Need: Hashable, Sendable {
     case board(project: String)
     /// The newest messages of a chat, for how the newest begins.
     case newest(in: String)
+    /// The newest messages of a chat, to read it.
+    case chat(Talk)
+    case card(Int)
+    /// What a run did.
+    case run(Int)
 
     /// Whether it changes without an event that says so: what the day used,
     /// and how a card's run stands (docs/spec-ios.md §8.4 has none for
     /// them). It's asked for again after a minute on screen.
     var goesStale: Bool {
         switch self {
-        case .usage, .board: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .newest: false
+        case .usage, .board, .card: true
+        case .bots, .projects, .runs, .asks, .boards, .routines, .newest, .chat, .run: false
         }
     }
 }
@@ -42,6 +47,12 @@ public final class FactoryStore: Identifiable {
     private var shownBoards: [String: Loaded<BoardInfo>] = [:]
     /// By chat, the oldest first.
     private var newestIn: [String: Loaded<[MessageInfo]>] = [:]
+    /// By number.
+    private var cards: [Int: Loaded<CardDetail>] = [:]
+    private var runsWhole: [Int: Loaded<RunDetail>] = [:]
+    /// Whether the Mac is reached: what's written goes, and a run can be
+    /// stopped.
+    public internal(set) var isConnected = false
 
     /// The newest message in each chat this phone was told of, and the
     /// newest it had when it was last open, by event number.
@@ -53,13 +64,17 @@ public final class FactoryStore: Identifiable {
     private static let mostNewest = 5
     private static let fresh: TimeInterval = 60
 
-    @ObservationIgnored private let link: any Link
+    @ObservationIgnored let link: any Link
     @ObservationIgnored private let clock: WallClock
+    /// Those that were opened, or that a bot writes in.
+    @ObservationIgnored var chats: [Talk: ChatStore] = [:]
+    /// The request to stop a run that has no answer yet, by the run's id.
+    @ObservationIgnored var stopping: [String: UUID] = [:]
     /// When each was last read, for what's as forged has it.
     @ObservationIgnored private var readAt: [Need: Date] = [:]
     @ObservationIgnored private var asking: [Need: Task<Void, Never>] = [:]
     @ObservationIgnored private var again: Set<Need> = []
-    @ObservationIgnored private var front: Set<Need> = []
+    @ObservationIgnored private(set) var front: Set<Need> = []
 
     // The events (the session subscribes).
     @ObservationIgnored var lastSeq: Int?
@@ -83,6 +98,11 @@ public final class FactoryStore: Identifiable {
         }
     }
 
+    /// Asks for something that came into view on the screen in front.
+    public func want(_ need: Need) {
+        if !isFresh(need), asking[need] == nil { ask(need) }
+    }
+
     /// Asks again for what couldn't be read.
     public func retry(_ needs: Set<Need>) {
         needs.forEach(ask)
@@ -96,6 +116,16 @@ public final class FactoryStore: Identifiable {
     public private(set) subscript(newest channel: String) -> Loaded<[MessageInfo]> {
         get { newestIn[channel] ?? Loaded() }
         set { newestIn[channel] = newValue }
+    }
+
+    public private(set) subscript(card number: Int) -> Loaded<CardDetail> {
+        get { cards[number] ?? Loaded() }
+        set { cards[number] = newValue }
+    }
+
+    public private(set) subscript(run number: Int) -> Loaded<RunDetail> {
+        get { runsWhole[number] ?? Loaded() }
+        set { runsWhole[number] = newValue }
     }
 
     public func project(_ name: String) -> ProjectInfo? {
@@ -157,14 +187,24 @@ public final class FactoryStore: Identifiable {
         bot.run.flatMap { number in asks.value?.first { $0.run == number } }
     }
 
+    /// Forge's question whether a card is done, while it waits.
+    public func askIfDone(ofCard number: Int) -> ApprovalInfo? {
+        asks.value?.first { info in
+            if case .done(let done) = info.ask { done.card == number } else { false }
+        }
+    }
+
     /// Whether a chat has something new since it was last open.
     public func hasNews(in channel: String) -> Bool {
         news[channel, default: 0] > read[channel, default: 0]
     }
 
-    /// The chat is open: what's in it was read.
-    public func opened(chat channel: String) {
-        read[channel] = news[channel, default: 0]
+    /// The chat is on screen: what's in it was read.
+    public func opened(_ talk: Talk) {
+        let leader = leader
+        for (channel, newest) in news where Talk(place: channel, leader) == talk {
+            read[channel] = newest
+        }
     }
 
     // MARK: What the session tells it
@@ -202,11 +242,13 @@ public final class FactoryStore: Identifiable {
 
     private func changed(by event: EventRecord, _ kind: Substring) -> Set<Need> {
         switch kind {
-        case "run": [.bots, .runs]
+        case "run":
+            Set([.bots, .runs]).union(
+                event.about("run").flatMap { Int($0) }.map { [.run($0)] } ?? [])
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
         case "approval": [.asks, .projects]
-        case "card": boards(ofCard: event.about("card").flatMap { Int($0) }).union([.projects])
+        case "card": changed(card: event.about("card").flatMap { Int($0) })
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
@@ -218,7 +260,14 @@ public final class FactoryStore: Identifiable {
     private func written(in channel: String?) -> Set<Need> {
         guard let channel else { return [] }
         let wakes = quietProjects.contains { $0.name == channel }
-        return Set([.newest(in: channel)]).union(wakes ? [.projects] : [])
+        // A run's message ends what it did before it.
+        let writing = (runs.value ?? []).filter { $0.channel == channel && $0.isActive }
+        return Set([.newest(in: channel), .chat(Talk(place: channel, leader))])
+            .union(wakes ? [.projects] : []).union(writing.map { .run($0.number) })
+    }
+
+    private func changed(card number: Int?) -> Set<Need> {
+        boards(ofCard: number).union([.projects]).union(number.map { [.card($0)] } ?? [])
     }
 
     /// A card on no board this phone has read is new, or was moved: which
@@ -235,11 +284,17 @@ public final class FactoryStore: Identifiable {
 
     /// Asks again for what has been read before; the rest isn't shown yet.
     /// A factory that isn't shown reads it once it is.
-    private func changed(_ need: Need, isShown: Bool) {
-        let wasRead = readAt.removeValue(forKey: need) != nil || asking[need] != nil
+    func changed(_ need: Need, isShown: Bool) {
+        let wasRead = isWanted(need)
+        readAt[need] = nil
         if need == .asks || isShown && (wasRead || front.contains(need)) {
             ask(need)
         }
+    }
+
+    /// Whether it was read before, or is being read.
+    func isWanted(_ need: Need) -> Bool {
+        readAt[need] != nil || asking[need] != nil
     }
 
     // MARK: Asking forged
@@ -251,7 +306,7 @@ public final class FactoryStore: Identifiable {
 
     /// One request of a kind at a time, with one more after it if something
     /// changed meanwhile.
-    private func ask(_ need: Need) {
+    func ask(_ need: Need) {
         guard asking[need] == nil else {
             again.insert(need)
             return
@@ -271,7 +326,9 @@ public final class FactoryStore: Identifiable {
         switch need {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
         case .projects: await load(need, \.projects) { try await $0.call(.projectList, factory) }
-        case .runs: await load(need, \.runs) { try await $0.call(.runList, list) }
+        case .runs:
+            await load(need, \.runs) { try await $0.call(.runList, list) }
+            runsWereRead()
         case .asks: await load(need, \.asks) { try await $0.call(.approvalList, list) }
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
@@ -286,6 +343,13 @@ public final class FactoryStore: Identifiable {
             await load(need, \.[newest: channel]) {
                 try await $0.call(.channelHistory, newest)
             }
+        case .chat(let talk): await loadChat(talk)
+        case .card(let number):
+            let card = CardParams(factory: id, number: number)
+            await load(need, \.[card: number]) { try await $0.call(.cardShow, card) }
+        case .run(let number):
+            let run = RunParams(factory: id, run: number)
+            await load(need, \.[run: number]) { try await $0.call(.runGet, run) }
         }
     }
 
@@ -296,14 +360,26 @@ public final class FactoryStore: Identifiable {
         do {
             self[keyPath: path] = Loaded(value: try await call(link))
             readAt[need] = clock.now()
-        } catch LinkError.refused(let refusal) {
-            self[keyPath: path].problem = refusal.message
-        } catch LinkError.notConnected {
-            // The reach line says so, and a new connection reads it again.
         } catch {
-            self[keyPath: path].problem = "Your Mac didn't answer."
+            if let words = Self.words(for: error) { self[keyPath: path].problem = words }
         }
     }
+
+    /// What a screen says of a call that failed. Without a connection the
+    /// reach line says so, and the next one reads it again.
+    static func words(for error: any Error) -> String? {
+        switch error {
+        case LinkError.refused(let refusal): refusal.message
+        case LinkError.notConnected: nil
+        case LinkError.unreadable: "This app can't read what your Mac answered."
+        default: "Your Mac didn't answer."
+        }
+    }
+
+    func wasRead(_ need: Need) { readAt[need] = clock.now() }
+
+    /// This moment, as the wire has times.
+    var now: Int { Int(clock.now().timeIntervalSince1970 * 1_000) }
 
     /// Waits until nothing is being asked for.
     func settled() async {

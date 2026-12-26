@@ -4,6 +4,7 @@ import Repository
 import SwiftUI
 import Testing
 
+@testable import ForgeText
 @testable import ForgeUI
 
 // The typeface is a file of this package. A face that isn't found is drawn
@@ -98,6 +99,39 @@ private func width(_ text: String, _ font: CTFont) -> CGFloat {
         // Its own figures don't, so the feature is what does it.
         #expect(width("111", plain) < width("000", plain) - 1, "\(weight)")
     }
+}
+
+/// What a machine reads is in the system's monospaced face, whatever stands
+/// around it.
+@MainActor @Test func whatAMachineReadsLinesUp() {
+    let measures = Measures(.large)
+    let width = { (text: String, font: Font) in
+        NSHostingView(rootView: Text(verbatim: text).font(font)).fittingSize.width
+    }
+    for face in Typeface.allCases {
+        #expect(width("iiiiii", measures.mono(face)) == width("MMMMMM", measures.mono(face)), "\(face)")
+        #expect(width("iiiiii", measures.font(face)) < width("MMMMMM", measures.font(face)), "\(face)")
+    }
+}
+
+/// A bot's words are read in the serif, a heading and bold ones too. A table
+/// is in the sans, which has no italic.
+@MainActor @Test func aBotsWordsAreSetToBeRead() throws {
+    var environment = EnvironmentValues()
+    environment.dynamicTypeSize = .large
+    let measures = environment.measures
+    let fonts = { (text: String, face: Typeface) -> [Font?] in
+        let markup = Markup(text, .whole)
+        guard case .line(let line)? = markup.blocks.first else { return [] }
+        let ink = Ink(markup: markup, cards: [], measures: measures, scheme: .dark)
+        return ink.words(line.pieces, in: face).runs.map(\.font)
+    }
+    #expect(fonts("words", .reading) == [measures.font(.reading)])
+    #expect(fonts("**words**", .reading) == [measures.strong(.reading)])
+    #expect(fonts("*words*", .reading) == [measures.font(.reading).italic()])
+    #expect(fonts("*words*", .subheadline) == [measures.font(.subheadline)])
+    #expect(fonts("**words**", .subheadline) == [measures.font(.subheadlineSemibold)])
+    #expect(fonts("## words", .reading).last == measures.strong(.reading))
 }
 
 /// Where a hint wraps, its `@` goes with the words beside it.

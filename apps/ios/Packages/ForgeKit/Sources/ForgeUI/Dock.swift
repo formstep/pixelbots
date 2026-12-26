@@ -1,3 +1,4 @@
+import ForgeStore
 import ForgeText
 import ForgeWire
 import SwiftUI
@@ -12,6 +13,16 @@ enum Hint: Hashable {
     case ask(String)
     /// The factory has no lead.
     case nameABot
+    /// To the lead, about a bot.
+    case about(String, String)
+    /// To a card's bot, which works on it or will.
+    case write(String)
+    /// The same, once its work is finished.
+    case missing
+    /// The same, once its work didn't come in, twice in a row.
+    case whatToDo
+    /// On a card that nothing starts yet.
+    case note
 
     /// None in a factory without bots, as nobody would get what's written.
     init?(_ leader: Leader, bots: [BotInfo]?) {
@@ -23,6 +34,11 @@ enum Hint: Hashable {
         switch self {
         case .ask(let lead): isLarge ? "Ask \(lead)" : "Ask \(lead) · @ another bot"
         case .nameABot: "Name a bot with @"
+        case .about(let lead, let bot): isLarge ? "Ask \(lead)" : "Ask \(lead) about \(bot)"
+        case .write(let bot): "Write to \(bot)"
+        case .missing: "Say what's missing"
+        case .whatToDo: "Say what to do"
+        case .note: "Leave a note"
         }
     }
 
@@ -41,7 +57,8 @@ enum Hint: Hashable {
     var spoken: String {
         switch self {
         case .ask(let lead): "Ask \(lead), or another bot with @"
-        case .nameABot: "Name a bot with @"
+        case .about(let lead, let bot): "Ask \(lead) about \(bot), or to change it"
+        case .nameABot, .write, .missing, .whatToDo, .note: shown(isLarge: false)
         }
     }
 }
@@ -50,14 +67,20 @@ extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
     /// prompt, only the tabs. `head` is how much of it, from the top bar
     /// down, the reach line takes.
-    func docked(_ hint: Hint?, under head: CGFloat = 0) -> some View {
-        modifier(Docked(hint: hint, head: head))
+    /// `isWriting` is set while the prompt stands on the keyboard.
+    func docked(
+        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0,
+        isWriting: Binding<Bool> = .constant(false)
+    ) -> some View {
+        modifier(Docked(hint: hint, writer: writer, head: head, isWriting: isWriting))
     }
 }
 
 private struct Docked: ViewModifier {
     let hint: Hint?
+    let writer: Writer?
     let head: CGFloat
+    @Binding var isWriting: Bool
 
     /// From the top bar down to the keyboard, or to the screen's safe foot.
     @State private var room = CGFloat.infinity
@@ -66,7 +89,9 @@ private struct Docked: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Dock(hint: hint, room: room, head: head, hasSafeFoot: hasSafeFoot)
+                Dock(
+                    hint: hint, writer: writer, room: room, head: head, hasSafeFoot: hasSafeFoot,
+                    isRaised: $isWriting)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
@@ -77,9 +102,13 @@ private struct Docked: ViewModifier {
 
 struct Dock: View {
     let hint: Hint?
+    /// None before there's a factory to write to.
+    let writer: Writer?
     let room: CGFloat
     let head: CGFloat
     let hasSafeFoot: Bool
+    /// The screen's own, told whether you write.
+    @Binding var isRaisedThere: Bool
 
     @FocusState private var isWriting: Bool
     /// What the dock is laid out for. It follows `isWriting`, whose own
@@ -88,20 +117,32 @@ struct Dock: View {
     /// Whether the way down is over.
     @State private var isAtRest = true
     @State private var height: CGFloat = 0
+    /// What the line over the prompt takes, with the space under it.
+    @State private var over: CGFloat = 0
+    @State private var preview: PostPreview?
+    /// What came of the last message that went from here.
+    @State private var landed: Landed?
+    /// How often one went, and how often one came back.
+    @State private var went = 0
+    @State private var cameBack = 0
+    @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+
+    init(
+        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, hasSafeFoot: Bool,
+        isRaised: Binding<Bool>
+    ) {
+        (self.hint, self.writer, self.room, self.head) = (hint, writer, room, head)
+        self.hasSafeFoot = hasSafeFoot
+        _isRaisedThere = isRaised
+    }
 
     var body: some View {
         let free = room - head - height
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
-            if let hint {
-                Prompt(
-                    hint: hint, room: room, isRaised: isRaised, isAtRest: isAtRest,
-                    isWriting: $isWriting
-                )
-                .padding(.horizontal, Space.l)
-            }
+            if let hint { prompt(hint) }
             if !isRaised {
                 TabRow().transition(.opacity.animation(Motion.fade))
             }
@@ -117,23 +158,81 @@ struct Dock: View {
             } completion: {
                 isAtRest = !isRaised
             }
+            isRaisedThere = isWriting
+        }
+        .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
+        .onDisappear { landed = nil }
+        .sensoryFeedback(.impact(weight: .light), trigger: went)
+        .sensoryFeedback(.error, trigger: cameBack)
+    }
+
+    private func prompt(_ hint: Hint) -> some View {
+        let text = Binding(get: { draft }, set: { draft = $0 })
+        return VStack(spacing: 0) {
+            // Always there, so that its height is known to be none, too.
+            VStack(spacing: 0) {
+                if let writer {
+                    Over(writer: writer, text: text, preview: preview, landed: landed) {
+                        landed = nil
+                    }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { over = $0 }
+            Prompt(
+                hint: hint, text: text, room: room - over, isRaised: isRaised,
+                isAtRest: isAtRest, isWriting: $isWriting,
+                send: writer?.talk.place == nil ? nil : { send() }
+            )
+            .modifier(Previewed(writer: writer, text: draft, preview: $preview))
+        }
+        .padding(.horizontal, Space.l)
+    }
+
+    /// A chat's own, or the one that follows you between the pages.
+    private var draft: String {
+        get { chat?.draft ?? whereabouts.draft }
+        nonmutating set { if let chat { chat.draft = newValue } else { whereabouts.draft = newValue } }
+    }
+
+    private var chat: ChatStore? {
+        writer.flatMap { $0.isPage ? nil : $0.store.chat($0.talk) }
+    }
+
+    private func send() {
+        guard let writer else { return }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        draft = ""
+        // The chat you're in shows it: you may go on writing.
+        if writer.isPage { isWriting = false }
+        went += 1
+        Task {
+            let sent = await writer.store.send(
+                writer.whole(text), to: writer.talk, fromPage: writer.isPage)
+            if case .refused = sent {
+                cameBack += 1
+                if writer.isPage, draft.isEmpty { draft = text }
+            }
+            landed = Landed(sent, of: writer)
         }
     }
 }
 
 // MARK: The prompt
 
-/// Takes text. Sending it, and the pictures behind the plus, come with the
-/// chat (milestone I2): until then both buttons are off.
+/// Takes text and sends it. The pictures behind the plus come with milestone
+/// I5: until then it's off.
 struct Prompt: View {
     let hint: Hint
+    @Binding var text: String
     let room: CGFloat
     /// Whether it stands over the keyboard, at its full height.
     let isRaised: Bool
     let isAtRest: Bool
     var isWriting: FocusState<Bool>.Binding
+    /// None where nobody would get it.
+    let send: (() -> Void)?
 
-    @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
@@ -145,9 +244,8 @@ struct Prompt: View {
     private static let restingLines = 2
 
     var body: some View {
-        @Bindable var whereabouts = whereabouts
         let isLarge = size.isAccessibilitySize
-        let isEmpty = whereabouts.draft.isEmpty
+        let isEmpty = text.isEmpty
         let isStacked = isLarge && !isEmpty
         let isResting = isStacked && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
@@ -165,7 +263,7 @@ struct Prompt: View {
                         .animation(nil, value: hint)
                         .accessibilityHidden(true)
                 }
-                TextField("", text: $whereabouts.draft, axis: .vertical)
+                TextField("", text: $text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .type(.body)
                     .foregroundStyle(Paint.text)
@@ -182,13 +280,13 @@ struct Prompt: View {
                     .animation(Motion.keyboard, value: lines)
                     .overlay {
                         if isResting {
-                            Resting(draft: whereabouts.draft, lines: lines)
+                            Resting(draft: text, lines: lines)
                                 .transition(.opacity.animation(Motion.fade))
                         }
                     }
             }
             .padding(.vertical, Fixed.promptWords)
-            Disc(symbol: .send, spoken: "Send")
+            Disc(symbol: .send, spoken: "Send", act: canSend ? send : nil)
         }
         .padding(Self.inset)
         // Behind the words and the buttons, so a drag that starts on one of
@@ -204,6 +302,10 @@ struct Prompt: View {
         }
         .contentShape(.rect(cornerRadius: Corner.field, style: .circular))
         .onTapGesture { isWriting.wrappedValue = true }
+    }
+
+    private var canSend: Bool {
+        !text.allSatisfy(\.isWhitespace) && text.unicodeScalars.count <= Starts.most
     }
 
     /// Closes the keyboard, as dragging the list does. A full prompt leaves
@@ -288,28 +390,31 @@ struct Resting: View {
     }
 }
 
-/// A round button of the prompt that's off: muted on its disc, not dimmed.
+/// A round button of the prompt. One that's off is muted on its disc, not
+/// dimmed.
 private struct Disc: View {
     let symbol: Symbol
     let spoken: LocalizedStringKey
+    var act: (() -> Void)?
 
     var body: some View {
         Button {
+            act?()
         } label: {
             symbol.drawn(Fixed.discSymbol)
-                .foregroundStyle(Paint.muted)
+                .foregroundStyle(act == nil ? Paint.muted : .onAccent)
                 .frame(width: Fixed.disc, height: Fixed.disc)
-                .background(Paint.raised, in: .circle)
+                .background(act == nil ? Paint.raised : .accentFill, in: .circle)
                 .frame(width: Space.tap, height: Space.tap)
         }
         .buttonStyle(AsDrawn())
-        .disabled(true)
+        .disabled(act == nil)
         .accessibilityLabel(Text(spoken))
     }
 }
 
 /// The system's own styles dim a button that's off.
-private struct AsDrawn: ButtonStyle {
+struct AsDrawn: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
     }

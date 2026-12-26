@@ -39,7 +39,7 @@ private func project(
     #expect(leaders.map(\.called) == ["Travis", "the lead", nil])
 }
 
-/// Both places the Mac still has for it, and no bot's or project's.
+/// The lead's chat, also by the lead's id, and no bot's or project's.
 @Test func everyonesChatAndTheLeadsOwnAreOne() {
     let places = ["all", "@lead", "@qa", "csv-export", "#62"]
     let isChat = { (leader: Leader) in places.map(leader.isChat) }

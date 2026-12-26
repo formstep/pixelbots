@@ -53,6 +53,12 @@ func onlyTheBacklogAndWhatsDoneShowFive(column: CardColumn) {
     #expect(list(5).folded.count == 5)
 }
 
+@Test func aFinishedCardIsNeverFoldedAway() {
+    let cards = (1...9).map { card($0, .backlog, run: $0 == 8 ? .completed : nil) }
+    let shown = BoardList(BoardInfo(columns: columns(.backlog), cards: cards)).columns[0]
+    #expect(shown.folded.map(\.number) == [1, 2, 3, 4, 5, 8])
+}
+
 @Test(arguments: [CardColumn.backlog, .done])
 func aCardThatAsksYouIsNeverFoldedAway(column: CardColumn) {
     let cards = (1...9).map { number in
@@ -71,6 +77,14 @@ func aCardThatAsksYouIsNeverFoldedAway(column: CardColumn) {
 
 @Test func aCardSaysHowItStandsAndWhatHoldsIt() {
     #expect(card(1, .done, run: .completed).standing == nil, "its column says so")
+    #expect(card(1, .done, run: .failed).standing?.word == "failed")
+    for column in [CardColumn.backlog, .ready, .inProgress, .review] {
+        #expect(card(1, column, run: .completed).standing == .finished, "\(column)")
+        // What it waits for says more, until it's at work again.
+        let held = [CardColumn.backlog, .ready].contains(column)
+        #expect((card(1, column, waitsFor: [2], run: .completed).standing == nil) == held)
+        #expect(card(1, column, waitsFor: [2], run: .running).standing?.isWorking == true)
+    }
     #expect(card(1, .review, run: .failed).standing?.word == "failed")
     #expect(card(1, .ready).standing == nil)
     #expect(card(1, .ready, waitsFor: [61, 60]).notes == ["waits for #61, #60"])

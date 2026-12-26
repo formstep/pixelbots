@@ -273,7 +273,8 @@ colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tu
 | | `waiting` | `◆` asks you |
 | | `interrupted` | `■` interrupted |
 | A run (`status`, `wait_reason`) | `queued`, `running` | `●` queued, `●` working |
-| | `waiting` for `permission`, `gate`, `budget`, `question`, `you` | `◆` asks you |
+| | `waiting` for `permission`, `gate`, `budget`, `you` | `◆` asks you |
+| | `waiting` for `question` (another bot's answer) | `●` working |
 | | `waiting` for `provider` | `◆` waits for Claude |
 | | `waiting` for `start` | `×` Claude Code doesn't start |
 | | `proposed` | `◆` asks you |
@@ -282,6 +283,7 @@ colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tu
 | | `cancelled` | `■` stopped |
 | | `rejected` | `■` not started |
 | | `suspended`, `interrupted` | `■` paused, `■` interrupted |
+| A card (its newest `run`), outside a column that acts as done | `completed` | `◆` finished. With an ask whether it's done whose `missed.again` is set: `◆` didn't come in |
 | A routine (`switch`) | `on`, `off`, `tripped` | on · off · `×` off after failing |
 | A factory (`state`) | `ok`, `degraded` | none · `!` and its `problem` |
 
@@ -383,8 +385,8 @@ A tap opens the project ([§5.7](#57-a-project)). There's no row for a bot: the 
 
 - **The lead** is the bot of `bot.list` whose `id` is `answers` of the main project; its spark, on its tab
   too, is worked out from its `id` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)).
-- **Where the lead's chat is on the wire:** ADR 50 makes `all` and the lead's own chat one place.
-  Until the Mac does, asks and messages of both count as the lead's chat.
+- **Where the lead's chat is on the wire:** `all`, the one place ADR 50 makes of it and the lead's own
+  chat. What's old may still name the lead by its `id` (`@lead`): that counts as the lead's chat too.
 - **A factory without a lead,** which the Mac still allows until then, has "#all" for its first tab, with
   two bubbles in place of a spark, and its prompt says "Name a bot with @".
 
@@ -421,7 +423,7 @@ button brings you back down. In the lead's chat, while something waits, the Wait
 | **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, forged's `what` and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
 | A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
 | **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
-| **The live line,** last in the chat while a run of this chat goes on: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
+| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
 | A run that ended otherwise than by finishing: a muted line under its last message: `■ stopped · 10:46`, `× failed · cargo test exited 101`, `■ interrupted · resume it on your Mac` | `run.list`: `status`, `updated_at_ms`, `error`. A run this phone stopped reads `■ stopped · you stopped it at 10:46` |
 
 **Stop** asks first, in Apple's confirmation dialog: "Stop ops's run?", **Stop run**, **Keep
@@ -600,7 +602,7 @@ Mac. Writing on it says what's missing and starts its bot again.
 | The first message | `card.description` |
 | What's written on it | `channel.history { channel: "#61" }`, as in any chat ([§5.3](#53-a-chat)) |
 | An ask's notice | the pending ask in `approval.list` whose `run` is `card.run.number` |
-| The field: "Write to developer", or "Say what's missing" on a finished one | `channel.preview` and `channel.post` with `channel` `#61` |
+| The field: "Write to developer", or "Say what's missing" on a finished one, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
 
 The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
 (ADR 27).
@@ -1016,8 +1018,10 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
   never has it ([§6.1](#61-what-every-ask-keeps)).
 - Whose words they are is seen at a glance ([§4.8](#48-whose-words-they-are)): a bot's words in a
   message or in an ask's box, Forge's outside.
-- Every screen works at the largest text size (a row's trailing part goes under its text, and
-  nothing is cut), with VoiceOver (each row is one element that reads its name, its state's word
+- **Large text isn't worked on for now** (Onur, 26 December 2026): what grows with the text size today
+  stays (a row's trailing part goes under its text), and nothing new is tuned, drawn or tested at the
+  accessibility sizes.
+- Every screen works with VoiceOver (each row is one element that reads its name, its state's word
   and what a tap does; the Waiting mark reads "4 wait for you"; a command is read as it's written,
   marks included) and with Reduce Motion.
 - Layouts hold on every iPhone that iOS 27 runs on, upright, from 375 points wide.
@@ -1511,7 +1515,7 @@ unlocked, connected and loaded:
 | **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on ADR 42's list, as ADR 46 changed it; the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: the test starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude`, and a relay from `forge_testkit` | `apps/ios/scripts/test.sh live` |
-| **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; the largest text size; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
+| **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
 | **A real iPhone only** | the Secure Enclave's keys; Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
 
 Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
@@ -1529,8 +1533,8 @@ The app has two bots of its own in the factory (`forge/bots/`):
   is the terminal's designer's. It never edits a file: it hands `ios-developer` the mockup's HTML
   and the rules behind it, and checks what was built against the mockup.
 - **`ios-developer`** builds the app in `apps/ios` from this file and the mockups, runs the tests
-  of [§12.1](#121-what-runs-where), takes the simulator's pictures in dark and light and at a
-  large text size, and ends its report by asking `ios-designer` to look. The relay,
+  of [§12.1](#121-what-runs-where), takes the simulator's pictures in dark and light,
+  and ends its report by asking `ios-designer` to look. The relay,
   `crates/forge-phone` and forged's side are `developer`'s.
 
 What a bot can do depends on how its run was started, as only an automated run's commands are
@@ -1588,7 +1592,8 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
   is **Unconfirmed**.
 - The privacy label ("Data Not Collected", if the hosted relay's logs stay as R§3.7 says), a
   privacy page, a support address.
-- VoiceOver and the largest text size gone through on a phone, screen by screen.
+- VoiceOver gone through on a phone, screen by screen, and the largest text size once it's worked on
+  again ([§7](#7-how-it-looks)).
 
 ---
 

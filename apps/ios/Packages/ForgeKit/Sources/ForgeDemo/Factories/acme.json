@@ -68,6 +68,84 @@
     }
   ],
   "channel.history": {
+    "all": [
+      {
+        "seq": 700,
+        "id": "01JFW6ZK3T0000000000000700",
+        "channel": "all",
+        "author": "lead",
+        "author_kind": "bot",
+        "text": "The board has 2 cards in progress and nothing blocked.",
+        "ts_ms": 1798047900000,
+        "run_id": "01JFW6ZK3T0000000000000149",
+        "reply": 0,
+        "visibility": "all",
+        "approval": null,
+        "news": null
+      },
+      {
+        "seq": 890,
+        "id": "01JFW6ZK3T0000000000000890",
+        "channel": "all",
+        "author": "you",
+        "author_kind": "you",
+        "text": "@ops the docs site shows a 404 on /export. Find out why.",
+        "ts_ms": 1798108920000,
+        "run_id": null,
+        "reply": null,
+        "visibility": "all",
+        "approval": null,
+        "news": null
+      }
+    ],
+    "#61": [
+      {
+        "seq": 892,
+        "id": "01JFW6ZK3T0000000000000892",
+        "channel": "#61",
+        "author": "developer",
+        "author_kind": "bot",
+        "text": "The export read every order into memory first. It streams them now, 500 at a time.\n\nI'd like to run the whole suite before I call it done.",
+        "ts_ms": 1798108270000,
+        "run_id": "01JFW6ZK3T0000000000000151",
+        "reply": 0,
+        "visibility": "all",
+        "approval": null,
+        "news": null
+      }
+    ],
+    "#62": [
+      {
+        "seq": 886,
+        "id": "01JFW6ZK3T0000000000000886",
+        "channel": "#62",
+        "author": "designer",
+        "author_kind": "bot",
+        "text": "I drew two mocks. **A** puts the button in the toolbar, where the filters are. **B** puts it in each row's menu.",
+        "ts_ms": 1798107590000,
+        "run_id": "01JFW6ZK3T0000000000000150",
+        "reply": 0,
+        "visibility": "all",
+        "approval": null,
+        "news": null
+      }
+    ],
+    "#63": [
+      {
+        "seq": 860,
+        "id": "01JFW6ZK3T0000000000000860",
+        "channel": "#63",
+        "author": "you",
+        "author_kind": "you",
+        "text": "Say which currency the amounts are in.",
+        "ts_ms": 1798106400000,
+        "run_id": null,
+        "reply": null,
+        "visibility": "all",
+        "approval": null,
+        "news": null
+      }
+    ],
     "shop": [
       {
         "seq": 640, "id": "01JFW6ZK3T0000000000000640", "channel": "shop", "author": "developer",
@@ -114,9 +192,127 @@
       }
     ]
   },
+  "run.get": {
+    "152": [
+      {
+        "n": 1,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file site/menu.toml",
+        "status": "finished",
+        "started_at_ms": 1798108929000,
+        "finished_at_ms": 1798108930000,
+        "secrets": []
+      },
+      {
+        "n": 2,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file site/export/index.md",
+        "status": "finished",
+        "started_at_ms": 1798108931000,
+        "finished_at_ms": 1798108932000,
+        "secrets": []
+      },
+      {
+        "n": 3,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file site/build.toml",
+        "status": "finished",
+        "started_at_ms": 1798108933000,
+        "finished_at_ms": 1798108934000,
+        "secrets": []
+      },
+      {
+        "n": 4,
+        "kind": "tool_call",
+        "tool": "run_command",
+        "summary": "run_command zola build",
+        "status": "finished",
+        "started_at_ms": 1798108939000,
+        "finished_at_ms": 1798108940000,
+        "secrets": []
+      }
+    ],
+    "151": [
+      {
+        "n": 1,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file src/export.rs",
+        "status": "finished",
+        "started_at_ms": 1798108261000,
+        "finished_at_ms": 1798108262000,
+        "secrets": []
+      },
+      {
+        "n": 2,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file src/orders/query.rs",
+        "status": "finished",
+        "started_at_ms": 1798108262000,
+        "finished_at_ms": 1798108263000,
+        "secrets": []
+      },
+      {
+        "n": 3,
+        "kind": "tool_call",
+        "tool": "edit_file",
+        "summary": "edit_file src/export.rs",
+        "status": "finished",
+        "started_at_ms": 1798108265000,
+        "finished_at_ms": 1798108266000,
+        "secrets": []
+      },
+      {
+        "n": 4,
+        "kind": "tool_call",
+        "tool": "run_command",
+        "summary": "run_command cargo test export",
+        "status": "failed",
+        "started_at_ms": 1798108267000,
+        "finished_at_ms": 1798108268000,
+        "secrets": []
+      }
+    ],
+    "150": [
+      {
+        "n": 1,
+        "kind": "tool_call",
+        "tool": "read_file",
+        "summary": "read_file web/orders/toolbar.tsx",
+        "status": "finished",
+        "started_at_ms": 1798107569000,
+        "finished_at_ms": 1798107570000,
+        "secrets": []
+      },
+      {
+        "n": 2,
+        "kind": "tool_call",
+        "tool": "write_file",
+        "summary": "write_file mocks/export-a.png",
+        "status": "finished",
+        "started_at_ms": 1798107579000,
+        "finished_at_ms": 1798107580000,
+        "secrets": []
+      },
+      {
+        "n": 3,
+        "kind": "tool_call",
+        "tool": "write_file",
+        "summary": "write_file mocks/export-b.png",
+        "status": "finished",
+        "started_at_ms": 1798107584000,
+        "finished_at_ms": 1798107585000,
+        "secrets": []
+      }
+    ]
+  },
   "run.list": [
     {
-      "number": 152, "id": "01JFW6ZK3T0000000000000152", "bot": "ops", "channel": "@ops",
+      "number": 152, "id": "01JFW6ZK3T0000000000000152", "bot": "ops", "channel": "all",
       "status": "running", "wait_reason": null, "authorization": "you_confirmed",
       "mode": "interactive", "created_at_ms": 1798108920000, "updated_at_ms": 1798108925000,
       "error": null, "tokens_in": 18000, "tokens_out": 2000, "project": "shop", "card": null,
@@ -336,7 +532,7 @@
       },
       {
         "number": 63, "project": "csv-export", "column": "ready", "place": null,
-        "title": "Document the CSV columns", "description": "", "priority": "normal", "labels": [],
+        "title": "Document the CSV columns", "description": "The help page says what each column of the file holds, in the order they stand in.\n\n- The name in the header row, as the file has it\n- What it holds, in one sentence\n- What an empty cell means", "priority": "normal", "labels": [],
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [61], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797951600000,
         "updated_at_ms": 1798106400000, "run": null, "waits_for": [61], "workflow": null,
@@ -353,7 +549,7 @@
       },
       {
         "number": 61, "project": "csv-export", "column": "in_progress", "place": null,
-        "title": "Export endpoint GET /orders.csv", "description": "", "priority": "normal",
+        "title": "Export endpoint GET /orders.csv", "description": "Customers download their orders as one CSV file.\n\n- One row for each order, the newest first\n- It streams, so a big shop doesn't fill the memory", "priority": "normal",
         "labels": [], "assignee": { "bot": "developer" }, "due": null, "blocked_by": [],
         "version": 3, "created_by": { "bot": "lead" }, "created_at_ms": 1797944400000,
         "updated_at_ms": 1798108260000,
@@ -365,7 +561,7 @@
       },
       {
         "number": 62, "project": "csv-export", "column": "in_progress", "place": null,
-        "title": "Export button", "description": "", "priority": "normal", "labels": [],
+        "title": "Export button", "description": "A button over the list of orders that downloads them as CSV.", "priority": "normal", "labels": [],
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 3,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797948000000,
         "updated_at_ms": 1798107600000,

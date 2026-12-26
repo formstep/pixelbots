@@ -14,7 +14,7 @@ public func newest(of messages: [MessageInfo], _ leader: Leader) -> String? {
         }
     }
     let forges = messages.reversed().lazy
-        .filter { $0.authorKind == .known(.forge) && $0.approval != .asks }
+        .filter { $0.authorKind == .known(.forge) && $0.approval?.asks == nil }
         .compactMap { start(of: $0.text) }
     return said.first ?? forges.first
 }

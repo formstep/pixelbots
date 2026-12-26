@@ -785,6 +785,63 @@ mod tests {
         assert!(!read("Rust", "fn main() {}").is_empty());
     }
 
+    /// What `Syntax` in apps/ios tells apart too: its test reads this
+    /// (docs/spec-ios.md §8.9).
+    #[test]
+    fn the_iphone_app_colors_code_the_same() {
+        let samples = [
+            ("", "fn main() { \"x\" }"),
+            (
+                "rust,ignore",
+                "pub fn add<'a>(n: &'a Clock) { n.wait(1_000, \"a \\\" b\"); } // so\n\
+                 for c in '\\n'..='x' { a[1..5]; print!(\"é\") } /* on\n over */ let x: u32 = 2.5;",
+            ),
+            ("ts", "/* one\ntwo */ let a = `x\ny`;\n'open\nlet é('ü\\"),
+            (
+                "py",
+                "s = \"\"\"a\nb\"\"\" # c\nclass A(B): a#b\n    x = '''y'''",
+            ),
+            (
+                "sql",
+                "SELECT count(id) FROM Users -- all\nWHERE a = 'it' /* x */",
+            ),
+            (
+                "bash",
+                "$ cargo test | grep 'x' # y\n./a.sh $# && FOO=1 ls -la; if true",
+            ),
+            (
+                "toml",
+                "[a.b]\nmax-runs = 3 # few\non = true\n[[c]]\n\"k\" = 'v'",
+            ),
+            ("json", r#"{ "a": "b", "c": null, "d": [1, -2e5] } // z"#),
+            ("yaml", "url: https://a.b/c\n- name: x # y\n  on: yes"),
+            (
+                "diff",
+                "diff --git a b\n--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n same\n",
+            ),
+        ];
+        let samples = samples.map(|(language, code)| (language.to_string(), code.to_string()));
+        // Each word it knows, under each of the names it knows.
+        let words = LANGUAGES.iter().map(|language| {
+            let mut words = language.keywords.join(" ");
+            words = format!("x {words}\n{}", BUILT_IN.join(" "));
+            (language.names.join(" "), words)
+        });
+        let cases = samples.into_iter().chain(words).map(|(language, code)| {
+            // The first name says it for all: they're one language.
+            let mut reader = Reader::of(&language);
+            let lines = code.split('\n').map(|line| {
+                let parts = reader.line(line).into_iter();
+                let parts = parts.map(|(at, part)| format!("{part:?} {at:?}").to_lowercase());
+                parts.collect::<Vec<_>>()
+            });
+            let lines: Vec<_> = lines.collect();
+            serde_json::json!({ "language": language, "code": code, "lines": lines })
+        });
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/syntax.json");
+        forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+    }
+
     #[test]
     fn addresses_and_odd_characters_dont_confuse_it() {
         use Part::{Name, Text};

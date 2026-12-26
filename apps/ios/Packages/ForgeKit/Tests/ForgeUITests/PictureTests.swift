@@ -95,7 +95,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test func aFactoryWithoutALeadSaysSoNowhere() async throws {
         let session = try await Demo(factory: "notes-app").session
         for (scene, says) in [
-            (Scene.lead, ["This screen isn't built yet."]),
+            (Scene.lead, ["Nothing here yet."]),
             (.projects, ["Projects", "notes-app"]),
             (.project("notes-app"), ["Chat", "No cards yet."]),
         ] {
@@ -185,7 +185,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             $0.name = "light-ax3"
             $0.scheme = .light
         }
-        // The lead's is only a line until its chat is built.
+        // The lead's chat opens at its end.
         for scene in [Scene.projects, .shop, .factory] {
             for setting in Setting.all + [.narrow, largestLight] {
                 let stage = try await stage(scene, session, setting)
@@ -211,6 +211,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     @Test func aFirstLoadHasItsNameAndTheDockAtOnceAndThenThreeRows() async throws {
+        #expect(EnvironmentValues().skeletonPause == .milliseconds(400))
         let held: Set<StagedLink.Method> = [
             .botList, .projectList, .approvalList, .boardShow, .runList, .channelHistory,
         ]
@@ -219,17 +220,15 @@ struct Scene: Equatable, CustomTestStringConvertible {
         try await until { session.shown != nil }
         for scene in [Scene.projects, .csvExport, .factory] {
             for setting in Setting.all {
-                let stage = try await stage(scene, session, setting)
                 let list = CGRect(x: 0, y: 180, width: setting.screen.width, height: 400)
                 if setting.size == .large {
-                    #expect(try stage.picture().isOnly(.canvas, in: list, setting.scheme))
+                    let early = setting.with { $0.pause = .seconds(3_600) }
+                    let before = try await self.stage(scene, session, early).picture()
+                    #expect(before.isOnly(.canvas, in: list, setting.scheme))
+                    #expect(before.has(.text, setting.scheme))
                 }
-                var drawn = try stage.picture()
-                for _ in 0..<50 {
-                    guard drawn.isOnly(.canvas, in: list, setting.scheme) else { break }
-                    try await stage.settle()
-                    drawn = try stage.picture()
-                }
+                let stage = try await stage(scene, session, setting)
+                let drawn = try stage.picture()
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme))
                 #expect(drawn.has(.text, setting.scheme))
                 expectOneLine(drawn, setting, scene)
@@ -307,13 +306,15 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let link = StagedLink()
         let demo = try await Demo(project: "csv-export", link: link)
         let words = "the factory acme is being loaded again; try in a moment"
-        for method in [StagedLink.Method.projectList, .boardShow, .runList] {
+        demo.store.show([.chat(.lead)])
+        await demo.session.settled()
+        for method in [StagedLink.Method.projectList, .boardShow, .runList, .channelHistory] {
             link.refuse(method, words)
         }
-        demo.store.retry([.projects, .board(project: "csv-export"), .runs])
+        demo.store.retry([.projects, .board(project: "csv-export"), .runs, .chat(.lead)])
         await demo.session.settled()
         for (scene, stays) in [
-            (Scene.lead, "This screen isn't built yet."), (.projects, "shop, 2 cards left"),
+            (Scene.lead, "4 wait for you"), (.projects, "shop, 2 cards left"),
             (.csvExport, "#61 Export endpoint GET /orders.csv, developer, asks you"),
             (.factory, "#62 Export button, designer, asks you, 24 min"),
         ] {
@@ -351,7 +352,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 let stage = try await stage(scene, session, setting)
                 let head = try #require(session.reach).head
                 let heard = try await stage.heard()
-                #expect(heard.first?.label.hasPrefix(head) == true, "\(scene)")
+                // A chat goes on over what's in view.
+                let first = heard.first { $0.frame.minY >= Stage.bar }
+                #expect(first?.label.hasPrefix(head) == true, "\(scene)")
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, scene)
                 let state = why == .macAway ? "mac-away" : "\(why)"
@@ -420,7 +423,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test func aProjectsHeadLeavesRoomForItsCards() async throws {
         let link = StagedLink(answers: [
             .channelHistory: """
-            [{"author": "you", "author_kind": "you", "approval": null,
+            [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1, "author": "you", "author_kind": "you", "approval": null,
               "text": "\(String(repeating: "Long words of yours ", count: 40))"}]
             """
         ])
@@ -586,7 +589,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     @Test func writingTakesTheTabsAwayAndThePromptGrowsToSixLines() async throws {
-        let session = try await Demo().session
+        // Without the line over the prompt, which has its own test.
+        let link = StagedLink()
+        link.refuse(.channelPreview, "not now")
+        let session = try await Demo(link: link).session
         let texts = [
             ("writing", "@developer the CSV export needs a header row, so that"),
             ("writing-long", String(repeating: "one line of words and more\n", count: 12)),
@@ -622,7 +628,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
     /// What failed here now and then: another test held the main thread, and
     /// the prompt was still on its way when the picture was taken.
     @Test func aPictureWaitsForThePromptHoweverLateItMoves() async throws {
-        let session = try await Demo().session
+        // Without the line over the prompt, which has its own test.
+        let link = StagedLink()
+        link.refuse(.channelPreview, "not now")
+        let session = try await Demo(link: link).session
         let setting = Setting.largest.with { $0.foot = Setting.keyboard }
         let whereabouts = at(.projects)
         whereabouts.draft = String(repeating: "one line of words and more\n", count: 12)
@@ -641,6 +650,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     /// between the bar and a full prompt it's canvas then.
     @Test func aFullPromptLeavesNoScrapsOfTheList() async throws {
         let link = StagedLink()
+        link.refuse(.channelPreview, "not now")
         let session = try await Demo(link: link).session
         let wide = Setting.dark.with { $0.foot = Setting.keyboard }
         for isAway in [false, true] {

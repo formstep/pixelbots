@@ -16,6 +16,10 @@ final class Whereabouts {
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
     private(set) var toTop: [Tabs: Int] = [:]
+    /// Grows each time the Waiting mark is tapped, which goes to what waits.
+    private(set) var toWaiting = 0
+    /// Whether what waits is in view, in the lead's chat.
+    var seesWaiting = false
 
     /// The factory shown, once there's one.
     private var factory: String?
@@ -39,6 +43,7 @@ final class Whereabouts {
     func openLead() {
         tab = .lead
         open[.lead] = []
+        toWaiting += 1
     }
 
     /// Another tab comes to the front as it was left. The one in front goes

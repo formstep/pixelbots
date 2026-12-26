@@ -63,7 +63,7 @@ struct RowText: View {
     }
 }
 
-/// `chevron.right`, only where rows that open something stand beside one
+/// `caret-right`, only where rows that open something stand beside one
 /// that doesn't. At the accessibility sizes it goes.
 struct Opens: View {
     @Environment(\.measures) private var measures
@@ -73,7 +73,7 @@ struct Opens: View {
         if !size.isAccessibilitySize {
             Symbol.opens.drawn(beside: .subheadline, measures)
                 .foregroundStyle(Paint.muted)
-                .opacity(0.6)
+                .opacity(Fixed.opens)
                 .accessibilityHidden(true)
         }
     }

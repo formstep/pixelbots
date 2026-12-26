@@ -90,9 +90,17 @@ struct Seen {
     /// Who a card is for, how its run stands, and what holds it.
     func second(of card: CardInfo) -> SecondLine {
         var line = SecondLine(
-            .words(assignee(card.assignee)), card.standing.map(SecondLine.Part.status))
+            .words(assignee(card.assignee)), standing(of: card).map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
         return line
+    }
+
+    /// Only Forge's question says that its work didn't come in.
+    private func standing(of card: CardInfo) -> Standing? {
+        if case .done(let done)? = store.askIfDone(ofCard: card.number)?.ask, done.didntComeIn {
+            return .didntComeIn
+        }
+        return card.standing
     }
 
     private func assignee(_ actor: Actor?) -> String {
@@ -108,7 +116,22 @@ struct Seen {
     /// Its bot's spark, or a dashed ring for a card that's no bot's.
     func lead(of card: CardInfo) -> Lead {
         guard case .bot(let bot) = card.assignee else { return .symbol(.noBot, .muted) }
-        return spark(bot, works: card.run?.status == .known(.running))
+        return spark(bot, works: card.standing?.isWorking == true)
+    }
+
+    // MARK: A bot's page
+
+    /// One of a bot's runs: what it was for or what came of it, and how it
+    /// stands.
+    func told(ofBot run: RunSummary) -> Told {
+        let time = run.isActive ? lasted(since: run.createdAtMs) : moment.when(run.updatedAtMs)
+        var told = told(
+            run, works: false,
+            SecondLine(.status(run.standing), time.map(SecondLine.Part.words)))
+        told.lead = .none
+        let error = run.status == .known(.failed) ? run.error.map(flowing) : nil
+        if let outcome = error ?? run.outcome { (told.number, told.title) = (nil, outcome) }
+        return told
     }
 
     // MARK: The factory's page
@@ -150,7 +173,7 @@ struct Seen {
                 opens: .routine(routine.name))
         case .going(let run):
             told(
-                run, works: run.status == .known(.running),
+                run, works: run.standing.isWorking,
                 SecondLine(
                     .words(store.leader.shown(run.bot)), .status(run.standing),
                     lasted(since: run.createdAtMs).map(SecondLine.Part.words)))
@@ -238,6 +261,10 @@ enum Place: Hashable {
     case card(Int)
     /// By its id.
     case bot(String)
+    /// And its old chat.
+    case old(String)
+    /// One message whole, by its id, that's too long for its chat.
+    case message(Talk, String)
     case run(Int)
     case routine(String)
     case routines

@@ -21,12 +21,54 @@ final class StagedLink: Link {
     private let held: Set<Method>
     private let refused = Mutex<[Method: String]>([:])
 
-    /// `answers` are JSON as it is on the wire.
-    init(answers: [Method: String] = [:], held: Set<Method> = []) {
+    /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
+    /// at a reply.
+    init(answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true) {
         (states, state) = AsyncStream.makeStream()
-        notes = demo.notes
+        let (all, some) = (demo.notes, AsyncStream<Note>.makeStream())
+        notes = isWriting ? all : some.stream
+        if !isWriting {
+            Task {
+                for await note in all {
+                    if case .delta = note { continue }
+                    some.continuation.yield(note)
+                }
+            }
+        }
         (self.answers, self.held) = (answers, held)
     }
+
+    /// developer's run on #61 has ended by itself, and Forge asks whether the
+    /// card is done.
+    static let finished: [Method: String] = [
+        .approvalList: """
+        [{"id": 31, "status": "pending", "run": 151, "requested_by": "developer",
+          "channel": "#61", "created_at_ms": 1798109000000,
+          "ask": {"kind": "done", "card": 61, "title": "Export endpoint GET /orders.csv",
+                  "starts": []}}]
+        """,
+        .cardShow: """
+        {"card": {"number": 61, "column": "in_progress", "title": "Export endpoint GET /orders.csv",
+                  "project": "csv-export", "priority": "normal", "assignee": {"bot": "developer"},
+                  "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000,
+                  "run": {"number": 151, "bot": "developer", "status": "completed"}},
+         "description_by": "you"}
+        """,
+        .channelHistory: """
+        [{"seq": 1, "id": "m", "channel": "#61", "ts_ms": 1798109000000, "author": "developer",
+          "author_kind": "bot", "approval": null, "text": "The export streams."}]
+        """, .runList: "[]",
+        .channelPreview: """
+        {"mentioned": false, "channel": "#61", "runs": [{"bot": "developer", "card": 61}],
+         "note": null, "unknown_mentions": []}
+        """,
+    ]
+
+    /// The same card, whose work didn't come in twice in a row.
+    static let missed = finished.merging([
+        .approvalList: finished[.approvalList]!.replacing(
+            #""starts": []"#, with: #""starts": [], "missed": {"again": true}"#)
+    ]) { $1 }
 
     func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
     func close() { state.yield(.closed(.left)) }
@@ -44,7 +86,11 @@ final class StagedLink: Link {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
         }
         if let answer = answers[method] {
-            return try Wire.decode(R.self, from: Data(answer.utf8))
+            do {
+                return try Wire.decode(R.self, from: Data(answer.utf8))
+            } catch {
+                throw LinkError.unreadable
+            }
         }
         return try await demo.call(method, params)
     }

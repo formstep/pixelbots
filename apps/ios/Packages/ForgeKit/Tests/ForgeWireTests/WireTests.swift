@@ -56,10 +56,15 @@ private let run = """
             """)
     }
     let said = try message("bot", "null")
-    #expect(said == MessageInfo(author: "qa", authorKind: .known(.bot), text: "Done."))
+    #expect(
+        said
+            == MessageInfo(
+                seq: 7, id: "m", channel: "shop", author: "qa", authorKind: .known(.bot),
+                text: "Done.", tsMs: 1))
     #expect(try message("robot", "null").authorKind == .other("robot"))
-    #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval == .asks)
-    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == .other)
+    #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval?.asks
+            == ApprovalNotice.Asked(id: 1, what: "x"))
+    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == ApprovalNotice())
 }
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {
@@ -127,6 +132,14 @@ func whatARoutineStartsReadsByItsKind(json: String, action: RoutineAction) throw
     (#"{"kind": "gate", "step": "x"}"#, .gate),
     (#"{"kind": "run_start", "bot": "reviewer", "by": "lead"}"#, .runStart(bot: "reviewer")),
     (#"{"kind": "question", "about": "a mock", "choices": []}"#, .question(about: "a mock")),
+    (
+        #"{"kind": "done", "card": 61, "title": "x", "workflow": null, "missed": null, "starts": []}"#,
+        .done(.init(card: 61))
+    ),
+    (
+        #"{"kind": "done", "card": 61, "workflow": "feature", "missed": {"onto": "main", "again": true}}"#,
+        .done(.init(card: 61, workflow: "feature", missed: .init(again: true)))
+    ),
     (#"{"kind": "trust", "path": "x"}"#, .other("trust")),
     (#"{"kind": "oracle"}"#, .other("oracle")),
 ])

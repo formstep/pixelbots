@@ -103,6 +103,8 @@ enum BarTitle: Hashable {
         case .quiet: self = .words("Quiet projects")
         case .routines: self = .words("Routines")
         case .runs: self = .words("Runs")
+        case .old(let bot): self = .words("\(inALine(bot))'s old chat")
+        case .message: self = .words("Message")
         case .bot, .run, .routine: return nil
         }
     }

@@ -19,6 +19,7 @@ final class FakeLink: Link {
 
     private struct Hand {
         var asked: [String] = []
+        var requests: [String] = []
         var connects = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
         var newest: Int?
@@ -44,9 +45,12 @@ final class FakeLink: Link {
     func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         _ method: ForgeWire.Method, _ params: P
     ) async throws -> R {
-        let line = try Self.line(method, params)
+        let json = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? [String: Any]
+        let line = Self.line(method, json)
+        let request = json?["request_id"] as? String
         let error = hand.withLock { hand in
             hand.asked.append(line)
+            hand.requests += [request].compactMap(\.self)
             return hand.errors[method]
         }
         await withCheckedContinuation { continuation in
@@ -66,10 +70,7 @@ final class FakeLink: Link {
     }
 
     /// `board.show acme shop`, `session.subscribe acme since 7 deltas`.
-    private static func line(
-        _ method: ForgeWire.Method, _ params: some Encodable
-    ) throws -> String {
-        let json = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? [String: Any]
+    private static func line(_ method: ForgeWire.Method, _ json: [String: Any]?) -> String {
         let words: [String?] = [
             method.rawValue, json?["factory"] as? String, json?["project"] as? String,
             json?["channel"] as? String,
@@ -88,6 +89,14 @@ final class FakeLink: Link {
         hand.withLock { hand in
             defer { hand.asked = [] }
             return hand.asked
+        }
+    }
+
+    /// The ids of the writes since the last look, in the order they were.
+    func requests() -> [String] {
+        hand.withLock { hand in
+            defer { hand.requests = [] }
+            return hand.requests
         }
     }
 

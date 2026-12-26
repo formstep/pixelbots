@@ -192,7 +192,7 @@ private func drawn(_ lead: Lead) -> String {
                   "channel": \(channel), "ask": {"kind": "budget"}, "created_at_ms": 0}]
                 """,
                 .channelHistory: """
-                [{"author": "you", "author_kind": "you", "text": "Go on.", "approval": null}]
+                [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1, "author": "you", "author_kind": "you", "text": "Go on.", "approval": null}]
                 """,
             ])
             let demo = try await Demo(link: link)
@@ -341,6 +341,41 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(wordOf: failed.tone) == .text, "the word is what's read")
         #expect(Paint(markOf: Standing(.stopped, "stopped", .bad)) == .bad)
         #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
+    }
+
+    /// It waits for your word that it's done, and says so in the project.
+    @Test func aFinishedCardSaysSo() async throws {
+        let card = CardInfo(
+            number: 61, column: .known(.inProgress), title: "x", priority: .known(.normal),
+            assignee: .bot("developer"), updatedAtMs: 0,
+            run: CardRun(number: 1, bot: "developer", status: .known(.completed)))
+        let demo = try await Demo(link: StagedLink(answers: StagedLink.finished))
+        #expect(drawn(demo.seen().second(of: card)) == "developer · tray finished")
+        #expect(drawn(demo.seen().lead(of: card)) == "✢", "nobody is at work")
+        let again = try await Demo(link: StagedLink(answers: StagedLink.missed))
+        #expect(drawn(again.seen().second(of: card)) == "developer · tray didn't come in")
+    }
+
+    /// On the Mac it's at work, and its spark turns there too.
+    @Test func aRunThatWaitsForAnotherBotIsAtWork() async throws {
+        let demo = try await Demo()
+        var run = try #require(demo.store.runs.value?.first { $0.bot == "developer" && $0.isActive })
+        (run.status, run.waitReason) = (.known(.waiting), .known(.question))
+        let told = demo.seen().told(.going(run))
+        #expect(drawn(told.second) == "developer · circle-fill working · 13 min")
+        #expect(drawn(told.lead) == "✢ working")
+        run.waitReason = .known(.permission)
+        #expect(drawn(demo.seen().told(.going(run)).lead) == "✢")
+        var card = CardInfo(
+            number: 1, column: .known(.inProgress), title: "x", priority: .known(.normal),
+            assignee: .bot("developer"), updatedAtMs: 0,
+            run: CardRun(
+                number: 1, bot: "developer", status: .known(.waiting),
+                waitReason: .known(.question)))
+        #expect(drawn(demo.seen().second(of: card)) == "developer · circle-fill working")
+        #expect(drawn(demo.seen().lead(of: card)) == "✢ working")
+        card.run?.waitReason = .known(.you)
+        #expect(drawn(demo.seen().second(of: card)) == "developer · tray asks you")
     }
 
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {

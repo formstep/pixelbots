@@ -1,12 +1,13 @@
 import ForgeLink
 import ForgeWire
 import Foundation
+import Synchronization
 
 /// The made-up factory of the mockups behind `Link`, for a look without a
 /// Mac, for tests and for pictures. Its answers are the files in
-/// `Factories/`, in the wire's shape and read by the wire's types. Only the
+/// `Factories/`, in the wire's shape and read by the wire's types. The
 /// boards are made here, each of the factory's one list of cards, and its
-/// chats are told apart.
+/// chats go on: what you write is there, and a bot answers it from a script.
 public final class DemoLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
@@ -16,13 +17,18 @@ public final class DemoLink: Link {
     private let factories: [FactorySummary]
     /// By factory and method, each answer as it is on the wire.
     private let answers: [String: [String: Data]]
+    private let chats: Mutex<[String: DemoChats]>
+    /// Between two pieces of a reply.
+    private let pace: Duration
+    private let clock: WallClock
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
     /// The newest event before the phone first came.
     private static let before = 900
 
-    public init() {
+    public init(pace: Duration = .milliseconds(70), clock: WallClock = .demo()) {
+        (self.pace, self.clock) = (pace, clock)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
         let list = Self.file("factories")
@@ -30,6 +36,7 @@ public final class DemoLink: Link {
         let ids = factories.map(\.id)
         answers = Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.answers(of: $0)) })
             .merging(["": ["factory.list": list ?? Data()]]) { ours, _ in ours }
+        chats = Mutex(Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.chats(of: $0)) }))
     }
 
     public func connect() {
@@ -51,7 +58,7 @@ public final class DemoLink: Link {
         } catch let error as LinkError {
             throw error
         } catch {
-            throw LinkError.noAnswer
+            throw LinkError.unreadable
         }
     }
 
@@ -61,6 +68,12 @@ public final class DemoLink: Link {
         var project: String?
         var channel: String?
         var sinceSeq: Int?
+        var deltas: Bool?
+        var before: Int?
+        var limit: Int?
+        var text: String?
+        var run: Int?
+        var number: Int?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -75,12 +88,37 @@ public final class DemoLink: Link {
         switch method {
         case .subscribe:
             let last = news(of: id, after: asked.sinceSeq ?? Self.before)
+            if asked.deltas == true { goOn(in: id) }
             return try Wire.encode(SubscribeResult(factory: id, lastSeq: last))
         case .boardShow:
             return try known(id, Self.board(asked.project ?? ""))
         case .channelHistory:
-            // Nothing was said in the others.
-            return answers[id]?[Self.chat(asked.channel ?? "")] ?? Data("[]".utf8)
+            return try Wire.encode(
+                its(id) {
+                    $0.history(
+                        asked.channel ?? "", before: asked.before, limit: asked.limit ?? 50)
+                })
+        case .channelPreview:
+            let cards = cards(of: id)
+            return try Wire.encode(
+                its(id) { $0.plan(asked.text ?? "", in: asked.channel ?? "", cards: cards) })
+        case .channelPost:
+            return try Wire.encode(post(asked.text ?? "", to: asked.channel ?? "", in: id))
+        case .runList:
+            return try Wire.encode(its(id, \.runs))
+        case .runGet:
+            guard let run = its(id, { $0.runs.first { $0.number == asked.run } }) else {
+                throw refused("there's no run #\(asked.run ?? 0)")
+            }
+            return try Wire.encode(
+                DemoDetail(run: run, steps: its(id) { $0.steps[run.number] ?? [] }))
+        case .runCancel:
+            return try Wire.encode(stop(asked.run ?? 0, in: id))
+        case .cardShow:
+            guard let card = answers[id]?[Self.card(asked.number ?? 0)] else {
+                throw refused("there's no card #\(asked.number ?? 0)")
+            }
+            return card
         default:
             return try known(id, method.rawValue)
         }
@@ -110,6 +148,123 @@ public final class DemoLink: Link {
         return seq
     }
 
+    // MARK: Its chats
+
+    private func its<Value: Sendable>(
+        _ factory: String, _ take: (inout DemoChats) -> sending Value
+    ) -> Value {
+        chats.withLock { chats in
+            take(&chats[factory, default: DemoChats(file: nil, bots: [], lead: nil, seq: 0)])
+        }
+    }
+
+    private var now: Int { Int(clock.now().timeIntervalSince1970 * 1_000) }
+
+    private func cards(of factory: String) -> [CardInfo] {
+        struct Cards: Decodable { var cards: [CardInfo] }
+        let file = answers[factory]?[Method.boardShow.rawValue]
+        return file.flatMap { try? Wire.decode(Cards.self, from: $0).cards } ?? []
+    }
+
+    private func say(_ kind: String, _ subject: String, in factory: String, seq: Int) {
+        note.yield(.event(EventRecord(seq: seq, factory: factory, kind: kind, subject: subject)))
+    }
+
+    /// The reply ops was writing when the phone came, up to where it was.
+    private func goOn(in factory: String) {
+        guard factory == "acme",
+            let run = its(factory, { $0.runs.first { $0.number == 152 && $0.isActive } })
+        else { return }
+        let words = """
+            The page is built as `export/index.html`, but the menu links to `/export.html`, which \
+            isn't there.
+
+            **A redirect** keeps the links that are already out there:
+
+            ```toml
+            [[redirects]]
+            from   = "/export.html"
+            to     = "/export/"
+            status = 301
+            ```
+
+            I'm building the site again to check both
+            """
+        let isFirst = its(factory) { $0.begun.insert(run.number).inserted }
+        if isFirst { write(words, run, reply: 0, in: factory) }
+    }
+
+    private func write(_ piece: String, _ run: DemoRun, reply: Int, in factory: String) {
+        note.yield(
+            .delta(
+                RunDelta(
+                    factory: factory, run: run.number, runId: run.id, reply: reply, bot: run.bot,
+                    channel: run.channel, text: piece)))
+    }
+
+    private func post(_ text: String, to channel: String, in factory: String) -> DemoPosted {
+        let (cards, now) = (cards(of: factory), now)
+        let posted = its(factory) { its in
+            let plan = its.plan(text, in: channel, cards: cards)
+            let message = its.write(text, by: "you", kind: "you", in: channel, at: now)
+            let runs = plan.runs.map { its.start($0.bot, in: channel, card: $0.card, at: now) }
+            return DemoPosted(message: message, runs: runs, note: plan.note)
+        }
+        say("message.posted", "channel:\(channel)", in: factory, seq: posted.message.seq)
+        for run in posted.runs {
+            Task { await play(run, in: factory) }
+        }
+        return posted
+    }
+
+    /// A run does what its script says, a step and a piece at a time.
+    private func play(_ run: DemoRun, in factory: String) async {
+        say("run.started", "run:\(run.number)", in: factory, seq: its(factory) { $0.happened() })
+        let script = DemoScript.of(run.bot, isLead: its(factory) { $0.lead == run.bot })
+        for step in script.steps {
+            try? await Task.sleep(for: pace * 6)
+            let done = DemoStep(
+                tool: step.tool, summary: "\(step.tool) \(step.on)", finishedAtMs: now)
+            its(factory) { $0.steps[run.number, default: []].append(done) }
+        }
+        var written = ""
+        for piece in script.pieces {
+            try? await Task.sleep(for: pace)
+            if its(factory, { $0.stopped.contains(run.number) }) { break }
+            written += piece
+            write(piece, run, reply: 0, in: factory)
+        }
+        end(run, having: written, in: factory)
+    }
+
+    /// Posts what a run wrote, and ends it.
+    private func end(_ run: DemoRun, having written: String, in factory: String) {
+        let now = now
+        if !written.isEmpty {
+            let message = its(factory) {
+                $0.write(
+                    written, by: run.bot, kind: "bot", in: run.channel, at: now, run: run, reply: 0)
+            }
+            say("message.posted", "channel:\(run.channel)", in: factory, seq: message.seq)
+        }
+        let seq = its(factory) { its in
+            if !its.stopped.contains(run.number) { its.end(run.number, as: "completed", at: now) }
+            return its.happened()
+        }
+        say("run.completed", "run:\(run.number)", in: factory, seq: seq)
+    }
+
+    private func stop(_ number: Int, in factory: String) -> DemoRun? {
+        let now = now
+        let (run, seq) = its(factory) { its in
+            its.stopped.insert(number)
+            its.end(number, as: "cancelled", at: now)
+            return (its.runs.first { $0.number == number }, its.happened())
+        }
+        say("run.cancelled", "run:\(number)", in: factory, seq: seq)
+        return run
+    }
+
     // MARK: The files
 
     private static func file(_ name: String) -> Data? {
@@ -121,8 +276,25 @@ public final class DemoLink: Link {
         "board.show/\(project)"
     }
 
-    private static func chat(_ channel: String) -> String {
-        "channel.history/\(channel)"
+    private static func card(_ number: Int) -> String {
+        "card.show/\(number)"
+    }
+
+    private static func chats(of factory: String) -> DemoChats {
+        struct File: Decodable {
+            var bots: [BotInfo]
+            var projects: [ProjectInfo]
+
+            enum CodingKeys: String, CodingKey {
+                case bots = "bot.list"
+                case projects = "project.list"
+            }
+        }
+        let data = file(factory)
+        let file = data.flatMap { try? Wire.decode(File.self, from: $0) }
+        return DemoChats(
+            file: data, bots: (file?.bots ?? []).map(\.id),
+            lead: file?.projects.first(where: \.main)?.answers, seq: before + 1)
     }
 
     private static func answers(of factory: String) -> [String: Data] {
@@ -138,9 +310,12 @@ public final class DemoLink: Link {
             let shown = boards.merging(["project": name, "cards": its]) { $1 }
             answers[board(name)] = try? JSONSerialization.data(withJSONObject: shown)
         }
-        let chats = file[Method.channelHistory.rawValue] as? [String: Any] ?? [:]
-        for (channel, messages) in chats {
-            answers[chat(channel)] = try? JSONSerialization.data(withJSONObject: messages)
+        for shown in cards {
+            guard let number = shown["number"] as? Int else { continue }
+            let detail: [String: Any] = [
+                "card": shown, "description_by": shown["created_by"] ?? "you",
+            ]
+            answers[card(number)] = try? JSONSerialization.data(withJSONObject: detail)
         }
         return answers
     }

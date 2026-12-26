@@ -25,8 +25,8 @@ private func shown(_ messages: MessageInfo...) -> String? {
 
 @Test func whatForgeWroteIsSaidOnlyWhereNobodyElseDid() {
     let done = message(.forge, "#58 done · developer")
-    let asks = message(.forge, "qa asks you", .asks)
-    let answered = message(.forge, "you allowed it", .other)
+    let asks = message(.forge, "qa asks you", ApprovalNotice(asks: .init(id: 1, what: "x")))
+    let answered = message(.forge, "you allowed it", ApprovalNotice())
     let yours = message(.you, "Thanks.", by: "you")
     #expect(shown(yours, done) == "You: Thanks.")
     #expect(shown(done, asks) == "#58 done · developer", "the notice of an ask is never said")

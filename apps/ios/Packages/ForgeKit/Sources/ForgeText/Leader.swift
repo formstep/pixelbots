@@ -39,12 +39,11 @@ public enum Leader: Hashable, Sendable {
 
     // MARK: Its chat
 
-    /// The place on the wire that's everyone's chat.
+    /// The place on the wire that's the lead's chat, and everyone's.
     public static let everyones = "all"
 
-    /// Whether a place on the wire is the lead's chat. ADR 50 makes `#all`
-    /// and the lead's own chat one place. Until the Mac does, both are it,
-    /// and that's said only here (card #127 brings the one).
+    /// Whether a place on the wire is the lead's chat. The Mac has one for
+    /// it, and what's old may still name the lead by its id.
     public func isChat(_ place: String) -> Bool {
         if case .bot(let lead) = self, place == "@\(lead.id)" { return true }
         return place == Self.everyones

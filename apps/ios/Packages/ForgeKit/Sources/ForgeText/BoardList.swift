@@ -9,8 +9,8 @@ public struct BoardList: Hashable, Sendable {
         /// All its cards, in the board's order; of one that acts as done,
         /// the newest first.
         public var cards: [CardInfo]
-        /// Those that show before "Show all 37" is tapped. One that asks you
-        /// is always among them.
+        /// Those that show before "Show all 37" is tapped. One that asks you,
+        /// or is finished and waits for your word, is always among them.
         public var folded: [CardInfo]
     }
 
@@ -37,17 +37,24 @@ public struct BoardList: Hashable, Sendable {
             let behind = cards.dropFirst(first.count)
             return Column(
                 id: info.id, name: inALine(info.name), cards: cards,
-                folded: first + behind.filter { $0.standing == .asksYou })
+                folded: first + behind.filter { [.asksYou, .finished].contains($0.standing) })
         }
     }
 }
 
 extension CardInfo {
-    /// How the run it started stands. None once that's done: the column says
-    /// where the work is.
+    /// How the run it started stands, as the Mac's board has it
+    /// (crates/forge/src/cards.rs). None in Done once that has ended by
+    /// itself: the column says it. Before it's started again, what it waits
+    /// for says more than how the last one ended.
     public var standing: Standing? {
-        guard let run, run.status != .known(.completed) else { return nil }
-        return Standing.of(run: run.status, waits: run.waitReason)
+        guard let run else { return nil }
+        let isHeld = [.known(.backlog), .known(.ready)].contains(column) && waitsFor?.isEmpty == false
+        if isHeld, run.status.isEnd { return nil }
+        guard run.status == .known(.completed) else {
+            return Standing.of(run: run.status, waits: run.waitReason)
+        }
+        return column == .known(.done) ? nil : .finished
     }
 
     /// What follows its state: `waits for #61`, `urgent`.

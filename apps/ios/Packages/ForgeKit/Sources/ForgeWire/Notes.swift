@@ -25,6 +25,14 @@ public struct RunDelta: Decodable, Hashable, Sendable {
     public var bot: String
     public var channel: String
     public var text: String
+
+    public init(
+        factory: String, run: Int, runId: String, reply: Int, bot: String, channel: String,
+        text: String
+    ) {
+        (self.factory, self.run, self.runId, self.reply) = (factory, run, runId, reply)
+        (self.bot, self.channel, self.text) = (bot, channel, text)
+    }
 }
 
 /// forged's answer to a phone's hello.
