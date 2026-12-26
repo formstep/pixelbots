@@ -3,15 +3,18 @@
 
 use crate::harness::{
     Daemon, approval, assert_refused, command, event, events, history, last_results, next_ask,
-    post, resolve, resume_note, rpc,
+    next_ask_of, post, resolve, resume_note, rpc,
 };
+use crate::mcp_calls::okd;
+use crate::secrets::trusted;
 use forge::Client;
 use forge_core::approval::{GrantScope as Scope, Resolution};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalResolveParams, ApprovalStatus, GrantScope, Notification, RpcError, code,
-    method,
+    ApprovalInfo, ApprovalKind, ApprovalResolveParams, ApprovalStatus, GrantScope, Notification,
+    RpcError, code, method,
 };
+use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const DOTENV: &str = "database-password-42";
@@ -37,7 +40,7 @@ async fn saying(
 /// developer, asking to run `sed` in a project with a `.env`.
 struct Asking {
     d: Daemon,
-    _project: tempfile::TempDir,
+    project: tempfile::TempDir,
     client: Client,
     notes: UnboundedReceiver<Notification>,
     ask: u64,
@@ -45,15 +48,21 @@ struct Asking {
 
 impl Asking {
     async fn start() -> Self {
-        let d = Daemon::start([command("sed -i s/a/b/ x"), FakeTurn::text("Done.")]).await;
+        Self::to(command("sed -i s/a/b/ x")).await
+    }
+
+    /// developer, asking to make `call`.
+    async fn to(call: FakeTurn) -> Self {
+        let d = Daemon::start([call, FakeTurn::text("Done.")]).await;
         let dotenv = format!("DB_PASSWORD={DOTENV}\n");
-        let project = d.new_project(&[(".env", &dotenv)]).await;
+        let files = [(".env", dotenv.as_str()), ("sub/x", "a\n")];
+        let project = d.new_project(&files).await;
         let (client, mut notes) = d.watcher().await;
         post(&client, "all", "@developer fix x").await;
         let ask = next_ask(&mut notes).await;
         Self {
             d,
-            _project: project,
+            project,
             client,
             notes,
             ask,
@@ -172,13 +181,105 @@ async fn the_first_words_stand_when_an_ask_is_answered_twice() {
     assert_eq!(run.told().await, "The person said no: use edit_file");
 }
 
+/// Who decided what of the run's calls, in order.
+async fn decided(client: &Client) -> Vec<(String, String)> {
+    let word = |v: &serde_json::Value| v.as_str().unwrap_or("nobody").to_string();
+    let log = events(client).await.into_iter();
+    log.filter(|e| e.kind == "permission.decided")
+        .map(|e| (word(&e.data["outcome"]), word(&e.data["source"])))
+        .collect()
+}
+
+/// What the log has of a call no rule covers that you said no to.
+fn asked_and_denied() -> [(String, String); 2] {
+    [("ask", "nobody"), ("deny", "you")].map(|(what, who)| (what.into(), who.into()))
+}
+
+/// Told only that its folder is gone, the bot would try it from another.
+#[tokio::test(flavor = "multi_thread")]
+async fn your_words_are_told_though_the_commands_folder_is_gone() {
+    let call = json!({ "command": "touch ../marker", "cwd": "sub" });
+    let mut run = Asking::to(FakeTurn::call("", "run_command", &call)).await;
+    std::fs::remove_dir_all(run.project.path().join("sub")).expect("removed");
+    let taken = saying(&run.client, run.ask, GrantScope::Deny, "use write_file").await;
+    taken.expect("taken");
+    assert_eq!(run.told().await, "The person said no: use write_file");
+    assert!(!run.project.path().join("marker").exists(), "it didn't run");
+    assert_eq!(decided(&run.client).await, asked_and_denied());
+}
+
+/// Both refuse, but only your words say what to do instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn your_words_are_told_though_a_never_came_to_cover_the_call() {
+    let Asking {
+        mut d,
+        project,
+        client,
+        mut notes,
+        ask,
+    } = Asking::to(command("touch marker")).await;
+    let path = d.factory_path().join("bots/developer/bot.toml");
+    let never = "[bot]\nid = \"developer\"\nname = \"Developer\"\n\n[permissions]\n\
+                 commands = [{ rule = \"touch …\", mode = \"never\" }]\n";
+    trusted(&client, &mut notes, &path, never).await;
+    drop((client, notes));
+    // The run goes on with the factory's files as they are now.
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    let yes = resolve(&client, ask, GrantScope::Once, None).await;
+    assert_refused(
+        &yes.expect_err("the rule is in force"),
+        code::CONFLICT,
+        "never",
+    );
+    let taken = saying(&client, ask, GrantScope::Deny, "use write_file").await;
+    taken.expect("taken");
+    event(&mut notes, "run.completed", "run:1").await;
+    let note = resume_note(&d);
+    assert!(
+        note.ends_with(":\nThe person said no: use write_file"),
+        "{note}"
+    );
+    assert!(!project.path().join("marker").exists(), "it didn't run");
+    assert_eq!(decided(&client).await, asked_and_denied());
+}
+
+/// A server whose entry changed offers nothing until you OK it again, so the
+/// call can't even be read as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn your_words_are_told_though_the_tool_isnt_offered_any_more() {
+    let (mut d, client, mut notes) = okd("").await;
+    d.fake.push([
+        FakeTurn::call("", "github__fail", &json!({})),
+        FakeTurn::text("Done."),
+    ]);
+    let number = post(&client, "all", "@developer fail").await.runs[0].number;
+    let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let servers = d.factory_path().join("mcp/servers.toml");
+    let entry = std::fs::read_to_string(&servers).expect("servers.toml");
+    let changed = format!("{entry}env = [\"EXTRA\"]\n");
+    trusted(&client, &mut notes, &servers, &changed).await;
+    drop((client, notes));
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    let taken = saying(&client, ask.id, GrantScope::Deny, "ask in the chat").await;
+    taken.expect("taken");
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let note = resume_note(&d);
+    assert!(
+        note.ends_with(":\nThe person said no: ask in the chat"),
+        "{note}"
+    );
+    assert_eq!(decided(&client).await, asked_and_denied());
+}
+
 /// As if forged stopped right after storing your answer: the run that goes
 /// on after the restart still reads your words.
 #[tokio::test(flavor = "multi_thread")]
 async fn your_words_outlive_a_restart_before_the_run_goes_on() {
     let Asking {
         mut d,
-        _project,
+        project: _project,
         client,
         notes,
         ask,
