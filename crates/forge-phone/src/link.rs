@@ -6,7 +6,7 @@
 
 mod socket;
 
-use crate::keys::{KeyHash, Signs};
+use crate::keys::{KeyHash, PublicKey, Signs};
 use crate::relay::{
     CHANNEL, DOOR_HEADER, FromMac, HANDSHAKE_WITHIN, Id, MAC_PATH, PHONE_PATH, PIECE, PLACE_HEADER,
     PLACE_KEY_HEADER, Refusal, RelayAddress, Secret, ToMac, Why, channel_of, with_channel,
@@ -166,6 +166,11 @@ impl PhoneLink {
             self.take_in().await?;
         }
         Ok(())
+    }
+
+    /// The Mac's key, which has the hash that was expected.
+    pub fn mac_key(&self) -> PublicKey {
+        self.channel.peer().expect("it's open since it connected")
     }
 
     /// Queue one line. It goes out while [`next_line`](Self::next_line)

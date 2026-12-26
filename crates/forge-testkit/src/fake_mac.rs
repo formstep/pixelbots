@@ -1,7 +1,7 @@
 //! A Mac's end without forged: it opens a place on a relay, serves the
 //! phones that come by its doors, and answers only what a test tells it to.
 
-use forge_phone::keys::{KeyHash, MacKey, Signs};
+use forge_phone::keys::{MacKey, PublicKey, Signs};
 use forge_phone::link::{FromRelay, LinkError, MacLink, Outbox};
 use forge_phone::pairing::{PairingCode, PairingSecret};
 use forge_phone::relay::{FromMac, Id, RelayAddress, Secret, ToMac, place_id};
@@ -32,6 +32,8 @@ pub struct FakeMac {
     /// What the phones' channels have to send, in order.
     pieces: VecDeque<(u32, Vec<u8>)>,
     seen: VecDeque<Seen>,
+    /// The last channel it asked for that the relay never gave out.
+    unheard_of: u32,
 }
 
 impl FakeMac {
@@ -53,29 +55,44 @@ impl FakeMac {
             phones: BTreeMap::new(),
             pieces: VecDeque::new(),
             seen: VecDeque::new(),
+            unheard_of: u32::MAX,
         })
     }
 
-    /// Open these doors and close all others.
+    /// Open these doors and close all others. The relay has done so when
+    /// this returns.
     pub async fn doors(&mut self, doors: &[(Id, Peer)]) {
         self.doors = doors.iter().copied().collect();
         let doors = self.doors.keys().copied().collect();
         let said = self.outbox.say(&FromMac::Doors { doors }).await;
         said.expect("the link is there");
+        // The relay says once of each channel it never gave that it's
+        // closed, and it does what it's told in order.
+        self.unheard_of -= 1;
+        let ch = self.unheard_of;
+        let sent = self.outbox.piece(ch, b"").await;
+        sent.expect("the link is there");
+        loop {
+            let got = self.link.next().await.expect("the relay is there");
+            if got == FromRelay::Control(ToMac::Closed { ch }) {
+                break;
+            }
+            self.take(got);
+        }
     }
 
     /// The code that brings a phone to the door of `secret`.
     pub fn code(&self, secret: PairingSecret) -> PairingCode {
         PairingCode {
             place: self.place,
-            mac: self.key_hash(),
+            mac: self.key().hash(),
             secret,
             relay: self.relay.clone(),
         }
     }
 
-    pub fn key_hash(&self) -> KeyHash {
-        self.key.public_key().hash()
+    pub fn key(&self) -> PublicKey {
+        self.key.public_key()
     }
 
     pub fn phone(&self, ch: u32) -> &Channel {

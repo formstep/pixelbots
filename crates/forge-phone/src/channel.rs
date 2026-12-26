@@ -45,7 +45,8 @@ pub enum Error {
 /// send it too. Once it failed it says why each time it's asked, and only
 /// `to_send` still gives something: the last words for the other end.
 pub struct Channel {
-    tls: Connection,
+    /// Boxed, as it's large and a channel is handed around.
+    tls: Box<Connection>,
     lines: Lines,
     /// The handshake is done and both ends speak the same protocol.
     open: bool,
@@ -72,7 +73,7 @@ impl Channel {
         // Whoever sends lines waits for the socket to take them.
         tls.set_buffer_limit(None);
         Ok(Self {
-            tls,
+            tls: Box::new(tls),
             lines: Lines::default(),
             open: false,
             closing: false,
