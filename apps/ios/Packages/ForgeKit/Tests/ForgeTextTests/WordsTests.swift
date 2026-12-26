@@ -51,7 +51,9 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
     @Test func aRunsThatWaits() {
         let asks: Row = ("asks you", .asks, .accent)
         let rows: [(WaitReason, Row)] = [
-            (.permission, asks), (.gate, asks), (.budget, asks), (.question, asks), (.you, asks),
+            (.permission, asks), (.gate, asks), (.budget, asks), (.you, asks),
+            // Another bot's answer: it's at work, as everywhere on the Mac.
+            (.question, ("working", .goes, .good)),
             (.provider, ("waits for Claude", .asks, .accent)),
             (.start, ("Claude Code doesn't start", .failed, .bad)),
         ]

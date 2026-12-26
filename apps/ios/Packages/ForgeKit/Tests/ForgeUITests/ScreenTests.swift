@@ -343,6 +343,28 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
     }
 
+    /// On the Mac it's at work, and its spark turns there too.
+    @Test func aRunThatWaitsForAnotherBotIsAtWork() async throws {
+        let demo = try await Demo()
+        var run = try #require(demo.store.runs.value?.first { $0.bot == "developer" && $0.isActive })
+        (run.status, run.waitReason) = (.known(.waiting), .known(.question))
+        let told = demo.seen().told(.going(run))
+        #expect(drawn(told.second) == "developer · circle-fill working · 13 min")
+        #expect(drawn(told.lead) == "✢ working")
+        run.waitReason = .known(.permission)
+        #expect(drawn(demo.seen().told(.going(run)).lead) == "✢")
+        var card = CardInfo(
+            number: 1, column: .known(.inProgress), title: "x", priority: .known(.normal),
+            assignee: .bot("developer"), updatedAtMs: 0,
+            run: CardRun(
+                number: 1, bot: "developer", status: .known(.waiting),
+                waitReason: .known(.question)))
+        #expect(drawn(demo.seen().second(of: card)) == "developer · circle-fill working")
+        #expect(drawn(demo.seen().lead(of: card)) == "✢ working")
+        card.run?.waitReason = .known(.you)
+        #expect(drawn(demo.seen().second(of: card)) == "developer · tray asks you")
+    }
+
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.last)

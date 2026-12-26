@@ -108,7 +108,7 @@ struct Seen {
     /// Its bot's spark, or a dashed ring for a card that's no bot's.
     func lead(of card: CardInfo) -> Lead {
         guard case .bot(let bot) = card.assignee else { return .symbol(.noBot, .muted) }
-        return spark(bot, works: card.run?.status == .known(.running))
+        return spark(bot, works: card.standing?.isWorking == true)
     }
 
     // MARK: A bot's page
@@ -165,7 +165,7 @@ struct Seen {
                 opens: .routine(routine.name))
         case .going(let run):
             told(
-                run, works: run.status == .known(.running),
+                run, works: run.standing.isWorking,
                 SecondLine(
                     .words(store.leader.shown(run.bot)), .status(run.standing),
                     lasted(since: run.createdAtMs).map(SecondLine.Part.words)))

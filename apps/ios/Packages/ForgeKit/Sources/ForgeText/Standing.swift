@@ -32,6 +32,9 @@ public struct Standing: Hashable, Sendable {
         self.tone = tone
     }
 
+    /// Whether its bot is at work, and its spark turns.
+    public var isWorking: Bool { self == .working }
+
     /// A word a newer Forge sent, as it is.
     static func unknown(_ word: String) -> Standing {
         Standing(nil, inALine(word), .muted)
@@ -73,9 +76,9 @@ public struct Standing: Hashable, Sendable {
 
     private static func of(waits reason: Word<WaitReason>?) -> Standing {
         switch reason {
-        case nil, .known(.permission), .known(.gate), .known(.budget), .known(.question),
-            .known(.you):
-            asksYou
+        case nil, .known(.permission), .known(.gate), .known(.budget), .known(.you): asksYou
+        // Another bot's answer, not yours.
+        case .known(.question): working
         case .known(.provider): Standing(.asks, "waits for Claude", .accent)
         case .known(.start): Standing(.failed, "Claude Code doesn't start", .bad)
         case .other(let word): unknown(word)

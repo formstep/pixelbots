@@ -273,7 +273,8 @@ colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tu
 | | `waiting` | `◆` asks you |
 | | `interrupted` | `■` interrupted |
 | A run (`status`, `wait_reason`) | `queued`, `running` | `●` queued, `●` working |
-| | `waiting` for `permission`, `gate`, `budget`, `question`, `you` | `◆` asks you |
+| | `waiting` for `permission`, `gate`, `budget`, `you` | `◆` asks you |
+| | `waiting` for `question` (another bot's answer) | `●` working |
 | | `waiting` for `provider` | `◆` waits for Claude |
 | | `waiting` for `start` | `×` Claude Code doesn't start |
 | | `proposed` | `◆` asks you |
