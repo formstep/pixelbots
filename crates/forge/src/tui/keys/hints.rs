@@ -327,9 +327,7 @@ fn settings(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let line = app.settings_line();
     match (&line, page.find(&line)) {
-        (Line::Mac(Setting::Details(screen)), _) => {
-            keys.push(("⏎", on_off(app.details.shows(*screen))));
-        }
+        (Line::Mac(Setting::Details), _) => keys.push(("⏎", on_off(app.details.shown()))),
         (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
         (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),

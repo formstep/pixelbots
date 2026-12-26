@@ -230,8 +230,8 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
     )));
     let mut wrong = Vec::new();
     for details in [false, true] {
-        if details != app.details.shows(Screen::Settings) {
-            app.switch_details_of(Screen::Settings);
+        if details != app.details.shown() {
+            app.switch_details();
         }
         for (width, height) in [(80, 24), (130, 50), (60, 20)] {
             app.update(Msg::Resized { width, height });
@@ -290,18 +290,12 @@ fn the_settings_screen_lists_this_macs_display() {
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [
-        ("›", "details on the chat", "off"),
-        (" ", "details on knowledge", "off"),
-        (" ", "details on a bot's memory", "off"),
+        ("›", "details", "off"),
         (" ", "colors", "on"),
         (" ", "the mouse", "Forge takes it"),
     ] {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }
-    assert!(
-        !text.contains("details on runs"),
-        "the runs always show them"
-    );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
     // At 66 columns the five tabs fit 2 apart beside what waits on you;
     // narrower, they close up, then the count's word goes.
@@ -342,10 +336,7 @@ fn the_settings_screen_lists_this_macs_display() {
     select(&mut app, Setting::Mouse);
     press(&mut app, KeyCode::Enter);
     let text = screen(&app, 80, 24);
-    assert!(
-        has_row(&text, &row(" ", "details on the chat", "on")),
-        "{text}"
-    );
+    assert!(has_row(&text, &row(" ", "details", "on")), "{text}");
     assert!(
         has_row(&text, &row("›", "the mouse", "the terminal has it")),
         "{text}"
@@ -360,16 +351,13 @@ fn the_settings_screen_lists_this_macs_display() {
 fn with_details_on_it_says_where_the_display_is_kept() {
     let mut app = on_settings();
     press(&mut app, KeyCode::Char('v'));
-    assert!(app.details.shows(Screen::Settings));
+    assert!(app.details.shown());
     let text = screen(&app, 80, 24);
     assert!(
         flat(&text).contains("kept in /Users/erik/Library/Application Support/forge/tui.toml"),
         "{text}"
     );
-    assert!(
-        has_row(&text, &row(" ", "details on settings", "on")),
-        "{text}"
-    );
+    assert!(has_row(&text, &row("›", "details", "on")), "{text}");
 }
 
 #[test]
@@ -502,7 +490,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
 fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     let mut app = on_factory();
     press(&mut app, KeyCode::Char('v'));
-    assert!(app.details.shows(Screen::Settings));
+    assert!(app.details.shown());
 
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     assert!(text.contains("main · /code/shop"), "{text}");

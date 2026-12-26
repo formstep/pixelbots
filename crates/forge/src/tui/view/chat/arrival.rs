@@ -26,7 +26,7 @@ const PRINTED: usize = 3;
 /// what shows the rest: `v` on its page, and in Waiting the page itself.
 pub(in crate::tui::view) fn shows_whole(app: &App, number: u64) -> (Level, String) {
     if app.card_page() == Some(number) {
-        (app.level_here(), " · v".into())
+        (app.details, " · v".into())
     } else {
         (Level::Overview, format!(": o opens card #{number}"))
     }

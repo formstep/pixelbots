@@ -391,7 +391,7 @@ pub(crate) mod tests {
         for c in "v jk/sd!vY@#".chars() {
             assert_eq!(press(&mut app, KeyCode::Char(c)), [], "{c:?}");
         }
-        assert!(!app.details.shows(Screen::Settings), "v switched nothing");
+        assert!(!app.details.shown(), "v switched nothing");
         assert_eq!(app.settings_line(), line);
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -552,7 +552,7 @@ pub(crate) mod tests {
     #[test]
     fn a_servers_address_stands_above_its_token_with_details_off() {
         let mut app = crate::tui::settings::lines::tests::on_factory();
-        assert!(!app.details.shows(Screen::Settings));
+        assert!(!app.details.shown());
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("github".into()));
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("https://github.example/mcp"), "{shown}");
@@ -687,7 +687,7 @@ pub(crate) mod tests {
         )));
         assert_eq!(
             app.settings_line(),
-            Line::Mac(crate::tui::settings::Setting::Details(Screen::Projects))
+            Line::Mac(crate::tui::settings::Setting::Colors)
         );
     }
 

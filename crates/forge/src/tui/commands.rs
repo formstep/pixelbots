@@ -357,7 +357,7 @@ pub const COMMANDS: &[Command] = &[
         name: "details",
         also: &[],
         args: Args::None,
-        about: "show or hide the chat's details",
+        about: "show or hide the details, on every screen",
         group: Group::Forge,
         offers: None,
         run: super::details::command,
@@ -423,8 +423,8 @@ const HELP: [&str; 10] = [
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest",
     "tab asks a bot from the projects, knowledge, factory or settings, and on a card writes to \
      its bot · ⇧tab hides the prompt on every screen, or shows it again",
-    "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
-     /details does it for the chat",
+    "v in any list shows or hides the details on every screen: each step, numbers, paths, \
+     tokens · /details does it in a chat",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",

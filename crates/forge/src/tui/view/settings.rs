@@ -17,7 +17,7 @@ use super::rows::{Row, paint_targets};
 use super::text::wrap;
 use super::{PICKED, Theme};
 use crate::tui::after_limit::Switch;
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::spots::Listed;
@@ -346,7 +346,7 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if app.settings.no_color {
         about.push("Colors stay off: NO_COLOR is set where Forge started.".into());
     }
-    if app.details.shows(Screen::Settings)
+    if app.details.shown()
         && let Some(file) = &app.settings.file
     {
         about.push(format!("kept in {}", file.display()));
@@ -356,9 +356,9 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     for setting in Setting::ALL {
         let value = [value(app, t, setting)];
         if app.changeable(setting) {
-            page.line(t, &Line::Mac(setting), &name(setting), &value);
+            page.line(t, &Line::Mac(setting), name(setting), &value);
         } else {
-            page.fixed(t, &name(setting), &value);
+            page.fixed(t, name(setting), &value);
         }
     }
     if let Line::Mac(setting) = line {
@@ -370,30 +370,13 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     }
 }
 
-fn name(setting: Setting) -> String {
+fn name(setting: Setting) -> &'static str {
     match setting {
-        Setting::Details(screen) => format!("details on {}", place(screen)),
-        Setting::Colors => "colors".into(),
-        Setting::Mouse => "the mouse".into(),
-        Setting::Prompt => "the prompt".into(),
-        Setting::AfterLimit => "go on after a limit".into(),
-    }
-}
-
-/// A screen as a setting's name says it.
-fn place(screen: Screen) -> &'static str {
-    match screen {
-        Screen::Chat => "the chat",
-        Screen::Project => "a project",
-        Screen::Card => "a card",
-        Screen::Memory => "a bot's memory",
-        Screen::Factory => "the factory",
-        Screen::Projects
-        | Screen::ProjectFiles
-        | Screen::About
-        | Screen::Knowledge
-        | Screen::Settings
-        | Screen::Waiting => screen.name(),
+        Setting::Details => "details",
+        Setting::Colors => "colors",
+        Setting::Mouse => "the mouse",
+        Setting::Prompt => "the prompt",
+        Setting::AfterLimit => "go on after a limit",
     }
 }
 
@@ -401,7 +384,7 @@ fn place(screen: Screen) -> &'static str {
 fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let text = match setting {
-        Setting::Details(screen) => on_off(app.details.shows(screen)),
+        Setting::Details => on_off(app.details.shown()),
         Setting::Colors if app.settings.no_color => "off while NO_COLOR is set".into(),
         Setting::Colors => on_off(app.settings.colors),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
@@ -421,9 +404,9 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
 /// What the selected setting is and does, a paragraph each.
 fn help(setting: Setting) -> &'static [&'static str] {
     match setting {
-        Setting::Details(_) => &[
-            "Details are each step, run and step numbers, ids, paths and tokens.",
-            "v shows or hides them on their own screen too.",
+        Setting::Details => &[
+            "Each step, run and step numbers, ids, paths and tokens, on every screen.",
+            "v shows or hides them in any list, and /details in a chat.",
         ],
         Setting::Colors => {
             &["Off, the screen has no color at all; a status still has its glyph and its word."]

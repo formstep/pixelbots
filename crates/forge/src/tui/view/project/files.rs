@@ -11,8 +11,7 @@ use super::super::rows::{Row, paint_targets};
 use super::super::text::{tail_cut, whole_parts, wrap, wrap_under};
 use super::super::{MARGIN, Theme, inside, lit};
 use super::{Spans, about::title};
-use crate::tui::app::{App, Screen};
-use crate::tui::details::Level;
+use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
 use forge::columns::wide;
 use forge::text::one_line;
@@ -183,7 +182,7 @@ fn over_text(app: &App, t: &Theme, file: &FileInfo, area: Rect, shown: &Shown) -
         Some(Ok(text)) => &text.shown,
         _ => &file.newest,
     };
-    let details = app.details.level(Screen::Projects) == Level::Details;
+    let details = app.details.shown();
 
     let name = Some(one_line(&file.name)).filter(|name| !shown.says(name));
     let name = name.map(|name| wrap(&name, width)).unwrap_or_default();

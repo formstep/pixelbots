@@ -9,7 +9,7 @@ use super::super::rows::{Row, paint_targets};
 use super::super::text::{short_count, tail_cut, wrap, wrap_styled};
 use super::super::words::Words;
 use super::super::{Theme, avatar, inside, roomy};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::Pane;
 use forge::columns::wide;
@@ -140,7 +140,7 @@ fn routines(app: &App, t: &Theme, width: u16) -> Vec<Row> {
     if its.is_empty() {
         return Vec::new();
     }
-    let none_start = match app.details.level(Screen::Projects) {
+    let none_start = match app.details {
         Level::Details => none_start(list, RESUME),
         Level::Overview => none_start_briefly(list),
     };

@@ -208,7 +208,7 @@ fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static
         }
         Line::from(spans)
     };
-    let model = app.details.shows(app.details_here()).then_some(Told::Model);
+    let model = app.details.shown().then_some(Told::Model);
     let less = [Told::Keys, Told::Whole, Told::Short];
     let mut ways = model.into_iter().chain(less).map(line);
     let fits = ways.find(|line| line.width() <= width);
@@ -275,7 +275,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
     };
     let alone = runs.is_empty();
     let starts = (!alone).then(|| Span::styled("starts ", t.muted));
-    let ladder: &[Rung] = if app.details.shows(app.details_here()) {
+    let ladder: &[Rung] = if app.details.shown() {
         &SHOWN
     } else if from_page {
         &UNDER_A_PAGE
@@ -377,7 +377,6 @@ mod tests {
         );
 
         app.open("all");
-        app.switch_details();
         app.composer = "@developer look".into();
         confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);

@@ -56,7 +56,7 @@ pub(super) fn under_title(app: &App, t: &Theme, number: u64, width: usize) -> Ve
     let Some(card) = app.board.card(number) else {
         return Vec::new();
     };
-    let labels = match app.level_here() {
+    let labels = match app.details {
         Level::Details => card.labels.len(),
         Level::Overview => labels_shown(app, card, t, width),
     };
@@ -85,7 +85,7 @@ fn works(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Row> {
         .into_iter()
         .map(|fact| vec![Span::styled(fact, t.muted)]);
     let mut rows = laid_out(facts.collect(), t, width);
-    let folder = works::copy_folder(works).filter(|_| app.level_here() == Level::Details);
+    let folder = works::copy_folder(works).filter(|_| app.details.shown());
     let folder = folder.map_or_else(Vec::new, |folder| wrap(&folder, width));
     rows.extend(folder.into_iter().map(|line| Row::text(0, line, t.muted)));
     rows

@@ -120,7 +120,7 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "Settings has the switch of each screen's details",
+        why: "Settings has the switch too, and says so",
         keys: "v",
         at: |app| matches!(mode(app), KeyMode::Within(_)),
     },

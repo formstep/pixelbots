@@ -769,7 +769,7 @@ fn every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off() {
         [(*name, fixture()), (*name, switched)]
     });
     for (name, mut app) in apps {
-        let details = if app.details.shows(app.details_here()) {
+        let details = if app.details.shown() {
             "details on"
         } else {
             "details off"

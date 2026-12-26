@@ -284,7 +284,7 @@ fn the_line_counts_down_to_one_bot_and_goes_with_it() {
     at[3] = Running;
     let mut last = called_with("@all anything new?", at);
     assert_eq!(last_row(&last), "1 bot hasn't finished reading");
-    last.switch_details_of(Screen::Chat);
+    last.switch_details();
     assert_eq!(last_row(&last), "1 bot hasn't finished reading", "details");
     let over = called_with("@all anything new?", [Completed; 9]);
     assert_eq!(last_row(&over), "▌ @all anything new?");

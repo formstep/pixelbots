@@ -12,7 +12,7 @@ use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, whole_parts, wrap, wrap_under, wrap_whole};
 use super::words::Words;
 use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::knowledge::{Group, kind_name, placed};
 use crate::tui::spots::{List, Listed, Pane};
@@ -37,7 +37,7 @@ const TEXT: usize = 3;
 
 pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.knowledge;
-    let level = app.details.level(Screen::Knowledge);
+    let level = app.details;
     let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(app, t, area, level);
     if tab.list.is_none() {
@@ -92,7 +92,7 @@ pub(super) fn reading(app: &App, area: Rect) -> Reading {
     };
     // Where things are doesn't depend on their colours.
     let t = Theme::plain();
-    let level = app.details.level(Screen::Knowledge);
+    let level = app.details;
     let [list, _, detail] = panes(app, &t, area, level);
     let shown = listing(app, &t, list.width, level).shown(list.height);
     let head = head_rows(app, a, &t, detail, level, &shown).len();

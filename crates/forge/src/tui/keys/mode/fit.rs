@@ -191,7 +191,7 @@ fn app(fixture: fn() -> App, on: bool, height: u16) -> App {
         width: WIDTH,
         height,
     });
-    if on != app.details.shows(app.details_here()) {
+    if on != app.details.shown() {
         app.switch_details();
     }
     app

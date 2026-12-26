@@ -9,7 +9,7 @@ use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
 use super::{MARGIN, PICKED, ROOMY, Theme, inside};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::columns::wide;
@@ -72,7 +72,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         "newest first"
     };
-    let level = app.details.level(Screen::Memory);
+    let level = app.details;
     let all = &list.memories;
     let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
     let lines = all.iter();
@@ -225,6 +225,7 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
 mod tests {
     use super::super::tests::{buffer, screen};
     use super::*;
+    use crate::tui::app::Screen;
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use ratatui::crossterm::event::KeyCode;
@@ -304,7 +305,7 @@ mod tests {
         let said = "! Saved after its run read untrusted content";
         assert!(shot.contains(said), "{shot}");
         // What its mark means never folds.
-        assert!(!app.details.shows(Screen::Memory));
+        assert!(!app.details.shown());
         // Small, the list and the selected one still fit.
         let shot = screen(&app, 60, 16);
         assert!(shot.contains("! Saved after its run"), "{shot}");

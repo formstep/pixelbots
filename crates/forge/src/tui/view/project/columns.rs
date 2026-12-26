@@ -278,9 +278,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
     };
     let room = width.saturating_sub(spans.iter().map(Span::width).sum());
     let (says, style) = match state_now(app, card) {
-        Some(state) if app.details.shows(app.details_here()) => {
-            (state.words(), style_of(&state, t))
-        }
+        Some(state) if app.details.shown() => (state.words(), style_of(&state, t)),
         Some(state) => (state.overview(), style_of(&state, t)),
         None => (name, t.muted),
     };

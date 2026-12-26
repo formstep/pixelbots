@@ -13,7 +13,7 @@
 use super::Theme;
 use super::rows::Row;
 use super::settings::{EDGE, Page, Value};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::secrets::{Item, connectable};
 use crate::tui::settings::lines::Line;
 use forge::text::clean;
@@ -74,7 +74,7 @@ pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if app.secrets.servers.is_empty() {
         page.say("No MCP servers yet.", t.muted);
     }
-    let details = app.details.shows(Screen::Settings);
+    let details = app.details.shown();
     for s in &app.secrets.servers {
         if connectable(s) {
             let line = Line::Server(s.id.clone());
@@ -185,7 +185,7 @@ fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Ro
     // ⏎ gives it a credential: where it goes is what you approve, so it
     // never folds (ADR 27).
     rows.extend(page.said(&clean(&s.reach), t.text));
-    if app.details.shows(Screen::Settings) {
+    if app.details.shown() {
         rows.extend(page.said(&running(s), t.muted));
     }
     let typing = app.secrets.entering.as_ref();

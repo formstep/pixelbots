@@ -52,18 +52,14 @@ const TOP: &str = "   This Mac
    How Forge looks and works on this Mac, kept for next time and never shared
    with your team.
 
- › details on the chat         off
-   details on projects         off
-   details on knowledge        off
-   details on settings         off
-   details on a bot's memory   off
+ › details                     off
    colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
    go on after a limit         on
 
-   Details are each step, run and step numbers, ids, paths and tokens.
-   v shows or hides them on their own screen too.";
+   Each step, run and step numbers, ids, paths and tokens, on every screen.
+   v shows or hides them in any list, and /details in a chat.";
 
 const ROUTINE: &str = "   shop                        main
    docs
@@ -269,11 +265,11 @@ mod the_settings_screens_as_drawn {
                 }
                 assert_holds(&drawn, folded, "the projects");
             }
-            app.switch_details_of(Screen::Settings);
+            app.switch_details();
             for drawn in print("the projects, details on", &mut app, size) {
                 assert_holds(&drawn, whole, "their folders");
             }
-            app.switch_details_of(Screen::Settings);
+            app.switch_details();
         }
 
         let mut app = sketched();
@@ -316,7 +312,7 @@ mod the_settings_screens_as_drawn {
                 "{footer}"
             );
         }
-        app.switch_details_of(Screen::Settings);
+        app.switch_details();
         for drawn in print("the last row picked, details on", &mut app, (80, 24)) {
             let rows = "   the factory                 forge.toml · [defaults] model, [budgets]
    lead                        bots/lead/bot.toml · [model] model,
