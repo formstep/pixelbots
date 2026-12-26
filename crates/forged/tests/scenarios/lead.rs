@@ -8,10 +8,10 @@ use crate::harness::{
 };
 use crate::roll_calls::all_end;
 use forge::Client;
-use forge_llm::FakeTurn;
+use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    Ask, GrantScope, Issue, MeSetParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
-    PostResult, ProjectInfo, ShellRecordParams, method,
+    Ask, CardInfo, GrantScope, Issue, MeSetParams, MessageInfo, MessageShareParams, PostParams,
+    PostPreview, PostResult, ProjectInfo, RunStatus, ShellRecordParams, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -371,6 +371,103 @@ async fn a_name_a_bot_writes_goes_to_waiting_and_never_starts_itself() {
     let all = runs(&client).await;
     let lead = all.iter().find(|run| run.bot == "lead").expect("started");
     assert_eq!(lead.authorization, "you_approved");
+}
+
+/// Whom a message starts, by where you write it and whom it names. On a card
+/// nobody but its own bot is asked unnamed, and the lead is a bot like the
+/// others there.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_gets_your_message_by_its_place_and_whom_it_names() {
+    let d = Daemon::start_with([], qa_bot).await;
+    let client = d.client().await;
+    project_of(&client, "night", &["developer"]).await;
+    let new = json!({ "title": "Export", "assignee": { "bot": "developer" } });
+    let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
+    let texts = ["look", "@qa look", "@lead look", "@ghost look"];
+    let places: [(_, [&[&str]; 4]); 3] = [
+        ("all", [&["lead"], &["qa"], &["lead"], &[]]),
+        // qa isn't in it, and answers there when you ask it by name.
+        ("night", [&["lead"], &["qa"], &["lead"], &[]]),
+        ("#1", [&[], &["qa"], &["lead"], &[]]),
+    ];
+    for (place, asked) in places {
+        for (text, bots) in texts.into_iter().zip(asked) {
+            let shown = preview(&client, place, text).await;
+            assert_eq!(shown.channel, place, "{text}");
+            let shown: Vec<&str> = shown.runs.iter().map(|run| run.bot.as_str()).collect();
+            assert_eq!(shown, bots, "{text}, in {place}");
+        }
+        let slip = post(&client, place, "@ghost look").await;
+        assert_eq!(slip.unknown_mentions, ["ghost"], "{place}");
+        assert!(slip.runs.is_empty(), "{place}: {slip:?}");
+    }
+    assert!(runs(&client).await.is_empty());
+}
+
+/// The lead's model is down. What you wrote stays, Forge says why nothing
+/// came of it, nobody answers in the lead's place, and the other bots and
+/// what they ask you work on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lead_that_cant_run_stops_nothing_else() {
+    let d = Daemon::start([]).await;
+    let down = || FakeTurn::Fail(LlmError::Provider("the model is down".into()));
+    d.fake.push_for("Lead", [down(), down()]);
+    d.fake
+        .push_for("Developer", [FakeTurn::text("It's green. @you which one?")]);
+    let (client, mut notes) = d.watcher().await;
+    incidents(&client).await;
+    for place in ["all", "incidents"] {
+        let posted = post(&client, place, "what's next?").await;
+        assert_eq!(started(&posted), ["lead"], "{place}");
+        all_end(&mut notes, &posted).await;
+        let said = history(&client, place).await;
+        assert_eq!(said[0].text, "what's next?", "{place}");
+        let why = said.last().expect("why");
+        assert_eq!(why.author, "forge", "{place}");
+        assert!(why.text.contains("the model is down"), "{}", why.text);
+    }
+    let posted = post(&client, "all", "@developer is it green?").await;
+    all_end(&mut notes, &posted).await;
+    let ran: Vec<_> = runs(&client).await;
+    let ran: Vec<_> = ran.iter().map(|run| (&*run.bot, run.status)).collect();
+    let failed = ("lead", RunStatus::Failed);
+    assert_eq!(ran, [("developer", RunStatus::Completed), failed, failed]);
+    let [asked] = &*crate::harness::approvals(&client).await else {
+        panic!("developer's question alone waits");
+    };
+    let answered = resolve(&client, asked.id, GrantScope::Once, None).await;
+    answered.expect("answered without the lead");
+}
+
+/// The id counts before the name: a lead called `developer` takes nothing
+/// from the bot of that id, and is still who answers what names nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lead_named_as_another_bots_id_is_the_lead_and_not_that_bot() {
+    let d = Daemon::start_with([], |f| {
+        named(f, "lead", "developer");
+        named(f, "developer", "Dev");
+    })
+    .await;
+    let client = d.client().await;
+    let answers = incidents(&client).await.answers;
+    assert_eq!(answers.as_deref(), Some("lead"), "by its id");
+    for place in ["all", "incidents"] {
+        for (text, bot) in [
+            ("@developer look", "developer"),
+            ("@dev look", "developer"),
+            ("@lead look", "lead"),
+            ("look", "lead"),
+        ] {
+            let shown = preview(&client, place, text).await;
+            let shown: Vec<&str> = shown.runs.iter().map(|run| run.bot.as_str()).collect();
+            assert_eq!(shown, [bot], "{text}, in {place}");
+        }
+    }
+    let own = preview(&client, "@developer", "look").await;
+    assert_eq!(
+        (&*own.channel, &*own.runs[0].bot),
+        ("@developer", "developer")
+    );
 }
 
 /// Two bots with one name are called by their ids alone.
