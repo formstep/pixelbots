@@ -10,7 +10,7 @@
 use super::chrome::hrule;
 use super::on_rule::{self, AtRight};
 use super::routines::failure;
-use super::text::tail_cut;
+use super::text::{tail_cut, whole_parts};
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
 use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
@@ -24,6 +24,8 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
+
+mod sent;
 
 /// The rows of the prompt with one row of text in it and a blank one over
 /// it and under it: its rule, and those three.
@@ -182,7 +184,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         Said::FileRemoved => {
             let says = "that file was removed · its versions stay 30 days";
-            return Line::styled(tail_cut(says, width), t.muted);
+            return Line::styled(whole_parts(says, width), t.muted);
         }
         Said::PlaceGone(name) => return Line::styled(tail_cut(&gone(name), width), t.muted),
         Said::DraftKept(place) => {
@@ -199,39 +201,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let there = at_place(channel);
-    let mut spans = Vec::new();
-    for (i, bot) in posted.bots.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::styled(", ", t.muted));
-        }
-        spans.extend(name(app, t, bot));
-    }
-    // Whom it only called the roll of may have nothing to say.
-    let mut rest = match (posted.bots.as_slice(), posted.asked.as_slice()) {
-        ([], []) => format!("It's {there}, and starts no bot"),
-        ([_], []) => format!(" is on it · its answer is {there}"),
-        (_, []) => format!(" are on it · their answers are {there}"),
-        ([], [bot]) => format!("asked {} · any answer is {there}", clean(bot)),
-        ([], all) => format!("asked all {} · any answers are {there}", all.len()),
-        ([_], more) => format!(
-            " is on it · asked {} more · any answers are {there}",
-            more.len()
-        ),
-        (_, more) => format!(
-            " are on it · asked {} more · any answers are {there}",
-            more.len()
-        ),
-    };
-    if !posted.unknown.is_empty() {
-        rest = format!("{rest} · {}", clean(&posted.unknown_names()));
-    }
-    let used: usize = spans.iter().map(Span::width).sum();
-    spans.push(Span::styled(
-        tail_cut(&rest, width.saturating_sub(used)),
-        t.muted,
-    ));
-    Line::from(spans)
+    sent::line(app, t, (channel, posted), width)
 }
 
 /// That the project or the bot called `name` went.
