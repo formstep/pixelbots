@@ -8,9 +8,9 @@ use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
 use crate::tui::keys::tests::{ctrl, hint_line, in_shop, press, type_text};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::not_done::tests::{self as done, but, done_ask};
-use crate::tui::places::View;
+use crate::tui::places::{Place, View};
 use crate::tui::view::tests::{flat, screen};
-use forge_proto::DoneChanged;
+use forge_proto::{DoneChanged, PostPreview};
 use std::time::Instant;
 
 const WHY: &str = "use the test keys";
@@ -199,6 +199,42 @@ fn whatever_it_starts_with_it_is_words() {
             assert!(no_with(&sent, id, words), "{at}, {words}: {sent:?}");
         }
     }
+}
+
+/// Neither what you write for an ask nor its command makes a message, also
+/// when the preview of the same words comes back as you write them.
+#[test]
+fn only_a_draft_or_what_you_confirm_makes_a_message() {
+    for (at, there, _) in PLACES {
+        let mut app = written(there(), "@developer again");
+        let refused = app.outgoing();
+        let to = app.no_to().cloned().expect("a no");
+        app.composer = "@developer again".into();
+        let message = app.outgoing().expect("a draft is one");
+        app.composer = Composer::SayingNo {
+            to,
+            text: "@developer again".into(),
+        };
+        // Nothing to confirm: a draft would be posted now.
+        let channel = message.channel.clone();
+        let sent = app.update(Msg::Preview {
+            message,
+            answer: Ok(PostPreview {
+                mentioned: false,
+                channel,
+                runs: Vec::new(),
+                note: None,
+                unknown_mentions: Vec::new(),
+            }),
+        });
+        assert!(!sent.iter().any(answers_or_posts), "{at}: {sent:?}");
+        assert_eq!(app.composer.text(), "@developer again", "{at}");
+        assert!(refused.is_err(), "{at}: {refused:?}");
+    }
+    let mut app = in_a_chat();
+    press(&mut app, KeyCode::Char('e'));
+    assert!(matches!(app.composer, Composer::AskEdit { .. }));
+    assert!(app.outgoing().is_err(), "its command");
 }
 
 #[test]
@@ -743,6 +779,95 @@ fn refused_as_its_ask_is_gone_the_rule_says_where_the_words_are() {
     app.update(Msg::Asks(Vec::new()));
     refused(&mut app, sent, "it was answered already");
     assert_shows(&app, "× your no to developer wasn't sent: its ask is gone");
+}
+
+/// Going to another page is a way to leave too, and so is having gone there
+/// before the ask did.
+#[test]
+fn on_every_page_without_the_line_the_rule_says_where_the_words_are() {
+    let pages: [Done; 5] = [
+        ("a bot's page", |app| {
+            app.go_to_bot("developer", View::Work);
+        }),
+        ("knowledge", |app| {
+            app.go_to_view(&Place::Knowledge, None, Focus::Within);
+        }),
+        ("the board", |app| drop(app.go_to_project("shop"))),
+        ("the factory's chat", |app| {
+            app.go_to_chat(LEAD_CHAT, Focus::Typing);
+        }),
+        ("another card", |app| drop(app.show_card("shop", 83))),
+    ];
+    for (page, go) in pages {
+        for (there, at, _) in ON_WAITING {
+            let says = format!("your words are {at}");
+            let mut app = written(there(), WHY);
+            app.update(Msg::Asks(Vec::new()));
+            go(&mut app);
+            app.update(Msg::Tick);
+            assert_ne!(app.screen, Screen::Waiting, "{page}");
+            assert_shows(&app, &says);
+
+            let mut app = written(there(), WHY);
+            go(&mut app);
+            app.update(Msg::Tick);
+            assert!(!shown(&app).contains("your words"), "{page}: they wait");
+            app.update(Msg::Asks(Vec::new()));
+            assert_shows(&app, &says);
+        }
+    }
+}
+
+#[test]
+fn a_click_in_the_sidebar_leaves_and_says_where_the_words_are() {
+    let mut app = on_waiting();
+    resize(&mut app, BIG);
+    settle(&mut app);
+    let mut app = written(app, WHY);
+    app.update(Msg::Asks(Vec::new()));
+    click_on(&mut app, "knowledge");
+    assert_eq!(app.screen, Screen::Knowledge);
+    let shown = screen(&app, BIG.0, BIG.1);
+    assert!(shown.contains("── your words are on #80 ──"), "{shown}");
+}
+
+/// You left for where the line is.
+#[test]
+fn where_you_go_to_the_line_itself_the_rule_says_nothing_of_it() {
+    let mut app = written(on_waiting(), WHY);
+    app.update(Msg::Asks(Vec::new()));
+    app.show_card("shop", 80);
+    app.update(Msg::Tick);
+    assert_eq!(app.page_said(), None);
+    assert!(said_in(&app, "#80").ends_with(&format!("You wrote: {WHY}")));
+
+    let mut app = written(shops_on_waiting(), WHY);
+    app.update(Msg::Asks(Vec::new()));
+    app.go_to_chat("shop", Focus::Typing);
+    app.update(Msg::Tick);
+    assert_eq!(app.page_said(), None);
+}
+
+/// A chat or a card is on screen, and not the one with the line.
+#[test]
+fn refused_in_another_chat_or_card_the_rule_says_where_the_words_are() {
+    let places: [Done; 2] = [
+        ("the factory's chat", |app| {
+            app.go_to_chat(LEAD_CHAT, Focus::Typing);
+        }),
+        ("another card", |app| drop(app.show_card("shop", 83))),
+    ];
+    for (place, go) in places {
+        for (there, at, why) in ON_WAITING {
+            let mut app = written(there(), WHY);
+            let sent = press(&mut app, KeyCode::Enter);
+            go(&mut app);
+            app.update(Msg::Asks(Vec::new()));
+            refused(&mut app, sent, "it was answered already");
+            assert!(app.shows_a_place(), "{place}");
+            assert_shows(&app, &format!("× not sent, your words are {at}: {why}"));
+        }
+    }
 }
 
 /// Neither its card nor its project is there to say it in.

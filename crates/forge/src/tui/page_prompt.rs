@@ -1,8 +1,9 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
 //! every page, so that you can ask a bot from wherever you are; on a card
-//! (`card_page`) it writes there, and on a bot's page or an ask to that bot. Here is where such a message goes, what it says it's
-//! about, and what came of it. Its keys are the composer's (`keys`), and it's
-//! drawn by `view::page_prompt`.
+//! (`card_page`) it writes there, and on a bot's page or an ask to that bot.
+//! Here is where such a message goes, what it says it's about, and what came
+//! of it. Its keys are the composer's (`keys`), and it's drawn by
+//! `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
@@ -150,9 +151,10 @@ pub struct PagePrompt {
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
-    /// Where the words of a no went just now, its ask being gone, until the
-    /// drafts have moved on too and the rule says where it all is.
-    pub(super) words_went: Option<String>,
+    /// Where the words of a no went, its ask being gone, and whether a draft
+    /// went there with them: kept until you're where you go, when the rule
+    /// says it unless that's there.
+    pub(super) words_went: Option<(String, Written)>,
     /// The message you confirmed last and what it was to do, until forged
     /// says what it did.
     confirmed: Option<(Outgoing, Plan)>,
@@ -285,10 +287,14 @@ impl App {
     }
 
     /// Another screen shows: what was said on the last one goes, and a
-    /// message being confirmed there is a draft again.
+    /// message being confirmed there is a draft again. Where the words of a
+    /// no went is yet to be said.
     pub(super) fn left_page(&mut self) {
         self.leave_no();
-        self.page_prompt = PagePrompt::default();
+        self.page_prompt = PagePrompt {
+            words_went: self.page_prompt.words_went.take(),
+            ..PagePrompt::default()
+        };
         self.composer.unconfirm();
     }
 
@@ -306,10 +312,14 @@ impl App {
     }
 
     /// A message that wasn't sent speaks for itself once the place it stands
-    /// in is on screen.
+    /// in is on screen, and so do the words of a no whose ask is gone.
     pub(super) fn settle_said(&mut self) {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
+        }
+        let went = self.page_prompt.words_went.take();
+        if let Some((place, what)) = went.filter(|(place, _)| !self.shows(place)) {
+            self.say_on_page(Said::Moved { what, place });
         }
     }
 

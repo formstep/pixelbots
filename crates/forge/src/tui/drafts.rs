@@ -93,12 +93,14 @@ impl App {
         moves.sort_by(|a, b| a.0.cmp(&b.0));
         // Of the projects and the bots that went.
         let mut names = Vec::new();
-        let words = self.page_prompt.words_went.take();
-        let beside_words = moves
-            .iter()
-            .any(|(_, on, _)| words.as_ref() == Some(&on.place));
         for (of, on, text) in moves {
             self.drafts.kept.remove(&of);
+            // What's said of those names this one with them.
+            if let Some((place, what)) = &mut self.page_prompt.words_went
+                && *place == on.place
+            {
+                *what = Written::WordsAndDraft;
+            }
             let text = match &on.named {
                 Some(bot) => format!("@{bot} {text}"),
                 None => text,
@@ -118,15 +120,6 @@ impl App {
         if !names.is_empty() {
             let one = names.pop().filter(|_| names.is_empty());
             self.say_on_page(Said::DraftKept(one));
-        }
-        // You wrote those last, and only on Waiting is their line out of view.
-        if let Some(place) = words.filter(|_| self.screen == Screen::Waiting) {
-            let what = if beside_words {
-                Written::WordsAndDraft
-            } else {
-                Written::Words
-            };
-            self.say_on_page(Said::Moved { what, place });
         }
     }
 

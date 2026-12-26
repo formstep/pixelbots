@@ -12,7 +12,7 @@
 use super::app::{App, Composer, Effect, Focus, Request, Screen};
 use super::board::Listed;
 use super::not_done::whether_done;
-use super::page_prompt::Said;
+use super::page_prompt::{Said, Written};
 use super::waiting::Item;
 use forge::text::{card_of, clean};
 use forge_proto::{ApprovalInfo, Ask, GrantScope, LEAD_CHAT};
@@ -202,7 +202,8 @@ impl App {
     /// The ask of `no` is gone: its words stand where it stood, and the
     /// prompt's rule says so where that's out of view.
     pub(super) fn words_went(&mut self, no: &No) {
-        self.page_prompt.words_went = Some(self.say_what_wasnt_sent(no));
+        let place = self.say_what_wasnt_sent(no);
+        self.page_prompt.words_went = Some((place, Written::Words));
     }
 
     /// The asks were listed: what you're writing is for the one that came in
@@ -232,7 +233,7 @@ impl App {
         let Some(ask) = self.asks.still(&no.to).map(|ask| ask.id) else {
             let place = self.say_what_wasnt_sent(&no);
             let why = format!("{its_ask} is gone");
-            if self.shows_a_place() {
+            if self.shows(&place) {
                 self.refuse(format!("{name} wasn't sent: {why}"));
             } else {
                 self.say_on_page(Said::NoNotSent { place, why });

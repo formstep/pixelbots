@@ -501,8 +501,14 @@ impl App {
 
     /// What Enter sends now: the composer's text, to the open chat or,
     /// under a page, where it says (`page_prompt`); or why it can't be sent.
+    /// What you write for an ask is never a message.
     pub fn outgoing(&self) -> Result<Outgoing, String> {
-        let text = self.composer.text().trim();
+        let text = match &self.composer {
+            Composer::Draft(text) | Composer::Confirm { text, .. } => text.text().trim(),
+            Composer::AskEdit { .. } | Composer::SayingNo { .. } => {
+                return Err("what you write here is for the ask".into());
+            }
+        };
         let Some(about) = self.page_about() else {
             return Ok(Outgoing::in_chat(&self.current, text));
         };
