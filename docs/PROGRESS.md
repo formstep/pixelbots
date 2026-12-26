@@ -323,38 +323,41 @@ Started on `draft/m7`, whose copy of this file says what's built.
 ## Forge on the iPhone (ADR 42, [spec-relay.md](spec-relay.md), [spec-ios.md](spec-ios.md))
 
 Not part of 1.0. Accepted by Onur on 2026-12-24. What each step holds and when it's usable is in the
-specs' milestones; two tracks, side by side until I6.
-
-The relay and Forge's side (`developer`):
+specs' milestones. The order is Onur's of 2026-12-25: the real factory first. R is the relay and
+Forge's side (`developer`), I the app (`ios-developer`, after `ios-designer`'s mockups).
 
 - [x] R1: the relay alone, in `relay/`, with the cases both sides pass (deployed nowhere; `relay/**`
   in `forge/forge.toml`'s `never_paths` is Onur's to add, no bot may)
+- [ ] I1: the three tabs on a made-up factory. Built (#144, #151); missing: a run on Onur's phone,
+  which needs their team and the app's id in `apps/ios/Config/Local.xcconfig`
+- [x] I2: a chat, on the made-up factory (#145). The fixtures for the words of asks, states, times
+  and the factory page aren't written yet; they come before I3
+
+To the real factory:
+
+- [x] The riskiest part, tried on 2026-12-26: rustls, aws-lc-rs and UniFFI build for an iPhone and
+  run in the simulator, called from Swift; `ring` isn't needed (spec-ios §17)
 - [ ] R2: `forge-phone`, the keys and TLS, and a fake phone
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
 - [ ] R4: the hosted relay, deployed by Onur
-- [ ] R5: writes from a phone
-- [ ] R6: `ask_you`, a bot's question to you
+- [ ] I6 with R10: the Swift package, pairing, and the real factory, read only
+- [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock
+
+Then:
+
+- [ ] I3: asks, on the made-up factory
+- [ ] I9 with R9: signed answers, and the Mac's switch
+- [ ] R6: `ask_you`, a bot's question to you, answered on the phone too
+- [ ] I11 with R11: notifications
+- [ ] I10: the rest of what's kept, Forget
+
+Last:
+
+- [ ] I5, then I8 with R8: pictures both ways
+- [ ] I4: the rest of the other screens
 - [ ] R7: Phones in the settings
-- [ ] R8: pictures both ways
-- [ ] R9: signed answers
-- [ ] R10: the Swift package
-- [ ] R11: notifications
-- [ ] R12: hosting your own
-
-The app (`ios-developer`, after `ios-designer`'s mockups):
-
-- [ ] I1: the three tabs on a made-up factory
-- [ ] I2: a chat
-- [ ] I3: asks
-- [ ] I4: the other screens
-- [ ] I5: pictures
-- [ ] I6: pairing and the real factory (needs R2, R3, R10)
-- [ ] I7: writes (R5, R6)
-- [ ] I8: pictures for real (R8)
-- [ ] I9: signed answers (R9, R7)
-- [ ] I10: what's kept, the app lock, Forget (R3)
-- [ ] I11: notifications (R11)
-- [ ] I12: before others use it (R4, R12)
+- [ ] R12: hosting your own, moving to another relay, the 12 months
+- [ ] I12: before others use it
 
 ## Nice to have, after 1.0
 
@@ -851,8 +854,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 ## Needs you
 
 - **For the iPhone app** ([ios-setup.md](ios-setup.md) has the whole list): the app's id, under a
-  domain you own, and the Apple Developer Program, both before the app shows your real factory (I6).
-  Before that, your login to Cloudflare for the first deploy of the relay (R4).
+  domain you own, before the app shows your real factory (I6), and the Apple Developer Program,
+  before notifications (I11). Joining can take days, and until then the app must be installed again
+  every 7 days. Before I6, your login to Cloudflare for the first deploy of the relay (R4).
 - **Bots click and type on the sites you switch on in the Forge extension** (what you asked for on
   2026-12-24, with your answer "Act without asking"; ADR 43, from `feat/reader-acts`). Built and
   tried in a throwaway Chrome, not merged. It loosens code that limits bots: a run that has read

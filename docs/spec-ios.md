@@ -1093,8 +1093,8 @@ apps/ios/
 ```
 
 Two Swift packages and not one, so that `swift test` of ForgeKit needs neither Rust nor a built
-framework: a package with a binary target that isn't there doesn't resolve (**Unconfirmed**,
-[§17](#17-what-couldnt-be-confirmed)).
+framework: a package with a binary target that isn't there doesn't resolve, not even to build a
+target that doesn't use it (tried, [§17](#17-what-couldnt-be-confirmed)).
 
 ### 8.3 Modules
 
@@ -1166,29 +1166,44 @@ public protocol Link: Sendable {
 `forge-phone` (R§4.3) is the TLS end, the pairing code, the digits and the bytes of an answer.
 The app uses its Swift API as the relay's spec gives it. It adds one thing in Rust: the binary
 `uniffi-bindgen-swift` in `apps/ios/phone/src/bin/`, whose `main` is
-`uniffi::uniffi_bindgen_swift()`, as UniFFI's page has it.
+`uniffi::uniffi_bindgen_swift()`, as UniFFI's page has it. The binary needs UniFFI's `cli`, which the
+app doesn't: a feature `bindgen = ["uniffi/cli"]`, which the binary requires, keeps it out of the
+library.
 
 **`apps/ios/scripts/build-phone.sh`** makes the framework and the Swift file, neither committed:
 
 ```sh
 cd apps/ios/phone
+export IPHONEOS_DEPLOYMENT_TARGET=27.0 MACOSX_DEPLOYMENT_TARGET=27.0
 for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
   cargo build --release --locked --target $t
 done
-cargo run --locked --bin uniffi-bindgen-swift -- \
-  target/aarch64-apple-darwin/release/libforge_phone_swift.a ../build/phone \
-  --swift-sources --headers --modulemap --modulemap-filename module.modulemap
+lib=target/aarch64-apple-darwin/release/libforge_phone_swift.a
+bindgen="cargo run --locked --features bindgen --bin uniffi-bindgen-swift --"
+$bindgen $lib ../build/phone/swift --swift-sources
+$bindgen $lib ../build/phone/headers --headers --modulemap \
+  --module-name forge_phone_swiftFFI --modulemap-filename module.modulemap
+rm -rf ../Packages/ForgePhone/ForgePhoneFFI.xcframework
+headers=../build/phone/headers
 xcodebuild -create-xcframework \
-  -library target/aarch64-apple-ios/release/libforge_phone_swift.a      -headers ../build/phone \
-  -library target/aarch64-apple-ios-sim/release/libforge_phone_swift.a  -headers ../build/phone \
-  -library target/aarch64-apple-darwin/release/libforge_phone_swift.a   -headers ../build/phone \
+  -library target/aarch64-apple-ios/release/libforge_phone_swift.a      -headers $headers \
+  -library target/aarch64-apple-ios-sim/release/libforge_phone_swift.a  -headers $headers \
+  -library target/aarch64-apple-darwin/release/libforge_phone_swift.a   -headers $headers \
   -output ../Packages/ForgePhone/ForgePhoneFFI.xcframework
-cp ../build/phone/*.swift ../Packages/ForgePhone/Sources/ForgePhone/Generated/
+mkdir -p ../Packages/ForgePhone/Sources/ForgePhone/Generated
+cp ../build/phone/swift/*.swift ../Packages/ForgePhone/Sources/ForgePhone/Generated/
 ```
 
 The Mac's slice is there so the package's tests run on a Mac. There's no slice for an Intel
-Mac's simulator. The exact flags are **Unconfirmed** until R10 runs them; the two iOS targets are
-added once with `rustup target add` ([§15](#15-lines-for-other-files)).
+Mac's simulator. The two iOS targets are added once with `rustup target add`
+([§15](#15-lines-for-other-files)). These flags were run one by one on a throwaway crate on
+2026-12-26 ([§17](#17-what-couldnt-be-confirmed)), not yet as this script. Two of them are easy to
+lose:
+
+- **`--module-name`** is the crate's name with `FFI`: the generated Swift imports that module, and
+  without the flag the module map names it after the crate alone and nothing of it is found.
+- **The deployment targets.** Without them AWS-LC's C files are built for the SDK's version, 27.3,
+  and the linker warns once for each.
 
 **`EnclaveSigner`** is the `PhoneSigner` of R§4.3 over a Secure Enclave key: `publicKey()` gives
 the key's SubjectPublicKeyInfo in DER (the 26 bytes of P-256's header before the 65 bytes
@@ -1576,8 +1591,8 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
 - **The app's id** ([§18](#18-questions)). It's also the gateway's `APNS_TOPIC` (R§13.4), and
   a later change makes a new app that pairs anew.
 - **Without the Apple Developer Program** a build from Xcode runs on Onur's phone for 7 days and
-  then must be installed again, and it can't have notifications. Everything up to I10 works so;
-  I11 needs the program.
+  then must be installed again, and it can't have notifications. Everything but I11 and I12
+  works so.
 - **The reasons iOS shows** for the camera and Face ID ([§8.11](#811-the-project-file)), and the
   privacy manifest.
 
@@ -1599,28 +1614,30 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
 
 ## 14. Milestones
 
-In order, each small enough to review as one change. I1 to I5 run on the made-up factory and
-need nothing of the relay's spec; from I6 on each names the relay's milestones (R1 to R12) it
-needs. No time is given.
+In the order they're built, each small enough to review as one change; the numbers are names, given
+before the order was changed. After the chats the app goes straight to the real factory, read only,
+then writes to it, and only then gets the rest (Onur, 2026-12-25). Where two steps can't be used
+apart, they're one: R10 with I6, R5 with I7, R9 with I9, R11 with I11. The relay's steps (R1 to R12)
+are in R§12. No time is given.
 
 | | What | Needs | Usable when |
 |---|---|---|---|
 | **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with the projects, a project's page and the factory page, the prompt over them (sending comes with I2), the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
 | **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
-| **I3** | Asks: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
-| **I4** | The other screens: a card, a bot, routines, runs, Settings, several factories; the reach line, empty and error states, driven by `DemoLink` | | Every screen of §5 is reached in the simulator and is beside its mockup in `shots.sh`'s pictures. The UI tests walk them |
+| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
+| **I7** with R5 | Writes: messages, Stop, dismissing a mention; the outbox, its files protected as [§9.3](#93-how-its-protected) says; the app lock ([§5.15](#515-the-app-lock)) and the cover | I6 | Onur writes to Travis from anywhere: a message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once. After a minute away the app asks for Face ID |
+| **I3** | Asks, on the made-up factory: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
+| **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`forge phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |
+| **I11** with R11 | Notifications | I9, and the Apple Developer Program | "A bot needs you" arrives on the locked phone and opens the ask |
+| **I10** | The rest of what's kept: the lists, the messages and their protection; Forget | I6 | In flight mode the app shows how things stood. Removing the phone on the Mac empties what was kept |
 | **I5** | Pictures on the made-up factory: the library, the camera, making one ready, small and whole | | A photo taken on the phone shows in a made-up chat. A test proves a prepared picture holds no place |
-| **I6** | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events | R2, R3, R10; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. `check.sh` has `ios app` |
-| **I7** | Writes: messages, Stop, a question's answer, a mention; the outbox | R5, R6 | A message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once |
-| **I8** | Pictures for real | R8 | A screenshot sent from the phone is seen by a bot, and a bot's picture shows on the phone |
-| **I9** | Signed answers: `shown`, the answer key, Face ID, the Mac's switch | R9; R7 for the switch | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered |
-| **I10** | What's kept: the files and their protection, the cover, the app lock, Forget, "not let in", a clean start after a new install | R3 | In flight mode the app shows how things stood. Removing the phone on the Mac leads to §5.16 and empties what was kept |
-| **I11** | Notifications | R11, and the Apple Developer Program | "A bot needs you" arrives on the locked phone and opens the ask |
-| **I12** | Before others use it ([§13](#13-app-store)) | R4; R12 for those who host | Someone else with a Mac installs it from TestFlight, pairs, and answers a bot |
+| **I8** | Pictures for real | I5, R8 | A screenshot sent from the phone is seen by a bot, and a bot's picture shows on the phone |
+| **I4** | The other screens, those the steps before didn't bring: a bot, routines, runs, Settings, several factories; empty and error states, driven by `DemoLink` | | Every screen of §5 is reached in the simulator and is beside its mockup in `shots.sh`'s pictures. The UI tests walk them |
+| **I12** | Before others use it ([§13](#13-app-store)). From here on the 12 months of R§5.3 are promised | R4; R12 for those who host | Someone else with a Mac installs it from TestFlight, pairs, and answers a bot |
 
 Until R3 brings the wire's fixtures, `DemoLink`'s data is JSON in the wire's shape, written by
 hand from `forge-proto`'s types as they serialize (a column, for one, is a bare word or
-`{ id, name, as }`), so I1 to I5 already read what forged will send. When the fixtures come, the
+`{ id, name, as }`), so I1 and I2 already read what forged will send. When the fixtures come, the
 demo's data is checked against them and gives way where it differs.
 
 ---
@@ -1705,11 +1722,8 @@ is on every screen.
 
 | What | How to find out |
 |---|---|
-| Whether the simulator makes Secure Enclave keys. Apple's page on them doesn't say | `SecureEnclave.isAvailable` in the simulator, at I6. The software signer is there either way |
 | That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added | I9, on Onur's phone |
-| That a Swift package whose binary target isn't built fails to resolve (the reason for two packages) | I6: try one package; if it resolves, they could be one |
-| UniFFI's flags, the module map's name, and one headers folder for three slices in `build-phone.sh` | R10, with I6 |
-| That aws-lc-rs builds for the two iOS targets | R§15 |
+| That the Rust package runs on an iPhone itself, and with a Secure Enclave key there. It's linked for one (below), not run on one | I6, on Onur's phone |
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
 | An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
 | The layout on an iPhone Duo and at 430 and 440 points wide. The mockups are drawn at 375, 393 and 402 | the simulators that are installed, at I4 |
@@ -1720,6 +1734,23 @@ is on every screen.
 | How long the two steps add to `check.sh` | measure at I1 and I6 |
 | The export-compliance answer for an app with its own TLS | App Store Connect's questions, before the first TestFlight build |
 | Claude's iPhone app, which the look is inspired by: its App Store pictures, and two of Onur's own of a list and a session, in dark. A permission prompt, the light look and the keyboard up weren't seen | a phone with the app, for the designer |
+
+**Tried on 2026-12-26** (card #181), with a throwaway crate and package: rustls 0.23.49, aws-lc-rs
+1.20.0, UniFFI 0.33.0, Rust 1.97.0, Xcode 27.3, on a Mac without CMake.
+
+- It builds for `aarch64-apple-ios`, `aarch64-apple-ios-sim` and the Mac with nothing installed but
+  the two Rust targets. **`ring` isn't needed.**
+- Called from Swift in the iOS 27.3 simulator and on the Mac, both ends of R§4.2's connection shook
+  hands in memory: TLS 1.3, raw P-256 keys both ways, the phone's key held and signed with by Swift
+  through a trait UniFFI exports. Each end read the other's line. Another Mac's key and a signer that
+  refuses each came back to Swift as the right error.
+- In the simulator `SecureEnclave.isAvailable` is true, and a key made there with
+  `kSecAttrTokenIDSecureEnclave` and `.privateKeyUsage`, without Face ID, signed the handshake.
+  `swift test` on the Mac can't make such a key (-25308), so the software signer stays.
+- A test bundle with it links for an iPhone, unsigned, with iOS 27.0 as its oldest. It wasn't run on
+  one.
+- A package whose binary framework isn't there fails to resolve, so ForgeKit and ForgePhone stay two.
+- The flags of [§8.5](#85-the-rust-package), corrected there.
 
 Checked on 2026-12-24: Apple's page on Secure Enclave keys (P-256 only, `.privateKeyUsage`, no
 export); `biometryCurrentSet`'s page (the item is invalidated when a finger is added or removed or
@@ -1739,7 +1770,7 @@ generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xco
 2. **One Mac for a phone, for now.** Pairing with a second asks to forget the first. Several Macs
    need a place in the factory menu and can come when someone has two.
 
-**Still Onur's to give,** both by I6:
+**Still Onur's to give,** the app's id by I6 and the Program by I11:
 
 3. **The app's id.** It's the gateway's topic too, chosen once and kept. **Recommended:** an id
    under a domain you own, ending in `.forge`; "Forge" as the name on the phone; the store's name
