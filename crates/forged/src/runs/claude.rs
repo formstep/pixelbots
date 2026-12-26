@@ -415,6 +415,10 @@ impl Session {
 
     /// End the session now ([`Process::end`]); what `claude` said on stderr,
     /// unless it had ended well by itself.
+    ///
+    /// The rest of stderr is waited for, for at most 2 seconds, also when
+    /// `claude` was still going and is ended here, as after a run that
+    /// completed or was stopped.
     pub async fn end(self) -> Option<String> {
         let ended = self.process.end().await;
         if ended.is_ok_and(|status| status.success()) {

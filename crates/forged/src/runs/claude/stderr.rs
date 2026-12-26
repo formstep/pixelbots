@@ -19,8 +19,9 @@ const REST_WITHIN: Duration = Duration::from_secs(2);
 pub(super) struct Stderr {
     /// Dropped when the session has ended.
     under_way: oneshot::Sender<()>,
-    /// The last of what was said.
-    tail: JoinHandle<String>,
+    /// The last of what was said, in bytes: a read can end within a
+    /// character.
+    tail: JoinHandle<Vec<u8>>,
 }
 
 impl Stderr {
@@ -35,25 +36,25 @@ impl Stderr {
         drop(self.under_way);
         let tail = self.tail.await.unwrap_or_else(|error| {
             tracing::error!(%error, "reading claude's stderr failed");
-            String::new()
+            Vec::new()
         });
-        tail.trim().to_string()
+        // The rest of a character that was cut at the start: at most three
+        // bytes, each `10xxxxxx`.
+        let first = tail.iter().take(3);
+        let cut = first.take_while(|&&byte| byte >> 6 == 0b10).count();
+        String::from_utf8_lossy(&tail[cut..]).trim().to_string()
     }
 }
 
 /// The last [`MOST_KEPT`] bytes of `stderr`, read until it ends, or until
 /// [`REST_WITHIN`] has passed since the session `ended`.
-async fn tail(mut stderr: impl AsyncRead + Unpin, ended: oneshot::Receiver<()>) -> String {
-    let mut kept = String::new();
+async fn tail(mut stderr: impl AsyncRead + Unpin, ended: oneshot::Receiver<()>) -> Vec<u8> {
+    let mut kept = Vec::new();
     let read = async {
         let mut buf = [0u8; 4096];
         while let Ok(n @ 1..) = stderr.read(&mut buf).await {
-            kept.push_str(&String::from_utf8_lossy(&buf[..n]));
-            let mut over = kept.len().saturating_sub(MOST_KEPT);
-            while !kept.is_char_boundary(over) {
-                over += 1;
-            }
-            kept.drain(..over);
+            kept.extend_from_slice(&buf[..n]);
+            kept.drain(..kept.len().saturating_sub(MOST_KEPT));
         }
     };
     let late = async {
@@ -100,6 +101,17 @@ mod tests {
         assert_eq!(ended.expect("not waited for"), "no room");
     }
 
+    /// The pipe holds one byte, so each half is read before the next is
+    /// written.
+    #[tokio::test]
+    async fn a_character_read_in_two_halves_is_whole() {
+        let (mut claude, stderr) = tokio::io::duplex(1);
+        let said = Stderr::of(stderr);
+        claude.write_all("é".as_bytes()).await.expect("written");
+        drop(claude);
+        assert_eq!(said.end().await, "é");
+    }
+
     #[tokio::test]
     async fn the_end_of_a_long_one_is_kept() {
         let (mut claude, stderr) = tokio::io::duplex(64);
@@ -109,6 +121,8 @@ mod tests {
         drop(claude);
         let said = said.end().await;
         assert!(said.len() <= MOST_KEPT, "{}", said.len());
+        // The cut is in the middle of an `é`: its other half is dropped.
+        assert!(said.starts_with('é'), "{said}");
         assert!(said.ends_with("éno room"), "{said}");
     }
 }
