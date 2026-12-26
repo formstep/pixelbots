@@ -1172,7 +1172,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **The name Travis goes** (card #197, ADR 58; no change to the protocol, the database or what bots may do).
     A new factory's lead is `lead`, its chat is the factory's in all that Forge writes, and a project's chat
     has one name on a screen, `shop's chat`. After you send, a narrow prompt's rule leaves out whole facts and
-    keeps the names nobody has. `n` on any ask with words waits for card #118. Its words are in the spec's
+    keeps the names nobody has. `n` takes your words on a permission ask too, and on Waiting as on the card
+    (the wire for them is card #118's). Its words are in the spec's
     §6, §8.4, §10.1 and §17, the glossary, the guide and ADR 50, 51 and 53.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git

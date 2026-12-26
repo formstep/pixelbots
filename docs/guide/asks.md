@@ -32,8 +32,12 @@ the exact command or file, the bot's reason, and the rule that `always` would ke
 | `2` or `y` | this run | allows it until this run ends |
 | `3` | this Mac | keeps the rule for this bot on your Mac only, in `local.toml` |
 | `4` | the team | allows it for this run, and proposes the rule for the bot's `bot.toml` |
-| `n` | deny | refuses it; the bot is told and goes on |
+| `n`, then `⏎` | deny | refuses it; the bot is told and goes on. Before `⏎` you can write why, or what to do instead |
 | `e` | | edit the command first; the edit is checked again |
+
+What you write after `n` goes to the bot with your no, and nowhere else. `esc` goes back to the ask and
+keeps your words for the next `n`. If the ask goes while you write, nothing is sent, and once you
+leave, a line where it stood holds what you wrote.
 
 An ask to edit a card shows each field as it would be and as it is. An ask that starts work
 shows the whole card and every bot it starts, on which card. If the card changes while the ask
@@ -54,7 +58,7 @@ forge approval resolve 32 once --command "cargo test -p shop"
 forge approval resolve 33 deny --say "use edit_file"
 ```
 
-With `--say` the bot reads why you said no, or what to do instead, in place of being told only
+With `--say`, or your words after `n`, the bot reads why you said no, or what to do instead, in place of being told only
 that nothing ran: `The person said no: use edit_file`. The chat's line about your answer says it
 too. It goes with a no only, and takes at most 4,000 characters; a secret in it is hidden.
 
