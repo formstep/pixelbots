@@ -99,7 +99,8 @@ Anything else, and any mark that doesn't close, stays as written. An ask is neve
 a mention's message is a message, not an ask, and is drawn as one.
 
 A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
-keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
+keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out, or
+a long run of blanks (`⋯ 400 blanks`).
 
 ## Layout
 
@@ -245,14 +246,22 @@ column, so nothing a bot wrote starts a row where a name does.
   it says what came of a message, and `esc` puts it away. It never has the keys unseen.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
   as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
-  a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its
-  folder and the bot's `reason`; the facts, each a muted name and its words (`as  you, on this Mac`,
+  a warning under it if there's one, after `!`; the box with the exact command alone, then the
+  secrets it's `given`, `in` its folder and the bot's `reason`; the facts, each a muted name and its words (`as  you, on this Mac`,
   a proposal's `file` and what `accept` does to it), and over them, after `!` too, what makes an
   answer fail or what Forge can't show; the answers, each by its
   key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing. Beside a list that has the keys it takes none: its
   answers' keys are muted and regular until `⏎` goes into the card.
+- **An ask that doesn't fit** says what it leaves out in one row, in the accent: `⋯ 3 more lines · forge
+  approval show 7`, or `⋯ 3 more · …` in a narrow one. On a card's page all that's under the card's title
+  goes first. A command's ask then gives up its `reason` from the end, the row of `e` (uncounted, and never
+  once it's picked), a long `rule` whole, `in`, its facts and what it's `given`, and only then rows of the
+  command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
+  out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
+  file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
+  in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
@@ -299,6 +308,11 @@ column, so nothing a bot wrote starts a row where a name does.
   of whose it is, and why the line is there. Times stand in one column within a group. Coral says
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
+- **Your limits** (the usage page): what your account has used of each provider's limits, a table for each,
+  over what the factory used today. The title says once that all your use counts. A limit from 90% says
+  `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent; the factory
+  list's usage line then ends in `! near a limit` or `! at a limit`. Numbers over 10 minutes old say
+  `as of 19:05` after the provider's name, so no row moves when new ones come. No meters.
 - **What's cut of a text you read** (a file, what's picked on the factory page) is said on a muted row
   where it's cut: `… 24 more lines · pgdn` below, `… 12 lines above · pgup` above. A click on the row
   goes there.

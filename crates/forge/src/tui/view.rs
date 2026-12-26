@@ -21,6 +21,7 @@ mod links;
 mod log;
 mod memory;
 mod new_factory;
+mod on_rule;
 mod overview;
 mod page_prompt;
 mod palette;
@@ -38,7 +39,6 @@ mod words;
 
 pub use reading::Reading;
 pub use settings::Walk as SettingsWalk;
-pub(in crate::tui) use text::day;
 
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
@@ -344,12 +344,13 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
     chrome::hrule(frame, t, over);
-    draw_body(frame, app, t, body);
+    draw_body(frame, app, t, [body, over]);
     // Last, as it says of the bots what the page doesn't.
     chrome::footer(frame, app, t, footer);
 }
 
-fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
+/// The screen in its `body`, over the `footer`'s rule.
+fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect; 2]) {
     if app.nothing_to_show() {
         let pad = u16::from(body.height >= ROOMY);
         let mut rows = vec![Row::blank(); usize::from(pad)];
@@ -365,7 +366,8 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
     if let Some(form) = app.new_factory_form() {
         return new_factory::new_factory(frame, app, form, t, body);
     }
-    page_prompt::over(frame, app, t, body, |frame, page| match app.screen {
+    let parts = [body, footer];
+    page_prompt::over(frame, app, t, parts, |frame, page| match app.screen {
         Screen::Chat => chat::chat(frame, app, t, page),
         Screen::Board => board::board(frame, app, t, page),
         Screen::Factory => factory::factory(frame, app, t, page),

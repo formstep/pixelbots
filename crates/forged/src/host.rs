@@ -16,7 +16,7 @@ use forge_core::approval::Notice;
 use forge_core::arrival::News;
 use forge_core::chat::{LEAD_CHAT, Place};
 use forge_core::config::{
-    Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
+    Bot, Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
 };
 use forge_core::digest::sha256_hex;
 use forge_core::project::first_name;
@@ -38,6 +38,15 @@ use tokio::sync::{broadcast, watch};
 pub struct Loaded {
     pub factory: Factory,
     pub snapshot: String,
+}
+
+impl Loaded {
+    /// The bot `id`, for a run of it to start; a conflict if it isn't in the
+    /// factory.
+    pub fn bot(&self, id: &str) -> Result<&Bot, StoreError> {
+        let gone = || StoreError::Conflict(format!("the bot `{id}` isn't in the factory"));
+        self.factory.bots.get(id).ok_or_else(gone)
+    }
 }
 
 #[derive(Debug)]
@@ -64,6 +73,11 @@ pub struct FactoryHost {
     /// both ([`crate::copies`]).
     pub copies: Arc<tokio::sync::Mutex<()>>,
     config: RwLock<Config>,
+    /// Held while the factory loads, from the first read until the config
+    /// is set: a load that ended after a newer one would put back rules you
+    /// just took away. Taken last: `places` or `factory_file` may be held
+    /// then, and a load takes neither.
+    loading: tokio::sync::Mutex<()>,
     /// The newest stored event. Subscribers wake on a change and read the log,
     /// so they never miss or reorder events.
     pub seq: watch::Sender<i64>,
@@ -119,6 +133,7 @@ impl FactoryHost {
             places: tokio::sync::Mutex::new(()),
             copies: Arc::default(),
             config: RwLock::new(Config::Degraded("loading".into())),
+            loading: tokio::sync::Mutex::new(()),
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
             active: Mutex::new(HashMap::new()),
@@ -211,7 +226,10 @@ impl FactoryHost {
     ///
     /// The files that decide what bots may do are read only in the version
     /// you trust; other changes to them wait for you (spec §8.6).
+    ///
+    /// One load at a time: the next begins once this one's config is set.
     pub async fn reload(&self, daemon: &Daemon) -> Result<Arc<Loaded>, Vec<Issue>> {
+        let _one_at_a_time = self.loading.lock().await;
         let verified = match trust::check(daemon, self).await {
             Ok(v) => v,
             Err(e) => {
@@ -609,6 +627,9 @@ async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
 mod tests {
     use super::*;
     use crate::runs::slots::{self, Line, Slots};
+    use forge_core::trust::{TrustSource, Version};
+    use forge_store::factory_files;
+    use std::time::Duration;
 
     /// The places `host`'s runs could take now.
     async fn free(daemon: &Daemon, host: &FactoryHost) -> Vec<Slots> {
@@ -652,5 +673,73 @@ mod tests {
         forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");
         host.reload(&daemon).await.expect("it loads now");
         assert_eq!(free(&daemon, &host).await.len(), 2);
+    }
+
+    /// The other end of `pipe`, once something reads it.
+    async fn read_from(pipe: &Path) -> std::fs::File {
+        use std::os::unix::fs::OpenOptionsExt;
+        let opened = async {
+            loop {
+                let mut end = std::fs::OpenOptions::new();
+                end.write(true).custom_flags(nix::libc::O_NONBLOCK);
+                match end.open(pipe) {
+                    Ok(end) => return end,
+                    Err(_nobody_reads) => tokio::time::sleep(Duration::from_millis(5)).await,
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), opened)
+            .await
+            .expect("a load reads the secret")
+    }
+
+    /// A load that read the files before you took a secret from a bot
+    /// doesn't give it back by ending after the load that knows. The first
+    /// is held back by the secret itself: a pipe, read once its end closes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_load_under_way_never_puts_back_the_rules_you_took_away() {
+        let (home, daemon) = crate::testing::forged().await;
+        let factory = home.path().join("test-factory");
+        forge_testkit::write_factory(&factory);
+        let without = "[bot]\nid = \"developer\"\nname = \"Developer\"\n";
+        let with = format!(
+            "{without}[permissions]\nsecrets = [{{ name = \"KEY\", commands = [\"printenv\"] }}]\n"
+        );
+        let toml = "bots/developer/bot.toml";
+        forge_testkit::write(&factory, toml, &with);
+        let host = daemon
+            .register("test-factory", &factory)
+            .await
+            .expect("registered");
+        let secrets = daemon.cfg.data_dir.join("secrets/test-factory");
+        std::fs::create_dir_all(&secrets).expect("a folder");
+        let pipe = secrets.join("KEY");
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).expect("a pipe");
+        let load = || {
+            let (daemon, host) = (Arc::clone(&daemon), Arc::clone(&host));
+            tokio::spawn(async move { host.reload(&daemon).await.map(drop) })
+        };
+
+        let first = load();
+        let held = read_from(&pipe).await;
+        forge_testkit::write(&factory, toml, without);
+        let yours = Version::new(without.into());
+        host.write(1, move |tx| {
+            factory_files::trust(tx, toml, &yours, TrustSource::You)
+        })
+        .await
+        .expect("trusted");
+        let mut second = load();
+        // Time for the second to end first, if it could.
+        let early = tokio::time::timeout(Duration::from_millis(500), &mut second).await;
+        drop(held);
+        first.await.expect("no panic").expect("it loads");
+        if early.is_err() {
+            second.await.expect("no panic").expect("it loads");
+        }
+
+        let now = host.loaded().expect("it loads");
+        let given = now.factory.secrets_named();
+        assert!(given.is_empty(), "{given:?} was taken away");
     }
 }

@@ -62,6 +62,7 @@ use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
 use forge::Client;
 use forge::folders::Here;
+use forge::when::now_ms;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
@@ -258,6 +259,7 @@ async fn event_loop(
     let mut frames = every(FRAME);
     let mut again = every(READ_AGAIN);
     loop {
+        app.now_ms = now_ms();
         let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
         if let Some(text) = app.selected_text(shown.buffer) {
@@ -276,13 +278,7 @@ async fn event_loop(
         while calls.try_join_next().is_some() {}
         while records.try_join_next().is_some() {}
         for input in with_waiting(first_input, &mut rx) {
-            let effects = match input {
-                Input::Key(key) => app.key(key),
-                Input::Paste(text) => app.paste(&text),
-                Input::Mouse(mouse) => app.mouse(mouse),
-                Input::Wheel(turn) => app.wheel(turn),
-                Input::App(msg) => app.update(msg),
-            };
+            let effects = take(&mut app, input);
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
             for effect in effects {
                 match effect {
@@ -337,6 +333,19 @@ async fn event_loop(
             }
         }
         keep_display(&mut app, &mut kept);
+    }
+}
+
+/// Hand the app its next input, and the time: the screen may have stood
+/// still for long.
+fn take(app: &mut App, input: Input) -> Vec<Effect> {
+    app.now_ms = now_ms();
+    match input {
+        Input::Key(key) => app.key(key),
+        Input::Paste(text) => app.paste(&text),
+        Input::Mouse(mouse) => app.mouse(mouse),
+        Input::Wheel(turn) => app.wheel(turn),
+        Input::App(msg) => app.update(msg),
     }
 }
 
@@ -487,6 +496,8 @@ async fn editing(
         Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
         Editing::Starter { bot, text } => edit_starter(terminal, gate, app, &bot, &text),
     };
+    // Your editor may have been open for long.
+    app.now_ms = now_ms();
     if app.mouse_captured {
         capture_mouse();
     }

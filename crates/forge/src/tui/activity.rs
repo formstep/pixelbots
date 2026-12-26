@@ -331,13 +331,14 @@ pub(crate) mod tests {
             .and_then(|(many, _)| many.parse().ok())
             .expect("how many tools there are");
         let (_, names) = source
-            .split_once("pub fn name(self)")
+            .split_once("fn facts(self)")
             .expect("the tools' names");
         let (names, _) = names.split_once("pub fn ").expect("the next function");
+        // Each tool's arm starts with its name: `=> ("read_file", …`.
         let names: Vec<&str> = names
-            .lines()
-            .filter_map(|line| line.split_once("=> \"")?.1.split_once('"'))
-            .map(|(name, _)| name)
+            .split("=> (")
+            .skip(1)
+            .filter_map(|arm| arm.split('"').nth(1))
             .collect();
         assert_eq!(names.len(), many, "{names:?}");
         for name in names {

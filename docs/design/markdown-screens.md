@@ -1,0 +1,200 @@
+# Markdown everywhere: the places, the reader and the screens
+
+Listed and drawn by designer for card #163, accepted by Onur on 2026-12-25 with its three parts: your own
+words are drawn as Markdown too, the reader changes as in part 2, and hard-wrapped lines are joined in `.md`
+files but not in chats and cards. Not built yet. The iPhone's look is settled in words only; its pictures
+come with its card.
+
+## 1. Every place
+
+**Terminal**
+
+| Place | Now | Should be |
+|---|---|---|
+| Card's text by a bot, by Forge or by `someone` | Markdown | stays |
+| **Card's text by you** | plain | **Markdown** |
+| **Board, `about` under the columns** | plain, whoever wrote it | **Markdown**, without blank rows |
+| **Your messages, notes on cards too** | plain | **Markdown** |
+| Bots' messages, also in Waiting and on the factory page | Markdown | stays |
+| What a project is about, what a bot does: whole | plain | Markdown, all muted |
+| The same in a line or two; a run's `asked` | marks show | words without marks |
+| A memory: picked / in the list | plain | Markdown / words without marks |
+| `.md` files, and reports and designs that runs made | Markdown | stays |
+| Logs that runs made | Markdown | **as written** |
+| Card titles, other files, a routine's `does` | as written | stays |
+| Asks, the prompt, `!` output, `its description was` | as written | stays |
+
+One correction to the card: files a run made are drawn as Markdown today, logs included. A log can lose its `*` and `#` that way.
+
+**iPhone**
+
+| Place | Now | Should be |
+|---|---|---|
+| Bots' messages and card texts | Markdown | stays |
+| **Card's text by you, your messages** | plain | **Markdown, in your bubble** |
+| Project's instructions, bot's description: whole | plain | Markdown |
+| The same in a line or two | marks show | words without marks |
+| A chat's newest line, what came of a run | first line, marks and all | the first sentence, as on the Mac |
+| Asks, titles, "instructions changed" lines | as written | stays |
+
+## 2. The reader
+
+**Right today:** nested lists, numbers that go on after a paragraph, tasks, wide tables, code and links in cells, quotes in quotes, struck words, and breaks by two spaces.
+
+**To change, in both apps:**
+
+| Text | Today | Should be |
+|---|---|---|
+| Code opened on the bullet's line (`` - ```sh ``) | **the rest of the message can turn into code** | a block under the item |
+| Code under a list item | at the message's left edge | under the item's words |
+| Code or a table in a quote | as written | drawn, inside the quote |
+| `**✓ Done**`, `**“Export”**` | the stars show | bold |
+| `_two words_`, `__two words__` | as written | italic, bold; only with a space inside, so `__init__` stays a name |
+| `\*`, `\#`, `\|` in a cell | the backslash shows | it goes, only before `* _ ~ [ ] < > # \|` and a backtick |
+| Bare `https://…` | plain; can't be tapped on the iPhone | the link's color; a tap asks first |
+| `![Export](https://…)` | as written | `picture Export (https://…)`, nothing loaded |
+| `[^1]: a **note**` | nothing in it is read | its words are read, `[^1]` muted |
+| `<br>` in a cell | shows | a new row in the cell |
+| Table without outer `\|` | as written | a table |
+
+**Stays as written:**
+- **Links by reference, `[a][b]`:** developer calls them the costliest and riskiest, and I found none in `forge/knowledge`. The address on their `[b]:` line does become a link.
+- **`&amp;`, tags and comments:** hiding them would hide text.
+- **A `\` at a line's end:** it may be part of a command.
+- **`===` under a line, and bold that runs over two lines.**
+
+## 3. The drawings
+
+A card's text by you, as typed:
+
+````
+**Why:** shops in Norway open the CSV in Excel, see `export.rs`.
+
+## What it should do
+- [ ] Semicolons, by the shop's country
+  ```sh
+  cargo test export
+  ```
+- [ ] Say it under the button
+
+| Country | Separator |
+|---|---|
+| Norway, Germany | `;` |
+| all others | `,` |
+
+Format: https://docs.example.com/csv
+````
+
+At 80×24. The header, prompt and footer stay as they are, and the rest is a scroll away:
+
+```
+                          │
+   csv-export             │   #84 Export button on the orders page
+                          │   backlog · ✢ developer · waits for #83
+   backlog 1              │
+   #84 Export button… ✢   │   ▌ you 09:12
+                          │   ▌ Why: shops in Norway open the CSV in Excel,
+   ready 0                │   ▌ see `export.rs`.
+                          │   ▌
+   in progress 1          │   ▌ What it should do
+   #83 Semicolons, n… ✢   │   ▌ • [ ] Semicolons, by the shop's country
+                          │   ▌
+   review 0               │   ▌         sh
+                          │   ▌         cargo test export
+   done 0                 │   ▌
+                          │   ▌ • [ ] Say it under the button
+                          │   ▌
+                          │   ▌ Country          Separator
+                          │   ▌ ───────────────  ─────────
+```
+
+At 120×40:
+
+```
+                                              │
+   csv-export                                 │   #84 Export button on the orders page
+                                              │   backlog · ✢ developer · waits for #83
+   backlog 1                                  │
+   #84 Export button on the orders page       │   ▌ you 09:12
+    ✢  developer · waits for #83              │   ▌ Why: shops in Norway open the CSV in Excel, see `export.rs`.
+                                              │   ▌
+   ready 0                                    │   ▌ What it should do
+                                              │   ▌ • [ ] Semicolons, by the shop's country
+   in progress 1                              │   ▌
+   #83 Semicolons, not commas                 │   ▌         sh
+    ✢  developer                              │   ▌         cargo test export
+                                              │   ▌
+   review 0                                   │   ▌ • [ ] Say it under the button
+                                              │   ▌
+   done 0                                     │   ▌ Country          Separator
+                                              │   ▌ ───────────────  ─────────
+                                              │   ▌ Norway, Germany  `;`
+                                              │   ▌ all others       `,`
+                                              │   ▌
+                                              │   ▌ Format: https://docs.example.com/csv
+```
+
+The board's `about`, today and then:
+
+```
+   about    **Why:** shops in Norway open the CSV in Excel, see `export.rs`.
+            ## What it should do
+            - [ ] Semicolons, by the shop's country
+
+   about    Why: shops in Norway open the CSV in Excel, see `export.rs`.
+            What it should do
+            • [ ] Semicolons, by the shop's country
+```
+
+The reader's changes, in a bot's message:
+
+```
+   ✢ developer 14:06
+   │ ✓ Done, both of them. 2 * 3 stays, and so does *.rs
+   │
+   │ •   sh
+   │     cargo test export
+   │
+   │ ▎ The log says:
+   │ ▎
+   │ ▎   2 passed
+   │ ▎
+   │ ▎ > so it's in
+   │
+   │ picture Export button (https://docs.example.com/a.png)
+   │ [^1]: a note, with its marks read
+```
+
+**Rules**
+- **Whose words:** `▌` in the accent stands on every row of yours, blank rows and code too. A bot has the muted `│`. Marks have the same colors in both.
+- **Code:** 2 cells in from the words it's under, with one blank row around it. Opened on the bullet's line, its first row stands beside the bullet, with no blank row between.
+- **Quotes:** `▎` on every row, once for each level, also on the blank rows around code. Past half the width a quote stays as written, as today.
+- **Muted texts at a page's top:** bold, italics and lists are drawn, without the marks' colors or a heading's rule. They fold to two rows as now.
+- **A line or two:** marks, bullets and a link's address go. `~~` stays, because without it struck words say the opposite. Tables and code are passed over.
+- **`about`:** where it's cut, its last row ends in `…`.
+- **NO_COLOR:** the same cells. Code gets its `│`, and `▌` still differs from `│`.
+- **60×20:** the same rules, without the list beside it.
+- **Empty and failed:** as now. `someone` keeps the bot's edge.
+
+**iPhone:** ios-designer has settled the look in words, and nothing is drawn yet:
+- Your words stay in your bubble, which goes margin to margin when it holds code or a table.
+- Code in the bubble stands on `raised`.
+- Quotes have one line for each level, three at most.
+
+Its pictures should come with the iPhone's card.
+
+## 4. Text to change with the build
+
+**DESIGN.md**
+- **Front matter:** "cool colors for what a bot marks up" → "cool colors for what a message marks up".
+- **Colors, Marks:** "what a bot marks up in its words" → "what's marked up in a message, a card's text or a file, yours or a bot's". Its reason → "so nothing marked up looks like a status. Whose words they are, the edge and the head say, never a mark's color."
+- **Typography:** "In a bot's message, marks are drawn as what they mean." → "In a message, a card's text and a file, marks are drawn as what they mean, whoever wrote them."
+- **Typography, added:** "A bare address has a link's color. A picture is the muted word `picture`, its words and its address: nothing is loaded. Code under a list item or in a quote is set in from the words it's under. A text cut to a line or two loses its marks, but for `~~`."
+- **Typography:** "Each line the bot wrote stays a line." → "Each line stays a line."
+
+**Yours to change**
+- **spec §4.4:** what a project is about "is plain text in your words" → "is text in your words, drawn as Markdown".
+- **ADR 28:** add your own words, and the joined lines in files if you say yes to 3.
+- **spec-ios:** the line that allows Markdown "only in messages and cards", and §8.6.
+
+developer has the rules as a note. After your yes, the work is one card for the terminal, one for the iPhone, and one for joined lines in files.

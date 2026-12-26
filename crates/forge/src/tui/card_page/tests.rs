@@ -310,6 +310,21 @@ pub(crate) fn asking() -> App {
     app
 }
 
+/// The same run, which works as you, asks you for `command`, whose rule
+/// would be `rule`, for this `reason`.
+pub(crate) fn asking_as_you(command: &str, rule: &str, reason: &str) -> App {
+    let mut app = at_work();
+    let runs = vec![worked(7, 83, RunStatus::Waiting, [at(14, 5); 2])];
+    app.update(Msg::Runs(runs));
+    let mut asked = ask(7, "#83", command, &[rule]);
+    asked.run = Some(7);
+    if let forge_proto::Ask::Permission(asks) = &mut asked.ask {
+        asks.reason = Some(reason.into());
+    }
+    show(&mut app, vec![asked]);
+    app
+}
+
 /// c: #80, two runs ended, and a message of yours between them.
 pub(crate) fn ended_twice() -> App {
     let asks = "Shops ask for their orders in a file their bookkeeping can open. GET /orders.csv \

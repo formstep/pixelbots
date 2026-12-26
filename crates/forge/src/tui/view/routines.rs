@@ -12,8 +12,9 @@ use crate::tui::app::App;
 use crate::tui::routines::{RoutinesTab, Said};
 use crate::tui::spots::Target;
 use forge::columns::wide;
-use forge::routines::{RESUME, came_of, near, none_start};
+use forge::routines::{RESUME, came_of, none_start};
 use forge::text::{clean, one_line};
+use forge::when::near;
 use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -207,7 +208,6 @@ pub(super) fn whole(app: &App, a: &RoutineInfo, t: &Theme, width: usize, shown: 
 /// What last happened to the routine `name`, newest first.
 fn recent_rows(app: &App, name: &str, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows = vec![Row::blank(), Row::text(0, "recent", t.muted)];
-    let now = jiff::Timestamp::now().as_millisecond();
     match app.routines.happened(name) {
         None => rows.push(Row::text(0, "loading…", t.muted)),
         Some(Err(why)) => rows.extend(
@@ -217,7 +217,7 @@ fn recent_rows(app: &App, name: &str, t: &Theme, width: usize) -> Vec<Row> {
         ),
         Some(Ok([])) => rows.push(Row::text(0, "nothing yet", t.muted)),
         Some(Ok(fires)) => rows.extend(fires.iter().map(|fire| {
-            let at = cell(&near(fire.fired_at_ms, now), 16);
+            let at = cell(&near(fire.fired_at_ms, app.now_ms), 16);
             let came = one_line(&came_of(fire));
             let row = Row::new(
                 0,
@@ -240,7 +240,9 @@ mod tests {
     use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
     use crate::tui::keys::tests::hint_line;
     use crate::tui::routines::{RoutineCall, RoutinesMsg};
+    use crate::tui::view::factory::tests::noon;
     use crate::tui::view::tests::{app, flat, screen};
+    use forge::when::near;
     use forge_proto::{
         FireOutcome, FiredRun, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineSwitch,
         RunStatus, TriggerKind,
@@ -390,8 +392,9 @@ mod tests {
     /// listed; in the wide layout a routine's times are whole.
     #[test]
     fn what_last_happened_and_the_times_fit() {
-        let now = jiff::Timestamp::now().as_millisecond();
-        let yesterday = now - 24 * 3_600_000;
+        const DAY: i64 = 24 * 3_600_000;
+        let now = noon();
+        let (yesterday, tomorrow) = (now - DAY, now + DAY);
         let fire = RoutineFire {
             event: "commit c41e7a2".into(),
             outcome: FireOutcome::Started,
@@ -402,19 +405,6 @@ mod tests {
             workflow_run: None,
             fired_at_ms: yesterday,
         };
-        // Tomorrow whatever the hour, so the row says `tomorrow …` and is as
-        // long at 23:00 as at 09:00: `now` + 26 hours is two days ahead
-        // from 22:00 on, and `mon 00:03` fits where `tomorrow …` doesn't.
-        let here = jiff::Zoned::now();
-        let tomorrow_noon = here
-            .date()
-            .tomorrow()
-            .expect("tomorrow")
-            .at(12, 0, 0, 0)
-            .to_zoned(here.time_zone().clone())
-            .expect("noon tomorrow here")
-            .timestamp()
-            .as_millisecond();
         let mut list = listed(None);
         for n in 0..5 {
             let name = format!("nightly-{n}");
@@ -425,11 +415,12 @@ mod tests {
             a.last = Some(fire.clone());
             // As forged says: one switched off isn't due.
             if a.switch == RoutineSwitch::On {
-                a.next_ms = Some(tomorrow_noon);
+                a.next_ms = Some(tomorrow);
             }
             a.guards.push("at most 200000 tokens a day".into());
         }
         let mut app = on_routines(list);
+        app.now_ms = now;
         let mut fires = vec![fire.clone(); 20];
         fires[0].event = "commit 1d0e5ed".into();
         app.update(Msg::Routines(RoutinesMsg::Happened("review".into(), fires)));
@@ -445,10 +436,10 @@ mod tests {
             height: 30,
         });
         let text = screen(&app, 120, 30);
-        let next = format!("next {}", forge::routines::near(tomorrow_noon, now));
+        let next = format!("next {}", near(tomorrow, now));
         assert!(text.contains(&format!("review         {next} ")), "{text}");
         assert!(text.contains("board-summary  off after failing"), "{text}");
-        let was = forge::routines::near(yesterday, now);
+        let was = near(yesterday, now);
         assert!(text.contains(&format!("{was} commit 1d0e5ed")), "{text}");
     }
 

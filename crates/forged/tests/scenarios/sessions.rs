@@ -239,6 +239,7 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::ROUTINE_RESUME_ALL, Value::Null),
         // What your day's work used, and on which cards.
         (method::USAGE_SUMMARY, Value::Null),
+        (method::USAGE_LIMITS, Value::Null),
         (
             method::TEMPLATE_PREVIEW,
             json!({ "url": "https://example.com/t.git" }),
@@ -478,6 +479,16 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
             "FORGE_FAKE_EXTRA_TOOL",
             "Bash",
             "Claude Code offered tools that aren't Forge's (Bash), so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "unlisted",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "nameless",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
         ),
         (
             "FORGE_FAKE_API_KEY_SOURCE",

@@ -42,6 +42,7 @@ fn opening_the_page_asks_for_all_it_lists() {
         asked(RoutineCall::Load),
         Effect::Request(Request::LoadUsage),
         Effect::Request(Request::Secrets(SecretCall::Load)),
+        Effect::Request(Request::LoadLimits),
     ];
     assert_eq!(app.show(Screen::Factory, Focus::Within), asks);
     assert_eq!(
@@ -679,7 +680,7 @@ fn a_new_first_line_is_read_from_its_top() {
         .clone();
     failed.number = 154;
     failed.bot = "qa".into();
-    failed.updated_at_ms = jiff::Timestamp::now().as_millisecond();
+    failed.updated_at_ms = app.now_ms;
     runs.insert(0, failed);
     app.update(Msg::Runs(runs));
     assert_ne!(app.factory_item(), first);

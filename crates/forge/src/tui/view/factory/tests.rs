@@ -10,10 +10,13 @@ use crate::tui::secrets::SecretsMsg;
 use crate::tui::view::tests::{bot, flat, screen};
 use crate::tui::view::{Theme, tests::buffer};
 use forge_proto::{
-    ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo,
-    McpToolsAsk, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineSwitch, RunStatus,
-    RunSummary, TriggerKind, UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard,
+    ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, LimitsRead, McpConnect,
+    McpServerInfo, McpToolsAsk, ProviderLimits, RoutineAction, RoutineFire, RoutineInfo,
+    RoutineList, RoutineSwitch, RunStatus, RunSummary, TriggerKind, UsageLimit, UsageLimits,
+    UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard,
 };
+use jiff::ToSpan;
+use jiff::civil::{Date, DateTime};
 
 const HOUR: i64 = 3_600_000;
 
@@ -101,9 +104,40 @@ fn server(id: &str, connected: bool) -> McpServerInfo {
 /// Today at noon wherever this runs, so that an hour more or less is the
 /// same day.
 pub(in crate::tui) fn noon() -> i64 {
-    let today = jiff::Zoned::now().date().at(12, 0, 0, 0);
-    let zoned = today.to_zoned(jiff::tz::TimeZone::system());
+    local(jiff::Zoned::now().date().at(12, 0, 0, 0))
+}
+
+/// A time on this Mac's clock.
+pub(in crate::tui) fn local(at: DateTime) -> i64 {
+    let zoned = at.to_zoned(jiff::tz::TimeZone::system());
     zoned.expect("a time there").timestamp().as_millisecond()
+}
+
+/// Claude's limits as designer drew them, read on `today` at `at_ms`: one
+/// resets tomorrow and two on the fourth day from today.
+pub(in crate::tui) fn limits(today: Date, at_ms: i64) -> UsageLimits {
+    let limit = |name: &str, percent, days: i64, hour| {
+        let day = today.checked_add(days.days()).expect("a day");
+        UsageLimit {
+            name: name.into(),
+            percent,
+            resets_at_ms: Some(local(day.at(hour, 0, 0, 0))),
+        }
+    };
+    UsageLimits {
+        providers: vec![ProviderLimits {
+            name: "Claude".into(),
+            read: Some(LimitsRead {
+                at_ms,
+                limits: vec![
+                    limit("session", 47, 1, 1),
+                    limit("week", 49, 4, 10),
+                    limit("week, Fable", 41, 4, 10),
+                ],
+            }),
+            unread: None,
+        }],
+    }
 }
 
 pub(in crate::tui) fn usage() -> UsageSummary {
@@ -190,10 +224,11 @@ fn day_of_work(now: i64) -> Vec<RunSummary> {
 /// What the newest run came to, as its bot wrote it.
 pub(super) const REVIEWED: &str = "The commit is **fine** as it is.\n\n- `core.rs` has a test now.";
 
-/// A factory at work, the keys in its page's first list.
+/// A factory at work at noon, the keys in its page's first list.
 pub(in crate::tui) fn acme() -> App {
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = noon();
     let mut app = crate::tui::view::tests::app();
+    app.now_ms = now;
     let mut lead = bot("lead", BotStatus::Idle, None);
     lead.description = "Plans the work and hands it on.".into();
     let mut developer = bot("developer", BotStatus::Running, Some(152));
@@ -216,6 +251,7 @@ pub(in crate::tui) fn acme() -> App {
         vec![server("github", true), server("sentry", false)],
     )));
     app.update(Msg::Usage(Ok(usage())));
+    app.update(Msg::Limits(Ok(limits(jiff::Zoned::now().date(), now))));
     app
 }
 
@@ -226,7 +262,7 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     app.update(Msg::Resized { width, height });
     app.pick_item_of_factory(item.clone());
     if let Item::Routine(name) = item {
-        let now = jiff::Timestamp::now().as_millisecond();
+        let now = app.now_ms;
         let fires = vec![started(153, now), started(149, now)];
         let happened = RoutinesMsg::Happened(name.clone(), fires);
         app.update(Msg::Routines(happened));
@@ -477,7 +513,9 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
 /// how often it needed you.
 #[test]
 fn what_the_day_used_is_told_apart() {
-    for size in [WIDE, NARROW] {
+    // Narrow, and high enough for all of it.
+    const TALL: (u16, u16) = (80, 44);
+    for size in [WIDE, TALL] {
         says(
             &detail(&Item::Usage, size),
             &[
@@ -494,9 +532,9 @@ fn what_the_day_used_is_told_apart() {
         );
         let routines =
             flat(&detail(&Item::Usage, size)).contains(" · 1 routine switched itself off");
-        assert_eq!(routines, size == NARROW, "else its own line says it");
+        assert_eq!(routines, size == TALL, "else its own line says it");
         let today = flat(&detail(&Item::Usage, size)).contains("today 412k 21%");
-        assert_eq!(today, size == NARROW, "else the list's line says it");
+        assert_eq!(today, size == TALL, "else the list's line says it");
     }
 }
 
@@ -524,6 +562,12 @@ fn what_others_named_is_drawn_clean() {
     all.by_card[0].title = Some("a\u{1b}[2Jcard".into());
     all.by_start[1].name = Some("start\u{1b}[2Jed".into());
     app.update(Msg::Usage(Ok(all)));
+    let mut told = limits(jiff::Zoned::now().date(), noon());
+    let claude = &mut told.providers[0];
+    claude.name = "Cl\u{1b}[2Jaude".into();
+    claude.unread = Some("no\u{1b}[2Jpe".into());
+    claude.read.as_mut().expect("read").limits[0].name = "se\u{1b}[2Jssion".into();
+    app.update(Msg::Limits(Ok(told)));
     let mut sentry = server("sen\u{1b}[2Jtry", true);
     sentry.last_error = Some("no\u{1b}[2Jpe".into());
     let servers = SecretsMsg::Listed(Vec::new(), vec![sentry.clone()]);
@@ -638,8 +682,7 @@ fn a_run_has_one_time_on_every_page() {
     let mut app = on(&bot_named("developer"), WIDE);
     let run = app.run_numbered(149).expect("listed");
     let (asked, ended) = (run.created_at_ms, run.updated_at_ms);
-    let now = jiff::Timestamp::now().as_millisecond();
-    let [asked, ended] = [asked, ended].map(|at| forge::routines::near(at, now));
+    let [asked, ended] = [asked, ended].map(|at| forge::when::near(at, app.now_ms));
     let its = |app: &App| {
         let text = screen(app, WIDE.0, WIDE.1);
         let line = text.lines().find(|line| line.contains("#149"));

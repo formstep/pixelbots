@@ -9,6 +9,7 @@
 use super::app::{App, Effect, Request, Screen};
 use super::folds::Line;
 use super::keys::KeyMode;
+use super::project::Right;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
@@ -231,14 +232,13 @@ impl ChatLog {
     /// Its newest page didn't load, and why: said where messages are missing,
     /// over those that came by themselves, or under what was here when it was
     /// read again. It stays there until the page loads.
-    fn unread(&mut self, why: &str) {
+    fn unread(&mut self, why: &str, now_ms: i64) {
         let why = clean(why.trim().trim_end_matches('.'));
         let said = self.entries.iter_mut().find(|e| e.kind == Author::Unread);
         if let Some(said) = said {
             said.text = why;
         } else if self.loaded {
-            let now = jiff::Timestamp::now().as_millisecond();
-            self.entries.push(Entry::ours(Author::Unread, why, now));
+            self.entries.push(Entry::ours(Author::Unread, why, now_ms));
         } else {
             // Before anything that has a time.
             self.entries.insert(0, Entry::ours(Author::Unread, why, 0));
@@ -308,7 +308,8 @@ impl App {
         if channel == *self.here() {
             self.sought = None;
         }
-        self.logs.entry(channel).or_default().unread(why);
+        let log = self.logs.entry(channel).or_default();
+        log.unread(why, self.now_ms);
         Vec::new()
     }
 
@@ -364,7 +365,11 @@ impl App {
 
     /// Whether `home` goes to what the card asks for, on its page.
     pub fn home_is_the_text(&self) -> bool {
-        self.card_page().is_some() && self.ends_are_the_places()
+        let has_text = match self.right() {
+            Some(Right::Card(_)) => true,
+            Some(Right::Chat) | None => false,
+        };
+        has_text && self.ends_are_the_places()
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
@@ -394,9 +399,8 @@ impl App {
     /// A line from the TUI itself in the place `channel`.
     pub(super) fn note_in(&mut self, channel: String, text: &str) {
         let log = self.logs.entry(channel).or_default();
-        let now = jiff::Timestamp::now().as_millisecond();
         log.entries
-            .push(Entry::ours(Author::Local, text.to_string(), now));
+            .push(Entry::ours(Author::Local, text.to_string(), self.now_ms));
     }
 
     /// Open a chat where you left it, the first time at its newest message,

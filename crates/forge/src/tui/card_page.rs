@@ -9,6 +9,7 @@ use super::app::{App, ComposerMode, Screen};
 use super::details::Level;
 use super::messages::{Author, Entry, Place};
 use super::page_prompt::About;
+use super::project::Right;
 use super::{roll_call, view};
 use forge::cards::ended;
 use forge::mentions::mentions;
@@ -95,9 +96,13 @@ pub struct Order {
 
 impl App {
     /// The card whose page is on screen: the one lit in its project's list.
+    /// No card doesn't mean the chat is there: that's [`App::right`]'s to
+    /// say.
     pub fn card_page(&self) -> Option<u64> {
-        let open = self.board.open;
-        open.filter(|_| self.project_page().is_some())
+        match self.right()? {
+            Right::Card(card) => Some(card),
+            Right::Chat => None,
+        }
     }
 
     /// Whether the screen shows a place's messages: the open chat's or a
@@ -109,16 +114,17 @@ impl App {
     /// The place you're in: the card whose page is on screen, or else the
     /// open chat.
     pub fn here(&self) -> Cow<'_, str> {
-        match self.card_page() {
-            Some(card) => Cow::Owned(format!("#{card}")),
-            None => Cow::Borrowed(&self.current),
+        match self.right() {
+            Some(Right::Card(card)) => Cow::Owned(format!("#{card}")),
+            Some(Right::Chat) | None => Cow::Borrowed(&self.current),
         }
     }
 
     /// Where the place you're in is scrolled to.
     pub fn place_here(&self) -> &Place {
-        let Some(card) = self.card_page() else {
-            return &self.place;
+        let card = match self.right() {
+            Some(Right::Card(card)) => card,
+            Some(Right::Chat) | None => return &self.place,
         };
         let opens = if self.has_started(card) {
             &NEWEST
@@ -130,10 +136,9 @@ impl App {
 
     /// Scroll the place you're in to `place`.
     pub(super) fn go_to(&mut self, place: Place) {
-        if self.card_page().is_some() {
-            self.board.place = Some(place);
-        } else {
-            self.place = place;
+        match self.right() {
+            Some(Right::Card(_)) => self.board.place = Some(place),
+            Some(Right::Chat) | None => self.place = place,
         }
     }
 

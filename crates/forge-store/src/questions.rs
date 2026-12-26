@@ -85,17 +85,12 @@ mod tests {
                 authorization: Authorization::Question,
                 mode: RunMode::Question,
                 workspace: WorkspaceKind::Checkout,
-                parent: Some(parent),
-                trigger_message: None,
+                started_by: runs::StartedBy::Question(parent),
                 config_snapshot: "snap",
                 budget_tokens: 1000,
                 project: "shop",
                 workspace_path: None,
                 budget: None,
-                card: None,
-                routine: None,
-                at_commit: None,
-                workflow: None,
             },
         )?;
         link(tx, id, key)?;

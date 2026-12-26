@@ -79,6 +79,8 @@ pub enum Request {
     LoadRuns,
     /// Load what the factory's runs used, for its page.
     LoadUsage,
+    /// Load how much of your subscriptions' limits is used, for the same.
+    LoadLimits,
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
     /// Load the factory's projects.

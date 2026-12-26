@@ -2,16 +2,17 @@
 //! what waits on you, the footer with the keys valid right now and the
 //! daemon's state, and the thin rules between the parts of a screen.
 
-use super::text::{clock, tail_cut};
+use super::text::tail_cut;
 use super::{Theme, avatar};
 use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
-use crate::tui::keys::{Goes, Hint, goes, hints};
+use crate::tui::keys::{Goes, Hint, hints};
 use crate::tui::mentions::{Looking, Sought};
 use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use crate::tui::tabs::Tab;
 use forge::columns::wide;
 use forge::text::{clean, place as chat_name};
+use forge::when::clock;
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -303,8 +304,8 @@ const BETWEEN: usize = 2;
 /// to send and how to move stay on a narrow terminal.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     let hints = match app.copied() {
-        Some(1) => vec![("copied".into(), "1 line".into())],
-        Some(rows) => vec![("copied".into(), format!("{rows} lines").into())],
+        Some(1) => vec![Hint::new("copied", "1 line")],
+        Some(rows) => vec![Hint::new("copied", format!("{rows} lines"))],
         None => hints(app),
     };
     let looking = app.looking().filter(|_| app.copied().is_none());
@@ -318,7 +319,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     // Some keys go before the state says any less, and more of them before
     // it shrinks to a word; the rest can't.
     let without = |gone: &[Goes]| {
-        let stays = |hint: &&Hint| !gone.contains(&goes(app, hint));
+        let stays = |hint: &&Hint| !gone.contains(&hint.goes);
         needs(&hints.iter().filter(stays).collect::<Vec<_>>())
     };
     let all = without(&[Goes::AtOnce]);
@@ -344,7 +345,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     let room = room_beside(&state);
     match note {
         Some(note) => spans.push(Span::styled(tail_cut(&note, room), t.text)),
-        None => spans.extend(fit_hints(app, &hints, room, t)),
+        None => spans.extend(fit_hints(&hints, room, t)),
     }
     let used: usize = spans.iter().map(Span::width).sum();
     let gap = width.saturating_sub(used + state_width + MARGIN).max(1);
@@ -455,15 +456,15 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
 
 /// How wide `hints` are side by side.
 fn hints_width(hints: &[&Hint]) -> usize {
-    let text: usize = hints.iter().map(|(k, l)| wide(k) + 1 + wide(l)).sum();
-    text + 3 * hints.len().saturating_sub(1)
+    let text = hints.iter().map(|h| wide(&h.key) + 1 + wide(&h.does));
+    text.sum::<usize>() + 3 * hints.len().saturating_sub(1)
 }
 
 /// The hints that fit in `room` columns, from the left: each key in the
 /// text color, what it does muted. If they don't all fit, the ones said
-/// elsewhere go first, as [`goes`] has it, then an ask's answers, which its
-/// card has, all at once, then the last ones.
-fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
+/// elsewhere go first, as each [says](Hint::goes), then an ask's answers,
+/// which its card has, all at once, then the last ones.
+fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
     for when in [
         Goes::AtOnce,
@@ -474,10 +475,10 @@ fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'sta
         Goes::NextToLast,
     ] {
         while hints_width(&kept) > room
-            && let Some(spare) = kept.iter().rposition(|hint| goes(app, hint) == when)
+            && let Some(spare) = kept.iter().rposition(|hint| hint.goes == when)
         {
             if when == Goes::OnTheCard {
-                kept.retain(|hint| goes(app, hint) != when);
+                kept.retain(|hint| hint.goes != when);
             } else {
                 kept.remove(spare);
             }
@@ -485,16 +486,16 @@ fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'sta
     }
     let mut spans = Vec::new();
     let mut used = 0;
-    for (key, label) in kept {
+    for Hint { key, does, .. } in kept {
         let gap = if spans.is_empty() { 0 } else { 3 };
-        let needed = gap + wide(key) + 1 + wide(label);
+        let needed = gap + wide(key) + 1 + wide(does);
         if used + needed > room {
             break;
         }
         used += needed;
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(Span::styled(key.to_string(), t.strong));
-        spans.push(Span::styled(format!(" {label}"), t.muted));
+        spans.push(Span::styled(format!(" {does}"), t.muted));
     }
     spans
 }

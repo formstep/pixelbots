@@ -7,14 +7,14 @@
 
 mod overview;
 
-pub use overview::{Group, Grouped, has_ended, is_spent};
+pub use overview::{Group, Grouped, has_ended};
 
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::routines::RoutineCall;
 use super::screens::Part;
 use super::secrets::SecretCall;
 use super::view::{self, Reading};
-use forge_proto::{Ask, McpServerInfo, RunSummary, UsageSummary};
+use forge_proto::{Ask, McpServerInfo, ProviderLimits, RunSummary, UsageLimits, UsageSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// A line of one of the page's lists.
@@ -66,9 +66,28 @@ pub struct FactoryPage {
     /// What the day's work used, or why that can't be read, once forged
     /// has said.
     pub usage: Option<Result<UsageSummary, String>>,
+    /// How much of your subscriptions' limits is used, the whole Mac's, or
+    /// why forged can't say, once it has answered.
+    pub limits: Option<Result<UsageLimits, String>>,
 }
 
 impl FactoryPage {
+    /// What forged says of your limits. One that doesn't answer leaves what
+    /// it said before, which gets old.
+    pub(super) fn limits_told(&mut self, told: Result<UsageLimits, String>) {
+        if told.is_ok() || !matches!(self.limits, Some(Ok(_))) {
+            self.limits = Some(told);
+        }
+    }
+
+    /// Whose limits are known, or being read.
+    pub fn limits(&self) -> &[ProviderLimits] {
+        match &self.limits {
+            Some(Ok(limits)) => &limits.providers,
+            _ => &[],
+        }
+    }
+
     /// What the day's work used, once it could be read.
     pub fn used(&self) -> Option<&UsageSummary> {
         self.usage.as_ref()?.as_ref().ok()
@@ -86,8 +105,7 @@ impl App {
     pub fn items_of(&self, part: Part) -> Vec<Item> {
         match part {
             Part::Overview => {
-                let now = jiff::Timestamp::now().as_millisecond();
-                let groups = self.overview(now).into_iter();
+                let groups = self.overview().into_iter();
                 groups.flat_map(|group| group.items).collect()
             }
             Part::Bots => {
@@ -196,12 +214,15 @@ impl App {
         match part {
             Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
                 self.routines.opened();
-                vec![
+                let mut effects = vec![
                     Effect::Request(Request::LoadRuns),
                     Self::load_routines(),
                     Effect::Request(Request::LoadUsage),
                     Effect::Request(Request::Secrets(SecretCall::Load)),
-                ]
+                ];
+                let limits = self.shows_limits();
+                effects.extend(limits.then_some(Effect::Request(Request::LoadLimits)));
+                effects
             }
             Part::Runs => {
                 let mut effects = vec![Effect::Request(Request::LoadRuns)];
@@ -211,6 +232,12 @@ impl App {
             Part::Log if self.log.loaded => Vec::new(),
             Part::Log => vec![Effect::Request(Request::LoadLog(self.log.search.clone()))],
         }
+    }
+
+    /// Whether the list with usage's line is on screen. forged reads your
+    /// limits only for whoever asks, so nobody asks from elsewhere.
+    pub(super) fn shows_limits(&self) -> bool {
+        self.screen == Screen::Factory && self.factory.part == Part::Overview
     }
 
     /// Open the list `part` with `item` picked in it, or its first line.

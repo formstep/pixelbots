@@ -609,7 +609,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
   - **now:** the runs that haven't ended, each by its bot: what it's for (its card, the routine that started it, or what it was asked), and how long ago that was asked, or what holds it up; twelve at most, those at work first. An ask itself is in Waiting.
   - **next:** the routines a schedule starts next and whom each starts, five at most: none while they're paused, off or another Mac's, nor today once the factory's budget is used. A routine's own budget, or a project whose folder isn't linked, holds it back when it's due.
   - **done lately:** the runs that ended in the last 24 hours, eight at most, each with the first sentence of the last thing its bot wrote, and its number where two would read the same.
-  - **factory:** the way to all there is, each on a page of its own: the **bots** (what each is doing; its newest runs with the card each is on, the routines that start it), the **routines** (what starts each, on/off on this Mac, when it's due, breaker state, what last happened to it), the **connections** (each MCP server: whether bots can use it from this Mac or it waits for your OK, its tools), the **runs** and the **log**; and what the day's work **used** against the daily budget (by bot, by what started it, by card, by day; how many asks waited for you and how long; what failed).
+  - **factory:** the way to all there is, each on a page of its own: the **bots** (what each is doing; its newest runs with the card each is on, the routines that start it), the **routines** (what starts each, on/off on this Mac, when it's due, breaker state, what last happened to it), the **connections** (each MCP server: whether bots can use it from this Mac or it waits for your OK, its tools), the **runs** and the **log**; and what the day's work **used** against the daily budget (by bot, by what started it, by card, by day; how many asks waited for you and how long; what failed), under how much of your subscription's limits is used (§12), which its line warns of from 90%.
 
   A picked run says what it was asked (how that begins, if it's long), why it failed or what its bot wrote last, and its newest steps until it's done. A run has one time wherever it's listed: when it ended, or when it was asked for until then. The page changes nothing: what's yours by key there are stopping a run, a routine's switch, starting one now, and pausing them all.
 - **Runs** and **log** are pages it opens: today's runs, a run's steps, what changed since an interruption, resume or discard; and one searchable timeline of every event (runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts).
@@ -635,9 +635,10 @@ Bots run in **Claude Code**, Anthropic's official CLI, on your own Claude subscr
 - **Tool calls** reach forged through `forged mcp`, which Claude Code starts, and a token made for that session alone, kept in a config file only you can read and never on a command line. A connection with a token may call that session's tools and nothing else; a wrong or finished session's token is refused. Every call takes the path of §8: decided, journaled, asked about, run, redacted.
 - **Asks and budgets** hold the call open: the run gives its slot back until you answer, and the model gets the call's result. If the session ends first, your answer resumes it (`claude --resume`) with a note saying what became of the call. A call cut off by a crash is reported as outcome unknown and never run again.
 - **Your usage limit** makes the run wait (`waiting: provider`, §7.2).
+- **How much of your limits is used** the factory page says (ADR 56): your subscription's, which all your use counts against, also outside Forge. forged reads it from Claude Code's own `/usage`, which its model isn't asked for, only while the page is open and at most every 5 minutes. That session has less than a run's: no tools, no MCP server, no settings, hooks, plugins or project, no bot's words, always the same one prompt, an empty folder of its own, and 30 seconds. Its first event is checked before its answer is read, and its process group ends with it. The answer is input from outside: one that's missing, changed, too long or odd "can't be read". forged keeps each limit's name, percent and reset time, in memory only, and never keeps, logs or sends your account, a cost or extra credits.
 - **Models:** the factory or a bot may name one (`sonnet`, `opus`, a full model id); otherwise Claude Code's default. Forge never picks a model.
 - **Login stays with Claude Code.** Forge never reads its credentials; `/doctor` runs `claude auth status` and shows how you're logged in, never your account. Which `claude` runs comes from your login `PATH`.
-- **For tests**, a fake `claude` speaks the same protocol, refuses to start without the flags that keep a session to Forge's tools, and gets its model's turns from the test (scripted text, tool calls and errors) or plays back a recorded run.
+- **For tests**, a fake `claude` speaks the same protocol, refuses to start without the flags that keep a session to Forge's tools, and gets its model's turns from the test (scripted text, tool calls and errors) or plays back a recorded run. It answers `/usage` too: with made-up numbers, or late, wrongly or not at all as a test says.
 
 ---
 
@@ -725,7 +726,7 @@ Method groups (`group.verb`, paginated lists):
 | git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
 | template | preview, install, update, list |
 | secret | set, list (names, where each is used, whether it's set on this Mac, last used; never values), delete |
-| usage | summary, budgets.get, budgets.set |
+| usage | summary, limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory; not yet for a paired phone), budgets.get, budgets.set |
 | event | query (the log) |
 
 ### 14.3 Crates
@@ -1064,7 +1065,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, reply, created_at)`
 - `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding|roll_call, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
 - `run_messages(run_id, seq, role, content|blob_ref, tool_call_id, created_at)`
-- `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, result_ref, decision_id, usage_json, started_at, finished_at)`
+- `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, output, result, decision_id, usage_json, started_at, finished_at)` (`result` is the `seq` of the run's message with a tool call's result, which is stored only there; `output` is what else there is to say of a step, such as why it failed)
 - `file_changes(id, run_id, project, path, op, before_hash, after_hash, at)`
 - `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
 - `run_grants(run_id, rule_json)`

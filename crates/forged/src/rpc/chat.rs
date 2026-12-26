@@ -294,7 +294,7 @@ impl Said {
                     bot,
                     mode,
                     channel: new.channel,
-                    trigger_message: Some(&id),
+                    message: &id,
                     authorization: Authorization::YouConfirmed,
                     approved: None,
                 };

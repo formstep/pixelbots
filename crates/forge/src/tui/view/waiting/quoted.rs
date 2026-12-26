@@ -12,8 +12,9 @@ use crate::tui::view::Theme;
 use crate::tui::view::ask::{Room, card, card_less_a_row};
 use crate::tui::view::chat::{MEASURE, news, shows_whole, written};
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, tail_cut, wrap};
+use crate::tui::view::text::{tail_cut, wrap};
 use forge::text::{clean, place};
+use forge::when::clock;
 use forge_proto::{ApprovalInfo, CardNews, LastSaid};
 
 /// The message an ask is about.

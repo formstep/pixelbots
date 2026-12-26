@@ -8,7 +8,7 @@
 
 use super::links::{link, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{clock, day, day_label, left_out, tail_cut, wrap};
+use super::text::{left_out, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme, avatar, inside, roomy};
 use crate::tui::app::{App, Connection, Focus};
 use crate::tui::overview::{Entry, Quiet};
@@ -16,6 +16,7 @@ use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::cards;
 use forge::columns::wide;
 use forge::text::clean;
+use forge::when::{clock, date, day};
 use forge_proto::{BotInfo, BotStatus, ProjectInfo};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -227,7 +228,7 @@ fn entry_rows(app: &App, t: &Theme, entry: &Entry<'_>, width: u16) -> Vec<Row> {
         Entry::Project(project) => block(app, t, project, width, room),
         Entry::Quiet(count) => vec![Row::text(MARGIN, format!("{count} quiet"), t.muted)],
         Entry::QuietProject(project) => {
-            let used = used_on(project).map(|day| Span::styled(day, t.muted));
+            let used = used_on(app, project).map(|day| Span::styled(day, t.muted));
             let right = Vec::from_iter(used);
             let name = tail_cut(&clean(&project.name), left_of(&right, room));
             vec![Row::new(
@@ -339,7 +340,7 @@ struct Right {
 /// room for it.
 fn rights(app: &App, t: &Theme, project: &ProjectInfo, width: u16) -> Vec<Right> {
     let is_wide = width >= WIDE;
-    let when = last_used(project).filter(|_| is_wide);
+    let when = last_used(app, project).filter(|_| is_wide);
     let when = when.map(|when| Span::styled(when, t.muted));
     let dot = || Span::styled(" · ", t.muted);
     let at_work = at_work(app, project);
@@ -421,19 +422,18 @@ fn has_bots(app: &App, project: &ProjectInfo) -> bool {
 }
 
 /// When a project was last used: the time today, else the day.
-fn last_used(project: &ProjectInfo) -> Option<String> {
-    let today = day(jiff::Timestamp::now().as_millisecond());
-    if project.last_at_ms > 0 && day(project.last_at_ms) == today {
-        return Some(clock(project.last_at_ms));
+fn last_used(app: &App, project: &ProjectInfo) -> Option<String> {
+    let at = project.last_at_ms;
+    if at > 0 && date(at) == date(app.now_ms) {
+        return Some(clock(at));
     }
-    used_on(project)
+    used_on(app, project)
 }
 
 /// The day a project was last used.
-fn used_on(project: &ProjectInfo) -> Option<String> {
-    let on = day(project.last_at_ms).filter(|_| project.last_at_ms > 0)?;
-    let today = day(jiff::Timestamp::now().as_millisecond())?;
-    Some(day_label(on, today))
+fn used_on(app: &App, project: &ProjectInfo) -> Option<String> {
+    let at = project.last_at_ms;
+    (at > 0).then(|| day(at, app.now_ms))
 }
 
 /// What the page says while it has no project to list. Why they didn't load

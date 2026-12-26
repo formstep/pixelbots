@@ -7,6 +7,7 @@
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
+use super::project::Right;
 use super::to_card::{self, Does, Plan};
 use forge::mentions::mentions;
 use forge::text::card_of;
@@ -70,7 +71,13 @@ impl fmt::Display for About {
         match self {
             Self::Runs(None) => f.write_str(" · runs"),
             Self::Log => f.write_str(" · log"),
-            _ => match self.picked() {
+            Self::Projects
+            | Self::Board(_)
+            | Self::Card(_)
+            | Self::Files
+            | Self::Factory
+            | Self::Runs(Some(_))
+            | Self::Settings => match self.picked() {
                 Some(picked) => write!(f, " · {picked}"),
                 None => Ok(()),
             },
@@ -187,7 +194,10 @@ impl App {
             return None;
         }
         match self.screen {
-            Screen::Chat => self.card_page().map(About::Card),
+            Screen::Chat => match self.right()? {
+                Right::Chat => None,
+                Right::Card(card) => Some(About::Card(card)),
+            },
             Screen::Waiting | Screen::Memory => None,
             Screen::Projects => Some(About::Projects),
             Screen::Board => {
@@ -319,7 +329,13 @@ impl App {
             About::Card(card) => format!("#{card}"),
             About::Board(_) if !self.has_other_boards() => self.picked().into(),
             About::Board(_) if self.board.picked != ALL => self.board.picked.clone(),
-            _ => LEAD_CHAT.into(),
+            About::Projects
+            | About::Board(_)
+            | About::Files
+            | About::Factory
+            | About::Runs(_)
+            | About::Log
+            | About::Settings => LEAD_CHAT.into(),
         }
     }
 
@@ -360,7 +376,13 @@ impl App {
         // Else you've gone on to something else, or write already.
         let there = match about {
             About::Card(card) => self.card_page() == Some(card),
-            _ => self.screen == about.screen(),
+            About::Projects
+            | About::Board(_)
+            | About::Files
+            | About::Factory
+            | About::Runs(_)
+            | About::Log
+            | About::Settings => self.screen == about.screen(),
         };
         let waits = there && self.focus != Focus::Typing;
         match answer {

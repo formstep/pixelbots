@@ -4,7 +4,7 @@
 //! list scrolls. Ready, in progress and review are never cut: that's the work
 //! that goes on.
 
-use super::{App, Lit};
+use super::{App, Group, Lit};
 use crate::tui::panes::LIST_FROM;
 use crate::tui::view;
 use forge_proto::{CardColumn, CardInfo, ColumnInfo};
@@ -21,8 +21,8 @@ pub enum Line<'a> {
     /// A column's heading, with how many cards it has.
     Column(&'a ColumnInfo, usize),
     Card(&'a CardInfo),
-    /// The cards of a column that is cut, which this line counts.
-    More(&'a ColumnInfo, Vec<&'a CardInfo>),
+    /// The rest of a group that is cut, which this line counts.
+    More(Group, Vec<&'a CardInfo>),
 }
 
 impl Line<'_> {
@@ -31,7 +31,7 @@ impl Line<'_> {
         match self {
             Self::Column(..) => None,
             Self::Card(card) => Some(Lit::Card(card.number)),
-            Self::More(column, _) => Some(Lit::More(column.id.clone())),
+            Self::More(group, _) => Some(Lit::More(group.clone())),
         }
     }
 }
@@ -118,21 +118,29 @@ impl<'a> Listing<'a> {
         std::iter::once(Lit::Name).chain(lines)
     }
 
-    /// The id of the column whose counting line stands for card `number`.
-    pub(super) fn column_hiding(&self, number: u64) -> Option<&str> {
+    /// The group whose counting line stands for card `number`.
+    pub(super) fn group_hiding(&self, number: u64) -> Option<&Group> {
         self.lines.iter().find_map(|line| match line {
-            Line::More(column, cards) => {
+            Line::More(group, cards) => {
                 let hides = cards.iter().any(|card| card.number == number);
-                hides.then_some(column.id.as_str())
+                hides.then_some(group)
             }
             Line::Column(..) | Line::Card(_) => None,
         })
     }
 }
 
+/// The first `most` of a group's `items`, and the rest, for a line that counts
+/// them. One alone is never hidden behind a line that takes as much room as it
+/// would.
+fn cut<T>(mut items: Vec<T>, most: usize) -> (Vec<T>, Vec<T>) {
+    let fits = items.len() <= most.saturating_add(1);
+    let rest = items.split_off(if fits { items.len() } else { most });
+    (items, rest)
+}
+
 /// The columns and their cards, the backlog and what's done cut to `most` of
-/// them unless you asked for their rest. One card is never hidden behind a
-/// line that takes as much room as it would.
+/// them unless you asked for their rest.
 fn lines(app: &App, most: usize) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
     for (at, column) in app.board.columns().iter().enumerate() {
@@ -143,13 +151,32 @@ fn lines(app: &App, most: usize) -> Vec<Line<'_>> {
             cards.reverse();
         }
         lines.push(Line::Column(column, cards.len()));
-        let cut = matches!(column.acts_as, CardColumn::Backlog | CardColumn::Done);
-        let cut = cut && !app.is_opened(&column.id) && cards.len() > most.saturating_add(1);
-        let rest = cards.split_off(if cut { most } else { cards.len() });
+        let group = Group::Column(column.id.clone());
+        let gives_way = matches!(column.acts_as, CardColumn::Backlog | CardColumn::Done);
+        let whole = !gives_way || app.is_opened(&group);
+        let (cards, rest) = cut(cards, if whole { usize::MAX } else { most });
         lines.extend(cards.into_iter().map(Line::Card));
         if !rest.is_empty() {
-            lines.push(Line::More(column, rest));
+            lines.push(Line::More(group, rest));
         }
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut;
+
+    #[test]
+    fn a_long_group_is_cut_and_one_item_alone_is_never_the_rest() {
+        let of = |len: usize, most| {
+            let (kept, rest) = cut((1..=len).collect(), most);
+            (kept.len(), rest)
+        };
+        assert_eq!(of(0, 3), (0, vec![]));
+        assert_eq!(of(3, 3), (3, vec![]));
+        assert_eq!(of(4, 3), (4, vec![]), "a line for one takes its room");
+        assert_eq!(of(6, 3), (3, vec![4, 5, 6]));
+        assert_eq!(of(6, usize::MAX), (6, vec![]));
+    }
 }

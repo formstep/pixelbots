@@ -1,7 +1,6 @@
 //! Runs and their life cycle (spec §7.2). Every status change is checked
 //! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
 
-use crate::workflow_runs::WorkflowRun;
 use crate::{Result, StoreError, Tx, counters, json_if_any, named, named_if_any};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
@@ -15,11 +14,13 @@ mod lately;
 mod of_bot;
 mod recovery;
 mod roll_calls;
+mod started_by;
 
 pub use lately::{ended_since, failed_since, last_end_of};
 pub use of_bot::{going_of, last_ended_of};
 pub use recovery::{CUT_OFF, recover_after_crash};
 pub use roll_calls::roll_call;
+pub use started_by::StartedBy;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
@@ -90,25 +91,13 @@ pub struct NewRun<'a> {
     pub authorization: Authorization,
     pub mode: RunMode,
     pub workspace: WorkspaceKind,
-    pub parent: Option<&'a Run>,
-    pub trigger_message: Option<&'a str>,
+    pub started_by: StartedBy<'a>,
     pub config_snapshot: &'a str,
     pub budget_tokens: i64,
     pub project: &'a str,
     pub workspace_path: Option<&'a str>,
     /// The budgets it starts with.
     pub budget: Option<&'a RunBudget>,
-    /// The card it works on, when a card in Ready starts it.
-    pub card: Option<i64>,
-    /// The routine that starts it; a run another run leads to has its
-    /// parent's.
-    pub routine: Option<&'a str>,
-    /// The commit its snapshot is of: see [`Run::at_commit`].
-    pub at_commit: Option<&'a str>,
-    /// The workflow run it's a step of, whose chain it's in, at its depth:
-    /// workflow steps aren't subject to the depth cap (spec §9.2). A run
-    /// another run leads to has its parent's.
-    pub workflow: Option<&'a WorkflowRun>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
@@ -181,15 +170,8 @@ fn must_get(conn: &Connection, id: &str) -> Result<Run> {
 /// Create a run in `queued` with the next run number.
 pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     let number = counters::next(tx, "run")?;
-    let (root_id, parent_id, depth) = match (new.parent, new.workflow) {
-        (Some(p), _) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
-        (None, Some(w)) => (w.root_id.clone(), None, w.depth),
-        (None, None) => (new.id.to_string(), None, 0),
-    };
-    let workflow_run = new
-        .workflow
-        .map(|w| w.id.as_str())
-        .or(new.parent.and_then(|p| p.workflow_run.as_deref()));
+    let by = new.started_by;
+    let chain = by.chain(new.id);
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
@@ -204,21 +186,20 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.authorization.as_str(),
             new.mode.as_str(),
             new.workspace.as_str(),
-            root_id,
-            parent_id,
-            depth,
-            new.trigger_message,
+            chain.root,
+            chain.parent,
+            chain.depth,
+            by.message(),
             new.config_snapshot,
             new.budget_tokens,
             tx.now_ms(),
             new.project,
             new.workspace_path,
             new.budget.map(budget_json).transpose()?,
-            new.card,
-            new.routine
-                .or(new.parent.and_then(|p| p.routine.as_deref())),
-            new.at_commit,
-            workflow_run,
+            by.card(),
+            by.routine(),
+            by.commit(),
+            by.workflow_run(),
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -478,17 +459,12 @@ mod tests {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: WorkspaceKind::None,
-            parent: None,
-            trigger_message: None,
+            started_by: StartedBy::Setup,
             config_snapshot: "snap",
             budget_tokens: 1000,
             project: "shop",
             workspace_path: None,
             budget: None,
-            card: None,
-            routine: None,
-            at_commit: None,
-            workflow: None,
         }
     }
 
@@ -694,14 +670,18 @@ mod tests {
         let (_dir, store) = store().await;
         let ((of_three, newest), _) = store
             .write(5, |tx| {
-                let card = |id, card| NewRun {
-                    card,
+                let card = |id, number| NewRun {
+                    started_by: StartedBy::Card {
+                        number,
+                        message: None,
+                        by: None,
+                    },
                     ..new_run(id)
                 };
-                insert(tx, card("a", Some(3)))?;
-                insert(tx, card("b", None))?;
-                insert(tx, card("c", Some(4)))?;
-                let last = insert(tx, card("d", Some(3)))?;
+                insert(tx, card("a", 3))?;
+                insert(tx, new_run("b"))?;
+                insert(tx, card("c", 4))?;
+                let last = insert(tx, card("d", 3))?;
                 assert_eq!(last.card, Some(3));
                 Ok((of_card(tx.conn(), 3)?, newest_by_card(tx.conn())?))
             })

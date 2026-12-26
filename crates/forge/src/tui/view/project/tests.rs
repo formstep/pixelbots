@@ -6,7 +6,7 @@ use super::*;
 use crate::tui::app::Msg;
 use crate::tui::board::tests::{card, running};
 use crate::tui::keys::asks::tests::{ask, show};
-use crate::tui::project::tests::{SMALL, SMALLEST, cards_of, forty, on, resize};
+use crate::tui::project::tests::{SMALL, SMALLEST, cards_of, column, forty, on, resize};
 use crate::tui::view::tests::{bot, buffer};
 use forge_proto::{BotInfo, RunStatus};
 use ratatui::buffer::Cell;
@@ -128,7 +128,7 @@ fn the_last_row_counts_what_is_out_of_view_and_says_if_it_asks_you() {
     resize(&mut app, SMALL);
     let last = |app: &App| text(&rows(app)[19]);
     assert_eq!(last(&app), "   ↓ 21 more");
-    app.open_rest("backlog");
+    app.open_rest(column("backlog"));
     app.light(Lit::Name);
     assert_eq!(last(&app), "   ↓ 26 more   asks you");
     let accent = Theme::color().accent.fg.expect("a color");
@@ -191,7 +191,7 @@ fn in_the_smallest_window_the_list_or_the_right_side_shows() {
 fn the_name_stands_over_the_list_wherever_its_turned() {
     let mut app = forty();
     resize(&mut app, SMALL);
-    app.open_rest("done");
+    app.open_rest(column("done"));
     app.light(Lit::Card(1));
     assert_eq!(text(&rows(&app)[2]), "   shop");
     assert!(text(&rows(&app)[18]).contains("› #1 Long done"));

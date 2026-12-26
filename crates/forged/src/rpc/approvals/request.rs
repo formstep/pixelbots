@@ -86,7 +86,7 @@ pub(super) async fn answer(
         bot: &ask.bot,
         mode: RunMode::Interactive,
         channel: &ask.channel,
-        trigger_message: Some(&ask.message),
+        message: &ask.message,
         authorization: Authorization::YouApproved,
         approved: Some(id),
     };

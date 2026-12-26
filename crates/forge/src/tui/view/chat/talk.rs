@@ -12,6 +12,7 @@ use super::{HANG, Theme, arrival, card, steps};
 use crate::tui::app::App;
 use crate::tui::folds::Line;
 use crate::tui::messages::{Author, ChatLog, Entry, Older, Spot};
+use crate::tui::project::Right;
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
@@ -36,9 +37,15 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         width,
         level: app.level_here(),
     };
-    if let Some(number) = app.card_page() {
-        return on_card(page, number);
+    match app.right() {
+        Some(Right::Card(number)) => on_card(page, number),
+        Some(Right::Chat) | None => in_a_chat(page),
     }
+}
+
+/// What was said in the open chat, or what stands there while nothing is.
+fn in_a_chat(page: Page<'_>) -> Flow {
+    let Page { app, t, width, .. } = page;
     if app.entries().is_empty() && app.streams_here().next().is_none() {
         return nothing_said(app, t, width);
     }

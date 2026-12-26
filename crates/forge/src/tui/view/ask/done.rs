@@ -7,13 +7,13 @@
 use super::Card;
 use crate::tui::details::Level;
 use crate::tui::view::chat::aside;
-use crate::tui::view::text::clock;
 use forge::arrivals::{COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
 use forge::asks::{
     Act, ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
     stays_words,
 };
 use forge::text::clean;
+use forge::when::clock;
 use forge_proto::{
     ApprovalInfo, DidntComeIn, DoneAsk, DoneBranch, EditedFile, GrantScope, NotInWhy,
 };

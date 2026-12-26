@@ -243,7 +243,7 @@ fn the_footer_says_enter_only_when_it_installs() {
     let names = |app: &App| -> Vec<String> {
         crate::tui::keys::hints(app)
             .into_iter()
-            .map(|(k, _)| k.into_owned())
+            .map(|hint| hint.key.into_owned())
             .collect()
     };
     assert!(names(&shown(preview(1))).contains(&"⏎".to_string()));

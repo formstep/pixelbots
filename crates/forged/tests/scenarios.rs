@@ -74,6 +74,8 @@ mod lead;
 mod lead_overview;
 #[path = "scenarios/leads_place.rs"]
 mod leads_place;
+#[path = "scenarios/limits.rs"]
+mod limits;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]

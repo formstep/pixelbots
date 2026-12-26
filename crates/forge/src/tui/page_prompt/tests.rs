@@ -134,25 +134,42 @@ fn says_tab(app: &App) -> bool {
     hint_line(app).contains(write)
 }
 
+/// The examples of each kind of [`About`], in one list. The kinds are a
+/// `match` too: one that isn't here, or has no example, doesn't compile.
+macro_rules! examples {
+    ($($kind:pat => [$($example:expr),+],)+) => {{
+        let _every_kind = |about: About| match about {
+            $($kind => {})+
+        };
+        $($(assert!(matches!($example, $kind), "{:?} is another kind's", $example);)+)+
+        [$($($example),+),+]
+    }};
+}
+
 /// forged tells this line from what you wrote (`forge_core::chat::stop`), so
 /// `@all stop` is a stop from a page too.
 #[test]
 fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
-    let written = [
-        About::Projects,
-        About::Board(None),
-        About::Board(Some(61)),
-        About::Files,
-        About::Factory,
-        About::Runs(None),
-        About::Runs(Some(152)),
-        About::Log,
-        About::Settings,
-    ];
-    assert_eq!(
-        written.map(|about| about.to_string()),
-        forge_testkit::PAGE_LINES
-    );
+    let examples = examples! {
+        About::Projects => [About::Projects],
+        About::Board(_) => [About::Board(None), About::Board(Some(61))],
+        About::Card(_) => [About::Card(64)],
+        About::Files => [About::Files],
+        About::Factory => [About::Factory],
+        About::Runs(_) => [About::Runs(None), About::Runs(Some(152))],
+        About::Log => [About::Log],
+        About::Settings => [About::Settings],
+    };
+    // What's written on a card's own page has none: the card says it.
+    let lines = examples.into_iter().filter_map(|about| {
+        let message = Outgoing {
+            about: Some(about),
+            ..Outgoing::in_chat("all", "split it")
+        };
+        let whole = message.whole();
+        whole.strip_prefix("split it\n").map(String::from)
+    });
+    assert_eq!(lines.collect::<Vec<_>>(), forge_testkit::PAGE_LINES);
 }
 
 /// What `⏎` posts at once, or asks forged about first.

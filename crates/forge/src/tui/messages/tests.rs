@@ -382,6 +382,7 @@ fn no_message_shows_twice_or_out_of_order_whatever_comes_meanwhile() {
 #[test]
 fn a_line_written_before_the_messages_load_stands_after_those_from_before_it() {
     let mut app = with_bots();
+    app.now_ms = 1_000;
     app.note("a line of the TUI's own");
     read(&mut app, 450);
     let own = app.entries().iter().position(|e| e.seq.is_none());

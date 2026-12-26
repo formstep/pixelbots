@@ -8,9 +8,15 @@ use crate::tui::view::factory::tests::{acme, noon, usage};
 use forge_proto::{RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary};
 use forge_testkit::overview::{LATELY_MS, LOOKED_AT_MS, TRIES, Try};
 
+fn at_noon() -> App {
+    let mut app = with_bots();
+    app.now_ms = noon();
+    app
+}
+
 /// The runs in `group` at noon, of an app that has only `runs`.
 fn numbers(runs: Vec<RunSummary>, group: Group) -> Vec<u64> {
-    let mut app = with_bots();
+    let mut app = at_noon();
     app.update(Msg::Runs(runs));
     let number = |item| match item {
         Item::Run(number) => Some(number),
@@ -20,7 +26,7 @@ fn numbers(runs: Vec<RunSummary>, group: Group) -> Vec<u64> {
 }
 
 fn items(app: &App, group: Group) -> Vec<Item> {
-    let groups = app.overview(noon()).into_iter();
+    let groups = app.overview().into_iter();
     let mut found = groups.filter(|g| g.group == group);
     found.next().map(|g| g.items).unwrap_or_default()
 }
@@ -146,7 +152,7 @@ fn next_are_the_routines_that_will_start_the_first_one_first() {
         routine("on-a-commit", RoutineSwitch::On),
     ]);
     let next = |list: RoutineList, spent: bool| {
-        let mut app = with_bots();
+        let mut app = at_noon();
         let mut used = usage();
         if spent {
             used.today.tokens = used.daily_tokens;
@@ -174,7 +180,7 @@ fn next_are_the_routines_that_will_start_the_first_one_first() {
 /// A routine that switched itself off tells of the runs that made it.
 #[test]
 fn a_tripped_routine_stands_for_its_failed_runs() {
-    let mut app = with_bots();
+    let mut app = at_noon();
     let by = |number, routine: &str| RunSummary {
         routine: Some(routine.into()),
         ..at(number, RunStatus::Failed, HOUR)
@@ -190,12 +196,12 @@ fn a_tripped_routine_stands_for_its_failed_runs() {
 /// A busy day leaves the page one to look over: the rest is a page away.
 #[test]
 fn only_the_first_of_many_are_listed() {
-    let mut app = with_bots();
+    let mut app = at_noon();
     let ended = (1..=30).rev().map(|n| at(n, RunStatus::Completed, HOUR));
     app.update(Msg::Runs(ended.collect()));
     let many = (1..=9).map(|n| due(&format!("r{n}"), RoutineSwitch::On, n * HOUR));
     app.update(Msg::Routines(RoutinesMsg::Listed(listed(many.collect()))));
-    let groups = app.overview(noon());
+    let groups = app.overview();
     let of = |group| {
         let found = groups.iter().find(|g| g.group == group).expect("listed");
         (found.items.len(), found.more)
@@ -218,7 +224,7 @@ fn what_was_left_and_what_failed_dont_fill_the_page() {
     assert_eq!(going[..4], [1, 2, 40, 39]);
     assert_eq!(going.len(), NOW);
 
-    let mut app = with_bots();
+    let mut app = at_noon();
     let failed = (1..=30).rev().map(|n| RunSummary {
         card: Some(n),
         ..at(n, RunStatus::Failed, HOUR)
@@ -226,7 +232,7 @@ fn what_was_left_and_what_failed_dont_fill_the_page() {
     app.update(Msg::Runs(failed.collect()));
     let tripped = routine("heal", RoutineSwitch::Tripped);
     app.update(Msg::Routines(RoutinesMsg::Listed(listed(vec![tripped]))));
-    let groups = app.overview(noon());
+    let groups = app.overview();
     let look = groups.iter().find(|g| g.group == Group::Look);
     let look = look.expect("listed");
     assert_eq!(look.items.last(), Some(&Item::Routine("heal".into())));

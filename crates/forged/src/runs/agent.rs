@@ -54,6 +54,10 @@ use std::sync::Arc;
 pub const UNKNOWN_OUTCOME: &str =
     "Forge stopped while this was running; check the state before retrying.";
 
+/// What a call that would write with its result is told in a run that has
+/// ended.
+const RUN_ENDED: &str = "This run has ended; nothing was written.";
+
 /// What the model is told about a file or command call in a run whose
 /// project has no folder.
 const NO_FOLDER: &str = "This run's project has no folder to work in; the person can link one \
@@ -479,7 +483,8 @@ impl Agent {
     /// Store a call's result: make its board write, finish its step, record
     /// the file it touched, and add the result to the conversation, in one
     /// transaction. Every tool result reaches the model, the journal and
-    /// the log through here.
+    /// the log through here. A run that has ended by then writes nothing
+    /// more.
     async fn answer(
         &mut self,
         step: Option<Started>,
@@ -508,8 +513,12 @@ impl Agent {
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 let mut queued = Vec::new();
+                // Your cancel may have ended the run since the call was let
+                // through. What the call did already is still recorded below.
+                let ended = runs::get(tx.conn(), &run_id)?.is_none_or(|r| r.status.is_terminal());
                 // Written with its result, so once or not at all (§16.4).
                 let (said, ok) = match &write {
+                    Some(_) if ended => (RUN_ENDED.to_string(), false),
                     Some(Write::Board(w)) => {
                         let applied =
                             tools::board::apply(tx, ids.as_ref(), w, &secrets, cards.as_ref())?;
@@ -534,8 +543,9 @@ impl Agent {
                 } else {
                     StepStatus::Failed
                 };
+                let result = journal::append(tx, &run_id, &message)?;
                 if let Some(step) = step {
-                    steps::finish(tx, &run_id, step.n, status, Some(&message.content))?;
+                    steps::answered(tx, &run_id, step.n, status, result)?;
                     // The log's line for it (spec §10.4), and chat's under
                     // the bot's message.
                     let called = ToolCalled {
@@ -560,7 +570,6 @@ impl Agent {
                     let repo = snap.repo.display().to_string();
                     git_snapshots::record(tx, &snap.to_store(&repo, Some(&run_id), &project))?;
                 }
-                journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
                 let tainted = runs::tainted(tx.conn(), &run_id)?;
                 Ok(((message, ok, tainted), queued))
@@ -760,3 +769,6 @@ impl Agent {
 fn shorten(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
+
+#[cfg(test)]
+mod tests;

@@ -7,7 +7,7 @@
 use super::factory;
 use super::panes::{Listing, Panes, Shown};
 use super::rows::Row;
-use super::text::{clock, day, day_label, lasted, short_count, tail_cut, wrap};
+use super::text::{short_count, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::App;
@@ -15,8 +15,8 @@ use crate::tui::factory::has_ended;
 use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
-use forge::routines::near;
 use forge::text::{clean, tilde_home};
+use forge::when::{clock, date, day, lasted, near};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -49,21 +49,17 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         let empty = "No runs yet. Ask a bot something in the chat.";
         return Listing::unpicked(vec![Row::text(MARGIN, empty, t.muted)]);
     }
-    let today = day(jiff::Timestamp::now().as_millisecond());
     let inner = usize::from(width.saturating_sub(MARGIN * 2));
     let mut rows = Vec::new();
     let mut selected = 0;
     let mut shown_day = None;
     for (i, r) in app.runs.iter().enumerate() {
-        let on = day(r.created_at_ms);
+        let on = date(r.created_at_ms);
         if shown_day != Some(on) {
             if !rows.is_empty() {
                 rows.push(Row::blank());
             }
-            let label = match (on, today) {
-                (Some(on), Some(today)) => day_label(on, today),
-                _ => String::new(),
-            };
+            let label = day(r.created_at_ms, app.now_ms);
             rows.push(Row::text(MARGIN, label, t.muted));
             shown_day = Some(on);
         }
@@ -71,7 +67,7 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         if picked {
             selected = rows.len();
         }
-        let mut line = run_line(r, picked, t, inner);
+        let mut line = run_line(app, r, picked, t, inner);
         if picked {
             line = line.marked(PICKED, t.accent);
         }
@@ -111,21 +107,19 @@ pub(super) fn took(r: &RunSummary) -> Option<String> {
 
 /// The time of a run's line, under the day it was asked for: with the day it
 /// ended if that's another one.
-fn time(r: &RunSummary) -> String {
+fn time(app: &App, r: &RunSummary) -> String {
     let at = time_of(r);
-    let (on, today) = (day(at), day(jiff::Timestamp::now().as_millisecond()));
-    match (on, today) {
-        (Some(on), Some(today)) if Some(on) != day(r.created_at_ms) => {
-            format!("{} {}", day_label(on, today), clock(at))
-        }
-        _ => clock(at),
+    if date(at) == date(r.created_at_ms) {
+        clock(at)
+    } else {
+        format!("{} {}", day(at, app.now_ms), clock(at))
     }
 }
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
-fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
+fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
-    let time = time(r);
+    let time = time(app, r);
     let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
     } else {
@@ -242,7 +236,7 @@ impl<'a> Detail<'a> {
         };
         let cut = [clean(&r.bot), came(app, r)].into_iter();
         let cut = cut.filter(|words| !shown.says(words));
-        let facts: Vec<String> = cut.chain(lasts(r)).chain(facts(r, detail)).collect();
+        let facts: Vec<String> = cut.chain(lasts(app, r)).chain(facts(r, detail)).collect();
         if !facts.is_empty() {
             said(&mut top, &facts.join(" · "), t.muted);
         }
@@ -430,9 +424,8 @@ pub(super) fn tainted(r: &RunSummary) -> String {
 
 /// How long a run took, or since when it stands still if that isn't when it
 /// was asked for. What became of it, its line in the list says.
-fn lasts(r: &RunSummary) -> Option<String> {
-    let now = jiff::Timestamp::now().as_millisecond();
-    let (asked, since) = (near(r.created_at_ms, now), near(r.updated_at_ms, now));
+fn lasts(app: &App, r: &RunSummary) -> Option<String> {
+    let [asked, since] = [r.created_at_ms, r.updated_at_ms].map(|at| near(at, app.now_ms));
     match r.status {
         RunStatus::Waiting | RunStatus::Suspended | RunStatus::Interrupted => {
             (since != asked).then(|| format!("since {since}"))

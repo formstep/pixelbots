@@ -16,11 +16,12 @@ mod steps;
 mod talk;
 mod top;
 
-use super::ask::{Room, Start, card_in_chat};
+use super::ask::{self, Room, Start, card_in_chat};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
+use super::on_rule::AtRight;
 use super::project;
 use super::rows::{Row, paint_targets};
 use super::words::HANG;
@@ -30,6 +31,7 @@ use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::list_width;
+use crate::tui::project::Right;
 use crate::tui::spots::{Pane, Target};
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
@@ -189,7 +191,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if list.width > 0 {
         project::beside(frame, app, t, [list, edge]);
     }
-    said_in(frame, app, t, [area, main]);
+    messages(frame, app, t, main);
 }
 
 /// Whether the open card's page cuts its labels in a screen whose body is
@@ -200,43 +202,23 @@ pub(super) fn cuts_labels(app: &App, area: Rect) -> bool {
     card.is_some_and(|card| card::cuts_labels(app, &theme(app), card, width))
 }
 
-/// The place you're in, in the `main` part of a screen's `area`.
-fn said_in(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, main]: [Rect; 2]) {
-    messages(frame, app, t, main);
-    if let Some(words) = newer(app, t, area) {
-        // On the rule under the chat: the prompt's, or the footer's.
-        let under = Rect {
-            y: main.bottom(),
-            height: 1,
-            ..main
-        };
-        let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
-        let at = Rect {
-            x: under.right().saturating_sub(MARGIN + width).max(under.x),
-            width,
-            ..under
-        };
-        let at = at.intersection(under).intersection(frame.area());
-        frame.render_widget(words, at);
-        app.spots.note(at, Target::Newest);
-    }
-}
-
 /// That there's more below what you read in a chat screen whose body is
-/// `area`, and the key that goes there, with a blank each side; none at the
+/// `area`, and the key that goes there, for the rule under it; none at the
 /// newest message.
-pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
+pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<AtRight> {
     // Held still to select text in, the chat goes on after by itself.
     if !app.shows_a_place() || app.chat_is_held() {
         return None;
     }
     let (flow, height) = flow_in(app, area);
     let key = if app.end_is_newest() { "end" } else { "pgdn" };
-    flow.more_below(app.chat_place(), height).then(|| {
-        Line::from(vec![
-            Span::styled(" ↓ newer messages ", t.accent),
-            Span::styled(format!("{key} "), t.muted),
-        ])
+    flow.more_below(app.chat_place(), height).then(|| AtRight {
+        words: Line::from(vec![
+            Span::styled("↓ newer messages ", t.accent),
+            Span::styled(key, t.muted),
+        ]),
+        click: Some(Target::Newest),
+        after: MARGIN,
     })
 }
 
@@ -296,16 +278,28 @@ impl Parts {
         let mut head = vec![Row::blank(); usize::from(top_pad)];
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
-        if let Some(card) = app.card_page() {
-            head.extend(card::head(app, t, card, width));
-        } else {
-            let beside = if main.x > 0 {
-                Beside::List
-            } else {
-                Beside::Nothing
-            };
-            let left = usize::from(inner.height.saturating_sub(top_pad));
-            head.extend(top(app, t, beside, width.min(measure), left));
+        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let ask = app.card().or_else(|| app.saying_whats_missing());
+        let ask = ask.filter(|_| !form);
+        match app.right() {
+            Some(Right::Card(card)) => {
+                head.extend(card::title(app, t, card, width));
+                // An ask that needs their rows to be whole has them.
+                let under = card::under_title(app, t, card, width);
+                let left = usize::from(inner.height).saturating_sub(head.len() + under.len());
+                if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
+                    head.extend(under);
+                }
+            }
+            Some(Right::Chat) | None => {
+                let beside = if main.x > 0 {
+                    Beside::List
+                } else {
+                    Beside::Nothing
+                };
+                let left = usize::from(inner.height.saturating_sub(top_pad));
+                head.extend(top(app, t, beside, width.min(measure), left));
+            }
         }
         // Messages stand apart from what's over them, if anything is.
         let apart = u16::from(head.len() > usize::from(top_pad));
@@ -313,7 +307,6 @@ impl Parts {
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
         let room_asked = usize::from(inner.height.saturating_sub(fixed));
-        let form = app.install_form().is_some() || app.launch_form().is_some();
         let most = room_asked.saturating_sub(usize::from(form));
         let Shown {
             rows: asked,
@@ -321,9 +314,7 @@ impl Parts {
         } = match (app.install_form(), app.launch_form()) {
             (Some(form), _) => install::window(form, body.width, most, t).into(),
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
-            (None, None) => app
-                .card()
-                .or_else(|| app.saying_whats_missing())
+            (None, None) => ask
                 .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
                 .into(),
@@ -387,8 +378,9 @@ impl Parts {
 /// asks for is above. What came of a key may need more rows than the reason
 /// has: it takes the next one too, and the text's first ones.
 fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
-    if app.card_page().is_none() {
-        return Vec::new();
+    match app.right() {
+        Some(Right::Card(_)) => {}
+        Some(Right::Chat) | None => return Vec::new(),
     }
     let reason = parts.unopened.len();
     let notice = card::notice(app, t, usize::from(parts.body.width + HANG));

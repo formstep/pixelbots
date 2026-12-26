@@ -1,12 +1,39 @@
-//! `usage.summary` (spec §14.2): what the factory's runs used today and
-//! this week, on this Mac's days.
+//! `usage.*` (spec §14.2): what the factory's runs used today and this
+//! week, on this Mac's days, and how much of your subscription's limits is
+//! used on the whole Mac.
 
 use super::{Failure, host, loaded, wire};
 use crate::daemon::Daemon;
-use forge_proto::{FactoryParams, UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
+use crate::limits::{Limit, Limits};
+use forge_proto::{
+    FactoryParams, LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, Used, UsedBy,
+    UsedInDay, UsedOnCard,
+};
 use forge_store::usage;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Zoned};
+use std::sync::Arc;
+
+/// What was last read of the limits, at once: a read that's due goes on in
+/// the background.
+pub fn limits(daemon: &Arc<Daemon>) -> UsageLimits {
+    let kept = Limits::look(daemon);
+    let limit = |limit: Limit| UsageLimit {
+        name: limit.name,
+        percent: limit.percent,
+        resets_at_ms: limit.resets_at_ms,
+    };
+    UsageLimits {
+        providers: vec![ProviderLimits {
+            name: "Claude".into(),
+            read: kept.read.map(|read| LimitsRead {
+                at_ms: read.at_ms,
+                limits: read.limits.into_iter().map(limit).collect(),
+            }),
+            unread: kept.unread.map(|why| why.to_string()),
+        }],
+    }
+}
 
 pub async fn summary(daemon: &Daemon, p: FactoryParams) -> Result<UsageSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;

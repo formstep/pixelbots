@@ -135,6 +135,8 @@ impl App {
 mod fit;
 #[cfg(test)]
 mod held;
+#[cfg(test)]
+mod silent;
 
 #[cfg(test)]
 pub(crate) mod tests;

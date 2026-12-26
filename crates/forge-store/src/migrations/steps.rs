@@ -761,8 +761,28 @@ pub(super) const MIGRATIONS: &[&str] = &[
     -- Cards in Ready that start once your checkout is on a branch.
     CREATE TABLE cards_held (card INTEGER PRIMARY KEY REFERENCES cards(number));
     ",
+    // 46: a tool's result is kept once, as the message that gave it to the
+    // model; its step names that message by its number. A step's copy goes
+    // only where a result after its call has the very same text. The call's
+    // message is the number in its key, `<run>/<message>/<place>`, and its
+    // result is one of the next few, so few are read: they can be large. In
+    // one UPDATE, as each would write the copies anew.
+    r"
+    ALTER TABLE run_steps ADD COLUMN result INTEGER; -- a run_messages.seq
+    UPDATE run_steps SET result = told.seq, output = NULL
+        FROM (SELECT s.run_id, s.n,
+                (SELECT m.seq FROM run_messages m
+                 WHERE m.run_id = s.run_id
+                    AND m.seq > CAST(substr(s.idempotency_key, length(s.run_id) + 2) AS INTEGER)
+                    AND m.role = 'tool' AND m.content = s.output
+                 ORDER BY m.seq LIMIT 1) AS seq
+            FROM run_steps s
+            WHERE s.kind = 'tool_call' AND s.output IS NOT NULL) AS told
+        WHERE told.seq IS NOT NULL
+            AND run_steps.run_id = told.run_id AND run_steps.n = told.n;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 45;
+pub const SCHEMA_VERSION: u32 = 46;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

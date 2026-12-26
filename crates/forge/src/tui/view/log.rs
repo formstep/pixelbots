@@ -2,11 +2,12 @@
 //! words, newest at the bottom, the selected one on a highlighted row.
 
 use super::rows::{Row, paint, paint_targets};
-use super::text::{cell, clock_seconds, tail_cut};
+use super::text::{cell, tail_cut};
 use super::{MARGIN, PICKED, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
 use crate::tui::spots::{List, Listed};
+use forge::when::clock_seconds;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;

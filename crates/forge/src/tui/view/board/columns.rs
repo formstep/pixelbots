@@ -6,7 +6,7 @@
 
 use super::{Theme, said, state_now, state_style};
 use crate::tui::app::App;
-use crate::tui::keys::ASK;
+use crate::tui::keys::ask;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint, paint_targets};
@@ -101,7 +101,7 @@ fn asks(app: &App, t: &Theme) -> Row {
     let who = app.lead();
     let who = who.map_or_else(|| "a bot".into(), |lead| app.shown_as(lead));
     let asks = Span::styled(format!(" asks {who} for a card"), t.muted);
-    Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks])
+    Row::new(MARGIN, vec![Span::styled(ask().key, t.strong), asks])
 }
 
 /// Which of `all` columns show in `width` cells: as many as fit, keeping the
