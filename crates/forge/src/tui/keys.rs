@@ -349,11 +349,11 @@ impl App {
             effects.extend(commands::run(self, command));
             return effects;
         }
-        // A card's number and nothing else: you're going to it, not
-        // telling the chat its number.
-        if let Some(card) = self.card_alone(&text) {
+        // A card's number or a project's name and nothing else: you're going
+        // to it, not telling the chat.
+        if let Some(named) = self.named_alone(&text) {
             self.composer.clear();
-            return self.open_card(card);
+            return self.open_named(&named);
         }
         let message = match self.outgoing() {
             Ok(message) => message,

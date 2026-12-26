@@ -1,6 +1,6 @@
 //! Cards named in chat (spec §6.2): `#62` in a message is the card with
 //! that number. Here is what counts as naming one, what `#` completes to
-//! while you write (cards and projects), and how a named card is opened.
+//! while you write (cards and projects), and how what's named is opened.
 //! Everything is read from the board the TUI already has;
 //! nothing here calls forged for a card it wasn't asked to open.
 
@@ -18,6 +18,23 @@ pub fn named(text: &str) -> Vec<(Range<usize>, u64)> {
     card_spans(text)
 }
 
+/// What a `#` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    Card(u64),
+    Project(String),
+}
+
+impl Named {
+    /// What Enter does with it, as the footer says it.
+    pub fn opens(&self) -> &'static str {
+        match self {
+            Self::Card(_) => "open the card",
+            Self::Project(_) => "open the project",
+        }
+    }
+}
+
 impl App {
     /// Whether a board you can look at has card `number`.
     fn known(&self, number: u64) -> bool {
@@ -30,15 +47,26 @@ impl App {
         named(text).into_iter().filter_map(known).collect()
     }
 
-    /// The card `text` names and nothing else, if there's one: what Enter
-    /// opens instead of sending.
-    pub fn card_alone(&self, text: &str) -> Option<u64> {
+    /// What `text` names and nothing else, if it's there: what Enter opens
+    /// instead of sending.
+    pub fn named_alone(&self, text: &str) -> Option<Named> {
         let text = text.trim();
-        let number = match named(text).as_slice() {
-            [(range, number)] if range.len() == text.len() => *number,
-            _ => return None,
-        };
-        self.known(number).then_some(number)
+        if let [(range, number)] = named(text).as_slice()
+            && range.len() == text.len()
+        {
+            return self.known(*number).then_some(Named::Card(*number));
+        }
+        let project = self.projects.named(text.strip_prefix('#')?)?;
+        Some(Named::Project(project.name.clone()))
+    }
+
+    /// Show what was named alone: a card, or a project as the page of all of
+    /// them opens it.
+    pub(super) fn open_named(&mut self, named: &Named) -> Vec<Effect> {
+        match named {
+            Named::Card(number) => self.open_card(*number),
+            Named::Project(name) => self.go_to_project(name),
+        }
     }
 
     /// Show card `number`. One that isn't found may be on a board that isn't
@@ -124,7 +152,7 @@ mod tests {
     use crate::tui::app::{Msg, Request};
     use crate::tui::board::tests::{arrives, board};
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
-    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
     use crate::tui::projects::tests::{listed, project, shop};
     use forge_proto::{Actor, CardColumn, CardDetail, LEAD_CHAT};
     use ratatui::crossterm::event::KeyCode;
@@ -264,8 +292,8 @@ mod tests {
         boards[2].numbers = vec![7, 8];
         app.update(Msg::Board(BoardMsg::Boards(boards)));
         assert_eq!(app.links("see #7, #61, #9 and #777"), [4..6, 8..11]);
-        assert_eq!(app.card_alone("#7"), Some(7));
-        assert_eq!(app.card_alone("#9"), None);
+        assert_eq!(app.named_alone("#7"), Some(Named::Card(7)));
+        assert_eq!(app.named_alone("#9"), None);
 
         let effects = app.open_card(7);
         assert_eq!((app.in_project(), app.card_page()), (Some("web"), Some(7)));
@@ -414,5 +442,58 @@ mod tests {
                 "{text}: {effects:?}"
             );
         }
+    }
+
+    /// Anything but a project's whole name is sent, or filled in, as before.
+    #[test]
+    fn enter_on_a_project_alone_opens_it_as_the_page_of_all_projects_does() {
+        let mut app = with_cards();
+        type_text(&mut app, "#launc");
+        assert!(hint_line(&app).contains("⏎ complete"), "half a name");
+        type_text(&mut app, "h");
+        assert!(app.completion().is_some(), "its row stays");
+        let says = hint_line(&app);
+        assert!(says.contains("⏎ open the project"), "{says}");
+        let effects = press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            (app.screen, app.in_project()),
+            (Screen::Project, Some("launch"))
+        );
+        assert!(app.composer.is_empty());
+        let sends = |effects: &[Effect]| {
+            let mut effects = effects.iter();
+            effects.any(|e| matches!(e, Effect::Request(Request::Post(_))))
+        };
+        assert!(!sends(&effects), "{effects:?}");
+        let mut listed = with_cards();
+        listed.go_to_project("launch");
+        assert_eq!((app.at(), app.focus), (listed.at(), listed.focus));
+
+        // Another row picked goes in; so written out it opens.
+        let mut app = with_cards();
+        app.update(listed_with_a_longer_name());
+        type_text(&mut app, "#launch");
+        press(&mut app, KeyCode::Down);
+        assert!(hint_line(&app).contains("⏎ complete"));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.composer.text(), "#launch-day ");
+        assert!(hint_line(&app).starts_with("⏎ open the project"));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.in_project(), Some("launch-day"));
+
+        for text in ["#lunch", "#launch is late"] {
+            let mut app = with_cards();
+            app.composer = text.into();
+            assert!(sends(&press(&mut app, KeyCode::Enter)), "{text}");
+            assert_eq!(app.screen, Screen::Chat, "{text}");
+        }
+    }
+
+    fn listed_with_a_longer_name() -> Msg {
+        listed(vec![
+            shop(&[]),
+            project("launch-day", &[]),
+            project("launch", &[]),
+        ])
     }
 }

@@ -8,6 +8,7 @@ use super::project_files;
 use super::stops::Stops;
 use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
+use crate::tui::cards::Named;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
@@ -155,14 +156,19 @@ fn form(app: &App) -> Vec<Hint> {
 /// The keys of the completion list: the same four, Enter by what it
 /// would do with what you've typed.
 fn completing(app: &App, what: What) -> Vec<Hint> {
-    let opens = app.completing.picked.is_none() && app.card_alone(app.composer.text()).is_some();
+    let picked = app.completing.picked.is_some();
+    let alone = app.named_alone(app.composer.text()).filter(|_| !picked);
+    let opens = alone.filter(|_| what == What::References);
     let enter = match what {
         What::Commands | What::Arguments | What::Shell => "run",
-        What::References if opens => "open the card",
-        What::Mentions | What::References => "complete",
+        What::Mentions | What::References => opens.as_ref().map_or("complete", Named::opens),
     };
     let mut keys = fixed(&[("↑/↓", "select"), ("tab", "fill in"), ("⏎", enter)]);
-    keys.push(hint::way_out(app, "close"));
+    keys.push(match opens {
+        // What `⏎` does then is said nowhere else, so it stays the longest.
+        Some(_) => Hint::new("esc", "close"),
+        None => hint::way_out(app, "close"),
+    });
     keys
 }
 
@@ -193,10 +199,8 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
         }
         _ => {
             // How to move comes second: a narrow footer keeps it.
-            let enter = match app.card_alone(app.composer.text()) {
-                Some(_) => "open the card",
-                None => "send",
-            };
+            let alone = app.named_alone(app.composer.text());
+            let enter = alone.as_ref().map_or("send", Named::opens);
             let mut keys = vec![Hint::new("⏎", enter)];
             if in_project && crate::tui::view::chat_scrolls(app) {
                 keys.push(Hint::new("pgup/pgdn", "read"));
