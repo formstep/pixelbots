@@ -308,17 +308,12 @@ pub(crate) mod testing {
                 authorization: Authorization::YouConfirmed,
                 mode: RunMode::Interactive,
                 workspace: WorkspaceKind::Checkout,
-                parent: None,
-                trigger_message: None,
+                started_by: runs::StartedBy::Setup,
                 config_snapshot: "snap",
                 budget_tokens: 1000,
                 project: "shop",
                 workspace_path: Some("/p"),
                 budget: None,
-                card: None,
-                routine: None,
-                at_commit: None,
-                workflow: None,
             },
         )
     }

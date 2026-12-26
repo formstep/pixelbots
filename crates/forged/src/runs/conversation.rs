@@ -9,20 +9,18 @@
 //! Forge knows of its bot's work; and for the factory's lead, how the whole
 //! factory is ([`overview`]).
 //! The memories and notes it's given with them are [`Opening`]'s. A run
-//! queued with its seed ([`super::queue`]), as a card's own is, has a journal
-//! from the start.
+//! queued with its opening ([`Opening::queue`]), as a card's own is, has a
+//! journal from the start.
 
-use super::opening::Opening;
+use super::opening::{Basis, Opening};
 use super::{journal, trust};
 use crate::context::{self, overview};
 use crate::daemon::Daemon;
-use crate::host::FactoryHost;
+use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
-use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::{Place, Visibility, card_refs};
 use forge_core::config::{Bot, Factory};
-use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::{ChatMessage, Role};
 use forge_store::cards::{Authors, Card};
@@ -30,6 +28,7 @@ use forge_store::messages::{self, Message};
 use forge_store::projects::Projects;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError, Tx, run_messages};
+use std::sync::Arc;
 
 /// The conversation `run` goes on from, with the run set running: its
 /// journal, started now if it has none.
@@ -37,9 +36,9 @@ pub async fn start(
     daemon: &Daemon,
     host: &FactoryHost,
     run: &Run,
-    factory: &Factory,
-    bot: &Bot,
+    loaded: &Arc<Loaded>,
 ) -> Result<Vec<ChatMessage>, StoreError> {
+    let factory = &loaded.factory;
     let run_id = run.id.clone();
     let stored = host
         .store
@@ -79,14 +78,10 @@ pub async fn start(
         .store
         .read(move |c| Read::of(c, &asked, reader))
         .await?;
-    let you = daemon.me.handle();
-    let mut first = read.first(run, factory, &projects, bot, you.as_ref());
-    // Its memories are found for the message that asked it.
     let secrets = redaction::for_factory(daemon, host).await;
-    if let Some(opening) = overview::opening(daemon, host, factory, run, &secrets).await? {
-        // After its instructions, before what it reads of its chat.
-        first.seed.insert(first.seed.len().min(1), opening);
-    }
+    let overview = overview::opening(daemon, host, factory, run, &secrets).await?;
+    let bot = loaded.bot(&run.bot)?;
+    let mut first = read.first(run, &projects, bot, overview);
     if run.mode == RunMode::RollCall {
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
         let known = context::at_work(host, factory, id, now_ms, &secrets).await?;
@@ -94,9 +89,22 @@ pub async fn start(
         first.after.push(ChatMessage::user(asked));
         first.sources.extend(known.sources);
     }
-    let run = run.clone();
-    host.write(daemon.now_ms(), move |tx| first.open(tx, &run, &secrets))
-        .await
+    let (run, loaded, you) = (run.clone(), Arc::clone(loaded), daemon.me.handle());
+    host.write(daemon.now_ms(), move |tx| {
+        let basis = Basis {
+            factory: &loaded.factory,
+            bot: loaded.bot(&run.bot)?,
+            mode: run.mode,
+            work: context::Work::on(&projects, &run.project, run.workspace),
+            you: you.as_ref(),
+            history: &first.history,
+            request: &first.request,
+            secrets: &secrets,
+        };
+        let opening = Opening::of(tx.conn(), &basis)?;
+        first.open(tx, &run, opening)
+    })
+    .await
 }
 
 /// Whether `bot`, asked in `place`, reads what's said there: every bot what's
@@ -160,15 +168,14 @@ impl Read {
         })
     }
 
-    /// What `run` starts from, before its memories and notes: its bot's
-    /// instructions, what it reads, and what it's asked.
+    /// What `run` of `bot` starts from besides what's in every opening: what
+    /// it reads, what it's asked and, for the factory's lead, its `overview`.
     fn first(
         self,
         run: &Run,
-        factory: &Factory,
         projects: &Projects,
         bot: &Bot,
-        you: Option<&Slug>,
+        overview: Option<ChatMessage>,
     ) -> First {
         let Self {
             trigger,
@@ -182,13 +189,6 @@ impl Read {
         if approved {
             history.retain(|m| Some(&m.id) != run.trigger_message.as_ref());
         }
-        let seed = context::seed(
-            factory,
-            bot,
-            &history,
-            context::Work::on(projects, &run.project, run.workspace),
-            you.map(Slug::as_str),
-        );
         // After what it reads: the card it's asked on and those your message
         // names, as they are now, journaled with the rest, so a resumed run
         // reads what it started from.
@@ -197,9 +197,8 @@ impl Read {
         if let Some(text) = context::cards_given(&cards, on, |p| projects.columns(p)) {
             after.push(ChatMessage::user(text));
         }
-        // What it reads that taints it (spec §16.1), marked as it's given.
-        let mut sources = trust::of_messages(&history);
-        sources.extend(trust::of_cards(cards.iter().map(|(card, _)| card)));
+        // What of it taints it (spec §16.1), marked as it's given.
+        let mut sources = trust::of_cards(cards.iter().map(|(card, _)| card));
         // A bot's request you approved (spec §5.5): what it asks, fenced as
         // a bot's words.
         if let Some(m) = trigger
@@ -215,7 +214,8 @@ impl Read {
             after.push(ChatMessage::user(context::setup_again(&setup.skill)));
         }
         First {
-            seed,
+            overview,
+            history,
             after,
             sources,
             told_setup: setup.is_some(),
@@ -224,13 +224,16 @@ impl Read {
     }
 }
 
-/// What a run a message started starts from, ready to be journaled.
+/// What a run a message started starts from, besides its bot's
+/// instructions, memories and notes.
 struct First {
-    /// Its bot's instructions, then what it reads of its chat.
-    seed: Vec<ChatMessage>,
+    /// How the factory is, for its lead.
+    overview: Option<ChatMessage>,
+    /// What it reads of its chat.
+    history: Vec<Message>,
     /// What comes after what it reads.
     after: Vec<ChatMessage>,
-    /// What in those taints the run.
+    /// What in `after` taints the run.
     sources: Vec<String>,
     /// Whether it was told its setup is still open.
     told_setup: bool,
@@ -240,30 +243,27 @@ struct First {
 }
 
 impl First {
-    /// Journal it as `run`'s conversation, with the memories and notes the
-    /// run is given, and set the run running: all of it, or none.
+    /// Begin `run` from `opening` with the rest of what it starts from, and
+    /// set it running: all of it, or none.
     fn open(
         self,
         tx: &mut Tx<'_>,
         run: &Run,
-        secrets: &Redactor,
+        mut opening: Opening,
     ) -> Result<Vec<ChatMessage>, StoreError> {
-        let conn = tx.conn();
-        let mut opening =
-            Opening::new(conn, self.seed, &run.bot, &self.request, run.mode, secrets)?;
+        if let Some(overview) = self.overview {
+            opening.give(overview);
+        }
         for m in self.after {
             opening.push(m);
         }
         opening.read(self.sources);
-        for m in opening.messages() {
-            journal::append(tx, &run.id, m)?;
-        }
-        opening.opened(tx, &run.id, run.number)?;
+        let conversation = opening.begin(tx, run)?;
         if self.told_setup {
             forge_store::setups::told(tx, &run.bot, &run.id)?;
         }
         runs::set_status(tx, &run.id, RunStatus::Running, None, None)?;
-        Ok(opening.into_messages())
+        Ok(conversation)
     }
 }
 
@@ -298,6 +298,7 @@ fn asking(channel: &str, trigger: Option<&Message>) -> Vec<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::Slug;
 
     fn message(author_kind: &str, visibility: Visibility) -> Message {
         Message {

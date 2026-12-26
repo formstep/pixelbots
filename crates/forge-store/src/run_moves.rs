@@ -133,7 +133,7 @@ pub fn settle(tx: &mut Tx<'_>, run_id: &str, looked: Looked) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::{NewRun, insert};
+    use crate::runs::{NewRun, StartedBy, insert};
     use crate::testing::store;
     use forge_core::authz::Authorization;
     use forge_core::run::{RunMode, WorkspaceKind};
@@ -146,17 +146,12 @@ mod tests {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: WorkspaceKind::None,
-            parent: None,
-            trigger_message: None,
+            started_by: StartedBy::Setup,
             config_snapshot: "snap",
             budget_tokens: 1000,
             project: "shop",
             workspace_path: None,
             budget: None,
-            card: None,
-            routine: None,
-            at_commit: None,
-            workflow: None,
         }
     }
 

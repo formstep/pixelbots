@@ -8,7 +8,8 @@ use crate::context::{self, Work};
 use crate::git::branches::Moved;
 use crate::github::PullRequest;
 use crate::host::post_notice;
-use crate::runs::{self, opening::Opening, trust};
+use crate::runs::opening::{Basis, Opening};
+use crate::runs::{self, trust};
 use crate::workflows::{Begin, StartError, Told};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
@@ -23,7 +24,7 @@ use forge_core::workflow::Input;
 use forge_llm::ChatMessage;
 use forge_store::cards::{Authors, Card};
 use forge_store::routines;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{StoreError, Tx};
 
@@ -444,10 +445,7 @@ impl Look {
         let (routine, cause) = (happened.routine, &happened.cause);
         let factory = &self.loaded.factory;
         let id = bot.as_str();
-        let bot = factory
-            .bots
-            .get(bot)
-            .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
+        let bot = self.loaded.bot(id)?;
         let project = self.works_in(happened).as_str();
         let folder = self
             .places
@@ -460,13 +458,18 @@ impl Look {
             WorkspaceKind::None
         };
         let mode = RunMode::Automated;
-        let you = self.you.as_ref().map(Slug::as_str);
         let place = self.told_in(tx, happened)?;
-        let work = Work::on(self.places.projects(), project, workspace);
-        let seed = context::seed(factory, bot, &[], work, you);
-        // Its memories are found for what it's asked to do.
-        let request = &routine.instruction;
-        let mut opening = Opening::new(tx.conn(), seed, id, request, mode, secrets)?;
+        let basis = Basis {
+            factory,
+            bot,
+            mode,
+            work: Work::on(self.places.projects(), project, workspace),
+            you: self.you.as_ref(),
+            history: &[],
+            request: &routine.instruction,
+            secrets,
+        };
+        let mut opening = Opening::of(tx.conn(), &basis)?;
         opening.push(ChatMessage::user(context::automated(
             routine,
             &cause.told,
@@ -484,20 +487,18 @@ impl Look {
             authorization: Authorization::StandingPolicy,
             mode,
             workspace,
-            parent: cause.by.as_deref(),
-            trigger_message: None,
+            started_by: StartedBy::Routine {
+                name: routine.name.as_str(),
+                commit: cause.commit.as_deref(),
+                by: cause.by_run(),
+            },
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
             project,
             workspace_path: folder.and_then(|_| at.to_str()),
-            card: None,
-            routine: Some(routine.name.as_str()),
-            at_commit: cause.commit.as_deref(),
-            workflow: None,
         };
-        let run = runs::queue(tx, new, opening.messages())?;
-        opening.opened(tx, &run.id, run.number)?;
+        let run = opening.queue(tx, new)?;
         let text = format!(
             "the routine `{}` started {id} as run #{}: {}.",
             routine.name, run.number, cause.told

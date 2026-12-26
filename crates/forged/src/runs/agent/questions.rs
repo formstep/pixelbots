@@ -5,14 +5,14 @@
 //! result. So a run driven again finds the run its call started, and never
 //! starts a second one.
 
-use super::super::opening::Opening;
+use super::super::opening::{Basis, Opening};
 use super::{Agent, Gate, Settle};
 use crate::context::{self, Work};
 use crate::tools::questions::{self as tool, AskBotArgs};
 use forge_core::authz::Authorization;
 use forge_core::run::{MessageRole, RunMode, RunStatus, WaitReason};
 use forge_llm::ChatMessage;
-use forge_store::runs::{self, NewRun, Run};
+use forge_store::runs::{self, NewRun, Run, StartedBy};
 use forge_store::{Connection, StoreError, questions, run_messages};
 use std::sync::Arc;
 
@@ -110,44 +110,40 @@ impl Agent {
                         question.bot
                     )));
                 };
-                let you = you.as_ref().map(forge_core::Slug::as_str);
-                let work = Work::on(&projects, &asker.project, asker.workspace);
-                // Its memories are found for the question.
-                let seed = context::seed(factory, bot, &[], work, you);
-                let (to, text) = (&question.bot, &question.text);
                 let mode = RunMode::Question;
-                let mut opening = Opening::new(tx.conn(), seed, to, text, mode, &secrets)?;
+                let basis = Basis {
+                    factory,
+                    bot,
+                    mode,
+                    work: Work::on(&projects, &asker.project, asker.workspace),
+                    you: you.as_ref(),
+                    history: &[],
+                    request: &question.text,
+                    secrets: &secrets,
+                };
+                let mut opening = Opening::of(tx.conn(), &basis)?;
                 opening.push(ChatMessage::user(context::question(
                     &asker.bot,
                     asker.number,
                     &question.text,
                 )));
                 let (budget, budget_tokens) = super::super::budgets_for(factory, &question.bot);
-                let child = super::super::queue(
-                    tx,
-                    NewRun {
-                        id: &child_id,
-                        bot: &question.bot,
-                        channel: &asker.channel,
-                        authorization: Authorization::Question,
-                        mode: RunMode::Question,
-                        workspace: asker.workspace,
-                        parent: Some(&asker),
-                        trigger_message: None,
-                        config_snapshot: &loaded.snapshot,
-                        budget_tokens,
-                        budget: budget.as_ref(),
-                        project: &asker.project,
-                        workspace_path: asker.workspace_path.as_deref(),
-                        card: None,
-                        routine: None,
-                        at_commit: None,
-                        workflow: None,
-                    },
-                    opening.messages(),
-                )?;
+                let new = NewRun {
+                    id: &child_id,
+                    bot: &question.bot,
+                    channel: &asker.channel,
+                    authorization: Authorization::Question,
+                    mode,
+                    workspace: asker.workspace,
+                    started_by: StartedBy::Question(&asker),
+                    config_snapshot: &loaded.snapshot,
+                    budget_tokens,
+                    budget: budget.as_ref(),
+                    project: &asker.project,
+                    workspace_path: asker.workspace_path.as_deref(),
+                };
+                let child = opening.queue(tx, new)?;
                 questions::link(tx, &child.id, &key)?;
-                opening.opened(tx, &child.id, child.number)?;
                 runs::set_status(
                     tx,
                     &asker.id,

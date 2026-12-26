@@ -93,6 +93,7 @@ pub fn asks(conn: &Connection, since_ms: i64) -> Result<(u32, Option<i64>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runs::StartedBy;
     use crate::testing::store;
     use forge_core::authz::Authorization;
     use forge_core::run::{RunMode, WorkspaceKind};
@@ -108,17 +109,16 @@ mod tests {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: WorkspaceKind::None,
-            parent: None,
-            trigger_message: None,
+            started_by: routine.map_or(StartedBy::Setup, |name| StartedBy::Routine {
+                name,
+                commit: None,
+                by: None,
+            }),
             config_snapshot: "snap",
             budget_tokens: 1000,
             project: "shop",
             workspace_path: None,
             budget: None,
-            card: None,
-            routine,
-            at_commit: None,
-            workflow: None,
         }
     }
 

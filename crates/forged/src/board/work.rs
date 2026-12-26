@@ -10,7 +10,8 @@
 use super::Starter;
 use crate::context::{self, said};
 use crate::host::post_notice;
-use crate::runs::{self, opening::Opening};
+use crate::runs;
+use crate::runs::opening::{Basis, Opening};
 use crate::workflows::{Begin, StartError};
 use crate::workplaces::Workplace;
 use forge_core::Slug;
@@ -23,7 +24,7 @@ use forge_core::workflow::{Input, Workflow, Workspace};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, Message};
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{Connection, StoreError, Tx, approvals, card_arrivals};
 
@@ -374,7 +375,6 @@ impl Starter {
     ) -> Result<Run, StoreError> {
         let factory = &self.loaded.factory;
         let id = bot.config.bot.id.as_str();
-        let mode = RunMode::Interactive;
         let opening = self.opening(tx.conn(), card, bot, place, why)?;
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
         let new = NewRun {
@@ -382,24 +382,21 @@ impl Starter {
             bot: id,
             channel: &place_of(card.number),
             authorization: Authorization::YouConfirmed,
-            mode,
+            mode: RunMode::Interactive,
             workspace: place.checkout(),
-            // A bot's card for your request: in that run's chain.
-            parent: self.by.as_ref(),
-            trigger_message: why.message().map(|m| m.id.as_str()),
+            started_by: StartedBy::Card {
+                number: card.number,
+                message: why.message().map(|m| m.id.as_str()),
+                // A bot's card for your request: in that run's chain.
+                by: self.by.as_ref(),
+            },
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
             project: &card.project,
             workspace_path: place.path(),
-            card: Some(card.number),
-            routine: None,
-            at_commit: None,
-            workflow: None,
         };
-        let run = runs::queue(tx, new, opening.messages())?;
-        opening.opened(tx, &run.id, run.number)?;
-        Ok(run)
+        opening.queue(tx, new)
     }
 
     /// What a card's own run starts from: the card as it is now, what was
@@ -412,11 +409,6 @@ impl Starter {
         place: &Workplace,
         why: Why<'_>,
     ) -> Result<Opening, StoreError> {
-        let factory = &self.loaded.factory;
-        let you = self.you.as_ref().map(Slug::as_str);
-        let projects = self.places.projects();
-        let work = context::Work::on(projects, &card.project, place.checkout());
-        let seed = context::seed(factory, bot, &[], work, you);
         let asked = why.message();
         // Its memories are found for the card and what you ask of it.
         let mut request = format!("{}\n{}", card.title, card.description);
@@ -424,8 +416,18 @@ impl Starter {
             request.push('\n');
             request.push_str(&message.text);
         }
-        let (id, mode) = (bot.config.bot.id.as_str(), RunMode::Interactive);
-        let mut opening = Opening::new(conn, seed, id, &request, mode, &self.secrets)?;
+        let projects = self.places.projects();
+        let basis = Basis {
+            factory: &self.loaded.factory,
+            bot,
+            mode: RunMode::Interactive,
+            work: context::Work::on(projects, &card.project, place.checkout()),
+            you: self.you.as_ref(),
+            history: &[],
+            request: &request,
+            secrets: &self.secrets,
+        };
+        let mut opening = Opening::of(conn, &basis)?;
         let authors = cards::authors(conn, card.number)?;
         let said = said::on_card(conn, card.number, None, asked.map(|m| m.id.as_str()))?;
         let task = context::card_task(card, &authors, &said.text);

@@ -809,7 +809,7 @@ mod tests {
                     tx,
                     runs::NewRun {
                         authorization: Authorization::YouConfirmed,
-                        trigger_message: Some("m"),
+                        started_by: runs::StartedBy::Message("m"),
                         ..new_run("r", "lead", "all")
                     },
                 )?;

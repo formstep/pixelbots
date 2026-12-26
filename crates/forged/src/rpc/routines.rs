@@ -247,7 +247,7 @@ fn fire(f: &Fire) -> RoutineFire {
 mod tests {
     use super::*;
     use crate::testing::{forged_with_factory, new_run};
-    use forge_store::runs::{self, NewRun};
+    use forge_store::runs::{self, NewRun, StartedBy};
 
     /// A run a routine started, its status set to the SQL `status`.
     async fn a_run_in_status(host: &FactoryHost, status: &'static str) {
@@ -255,7 +255,11 @@ mod tests {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             forge_store::channels::ensure(tx, "all", "factory")?;
             let run = NewRun {
-                routine: Some("nightly"),
+                started_by: StartedBy::Routine {
+                    name: "nightly",
+                    commit: None,
+                    by: None,
+                },
                 ..new_run("r", "developer", "all")
             };
             runs::insert(tx, run)?;
