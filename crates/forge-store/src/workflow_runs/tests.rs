@@ -1,5 +1,5 @@
 use super::*;
-use crate::runs::{self, NewRun};
+use crate::runs::{self, NewRun, StartedBy};
 use crate::testing::store;
 use forge_core::run::{RunMode, WorkspaceKind};
 
@@ -37,17 +37,12 @@ fn step_run<'a>(id: &'a str, workflow: &'a WorkflowRun) -> NewRun<'a> {
         authorization: Authorization::Workflow,
         mode: RunMode::WorkflowStep,
         workspace: WorkspaceKind::Branch,
-        parent: None,
-        trigger_message: None,
+        started_by: StartedBy::Step(workflow),
         config_snapshot: "snap",
         budget_tokens: 1000,
         project: "shop",
         workspace_path: None,
         budget: None,
-        card: None,
-        routine: None,
-        at_commit: None,
-        workflow: Some(workflow),
     }
 }
 
@@ -65,8 +60,7 @@ async fn a_workflow_run_keeps_each_attempt_at_each_step() {
             // A run it leads to, a question it asks, is of the workflow too.
             let r1 = runs::get(tx.conn(), "r1")?.expect("r1");
             let asked = NewRun {
-                parent: Some(&r1),
-                workflow: None,
+                started_by: StartedBy::Question(&r1),
                 mode: RunMode::Question,
                 ..step_run("q1", &wf)
             };

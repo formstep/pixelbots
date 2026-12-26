@@ -1,8 +1,11 @@
 //! What a run that only answers may call: one that answers another bot's
 //! question (spec §5.5), and a roll call (§6.2). Such a run is offered no
-//! other tool, and a call of one is refused at the gate.
+//! other tool, and a call of one is refused at the gate. So is a write of
+//! the project's files in a run of the mode `setup` or `onboarding`: forged
+//! starts none today, so a setup is found by its bot's being open
+//! ([`super::project_files::put`]).
 
-use super::{Tool, questions};
+use super::{Tool, project_files, questions};
 use forge_core::run::RunMode;
 
 /// What a roll call is told when it calls a tool that does more than read.
@@ -23,6 +26,8 @@ pub fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
                 | Tool::ListFiles
                 | Tool::SearchFiles
                 | Tool::ReadSkill
+                | Tool::ListKeptFiles
+                | Tool::ReadKeptFile
                 // The lead's alone, which the gate sees to for every mode.
                 | Tool::FactoryOverview
         )
@@ -32,6 +37,11 @@ pub fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
         RunMode::Question if tool == Some(Tool::AskBot) => None,
         RunMode::Question => Some(questions::ANSWER_ONLY),
         RunMode::RollCall => Some(ROLL_CALL),
+        RunMode::Setup | RunMode::Onboarding
+            if matches!(tool, Some(Tool::WriteKeptFile | Tool::RemoveKeptFile)) =>
+        {
+            Some(project_files::SETUP_READS)
+        }
         RunMode::Interactive
         | RunMode::Automated
         | RunMode::WorkflowStep
@@ -47,11 +57,13 @@ mod tests {
     /// Every tool there is, so a new one is refused until it's put here.
     #[test]
     fn a_run_that_only_answers_may_only_read_and_a_question_ask_on() {
-        const READS: [Tool; 5] = [
+        const READS: [Tool; 7] = [
             Tool::ReadFile,
             Tool::ListFiles,
             Tool::SearchFiles,
             Tool::ReadSkill,
+            Tool::ListKeptFiles,
+            Tool::ReadKeptFile,
             Tool::FactoryOverview,
         ];
         for tool in Tool::ALL {
@@ -64,6 +76,26 @@ mod tests {
         for &mode in RunMode::ALL {
             let mcp = refused(mode, None);
             assert_eq!(mcp.is_some(), mode.only_answers(), "{mode}: {mcp:?}");
+        }
+    }
+
+    /// Who writes a project's files (ADR 55, point 6); every run reads them.
+    #[test]
+    fn a_project_file_is_written_in_a_chat_by_a_routine_and_by_a_workflows_step() {
+        let writes = [
+            RunMode::Interactive,
+            RunMode::Automated,
+            RunMode::WorkflowStep,
+        ];
+        for &mode in RunMode::ALL {
+            let may = |tool| refused(mode, Some(tool)).is_none();
+            for tool in [Tool::WriteKeptFile, Tool::RemoveKeptFile] {
+                assert_eq!(may(tool), writes.contains(&mode), "{mode}: {tool:?}");
+            }
+            assert!(
+                may(Tool::ListKeptFiles) && may(Tool::ReadKeptFile),
+                "{mode}"
+            );
         }
     }
 }

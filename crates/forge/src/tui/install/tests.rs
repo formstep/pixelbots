@@ -147,7 +147,7 @@ fn a_form_not_yet_seen_takes_no_enter() {
     assert!(app.install_form().is_none());
     assert!(!sent(&press(&mut app, KeyCode::Enter)));
     let mut app = shown(preview(1));
-    app.show(Screen::Board, crate::tui::app::Focus::Navigating);
+    app.show(Screen::Files, crate::tui::app::Focus::Navigating);
     assert!(!sent(&press(&mut app, KeyCode::Enter)));
 }
 
@@ -243,7 +243,7 @@ fn the_footer_says_enter_only_when_it_installs() {
     let names = |app: &App| -> Vec<String> {
         crate::tui::keys::hints(app)
             .into_iter()
-            .map(|(k, _)| k.into_owned())
+            .map(|hint| hint.key.into_owned())
             .collect()
     };
     assert!(names(&shown(preview(1))).contains(&"⏎".to_string()));

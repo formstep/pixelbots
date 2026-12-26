@@ -5,7 +5,7 @@
 
 use super::Item;
 use crate::tui::app::{App, Part};
-use crate::tui::view::day;
+use forge::when::date;
 use forge_proto::{McpServerInfo, RoutineSwitch, RunStatus, RunSummary, UsageSummary};
 
 /// The lines one question about the factory is answered with.
@@ -58,11 +58,11 @@ const DONE: usize = 8;
 
 /// Whether the day's work used its budget, so that routines start nothing
 /// more today. What was read of a day that's over says nothing of this one.
-pub fn is_spent(usage: &UsageSummary, now_ms: i64) -> bool {
+fn is_spent(usage: &UsageSummary, now_ms: i64) -> bool {
     let of_today = usage
         .week
         .last()
-        .is_none_or(|d| day(d.from_ms) == day(now_ms));
+        .is_none_or(|d| date(d.from_ms) == date(now_ms));
     of_today && usage.today.tokens >= usage.daily_tokens
 }
 
@@ -83,21 +83,20 @@ fn same_work(a: &RunSummary, b: &RunSummary) -> bool {
 }
 
 impl App {
-    /// The groups with something in them at `now_ms`, in the order they're
-    /// listed.
-    pub fn overview(&self, now_ms: i64) -> Vec<Grouped> {
-        let ended = self.ended(now_ms);
+    /// The groups with something in them now, in the order they're listed.
+    pub fn overview(&self) -> Vec<Grouped> {
+        let ended = self.ended();
         let (failed, more_failed) = self.first(ended.failed, FAILED);
         let (going, more_going) = self.first(self.going_on(), NOW);
-        let (next, more_due) = self.first(self.next(now_ms), NEXT);
+        let (next, more_due) = self.first(self.next(), NEXT);
         let (lately, more_ended) = self.first(ended.lately, DONE);
         let of = |group, items, more| Grouped { group, items, more };
         let groups = [
-            of(Group::Look, self.to_look_at(&failed, now_ms), more_failed),
+            of(Group::Look, self.to_look_at(&failed), more_failed),
             of(Group::Now, going, more_going),
             of(Group::Next, next, more_due),
             of(Group::Lately, lately, more_ended),
-            of(Group::Setup, self.setup(now_ms), 0),
+            of(Group::Setup, self.setup(), 0),
         ];
         let filled = groups.into_iter().filter(|g| !g.items.is_empty());
         filled.collect()
@@ -123,8 +122,8 @@ impl App {
 
     /// What went wrong, with the runs that `failed`. What waits for your
     /// answer isn't here: Waiting has it.
-    fn to_look_at(&self, failed: &[Item], now_ms: i64) -> Vec<Item> {
-        let spent = self.budget_spent(now_ms).then_some(Item::Usage);
+    fn to_look_at(&self, failed: &[Item]) -> Vec<Item> {
+        let spent = self.budget_spent().then_some(Item::Usage);
         let tripped = self.tripped().map(|name| Item::Routine(name.into()));
         let servers = self.secrets.servers.iter().filter(|s| is_broken(s));
         let servers = servers.map(|s| Item::Connection(s.id.clone()));
@@ -149,12 +148,12 @@ impl App {
 
     /// The runs that ended, the newest end first: those that failed and are
     /// to be looked at, and the others of the last day.
-    fn ended(&self, now_ms: i64) -> Ended {
+    fn ended(&self) -> Ended {
         let mut runs: Vec<&RunSummary> = self.runs.iter().filter(|r| has_ended(r.status)).collect();
         runs.sort_by_key(|r| std::cmp::Reverse((r.updated_at_ms, r.number)));
         let mut ended = Ended::default();
         for run in runs {
-            let ago = now_ms - run.updated_at_ms;
+            let ago = self.now_ms - run.updated_at_ms;
             let item = Item::Run(run.number);
             let failed = run.status == RunStatus::Failed;
             if failed && ago < FAILED_FOR && !self.was_tried_again(run) {
@@ -186,8 +185,8 @@ impl App {
 
     /// The routines that are due, and after them those that have a line for
     /// what came of your key.
-    fn next(&self, now_ms: i64) -> Vec<Item> {
-        let mut next = self.due(now_ms);
+    fn next(&self) -> Vec<Item> {
+        let mut next = self.due();
         let shown = self.routines.shown().into_iter();
         let others = shown.filter(|a| a.switch != RoutineSwitch::Tripped);
         let others = others.map(|a| Item::Routine(a.name.clone()));
@@ -201,37 +200,38 @@ impl App {
     /// The routines a schedule starts next, the first one first: none that's
     /// off, while all are paused, on a Mac that doesn't run them, or today
     /// once the budget is used.
-    fn due(&self, now_ms: i64) -> Vec<Item> {
+    fn due(&self) -> Vec<Item> {
         let list = self.routines.list.as_ref();
         let Some(list) = list.filter(|l| l.here && l.paused_at_ms.is_none()) else {
             return Vec::new();
         };
-        let not_today = self.budget_spent(now_ms).then(|| day(now_ms)).flatten();
+        let not_today = self.budget_spent().then(|| date(self.now_ms)).flatten();
         let on = list
             .routines
             .iter()
             .filter(|a| a.switch == RoutineSwitch::On);
         let mut due: Vec<(i64, &str)> = on
             .filter_map(|a| Some((a.next_ms?, a.name.as_str())))
-            .filter(|(at, _)| not_today.is_none() || day(*at) != not_today)
+            .filter(|(at, _)| not_today.is_none() || date(*at) != not_today)
             .collect();
         due.sort_unstable();
         let named = due.into_iter().map(|(_, name)| Item::Routine(name.into()));
         named.collect()
     }
 
-    fn budget_spent(&self, now_ms: i64) -> bool {
+    /// Whether today's work used its budget, as far as that's read.
+    pub fn budget_spent(&self) -> bool {
         let used = self.factory.used();
-        used.is_some_and(|usage| is_spent(usage, now_ms))
+        used.is_some_and(|usage| is_spent(usage, self.now_ms))
     }
 
     /// Where the rest of the factory is listed.
-    fn setup(&self, now_ms: i64) -> Vec<Item> {
+    fn setup(&self) -> Vec<Item> {
         let servers = !self.secrets.servers.is_empty();
         let mut items = vec![Item::Page(Part::Bots), Item::Page(Part::Routines)];
         items.extend(servers.then_some(Item::Page(Part::Connections)));
         // It's what to look at once the budget is used.
-        items.extend((!self.budget_spent(now_ms)).then_some(Item::Usage));
+        items.extend((!self.budget_spent()).then_some(Item::Usage));
         items.extend([Item::Page(Part::Runs), Item::Page(Part::Log)]);
         items
     }

@@ -54,21 +54,6 @@ impl State {
         )
     }
 
-    /// Its glyph alone, where there's no room for words; none of a card that
-    /// only waits for others.
-    pub fn mark(&self) -> Option<&'static str> {
-        match self {
-            _ if self.finished() => Some(FINISHED),
-            Self::Run { status, .. } | Self::Workflow { status, .. } => {
-                Some(glyphs::run(*status).glyph)
-            }
-            Self::WaitsFor(_) => None,
-            Self::NoBranch(_) => Some("!"),
-            Self::ComesIn { .. } => Some(glyphs::run(RunStatus::Running).glyph),
-            Self::NoBot | Self::DidntComeIn => Some(glyphs::run(RunStatus::Waiting).glyph),
-        }
-    }
-
     /// Whether the card's work asks you something. One that only has no bot
     /// waits for one, but asks nothing.
     pub fn asks_you(&self) -> bool {
@@ -602,23 +587,22 @@ mod tests {
     /// A card without a bot has the shape of what waits for you, but it
     /// isn't counted with what asks.
     #[test]
-    fn a_state_has_a_mark_and_asks_you_or_not() {
+    fn a_state_asks_you_or_not() {
         let run = |status| State::Run { number: 7, status };
         let flow = |status| State::Workflow { number: 7, status };
-        for (state, mark, asks) in [
-            (run(RunStatus::Running), Some("●"), false),
-            (run(RunStatus::Waiting), Some("◆"), true),
-            (flow(RunStatus::Waiting), Some("◆"), true),
-            (run(RunStatus::Completed), Some("◆"), true),
-            (run(RunStatus::Failed), Some("×"), false),
-            (flow(RunStatus::Interrupted), Some("■"), false),
-            (State::DidntComeIn, Some("◆"), true),
-            (State::ComesIn { after: None }, Some("●"), false),
-            (State::NoBranch("/code".into()), Some("!"), false),
-            (State::NoBot, Some("◆"), false),
-            (State::WaitsFor(vec![62]), None, false),
+        for (state, asks) in [
+            (run(RunStatus::Running), false),
+            (run(RunStatus::Waiting), true),
+            (flow(RunStatus::Waiting), true),
+            (run(RunStatus::Completed), true),
+            (run(RunStatus::Failed), false),
+            (State::DidntComeIn, true),
+            (State::ComesIn { after: None }, false),
+            (State::NoBranch("/code".into()), false),
+            (State::NoBot, false),
+            (State::WaitsFor(vec![62]), false),
         ] {
-            assert_eq!((state.mark(), state.asks_you()), (mark, asks), "{state:?}");
+            assert_eq!(state.asks_you(), asks, "{state:?}");
         }
     }
 

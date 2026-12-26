@@ -12,6 +12,7 @@
 mod board;
 mod gate;
 mod mcp;
+mod project_files;
 mod questions;
 mod reading;
 mod steering;
@@ -28,6 +29,7 @@ use crate::platform::sandbox::Sandbox;
 use crate::reader::Reach;
 use crate::redaction;
 use crate::rpc;
+use crate::setups;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{
     self, Access, Call, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
@@ -53,6 +55,10 @@ use std::sync::Arc;
 /// What the model is told about a call that was running when Forge stopped.
 pub const UNKNOWN_OUTCOME: &str =
     "Forge stopped while this was running; check the state before retrying.";
+
+/// What a call that would write with its result is told in a run that has
+/// ended.
+const RUN_ENDED: &str = "This run has ended; nothing was written.";
 
 /// What the model is told about a file or command call in a run whose
 /// project has no folder.
@@ -479,7 +485,8 @@ impl Agent {
     /// Store a call's result: make its board write, finish its step, record
     /// the file it touched, and add the result to the conversation, in one
     /// transaction. Every tool result reaches the model, the journal and
-    /// the log through here.
+    /// the log through here. A run that has ended by then writes nothing
+    /// more.
     async fn answer(
         &mut self,
         step: Option<Started>,
@@ -508,8 +515,12 @@ impl Agent {
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 let mut queued = Vec::new();
+                // Your cancel may have ended the run since the call was let
+                // through. What the call did already is still recorded below.
+                let ended = runs::get(tx.conn(), &run_id)?.is_none_or(|r| r.status.is_terminal());
                 // Written with its result, so once or not at all (§16.4).
                 let (said, ok) = match &write {
+                    Some(_) if ended => (RUN_ENDED.to_string(), false),
                     Some(Write::Board(w)) => {
                         let applied =
                             tools::board::apply(tx, ids.as_ref(), w, &secrets, cards.as_ref())?;
@@ -519,6 +530,7 @@ impl Agent {
                     Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
+                    Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
                     Some(Write::Setup(f)) => crate::setups::finish(tx, f)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
@@ -534,8 +546,9 @@ impl Agent {
                 } else {
                     StepStatus::Failed
                 };
+                let result = journal::append(tx, &run_id, &message)?;
                 if let Some(step) = step {
-                    steps::finish(tx, &run_id, step.n, status, Some(&message.content))?;
+                    steps::answered(tx, &run_id, step.n, status, result)?;
                     // The log's line for it (spec §10.4), and chat's under
                     // the bot's message.
                     let called = ToolCalled {
@@ -560,7 +573,6 @@ impl Agent {
                     let repo = snap.repo.display().to_string();
                     git_snapshots::record(tx, &snap.to_store(&repo, Some(&run_id), &project))?;
                 }
-                journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
                 let tainted = runs::tainted(tx.conn(), &run_id)?;
                 Ok(((message, ok, tainted), queued))
@@ -603,6 +615,9 @@ impl Agent {
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let in_setup = self.in_setup().await?;
+        let candidate = self.setup_candidate();
+        let held = self.host.store.read(move |c| setups::holds(c, &candidate));
+        let only_reads_files = held.await?;
         let projects = self.host.projects();
         let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
@@ -613,6 +628,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
+                Access::ProjectFiles => !(only_reads_files && t.side_effect()),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Setup => in_setup,
@@ -642,20 +658,29 @@ impl Agent {
         if !self.may_be_setup() {
             return Ok(false);
         }
-        let run = self.run.clone();
+        let bot = self.run.bot.clone();
         self.host
             .store
-            .read(move |c| crate::setups::open_for(c, &run))
+            .read(move |c| setups::open_for(c, &bot))
             .await
     }
 
     fn may_be_setup(&self) -> bool {
-        crate::setups::may_be_part(self.loaded.factory.team(), &self.run)
+        setups::may_be_part(self.loaded.factory.team(), &self.run)
+    }
+
+    /// This run, to ask whether a setup [`setups::holds`] it.
+    fn setup_candidate(&self) -> setups::Candidate {
+        setups::Candidate {
+            bot: self.run.bot.clone(),
+            run_id: self.run.id.clone(),
+            may_be_part: self.may_be_setup(),
+        }
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, save a memory,
-    /// or look over the factory it leads.
+    /// read or write its project's files, or look over the factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
@@ -664,13 +689,13 @@ impl Agent {
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
             }
             OwnCall::FinishSetup => {
-                return tools::setup::finish(crate::setups::Finished {
+                return tools::setup::finish(setups::Finished {
                     bot: self.run.bot.clone(),
                     run_id: self.run.id.clone(),
                     run_number: self.run.number,
                     channel: self.run.channel.clone(),
                     may_be_part: self.may_be_setup(),
-                    have: crate::setups::with_setup(&self.loaded.factory),
+                    have: setups::with_setup(&self.loaded.factory),
                     notice_id: self.daemon.ids.new_uuid().to_string(),
                 });
             }
@@ -689,6 +714,7 @@ impl Agent {
                 };
                 return tools::notes::leave(&args, &by, &secrets);
             }
+            OwnCall::ProjectFile(call) => return self.project_file(call).await,
             OwnCall::Overview(args) => return self.overview(args).await,
         };
         let skills = match self.bot() {
@@ -760,3 +786,6 @@ impl Agent {
 fn shorten(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
+
+#[cfg(test)]
+mod tests;

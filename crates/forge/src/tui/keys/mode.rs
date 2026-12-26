@@ -30,13 +30,10 @@ pub enum KeyMode {
     Typing(ComposerMode),
     /// Moving between screens, projects and bots.
     Navigating(Screen),
-    /// In a screen's own list, a project's cards in its chat: letters act on
-    /// what's selected.
+    /// In a screen's own list or text: letters act on what's selected.
     Within(Screen),
-    /// In what stands beside a project's list: the text of a card.
-    Reading,
-    /// In a screen's own list, writing or changing: the log's search, a
-    /// secret's value, a list's width. Letters are text, or nothing.
+    /// In a screen's own list, writing: the log's search or a secret's
+    /// value. Letters are text.
     Entering(Screen),
 }
 
@@ -44,7 +41,7 @@ impl KeyMode {
     /// Whether `/` (commands) and `!` (the shell) are live: everywhere but
     /// where letters are text or answer something.
     pub fn commands_and_shell(self) -> bool {
-        matches!(self, Self::Navigating(_) | Self::Within(_) | Self::Reading)
+        matches!(self, Self::Navigating(_) | Self::Within(_))
     }
 
     /// Whether `⇧tab` hides the prompt and shows it again: in the prompt
@@ -53,7 +50,7 @@ impl KeyMode {
     pub fn switches_prompt(self) -> bool {
         matches!(
             self,
-            Self::Navigating(_) | Self::Within(_) | Self::Reading | Self::Typing(_)
+            Self::Navigating(_) | Self::Within(_) | Self::Typing(_)
         )
     }
 }
@@ -80,8 +77,7 @@ impl App {
                 settled: self.launch_settled(),
             };
         }
-        // Waiting's selected ask is answered in its list, and one beside a
-        // project's list only once you've gone into it.
+        // Waiting's selected ask is answered in its list.
         if self.screen != Screen::Waiting
             && self.ask_has_keys()
             && let Some(card) = self.card()
@@ -93,10 +89,16 @@ impl App {
         self.focus_mode()
     }
 
+    /// Whether the ask on screen has the keys: one on a card's page stands
+    /// there as you write to its bot.
+    pub fn ask_has_keys(&self) -> bool {
+        self.screen != Screen::Card || self.focus != Focus::Typing
+    }
+
     /// The mode the focus gives, as if no card were shown. A focus the
     /// screen doesn't have is read as the nearest it has.
     pub fn focus_mode(&self) -> KeyMode {
-        let focus = match self.nearest(self.focus) {
+        let focus = match self.screen.focus(self.focus) {
             // There's no prompt under a page until there's a factory.
             Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
                 Focus::Within
@@ -109,24 +111,18 @@ impl App {
                 None => KeyMode::Typing(self.composer_mode()),
             },
             Focus::Navigating => KeyMode::Navigating(self.screen),
-            Focus::Reading => KeyMode::Reading,
             Focus::Within if self.nothing_to_show() => KeyMode::Navigating(self.screen),
             Focus::Within if self.entering() => KeyMode::Entering(self.screen),
             Focus::Within => KeyMode::Within(self.screen),
         }
     }
 
-    /// Whether the screen's list is writing or changing something.
+    /// Whether the screen's list is writing something.
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
-            Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
-            Screen::Chat
-            | Screen::Projects
-            | Screen::Board
-            | Screen::Waiting
-            | Screen::Files
-            | Screen::Memory => false,
+            Screen::Settings => self.secrets.entering.is_some(),
+            _ => false,
         }
     }
 }
@@ -135,6 +131,8 @@ impl App {
 mod fit;
 #[cfg(test)]
 mod held;
+#[cfg(test)]
+mod silent;
 
 #[cfg(test)]
 pub(crate) mod tests;

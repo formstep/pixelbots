@@ -1,16 +1,18 @@
 //! The prompt (spec §17.3, mockup `FactoryPrompt`): the composer at the
 //! foot of every screen, the chat's too, between a rule of its own and the
-//! footer's. Set into its rule are who a message would start or what came
-//! of the last one, at the left, and at the right the card or run a message
-//! from this page is about. A screen is as much shorter as the prompt is
-//! tall, and what's read of its layout is read of that shorter screen.
-//! Hidden (`App::prompt_shown`), the screen has all of the body.
+//! footer's. Set into its rule (`on_rule`) are who a message would start or
+//! what came of the last one, at the left, and at the right the card or run
+//! a message from this page is about, or that the chat goes on below. A
+//! screen is as much shorter as the prompt is tall, and what's read of its
+//! layout is read of that shorter screen. Hidden (`App::prompt_shown`), the
+//! screen has all of the body.
 
 use super::chrome::hrule;
+use super::on_rule::{self, AtRight};
 use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
-use crate::tui::app::{App, Focus};
+use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
@@ -23,9 +25,6 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
 
-/// The fewest columns between two things said on its rule: a blank beside
-/// each, and rule between those.
-const APART: usize = 3;
 /// The rows of the prompt with one row of text in it and a blank one over
 /// it and under it: its rule, and those three.
 const PADDED: u16 = 4;
@@ -87,17 +86,19 @@ pub(super) fn columns(body: Rect) -> usize {
     compose::columns(inside(body).width)
 }
 
-/// Draw a screen's `body`: with `page`, what the screen shows, and the
-/// prompt under it unless it's hidden.
+/// Draw a screen's `body`, over the `footer`'s rule: with `page`, what the
+/// screen shows, and the prompt under it. Hidden, what its rule says stands
+/// on the footer's.
 pub(super) fn over(
     frame: &mut Frame<'_>,
     app: &App,
     t: &Theme,
-    body: Rect,
+    [body, footer]: [Rect; 2],
     page: impl FnOnce(&mut Frame<'_>, Rect),
 ) {
     let Some(parts) = Parts::of(app, body) else {
-        return page(frame, body);
+        page(frame, body);
+        return rule_says(frame, app, t, footer, body);
     };
     // First, so a line down the screen can join it.
     hrule(frame, t, parts.rule);
@@ -107,35 +108,24 @@ pub(super) fn over(
         let listed = palette::palette(frame, app, &list, t, inside(parts.page));
         beside(frame, parts.page, listed);
     }
-    let writing = app.focus == Focus::Typing;
-    let width = usize::from(columns_of(parts.rule));
-    // What stands at the right is never what gives way: you'd send a message
-    // to a card you can't see named, or miss what the chat says below.
-    let about = app.page_about().filter(|_| writing);
-    let about = about.and_then(About::picked);
-    let right = match &about {
-        Some(about) => about.chars().count(),
-        // Its words have a blank each side already.
-        None if says_something(app) => {
-            chat::newer(app, t, parts.page).map_or(0, |words| words.width().saturating_sub(1))
-        }
-        None => 0,
-    };
-    let room = match right {
-        0 => width,
-        right => width.saturating_sub(right + APART),
-    };
-    if let Some(said) = said(app, t, writing, room).map(set_in) {
-        let at = place(parts.rule, 0, &said);
-        links::note_links_in(app, t, at, &said);
-        frame.render_widget(said, at);
-    }
-    if let Some(about) = about {
-        let from = width.saturating_sub(about.chars().count());
-        let about = set_in(Line::styled(about, t.strong));
-        frame.render_widget(&about, place(parts.rule, from, &about));
-    }
+    rule_says(frame, app, t, parts.rule, parts.page);
     compose::compose(frame, app, t, inside(parts.composer), parts.pad);
+}
+
+/// Say on the `rule` under `page` what a message from there is about or that
+/// the chat goes on below, and at the left what it would do or did.
+fn rule_says(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, page: Rect) {
+    let writing = app.focus == Focus::Typing;
+    let about = app.page_about().filter(|_| writing);
+    let about = about.and_then(About::picked).map(|about| AtRight {
+        words: Line::styled(about, t.strong),
+        click: None,
+        after: on_rule::TO_THE_EDGE,
+    });
+    let right = about.or_else(|| chat::newer(app, t, page));
+    on_rule::say(frame, app, t, rule, right, |room| {
+        said(app, t, writing, room)
+    });
 }
 
 /// Blank the margins of `page` beside a list over it, where a rule's ends
@@ -155,12 +145,6 @@ fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
     frame.render_widget(Clear, right);
 }
 
-/// The columns the prompt's rule has for words: those the composer's text
-/// has.
-fn columns_of(rule: Rect) -> u16 {
-    inside(rule).width
-}
-
 /// What the prompt's rule says of the message you confirm, or of the last
 /// one you sent.
 fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'static>> {
@@ -171,30 +155,6 @@ fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'stati
         Some(Line::styled(tail_cut(&clean(&does), width), t.muted))
     };
     starts.or_else(came).or_else(does)
-}
-
-/// Whether the rule may have words at its left, beside those at its right.
-fn says_something(app: &App) -> bool {
-    app.composer.plan().is_some() || app.page_said().is_some() || app.card_page().is_some()
-}
-
-/// `words` with the blank each side that sets them into the rule.
-fn set_in(mut words: Line<'static>) -> Line<'static> {
-    words.spans.insert(0, Span::raw(" "));
-    words.spans.push(Span::raw(" "));
-    words
-}
-
-/// Where `words`, [`set_in`] the `rule`, stand: their text `from` columns
-/// after the edge of the composer's.
-fn place(rule: Rect, from: usize, words: &Line<'_>) -> Rect {
-    let from = u16::try_from(from).unwrap_or(u16::MAX);
-    let at = Rect {
-        x: inside(rule).x.saturating_add(from).saturating_sub(1),
-        width: u16::try_from(words.width()).unwrap_or(u16::MAX),
-        ..rule
-    };
-    at.intersection(rule)
 }
 
 /// What came of the last message sent from here.
@@ -291,36 +251,32 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
     fits.unwrap_or_else(|| line(None, &here))
 }
 
-/// What you could write under a page, while nothing is: on a board with no
-/// card, what brings it one.
+/// What you could write under a page, while nothing is.
 pub(super) fn placeholder(app: &App, about: About) -> String {
     if app.saying_whats_missing().is_some() {
         return "What's missing?".into();
     }
-    if let About::Card(card) = about {
-        return on_card(app, app.stage(card));
-    }
-    let card = if app.on_bare_board() {
-        " for a card"
-    } else {
-        ""
+    let of = match about {
+        About::Card(card) => return on_card(app, app.stage(card)),
+        About::Project(None) if app.screen == Screen::About => {
+            format!(" about {}, or to change it", clean(&app.current))
+        }
+        About::Project(None) => return in_a_project(app),
+        _ => about
+            .picked()
+            .map_or_else(String::new, |picked| format!(" about {picked}")),
     };
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
-        return format!("@ a bot to ask it{card}");
+        return "@ a bot to ask it".into();
     };
     if about == About::Projects {
         return for_something(app, &lead);
     }
-    let picked = about.picked().map(|picked| format!(" about {picked}"));
-    let of = picked.unwrap_or_else(|| card.into());
-    if app.bots.len() == 1 {
-        return format!("Ask {lead}{of}");
-    }
-    format!("Ask {lead}{of} · @ another bot")
+    format!("Ask {lead}{of}{}", another_bot(app))
 }
 
-/// What you could write in a project's own chat, which its lead reads: with
-/// no card in it, what brings it one.
+/// What you could write in a project's own chat, or under its rows: with no
+/// card in it, what brings it one.
 pub(super) fn in_a_project(app: &App) -> String {
     let Some(lead) = app.lead().map(|lead| app.shown_as(lead)) else {
         return "Ask for something · @ a bot · / commands".into();

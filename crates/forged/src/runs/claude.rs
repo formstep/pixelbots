@@ -397,7 +397,8 @@ fn usage(v: &Value) -> Usage {
 pub enum Event {
     /// The session's first event: what it has.
     Init {
-        tools: Vec<String>,
+        /// `None` if the event didn't list them, each by its name.
+        tools: Option<Vec<String>>,
         /// Each MCP server's name and status.
         servers: Vec<(String, String)>,
         /// Each plugin's source and path (`builtin` for Claude Code's own);
@@ -435,7 +436,12 @@ pub fn parse(line: &str) -> Option<Event> {
     let v: Value = serde_json::from_str(line).ok()?;
     match v["type"].as_str()? {
         "system" if v["subtype"] == "init" => Some(Event::Init {
-            tools: strings(&v["tools"]),
+            tools: v["tools"].as_array().and_then(|listed| {
+                listed
+                    .iter()
+                    .map(|tool| tool.as_str().map(String::from))
+                    .collect()
+            }),
             servers: v["mcp_servers"]
                 .as_array()
                 .into_iter()
@@ -516,17 +522,17 @@ pub fn parse(line: &str) -> Option<Event> {
     }
 }
 
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s.as_str().map(String::from))
-        .collect()
-}
-
 /// Check a session's first event: Forge's tools and server only, and your
-/// subscription, never an API key. The error says what was wrong.
-pub fn check_init(tools: &[String], servers: &[(String, String)], key: &str) -> Result<(), String> {
+/// subscription, never an API key. A session that doesn't say which tools
+/// it has may have any, so it's stopped too. The error says what was wrong.
+pub fn check_init(
+    tools: Option<&[String]>,
+    servers: &[(String, String)],
+    key: &str,
+) -> Result<(), String> {
+    let Some(tools) = tools else {
+        return Err("Claude Code didn't say which tools it has, so Forge stopped it".into());
+    };
     let prefix = format!("mcp__{SERVER}__");
     let foreign: Vec<&str> = tools
         .iter()
@@ -717,32 +723,39 @@ mod tests {
     fn a_session_with_anything_but_forges_tools_is_stopped() {
         let forge = vec![("forge".to_string(), "connected".to_string())];
         let ours = vec!["mcp__forge__read_file".to_string()];
-        assert_eq!(check_init(&ours, &forge, "none"), Ok(()));
+        assert_eq!(check_init(Some(&ours), &forge, "none"), Ok(()));
+        assert_eq!(
+            check_init(None, &forge, "none"),
+            Err("Claude Code didn't say which tools it has, so Forge stopped it".into())
+        );
         let with = |tool: &str| {
             let mut tools = ours.clone();
             tools.push(tool.into());
             tools
         };
         for tool in ["Bash", "Edit", "mcp__other__x", "mcp__forge_x", "Task"] {
-            let err = check_init(&with(tool), &forge, "none").expect_err(tool);
+            let err = check_init(Some(&with(tool)), &forge, "none").expect_err(tool);
             assert!(err.contains(tool), "{err}");
         }
         let mut two = forge.clone();
         two.push(("github".into(), "connected".into()));
-        assert!(check_init(&ours, &two, "none").is_err(), "another server");
+        assert!(
+            check_init(Some(&ours), &two, "none").is_err(),
+            "another server"
+        );
         let failed = vec![("forge".to_string(), "failed".to_string())];
         assert!(
-            check_init(&ours, &failed, "none").is_err(),
+            check_init(Some(&ours), &failed, "none").is_err(),
             "ours didn't start"
         );
-        assert!(check_init(&ours, &[], "none").is_err(), "no server");
+        assert!(check_init(Some(&ours), &[], "none").is_err(), "no server");
         for key in [
             "ANTHROPIC_API_KEY",
             "apiKeyHelper",
             "/login managed key",
             "",
         ] {
-            assert!(check_init(&ours, &forge, key).is_err(), "{key:?}");
+            assert!(check_init(Some(&ours), &forge, key).is_err(), "{key:?}");
         }
     }
 
@@ -783,7 +796,7 @@ mod tests {
         assert_eq!(
             parse(&init.replace('\n', "")),
             Some(Event::Init {
-                tools: vec!["mcp__forge__echo".into()],
+                tools: Some(vec!["mcp__forge__echo".into()]),
                 servers: vec![("forge".into(), "connected".into())],
                 plugins: Some(vec![("t@builtin".into(), "builtin".into())]),
                 api_key_source: "none".into(),
@@ -794,6 +807,20 @@ mod tests {
             matches!(parse(unlisted), Some(Event::Init { plugins: None, .. })),
             "no list isn't an empty one"
         );
+        for tools in [
+            "",
+            r#""tools":null,"#,
+            r#""tools":"Bash","#,
+            r#""tools":{"Bash":{}},"#,
+            r#""tools":["mcp__forge__echo",{"name":"Bash"}],"#,
+            r#""tools":["mcp__forge__echo",null],"#,
+        ] {
+            let init = format!(r#"{{"type":"system",{tools}"subtype":"init"}}"#);
+            assert!(
+                matches!(parse(&init), Some(Event::Init { tools: None, .. })),
+                "{tools} isn't a list of names"
+            );
+        }
         let message = r#"{"type":"assistant","message":{"id":"m1","content":[
             {"type":"text","text":"Hi"},{"type":"tool_use","id":"t","name":"x","input":{}}],
             "usage":{"input_tokens":2,"cache_creation_input_tokens":10,

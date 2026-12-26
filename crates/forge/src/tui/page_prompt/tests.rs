@@ -8,8 +8,8 @@ use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::composer::ComposerMode;
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
-use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::mode::tests::{runs, worked};
+use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, run, type_text, with_bots};
 use crate::tui::mouse::tests::click;
 use crate::tui::overview::tests::on_projects;
@@ -109,7 +109,7 @@ type Page = (&'static str, fn() -> App, &'static str);
 /// Every page whose prompt asks a bot about it.
 pub(crate) const PAGES: [Page; 7] = [
     ("all projects", on_projects, "from projects"),
-    ("the board", on_board, "from board · #64"),
+    ("a project", on_board, "from projects · #64"),
     ("files", on_files, "from files"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
     ("routines", || runs(Part::Overview), "from factory"),
@@ -134,25 +134,42 @@ fn says_tab(app: &App) -> bool {
     hint_line(app).contains(write)
 }
 
+/// The examples of each kind of [`About`], in one list. The kinds are a
+/// `match` too: one that isn't here, or has no example, doesn't compile.
+macro_rules! examples {
+    ($($kind:pat => [$($example:expr),+],)+) => {{
+        let _every_kind = |about: About| match about {
+            $($kind => {})+
+        };
+        $($(assert!(matches!($example, $kind), "{:?} is another kind's", $example);)+)+
+        [$($($example),+),+]
+    }};
+}
+
 /// forged tells this line from what you wrote (`forge_core::chat::stop`), so
 /// `@all stop` is a stop from a page too.
 #[test]
 fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
-    let written = [
-        About::Projects,
-        About::Board(None),
-        About::Board(Some(61)),
-        About::Files,
-        About::Factory,
-        About::Runs(None),
-        About::Runs(Some(152)),
-        About::Log,
-        About::Settings,
-    ];
-    assert_eq!(
-        written.map(|about| about.to_string()),
-        forge_testkit::PAGE_LINES
-    );
+    let examples = examples! {
+        About::Projects => [About::Projects],
+        About::Project(_) => [About::Project(Some(61))],
+        About::Card(_) => [About::Card(64)],
+        About::Files => [About::Files],
+        About::Factory => [About::Factory],
+        About::Runs(_) => [About::Runs(None), About::Runs(Some(152))],
+        About::Log => [About::Log],
+        About::Settings => [About::Settings],
+    };
+    // What's written on a card's own page has none: the card says it.
+    let lines = examples.into_iter().filter_map(|about| {
+        let message = Outgoing {
+            about: Some(about),
+            ..Outgoing::in_chat("all", "split it")
+        };
+        let whole = message.whole();
+        whole.strip_prefix("split it\n").map(String::from)
+    });
+    assert_eq!(lines.collect::<Vec<_>>(), forge_testkit::PAGE_LINES);
 }
 
 /// What `⏎` posts at once, or asks forged about first.
@@ -190,13 +207,18 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
             let screen = app.screen;
             type_text(&mut app, "q r 1");
             assert!(
-                hint_line(&app).contains("esc back to the page")
-                    || hint_line(&app).contains("esc its cards"),
+                hint_line(&app).contains("esc back"),
                 "{name}: {}",
                 hint_line(&app)
             );
             press(&mut app, KeyCode::Esc);
-            assert_eq!((app.screen, app.focus), (screen, Focus::Within), "{name}");
+            // From a card it leads to its project, which has another draft.
+            let on_card = screen == Screen::Card;
+            let back = if on_card { Screen::Project } else { screen };
+            assert_eq!((app.screen, app.focus), (back, Focus::Within), "{name}");
+            if on_card {
+                app.open_card(64);
+            }
             assert_eq!(app.composer.text(), "q r 1", "{name}: it stays a draft");
         }
     }
@@ -238,7 +260,7 @@ fn goes(page: App, text: &str) -> Result<String, String> {
 
 /// Whom it names doesn't change where it goes.
 #[test]
-fn a_message_goes_to_the_boards_project_and_to_the_lead_from_the_whole_factorys_pages() {
+fn a_message_goes_into_the_project_or_to_the_lead_from_the_whole_factorys_pages() {
     for (text, sent) in [
         ("split it", true),
         ("@developer split it", true),
@@ -251,7 +273,7 @@ fn a_message_goes_to_the_boards_project_and_to_the_lead_from_the_whole_factorys_
         ("mail erik@developer.example", true),
     ] {
         for (name, page, _) in PAGES {
-            let place = if name == "the board" { "shop" } else { "all" };
+            let place = if name == "a project" { "shop" } else { "all" };
             let mut app = page();
             app.handle = Some("onur".into());
             let wanted = if sent {
@@ -265,21 +287,8 @@ fn a_message_goes_to_the_boards_project_and_to_the_lead_from_the_whole_factorys_
         assert_eq!(card.as_deref(), Ok("#64"), "{text}: the card says it");
     }
     let mut app = on_board();
-    app.open("all");
-    assert_eq!(goes(app, "split it").as_deref(), Ok("all"));
-    // Every project's cards are the lead's to ask about, whatever's picked
-    // in the chat.
-    let mut app = on_board();
-    app.show_board(ALL);
-    assert_eq!(app.picked(), "shop");
-    assert_eq!(goes(app, "split it").as_deref(), Ok("all"));
-    // The only board there is says nothing of where you write.
-    for picked in ["all", "shop"] {
-        let mut app = with_bots();
-        app.open(picked);
-        app.show(Screen::Board, Focus::Within);
-        assert_eq!(goes(app, "split it").as_deref(), Ok(picked));
-    }
+    app.show(Screen::About, Focus::Within);
+    assert_eq!(goes(app, "split it").as_deref(), Ok("shop"));
 }
 
 /// Whoever leads, its id is forged's to say, and the prompt has its name.
@@ -330,7 +339,7 @@ fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
 fn what_is_posted_ends_with_the_page_and_the_number_of_what_is_picked() {
     for (name, page, about) in PAGES {
         let mut app = written(page(), "look at it");
-        let place = if name == "the board" { "shop" } else { "all" };
+        let place = if name == "a project" { "shop" } else { "all" };
         assert_eq!(
             asked(&press(&mut app, KeyCode::Enter)),
             (place, format!("look at it\n{about}")),
@@ -345,7 +354,7 @@ fn what_is_posted_ends_with_the_page_and_the_number_of_what_is_picked() {
     let mut app = written(app, "fill it");
     assert_eq!(
         asked(&press(&mut app, KeyCode::Enter)).1,
-        "fill it\nfrom board"
+        "fill it\nfrom projects"
     );
 }
 
@@ -381,7 +390,7 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
         assert_eq!((channel, whole.as_str()), (place, says));
         assert_eq!(mentions(&whole), [], "it names nobody");
     };
-    sends(board, "shop", "look\nfrom board · #61");
+    sends(board, "shop", "look\nfrom projects · #61");
     sends(files, "all", "look\nfrom files");
     sends(ran, "all", "look\nfrom factory · run #152");
 }
@@ -390,13 +399,13 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
 fn a_message_is_about_what_was_picked_when_you_began_to_write() {
     let mut app = written(on_board(), "split it");
     app.board.pick(61);
-    assert_eq!(app.page_about(), Some(About::Board(Some(64))));
+    assert_eq!(app.page_about(), Some(About::Project(Some(64))));
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Tab);
-    assert_eq!(app.page_about(), Some(About::Board(Some(61))));
+    assert_eq!(app.page_about(), Some(About::Project(Some(61))));
 }
 
-/// The board names the picked card in a message for you. A run that would
+/// The page names the picked card in a message for you. A run that would
 /// take it as its own moves it to In progress, so you confirm that, though
 /// you named no bot; a run that only reads it starts at once.
 #[test]
@@ -420,7 +429,7 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
         let [Effect::Request(Request::Preview(message))] = &*effects else {
             panic!("forged isn't asked first: {effects:?}");
         };
-        assert_eq!(message.whole(), "what's left?\nfrom board · #64");
+        assert_eq!(message.whole(), "what's left?\nfrom projects · #64");
         let message = message.clone();
         let then = app.update(Msg::Preview {
             message: message.clone(),
@@ -450,19 +459,17 @@ fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
     ));
 }
 
-/// Forged is asked who the whole message starts in the chat it goes to,
-/// not in the one that's open behind the page, and that message is posted.
+/// Forged is asked who the whole message starts in the chat it goes to, and
+/// that message is posted.
 #[test]
 fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
-    let mut app = on_board();
-    app.open("@developer");
-    let mut app = written(app, "@developer split it");
+    let mut app = written(on_board(), "@developer split it");
     let effects = press(&mut app, KeyCode::Enter);
     let [Effect::Request(Request::Preview(message))] = &*effects else {
         panic!("it isn't asked first: {effects:?}");
     };
     assert_eq!(message.channel, "shop");
-    assert_eq!(message.whole(), "@developer split it\nfrom board · #64");
+    assert_eq!(message.whole(), "@developer split it\nfrom projects · #64");
     let preview = PostPreview {
         mentioned: true,
         channel: String::new(),
@@ -480,7 +487,6 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         press(&mut app, KeyCode::Enter),
         [Effect::Request(Request::Post(message.clone()))]
     );
-    assert_eq!(app.current, "@developer", "the chat behind stays open");
     assert!(app.composer.is_empty());
     assert_eq!(app.focus, Focus::Within, "the keys are the page's again");
 }
@@ -531,7 +537,7 @@ fn what_came_of_a_message_is_said_until_you_write_or_leave() {
     let mut app = sent();
     app.show(Screen::Files, Focus::Within);
     assert_eq!(app.page_said(), None, "on another screen");
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Project, Focus::Within);
     assert_eq!(app.page_said(), None, "and back");
 }
 
@@ -607,10 +613,8 @@ fn a_draft_says_where_its_sent_from_not_where_you_began_it() {
 fn the_lists_of_names_cards_and_commands_open_there_too() {
     let mut app = with_bots();
     app.update(listed(vec![shop(&["developer"]), project("reviews", &[])]));
-    app.open("reviews");
-    app.open("all");
     app.update(Msg::Board(BoardMsg::Loaded(all_cards())));
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     let mut app = written(app, "@");
     let list = app.completion().expect("the bots");
     let offered: Vec<(&str, &str)> = list
@@ -644,7 +648,7 @@ fn up_brings_none_of_your_messages_back_under_a_page() {
     press(&mut app, KeyCode::Up);
     assert_eq!(app.composer.text(), "run the tests", "in the chat it does");
     app.composer.clear();
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Up);
     assert_eq!(app.composer.text(), "");
@@ -681,7 +685,7 @@ fn it_takes_several_lines_and_a_cards_number_alone_opens_the_card() {
     app.show(Screen::Files, Focus::Within);
     let mut app = written(app, "#61 ");
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+    assert_eq!(app.card_page(), Some(61));
 }
 
 /// `page` with its prompt hidden, as `⇧tab` hides it.
@@ -707,10 +711,10 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
     for (name, screen) in screens() {
         for focus in [Focus::Within, Focus::Navigating, Focus::Typing] {
             let mut app = screen();
-            app.focus = app.nearest(focus);
+            app.focus = app.screen.focus(focus);
             assert!(hint_line(&app).contains("⇧tab hide"), "{name}, {focus:?}");
             press(&mut app, KeyCode::BackTab);
-            let on = app.nearest(if focus == Focus::Typing {
+            let on = app.screen.focus(if focus == Focus::Typing {
                 Focus::Within
             } else {
                 focus
@@ -740,10 +744,12 @@ fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
         assert_eq!(app.focus, Focus::Typing, "{name}");
         type_text(&mut app, "look");
         assert!(composer_area(&app, 80, 24).is_some(), "{name}");
+        let card = app.card_page();
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Within, "{name}");
         assert_eq!(composer_area(&app, 80, 24), None, "{name}");
         // What you wrote waits there.
+        card.map(|card| app.open_card(card));
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "look", "{name}");
         assert!(app.prompt_shown() && app.prompt_off, "{name}");

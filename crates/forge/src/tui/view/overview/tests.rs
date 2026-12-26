@@ -3,7 +3,7 @@
 
 use super::super::tests::{bot, buffer, screen};
 use super::*;
-use crate::tui::app::{Msg, Screen};
+use crate::tui::app::{Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::keys::tests::{press, with_bots};
 use crate::tui::mouse::tests::click_on;
@@ -45,6 +45,7 @@ fn noon(ago: i64) -> i64 {
 /// is idle and has no card.
 fn factory() -> App {
     let mut app = with_bots();
+    app.now_ms = noon(0);
     let about = |about: &str, last, project| ProjectInfo {
         about: about.into(),
         last_at_ms: last,
@@ -110,7 +111,7 @@ fn each_says_what_its_about_its_cards_and_who_works_on_what() {
         "",
         "   order-search",
         "   Find an order.",
-        "   backlog 4                                                       no bot yet",
+        "   backlog 4",
     ];
     assert_eq!(rows[..says.len()], says);
 }
@@ -134,7 +135,7 @@ fn a_project_with_nothing_written_about_it_has_two_rows() {
         "",
         "   order-search",
         "   Find an order.",
-        "   backlog 4                                                       no bot yet",
+        "   backlog 4",
     ];
     assert_eq!(rows[..says.len()], says);
 }
@@ -160,10 +161,9 @@ fn a_spark_turns_while_its_bot_works_and_is_still_while_it_asks_you() {
     );
 }
 
-/// A block isn't as wide as the screen then, and has room for each bot and
-/// for when the project was last used.
+/// A block isn't as wide as the screen then, and has room for each bot.
 #[test]
-fn from_120_columns_it_says_every_bot_and_when() {
+fn from_120_columns_it_says_every_bot() {
     let rows = page(&factory(), 120, 40);
     let ends = |row: usize, end: &str| {
         let row = &rows[row];
@@ -172,13 +172,11 @@ fn from_120_columns_it_says_every_bot_and_when() {
     };
     assert_eq!(rows[..2], ["", " › shop"], "a blank row on top");
     ends(5, "◆ asks you");
-    ends(7, "✢ developer on #61 · ❋ designer on #62 · 12:00");
-    ends(11, "no bot yet · yesterday");
-    assert_eq!(rows[3], "   no cards yet", "nobody has used it");
+    ends(7, "✢ developer on #61 · ❋ designer on #62");
 }
 
-/// The time goes first, then the bots from the last, then the columns of
-/// cards from theirs; under 64 columns the cards push the bot out.
+/// The bots go from the last, then the columns of cards from theirs; under
+/// 64 columns the cards push the bot out.
 #[test]
 fn where_theres_less_room_whole_facts_go() {
     let mut app = factory();
@@ -219,14 +217,9 @@ fn before_its_board_is_loaded_nothing_is_said_of_a_projects_cards() {
     assert!(rows.iter().all(|row| !row.contains("no cards")), "{rows:?}");
 }
 
-/// `shop` and thirteen more, the ninth of which asks you, and four quiet.
+/// `shop` and thirteen more, the ninth of which asks you.
 fn many() -> App {
     let mut app = with_bots();
-    let quiet = (1..=4).map(|n| ProjectInfo {
-        quiet: true,
-        last_at_ms: noon(n + 1),
-        ..project(&format!("old-{n}"), &[])
-    });
     let others = (1..=13).rev().map(|n| ProjectInfo {
         waits: n == 9,
         about: format!("What {n} is about."),
@@ -236,29 +229,29 @@ fn many() -> App {
         about: "What the shop is about.".into(),
         ..shop(&["developer"])
     };
-    app.update(listed(quiet.chain(others).chain([shop]).collect()));
+    app.update(listed(others.chain([shop]).collect()));
     app.go_to_tab(Tab::Projects, Focus::Within);
     app
 }
 
-/// What's in view of `many`, by name, and the last rows.
-fn in_view(app: &App) -> (Vec<String>, Vec<String>) {
+/// What's in view of `many`, by name, and the row that counts the others.
+fn in_view(app: &App) -> (Vec<String>, String) {
     let rows = page(app, 80, 24);
     let names = rows.iter().step_by(4).take(4);
     let names = names.map(|row| {
         let name = row.trim_start_matches([' ', '›']);
         name.split("  ").next().unwrap_or_default().to_string()
     });
-    (names.collect(), rows[16..].to_vec())
+    let counts = rows.iter().rfind(|row| !row.is_empty());
+    (names.collect(), counts.cloned().unwrap_or_default())
 }
 
 #[test]
-fn many_projects_scroll_by_whole_blocks_and_the_last_rows_count_the_rest() {
+fn many_projects_scroll_by_whole_blocks_and_the_last_row_counts_the_rest() {
     let mut app = sized(many(), 80, 24);
-    let under = |counts: &str| vec![counts.to_string(), "   4 quiet".to_string()];
     let (names, last) = in_view(&app);
     assert_eq!(names, ["shop", "p-1", "p-2", "p-3"]);
-    assert_eq!(last, under("   ↓ 10 more   asks you"));
+    assert_eq!(last, "   ↓ 10 more   asks you");
     for _ in 0..3 {
         press(&mut app, KeyCode::Down);
     }
@@ -266,61 +259,35 @@ fn many_projects_scroll_by_whole_blocks_and_the_last_rows_count_the_rest() {
     press(&mut app, KeyCode::Down);
     let (names, last) = in_view(&app);
     assert_eq!(names, ["p-1", "p-2", "p-3", "p-4"]);
-    assert_eq!(last, under("   ↑ 1 more · ↓ 9 more   asks you"));
+    assert_eq!(last, "   ↑ 1 more · ↓ 9 more   asks you");
     for _ in 0..9 {
         press(&mut app, KeyCode::Down);
     }
     let (names, last) = in_view(&app);
     assert_eq!(names, ["p-10", "p-11", "p-12", "p-13"]);
-    assert_eq!(last, under("   ↑ 10 more   asks you"));
-    press(&mut app, KeyCode::Down);
-    let (names, last) = in_view(&app);
-    assert_eq!(names[3], "p-13");
-    assert_eq!(last[1], " › 4 quiet");
+    assert_eq!(last, "   ↑ 10 more   asks you");
     // The one that asks is in view: its own row says it.
-    app.go_to_chat("p-9", Focus::Navigating);
+    app.go_to_project("p-9");
     press(&mut app, KeyCode::Esc);
     let (names, last) = in_view(&app);
     assert!(names.contains(&"p-9".to_string()), "{names:?}");
-    assert!(!last[0].contains("asks you"), "{last:?}");
+    assert!(!last.contains("asks you"), "{last}");
 }
 
-/// Listed, they stand in the row's place and scroll with the rest.
-#[test]
-fn the_quiet_ones_listed_have_a_row_each_with_the_day() {
-    let mut app = sized(many(), 80, 24);
-    press(&mut app, KeyCode::End);
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::End);
-    let rows = page(&app, 80, 24);
-    let at = rows.iter().position(|row| row == "   4 quiet");
-    let quiet = &rows[at.expect("their heading") + 1..][..4];
-    assert!(quiet[0].starts_with("   old-1 "), "{rows:#?}");
-    assert!(quiet[3].starts_with(" › old-4 "), "{rows:#?}");
-    for row in quiet {
-        assert_eq!(row.chars().count(), 77, "its day at the edge: {row}");
-    }
-    assert!(rows.last().unwrap().starts_with("   ↑ "), "{rows:#?}");
-}
-
-/// Wherever the light goes, in the lowest terminal too, one entry is lit and
-/// marked, and nothing runs over the page's end.
+/// Wherever the light goes, in the lowest terminal too, one project is lit
+/// and marked, and nothing runs over the page's end.
 #[test]
 fn whats_lit_is_in_view_at_every_height() {
     for height in 9..=30 {
         let mut app = sized(many(), 60, height);
-        let count = app.overview_entries().len();
         for key in [KeyCode::Down, KeyCode::Up] {
-            for _ in 0..count {
+            for _ in 0..app.projects.list.len() {
                 press(&mut app, key);
                 let rows = page(&app, 60, height);
                 let marked: Vec<&String> =
                     rows.iter().filter(|row| row.starts_with(" › ")).collect();
-                let Some(Entry::Project(lit)) =
-                    app.overview_at().map(|at| app.overview_entries()[at])
-                else {
-                    continue;
-                };
+                let at = app.overview_at().expect("one is lit");
+                let lit = app.overview_projects()[at];
                 assert_eq!(marked.len(), 1, "{height}: {rows:#?}");
                 let name = marked[0][" › ".len()..].split("  ").next();
                 assert_eq!(name, Some(&*lit.name), "{height}: {rows:#?}");

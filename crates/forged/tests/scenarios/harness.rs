@@ -52,6 +52,9 @@ pub struct Daemon {
     pub session_env: Vec<(String, String)>,
     /// How long a session may say nothing, from the next (re)start.
     pub starts_within: Duration,
+    /// How long a session may take to say your limits, from the next
+    /// (re)start.
+    pub limits_within: Duration,
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
@@ -168,6 +171,7 @@ impl Daemon {
             fake,
             session_env: Vec::new(),
             starts_within: WAIT,
+            limits_within: WAIT,
             real_claude: false,
             programs: Vec::new(),
             mac: MAC.into(),
@@ -213,6 +217,7 @@ impl Daemon {
                     .chain(self.session_env.iter().cloned())
                     .collect(),
                 starts_within: self.starts_within,
+                limits_within: self.limits_within,
                 login_env: Some(login_env),
                 // Pages "from outside" are served here.
                 browser: forged::BrowserConfig {

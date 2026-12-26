@@ -19,7 +19,7 @@ pub fn roll_call(conn: &Connection, message: &str) -> Result<Vec<Run>> {
 #[cfg(test)]
 mod tests {
     use super::super::tests::new_run;
-    use super::super::{NewRun, insert};
+    use super::super::{NewRun, StartedBy, insert};
     use super::*;
     use crate::testing::store;
 
@@ -34,16 +34,12 @@ mod tests {
                     ("qa", "m1", RunMode::RollCall),
                     ("before", "m0", RunMode::RollCall),
                 ] {
-                    let trigger_message = Some(message);
-                    let new = new_run(id);
-                    insert(
-                        tx,
-                        NewRun {
-                            mode,
-                            trigger_message,
-                            ..new
-                        },
-                    )?;
+                    let new = NewRun {
+                        mode,
+                        started_by: StartedBy::Message(message),
+                        ..new_run(id)
+                    };
+                    insert(tx, new)?;
                 }
                 roll_call(tx.conn(), "m1")
             })

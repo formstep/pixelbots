@@ -3,9 +3,10 @@
 //! A bot added through Forge on this Mac whose `bot.toml` has `[setup]`
 //! waits until you start its setup. Started, it's open across the runs of
 //! its interview until the bot says it's done, or you put it off, which
-//! makes it wait again. Nothing here starts a run.
+//! makes it wait again. Each run of it is marked as part of one for good
+//! ([`runs::of_setup`]). Nothing here starts a run.
 
-use crate::{Result, Tx};
+use crate::{Result, Tx, runs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
@@ -87,6 +88,7 @@ pub fn started(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<()> {
          ON CONFLICT(bot) DO UPDATE SET state = 'started', run_id = ?2, updated_at = ?3",
         params![bot, run_id, at],
     )?;
+    runs::joins_setup(tx, run_id)?;
     tx.event(
         "setup.started",
         bot,
@@ -103,13 +105,31 @@ pub fn told(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<bool> {
         "UPDATE setups SET run_id = ?2, updated_at = ?3 WHERE bot = ?1 AND state = 'started'",
         params![bot, run_id, at],
     )?;
+    if n == 1 {
+        runs::joins_setup(tx, run_id)?;
+    }
     Ok(n == 1)
 }
 
-/// `bot`'s open setup is over: `done`, or put off until you start it
-/// again. False if it wasn't open.
-pub fn close(tx: &mut Tx<'_>, bot: &str, done: bool) -> Result<bool> {
-    let state = if done { State::Done } else { State::Waiting };
+/// The run `run_id` says `bot`'s open setup is done, which makes it part of
+/// it, also if it's from before. False, and nothing changes, if it wasn't
+/// open.
+pub fn finished(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<bool> {
+    let closed = close(tx, bot, State::Done)?;
+    if closed {
+        runs::joins_setup(tx, run_id)?;
+    }
+    Ok(closed)
+}
+
+/// `bot`'s open setup waits until you start it again. False if it wasn't
+/// open.
+pub fn put_off(tx: &mut Tx<'_>, bot: &str) -> Result<bool> {
+    close(tx, bot, State::Waiting)
+}
+
+/// `bot`'s open setup is over, and `state` now.
+fn close(tx: &mut Tx<'_>, bot: &str, state: State) -> Result<bool> {
     let at = tx.now_ms();
     let n = tx.conn().execute(
         "UPDATE setups SET state = ?2, updated_at = ?3 WHERE bot = ?1 AND state = 'started'",
@@ -174,12 +194,12 @@ mod tests {
                 assert_eq!(open(tx.conn())?.map(|s| s.bot), Some("qa".into()));
 
                 // Put off, it waits; closing again changes nothing.
-                assert!(close(tx, "qa", false)?);
-                assert!(!close(tx, "qa", true)?);
+                assert!(put_off(tx, "qa")?);
+                assert!(!finished(tx, "qa", "r2")?);
                 assert_eq!(open(tx.conn())?, None);
                 insert_run(tx, "r3")?;
                 started(tx, "qa", "r3")?;
-                assert!(close(tx, "qa", true)?);
+                assert!(finished(tx, "qa", "r3")?);
                 assert!(!told(tx, "qa", "r3")?, "a done setup isn't told");
                 let left: Vec<(String, State)> = all(tx.conn())?
                     .into_iter()
@@ -192,6 +212,33 @@ mod tests {
                         ("qa".to_string(), State::Done)
                     ]
                 );
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_run_of_a_setup_stays_part_of_it() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                for run in ["before", "first", "answer", "last", "after"] {
+                    insert_run(tx, run)?;
+                }
+                started(tx, "qa", "first")?;
+                assert!(told(tx, "qa", "answer")?);
+                assert!(told(tx, "qa", "last")?);
+                // One from before it may say it's done.
+                assert!(finished(tx, "qa", "before")?);
+                // Not one your message started once it was over.
+                assert!(!told(tx, "qa", "after")?);
+                assert!(!finished(tx, "qa", "after")?);
+                let mut part = Vec::new();
+                for run in ["before", "first", "answer", "last", "after", "gone"] {
+                    part.push(runs::of_setup(tx.conn(), run)?);
+                }
+                assert_eq!(part, [true, true, true, true, false, true]);
                 Ok(())
             })
             .await
@@ -214,7 +261,7 @@ mod tests {
                     .collect();
                 assert_eq!(said, ["setup.waiting", "setup.started"]);
                 // Done, and added again, it waits again.
-                assert!(close(tx, "qa", true)?);
+                assert!(finished(tx, "qa", "r1")?);
                 wait_for(tx, "qa")?;
                 let last = crate::events::about(tx.conn(), "qa", 1)?;
                 assert_eq!(last[0].kind, "setup.waiting");

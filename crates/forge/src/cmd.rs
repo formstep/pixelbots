@@ -12,6 +12,7 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod memory;
+pub mod project_files;
 pub mod projects;
 pub mod routines;
 pub mod runs;

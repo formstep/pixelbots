@@ -10,6 +10,11 @@
 //! `fake-claude.pid` there, for a test to kill it as a crash would. It refuses to start without the
 //! flags that keep Claude Code to Forge's tools, so a launch that forgets one
 //! fails the tests.
+//!
+//! What it says to `/usage` is in [`usage`].
+
+#[path = "forge-fake-claude/usage.rs"]
+mod usage;
 
 use forge_llm::{ChatMessage, ChatRequest, FakeProvider, LlmError, Provider, RemoteFake, ToolSpec};
 use serde_json::{Value, json};
@@ -75,6 +80,9 @@ fn main() -> ExitCode {
     if argv.first().map(String::as_str) == Some("auth") {
         println!(r#"{{"loggedIn":true,"authMethod":"fake","subscriptionType":"fake"}}"#);
         return ExitCode::SUCCESS;
+    }
+    if usage::is_asked(&argv) {
+        return usage::answer(&argv);
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -293,13 +301,18 @@ impl Session {
         if std::env::var_os("FORGE_FAKE_NO_INIT").is_some() {
             return;
         }
-        let mut listed: Vec<String> = self
+        let mut listed: Vec<Value> = self
             .tools
             .iter()
-            .map(|t| format!("mcp__{}__{}", self.name, t.name))
+            .map(|t| json!(format!("mcp__{}__{}", self.name, t.name)))
             .collect();
-        if let Ok(extra) = std::env::var("FORGE_FAKE_EXTRA_TOOL") {
-            listed.push(extra);
+        // `FORGE_FAKE_EXTRA_TOOL` adds a tool, or with `nameless`, an entry
+        // that isn't text, or with `unlisted`, leaves the list out.
+        let extra = std::env::var("FORGE_FAKE_EXTRA_TOOL").ok();
+        match extra.as_deref() {
+            None | Some("unlisted") => {}
+            Some("nameless") => listed.push(json!({ "name": "Bash" })),
+            Some(tool) => listed.push(json!(tool)),
         }
         let key = std::env::var("FORGE_FAKE_API_KEY_SOURCE").unwrap_or_else(|_| "none".into());
         // Claude Code lists its built-in plugins too. `FORGE_FAKE_PLUGIN`
@@ -327,6 +340,9 @@ impl Session {
         });
         if other.as_deref() == Some("unlisted") {
             init.as_object_mut().map(|o| o.remove("plugins"));
+        }
+        if extra.as_deref() == Some("unlisted") {
+            init.as_object_mut().map(|o| o.remove("tools"));
         }
         emit(&init);
     }

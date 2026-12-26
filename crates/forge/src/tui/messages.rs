@@ -231,14 +231,13 @@ impl ChatLog {
     /// Its newest page didn't load, and why: said where messages are missing,
     /// over those that came by themselves, or under what was here when it was
     /// read again. It stays there until the page loads.
-    fn unread(&mut self, why: &str) {
+    fn unread(&mut self, why: &str, now_ms: i64) {
         let why = clean(why.trim().trim_end_matches('.'));
         let said = self.entries.iter_mut().find(|e| e.kind == Author::Unread);
         if let Some(said) = said {
             said.text = why;
         } else if self.loaded {
-            let now = jiff::Timestamp::now().as_millisecond();
-            self.entries.push(Entry::ours(Author::Unread, why, now));
+            self.entries.push(Entry::ours(Author::Unread, why, now_ms));
         } else {
             // Before anything that has a time.
             self.entries.insert(0, Entry::ours(Author::Unread, why, 0));
@@ -308,7 +307,8 @@ impl App {
         if channel == *self.here() {
             self.sought = None;
         }
-        self.logs.entry(channel).or_default().unread(why);
+        let log = self.logs.entry(channel).or_default();
+        log.unread(why, self.now_ms);
         Vec::new()
     }
 
@@ -368,13 +368,13 @@ impl App {
     }
 
     /// Whether `home` and `end` are the ends of what was said here, and not
-    /// of what you write or of a project's list.
+    /// of what you write or of a list.
     fn ends_are_the_places(&self) -> bool {
         match self.key_mode() {
             KeyMode::Typing(_) => self.shows_a_place() && self.composer.is_empty(),
             KeyMode::Navigating(Screen::Chat) => self.composer.is_empty(),
-            KeyMode::Reading => true,
-            KeyMode::Card { .. } => self.project_page().is_some(),
+            KeyMode::Within(Screen::Card) => true,
+            KeyMode::Card { .. } => self.in_project().is_some(),
             _ => false,
         }
     }
@@ -394,9 +394,8 @@ impl App {
     /// A line from the TUI itself in the place `channel`.
     pub(super) fn note_in(&mut self, channel: String, text: &str) {
         let log = self.logs.entry(channel).or_default();
-        let now = jiff::Timestamp::now().as_millisecond();
         log.entries
-            .push(Entry::ours(Author::Local, text.to_string(), now));
+            .push(Entry::ours(Author::Local, text.to_string(), self.now_ms));
     }
 
     /// Open a chat where you left it, the first time at its newest message,
@@ -412,13 +411,11 @@ impl App {
         self.composer.unconfirm();
         self.unsay();
         if self.current != channel {
-            self.leaving_list();
             self.leave_card();
             let place = self.places.remove(channel).unwrap_or_default();
             let place = std::mem::replace(&mut self.place, place);
             let left = std::mem::replace(&mut self.current, channel.to_string());
             self.places.insert(left, place);
-            self.arrived_at_list();
         }
         let mut effects = if channel.starts_with('@') {
             Vec::new()
@@ -430,7 +427,7 @@ impl App {
         if !self.logs.get(channel).is_some_and(|l| l.loaded) {
             effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
         }
-        effects.extend(self.settle_project());
+        self.settle_project();
         effects
     }
 

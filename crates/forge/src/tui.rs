@@ -62,6 +62,7 @@ use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
 use forge::Client;
 use forge::folders::Here;
+use forge::when::now_ms;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
@@ -258,6 +259,7 @@ async fn event_loop(
     let mut frames = every(FRAME);
     let mut again = every(READ_AGAIN);
     loop {
+        app.now_ms = now_ms();
         let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
         if let Some(text) = app.selected_text(shown.buffer) {
@@ -266,7 +268,6 @@ async fn event_loop(
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
-            () = reach(app.rested_at()) => Some(Input::App(Msg::Rested)),
             _ = again.tick(), if !app.out_of_date().is_empty() => Some(Input::App(Msg::ReadAgain)),
         };
         let Some(first_input) = next else {
@@ -276,13 +277,7 @@ async fn event_loop(
         while calls.try_join_next().is_some() {}
         while records.try_join_next().is_some() {}
         for input in with_waiting(first_input, &mut rx) {
-            let effects = match input {
-                Input::Key(key) => app.key(key),
-                Input::Paste(text) => app.paste(&text),
-                Input::Mouse(mouse) => app.mouse(mouse),
-                Input::Wheel(turn) => app.wheel(turn),
-                Input::App(msg) => app.update(msg),
-            };
+            let effects = take(&mut app, input);
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
             for effect in effects {
                 match effect {
@@ -340,19 +335,24 @@ async fn event_loop(
     }
 }
 
+/// Hand the app its next input, and the time: the screen may have stood
+/// still for long.
+fn take(app: &mut App, input: Input) -> Vec<Effect> {
+    app.now_ms = now_ms();
+    match input {
+        Input::Key(key) => app.key(key),
+        Input::Paste(text) => app.paste(&text),
+        Input::Mouse(mouse) => app.mouse(mouse),
+        Input::Wheel(turn) => app.wheel(turn),
+        Input::App(msg) => app.update(msg),
+    }
+}
+
 /// A tick `every` so often; those missed meanwhile are never made up for.
 fn every(period: Duration) -> tokio::time::Interval {
     let mut ticks = tokio::time::interval(period);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     ticks
-}
-
-/// Wait until `at`, or for ever where there's no such time.
-async fn reach(at: Option<Instant>) {
-    match at {
-        Some(at) => tokio::time::sleep_until(at.into()).await,
-        None => std::future::pending().await,
-    }
 }
 
 /// The app as it opens: this Mac's display, read once (and written again
@@ -373,11 +373,10 @@ fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
 }
 
 /// Write the app's display to `tui.toml` if it changed: at once, so a
-/// crash keeps it, but not in the middle of a drag; what went wrong is a
-/// note.
+/// crash keeps it; what went wrong is a note.
 fn keep_display(app: &mut App, kept: &mut settings::Kept) {
     let now = app.display();
-    if app.panes.dragging || !kept.differs(&now) {
+    if !kept.differs(&now) {
         return;
     }
     // A small file, but a write all the same: off the async threads.
@@ -487,6 +486,8 @@ async fn editing(
         Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
         Editing::Starter { bot, text } => edit_starter(terminal, gate, app, &bot, &text),
     };
+    // Your editor may have been open for long.
+    app.now_ms = now_ms();
     if app.mouse_captured {
         capture_mouse();
     }

@@ -316,7 +316,7 @@ mod tests {
     use super::*;
     use crate::testing::{forged_with_factory, new_run};
     use forge_core::authz::Authorization;
-    use forge_store::runs::NewRun;
+    use forge_store::runs::{NewRun, StartedBy};
     use forge_store::workflow_runs::NewWorkflowRun;
     use forge_store::{messages, questions, steps};
 
@@ -390,9 +390,9 @@ mod tests {
         queued(&host, &[("asker", "developer", "all")]).await;
         let made = host.write(2, |tx| {
             forge_store::channels::ensure(tx, "@lead", "factory")?;
-            let asker = runs::get(tx.conn(), "asker")?;
+            let asker = runs::get(tx.conn(), "asker")?.expect("the asker");
             let new = NewRun {
-                parent: asker.as_ref(),
+                started_by: StartedBy::Question(&asker),
                 ..new_run("answer", "lead", "@lead")
             };
             runs::insert(tx, new)?;

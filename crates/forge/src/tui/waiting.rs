@@ -220,7 +220,7 @@ impl App {
             return self.open_card(card);
         }
         match place {
-            Some(place) => self.read_in(&place),
+            Some(place) => self.go_to_chat(&place, Focus::Navigating),
             None => self.show(Screen::Chat, Focus::Navigating),
         }
     }
@@ -534,7 +534,7 @@ mod tests {
             press(app, KeyCode::Tab);
             assert!(hint_line(app).contains("o its card"), "{}", hint_line(app));
             press(app, KeyCode::Char('o'));
-            assert_eq!((app.screen, app.card_page()), (Screen::Chat, Some(61)));
+            assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
         };
         on_a_card(&mut waiting_on(
             vec![ask(3, "#61", "cargo test", &["cargo test"])],

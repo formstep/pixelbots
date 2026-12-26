@@ -39,6 +39,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         tokens_out: 0,
         project: "shop".into(),
         card: None,
+        card_title: None,
         tainted: false,
         taint_sources: Vec::new(),
         routine: None,
@@ -891,7 +892,7 @@ fn a_finished_card_is_shown_with_what_a_yes_starts() {
             "  changed: #80 has changed since. This is how it is now.",
             &format!(
                 "  since:   You said yes at {}. What's new since then stands first.",
-                forge::text::clock(0)
+                forge::when::clock(0)
             ),
             "  says:    It works.\n             frees:   nothing",
             "  trust:   the run that wrote it had read content from outside",

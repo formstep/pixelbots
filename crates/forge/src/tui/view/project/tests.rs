@@ -1,198 +1,363 @@
-//! What a project's list says of its cards beside their titles: marks, and
-//! what's out of view (docs/design/project-page-screens.md, part 1). Whole
-//! screens are `view::drawn::project`'s.
+//! What a project's page says, its columns most of all. Whole screens are
+//! `view::drawn::project`'s.
 
+use super::super::tests::{buffer, screen};
 use super::*;
-use crate::tui::app::Msg;
-use crate::tui::board::tests::{card, running};
-use crate::tui::keys::asks::tests::{ask, show};
-use crate::tui::project::tests::{SMALL, SMALLEST, cards_of, forty, on, resize};
-use crate::tui::view::tests::{bot, buffer};
-use forge_proto::{BotInfo, RunStatus};
-use ratatui::buffer::Cell;
+use crate::tui::app::tests::{message, posted};
+use crate::tui::app::{Focus, Msg, Screen};
+use crate::tui::board::tests::{card, five, running, shop_board as cards};
+use crate::tui::board::{BoardMsg, Notice};
+use crate::tui::keys::project::tests::on_board;
+use crate::tui::keys::tests::press;
+use crate::tui::messages::tests::none_said;
+use forge_proto::{
+    Actor, BoardColumn, BoardInfo, CardColumn, CardInfo, CardWorkflowRun, ColumnInfo, RunStatus,
+    WorkflowStatus,
+};
+use ratatui::crossterm::event::KeyCode;
 
-/// The cells of the list's rows in `app` at 80×24.
-fn rows(app: &App) -> Vec<Vec<Cell>> {
-    let (width, height) = SMALL;
-    let drawn = buffer(app, &Theme::color(), width, height);
-    let rows = drawn.content().chunks(usize::from(width));
-    rows.map(|row| row[..26].to_vec()).collect()
-}
-
-fn text(row: &[Cell]) -> String {
-    let text: String = row.iter().map(Cell::symbol).collect();
-    text.trim_end().into()
-}
-
-fn row_of(app: &App, words: &str) -> Vec<Cell> {
-    let found = rows(app).into_iter().find(|row| text(row).contains(words));
-    found.unwrap_or_else(|| panic!("no {words:?} in the list"))
-}
-
-/// `shop` with these cards alone.
-fn with(cards: Vec<CardInfo>) -> App {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    cards_of(&mut app, "shop", cards);
+/// [`on_board`], where developer is at work on #61's run 152.
+fn at_work() -> App {
+    let mut app = on_board();
+    for bot in &mut app.bots {
+        if bot.id == "developer" {
+            bot.status = forge_proto::BotStatus::Running;
+            bot.run = Some(152);
+        }
+    }
     app
 }
 
+fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
+    text.lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no line with {needle:?} in\n{text}"))
+}
+
+/// forged sends `shop`'s board with only these.
+fn cards_are(app: &mut App, cards: Vec<forge_proto::CardInfo>) {
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: "shop".into(),
+        columns: five(),
+        cards,
+    })));
+}
+
+/// A board of prospects like the mockup's, `board-columns/Board`.
+pub(in crate::tui::view) fn prospects() -> BoardInfo {
+    let columns = [
+        ("found", "Found", CardColumn::Backlog),
+        ("draft-it", "Draft it", CardColumn::Ready),
+        ("to-send", "To send", CardColumn::InProgress),
+        ("follow-up", "Follow up", CardColumn::Review),
+        ("closed", "Declined", CardColumn::Done),
+    ];
+    let columns = columns.map(|(id, name, acts_as)| BoardColumn {
+        column: ColumnInfo {
+            id: id.into(),
+            name: name.into(),
+            acts_as,
+        },
+        starts: Vec::new(),
+        off: Vec::new(),
+    });
+    let on = |number, at: usize, title: &str| {
+        let mut card = card(number, columns[at].column.acts_as, title);
+        card.place = Some(columns[at].clone());
+        card.assignee = None;
+        card
+    };
+    BoardInfo {
+        project: "shop".into(),
+        cards: vec![
+            on(47, 0, "Northwind Accounting"),
+            on(42, 1, "Wingtip Onboarding"),
+            on(41, 2, "Litware Agency"),
+            on(29, 3, "Trey Research"),
+            on(24, 4, "Alpine Ski House"),
+        ],
+        columns: columns.into(),
+    }
+}
+
+/// As many as fit, with the others named over them (ADR 39).
 #[test]
-fn what_goes_on_with_a_card_stands_at_its_edge_by_shape_and_colour() {
+fn the_columns_a_board_names_itself_are_shown_or_named() {
+    let mut app = on_board();
+    app.update(Msg::Board(BoardMsg::Loaded(prospects())));
+    app.board.pick(47);
+    let shown = screen(&app, 164, 44);
+    let heads = line_with(&shown, "Found 1");
+    let five = [
+        "Found 1",
+        "Draft it 1",
+        "To send 1",
+        "Follow up 1",
+        "Declined 1",
+    ];
+    let at = five.map(|head| heads.find(head));
+    assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{heads}");
+    assert!(!shown.contains(" ›\n"), "none is out of view: {shown}");
+
+    let small = screen(&app, 80, 24);
+    let over = line_with(&small, "Follow up 1");
+    assert!(over.ends_with("  Follow up 1 · Declined 1 ›"), "{small}");
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Right);
+    }
+    assert_eq!(app.card_at(), Some(24));
+    let small = screen(&app, 80, 24);
+    assert!(small.contains("\n   ‹ Found 1 · Draft it 1\n"), "{small}");
+
+    // A column that's gone: the keys stay on a card.
+    let mut fewer = prospects();
+    fewer.columns.pop();
+    fewer.cards.pop();
+    app.update(Msg::Board(BoardMsg::Loaded(fewer)));
+    assert_eq!(app.card_at(), Some(29));
+}
+
+/// How many cards are out of view, and that one of them asks you, is what
+/// you'd miss.
+#[test]
+fn where_the_hidden_columns_names_dont_fit_their_counts_do() {
+    let mut app = on_board();
+    let mut board = prospects();
+    let long = |place: &mut BoardColumn| place.column.name += " by the whole team";
+    board.columns.iter_mut().for_each(long);
+    for card in &mut board.cards {
+        card.place.as_mut().map(long);
+    }
+    let asks = board.cards.pop().expect("a card");
+    let asks = running(asks, 9, RunStatus::Waiting);
+    board.cards.push(CardInfo {
+        column: CardColumn::InProgress,
+        ..asks
+    });
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    app.board.pick(47);
+    let small = screen(&app, 60, 20);
+    let over = line_with(&small, "asks you");
+    assert!(over.ends_with("  1 · 1 · 1   asks you ›"), "{small}");
+}
+
+#[test]
+fn a_column_without_cards_isnt_shown() {
+    let shown = screen(&on_board(), 164, 44);
+    let heads = line_with(&shown, "backlog 2");
+    let at = ["backlog 2", "ready 1", "in progress 1", "done 1"].map(|h| heads.find(h));
+    assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{heads}");
+    assert!(!shown.contains("review"), "{shown}");
+}
+
+/// A bot's spark turns on the card it's at work on, and only there.
+#[test]
+fn a_card_says_its_state_in_words_and_with_details_its_run() {
+    let mut app = at_work();
+    let shown = screen(&app, 164, 44);
+    assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
+    assert!(shown.contains(" ✢  ● working"), "{shown}");
+    assert!(shown.contains(" ✢  waits for #61"), "{shown}");
+    assert!(!shown.contains("run #"), "{shown}");
+    app.frame += 1;
+    let later = screen(&app, 164, 44);
+    assert!(later.contains(" ✶  ● working"), "{later}");
+    assert!(later.contains(" ✢  waits for #61"), "{later}");
+    app.frame -= 1;
+    app.switch_details();
+    let shown = screen(&app, 164, 44);
+    assert!(shown.contains(" ✢  ● run #152"), "{shown}");
+}
+
+/// By its words and its colour.
+#[test]
+fn what_goes_on_with_a_card_stands_under_its_title() {
     use CardColumn::{Backlog, InProgress, Ready};
     let t = Theme::color();
     let works = |number, status| running(card(number, InProgress, "Work"), number, status);
+    let nobodys = |number, column| CardInfo {
+        assignee: None,
+        ..card(number, column, "Nobody's")
+    };
     let mut held = card(7, Ready, "On no branch");
     held.on_no_branch = Some("~/git/shop".into());
-    let mut waits = card(8, Ready, "After another");
-    (waits.blocked_by, waits.waits_for) = (vec![1], vec![1]);
-    let app = with(vec![
-        card(9, Backlog, "Nothing yet"),
-        held,
-        waits,
-        works(1, RunStatus::Running),
-        works(2, RunStatus::Waiting),
-        works(3, RunStatus::Failed),
-        works(4, RunStatus::Interrupted),
-        works(5, RunStatus::Completed),
-    ]);
-    for (number, mark, style) in [
-        (1, "●", t.good),
-        (2, "◆", t.accent),
-        (3, "×", t.bad),
-        (4, "■", t.bad),
-        (5, "◆", t.accent),
-        (7, "!", t.bad),
-        (8, " ", t.text),
-        (9, " ", t.text),
+    let mut paused = card(8, InProgress, "By a workflow");
+    paused.workflow_run = Some(CardWorkflowRun {
+        number: 3,
+        workflow: "feature".into(),
+        status: WorkflowStatus::Paused,
+        you_paused: true,
+    });
+    let yours = CardInfo {
+        assignee: Some(Actor::You),
+        ..card(11, Backlog, "Yours")
+    };
+    let mut app = on_board();
+    for (card, says, style) in [
+        (works(1, RunStatus::Running), "● working", t.good),
+        (works(2, RunStatus::Waiting), "◆ asks you", t.accent),
+        (works(3, RunStatus::Failed), "× failed", t.bad),
+        (works(5, RunStatus::Completed), "◆ finished", t.accent),
+        (paused, "■ workflow paused", t.bad),
+        (nobodys(9, Ready), "assign a bot to start it", t.accent),
+        (nobodys(10, Backlog), "unassigned", t.muted),
+        (yours, "you", t.muted),
+        (card(12, Backlog, "Nothing yet"), "developer", t.muted),
     ] {
-        let row = row_of(&app, &format!("#{number} "));
-        let cell = &row[24];
-        assert_eq!(cell.symbol(), mark, "#{number}");
-        if mark != " " {
-            assert_eq!(Some(cell.fg), style.fg, "#{number}");
+        let number = format!("#{} ", card.number);
+        cards_are(&mut app, vec![card]);
+        app.go_at(At::Chat);
+        let drawn = buffer(&app, &t, 164, 44);
+        let rows: Vec<_> = drawn.content().chunks(164).collect();
+        let text = |row: &[ratatui::buffer::Cell]| {
+            let text: String = row.iter().map(ratatui::buffer::Cell::symbol).collect();
+            text.trim_end().to_string()
+        };
+        let title = rows.iter().position(|row| text(row).contains(&number));
+        let under = rows[title.expect("its title") + 1];
+        assert!(text(under).ends_with(says), "{number}: {}", text(under));
+        let last = under.iter().rfind(|cell| cell.symbol() != " ");
+        assert_eq!(last.map(|cell| cell.fg), style.fg, "{number}");
+    }
+}
+
+/// A card whose run ended waits for your word; one that's done needs none,
+/// nor does one you said yes to, while its work comes in.
+#[test]
+fn a_card_whose_run_ended_is_finished_until_its_done() {
+    let mut app = on_board();
+    let mut board = cards();
+    for card in &mut board.cards {
+        if [61, 58].contains(&card.number) {
+            *card = running(card.clone(), 152, RunStatus::Completed);
         }
     }
+    app.update(Msg::Board(BoardMsg::Loaded(board.clone())));
+    let shown = screen(&app, 164, 44);
+    assert_eq!(shown.matches("◆ finished").count(), 1, "{shown}");
+    let coming = board.cards.iter_mut().find(|card| card.number == 61);
+    coming.expect("#61").coming = Some(forge_proto::CardComing {
+        onto: "main".into(),
+        folder: "/code/shop".into(),
+        files: forge_proto::YourFiles::Along,
+        now: forge_proto::ComingNow::Merging { again: false },
+    });
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    let shown = screen(&app, 164, 44);
+    assert!(shown.contains("● comes in…"), "{shown}");
+    assert!(!shown.contains("◆ finished"), "{shown}");
 }
 
-/// A bot is on one card at a time, whatever cards it has.
+/// The light reaches across its column, a cell wider than a quarter of 162.
 #[test]
-fn a_spark_turns_only_on_the_card_its_bot_is_on() {
-    let mut app = with(vec![
-        running(
-            card(1, CardColumn::InProgress, "This"),
-            7,
-            RunStatus::Running,
-        ),
-        card(2, CardColumn::Ready, "That"),
-    ]);
-    app.update(Msg::Bots(vec![BotInfo {
-        card: Some(1),
-        ..bot("developer", BotStatus::Running, Some(7))
-    }]));
-    app.frame = 0;
-    let sparks =
-        |app: &App| [1, 2].map(|n| row_of(app, &format!("#{n} "))[22].symbol().to_string());
-    let still = sparks(&app);
-    app.frame = 1;
-    let turned = sparks(&app);
-    assert_ne!(turned[0], still[0]);
-    assert_eq!(turned[1], still[1]);
-}
-
-/// Up to the edge you can see which row the right side belongs to, and
-/// `›` says that the arrows move it.
-#[test]
-fn the_lit_row_is_filled_and_marked_only_while_the_keys_are_there() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    on(&mut app, 83);
-    let picked = Theme::color().picked.bg.expect("a color");
-    let filled = |app: &App| {
-        let lit = |row: &Vec<Cell>| row.iter().all(|cell| cell.bg == picked);
-        let rows = rows(app);
-        let filled = rows.iter().filter(|row| lit(row)).map(|row| text(row));
-        filled.collect::<Vec<_>>()
+fn choosing_a_card_lights_it_across_its_column_and_moves_no_word() {
+    let mut app = on_board();
+    let t = Theme::color();
+    let unmarked = |app: &App| {
+        let shown = screen(app, 161, 44).replace('›', " ");
+        let rows = shown.lines().skip_while(|l| !l.contains("backlog 2"));
+        rows.take(12).map(str::to_string).collect::<Vec<_>>()
     };
-    assert_eq!(filled(&app), [" › #83 Semicolons, n… ✢ ●"]);
-    for focus in [Focus::Reading, Focus::Typing] {
-        app.focus = focus;
-        assert_eq!(filled(&app), ["   #83 Semicolons, n… ✢ ●"], "{focus:?}");
+    let first = unmarked(&app);
+    let shown = screen(&app, 161, 44);
+    let y = shown.lines().position(|l| l.contains("› #64"));
+    let y = u16::try_from(y.expect("#64")).expect("on the screen");
+    let painted = buffer(&app, &t, 161, 44);
+    let lit = |x: u16| Some(painted[(x, y)].bg) == t.picked.bg;
+    assert_eq!([0, 39, 41].map(lit), [true, true, false]);
+    for key in [KeyCode::Down, KeyCode::Right, KeyCode::Right] {
+        press(&mut app, key);
+        assert_eq!(unmarked(&app), first);
     }
 }
 
-/// What's behind a row that counts it isn't counted again.
 #[test]
-fn the_last_row_counts_what_is_out_of_view_and_says_if_it_asks_you() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    let last = |app: &App| text(&rows(app)[19]);
-    assert_eq!(last(&app), "   ↓ 21 more");
-    app.open_rest("backlog");
-    app.light(Lit::Name);
-    assert_eq!(last(&app), "   ↓ 26 more   asks you");
-    let accent = Theme::color().accent.fg.expect("a color");
-    let row = rows(&app)[19].clone();
-    assert!(row[14..22].iter().all(|cell| cell.fg == accent));
-    app.light(Lit::Card(85));
-    assert!(last(&app).starts_with("   ↑ "), "{}", last(&app));
-    assert!(last(&app).contains(" · ↓ "), "{}", last(&app));
+fn what_a_key_came_to_stands_by_the_projects_name() {
+    let mut app = on_board();
+    app.board.notice = Some(Notice::news("#64 · ready".into()));
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("\n   shop   #64 · ready\n"), "{shown}");
 }
 
-/// Beside the list an answer's key does nothing yet, and looks it.
 #[test]
-fn an_asks_keys_are_bold_only_once_they_answer() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    on(&mut app, 83);
-    show(&mut app, vec![ask(7, "#83", "cargo test", &["cargo test"])]);
-    let keys = |app: &App| {
-        let t = Theme::color();
-        let drawn = buffer(app, &t, 80, 24);
-        let rows: Vec<&[Cell]> = drawn.content().chunks(80).collect();
-        let row = rows.iter().find(|row| text(row).contains("2  allow for"));
-        let row = row.expect("the recommended answer");
-        let key = row
-            .iter()
-            .rfind(|cell| cell.symbol() == "2")
-            .expect("its key");
-        let bold = key.modifier.contains(ratatui::style::Modifier::BOLD);
-        (Some(key.fg) == t.accent.fg, bold)
+fn the_chats_row_has_its_newest_message_and_who_wrote_it() {
+    let mut app = on_board();
+    let row = |app: &App| {
+        let shown = screen(app, 80, 24);
+        line_with(&shown, "   chat  ").to_string()
     };
-    assert_eq!(keys(&app), (false, false));
-    app.focus = Focus::Reading;
-    assert_eq!(keys(&app), (true, true));
-    app.focus = Focus::Typing;
-    assert_eq!(keys(&app), (false, false));
+    assert_eq!(row(&app), "   chat     loading…");
+    none_said(&mut app, "shop");
+    assert_eq!(row(&app), "   chat     nothing said yet");
+    let says = |app: &mut App, seq, author, kind, text| {
+        app.update(posted(seq, &message(seq, "shop", author, kind, text)));
+        row(app)
+    };
+    let developers = "   chat     ✢ developer · It's on #61 now";
+    let bots = says(&mut app, 61, "developer", "bot", "It's on\n#61 now");
+    assert_eq!(bots, developers);
+    let forges = says(&mut app, 62, "forge", "forge", "run #1 ended");
+    assert_eq!(forges, developers, "nobody wrote it");
+    let yours = says(&mut app, 63, "you", "you", "Thanks");
+    assert_eq!(yours, "   chat     you · Thanks");
 }
 
-/// Under 64 columns one of the two has the page: the one with the keys.
 #[test]
-fn in_the_smallest_window_the_list_or_the_right_side_shows() {
-    let mut app = forty();
-    resize(&mut app, SMALLEST);
-    on(&mut app, 83);
-    let shows = |app: &App| {
-        let text = crate::tui::view::tests::screen(app, SMALLEST.0, SMALLEST.1);
-        [
-            text.contains(" › #83 Semicolons, not commas"),
-            text.contains("I'll start with the writer."),
-        ]
+fn the_page_says_when_its_cards_are_loading_failed_or_forge_is_off() {
+    let mut app = on_board();
+    app.board.info = None;
+    let says = |app: &App, words: &str| {
+        let shown = screen(app, 80, 24);
+        assert!(shown.contains(words), "{words}: {shown}");
     };
-    assert_eq!(shows(&app), [true, false]);
-    for focus in [Focus::Reading, Focus::Typing] {
-        app.focus = focus;
-        assert_eq!(shows(&app), [false, true], "{focus:?}");
+    says(&app, "\n   loading…\n");
+    app.update(Msg::Board(BoardMsg::Failed("the database is busy".into())));
+    says(&app, "\n   × can't read the board: the database is busy\n");
+    app.update(Msg::Disconnected);
+    says(&app, "\n   Forge stopped, and is starting again.");
+}
+
+/// Without Forge nothing loads, and why stands there once.
+#[test]
+fn what_isnt_here_loads_only_while_forge_can_send_it() {
+    let mut app = on_board();
+    app.board.info = None;
+    app.projects.list.clear();
+    let shown = screen(&app, 80, 24);
+    assert_eq!(shown.matches("loading…").count(), 3, "{shown}");
+    app.update(Msg::Disconnected);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("\n › chat\n   about\n"), "{shown}");
+    let why = "Forge stopped, and is starting again.";
+    assert_eq!(shown.matches(why).count(), 1, "{shown}");
+    app.show(Screen::About, Focus::Within);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains(why) && !shown.contains("loading"), "{shown}");
+}
+
+/// The prompt alone says what brings it one.
+#[test]
+fn a_project_without_cards_has_only_its_rows() {
+    let mut app = on_board();
+    cards_are(&mut app, Vec::new());
+    for (width, height) in [(164, 44), (80, 24), (60, 20)] {
+        let shown = screen(&app, width, height);
+        assert_eq!(shown.matches("for a card").count(), 1, "{shown}");
+        assert!(!shown.contains("backlog"), "{shown}");
     }
 }
 
-/// A project's name says as much as fits and never scrolls away.
+/// And one where that shows more cards of a short terminal's column.
 #[test]
-fn the_name_stands_over_the_list_wherever_its_turned() {
-    let mut app = forty();
-    resize(&mut app, SMALL);
-    app.open_rest("done");
-    app.light(Lit::Card(1));
-    assert_eq!(text(&rows(&app)[2]), "   shop");
-    assert!(text(&rows(&app)[18]).contains("› #1 Long done"));
+fn a_long_title_has_two_rows_where_theres_room() {
+    let mut app = on_board();
+    let title = "Export endpoint GET /orders.csv for every shop";
+    let its = |n| card(n, CardColumn::Backlog, title);
+    let widest = "› #64 Export endpoint GET /orders.csv";
+    cards_are(&mut app, vec![its(64)]);
+    let roomy = screen(&app, 80, 24);
+    assert!(line_with(&roomy, "#64 Exp").ends_with(widest), "{roomy}");
+    cards_are(&mut app, (64..72).map(its).collect());
+    let full = screen(&app, 80, 24);
+    assert!(line_with(&full, "#64 Exp").ends_with('…'), "{full}");
 }

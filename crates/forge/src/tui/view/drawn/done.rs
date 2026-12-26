@@ -2,7 +2,7 @@
 //! (docs/design/project-screens.md, part 6), the rows of the sketch among
 //! them.
 
-use super::{assert_holds, in_80_columns, pane, rows};
+use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::card_page::tests::{BIG, SMALL, ended_twice, resize};
@@ -182,14 +182,14 @@ fn a_finished_card_with_no_room_for_its_message_as_drawn() {
             println!("{}", shown.join("\n"));
             // Without color its box has an edge, as every ask's.
             if colors == "color" {
-                assert_holds(&pane(&app, &t, (80, *height)), sketch, name);
+                assert_holds(&shown, sketch, name);
             }
         }
     }
     // From a copy its branch stays, and files are cut.
     let mut app = in_waiting(much_in_a_copy);
     resize(&mut app, (80, 19));
-    let shown = pane(&app, &Theme::color(), (80, 19));
+    let shown = rows(&buffer(&app, &Theme::color(), 80, 19));
     assert_holds(&shown, MUCH_IN_A_COPY, "much to say, from a copy");
     let mut app = in_waiting(much);
     resize(&mut app, (80, 19));
@@ -205,7 +205,7 @@ const MUCH_IN_A_COPY: &str = "     ⋯ its message: o opens card #80
      changed  crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines of this request: `forge approval show 31` shows them
+     ⋯ 3 more lines · forge approval show 31
        y  done · brings it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
@@ -259,7 +259,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
      edited   crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines of this request: `forge approval show 31` shows them
+     ⋯ 3 more lines · forge approval show 31
        y  done · starts developer on #83
           #84 stays in Ready: it has no bot
        n  not done · say what's missing, and developer works on",
@@ -271,7 +271,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
      ◆ #80 is finished: done?
      ! What it starts has changed since. This is how it is now.
      ! developer had read content from outside
-     ⋯ 6 more lines of this request: `forge approval show 31` shows them
+     ⋯ 6 more lines · forge approval show 31
        y  done · starts developer on #83
           #84 stays in Ready: it has no bot
        n  not done · say what's missing, and developer works on",

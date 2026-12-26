@@ -13,11 +13,11 @@
 use super::Theme;
 use super::rows::Row;
 use super::settings::{EDGE, Page, Value};
-use super::text::clock;
 use crate::tui::app::{App, Screen};
 use crate::tui::secrets::{Item, connectable};
 use crate::tui::settings::lines::Line;
 use forge::text::clean;
+use forge::when::clock;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::text::Span;
 

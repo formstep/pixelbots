@@ -4,7 +4,6 @@
 
 mod ask;
 mod avatar;
-mod board;
 mod chat;
 mod chrome;
 mod compose;
@@ -21,6 +20,7 @@ mod links;
 mod log;
 mod memory;
 mod new_factory;
+mod on_rule;
 mod overview;
 mod page_prompt;
 mod palette;
@@ -38,11 +38,10 @@ mod words;
 
 pub use reading::Reading;
 pub use settings::Walk as SettingsWalk;
-pub(in crate::tui) use text::day;
 
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
-use super::app::{App, Screen};
+use super::app::{App, Focus, Screen};
 use super::folds::Line as Steps;
 use super::messages::{Place, Spot};
 use super::selection::Taken;
@@ -120,15 +119,19 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
     [list, rule, detail]
 }
 
-/// The columns and rows a project's list is laid out in now. The rows that
-/// what you write takes count, so no card gives way to a longer text. Alone
-/// on the screen it ends where every screen's text does.
-pub fn list_room(app: &App) -> (u16, u16) {
-    let width = match app.panes.list() {
-        0 => app.panes.width.saturating_sub(MARGIN - 1),
-        list => list,
-    };
-    (width, page(app).height + page_prompt::grown(app))
+/// `rows` as those of what a page's keys are on, `width` columns wide; the
+/// first is marked, but not while you write under them.
+fn lit(app: &App, t: &Theme, rows: Vec<Row>, width: u16) -> Vec<Row> {
+    let marked = app.focus != Focus::Typing;
+    let rows = rows.into_iter().enumerate().map(|(at, row)| {
+        let row = if marked && at == 0 {
+            row.marked(PICKED, t.accent)
+        } else {
+            row
+        };
+        row.fill(0, width, t.picked)
+    });
+    rows.collect()
 }
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
@@ -192,7 +195,12 @@ pub fn install_window(app: &App) -> (usize, usize) {
     chat::install_window(app, page(app))
 }
 
-/// How many entries the page of all projects shows, as it's laid out now.
+/// Which rows of what the open project is about show, as it's laid out now.
+pub fn about_reading(app: &App) -> Reading {
+    project::about::reading(app, page(app))
+}
+
+/// How many projects the page of them all shows, as it's laid out now.
 pub fn overview_shown(app: &App) -> usize {
     overview::shown(app, page(app))
 }
@@ -215,12 +223,6 @@ pub fn file_read_most(app: &App) -> usize {
     files::read_most(app, page(app))
 }
 
-/// Whether the open card's page cuts its labels short, which `v` shows
-/// whole.
-pub fn cuts_labels(app: &App) -> bool {
-    chat::cuts_labels(app, page(app))
-}
-
 /// The columns your text has in the composer, as the screen is laid out
 /// now: `↑` and `↓` move by the rows it makes there.
 pub fn composer_width(app: &App) -> usize {
@@ -236,7 +238,7 @@ pub fn prompt_names_commands(app: &App) -> bool {
 /// The columns your text has in a form's field, as it's laid out now: `↑`
 /// and `↓` move by the rows it makes there.
 pub fn form_width(app: &App) -> usize {
-    dialog::form_width(app, body(app))
+    dialog::form_width(body(app))
 }
 
 /// The first of the selected run's steps shown a page on (`down`) or
@@ -344,12 +346,13 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
     chrome::hrule(frame, t, over);
-    draw_body(frame, app, t, body);
+    draw_body(frame, app, t, [body, over]);
     // Last, as it says of the bots what the page doesn't.
     chrome::footer(frame, app, t, footer);
 }
 
-fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
+/// The screen in its `body`, over the `footer`'s rule.
+fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect; 2]) {
     if app.nothing_to_show() {
         let pad = u16::from(body.height >= ROOMY);
         let mut rows = vec![Row::blank(); usize::from(pad)];
@@ -365,9 +368,11 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
     if let Some(form) = app.new_factory_form() {
         return new_factory::new_factory(frame, app, form, t, body);
     }
-    page_prompt::over(frame, app, t, body, |frame, page| match app.screen {
-        Screen::Chat => chat::chat(frame, app, t, page),
-        Screen::Board => board::board(frame, app, t, page),
+    let parts = [body, footer];
+    page_prompt::over(frame, app, t, parts, |frame, page| match app.screen {
+        Screen::Chat | Screen::Card => chat::chat(frame, app, t, page),
+        Screen::Project => project::project(frame, app, t, page),
+        Screen::About => project::about::about(frame, app, t, page),
         Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
@@ -383,7 +388,7 @@ pub(crate) mod tests {
     use crate::replies::tests::piece;
     use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{message, posted};
-    use crate::tui::app::{Focus, Msg, Part};
+    use crate::tui::app::{Msg, Part};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
     use crate::tui::projects::tests::{listed, project, shop};
@@ -441,30 +446,17 @@ pub(crate) mod tests {
         Some(Rect::new(first.x, first.y, wide, tall))
     }
 
-    /// The column of a list's edge in a drawn screen, if it has one:
-    /// on the first row under the header, before anything a bot said.
-    pub(crate) fn lists_edge(text: &str) -> Option<usize> {
-        text.lines().nth(2)?.chars().position(|c| c == '│')
-    }
-
-    /// The rows of a drawn screen from right of a project's list on, and all
-    /// of those it doesn't reach.
-    pub(crate) fn beside_list(text: &str) -> Vec<&str> {
-        let edge = lists_edge(text);
-        let right = |row: &'_ str| -> usize {
-            match edge.and_then(|edge| row.char_indices().nth(edge)) {
-                Some((at, bar @ '│')) => at + bar.len_utf8(),
-                _ => 0,
-            }
-        };
-        text.lines().map(|row| &row[right(row)..]).collect()
-    }
-
-    /// The words right of a project's list on one line, however they wrapped,
-    /// and all of what's on the rows it doesn't reach.
+    /// The words of a drawn screen on one line, however they wrapped: those
+    /// right of its list where that has some beside it.
     pub(crate) fn flat(text: &str) -> String {
-        let words: Vec<&str> = beside_list(text)
-            .into_iter()
+        let under = text.lines().nth(2).unwrap_or_default();
+        let edge = under.chars().position(|c| c == '│');
+        let right = |row: &'_ str| -> usize {
+            let at = edge.and_then(|edge| row.char_indices().nth(edge));
+            at.filter(|(_, c)| *c == '│').map_or(0, |(at, _)| at)
+        };
+        let rows = text.lines().map(|row| &row[right(row)..]);
+        let words: Vec<&str> = rows
             .flat_map(|row| row.split(|c: char| c.is_whitespace() || "│├┬┴─━".contains(c)))
             .filter(|w| !w.is_empty())
             .collect();
@@ -504,7 +496,7 @@ pub(crate) mod tests {
         app
     }
 
-    /// The same in `shop`'s chat, which has the list beside it.
+    /// The same in `shop`'s chat.
     pub(super) fn in_shop() -> App {
         let mut app = app();
         app.open("shop");
@@ -556,7 +548,7 @@ pub(crate) mod tests {
             let footer = text.lines().last().expect("a footer");
             let same = footer.contains("y allow for this run");
             assert!(same == (width > 90), "`2` on the card does it: {footer}");
-            let keys = "n deny   e edit command   esc later  ";
+            let keys = "n deny   e edit   esc later  ";
             assert!(footer.contains(keys), "{footer}");
             let end = "e edit the command first Answer developer's request above";
             assert!(flat.replace("▌ ", "").contains(end), "{text}");
@@ -582,7 +574,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn chat_fits_80_by_24_with_header_list_messages_and_footer() {
+    fn chat_fits_80_by_24_with_header_messages_and_footer() {
         let mut app = in_shop();
         app.update(listed(vec![
             project("web", &[]),
@@ -600,17 +592,17 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("   forge   ✹ Travis  projects  board  files  factory  settings"),
+            rows[0].starts_with("   ✹ Travis  projects  files  factory  settings"),
             "{}",
             rows[0]
         );
-        assert!(rows[0].ends_with("◆ 0 waiting"), "{}", rows[0]);
+        assert!(rows[0].ends_with("◆ 0 waiting   acme"), "{}", rows[0]);
         assert!(
-            rows[1].starts_with("─────────────────────━━━━━━━━──"),
+            rows[1].starts_with("─────────────━━━━━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
-        assert!(rows[3].starts_with("   shop    "), "{text}");
+        assert_eq!(rows[2], "   shop · chat");
         assert_eq!(text.matches("✹ Travis").count(), 1, "its tab says it");
         assert!(text.contains("fix the build"));
         assert!(text.contains("developer  ● writing\n"), "{text}");
@@ -619,15 +611,15 @@ pub(crate) mod tests {
         let asks = "\n   Ask Travis for something · @ another bot · / commands\n";
         assert!(text.contains(asks), "{text}");
         assert!(
-            rows[23].starts_with("   ⏎ send   esc its cards   ^j/^k next project   ^c stop run  "),
+            rows[23].starts_with("   ⏎ send   esc back   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc its cards   ^j/^k next project   ^c stop run  ";
+        let all = "   ⏎ send   esc back   ^c stop run   ↑ your last message   ⇧tab hide  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
-        assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
+        assert!(rows[23].contains("● Forge is on"), "{}", rows[23]);
         app.switch_details();
         let text = screen(&app, 80, 24);
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
@@ -644,7 +636,7 @@ pub(crate) mod tests {
         let mut runs = app();
         runs.open_part(Part::Runs);
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
-        let board = board::tests::on_board();
+        let board = crate::tui::keys::project::tests::on_board();
         for app in [&chat, &runs, &board] {
             let colored = buffer(app, &Theme::color(), 120, 32);
             assert!(
@@ -680,10 +672,10 @@ pub(crate) mod tests {
         let text = screen(&app, 120, 32);
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-        assert!(text.contains("│   ✢ developer "), "{text}");
-        assert!(text.contains("│   │ I'll run the tests."), "{text}");
+        assert!(text.contains("\n   ✢ developer "), "{text}");
+        assert!(text.contains("\n   │ I'll run the tests."), "{text}");
         assert!(text.contains(" · run #1"), "{text}");
-        assert!(text.contains("│     run      cargo test"), "{text}");
+        assert!(text.contains("\n     run      cargo test"), "{text}");
         assert!(
             at("run      cargo test") < at("Fixed.") && at("Fixed.") < at("read     src/lib.rs"),
             "each call is under the message before it:\n{text}"
@@ -787,14 +779,14 @@ pub(crate) mod tests {
         let mut bars = 0;
         for (before, after) in marked.content().iter().zip(shown.content()) {
             assert_eq!((before.fg, before.bg), (after.fg, after.bg));
-            if "│├▌".contains(before.symbol()) {
+            if "│▌".contains(before.symbol()) {
                 bars += 1;
                 assert_eq!(after.symbol(), " ", "a line of its own background");
             } else {
                 assert_eq!(after.symbol(), before.symbol(), "nothing else goes");
             }
         }
-        assert!(bars > 28, "the list's edge, a bot's bar and yours");
+        assert_eq!(bars, 3, "a bot's bar, and yours beside your name too");
         let plain = buffer(&app, &Theme::plain(), 120, 32);
         let mut kept = plain.clone();
         solid(&mut kept);

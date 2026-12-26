@@ -40,11 +40,10 @@ fn asking_everyone(text: &str) -> App {
     app
 }
 
-/// The board after an `@all` that also started `bots`.
-fn asked_from_the_board(bots: &[&str]) -> App {
+/// The page of all projects after an `@all` that also started `bots`.
+fn asked_from_the_projects(bots: &[&str]) -> App {
     let mut page = app();
-    page.update(Msg::Board(BoardMsg::Loaded(shop_board())));
-    page.show(Screen::Board, Focus::Within);
+    page.show(Screen::Projects, Focus::Within);
     let ids = |of: &[&str]| of.iter().map(ToString::to_string).collect();
     let posted = Posted {
         bots: ids(bots),
@@ -74,13 +73,13 @@ fn an_all_you_send_as_drawn() {
             "asks 12 more: they only read",
         ),
         (
-            "@all, sent from the board",
-            asked_from_the_board(&[]),
+            "@all, sent from the projects",
+            asked_from_the_projects(&[]),
             "asked all 13 · any answers are in Travis's chat",
         ),
         (
-            "@all and a bot, sent from the board",
-            asked_from_the_board(&["lead"]),
+            "@all and a bot, sent from the projects",
+            asked_from_the_projects(&["lead"]),
             "is on it · asked 12 more · any answers are in Travis's chat",
         ),
     ];
@@ -398,7 +397,7 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     // Each bot once, developer too: the line alone doesn't say what it does.
     let counted = "● Forge is on · 4 bots working";
     assert!(said.ends_with(counted), "{said}");
-    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Files, Focus::Within);
     let said = footer(&app, WIDE);
     assert!(said.ends_with(counted), "{said}");
 }

@@ -100,6 +100,10 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "edit_card",
             "save_memory",
             "leave_note",
+            "list_kept_files",
+            "read_kept_file",
+            "write_kept_file",
+            "remove_kept_file",
             "ask_bot"
         ]
     );
@@ -516,6 +520,10 @@ async fn without_a_folder_no_file_or_command_tools_are_offered_or_run() {
             "edit_card",
             "save_memory",
             "leave_note",
+            "list_kept_files",
+            "read_kept_file",
+            "write_kept_file",
+            "remove_kept_file",
             "ask_bot"
         ]
     );

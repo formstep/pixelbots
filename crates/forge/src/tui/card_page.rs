@@ -1,6 +1,5 @@
-//! A card's page (spec §17.2): the card lit in a project's list is a place
-//! like the project's chat, and stands beside the list as that does, drawn
-//! with the chat's own rows. Here is
+//! A card's page (spec §17.2): a card is a place like a project's chat, and
+//! is drawn with the chat's own rows. Here is
 //! which place the screen shows and where that's scrolled to, what a message
 //! of yours on the card does, and which of them its bot has yet to read.
 //! How it looks is `view::chat::card`'s.
@@ -94,16 +93,15 @@ pub struct Order {
 }
 
 impl App {
-    /// The card whose page is on screen: the one lit in its project's list.
+    /// The card whose page is on screen.
     pub fn card_page(&self) -> Option<u64> {
-        let open = self.board.open;
-        open.filter(|_| self.project_page().is_some())
+        self.board.open.filter(|_| self.screen == Screen::Card)
     }
 
     /// Whether the screen shows a place's messages: the open chat's or a
     /// card's.
     pub fn shows_a_place(&self) -> bool {
-        self.screen == Screen::Chat && !self.list_covers()
+        matches!(self.screen, Screen::Chat | Screen::Card)
     }
 
     /// The place you're in: the card whose page is on screen, or else the
@@ -130,10 +128,9 @@ impl App {
 
     /// Scroll the place you're in to `place`.
     pub(super) fn go_to(&mut self, place: Place) {
-        if self.card_page().is_some() {
-            self.board.place = Some(place);
-        } else {
-            self.place = place;
+        match self.card_page() {
+            Some(_) => self.board.place = Some(place),
+            None => self.place = place,
         }
     }
 
@@ -146,6 +143,7 @@ impl App {
     /// nothing of the one before on it.
     pub(super) fn enter_card(&mut self, number: u64) {
         self.leave_card();
+        self.board.pick(number);
         self.board.open = Some(number);
         self.board.place = self.places.remove(&format!("#{number}"));
         self.folds.left();

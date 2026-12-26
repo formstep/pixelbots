@@ -3,13 +3,14 @@
 //! came of the work that's done. Which lines there are is the page's own
 //! `overview`'s to say.
 
-use super::{Line, Lines, setup, usage, work};
-use crate::tui::factory::{Group, Grouped, Item, is_spent};
+use super::{Line, Lines, limits, setup, usage, work};
+use crate::tui::factory::{Group, Grouped, Item};
 use crate::tui::markup::gist;
-use crate::tui::view::text::{cell, lasted, tail_cut};
+use crate::tui::view::text::{cell, tail_cut};
 use forge::columns::wide;
-use forge::routines::{near, starts};
+use forge::routines::starts;
 use forge::text::{clean, flowing};
+use forge::when::{lasted, near};
 use forge_proto::{RunStatus, RunSummary, WaitReason};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -18,22 +19,21 @@ use ratatui::text::Span;
 const SEP: &str = " · ";
 
 pub(super) fn groups(lines: &mut Lines<'_>) {
-    let now = jiff::Timestamp::now().as_millisecond();
-    for grouped in lines.app.overview(now) {
+    for grouped in lines.app.overview() {
         let Grouped { group, items, more } = grouped;
         lines.heading(group.name());
         // The times of a group's lines take one column.
-        let whens = items.iter().filter_map(|item| when(lines, item, now));
+        let whens = items.iter().filter_map(|item| when(lines, item));
         let whens = whens.map(|at| wide(&at) + 2).max().unwrap_or_default();
         for item in &items {
-            let at = when(lines, item, now).unwrap_or_default();
+            let at = when(lines, item).unwrap_or_default();
             let at = Span::styled(cell(&at, whens), lines.t.muted);
             let line = match group {
-                Group::Look => to_look_at(lines, item.clone(), at, now),
-                Group::Now => going_on(lines, item.clone(), now),
+                Group::Look => to_look_at(lines, item.clone(), at),
+                Group::Now => going_on(lines, item.clone()),
                 Group::Next => due(lines, item, at),
                 Group::Lately => done(lines, item.clone(), at, &items),
-                Group::Setup => Some(part(lines, item.clone(), now)),
+                Group::Setup => Some(part(lines, item.clone())),
             };
             if let Some(line) = line {
                 lines.line(line);
@@ -51,17 +51,17 @@ pub(super) fn groups(lines: &mut Lines<'_>) {
 }
 
 /// When a line's run ended, or its routine is due.
-fn when(lines: &Lines<'_>, item: &Item, now: i64) -> Option<String> {
+fn when(lines: &Lines<'_>, item: &Item) -> Option<String> {
     let at = match item {
         Item::Run(run) => lines.app.run_numbered(*run)?.updated_at_ms,
         Item::Routine(name) => lines.app.routines.named(name)?.next_ms?,
         _ => return None,
     };
-    Some(near(at, now))
+    Some(near(at, lines.app.now_ms))
 }
 
 /// What went wrong with it, in its line's words.
-fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>, now: i64) -> Option<Line> {
+fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>) -> Option<Line> {
     let (t, room) = (lines.t, lines.room());
     match &item {
         Item::Run(run) => {
@@ -82,7 +82,7 @@ fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>, now: i64) -> Opt
             let server = lines.app.connection(id)?;
             Some(setup::connection_line(lines, server))
         }
-        Item::Usage => Some(part(lines, item, now)),
+        Item::Usage => Some(part(lines, item)),
         _ => None,
     }
 }
@@ -96,7 +96,7 @@ fn failed(run: &RunSummary) -> String {
 
 /// What a run is for, and how it stands: how long ago it was asked, or what
 /// holds it up.
-fn going_on(lines: &Lines<'_>, item: Item, now: i64) -> Option<Line> {
+fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
     let Item::Run(run) = &item else {
         return None;
     };
@@ -105,7 +105,7 @@ fn going_on(lines: &Lines<'_>, item: Item, now: i64) -> Option<Line> {
     let status = forge::cards::shown(run.status, run.wait_reason);
     let look = forge::glyphs::run(status);
     let (stands, style) = match status {
-        RunStatus::Running => (lasted(now - run.created_at_ms), t.muted),
+        RunStatus::Running => (lasted(app.now_ms - run.created_at_ms), t.muted),
         RunStatus::Waiting => (waits(run.wait_reason).into(), t.accent),
         other => (other.to_string(), t.tone(look.tone)),
     };
@@ -222,8 +222,9 @@ pub(super) fn came_of(run: &RunSummary) -> Option<String> {
     gist(&said).map(|gist| flowing(&gist.words))
 }
 
-/// A line that opens a list, or what the day used.
-fn part(lines: &Lines<'_>, item: Item, now: i64) -> Line {
+/// A line that opens a list, or what the day used and whether a limit of
+/// yours is all but.
+fn part(lines: &Lines<'_>, item: Item) -> Line {
     let t = lines.t;
     if item != Item::Usage {
         return Line::new(item, Vec::new());
@@ -233,13 +234,17 @@ fn part(lines: &Lines<'_>, item: Item, now: i64) -> Line {
         Some(Err(_)) => ("× can't be read".into(), t.bad),
         Some(Ok(used)) => (usage::total(used), t.text),
     };
-    let spent = lines
-        .app
-        .factory
-        .used()
-        .is_some_and(|used| is_spent(used, now));
-    let line = Line::new(item, vec![Span::styled(words, style)]);
-    if spent {
+    // A limit that's all but used is said whole, in the columns the tokens
+    // leave or give up.
+    let warns = limits::warning(lines.app);
+    let after = warns.map_or(0, |warns| wide(SEP) + wide(warns));
+    let words = tail_cut(&words, lines.room().saturating_sub(after));
+    let mut said = vec![Span::styled(words, style)];
+    if let Some(warns) = warns {
+        said.extend([Span::styled(SEP, t.muted), Span::styled(warns, t.accent)]);
+    }
+    let line = Line::new(item, said);
+    if lines.app.budget_spent() {
         line.marked("!", t.accent)
     } else {
         line

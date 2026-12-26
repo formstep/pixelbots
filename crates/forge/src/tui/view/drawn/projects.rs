@@ -1,27 +1,24 @@
-//! The screens for the lead's tab and a project's
-//! (docs/design/project-page-screens.md, parts 6 and 7, and for the columns
-//! docs/design/project-screens.md, parts 3 and 5): the lead's chat, what's
-//! said in a project, the board of one and of all, and a new factory, where
-//! the lead is alone. A project's cards are `project`'s, and the page of all
-//! projects is `overview`'s.
+//! The screens for the lead's tab (docs/design/project-page-screens.md, parts
+//! 6 and 7): the lead's chat, what's said in a project, and a new factory,
+//! where the lead is alone. A project's page is `project`'s, and the page of
+//! all projects is `overview`'s.
 
 use super::{assert_holds, buffer, in_80_columns, rows};
 use crate::tui::app::tests::{message, posted};
-use crate::tui::app::{App, Focus, Msg, Screen};
+use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, five, running};
 use crate::tui::first_launch::tests as launch;
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{confirm, ctrl, planned, press, run, type_text};
 use crate::tui::messages::tests::none_said;
-use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
 use crate::tui::to_card::Plan;
 use crate::tui::view::tests::{app, bot};
 use forge_proto::{
-    ALL, Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, CardRun, LEAD_CHAT,
-    PlannedRun, ProjectInfo, RunStatus, RunSummary,
+    Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, LEAD_CHAT, PlannedRun, ProjectInfo,
+    RunStatus, RunSummary,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -54,7 +51,7 @@ const STATES: &[State] = &[
     }),
     ("The only project", || {
         let mut app = one_project();
-        app.open("shop");
+        app.go_to_project("shop");
         app
     }),
     ("A new factory asks to read your repo", || {
@@ -67,11 +64,6 @@ const STATES: &[State] = &[
         app
     }),
     ("A project's chat, one of three", chat),
-    ("The same, what it's about whole", || {
-        let mut app = chat();
-        click_on(&mut app, " more");
-        app
-    }),
     ("A project's chat, nothing said yet", || {
         let mut app = three();
         app.open("ios-pairing");
@@ -85,15 +77,6 @@ const STATES: &[State] = &[
         app.projects = crate::tui::projects::Projects::default();
         app.open("@developer");
         app
-    }),
-    ("A project's board", || {
-        let mut app = three();
-        app.open("csv-export");
-        on_board(app, "csv-export")
-    }),
-    ("The board of all", || on_board(three(), ALL)),
-    ("The board of the only project", || {
-        on_board(one_project(), "shop")
     }),
 ];
 
@@ -313,80 +296,28 @@ fn long_name() -> App {
     let name = "customer-portal-for-the-nordic-wholesale";
     app.update(listed(vec![open(12, project(name, &[]))]));
     app.open(name);
-    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
-        project: name.into(),
-        ..board("shop")
-    })));
+    app.update(Msg::Board(BoardMsg::Loaded(board(name))));
     app
 }
 
-/// The cards of each project, on the board of `picked`. A card's run has
-/// its number.
-fn board(picked: &str) -> BoardInfo {
-    use CardColumn::{Backlog, Done, InProgress, Ready};
-    let of = |project: &str, bot: &str, card: CardInfo| CardInfo {
-        project: project.into(),
-        assignee: Some(Actor::Bot(bot.into())),
-        run: card.run.map(|run| CardRun {
-            bot: bot.into(),
-            ..run
-        }),
-        ..card
+/// The cards of `project`: one that asks you and one that's finished. A
+/// card's run has its number.
+fn board(project: &str) -> BoardInfo {
+    let works = |number, status, title| {
+        let card = running(card(number, CardColumn::InProgress, title), number, status);
+        CardInfo {
+            project: project.into(),
+            ..card
+        }
     };
-    let csv = |bot, card| of("csv-export", bot, card);
-    let ios = |card| of("ios-pairing", "ios-developer", card);
-    let waits = |number, after, title| {
-        let mut card = card(number, Ready, title);
-        (card.blocked_by, card.waits_for) = (vec![after], vec![after]);
-        card
-    };
-    let works = |number, status, title| running(card(number, InProgress, title), number, status);
-    let mut semicolons = works(83, RunStatus::Waiting, "Semicolons, not commas");
-    semicolons.description = "Excel in German and Norwegian opens a CSV with commas as one \
-                              column. Shops there get semicolons."
-        .into();
-    let mut search = card(103, Ready, "Faster search");
-    search = running(search, 160, RunStatus::Queued);
-    let cards = vec![
-        csv("developer", card(97, Backlog, "A month's orders")),
-        of("shop", "designer", card(102, Backlog, "Dark mode")),
-        csv(
-            "developer",
-            waits(84, 83, "Export button on the orders page"),
-        ),
-        of("shop", "developer", search),
-        ios(waits(92, 91, "Unpair a lost phone")),
-        csv("developer", semicolons),
-        csv(
-            "qa",
-            works(82, RunStatus::Completed, "Check the file in Excel"),
-        ),
-        ios(works(91, RunStatus::Running, "Pair over the same network")),
-        of(
-            "shop",
-            "developer",
-            works(61, RunStatus::Failed, "Retry a payment"),
-        ),
-        csv(
-            "developer",
-            card(80, Done, "Export endpoint GET /orders.csv"),
-        ),
-        ios(card(88, Done, "Pair once, keep it paired")),
-    ];
-    let shown = |card: &CardInfo| picked == ALL || card.project == picked;
     BoardInfo {
-        project: picked.into(),
+        project: project.into(),
         columns: five(),
-        cards: cards.into_iter().filter(shown).collect(),
+        cards: vec![
+            works(83, RunStatus::Waiting, "Semicolons, not commas"),
+            works(82, RunStatus::Completed, "Check the file in Excel"),
+        ],
     }
-}
-
-fn on_board(mut app: App, picked: &str) -> App {
-    app.show(Screen::Board, Focus::Within);
-    app.update(Msg::Runs(vec![run(91, "#91", RunStatus::Running)]));
-    app.update(Msg::Board(BoardMsg::Loaded(board(picked))));
-    app.board.pick(83);
-    app
 }
 
 /// Each state's screen at both sizes, with color and without, and the
@@ -416,49 +347,29 @@ fn the_projects_screens_as_drawn() {
     }
 }
 
-/// Under 64 columns no list is beside the chat, which has its name on top.
-#[test]
-fn the_projects_screens_as_drawn_without_a_list() {
-    for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
-        let shown = rows(&buffer(&chat(), &t, 60, 20));
-        println!(
-            "\n== A project's chat, 60×20, {colors}\n\n{}",
-            shown.join("\n")
-        );
-        assert_holds(&shown, NARROW, "its top");
-    }
-}
-
-/// The lead is Travis on its cards, under the columns, on a card's page and
-/// on the rule; every other bot has its id.
+/// The lead is Travis on its cards, on a card's page and on the rule; every
+/// other bot has its id.
 #[test]
 fn the_lead_has_its_name_wherever_a_bot_is_named() {
-    let holds = |app: &App, sketch: &str| {
-        let shown = rows(&buffer(app, &Theme::color(), 80, 24));
-        assert_holds(&shown, sketch, "the lead");
+    let holds = |app: &mut App, sketch: &str| {
+        assert_holds(&in_80_columns(app, &Theme::color()), sketch, "the lead");
     };
-    let mut app = on_board(three(), ALL);
+    let mut app = three();
+    app.go_to_project("shop");
     let mut led = card(98, CardColumn::Review, "Ask the shops");
     led.assignee = Some(Actor::Bot("lead".into()));
-    led = running(led, 98, RunStatus::Interrupted);
-    led.run.as_mut().expect("its run").bot = "lead".into();
-    let mut all = board(ALL);
-    all.cards.push(led.clone());
-    app.update(Msg::Board(BoardMsg::Loaded(all)));
-    app.board.pick(98);
-    let shown = rows(&buffer(&app, &Theme::color(), 200, 24)).join("\n");
-    assert!(shown.contains(" ✹  Travis · ■ interrupted"), "{shown}");
-    // Where the card has no room for it, the rows under the columns do.
-    holds(&app, "   for         Travis");
-    press(&mut app, KeyCode::Enter);
     let mut shops = board("shop");
     shops.cards.push(led.clone());
     app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
-    let top = "   #98 Ask the shops\n   review · ✹ Travis";
-    let holds_at_the_right = |app: &mut App, sketch: &str| {
-        assert_holds(&in_80_columns(app, &Theme::color()), sketch, "the lead");
-    };
-    holds_at_the_right(&mut app, top);
+    let shown = rows(&buffer(&app, &Theme::color(), 200, 24)).join("\n");
+    assert!(shown.contains(" ✹  Travis"), "{shown}");
+    led = running(led, 98, RunStatus::Interrupted);
+    led.run.as_mut().expect("its run").bot = "lead".into();
+    *shops.cards.last_mut().expect("its card") = led;
+    app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
+    app.open_card(98);
+    let top = "   #98 Ask the shops\n   shop · review · ✹ Travis";
+    holds(&mut app, top);
     // As its work comes in, while Travis is still in its copy.
     crate::tui::board::tests::written_on(&mut app, 98, &[("you", "you", "Is it right?")]);
     let led = shops.cards.last_mut().expect("its card");
@@ -472,12 +383,12 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
         },
     });
     app.update(Msg::Board(BoardMsg::Loaded(shops)));
-    holds_at_the_right(
+    holds(
         &mut app,
         "     ● comes in once Travis and qa are through · they work in the card's",
     );
     holds(
-        &app,
+        &mut app,
         "   Leave a note: Travis reads it if it comes back · @ a bot to ask it",
     );
 
@@ -488,33 +399,27 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
     assert!(shown.contains("── starts Travis, qa · ⏎ start"), "{shown}");
 }
 
-const NARROW: &str = "   csv-export
-   Customers can export their orders as CSV, so that
-   their bookkeeping opens them without work by han… more
-
-   ▌ you 01:00";
-
 /// The sketch's rows of a state, as they are at 80×24.
 const SKETCHES: &[(&str, &str)] = &[
     (
         "The lead's chat",
-        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 0 waiting
-───────────━━━━━━━━─────────────────────────────────────────────────────────────
+        "   ✹ Travis  projects  files  factory  settings            ◆ 0 waiting   acme
+───━━━━━━━━─────────────────────────────────────────────────────────────────────
      Nothing here yet.",
     ),
     (
         "The lead works",
-        "   forge   ✢ Travis  projects  board  files  factory  settings    ◆ 0 waiting",
+        "   ✢ Travis  projects  files  factory  settings            ◆ 0 waiting   acme",
     ),
     (
         "Something asks in the lead's chat, in a project",
-        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 1 waiting
-─────────────────────━━━━━━━━───────────────────────────────────────────────────",
+        "   ✹ Travis  projects  files  factory  settings         ◆ 1 waiting ^o   acme
+─────────────━━━━━━━━───────────────────────────────────────────────────────────",
     ),
     (
         "The same, in the lead's chat",
-        "   forge   ✹ Travis  projects  board  files  factory  settings    ◆ 1 waiting
-───────────━━━━━━━━─────────────────────────────────────────────────────────────
+        "   ✹ Travis  projects  files  factory  settings            ◆ 1 waiting   acme
+───━━━━━━━━─────────────────────────────────────────────────────────────────────
      Nothing here yet.",
     ),
     (
@@ -527,63 +432,27 @@ const SKETCHES: &[(&str, &str)] = &[
        @you         yourself; starts nothing",
     ),
     (
-        "The only project",
-        "                          │
-   shop                   │     Nothing here yet.
-   loading…               │",
-    ),
-    (
         "A new factory, its form closed",
         "   Ask Travis for something · / commands · ! shell",
     ),
     (
         "A project's chat, one of three",
-        "                          │
-   csv-export             │   Customers can export their orders as CSV, so
-                          │   that their bookkeeping opens them without… more
-   backlog 1              │
-   #97 A month's ord… ✢   │   ▌ you 01:00
-                          │   ▌ semicolons, not commas: Excel needs them here
-   ready 1                │
-   #84 Export button… ✢   │   ✹ Travis 01:00
-                          │   │ I put it on #83. #80 isn't touched by it.",
+        "   csv-export · chat
+
+   ▌ you 01:00
+   ▌ semicolons, not commas: Excel needs them here
+
+   ✹ Travis 01:00
+   │ I put it on #83. #80 isn't touched by it.",
     ),
     (
         "A project's chat, nothing said yet",
-        "   ios-pairing            │   The iPhone app pairs over the same network.
-   loading…               │
-                          │     Nothing here yet.",
+        "   ios-pairing · chat
+
+     Nothing here yet.",
     ),
     (
         "A message that names a card",
         "── goes to #82, and starts developer · ⏎ start · esc edit ──────────────────────",
-    ),
-    (
-        "A project's board",
-        "   all 15   shop 8   csv-export   ios-pairing 4
-   ‹ ready 1                  in progress 2              review 0 ›
-   starts a card's bot
-   #84 Export button on     › #83 Semicolons, not
-       the orders page            commas
-    ✢  waits for #83           ✢  ◆ asks you
-                              #82 Check the file in
-                                  Excel
-                               ❋  qa · ◆ finished",
-    ),
-    (
-        "The board of all",
-        "   all   shop 8   csv-export 3   ios-pairing 4
-   ‹ ready 3                  in progress 4              review 0 ›
-   starts a card's bot
-   #84 Export button on     › #83 Semicolons, not co…
-       the orders page         ✢  ◆ asks you
-    ✢  waits for #83              csv-export
-       csv-export             #82 Check the file in …
-   #103 Faster search          ❋  qa · ◆ finished
-    ✢  ● queued                   csv-export
-       shop                   #91 Pair over the same…
-   #92 Unpair a lost phone    ·✢· ● working
-    ✶  waits for #91              ios-pairing
-       ios-pairing            1 more",
     ),
 ];

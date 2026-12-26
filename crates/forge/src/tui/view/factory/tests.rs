@@ -10,10 +10,13 @@ use crate::tui::secrets::SecretsMsg;
 use crate::tui::view::tests::{bot, flat, screen};
 use crate::tui::view::{Theme, tests::buffer};
 use forge_proto::{
-    ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo,
-    McpToolsAsk, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineSwitch, RunStatus,
-    RunSummary, TriggerKind, UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard,
+    ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, LimitsRead, McpConnect,
+    McpServerInfo, McpToolsAsk, ProviderLimits, RoutineAction, RoutineFire, RoutineInfo,
+    RoutineList, RoutineSwitch, RunStatus, RunSummary, TriggerKind, UsageLimit, UsageLimits,
+    UsageSummary, Used, UsedInDay,
 };
+use jiff::ToSpan;
+use jiff::civil::{Date, DateTime};
 
 const HOUR: i64 = 3_600_000;
 
@@ -101,22 +104,44 @@ fn server(id: &str, connected: bool) -> McpServerInfo {
 /// Today at noon wherever this runs, so that an hour more or less is the
 /// same day.
 pub(in crate::tui) fn noon() -> i64 {
-    let today = jiff::Zoned::now().date().at(12, 0, 0, 0);
-    let zoned = today.to_zoned(jiff::tz::TimeZone::system());
+    local(jiff::Zoned::now().date().at(12, 0, 0, 0))
+}
+
+/// A time on this Mac's clock.
+pub(in crate::tui) fn local(at: DateTime) -> i64 {
+    let zoned = at.to_zoned(jiff::tz::TimeZone::system());
     zoned.expect("a time there").timestamp().as_millisecond()
+}
+
+/// Claude's limits as designer drew them, read on `today` at `at_ms`: one
+/// resets tomorrow and two on the fourth day from today.
+pub(in crate::tui) fn limits(today: Date, at_ms: i64) -> UsageLimits {
+    let limit = |name: &str, percent, days: i64, hour| {
+        let day = today.checked_add(days.days()).expect("a day");
+        UsageLimit {
+            name: name.into(),
+            percent,
+            resets_at_ms: Some(local(day.at(hour, 0, 0, 0))),
+        }
+    };
+    UsageLimits {
+        providers: vec![ProviderLimits {
+            name: "Claude".into(),
+            read: Some(LimitsRead {
+                at_ms,
+                limits: vec![
+                    limit("session", 47, 1, 1),
+                    limit("week", 49, 4, 10),
+                    limit("week, Fable", 41, 4, 10),
+                ],
+            }),
+            unread: None,
+        }],
+    }
 }
 
 pub(in crate::tui) fn usage() -> UsageSummary {
     let used = |tokens, runs| Used { tokens, runs };
-    let by = |name: Option<&str>, tokens, runs| UsedBy {
-        name: name.map(String::from),
-        used: used(tokens, runs),
-    };
-    let card = |card, title: Option<&str>, tokens| UsedOnCard {
-        card,
-        title: title.map(String::from),
-        used: used(tokens, 1),
-    };
     // Three days, the last one today.
     let on = |n: i64, tokens| UsedInDay {
         from_ms: noon() - (2 - n) * 24 * HOUR,
@@ -125,22 +150,6 @@ pub(in crate::tui) fn usage() -> UsageSummary {
     UsageSummary {
         daily_tokens: 2_000_000,
         today: used(412_000, 36),
-        by_bot: vec![
-            by(Some("developer"), 238_000, 14),
-            by(Some("designer"), 121_000, 9),
-            by(Some("reviewer"), 41_000, 12),
-            by(Some("qa"), 12_000, 1),
-        ],
-        by_start: vec![
-            by(None, 359_000, 23),
-            by(Some("review-on-commit"), 41_000, 12),
-            by(Some("nightly-e2e"), 12_000, 1),
-        ],
-        by_card: vec![
-            card(Some(61), Some("Export endpoint GET /orders.csv"), 164_000),
-            card(Some(62), Some("Export button on the orders page"), 58_000),
-            card(None, None, 190_000),
-        ],
         week: vec![on(0, 1_300_000), on(1, 1_200_000), on(2, 412_000)],
         failed: 2,
         asks: 3,
@@ -167,11 +176,13 @@ fn day_of_work(now: i64) -> Vec<RunSummary> {
         },
         RunSummary {
             card: Some(61),
+            card_title: Some("Export endpoint GET /orders.csv".into()),
             asked: Some("@developer build it".into()),
             ..of(152, "developer", RunStatus::Running, 0)
         },
         RunSummary {
             card: Some(62),
+            card_title: Some("Export button on the orders page".into()),
             ..of(151, "designer", RunStatus::Waiting, 0)
         },
         RunSummary {
@@ -190,10 +201,11 @@ fn day_of_work(now: i64) -> Vec<RunSummary> {
 /// What the newest run came to, as its bot wrote it.
 pub(super) const REVIEWED: &str = "The commit is **fine** as it is.\n\n- `core.rs` has a test now.";
 
-/// A factory at work, the keys in its page's first list.
+/// A factory at work at noon, the keys in its page's first list.
 pub(in crate::tui) fn acme() -> App {
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = noon();
     let mut app = crate::tui::view::tests::app();
+    app.now_ms = now;
     let mut lead = bot("lead", BotStatus::Idle, None);
     lead.description = "Plans the work and hands it on.".into();
     let mut developer = bot("developer", BotStatus::Running, Some(152));
@@ -216,6 +228,7 @@ pub(in crate::tui) fn acme() -> App {
         vec![server("github", true), server("sentry", false)],
     )));
     app.update(Msg::Usage(Ok(usage())));
+    app.update(Msg::Limits(Ok(limits(jiff::Zoned::now().date(), now))));
     app
 }
 
@@ -226,7 +239,7 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     app.update(Msg::Resized { width, height });
     app.pick_item_of_factory(item.clone());
     if let Item::Routine(name) = item {
-        let now = jiff::Timestamp::now().as_millisecond();
+        let now = app.now_ms;
         let fires = vec![started(153, now), started(149, now)];
         let happened = RoutinesMsg::Happened(name.clone(), fires);
         app.update(Msg::Routines(happened));
@@ -345,35 +358,63 @@ fn how_a_routine_is_now_is_said_beside_its_detail_however_long_its_name() {
     }
 }
 
-/// Usage opened in the list's place says what the day took once, whichever
-/// of its rows the window has.
-#[test]
-fn the_days_total_goes_on_top_only_where_its_own_row_is_cut() {
-    let mut app = on(&Item::Usage, NARROW);
-    app.factory.open = true;
-    let mut on_top = 0;
-    for (width, height) in [60, 80, 100].iter().flat_map(|w| (20..50).map(|h| (*w, h))) {
-        app.update(Msg::Resized { width, height });
-        let text = screen(&app, width, height);
-        let today = |line: &str| line.trim().starts_with("today") && line.contains("412k");
-        let total = text.contains("412k of 2M tokens");
-        assert_ne!(total, text.lines().any(today), "{width}×{height}: {text}");
-        on_top += usize::from(total);
-    }
-    assert!(on_top > 0, "it's cut in none of them");
+/// [`usage`] in a week that's `days` long until now.
+pub(in crate::tui) fn a_week_of(days: usize) -> UsageSummary {
+    let mut all = usage();
+    let today = all.week.pop().expect("today");
+    let ago = (0..).map(|n| UsedInDay {
+        from_ms: today.from_ms - n * 24 * HOUR,
+        ..today
+    });
+    all.week = ago.take(days).collect();
+    all.week.reverse();
+    all
 }
 
-/// What the day used in all is said where the table that ends in it is cut,
-/// and only if the list isn't there to say it.
+/// A full week stands whole in the usual window, with what came of today.
 #[test]
-fn the_days_total_is_said_once_however_small_the_terminal() {
-    let total = "412k of 2M tokens";
-    for (size, times) in [(NARROW, 0), ((80, 24), 1), ((60, 20), 1), (WIDE, 1)] {
+fn a_full_week_fits_in_80_by_24() {
+    let mut app = on(&Item::Usage, (80, 24));
+    app.factory.open = true;
+    app.update(Msg::Usage(Ok(a_week_of(7))));
+    let text = screen(&app, 80, 24);
+    in_order(&text, &["Your limits", "today 412k 21%", "went wrong"]);
+    assert!(!text.contains("more lines"), "{text}");
+}
+
+/// Beside the list, whose line says the day's total, a week with only today
+/// has no table: what stood under it closes up.
+#[test]
+fn a_mondays_table_goes_where_the_list_says_the_total() {
+    /// The rows from Claude's last limit to `needed you`.
+    fn between(app: &App, (width, height): (u16, u16)) -> Vec<String> {
+        let text = screen(app, width, height);
+        let from = if width == WIDE.0 { 88 } else { 0 };
+        let rows = text.lines().map(|l| l.chars().skip(from).collect());
+        let rows = rows.map(|l: String| flat(&l).trim().to_owned());
+        rows.skip_while(|l| !l.starts_with("week, Fable"))
+            .skip(1)
+            .take_while(|l| !l.starts_with("needed you"))
+            .collect()
+    }
+    const HEAD: &str = "Used in this factory tokens of 2M a day";
+    const USED_UP: &str = "Routines start nothing more today: the budget is used.";
+    let monday = a_week_of(1);
+    let mut spent = a_week_of(1);
+    spent.today.tokens = spent.daily_tokens;
+    spent.week[0].used = spent.today;
+    let cases: [(_, _, &[&str]); 4] = [
+        (WIDE, &monday, &[""]),
+        (WIDE, &spent, &["", USED_UP, ""]),
+        (NARROW, &monday, &["", HEAD, "today 412k 21%", ""]),
+        (NARROW, &spent, &["", HEAD, "today 2M 100%", USED_UP, ""]),
+    ];
+    for (size, usage, rows) in cases {
         let mut app = on(&Item::Usage, size);
-        app.factory.open = size != WIDE;
-        let text = screen(&app, size.0, size.1);
-        assert_eq!(text.matches(total).count(), times, "{size:?}: {text}");
-        assert!(times > 0 || text.contains("of 2M a day"), "{text}");
+        app.factory.open = size == NARROW;
+        app.update(Msg::Usage(Ok(usage.clone())));
+        app.pick_item_of_factory(Item::Usage);
+        assert_eq!(between(&app, size), rows, "{size:?}");
     }
 }
 
@@ -395,7 +436,6 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
         if size == NARROW {
             assert!(!text.contains("run #150"), "ops's: {text}");
         }
-        assert!(!text.contains("238k"), "usage says it of each: {text}");
         let starts = detail(&bot_named("reviewer"), size);
         says(&starts, &["routines review-on-commit"]);
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
@@ -473,30 +513,35 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
     }
 }
 
-/// The day by who, by what started it, by card and against its budget; and
-/// how often it needed you.
+/// The week by day against the day's budget, how often today needed you and
+/// what went wrong; what the list beside says of it, only there.
 #[test]
-fn what_the_day_used_is_told_apart() {
+fn usage_says_the_week_by_day_and_what_today_came_to() {
     for size in [WIDE, NARROW] {
+        let text = detail(&Item::Usage, size);
         says(
-            &detail(&Item::Usage, size),
+            &text,
             &[
-                "Usage today",
-                "developer 238k 58% 14",
-                "you, in a chat or on a card 359k 87% 23",
-                "review-on-commit 41k 10% 12",
-                "#61 Export endpoint GET /orders.csv 164k 40%",
-                "no card 190k 46%",
-                "this week tokens of 2M a day",
+                "Used in this factory tokens of 2M a day",
+                "1.3M 65%",
+                "1.2M 60%",
                 "needed you 3 asks today, answered in 4 min on average",
                 "went wrong 2 runs failed",
             ],
         );
-        let routines =
-            flat(&detail(&Item::Usage, size)).contains(" · 1 routine switched itself off");
+        let routines = flat(&text).contains(" · 1 routine switched itself off");
         assert_eq!(routines, size == NARROW, "else its own line says it");
-        let today = flat(&detail(&Item::Usage, size)).contains("today 412k 21%");
+        let today = flat(&text).contains("today 412k 21%");
         assert_eq!(today, size == NARROW, "else the list's line says it");
+    }
+}
+
+/// The table's title is whole in the narrowest page beside the list.
+#[test]
+fn the_weeks_title_is_whole_beside_the_list() {
+    for width in 110..130 {
+        let text = detail(&Item::Usage, (width, 40));
+        says(&text, &["Used in this factory tokens of 2M a day"]);
     }
 }
 
@@ -510,9 +555,21 @@ fn a_used_up_budget_and_an_unread_one_say_so() {
     says(&screen(&app, WIDE.0, WIDE.1), &[used_up]);
 
     app.update(Msg::Usage(Err("forged is older than this".into())));
-    let text = screen(&app, WIDE.0, WIDE.1);
-    says(&text, &["× can't be read: forged is older than this"]);
-    assert!(!text.contains(used_up), "{text}");
+    let unread = "× can't be read: forged is older than this";
+    for (unread, app) in [
+        (unread, app),
+        ("loading…", {
+            let mut app = on(&Item::Usage, WIDE);
+            app.factory.usage = None;
+            app
+        }),
+    ] {
+        let text = screen(&app, WIDE.0, WIDE.1);
+        in_order(&text, &["Used in this factory", unread]);
+        for not in [used_up, "a day", "needed you", "went wrong"] {
+            assert!(!text.contains(not), "{not}: {text}");
+        }
+    }
 }
 
 /// A bot, a card or a server may be called anything: none of it is an
@@ -520,10 +577,17 @@ fn a_used_up_budget_and_an_unread_one_say_so() {
 #[test]
 fn what_others_named_is_drawn_clean() {
     let mut app = on(&Item::Usage, WIDE);
-    let mut all = usage();
-    all.by_card[0].title = Some("a\u{1b}[2Jcard".into());
-    all.by_start[1].name = Some("start\u{1b}[2Jed".into());
-    app.update(Msg::Usage(Ok(all)));
+    let mut runs = app.runs.clone();
+    for run in &mut runs {
+        run.card_title = run.card.map(|_| "a\u{1b}[2Jcard".into());
+    }
+    app.update(Msg::Runs(runs));
+    let mut told = limits(jiff::Zoned::now().date(), noon());
+    let claude = &mut told.providers[0];
+    claude.name = "Cl\u{1b}[2Jaude".into();
+    claude.unread = Some("no\u{1b}[2Jpe".into());
+    claude.read.as_mut().expect("read").limits[0].name = "se\u{1b}[2Jssion".into();
+    app.update(Msg::Limits(Ok(told)));
     let mut sentry = server("sen\u{1b}[2Jtry", true);
     sentry.last_error = Some("no\u{1b}[2Jpe".into());
     let servers = SecretsMsg::Listed(Vec::new(), vec![sentry.clone()]);
@@ -638,8 +702,7 @@ fn a_run_has_one_time_on_every_page() {
     let mut app = on(&bot_named("developer"), WIDE);
     let run = app.run_numbered(149).expect("listed");
     let (asked, ended) = (run.created_at_ms, run.updated_at_ms);
-    let now = jiff::Timestamp::now().as_millisecond();
-    let [asked, ended] = [asked, ended].map(|at| forge::routines::near(at, now));
+    let [asked, ended] = [asked, ended].map(|at| forge::when::near(at, app.now_ms));
     let its = |app: &App| {
         let text = screen(app, WIDE.0, WIDE.1);
         let line = text.lines().find(|line| line.contains("#149"));

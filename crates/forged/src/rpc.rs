@@ -17,6 +17,7 @@ mod github;
 mod mcp;
 mod me;
 mod memory;
+mod project_files;
 mod projects;
 mod reader;
 mod routines;
@@ -165,6 +166,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ARTIFACT_LIST => ok(artifacts::list(daemon, params(p)?).await?),
         method::ARTIFACT_GET => ok(artifacts::get(daemon, params(p)?).await?),
         method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
+        method::FILE_LIST => ok(project_files::list(daemon, params(p)?).await?),
+        method::FILE_GET => ok(project_files::get(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),
@@ -198,6 +201,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ROUTINE_PAUSE_ALL => ok(routines::pause_all(daemon, params(p)?).await?),
         method::ROUTINE_RESUME_ALL => ok(routines::resume_all(daemon, params(p)?).await?),
         method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
+        method::USAGE_LIMITS => ok(usage::limits(daemon)),
 
         other => more(daemon, other, p).await,
     }
@@ -513,6 +517,7 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         tokens_out: wire(r.tokens_out),
         project: r.project.clone(),
         card: r.card.map(wire),
+        card_title: None,
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
         routine: r.routine.clone(),

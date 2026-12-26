@@ -5,7 +5,7 @@ use crate::daemon::{Daemon, DaemonConfig};
 use crate::host::FactoryHost;
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, WorkspaceKind};
-use forge_store::runs::NewRun;
+use forge_store::runs::{NewRun, StartedBy};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -55,16 +55,11 @@ pub fn new_run<'a>(id: &'a str, bot: &'a str, channel: &'a str) -> NewRun<'a> {
         authorization: Authorization::System,
         mode: RunMode::Interactive,
         workspace: WorkspaceKind::None,
-        parent: None,
-        trigger_message: None,
+        started_by: StartedBy::Setup,
         config_snapshot: "snap",
         budget_tokens: 1000,
         budget: None,
         project: FACTORY,
         workspace_path: None,
-        card: None,
-        routine: None,
-        at_commit: None,
-        workflow: None,
     }
 }

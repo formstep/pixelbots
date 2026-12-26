@@ -48,7 +48,7 @@ they're about.
 | Screen | File |
 |---|---|
 | Factory: what needs a look, what goes on, what's next and what got done | [Factory.html](read-only/Factory.html) |
-| Factory › usage: what it cost, by bot, by what started it, by card | [FactoryUsage.html](read-only/FactoryUsage.html) |
+| Factory › usage, before its tables by bot, by what started it and by card went ([The usage page](terminal-after-review-screens.md#the-usage-page) is how it looks now) | [FactoryUsage.html](read-only/FactoryUsage.html) |
 | The prompt under a page, while you write to a bot | [FactoryPrompt.html](read-only/FactoryPrompt.html) |
 | The page after you asked: one line, and the bot is working | [FactorySent.html](read-only/FactorySent.html) |
 | Factory at 80×24 | [FactorySmall.html](read-only/FactorySmall.html) |

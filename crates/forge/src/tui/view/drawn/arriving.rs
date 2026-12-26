@@ -310,10 +310,7 @@ fn before_it_starts() -> App {
 /// What each says under its title there.
 fn on_the_board() -> App {
     let mut app = asks(|d| missed(d, failed(), true));
-    app.show(
-        crate::tui::app::Screen::Board,
-        crate::tui::app::Focus::Within,
-    );
+    app.back_to_project();
     let coming = |number, title, now| {
         let mut card = card(number, CardColumn::InProgress, title);
         card.coming = Some(CardComing {
@@ -327,7 +324,7 @@ fn on_the_board() -> App {
     let mut held = card(84, CardColumn::Ready, "Export button");
     held.on_no_branch = Some("~/git/shop".into());
     let mut shown = board();
-    shown.project = app.board.picked.clone();
+    shown.project = app.current.clone();
     shown.cards = vec![
         held,
         card(80, CardColumn::InProgress, "Export endpoint"),
@@ -369,7 +366,7 @@ fn work_on_its_way_in_as_drawn() {
 const COMING_PROMPT: &str =
     "   Leave a note: developer reads it if it comes back · @ a bot to ask it
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ scroll   tab write   ^c take back   v steps   esc its cards       ● on";
+   ↑/↓ scroll   tab write   ^c take back   v details   esc back          ● on";
 
 /// The sketches' rows, in 80 columns.
 const SKETCHES: &[(&str, &str)] = &[
@@ -526,12 +523,12 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "On the board",
-        "                            › #84 Export button          #80 Export endpoint
-                               ✢  ! can't start           ✢  ◆ didn't come in
-                                                         #81 Semicolons
-                                                          ✢  ● comes in…
-                                                         #82 Filter the export
-                                                          ✢  ● in after #81",
+        " › #84 Export button                       #80 Export endpoint
+    ✢  ! can't start                        ✢  ◆ didn't come in
+                                           #81 Semicolons
+                                            ✢  ● comes in…
+                                           #82 Filter the export
+                                            ✢  ● in after #81",
     ),
     (
         "No branch checked out",

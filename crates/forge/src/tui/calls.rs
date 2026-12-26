@@ -110,6 +110,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
+        Request::LoadLimits => Msg::Limits(Err(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -152,6 +153,10 @@ async fn call(
         ),
         Request::LoadRuns => runs(client, factory).await?,
         Request::LoadUsage => usage(client, factory).await,
+        Request::LoadLimits => {
+            let limits = client.call(method::USAGE_LIMITS, ()).await;
+            Msg::Limits(limits.map_err(|e| e.to_string()))
+        }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProjects => projects(client, factory).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),

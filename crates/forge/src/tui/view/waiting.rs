@@ -10,7 +10,7 @@ mod quoted;
 use super::ask::{Room, WIDEST, card};
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
-use super::text::{cell, clock, left_out, tail_cut, wrap};
+use super::text::{cell, left_out, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::App;
 use crate::tui::not_done::whether_done;
@@ -18,6 +18,7 @@ use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{at_place, clean, one_line, place};
+use forge::when::clock;
 use quoted::{Quoted, under_its_message};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -524,7 +525,7 @@ mod tests {
         for said in [
             "› proposal",
             "1 + line 1",
-            "more lines of this request",
+            "more lines · forge approval show",
             "n reject it",
         ] {
             assert!(shown.contains(said), "{said}:\n{text}");

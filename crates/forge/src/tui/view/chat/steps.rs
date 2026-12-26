@@ -158,7 +158,7 @@ mod tests {
         ]);
         let text = screen(&app, 120, 32);
         assert!(
-            text.contains("│     · 1 edit · 1 command · 1 read · 1 failed"),
+            text.contains("\n     · 1 edit · 1 command · 1 read · 1 failed"),
             "{text}"
         );
         for each in ["cargo test", "read     src/lib.rs"] {
@@ -168,10 +168,10 @@ mod tests {
         app.switch_details();
         let text = screen(&app, 120, 32);
         assert!(
-            text.contains("│     run      cargo test · failed"),
+            text.contains("\n     run      cargo test · failed"),
             "{text}"
         );
-        assert!(text.contains("│     read     src/lib.rs"), "{text}");
+        assert!(text.contains("\n     read     src/lib.rs"), "{text}");
         assert!(!text.contains("1 command"), "{text}");
     }
 

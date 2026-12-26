@@ -3,8 +3,8 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::routines::near;
 use forge::text::{LEADS_CHAT, clean, place, short};
+use forge::when::{near, now_ms};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
     WorkflowRunsParams, WorkflowStartParams, method,
@@ -52,7 +52,7 @@ pub async fn workflow(
         factory: factory.clone(),
         number,
     };
-    let now = jiff::Timestamp::now().as_millisecond();
+    let now = now_ms();
     match command {
         WorkflowCommand::List => {
             let all: Vec<WorkflowInfo> = client

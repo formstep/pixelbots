@@ -127,6 +127,10 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "propose_adr" => ("propose", format!("decision {on}")),
         "save_memory" => ("save", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
+        "list_kept_files" => ("list", "the project's files".to_string()),
+        "read_kept_file" => ("read", format!("project file {on}")),
+        "write_kept_file" => ("write", format!("project file {on}")),
+        "remove_kept_file" => ("remove", format!("project file {on}")),
         "ask_bot" => ("ask", on.to_string()),
         "factory_overview" => {
             let part = match on {
@@ -246,6 +250,10 @@ pub(crate) mod tests {
             ),
             ("save_memory", "uses SQLite", "save memory: uses SQLite"),
             ("leave_note", "for qa: look", "leave note for qa: look"),
+            ("list_kept_files", "", "list the project's files"),
+            ("read_kept_file", "plan.md", "read project file plan.md"),
+            ("write_kept_file", "7", "write project file 7"),
+            ("remove_kept_file", "a.md", "remove project file a.md"),
             ("ask_bot", "qa: is it done?", "ask qa: is it done?"),
             ("factory_overview", "", "read how the factory is"),
             ("factory_overview", "board", "read the boards"),
@@ -278,13 +286,14 @@ pub(crate) mod tests {
             .and_then(|(many, _)| many.parse().ok())
             .expect("how many tools there are");
         let (_, names) = source
-            .split_once("pub fn name(self)")
+            .split_once("fn facts(self)")
             .expect("the tools' names");
         let (names, _) = names.split_once("pub fn ").expect("the next function");
+        // Each tool's arm starts with its name: `=> ("read_file", …`.
         let names: Vec<&str> = names
-            .lines()
-            .filter_map(|line| line.split_once("=> \"")?.1.split_once('"'))
-            .map(|(name, _)| name)
+            .split("=> (")
+            .skip(1)
+            .filter_map(|arm| arm.split('"').nth(1))
             .collect();
         assert_eq!(names.len(), many, "{names:?}");
         for name in names {

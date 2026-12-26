@@ -2,10 +2,9 @@
 //! which the pages that write to him share, each project and each card keep
 //! their own. The composer holds the one of the place you're in, and the
 //! others wait here until you're back. Nothing written for one place is ever
-//! in the prompt of another, but for `^j` and `^k`: from one prompt that asks
-//! the lead to the next they take it along.
+//! in the prompt of another.
 
-use super::app::{App, Composer, ComposerMode};
+use super::app::{App, Composer};
 use forge_proto::LEAD_CHAT;
 use std::collections::HashMap;
 
@@ -88,26 +87,6 @@ impl App {
     /// Whether the prompt that's here writes to `place`.
     pub(super) fn writes_in(&self, place: &str) -> bool {
         self.has_prompt() && self.drafts.of == place
-    }
-
-    /// Where a message you're writing goes, if it's one that `^j` and `^k`
-    /// take along: for the lead, in his chat or a project's.
-    pub(super) fn draft_to_carry(&self) -> Option<String> {
-        let to_the_lead = !self.drafts.of.starts_with(['#', '@']);
-        let message = matches!(
-            self.composer_mode(),
-            ComposerMode::Message | ComposerMode::Confirm
-        );
-        (to_the_lead && message).then(|| self.drafts.of.clone())
-    }
-
-    /// Bring the draft from the place `from` here, unless one is here.
-    pub(super) fn carry_draft(&mut self, from: &str) {
-        if self.composer.is_empty()
-            && let Some(draft) = self.drafts.kept.remove(from)
-        {
-            self.composer = draft;
-        }
     }
 }
 

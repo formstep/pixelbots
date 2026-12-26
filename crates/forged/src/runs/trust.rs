@@ -5,7 +5,7 @@
 //! with what it read said in a few words.
 //!
 //! What a run reads at its start is decided here; memories and notes in
-//! [`super::given`], answers in [`crate::tools::questions::put`]. A bot's
+//! [`super::opening`], answers in [`crate::tools::questions::put`]. A bot's
 //! own files and command output aren't labelled external: they come from
 //! your project, as a bot works on it.
 

@@ -9,7 +9,7 @@ use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
 use forge_store::runs::Run;
-use forge_store::{events, messages, runs, steps};
+use forge_store::{cards, events, messages, runs, steps};
 use std::sync::Arc;
 
 /// The newest runs, and the older ones that haven't ended: what a bot is
@@ -19,7 +19,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
     const BEGINNING: u32 = 400;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(500);
-    let (found, mut said, asked) = host
+    let (found, mut said, asked, titles) = host
         .store
         .read(move |c| {
             let mut found = runs::list(c, limit)?;
@@ -30,7 +30,9 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             let asks = found.iter().filter_map(|r| r.trigger_message.as_deref());
             let said = messages::last_said_by(c, &ids, BEGINNING)?;
             let asked = messages::beginnings_of(c, &asks.collect::<Vec<_>>(), BEGINNING)?;
-            Ok((found, said, asked))
+            let on: Vec<i64> = found.iter().filter_map(|r| r.card).collect();
+            let titles = cards::titles(c, &on)?;
+            Ok((found, said, asked, titles))
         })
         .await?;
     let listed = found.iter().map(|run| RunSummary {
@@ -40,6 +42,7 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
             .as_ref()
             .and_then(|id| asked.get(id).cloned()),
         said: said.remove(&run.id),
+        card_title: run.card.and_then(|card| titles.get(&card).cloned()),
         ..run_summary(run)
     });
     Ok(listed.collect())

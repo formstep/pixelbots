@@ -2,15 +2,14 @@
 //! in the order they stand, This Mac's display first and then the
 //! factory's settings that can be changed here. A row Settings can't
 //! change is drawn but isn't a line: the projects, the factory's
-//! files, a server that needs nothing, colors while `NO_COLOR` is set and the
-//! list's width in a terminal too narrow for a list beside anything. Moving in it,
+//! files, a server that needs nothing and colors while `NO_COLOR` is set.
+//! Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
 //! for This Mac, `routines`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
 use crate::tui::app::{App, Effect, Request};
-use crate::tui::panes::LIST_FROM;
 use crate::tui::secrets::{SecretCall, connectable};
 
 /// A part of the Settings screen that has lines, in the order they stand.
@@ -78,14 +77,9 @@ impl App {
     }
 
     /// Whether Settings can change `setting` now: colors not while
-    /// `NO_COLOR` is set, and the list's width not while the terminal
-    /// is too narrow for a list.
+    /// `NO_COLOR` is set.
     pub fn changeable(&self, setting: Setting) -> bool {
-        match setting {
-            Setting::Colors => !self.settings.no_color,
-            Setting::ListWidth => self.panes.width >= LIST_FROM,
-            Setting::Details(_) | Setting::Mouse | Setting::Prompt => true,
-        }
+        setting != Setting::Colors || !self.settings.no_color
     }
 
     /// The line the keys are on: the one selected while it's listed, else
@@ -168,7 +162,6 @@ pub(crate) mod tests {
     use crate::tui::routines::{RoutineCall, RoutinesMsg};
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::tests::on_settings;
     use forge_proto::{
         EventRecord, McpConnect, ProjectInfo, RoutineAction, RoutineInfo, RoutineList,
         RoutineSwitch, TriggerKind,
@@ -261,29 +254,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn colors_under_no_color_and_the_list_under_64_columns_are_no_lines() {
+    fn colors_under_no_color_are_no_line() {
         let mut app = on_factory();
         assert!(app.settings_lines().contains(&Line::Mac(Setting::Colors)));
-        assert!(
-            app.settings_lines()
-                .contains(&Line::Mac(Setting::ListWidth))
-        );
         app.settings.no_color = true;
-        app.update(Msg::Resized {
-            width: 63,
-            height: 20,
-        });
         let lines = app.settings_lines();
         assert!(!lines.contains(&Line::Mac(Setting::Colors)), "{lines:?}");
-        assert!(!lines.contains(&Line::Mac(Setting::ListWidth)), "{lines:?}");
-        app.update(Msg::Resized {
-            width: 64,
-            height: 20,
-        });
-        assert!(
-            app.settings_lines()
-                .contains(&Line::Mac(Setting::ListWidth))
-        );
     }
 
     #[test]
@@ -293,9 +269,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('s'));
         type_text(&mut app, "sk");
         assert!(app.secrets.entering.is_some());
-        // ^j leaves for the next chat whatever the keys are on.
-        crate::tui::keys::tests::ctrl(&mut app, 'j');
-        assert_eq!(app.screen, Screen::Chat);
+        app.show(Screen::Files, Focus::Within);
         let effects = app.show(Screen::Settings, Focus::Navigating);
         assert_eq!(
             effects,
@@ -350,20 +324,6 @@ pub(crate) mod tests {
             Line::Routine("heal-incident".into()),
             "none after it: the last line"
         );
-
-        // The list's line, when the terminal narrows, to the next.
-        let mut app = on_settings();
-        crate::tui::settings::tests::select(&mut app, Setting::ListWidth);
-        app.update(Msg::Resized {
-            width: 60,
-            height: 20,
-        });
-        assert_eq!(app.settings_line(), Line::Mac(Setting::Prompt), "the last");
-        app.update(Msg::Resized {
-            width: 80,
-            height: 24,
-        });
-        assert_eq!(app.settings_line(), Line::Mac(Setting::ListWidth), "back");
     }
 
     #[test]
@@ -400,7 +360,7 @@ pub(crate) mod tests {
                 assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
             }
         }
-        app.show(Screen::Board, Focus::Navigating);
+        app.show(Screen::Files, Focus::Navigating);
         let effects = heard(&mut app, "routine.disabled");
         assert!(!effects.contains(&App::load_routines()), "{effects:?}");
     }

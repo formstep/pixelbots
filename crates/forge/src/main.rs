@@ -95,6 +95,9 @@ enum Command {
     /// they work in: list, make and change them.
     #[command(subcommand)]
     Project(cmd::projects::ProjectCommand),
+    /// The texts a project's bots keep for it: list them and read one.
+    #[command(subcommand)]
+    File(cmd::project_files::FileCommand),
     /// Where the folders that projects work in are on this Mac.
     #[command(subcommand)]
     Folder(cmd::folders::FolderCommand),
@@ -203,6 +206,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
+                Command::File(c) => cmd::project_files::file(&client, factory, c).await,
                 Command::Folder(c) => cmd::folders::folder(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,

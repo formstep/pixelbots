@@ -35,11 +35,11 @@ impl Outgoing {
     }
 
     /// The card the page it's from names in it, and not you: the one
-    /// picked on the board. One written on a card's own page is on the
-    /// card, and names none.
+    /// picked on a project's page. One written on a card's own page is on
+    /// the card, and names none.
     pub fn page_card(&self) -> Option<u64> {
         match self.about {
-            Some(About::Board(card)) => card,
+            Some(About::Project(card)) => card,
             _ => None,
         }
     }

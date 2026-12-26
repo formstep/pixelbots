@@ -668,7 +668,7 @@ pub(crate) mod tests {
         app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
         assert_eq!(
             app.settings_line(),
-            Line::Mac(crate::tui::settings::Setting::ListWidth)
+            Line::Mac(crate::tui::settings::Setting::Prompt)
         );
         // ↓ reads on to the secrets below the last line.
         press(&mut app, KeyCode::Down);

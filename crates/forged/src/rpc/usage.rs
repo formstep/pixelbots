@@ -1,46 +1,65 @@
-//! `usage.summary` (spec §14.2): what the factory's runs used today and
-//! this week, on this Mac's days.
+//! `usage.*` (spec §14.2): what the factory's runs used today and this
+//! week, on this Mac's days, and how much of your subscription's limits is
+//! used on the whole Mac.
 
-use super::{Failure, host, loaded, wire};
+use super::{Failure, host, loaded, projects, wire};
 use crate::daemon::Daemon;
-use forge_proto::{FactoryParams, UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
+use crate::limits::{Limit, Limits};
+use forge_proto::{
+    LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, UsageSummaryParams, Used,
+    UsedInDay,
+};
 use forge_store::usage;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Zoned};
+use std::sync::Arc;
 
-pub async fn summary(daemon: &Daemon, p: FactoryParams) -> Result<UsageSummary, Failure> {
+/// What was last read of the limits, at once: a read that's due goes on in
+/// the background.
+pub fn limits(daemon: &Arc<Daemon>) -> UsageLimits {
+    let kept = Limits::look(daemon);
+    let limit = |limit: Limit| UsageLimit {
+        name: limit.name,
+        percent: limit.percent,
+        resets_at_ms: limit.resets_at_ms,
+    };
+    UsageLimits {
+        providers: vec![ProviderLimits {
+            name: "Claude".into(),
+            read: kept.read.map(|read| LimitsRead {
+                at_ms: read.at_ms,
+                limits: read.limits.into_iter().map(limit).collect(),
+            }),
+            unread: kept.unread.map(|why| why.to_string()),
+        }],
+    }
+}
+
+/// What a project's runs used, or every project's. The day's budget is the
+/// factory's either way.
+pub async fn summary(daemon: &Daemon, p: UsageSummaryParams) -> Result<UsageSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
+    if let Some(project) = &p.project
+        && host.projects().get(project).is_none()
+    {
+        return Err(projects::missing(project));
+    }
     let daily_tokens = loaded(&host)?.factory.forge.budgets.daily_tokens;
     let days = this_week(daemon.now_ms(), &daemon.cfg.here.zone);
     let summary = host.store.read(move |c| {
+        let of = p.project.as_deref();
         let day = |[from_ms, to_ms]: [i64; 2]| {
-            let used = used(usage::between(c, from_ms, to_ms)?);
+            let used = used(usage::between(c, of, from_ms, to_ms)?);
             Ok::<_, forge_store::StoreError>(UsedInDay { from_ms, used })
         };
         let week = days.into_iter().map(day).collect::<Result<Vec<_>, _>>()?;
         let today = week.last().map_or(0, |day| day.from_ms);
-        let by_bot = usage::by_bot(c, today)?.into_iter();
-        let by_start = usage::by_routine(c, today)?.into_iter();
-        let by_card = usage::by_card(c, today)?.into_iter();
-        let (asks, answered_in_ms) = usage::asks(c, today)?;
-        let by = |(name, spent)| UsedBy {
-            name,
-            used: used(spent),
-        };
+        let (asks, answered_in_ms) = usage::asks(c, of, today)?;
         Ok(UsageSummary {
             daily_tokens,
             today: week.last().map(|day| day.used).unwrap_or_default(),
-            by_bot: by_bot.map(|(bot, used)| by((Some(bot), used))).collect(),
-            by_start: by_start.map(by).collect(),
-            by_card: by_card
-                .map(|((card, title), spent)| UsedOnCard {
-                    card: card.map(wire),
-                    title,
-                    used: used(spent),
-                })
-                .collect(),
             week,
-            failed: usage::failed(c, today)?,
+            failed: usage::failed(c, of, today)?,
             asks,
             answered_in_ms,
         })

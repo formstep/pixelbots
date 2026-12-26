@@ -39,7 +39,7 @@ impl Details {
     /// the Settings screen lists and `tui.toml` keeps. The factory isn't one:
     /// it always shows its details; nor is Waiting: what waits on you never
     /// folds.
-    /// The projects' is for a project's page and for cards in columns.
+    /// The projects' is for a project's page and what opens from it.
     pub const SCREENS: [Screen; 5] = [
         Screen::Chat,
         Screen::Projects,
@@ -71,12 +71,12 @@ impl Details {
 }
 
 /// Whether `v` switches details in `mode`: in the lists that take letters
-/// (spec §17.3) of the screens that have a switch, and in a card's text. The
+/// (spec §17.3) of the screens that have a switch, and on a card. The
 /// composer types `v`, so `/details` does it there; the overview, the factory
 /// and Waiting have none.
 pub fn switched_by_v(mode: KeyMode) -> bool {
     match mode {
-        KeyMode::Reading | KeyMode::Within(Screen::Board) => true,
+        KeyMode::Within(Screen::Project | Screen::Card) => true,
         KeyMode::Within(Screen::Projects) => false,
         KeyMode::Within(screen) => Details::SCREENS.contains(&screen),
         _ => false,
@@ -84,13 +84,12 @@ pub fn switched_by_v(mode: KeyMode) -> bool {
 }
 
 impl App {
-    /// The switch for what's on show: a project's page and cards in columns
-    /// have the projects'.
+    /// The switch for what's on show: a project's page and all that opens
+    /// from it have the projects'.
     pub(super) fn details_here(&self) -> Screen {
-        match self.screen {
-            Screen::Board => Screen::Projects,
-            Screen::Chat if self.project_page().is_some() => Screen::Projects,
-            screen => screen,
+        match self.in_project() {
+            Some(_) => Screen::Projects,
+            None => self.screen,
         }
     }
 
@@ -102,9 +101,6 @@ impl App {
     /// Show or hide `screen`'s details.
     pub(in crate::tui) fn switch_details_of(&mut self, screen: Screen) {
         self.details.switch(screen);
-        if matches!(screen, Screen::Chat | Screen::Projects) {
-            self.folds.details_switched();
-        }
     }
 }
 
@@ -153,17 +149,15 @@ mod tests {
         }
     }
 
-    /// A project's cards are one thing to look at, in its list or in
-    /// columns: what you see of them is the same.
+    /// A card is one thing to look at, in its column or opened: what you see
+    /// of it is the same.
     #[test]
-    fn a_projects_page_and_its_columns_have_one_switch() {
-        let mut app = with_bots();
-        app.open("shop");
-        app.show(Screen::Chat, Focus::Within);
+    fn a_projects_page_and_its_cards_have_one_switch() {
+        let mut app = crate::tui::keys::project::tests::on_board();
         press(&mut app, KeyCode::Char('v'));
         assert!(app.details.shows(Screen::Projects));
         assert!(!app.details.shows(Screen::Chat), "the lead's has its own");
-        app.show(Screen::Board, Focus::Within);
+        press(&mut app, KeyCode::Enter);
         press(&mut app, KeyCode::Char('v'));
         assert!(!app.details.shows(Screen::Projects));
     }
@@ -198,8 +192,9 @@ mod tests {
         }
         // The overview shows none, though a project's page does.
         assert!(!super::switched_by_v(KeyMode::Within(Screen::Projects)));
-        assert!(super::switched_by_v(KeyMode::Within(Screen::Board)));
-        assert!(super::switched_by_v(KeyMode::Reading), "a card's text too");
+        for screen in [Screen::Project, Screen::Card] {
+            assert!(super::switched_by_v(KeyMode::Within(screen)), "{screen:?}");
+        }
     }
 
     #[test]
@@ -225,9 +220,9 @@ mod tests {
         type_text(&mut app, "v");
         assert_eq!(app.composer.text(), "v", "typed");
         assert!(!app.details.shows(Screen::Chat));
-        app.show(Screen::Board, Focus::Navigating);
+        app.show(Screen::Files, Focus::Navigating);
         assert_eq!(press(&mut app, KeyCode::Char('v')), []);
-        assert!(!app.details.shows(Screen::Projects), "not from the header");
+        assert!(!app.details.shows(Screen::Files), "not from the header");
     }
 
     #[test]

@@ -186,7 +186,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
             width: 80,
             height: 24,
         });
-        select(&mut app, Setting::ListWidth);
+        select(&mut app, Setting::Prompt);
         press(&mut app, KeyCode::Down);
         app
     };
@@ -207,13 +207,12 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
         let display = pressed.display();
         assert_eq!(press(&mut pressed, key), [], "{key:?}");
         assert_eq!(pressed.display(), display, "{key:?} changed nothing");
-        assert_eq!(pressed.settings.resizing, None, "{key:?}");
         assert_eq!(pressed.settings.read, None, "{key:?}: the line again");
         assert!(crate::tui::view::settings_picked_shown(&pressed));
     }
     press(&mut app, KeyCode::Up);
     assert!(crate::tui::view::settings_picked_shown(&app), "back to it");
-    assert_eq!(app.settings_line(), Line::Mac(Setting::ListWidth));
+    assert_eq!(app.settings_line(), Line::Mac(Setting::Prompt));
 }
 
 /// Spec §17.2's one layout: headings, sentences, names and what's said of
@@ -286,7 +285,7 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   forge   ✹ lead  projects  board  files  factory  settings"),
+        text.starts_with("   ✹ lead  projects  files  factory  settings"),
         "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
@@ -296,11 +295,6 @@ fn the_settings_screen_lists_this_macs_display() {
         (" ", "details on a bot's memory", "off"),
         (" ", "colors", "on"),
         (" ", "the mouse", "Forge takes it"),
-        (
-            " ",
-            "the list's width",
-            "26 columns, by the terminal's width",
-        ),
     ] {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }
@@ -309,38 +303,33 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 77 columns the six tabs fit 2 apart beside what waits on you;
-    // narrower, they close up, then `forge` goes, then the count's word.
+    // At 62 columns the five tabs fit 2 apart beside what waits on you;
+    // narrower, they close up, then the count's word goes.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            77,
-            "   forge   ✹ lead  projects  board  files  factory  settings   ◆ 0 waiting",
+            62,
+            "   ✹ lead  projects  files  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            77,
-            "   forge   ✹ lead  projects  board  files  factory ‹settings›  ◆ 0 waiting",
-        ),
-        (
-            Focus::Within,
-            71,
-            "   forge   ✹ lead projects board files factory settings  ◆ 0 waiting",
+            62,
+            "   ✹ lead  projects  files  factory ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            71,
-            "   forge   ✹ lead projects board files factory‹settings› ◆ 0 waiting",
+            57,
+            "   ✹ lead projects files factory‹settings› ◆ 0 waiting",
         ),
         (
             Focus::Within,
-            63,
-            "   ✹ lead projects board files factory settings  ◆ 0 waiting",
+            57,
+            "   ✹ lead projects files factory settings  ◆ 0 waiting",
         ),
         (
             Focus::Within,
-            60,
-            "   ✹ lead projects board files factory settings       ◆ 0",
+            54,
+            "   ✹ lead projects files factory settings       ◆ 0",
         ),
     ] {
         app.focus = focus;
@@ -352,7 +341,6 @@ fn the_settings_screen_lists_this_macs_display() {
     press(&mut app, KeyCode::Enter);
     select(&mut app, Setting::Mouse);
     press(&mut app, KeyCode::Enter);
-    app.panes.wanted = Some(34);
     let text = screen(&app, 80, 24);
     assert!(
         has_row(&text, &row(" ", "details on the chat", "on")),
@@ -363,68 +351,7 @@ fn the_settings_screen_lists_this_macs_display() {
         "{text}"
     );
     assert!(
-        has_row(
-            &text,
-            &row(" ", "the list's width", "34 columns, as you set it")
-        ),
-        "{text}"
-    );
-    assert!(
         flat(&text).contains("Given back, a drag selects text. /mouse switches it too."),
-        "{text}"
-    );
-}
-
-#[test]
-fn changing_the_lists_width_shows_it_between_the_arrows_that_still_move_it() {
-    let mut app = on_settings();
-    select(&mut app, Setting::ListWidth);
-    let text = sized(&mut app, 80, 24);
-    let words = flat(&text);
-    assert!(
-        words
-            .contains("A project's cards, beside its chat; under 64 columns one of the two shows."),
-        "{text}"
-    );
-    assert!(
-        words.contains("Dragging its edge changes it too."),
-        "{text}"
-    );
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Right);
-    press(&mut app, KeyCode::Right);
-    let text = screen(&app, 80, 24);
-    assert!(
-        has_row(&text, &row("›", "the list's width", "‹ 28 columns ›")),
-        "{text}"
-    );
-    assert!(
-        flat(&text)
-            .contains("The right side keeps 51 columns in this terminal; 16 to 35 fit here."),
-        "{text}"
-    );
-    for _ in 0..40 {
-        press(&mut app, KeyCode::Left);
-    }
-    let text = screen(&app, 80, 24);
-    assert!(
-        has_row(&text, &row("›", "the list's width", "  16 columns ›")),
-        "the closed side's arrow left blank: {text}"
-    );
-    for _ in 0..40 {
-        press(&mut app, KeyCode::Right);
-    }
-    let text = screen(&app, 80, 24);
-    assert!(
-        text.contains(&row("›", "the list's width", "‹ 35 columns")),
-        "{text}"
-    );
-
-    // Under 64 columns it can't be changed, and says why.
-    let mut app = on_settings();
-    let text = sized(&mut app, 60, 20);
-    assert!(
-        flat(&text).contains("the list's width hidden under 64 columns"),
         "{text}"
     );
 }

@@ -145,6 +145,8 @@ async fn your_at_qa(client: &Client, notes: &mut UnboundedReceiver<Notification>
     assert_eq!(what, ("qa", "#1", Some(1)));
     assert_eq!(qa.authorization, "you_confirmed");
     event(notes, "run.completed", &format!("run:{}", qa.number)).await;
+    let title = runs(client).await.remove(0).card_title;
+    assert_eq!(title.as_deref(), Some("Export orders as CSV"));
     let line = |by: &str, text: &str, kind: &str| (by.into(), text.into(), kind.into());
     assert_eq!(
         said_in(client, "#1").await,

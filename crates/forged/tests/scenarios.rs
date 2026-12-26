@@ -74,6 +74,8 @@ mod lead;
 mod lead_overview;
 #[path = "scenarios/leads_place.rs"]
 mod leads_place;
+#[path = "scenarios/limits.rs"]
+mod limits;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]
@@ -116,6 +118,8 @@ mod on_cards;
 mod planted;
 #[path = "scenarios/project_chats.rs"]
 mod project_chats;
+#[path = "scenarios/project_files.rs"]
+mod project_files;
 #[path = "scenarios/project_list.rs"]
 mod project_list;
 #[path = "scenarios/projects.rs"]

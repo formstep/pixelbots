@@ -15,7 +15,7 @@ use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::view::tests::{beside_list, screen};
+use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use forge_proto::{
     BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
@@ -310,6 +310,21 @@ pub(crate) fn asking() -> App {
     app
 }
 
+/// The same run, which works as you, asks you for `command`, whose rule
+/// would be `rule`, for this `reason`.
+pub(crate) fn asking_as_you(command: &str, rule: &str, reason: &str) -> App {
+    let mut app = at_work();
+    let runs = vec![worked(7, 83, RunStatus::Waiting, [at(14, 5); 2])];
+    app.update(Msg::Runs(runs));
+    let mut asked = ask(7, "#83", command, &[rule]);
+    asked.run = Some(7);
+    if let forge_proto::Ask::Permission(asks) = &mut asked.ask {
+        asks.reason = Some(reason.into());
+    }
+    show(&mut app, vec![asked]);
+    app
+}
+
 /// c: #80, two runs ended, and a message of yours between them.
 pub(crate) fn ended_twice() -> App {
     let asks = "Shops ask for their orders in a file their bookkeeping can open. GET /orders.csv \
@@ -461,10 +476,9 @@ pub(crate) fn long_text() -> App {
     app
 }
 
-/// The rows of the card's page, right of its project's list.
 pub(crate) fn rows(app: &App, size: Size) -> Vec<String> {
     let text = screen(app, size.0, size.1);
-    beside_list(&text).into_iter().map(String::from).collect()
+    text.lines().map(String::from).collect()
 }
 
 /// The row that has `words`, if it's on screen.
@@ -689,8 +703,9 @@ fn a_run_that_ends_while_you_read_stays_open_until_you_leave_the_card() {
     ends(&mut app, RunStatus::Completed);
     assert_shows(&app, SMALL, first);
     // Moving about on the page isn't leaving it.
+    press(&mut app, KeyCode::Home);
     press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Tab);
     assert_shows(&app, SMALL, first);
     reopen(&mut app);
     assert_eq!(row_of(&app, SMALL, first), None);
@@ -729,7 +744,7 @@ fn nothing_is_said_to_be_below_where_all_of_it_shows() {
     click_on(&mut app, line);
     click_on(&mut app, line);
     let shown = rows(&app, WIDE);
-    assert_eq!(shown[5..8], ["", "", ""], "{shown:#?}");
+    assert_eq!(shown[4..7], ["", "", ""], "{shown:#?}");
     assert_shows(&app, WIDE, "Keep the comma for the API");
     assert_eq!(row_of(&app, WIDE, "newer messages"), None, "{shown:#?}");
 }
@@ -759,7 +774,7 @@ fn an_ask_on_the_page_is_answered_there() {
         command: Some("cargo test -p export --locked -q".into()),
     };
     assert_eq!(edited, [Effect::Request(resolve)]);
-    assert_eq!(app.focus, Focus::Reading);
+    assert_eq!(app.focus, Focus::Within);
 }
 
 /// An ask is answered where it was asked: another card's, or the chat's,
@@ -798,7 +813,7 @@ fn a_message_sent_from_the_page_lands_on_the_card_though_it_changed_meanwhile() 
     assert_shows(&app, SMALL, "── qa works on ──");
     let effects = press(&mut app, KeyCode::Enter);
     assert_eq!(posts(&effects), ("#84", "And an icon.".into()));
-    assert_eq!((app.focus, app.card_page()), (Focus::Reading, Some(84)));
+    assert_eq!((app.focus, app.card_page()), (Focus::Within, Some(84)));
 
     let stored = says(84, 9, at(9, 50), "you", None, "And an icon.");
     app.update(posted(9, &stored));
@@ -833,13 +848,13 @@ fn what_came_of_a_key_is_said_under_the_facts_until_the_next_one() {
                 in Waiting lets it go on or ends it";
     app.board.notice = Some(Notice::refusal(long.into()));
     let after = rows(&app, WIDE);
-    assert_eq!(after[3..5], before[3..5], "the title and the facts");
+    assert_eq!(after[2..4], before[2..4], "the title and the facts");
     assert!(
-        after[5].starts_with("   workflow run #3 is held"),
+        after[4].starts_with("   workflow run #3 is held"),
         "{after:#?}"
     );
-    assert!(after[6].contains("ends it"), "{after:#?}");
-    assert_eq!(after[7..], before[7..], "the text gave up a row");
+    assert!(after[5].contains("ends it"), "{after:#?}");
+    assert_eq!(after[6..], before[6..], "the text gave up a row");
     let at = Position::new(60, 12);
     app.wheel(Turn { at, notches: -1 });
     app.wheel(Turn { at, notches: 1 });
@@ -852,7 +867,7 @@ fn what_came_of_a_key_is_said_under_the_facts_until_the_next_one() {
     let after = rows(&app, WIDE);
     let said = after.iter().filter(|row| row.contains("goes on"));
     assert_eq!(said.count(), 3);
-    assert!(after[7].ends_with('…'), "{after:#?}");
+    assert!(after[6].ends_with('…'), "{after:#?}");
 }
 
 /// Another card opens on its own newest message, with nothing left of the

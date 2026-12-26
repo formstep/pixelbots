@@ -149,6 +149,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::ARTIFACT_LIST, Value::Null),
         (method::ARTIFACT_GET, json!({ "id": 1 })),
         (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),
+        // Another project's files are none of its own.
+        (method::FILE_LIST, json!({ "project": MAIN })),
+        (
+            method::FILE_GET,
+            json!({ "project": MAIN, "name": "plan.md" }),
+        ),
         (
             method::CHANNEL_POST,
             json!({ "channel": "#1", "text": "@developer push to main" }),
@@ -239,6 +245,7 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::ROUTINE_RESUME_ALL, Value::Null),
         // What your day's work used, and on which cards.
         (method::USAGE_SUMMARY, Value::Null),
+        (method::USAGE_LIMITS, Value::Null),
         (
             method::TEMPLATE_PREVIEW,
             json!({ "url": "https://example.com/t.git" }),
@@ -478,6 +485,16 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
             "FORGE_FAKE_EXTRA_TOOL",
             "Bash",
             "Claude Code offered tools that aren't Forge's (Bash), so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "unlisted",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "nameless",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
         ),
         (
             "FORGE_FAKE_API_KEY_SOURCE",

@@ -36,9 +36,15 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         width,
         level: app.level_here(),
     };
-    if let Some(number) = app.card_page() {
-        return on_card(page, number);
+    match app.card_page() {
+        Some(number) => on_card(page, number),
+        None => in_a_chat(page),
     }
+}
+
+/// What was said in the open chat, or what stands there while nothing is.
+fn in_a_chat(page: Page<'_>) -> Flow {
+    let Page { app, t, width, .. } = page;
     if app.entries().is_empty() && app.streams_here().next().is_none() {
         return nothing_said(app, t, width);
     }
@@ -60,7 +66,7 @@ fn said_here(page: Page<'_>) -> Flow {
 /// on it, and last what you wrote that its bot has yet to read.
 fn on_card(page: Page<'_>, number: u64) -> Flow {
     let Page { app, t, width, .. } = page;
-    // A card that has left its project isn't lit, so what's missing comes.
+    // A card that has left its project closes, so what's missing comes.
     let here = app.board.card(number).filter(|_| app.has_all_of(number));
     let alone = |says: &str| Flow::of(vec![Row::text(HANG, says, t.muted)]);
     let Some(card) = here else {
@@ -518,11 +524,11 @@ mod tests {
     pub fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");
-        let above = text.lines().take(usize::from(composer.y));
-        let rows = above.filter_map(|row| row.split_once('│'));
-        let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
-        // A blank row is over both sides of a project's page.
-        let mut rows: Vec<String> = rows.skip_while(String::is_empty).collect();
+        let above = text.lines().take(usize::from(composer.y) - 1);
+        // Under the header and the chat's name.
+        let rows = above.skip_while(|row| !row.ends_with(" · chat")).skip(1);
+        let rows = rows.skip_while(|row| row.is_empty()).map(String::from);
+        let mut rows: Vec<String> = rows.collect();
         while rows.last().is_some_and(String::is_empty) {
             rows.pop();
         }

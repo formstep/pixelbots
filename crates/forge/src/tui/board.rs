@@ -1,7 +1,7 @@
-//! The Board screen's state (spec §10.1, §17.2, mockup `Board`): the cards
-//! by column, the card the keys are on and the one that's open, whose page
-//! is `card_page`'s. No terminal, no socket: the keys change it and ask for
-//! calls, forged's answers come back as [`BoardMsg`].
+//! A project's board (spec §10.1, §17.2): the cards by column, the card the
+//! keys are on and the one that's open, whose page is `card_page`'s. No
+//! terminal, no socket: the keys change it and ask for calls, forged's
+//! answers come back as [`BoardMsg`].
 //!
 //! The selection is a card, not a place: when a card moves (a bot moved it,
 //! or Ready started it and forged moved it on) the keys go with it.
@@ -14,7 +14,7 @@ pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
 use crate::tui::messages::Place;
-use forge::text::{clean, one_line};
+use forge::text::clean;
 use forge_proto::{
     ALL, BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
     EventRecord, WorkflowInfo, WorkflowStatus,
@@ -109,9 +109,9 @@ impl Notice {
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
-    /// The other boards as they were when another was shown, by their
-    /// project: what shows until they're loaded again.
-    kept: HashMap<String, BoardInfo>,
+    /// The other boards as you left them, by their project: what shows until
+    /// they're loaded again.
+    kept: HashMap<String, Kept>,
     /// Whether the board shown was loaded since it was turned to, so that a
     /// card it hasn't isn't there any more.
     fresh: bool,
@@ -125,10 +125,9 @@ pub struct Board {
     pub listed: Listed,
     /// The column the keys are on, an index into [`Board::columns`].
     pub column: usize,
-    /// The card the keys are on.
+    /// The card the keys are on; none only on a board without cards.
     pub selected: Option<u64>,
-    /// The card that's lit on its project's page, which stands beside the
-    /// list there, and its activity once it's loaded.
+    /// The card whose page is on screen, and its activity once it's loaded.
     pub open: Option<u64>,
     pub detail: Option<CardDetail>,
     /// Why its details didn't load the last time they were asked for, until
@@ -147,6 +146,14 @@ pub struct Board {
     pub visited: bool,
     /// The factory's workflows, as loaded with the board.
     pub workflows: Vec<WorkflowInfo>,
+}
+
+/// A board you left, and where the keys were on it.
+#[derive(Debug)]
+struct Kept {
+    info: BoardInfo,
+    column: usize,
+    selected: Option<u64>,
 }
 
 impl Default for Board {
@@ -231,8 +238,10 @@ impl Board {
             BoardMsg::Workflows(list) => self.workflows = list,
             BoardMsg::Failed(why) => {
                 let why = clean(&why);
-                self.failed = Some(why.clone());
-                self.notice = Some(Notice::refusal(why));
+                // Without cards, what stands in their place says it.
+                let shown = self.info.is_some();
+                self.notice = shown.then(|| Notice::refusal(why.clone()));
+                self.failed = Some(why);
             }
             BoardMsg::Unopened { card, why } if self.open == Some(card) => {
                 self.unopened = Some(clean(&why));
@@ -246,15 +255,28 @@ impl Board {
         self.info.as_ref().map_or(&[], |b| &b.columns)
     }
 
-    /// The cards of the column at `at`, in their order.
+    /// The cards of the column at `at`, in their order: of those that are
+    /// done, the last one first.
     pub fn cards_in(&self, at: usize) -> Vec<&CardInfo> {
         let Some(column) = self.columns().get(at) else {
             return Vec::new();
         };
-        self.info
-            .iter()
-            .flat_map(|b| &b.cards)
+        let cards = self.info.iter().flat_map(|b| &b.cards);
+        let mut cards: Vec<_> = cards
             .filter(|c| c.column_id() == column.column.id)
+            .collect();
+        // A card comes last into a column.
+        if column.column.acts_as == CardColumn::Done {
+            cards.reverse();
+        }
+        cards
+    }
+
+    /// Where the columns that have cards stand, left to right.
+    pub fn filled(&self) -> Vec<usize> {
+        let columns = 0..self.columns().len();
+        columns
+            .filter(|&at| !self.cards_in(at).is_empty())
             .collect()
     }
 
@@ -262,13 +284,6 @@ impl Board {
     fn column_of(&self, card: &CardInfo) -> Option<usize> {
         let id = card.column_id();
         self.columns().iter().position(|c| c.column.id == id)
-    }
-
-    /// What the board calls the column that starts a card's work.
-    pub fn ready(&self) -> String {
-        let ready = |c: &&BoardColumn| c.column.acts_as == CardColumn::Ready;
-        let ready = self.columns().iter().find(ready);
-        ready.map_or_else(|| "Ready".into(), |c| one_line(&c.column.name))
     }
 
     /// Card `number`: one on the shown board, or the open one if that board
@@ -290,36 +305,52 @@ impl Board {
             .ok_or_else(|| format!("there's no card #{number} on the board"))
     }
 
-    /// The card the keys act on: the open one, else the selected one if
-    /// it's in the current column, else that column's first.
+    /// The card the keys act on: the open one, else the selected one.
     pub fn current(&self) -> Option<&CardInfo> {
-        if let Some(open) = self.open {
-            return self.card(open);
+        match self.open {
+            Some(open) => self.card(open),
+            None => self.among_shown(self.selected?),
         }
-        let here = self.cards_in(self.column);
-        self.selected
-            .and_then(|n| here.iter().find(|c| c.number == n).copied())
-            .or_else(|| here.first().copied())
     }
 
     /// The board as loaded: the keys stay on the same card wherever it went.
-    /// On a board that wasn't shown before they start where its first card
-    /// is, so its summary isn't of an empty column.
+    /// If it's gone they go to the one in its place, or else to the nearest
+    /// column with cards; on a board that's new, to where the work is.
     pub fn loaded(&mut self, info: BoardInfo) {
         let same = |shown: &BoardInfo| shown.project == info.project;
         let new = !self.info.as_ref().is_some_and(same);
+        let row = self.row();
         self.info = Some(info);
-        if new && self.selected.is_none() && self.cards_in(self.column).is_empty() {
-            let holds = |&at: &usize| !self.cards_in(at).is_empty();
-            self.column = (0..self.columns().len()).find(holds).unwrap_or(self.column);
+        let on = self.open.or(self.selected);
+        if let Some(card) = on.filter(|&card| self.among_shown(card).is_some()) {
+            self.pick(card);
+            return;
         }
-        let selected = self.selected.and_then(|n| self.card(n));
-        if let Some(column) = selected.and_then(|c| self.column_of(c)) {
-            self.column = column;
-        } else {
-            self.column = self.column.min(self.columns().len().saturating_sub(1));
-            self.selected = self.current().map(|c| c.number);
-        }
+        let filled = self.filled();
+        let nearest = filled.iter().min_by_key(|at| at.abs_diff(self.column));
+        let start = nearest.copied().filter(|_| !new);
+        self.column = start.or_else(|| self.at_work(&filled)).unwrap_or(0);
+        self.select(row);
+    }
+
+    /// Of the columns `filled`, the one where the work goes on, or is
+    /// nearest to.
+    fn at_work(&self, filled: &[usize]) -> Option<usize> {
+        use CardColumn::{Backlog, Done, InProgress, Ready, Review};
+        let acts_as = |at: &&usize| {
+            let column = self.columns()[**at].column.acts_as;
+            [InProgress, Review, Ready, Backlog, Done]
+                .iter()
+                .position(|other| *other == column)
+        };
+        filled.iter().min_by_key(acts_as).copied()
+    }
+
+    /// Take the keys to the card at `row` of their column, or its last.
+    fn select(&mut self, row: usize) {
+        let here = self.cards_in(self.column);
+        let card = here.get(row).or(here.last());
+        self.selected = card.map(|card| card.number);
     }
 
     /// The card you opened, if it's still the open one.
@@ -330,16 +361,20 @@ impl Board {
         }
     }
 
-    /// Move the keys to the next column left (`-1`) or right (`1`), on the
-    /// card at the same height there.
+    /// Move the keys to the next column left (`-1`) or right (`1`) that has
+    /// cards, on the one at the same height there.
     pub fn step_column(&mut self, by: isize) {
         let row = self.row();
-        let last = self.columns().len().saturating_sub(1);
-        self.column = self.column.saturating_add_signed(by).min(last);
-        let here = self.cards_in(self.column);
-        self.selected = here
-            .get(row.min(here.len().saturating_sub(1)))
-            .map(|c| c.number);
+        let filled = self.filled();
+        let next = if by < 0 {
+            filled.iter().rfind(|at| **at < self.column)
+        } else {
+            filled.iter().find(|at| **at > self.column)
+        };
+        if let Some(&next) = next {
+            self.column = next;
+            self.select(row);
+        }
     }
 
     /// Take the keys to card `number`, if it's on the board.
@@ -351,41 +386,25 @@ impl Board {
         }
     }
 
-    /// Take the keys to the first card there is.
-    pub fn pick_first(&mut self) {
-        let mut columns = (0..self.columns().len()).map(|at| self.cards_in(at));
-        let first = columns.find_map(|cards| cards.first().map(|card| card.number));
-        if let Some(first) = first {
-            self.pick(first);
-        }
+    /// Take the keys to the column at `at`, on the card at the same height
+    /// there.
+    pub fn pick_column(&mut self, at: usize) {
+        let row = self.row();
+        self.column = at;
+        self.select(row);
     }
 
-    /// Move `by` cards in the column at `to`, where the pointer is: the
-    /// first turn of the wheel there only takes the keys to it.
-    pub fn step_in(&mut self, to: usize, by: isize) {
-        if self.column == to {
-            self.step_card(by);
-        } else {
-            self.step_column(to.cast_signed() - self.column.cast_signed());
-        }
-    }
-
-    /// Move the keys up (`-1`) or down (`1`) the column.
+    /// Move the keys `by` cards up or down the column.
     pub fn step_card(&mut self, by: isize) {
-        let here = self.cards_in(self.column);
-        let row = self
-            .row()
-            .saturating_add_signed(by)
-            .min(here.len().saturating_sub(1));
-        self.selected = here.get(row).map(|c| c.number);
+        self.select(self.row().saturating_add_signed(by));
     }
 
     /// Where the selected card is in its column.
     pub fn row(&self) -> usize {
         let here = self.cards_in(self.column);
-        self.current()
-            .and_then(|c| here.iter().position(|h| h.number == c.number))
-            .unwrap_or(0)
+        let at = self.current().map(|card| card.number);
+        let row = here.iter().position(|card| Some(card.number) == at);
+        row.unwrap_or(0)
     }
 
     /// forged's answer to a change: the keys follow the card, and what came
@@ -425,20 +444,13 @@ impl Board {
             .collect()
     }
 
-    /// The run a card's `o` opens.
-    pub fn run_of(&self) -> Option<u64> {
-        self.current()
-            .and_then(|c| c.run.as_ref())
-            .map(|r| r.number)
-    }
-
-    /// The selected card, if its work comes in: ^c takes your yes back.
+    /// The open card, if its work comes in: ^c takes your yes back.
     pub fn coming(&self) -> Option<u64> {
         let card = self.current()?;
         card.coming.as_ref().map(|_| card.number)
     }
 
-    /// The selected card's run, if it isn't over: what ^c stops.
+    /// The open card's run, if it isn't over: what ^c stops.
     pub fn live_run(&self) -> Option<u64> {
         let run = self.current()?.run.as_ref()?;
         (!forge::cards::ended(run.status)).then_some(run.number)
@@ -466,7 +478,6 @@ pub(crate) mod tests {
     /// Where the five stand on a board that doesn't name its own.
     const READY: usize = 1;
     const IN_PROGRESS: usize = 2;
-    const REVIEW: usize = 3;
     const DONE: usize = 4;
 
     /// A workflow for cards, and one that isn't.
@@ -593,9 +604,7 @@ pub(crate) mod tests {
     fn the_keys_follow_a_card_wherever_it_goes() {
         let mut b = Board::default();
         b.loaded(board());
-        assert_eq!((b.column, b.selected), (0, Some(64)));
-        b.step_card(1);
-        assert_eq!(b.selected, Some(65));
+        b.pick(65);
         b.step_column(1);
         assert_eq!(
             (b.column, b.selected),
@@ -603,15 +612,14 @@ pub(crate) mod tests {
             "the one card there, however low you were"
         );
         b.step_column(1);
+        assert_eq!((b.column, b.selected), (IN_PROGRESS, Some(61)));
         b.step_column(1);
-        assert_eq!((b.column, b.selected), (REVIEW, None));
-        b.step_column(5);
-        assert_eq!(b.column, DONE);
-        b.step_column(-9);
-        assert_eq!(b.column, 0);
+        assert_eq!((b.column, b.selected), (DONE, Some(58)), "past the empty");
+        b.step_column(1);
+        assert_eq!(b.selected, Some(58), "no further");
 
         // #63 moved to In progress elsewhere: the keys go with it.
-        b.selected = Some(63);
+        b.pick(63);
         let mut moved = board();
         moved.cards[2].column = CardColumn::InProgress;
         b.loaded(moved);
@@ -620,26 +628,28 @@ pub(crate) mod tests {
         assert_eq!(b.waiting_on(61), [63]);
     }
 
-    /// A board opens where its first card is, so what's said under the
-    /// columns is about a card; after that the keys stay where you put them.
+    /// It opens where the work is; after that the keys stay where you put
+    /// them, or go to the nearest card if theirs is gone.
     #[test]
-    fn a_board_opens_on_the_first_column_with_a_card() {
+    fn a_board_opens_where_the_work_is() {
         let mut b = Board::default();
-        let mut only = board();
-        only.cards.retain(|c| c.number == 61);
-        b.loaded(only.clone());
+        b.loaded(board());
         assert_eq!((b.column, b.selected), (IN_PROGRESS, Some(61)));
-        b.step_column(-1);
-        b.loaded(only.clone());
-        assert_eq!((b.column, b.selected), (READY, None), "loaded again");
-        only.project = "web".into();
-        b.loaded(only.clone());
-        assert_eq!(b.selected, Some(61), "another board");
+        b.pick(64);
+        b.loaded(board());
+        assert_eq!((b.column, b.selected), (0, Some(64)), "loaded again");
+        let mut less = board();
+        less.cards.retain(|c| c.column != CardColumn::Backlog);
+        b.loaded(less.clone());
+        assert_eq!((b.column, b.selected), (READY, Some(63)), "the nearest");
+        less.project = "web".into();
+        less.cards.retain(|c| c.number != 61);
+        b.loaded(less.clone());
+        assert_eq!(b.selected, Some(63), "another board: next up");
 
-        only.cards.clear();
-        let mut empty = Board::default();
-        empty.loaded(only);
-        assert_eq!((empty.column, empty.selected), (0, None));
+        less.cards.clear();
+        b.loaded(less);
+        assert_eq!((b.column, b.selected), (0, None));
     }
 
     #[test]

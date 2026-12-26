@@ -1,10 +1,9 @@
 //! Text fitted to columns, counted as it's drawn (see [`forge::columns`]):
-//! wrapping, cutting, clock times and short forms of paths and counts.
-//! Nothing here knows what the text is about.
+//! wrapping, cutting and short forms of counts. Nothing here knows what the
+//! text is about.
 
 use crate::tui::spots::Broken;
 use forge::columns::{drawn, wide};
-pub(super) use forge::text::clock;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -46,6 +45,21 @@ pub(super) fn tail_cut(text: &str, width: usize) -> String {
     out
 }
 
+/// [`tail_cut`] that never cuts in a card's number: half of `#83` is another
+/// card's.
+pub(super) fn tail_cut_whole(text: &str, width: usize) -> String {
+    let shown = tail_cut(text, width);
+    let Some(kept) = shown.strip_suffix('…').filter(|_| shown != text) else {
+        return shown;
+    };
+    let is_digit = |c: char| c.is_ascii_digit();
+    let goes_on = text[kept.len()..].starts_with(is_digit);
+    match kept.trim_end_matches(is_digit).strip_suffix('#') {
+        Some(before) if goes_on => format!("{}…", before.trim_end()),
+        _ => shown,
+    }
+}
+
 /// The first `most` of `lines`, `width` columns wide; the last of them ends
 /// in `…` if there are more.
 pub(super) fn first_lines(mut lines: Vec<String>, most: usize, width: usize) -> Vec<String> {
@@ -65,16 +79,6 @@ pub(super) fn left_out(above: usize, below: usize) -> String {
     let counts = counts.filter(|(_, n)| *n > 0);
     let counts: Vec<String> = counts.map(|(way, n)| format!("{way} {n} more")).collect();
     counts.join(" · ")
-}
-
-pub(super) fn clock_seconds(ts_ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ts_ms)
-        .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%H:%M:%S")
-                .to_string()
-        })
-        .unwrap_or_default()
 }
 
 /// Wrap text to `width` columns at spaces, splitting words that don't fit.
@@ -121,32 +125,6 @@ pub(super) fn wrap_under(mark: &str, text: &str, width: usize) -> Vec<String> {
     let rows = before.zip(lines);
     rows.map(|(before, line)| format!("{before}{line}"))
         .collect()
-}
-
-/// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
-pub(super) fn lasted(ms: i64) -> String {
-    match ms / 1_000 {
-        s @ ..60 => format!("{} s", s.max(0)),
-        s @ 60..3_600 => format!("{} min", s / 60),
-        s => format!("{} h", s / 3_600),
-    }
-}
-
-/// The day `ts_ms` falls on, on this Mac's clock.
-pub(in crate::tui) fn day(ts_ms: i64) -> Option<jiff::civil::Date> {
-    let at = jiff::Timestamp::from_millisecond(ts_ms).ok()?;
-    Some(at.to_zoned(jiff::tz::TimeZone::system()).date())
-}
-
-/// A day as a heading: `today`, `yesterday`, or `dec 12`.
-pub(super) fn day_label(day: jiff::civil::Date, today: jiff::civil::Date) -> String {
-    if day == today {
-        "today".into()
-    } else if today.yesterday().is_ok_and(|y| y == day) {
-        "yesterday".into()
-    } else {
-        day.strftime("%b %-d").to_string().to_lowercase()
-    }
 }
 
 /// A count in few digits: `96`, `2.4k`, `31k`, `1.2M`.
@@ -275,6 +253,17 @@ mod tests {
     }
 
     #[test]
+    fn a_cards_number_is_whole_or_gone() {
+        let says = "waits for #83, #190";
+        assert_eq!(tail_cut_whole(says, 19), says);
+        for width in [15, 17, 18] {
+            assert_eq!(tail_cut_whole(says, width), "waits for #83,…", "{width}");
+        }
+        assert_eq!(tail_cut_whole(says, 13), "waits for…");
+        assert_eq!(tail_cut_whole("ends in 2026", 11), "ends in 20…");
+    }
+
+    #[test]
     fn styled_text_wraps_like_plain_text_and_keeps_its_styles() {
         let bold = Style::new().add_modifier(ratatui::style::Modifier::BOLD);
         let lines = wrap_styled(&[("always allow ", Style::new()), ("npx test", bold)], 14);
@@ -372,17 +361,6 @@ mod tests {
             "⚠️…",
             "two columns each, and the mark"
         );
-    }
-
-    #[test]
-    fn days_read_as_today_yesterday_or_a_date() {
-        let today = jiff::civil::date(2026, 12, 15);
-        assert_eq!(day_label(today, today), "today");
-        assert_eq!(
-            day_label(jiff::civil::date(2026, 12, 14), today),
-            "yesterday"
-        );
-        assert_eq!(day_label(jiff::civil::date(2026, 12, 3), today), "dec 3");
     }
 
     #[test]

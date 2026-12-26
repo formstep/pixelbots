@@ -61,7 +61,7 @@ pub fn last_end_of(conn: &Connection, bot: &str) -> Result<Option<i64>> {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{model_turn, new_run};
-    use super::super::{NewRun, insert, set_status};
+    use super::super::{NewRun, StartedBy, insert, set_status};
     use super::*;
     use crate::testing::store;
     use crate::{Store, Tx, steps};
@@ -137,8 +137,19 @@ mod tests {
             let (_dir, store) = store().await;
             let run = |id, of: &Try| NewRun {
                 bot: of.bot,
-                card: of.card,
-                routine: of.routine,
+                started_by: match (of.card, of.routine) {
+                    (Some(number), _) => StartedBy::Card {
+                        number,
+                        message: None,
+                        by: None,
+                    },
+                    (None, Some(name)) => StartedBy::Routine {
+                        name,
+                        commit: None,
+                        by: None,
+                    },
+                    (None, None) => StartedBy::Setup,
+                },
                 channel: of.channel,
                 ..new_run(id)
             };

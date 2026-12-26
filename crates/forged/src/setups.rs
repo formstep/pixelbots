@@ -10,7 +10,8 @@
 use crate::context::{self, HISTORY_LIMIT, Work};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
-use crate::runs::{self, opening::Opening, trust};
+use crate::runs;
+use crate::runs::opening::{Basis, Opening};
 use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
@@ -19,7 +20,7 @@ use forge_core::config::{Factory, Team};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::ChatMessage;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::setups::{self, Setup, State};
 use forge_store::{Connection, StoreError, Tx, messages};
 use std::sync::Arc;
@@ -44,48 +45,42 @@ impl Starting {
         let factory = &self.loaded.factory;
         one_at_a_time(tx, factory, self.bot.as_str())?;
         let id = self.bot.as_str();
-        let bot = factory
-            .bots
-            .get(id)
-            .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
+        let bot = self.loaded.bot(id)?;
         let chat = factory.team().own_chat(id).to_string();
         // It reads its chat as a run you start there would.
         let history = messages::for_bots(tx.conn(), &chat, HISTORY_LIMIT)?;
         let project = self.places.asked_in(tx.conn(), &chat)?;
         let place = self.places.find(&project).map_err(StoreError::Conflict)?;
-        let you = self.you.as_ref().map(Slug::as_str);
-        let work = Work::on(self.places.projects(), &project, place.checkout());
-        let seed = context::seed(factory, bot, &history, work, you);
         let request = context::setup(&self.skill);
         let mode = RunMode::Interactive;
-        let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
+        let basis = Basis {
+            factory,
+            bot,
+            mode,
+            work: Work::on(self.places.projects(), &project, place.checkout()),
+            you: self.you.as_ref(),
+            history: &history,
+            request: &request,
+            secrets: &self.secrets,
+        };
+        let mut opening = Opening::of(tx.conn(), &basis)?;
         opening.push(ChatMessage::user(request));
-        opening.read(trust::of_messages(&history));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
-        let run = runs::queue(
-            tx,
-            NewRun {
-                id: &self.run_id,
-                bot: id,
-                channel: &chat,
-                authorization: Authorization::System,
-                mode,
-                workspace: place.checkout(),
-                parent: None,
-                trigger_message: None,
-                config_snapshot: &self.loaded.snapshot,
-                budget_tokens,
-                budget: budget.as_ref(),
-                project: &project,
-                workspace_path: place.path(),
-                card: None,
-                routine: None,
-                at_commit: None,
-                workflow: None,
-            },
-            opening.messages(),
-        )?;
-        opening.opened(tx, &run.id, run.number)?;
+        let new = NewRun {
+            id: &self.run_id,
+            bot: id,
+            channel: &chat,
+            authorization: Authorization::System,
+            mode,
+            workspace: place.checkout(),
+            started_by: StartedBy::Setup,
+            config_snapshot: &self.loaded.snapshot,
+            budget_tokens,
+            budget: budget.as_ref(),
+            project: &project,
+            workspace_path: place.path(),
+        };
+        let run = opening.queue(tx, new)?;
         setups::started(tx, id, &run.id)?;
         let text = format!(
             "forge started {id}'s setup as run #{}: it follows its `{}` skill and asks you one \
@@ -112,7 +107,7 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
             .is_some_and(|b| b.config.setup.is_some())
     };
     if !has_setup(&open.bot) {
-        setups::close(tx, &open.bot, false)?;
+        setups::put_off(tx, &open.bot)?;
         return Ok(());
     }
     if open.bot != bot {
@@ -159,10 +154,28 @@ fn you_talk_to(run: &Run) -> bool {
         )
 }
 
-/// Whether a setup of `run`'s bot is open; the run is part of it if it
+/// Whether `bot`'s setup is open; a run of the bot is part of it if it
 /// [`may_be_part`] of one.
-pub fn open_for(conn: &Connection, run: &Run) -> Result<bool, StoreError> {
-    Ok(setups::open(conn)?.is_some_and(|s| s.bot == run.bot))
+pub fn open_for(conn: &Connection, bot: &str) -> Result<bool, StoreError> {
+    Ok(setups::open(conn)?.is_some_and(|s| s.bot == bot))
+}
+
+/// A run, as [`holds`] needs to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub bot: String,
+    pub run_id: String,
+    /// Whether it [`may_be_part`] of its bot's setup.
+    pub may_be_part: bool,
+}
+
+/// Whether a setup holds `run` to reading its project's files (ADR 55): it
+/// was started as part of one or said one is done, and stays part of it once
+/// that's over, whichever run came after it; or its bot's is open, and it
+/// may be part, also if it's from before.
+pub fn holds(conn: &Connection, run: &Candidate) -> Result<bool, StoreError> {
+    Ok(forge_store::runs::of_setup(conn, &run.run_id)?
+        || (run.may_be_part && open_for(conn, &run.bot)?))
 }
 
 /// A bot's word that its setup is done (`finish_setup`), written with the
@@ -181,11 +194,11 @@ pub struct Finished {
     pub notice_id: String,
 }
 
-/// Close the bot's open setup as done, and tell its chat which is next;
-/// what the bot is told, and whether it was.
+/// Close the bot's open setup as done by this run, and tell its chat which is
+/// next; what the bot is told, and whether it was.
 pub fn finish(tx: &mut Tx<'_>, f: &Finished) -> Result<(String, bool), StoreError> {
-    // Closing refuses a setup that isn't open, another bot's included.
-    if !f.may_be_part || !setups::close(tx, &f.bot, true)? {
+    // A setup that isn't open can't be finished, another bot's included.
+    if !f.may_be_part || !setups::finished(tx, &f.bot, &f.run_id)? {
         return Ok((
             "Nothing changed: your setup isn't open in this run. Only a run in your own chat, \
              while your setup is open, finishes it."
@@ -214,7 +227,7 @@ pub fn put_off(
     have: &[(String, String)],
     (chat, notice_id): (&str, &str),
 ) -> Result<(), StoreError> {
-    if !setups::close(tx, bot, false)? {
+    if !setups::put_off(tx, bot)? {
         return Err(StoreError::Conflict(format!("{bot}'s setup isn't open")));
     }
     let text = format!(
@@ -268,7 +281,7 @@ pub fn added_waits(tx: &mut Tx<'_>, bot: &str) -> Result<(), StoreError> {
         let run = run.map(|id| forge_store::runs::get(tx.conn(), id));
         let going = run.transpose()?.flatten();
         if going.is_none_or(|run| run.status.is_terminal()) {
-            setups::close(tx, bot, false)?;
+            setups::put_off(tx, bot)?;
         }
     }
     setups::wait_for(tx, bot)

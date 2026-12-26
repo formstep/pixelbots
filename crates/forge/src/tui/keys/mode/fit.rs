@@ -65,12 +65,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "in the settings, changing the list's width",
-        Details::Both,
-        "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
-         gives ↑/↓ back",
-    ),
-    (
         "under the settings, a message",
         Details::Both,
         "the rest of the settings stay out of view while you write under them; esc gives \
@@ -118,8 +112,13 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open tab covers the mark of one that starts there.
-    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && rows[2][*at] == "│");
+    // The line under the open tab covers the mark of one that starts there:
+    // it runs down to the mark at its end, as the edge of a message doesn't.
+    let ends = |at: usize| {
+        let mut down = rows[2..].iter().map(|row| row[at].as_str());
+        rows[2][at] == "│" && down.find(|cell| *cell != "│") == Some("┴")
+    };
+    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && ends(*at));
     let dividers: Vec<usize> = (0..usize::from(WIDTH)).filter(starts).collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
@@ -138,6 +137,16 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         Some(rule) => (&rows[2..rule], &rows[rule..rows.len() - 2]),
         None => (&rows[2..rows.len() - 2], &rows[..0]),
     };
+    if app.screen == Screen::Project {
+        // Its columns scroll each by itself: what's beside a card isn't its.
+        let parts = |row: &Vec<String>| {
+            let row = row.concat().replace('›', " ");
+            let parts = row.split("  ").map(normal);
+            parts.filter(|part| !part.is_empty()).collect::<Vec<_>>()
+        };
+        let prompt = prompt.iter().flat_map(parts).collect();
+        return (vec![body.iter().flat_map(parts).collect(), prompt], footer);
+    }
     for row in body {
         let mut from = 0;
         for (column, to) in dividers.iter().chain([&row.len()]).enumerate() {
@@ -193,12 +202,12 @@ fn moves(app: &App, footer: &str) -> Vec<KeyEvent> {
     let navigating = matches!(app.key_mode(), KeyMode::Navigating(_));
     hints::hints(app)
         .into_iter()
-        .filter(|(key, label)| {
-            MOVES.contains(&key.as_ref())
-                && footer.contains(&format!("{key} {label}"))
-                && !(navigating && key == "←/→")
+        .filter(|hint| {
+            MOVES.contains(&hint.key.as_ref())
+                && footer.contains(&format!("{} {}", hint.key, hint.does))
+                && !(navigating && hint.key == "←/→")
         })
-        .flat_map(|(key, _)| keys(&key).0)
+        .flat_map(|hint| keys(&hint.key).0)
         .collect()
 }
 
@@ -438,14 +447,13 @@ fn marks_a_line(app: &App) -> bool {
 /// Apps of this test's own, each with more than 24 rows hold.
 const TALL_FIXTURES: &[Fixture] = &[
     ("a chat of 40 messages", long_chat),
-    ("a project's list of 40 cards", forty),
-    ("writing beside a list of 40 cards", || {
+    ("a project of 40 cards", || {
         let mut app = forty();
-        app.focus = Focus::Typing;
+        crate::tui::project::tests::on(&mut app, 79);
         app
     }),
     ("all of 14 projects", overview::many),
-    ("a board of 40 cards", full_board),
+    ("a project of 40 long titles", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),
     ("30 routines", many_routines),
@@ -497,7 +505,7 @@ fn cards(n: u64) -> Vec<forge_proto::CardInfo> {
 
 fn full_board() -> App {
     use crate::tui::board::BoardMsg;
-    use crate::tui::keys::board::tests::on_board;
+    use crate::tui::keys::project::tests::on_board;
     let mut app = on_board();
     app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
         project: "shop".into(),
