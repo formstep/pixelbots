@@ -185,6 +185,13 @@ public final class FactoryStore: Identifiable {
         bot.run.flatMap { number in asks.value?.first { $0.run == number } }
     }
 
+    /// Forge's question whether a card is done, while it waits.
+    public func askIfDone(ofCard number: Int) -> ApprovalInfo? {
+        asks.value?.first { info in
+            if case .done(let done) = info.ask { done.card == number } else { false }
+        }
+    }
+
     /// Whether a chat has something new since it was last open.
     public func hasNews(in channel: String) -> Bool {
         news[channel, default: 0] > read[channel, default: 0]

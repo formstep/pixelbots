@@ -80,6 +80,22 @@ import Testing
         #expect(waiting.contains { $0.role == "AXTextField" && $0.label == "Leave a note" })
     }
 
+    /// docs/design/ios/card-finished.html: the question is the last thing
+    /// there, and the prompt takes what's missing.
+    @Test func aFinishedCardAsksWhetherItsDone() async throws {
+        let demo = try await Demo(link: StagedLink(answers: StagedLink.finished, isWriting: false))
+        for setting in [Setting.dark, .light, .narrow] {
+            let stage = try await stage(.card(61), demo.session, setting)
+            let heard = try await stage.heard()
+            let asks = heard.filter { $0.label == "#61 is finished: done?" }
+            #expect(asks.count == 1 && asks[0].role != "AXButton", "it opens nothing before I3")
+            let last = try #require(heard.last { $0.label.contains("The export streams") })
+            #expect(asks.first.map { $0.frame.minY > last.frame.maxY } == true)
+            #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Say what's missing" })
+            try stage.picture().keep("card-finished-\(setting.name)")
+        }
+    }
+
     @Test func whatIsMissingSaysSo() async throws {
         let demo = try await Demo()
         for setting in Setting.all {

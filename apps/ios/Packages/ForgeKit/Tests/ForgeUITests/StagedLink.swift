@@ -38,6 +38,28 @@ final class StagedLink: Link {
         (self.answers, self.held) = (answers, held)
     }
 
+    /// developer's run on #61 has ended by itself, and Forge asks whether the
+    /// card is done.
+    static let finished: [Method: String] = [
+        .approvalList: """
+        [{"id": 31, "status": "pending", "run": 151, "requested_by": "developer",
+          "channel": "#61", "created_at_ms": 1798109000000,
+          "ask": {"kind": "done", "card": 61, "title": "Export endpoint GET /orders.csv",
+                  "starts": []}}]
+        """,
+        .cardShow: """
+        {"card": {"number": 61, "column": "in_progress", "title": "Export endpoint GET /orders.csv",
+                  "project": "csv-export", "priority": "normal", "assignee": {"bot": "developer"},
+                  "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000,
+                  "run": {"number": 151, "bot": "developer", "status": "completed"}},
+         "description_by": "you"}
+        """,
+        .channelHistory: """
+        [{"seq": 1, "id": "m", "channel": "#61", "ts_ms": 1798109000000, "author": "developer",
+          "author_kind": "bot", "approval": null, "text": "The export streams."}]
+        """, .runList: "[]",
+    ]
+
     func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
     func close() { state.yield(.closed(.left)) }
     func lose(_ why: Why) { state.yield(.closed(why)) }

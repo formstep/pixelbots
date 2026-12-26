@@ -132,6 +132,14 @@ func whatARoutineStartsReadsByItsKind(json: String, action: RoutineAction) throw
     (#"{"kind": "gate", "step": "x"}"#, .gate),
     (#"{"kind": "run_start", "bot": "reviewer", "by": "lead"}"#, .runStart(bot: "reviewer")),
     (#"{"kind": "question", "about": "a mock", "choices": []}"#, .question(about: "a mock")),
+    (
+        #"{"kind": "done", "card": 61, "title": "x", "workflow": null, "missed": null, "starts": []}"#,
+        .done(.init(card: 61))
+    ),
+    (
+        #"{"kind": "done", "card": 61, "workflow": "feature", "missed": {"onto": "main", "again": true}}"#,
+        .done(.init(card: 61, workflow: "feature", missed: .init(again: true)))
+    ),
     (#"{"kind": "trust", "path": "x"}"#, .other("trust")),
     (#"{"kind": "oracle"}"#, .other("oracle")),
 ])

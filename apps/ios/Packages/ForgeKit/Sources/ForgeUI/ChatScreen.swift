@@ -92,6 +92,12 @@ struct ChatScreen: View {
         return store.asks.value?.first { $0.run == run }
     }
 
+    /// Whether it's done, if Forge asks that of this card.
+    private var asksIfDone: ApprovalInfo? {
+        guard case .card(let number) = talk else { return nil }
+        return store.askIfDone(ofCard: number)
+    }
+
     private var waiting: Int { talk == .lead ? store.waiting : 0 }
 
     private var runs: [RunSummary] { store.runs(in: talk) }
@@ -259,6 +265,10 @@ struct ChatScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 newest(Array(rows[from...])) { row in
                     view(row, lines, messages, seen)
+                } asks: {
+                    if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
+                        AskNotice(what: ask.notice(store.leader)).apart()
+                    }
                 }
             }
             // They stay the same ones while it's open, so that nothing moves.
@@ -268,14 +278,16 @@ struct ChatScreen: View {
         }
     }
 
-    /// The newest lines, and under them what isn't sent yet, the runs without
-    /// a word, and what waits.
+    /// The newest lines, and under them whether it's done, what isn't sent
+    /// yet, the runs without a word, and what waits.
     @ViewBuilder
     private func newest(
-        _ rows: [ChatRow], @ViewBuilder _ view: @escaping (ChatRow) -> some View
+        _ rows: [ChatRow], @ViewBuilder _ view: @escaping (ChatRow) -> some View,
+        @ViewBuilder asks: () -> some View
     ) -> some View {
         let atEnd = Array(rows.suffix(while: \.line.isNamed))
         ForEach(Array(rows.dropLast(atEnd.count)), content: view)
+        asks()
         ForEach(chat.outgoing) { message in
             OutgoingView(
                 message: message, bots: bots, wide: wide, isConnected: store.isConnected
@@ -513,6 +525,7 @@ struct ChatScreen: View {
     /// Its bot is done with it, and it's yours to look at.
     private var isFinished: Bool {
         guard let card = card?.card else { return false }
+        if asksIfDone != nil { return true }
         let runs = card.run.map { [.known(.queued), .known(.running), .known(.waiting)].contains($0.status) }
         return runs != true && [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
     }

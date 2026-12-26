@@ -172,6 +172,21 @@ func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
     #expect(notice("forge", .other("oracle")) == "Forge asks you something")
 }
 
+/// Letter for letter as crates/forge/src/asks/done.rs.
+@Test func whetherACardIsDoneIsAskedAsOnTheMac() {
+    let asked = { (done: Ask.Done) in
+        ApprovalInfo(id: 1, requestedBy: "developer", ask: .done(done), createdAtMs: 0)
+            .notice(.bot(travis))
+    }
+    #expect(asked(.init(card: 80)) == "#80 is finished: done?")
+    #expect(asked(.init(card: 80, workflow: "feature")) == "#80 has gone through feature: done?")
+    #expect(asked(.init(card: 80, workflow: "a\u{202E}b")) == "#80 has gone through a⟨U+202E⟩b: done?")
+    #expect(asked(.init(card: 80, missed: .init(again: false))) == "#80 is finished: done?")
+    #expect(
+        asked(.init(card: 80, workflow: "feature", missed: .init(again: true)))
+            == "#80 didn't come in, twice in a row: try again?")
+}
+
 @Test func whatABotUsedIsSaidShort() {
     let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
     #expect(used(164_200, 3) == "164k tokens in 3 runs")
