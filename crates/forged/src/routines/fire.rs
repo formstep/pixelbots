@@ -24,7 +24,7 @@ use forge_core::workflow::Input;
 use forge_llm::ChatMessage;
 use forge_store::cards::{Authors, Card};
 use forge_store::routines;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{StoreError, Tx};
 
@@ -487,17 +487,16 @@ impl Look {
             authorization: Authorization::StandingPolicy,
             mode,
             workspace,
-            parent: cause.by.as_deref(),
-            trigger_message: None,
+            started_by: StartedBy::Routine {
+                name: routine.name.as_str(),
+                commit: cause.commit.as_deref(),
+                by: cause.by_run(),
+            },
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
             project,
             workspace_path: folder.and_then(|_| at.to_str()),
-            card: None,
-            routine: Some(routine.name.as_str()),
-            at_commit: cause.commit.as_deref(),
-            workflow: None,
         };
         let run = opening.queue(tx, new)?;
         let text = format!(

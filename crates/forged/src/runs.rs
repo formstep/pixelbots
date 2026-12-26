@@ -33,7 +33,7 @@ use forge_core::budget::RunBudget;
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
 use slots::{Line, Slots};
 use std::path::Path;
@@ -49,7 +49,8 @@ pub struct Start<'a> {
     /// Interactive, or a roll call (spec §6.2).
     pub mode: RunMode,
     pub channel: &'a str,
-    pub trigger_message: Option<&'a str>,
+    /// The message that asks it.
+    pub message: &'a str,
     pub authorization: Authorization,
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
@@ -95,7 +96,7 @@ pub struct Planned {
     bot: String,
     mode: RunMode,
     channel: String,
-    trigger: Option<String>,
+    message: String,
     authorization: Authorization,
     loaded: Arc<Loaded>,
     budget: Option<RunBudget>,
@@ -117,7 +118,7 @@ impl Planned {
             bot: req.bot.to_string(),
             mode: req.mode,
             channel: req.channel.to_string(),
-            trigger: req.trigger_message.map(ToString::to_string),
+            message: req.message.to_string(),
             authorization: req.authorization,
             loaded,
             budget,
@@ -156,17 +157,12 @@ impl Planned {
                 authorization: self.authorization,
                 mode: self.mode,
                 workspace: place.checkout(),
-                parent: None,
-                trigger_message: self.trigger.as_deref(),
+                started_by: StartedBy::Message(&self.message),
                 config_snapshot: &self.loaded.snapshot,
                 budget_tokens: self.budget_tokens,
                 budget: self.budget.as_ref(),
                 project: &project,
                 workspace_path: place.path(),
-                card: None,
-                routine: None,
-                at_commit: None,
-                workflow: None,
             },
         )?;
         if let Some((number, why)) = not_as {
@@ -605,7 +601,7 @@ mod tests {
             let asker = runs::insert(tx, new_run("asker", "developer", &chat))?;
             let mut answer = |id, by: &Run, call| {
                 let new = NewRun {
-                    parent: Some(by),
+                    started_by: StartedBy::Question(by),
                     ..new_run(id, "developer", "all")
                 };
                 let run = runs::insert(tx, new)?;

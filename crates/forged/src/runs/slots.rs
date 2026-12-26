@@ -200,7 +200,7 @@ mod tests {
     use super::*;
     use crate::testing::{FACTORY, forged, forged_with_factory, new_run};
     use forge_store::messages::{self, NewMessage};
-    use forge_store::runs::NewRun;
+    use forge_store::runs::{NewRun, StartedBy};
     use forge_store::{Tx, channels, snapshots};
     use std::path::Path;
     use std::pin::pin;
@@ -298,7 +298,7 @@ mod tests {
         }
         let answer = |id, bot| NewRun {
             authorization: Authorization::YouConfirmed,
-            trigger_message: Some("typed"),
+            started_by: StartedBy::Message("typed"),
             ..new_run(id, bot, "all")
         };
         let lead = |id| answer(id, "lead");
@@ -307,11 +307,11 @@ mod tests {
             lead("answer"),
             answer("another bot", "developer"),
             NewRun {
-                trigger_message: Some("shell"),
+                started_by: StartedBy::Message("shell"),
                 ..lead("shell output")
             },
             NewRun {
-                trigger_message: None,
+                started_by: StartedBy::Setup,
                 ..lead("no message")
             },
             NewRun {
@@ -323,11 +323,19 @@ mod tests {
                 ..lead("roll call")
             },
             NewRun {
-                card: Some(3),
+                started_by: StartedBy::Card {
+                    number: 3,
+                    message: Some("typed"),
+                    by: None,
+                },
                 ..lead("card")
             },
             NewRun {
-                routine: Some("nightly"),
+                started_by: StartedBy::Routine {
+                    name: "nightly",
+                    commit: None,
+                    by: None,
+                },
                 ..lead("routine")
             },
         ] {
@@ -341,7 +349,7 @@ mod tests {
                 let question = NewRun {
                     authorization: Authorization::Question,
                     mode: RunMode::Question,
-                    parent: Some(&asker),
+                    started_by: StartedBy::Question(&asker),
                     ..new_run(&id, "lead", "all")
                 };
                 asker = runs::insert(tx, question)?;
@@ -351,11 +359,17 @@ mod tests {
         // A card its answer to you started: it led to it, and waits for
         // nothing from it.
         let started = NewRun {
-            parent: Some(&all[0]),
+            started_by: StartedBy::Question(&all[0]),
             ..lead("started by the answer")
         };
         all.push(runs::insert(tx, started)?);
-        Ok(all)
+        // What started these outweighs a message of yours: they have one too.
+        tx.conn().execute_batch(
+            "UPDATE runs SET trigger_message = 'typed'
+             WHERE id IN ('routine', 'started by the answer')",
+        )?;
+        let stored = all.iter().map(|run| runs::get(tx.conn(), &run.id));
+        stored.map(|run| Ok(run?.expect("made"))).collect()
     }
 
     /// The ids of the runs [`made`] in the testkit's factory, changed by

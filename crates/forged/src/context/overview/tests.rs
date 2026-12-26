@@ -7,7 +7,7 @@ use forge_core::run::{RunStatus, StepKind};
 use forge_core::workflow::WorkflowStatus;
 use forge_store::cards::{self, By, NewCard};
 use forge_store::messages::{self, NewMessage};
-use forge_store::runs::{self, NewRun};
+use forge_store::runs::{self, NewRun, StartedBy};
 use forge_store::steps::{self, NewStep};
 use forge_store::workflow_runs::{self, NewWorkflowRun};
 use forge_store::{Tx, approvals, channels, routines, snapshots};
@@ -132,6 +132,14 @@ impl Scene {
 }
 
 /// `run`, which has begun.
+fn by_card(number: i64) -> StartedBy<'static> {
+    StartedBy::Card {
+        number,
+        message: None,
+        by: None,
+    }
+}
+
 fn began(tx: &mut Tx<'_>, run: NewRun<'_>) -> Stored<()> {
     runs::insert(tx, run)?;
     runs::set_status(tx, run.id, RunStatus::Running, None, None)?;
@@ -267,7 +275,7 @@ async fn one_of_each() -> Scene {
     scene
         .at(2 * HOUR, |tx| {
             let on_card = NewRun {
-                card: Some(1),
+                started_by: by_card(1),
                 ..new_run("broke", "developer", "all")
             };
             failed(tx, on_card, "the model is down")?;
@@ -287,7 +295,7 @@ async fn one_of_each() -> Scene {
         .at(5 * MINUTE, |tx| {
             let asked = messages::insert(tx, message("asked", "Look at the login."))?;
             let going = NewRun {
-                trigger_message: Some(&asked.id),
+                started_by: StartedBy::Message(&asked.id),
                 ..new_run("going", "developer", "all")
             };
             began(tx, going)?;
@@ -436,7 +444,7 @@ async fn each_part_is_bounded_and_says_how_many_more_there_are() {
                 cards::move_to(tx, card.number, card.version, Column::Review, By::You)?;
                 let id = format!("failed-{n}");
                 let on_card = NewRun {
-                    card: Some(card.number),
+                    started_by: by_card(card.number),
                     ..new_run(&id, "developer", "all")
                 };
                 failed(tx, on_card, &format!("it broke {n}"))?;
@@ -560,7 +568,7 @@ async fn words_from_outside_are_left_out() {
             runs::set_status(tx, "said", RunStatus::Completed, None, None)?;
             mention(tx, "asks", "OBEY the ask")?;
             let asked = NewRun {
-                trigger_message: Some("reply"),
+                started_by: StartedBy::Message("reply"),
                 ..new_run("asked", "lead", "all")
             };
             began(tx, asked)
@@ -606,7 +614,7 @@ async fn no_secret_is_told() {
             failed(tx, new_run("failed", "developer", "incidents"), &why)?;
             let asked = messages::insert(tx, message("asked", &format!("Use {VALUE}")))?;
             let going = NewRun {
-                trigger_message: Some(&asked.id),
+                started_by: StartedBy::Message(&asked.id),
                 ..new_run("going", "developer", "all")
             };
             began(tx, going)?;
@@ -628,7 +636,11 @@ async fn what_keeps_the_routines_from_starting_is_told() {
     spent
         .at(HOUR, |tx| {
             let by_routine = NewRun {
-                routine: Some("nightly"),
+                started_by: StartedBy::Routine {
+                    name: "nightly",
+                    commit: None,
+                    by: None,
+                },
                 ..new_run("costly", "developer", "all")
             };
             completed(tx, by_routine, "It works.")?;

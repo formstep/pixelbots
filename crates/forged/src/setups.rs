@@ -20,7 +20,7 @@ use forge_core::config::{Factory, Team};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::ChatMessage;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::setups::{self, Setup, State};
 use forge_store::{Connection, StoreError, Tx, messages};
 use std::sync::Arc;
@@ -73,17 +73,12 @@ impl Starting {
             authorization: Authorization::System,
             mode,
             workspace: place.checkout(),
-            parent: None,
-            trigger_message: None,
+            started_by: StartedBy::Setup,
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
             project: &project,
             workspace_path: place.path(),
-            card: None,
-            routine: None,
-            at_commit: None,
-            workflow: None,
         };
         let run = opening.queue(tx, new)?;
         setups::started(tx, id, &run.id)?;

@@ -124,7 +124,7 @@ mod tests {
     use crate::testing::{forged_with_factory, new_run};
     use forge_core::authz::Authorization;
     use forge_core::run::{RunMode, RunStatus};
-    use forge_store::runs::NewRun;
+    use forge_store::runs::{NewRun, StartedBy};
     use forge_store::workflow_runs::NewWorkflowRun;
 
     /// The step's run may end by itself between the write that cancels the
@@ -158,7 +158,7 @@ mod tests {
             let step = NewRun {
                 authorization: Authorization::Workflow,
                 mode: RunMode::WorkflowStep,
-                workflow: Some(&workflow),
+                started_by: StartedBy::Step(&workflow),
                 ..new_run("step", "developer", "all")
             };
             runs::insert(tx, step)?;

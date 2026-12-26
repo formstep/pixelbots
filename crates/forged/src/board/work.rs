@@ -24,7 +24,7 @@ use forge_core::workflow::{Input, Workflow, Workspace};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, Message};
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{Connection, StoreError, Tx, approvals, card_arrivals};
 
@@ -384,18 +384,17 @@ impl Starter {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: place.checkout(),
-            // A bot's card for your request: in that run's chain.
-            parent: self.by.as_ref(),
-            trigger_message: why.message().map(|m| m.id.as_str()),
+            started_by: StartedBy::Card {
+                number: card.number,
+                message: why.message().map(|m| m.id.as_str()),
+                // A bot's card for your request: in that run's chain.
+                by: self.by.as_ref(),
+            },
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
             budget: budget.as_ref(),
             project: &card.project,
             workspace_path: place.path(),
-            card: Some(card.number),
-            routine: None,
-            at_commit: None,
-            workflow: None,
         };
         opening.queue(tx, new)
     }

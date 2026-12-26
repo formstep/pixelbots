@@ -33,7 +33,7 @@ use forge_core::workflow::{
 };
 use forge_llm::ChatMessage;
 use forge_store::projects::Projects;
-use forge_store::runs::{NewRun, Run};
+use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, cards, snapshots};
 use serde::{Deserialize, Serialize};
@@ -514,17 +514,12 @@ impl Engine {
             authorization: Authorization::Workflow,
             mode: RunMode::WorkflowStep,
             workspace: ready.workspace,
-            parent: None,
-            trigger_message: None,
+            started_by: StartedBy::Step(run),
             config_snapshot: &self.loaded.snapshot,
             budget_tokens: tokens,
             budget: budget.as_ref(),
             project: &run.project,
             workspace_path: run.worktree_path.as_deref(),
-            card: run.card,
-            routine: None,
-            at_commit: None,
-            workflow: Some(run),
         };
         let started = opening.queue(tx, new)?;
         workflow_runs::start_attempt(tx, run, step.key.as_str(), attempt, Some(&started.id))?;

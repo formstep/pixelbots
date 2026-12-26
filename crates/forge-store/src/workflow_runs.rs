@@ -1,7 +1,7 @@
 //! Workflow runs and the attempts at their steps (spec §9.2).
 //!
 //! Each change appends a `workflow.*` event. A step's run is in its
-//! workflow run's chain, at its depth ([`crate::runs::NewRun::workflow`]);
+//! workflow run's chain, at its depth ([`crate::runs::StartedBy::Step`]);
 //! a workflow run in no chain is the root of its own, so a chain's root
 //! may name a workflow run rather than a run.
 

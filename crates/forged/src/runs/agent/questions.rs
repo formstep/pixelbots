@@ -12,7 +12,7 @@ use crate::tools::questions::{self as tool, AskBotArgs};
 use forge_core::authz::Authorization;
 use forge_core::run::{MessageRole, RunMode, RunStatus, WaitReason};
 use forge_llm::ChatMessage;
-use forge_store::runs::{self, NewRun, Run};
+use forge_store::runs::{self, NewRun, Run, StartedBy};
 use forge_store::{Connection, StoreError, questions, run_messages};
 use std::sync::Arc;
 
@@ -135,17 +135,12 @@ impl Agent {
                     authorization: Authorization::Question,
                     mode,
                     workspace: asker.workspace,
-                    parent: Some(&asker),
-                    trigger_message: None,
+                    started_by: StartedBy::Question(&asker),
                     config_snapshot: &loaded.snapshot,
                     budget_tokens,
                     budget: budget.as_ref(),
                     project: &asker.project,
                     workspace_path: asker.workspace_path.as_deref(),
-                    card: None,
-                    routine: None,
-                    at_commit: None,
-                    workflow: None,
                 };
                 let child = opening.queue(tx, new)?;
                 questions::link(tx, &child.id, &key)?;
