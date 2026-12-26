@@ -1,15 +1,13 @@
-//! `n`, what you write then, and what comes of it.
+//! Which answers it takes, and the same ask for other tests. What you write
+//! after `n` is tested in `saying_no`.
 
 use super::*;
-use crate::tui::app::{Msg, Screen};
+use crate::tui::app::{App, Effect, Request};
 use crate::tui::card_page::tests::{SMALL, at, ended_twice, row_of};
 use crate::tui::keys::asks::tests::{settle, show};
 use crate::tui::keys::tests::{hint_line, press, type_text};
-use forge_proto::{
-    ApprovalStatus, DoneChanged, EditedFile, GrantScope, LastSaid, LineCount, StartAsk,
-};
+use forge_proto::{ApprovalStatus, EditedFile, GrantScope, LastSaid, LineCount, StartAsk};
 use ratatui::crossterm::event::KeyCode;
-use std::time::Instant;
 
 /// Ask `id`, whether #80 is done: what developer said last, three files, and
 /// #83, which waits for it.
@@ -95,18 +93,6 @@ pub(crate) fn waiting() -> App {
     app
 }
 
-fn missing(id: u64, words: &str) -> WhatsMissing {
-    WhatsMissing {
-        id,
-        card: 80,
-        words: words.into(),
-    }
-}
-
-fn sends(id: u64, words: &str) -> [Effect; 1] {
-    [Effect::Request(Request::WhatsMissing(missing(id, words)))]
-}
-
 fn shows(app: &App, words: &str) -> bool {
     row_of(app, SMALL, words).is_some()
 }
@@ -121,148 +107,6 @@ fn y_puts_the_card_in_done() {
         });
         assert_eq!(press(&mut app, KeyCode::Char('y')), [done]);
         assert_eq!(press(&mut app, KeyCode::Char('y')), [], "once");
-    }
-}
-
-#[test]
-fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
-    let mut app = asked();
-    assert_eq!(
-        hint_line(&app),
-        "↑/↓ pick · y done · n not yet · tab write · esc back"
-    );
-    assert_eq!(press(&mut app, KeyCode::Char('n')), []);
-    settle(&mut app);
-    assert_eq!(hint_line(&app), "⏎ send · esc back");
-    for part in [
-        "◆ #80 is finished: done?",
-        "y  done · starts developer on #83",
-        "── not yet: developer works on with what you write ──",
-        "What's missing?",
-    ] {
-        assert!(shows(&app, part), "no {part:?}");
-    }
-    assert_eq!(press(&mut app, KeyCode::Enter), [], "not without words");
-    type_text(&mut app, "  ");
-    assert_eq!(press(&mut app, KeyCode::Enter), [], "blanks are none");
-    app.composer.clear();
-    // The ask's own keys are letters now.
-    type_text(&mut app, "yes, but no header");
-    assert_eq!(app.composer.text(), "yes, but no header");
-    assert_eq!(
-        press(&mut app, KeyCode::Enter),
-        sends(31, "yes, but no header")
-    );
-    assert!(!shows(&app, "◆ #80 is finished"), "it's answered");
-    assert_eq!(app.focus(), Focus::Within);
-    assert!(app.composer.is_empty());
-}
-
-/// A command or a shell line would be neither an answer nor what you see.
-#[test]
-fn whatever_they_start_with_they_are_words() {
-    for words in ["!ls is broken", "/ gives an error", "@qa found a bug"] {
-        let mut app = saying(words);
-        assert_eq!(app.completion().map(|_| ()), None, "{words}");
-        assert_eq!(press(&mut app, KeyCode::Enter), sends(31, words));
-    }
-}
-
-#[test]
-fn esc_leaves_the_ask_as_it_was_and_keeps_what_you_wrote() {
-    let mut app = saying("the header");
-    press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.live_card()), (Screen::Card, Some(31)));
-    assert!(shows(&app, "◆ #80 is finished: done?"));
-    press(&mut app, KeyCode::Char('n'));
-    assert_eq!(app.composer.text(), "the header");
-    assert_eq!(press(&mut app, KeyCode::Enter), sends(31, "the header"));
-}
-
-#[test]
-fn n_in_waiting_opens_the_card_with_the_keys_in_its_prompt() {
-    let mut app = waiting();
-    press(&mut app, KeyCode::Char('n'));
-    assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(80)));
-    settle(&mut app);
-    type_text(&mut app, "the header");
-    assert_eq!(press(&mut app, KeyCode::Enter), sends(31, "the header"));
-}
-
-/// Its next `⏎` would answer what you haven't seen.
-#[test]
-fn an_ask_that_changes_while_you_write_is_seen_before_its_answered() {
-    let mut app = saying("the header");
-    let anew = but(done_ask(32), |d| d.changed = Some(DoneChanged::Starts));
-    app.update(Msg::Asks(vec![anew]));
-    assert!(shows(&app, "! What it starts has changed since."));
-    app.drawn(Instant::now());
-    assert_eq!(press(&mut app, KeyCode::Enter), []);
-    assert_eq!(app.composer.text(), "the header", "kept");
-    settle(&mut app);
-    assert_eq!(press(&mut app, KeyCode::Enter), sends(32, "the header"));
-}
-
-#[test]
-fn words_that_werent_taken_are_in_the_prompt_again() {
-    let refused = || Msg::WhatsMissingRefused {
-        answer: missing(31, "the header"),
-        why: "#80 has changed since you were asked".into(),
-    };
-    let mut app = saying("the header");
-    press(&mut app, KeyCode::Enter);
-    app.update(refused());
-    assert_eq!(app.composer.text(), "the header");
-    assert!(app.saying_whats_missing().is_some());
-    assert!(shows(&app, "#80 has changed since you were asked"));
-
-    // What you wrote meanwhile stays, and so does the refused answer.
-    let mut app = saying("the header");
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Tab);
-    type_text(&mut app, "also");
-    app.update(refused());
-    assert_eq!(app.composer.text(), "also");
-    let log = format!("{:?}", app.logs["#80"].entries.last());
-    assert!(log.contains("You wrote: the header"), "{log}");
-}
-
-/// The card was moved or its bot started again: there's nothing to answer.
-#[test]
-fn an_ask_thats_gone_leaves_a_message_to_the_card() {
-    let mut app = saying("the header");
-    app.update(Msg::Asks(Vec::new()));
-    assert!(app.saying_whats_missing().is_none());
-    let sent = press(&mut app, KeyCode::Enter);
-    let answers = |e: &Effect| matches!(e, Effect::Request(Request::WhatsMissing(_)));
-    assert!(!sent.iter().any(answers), "{sent:?}");
-    assert!(!sent.is_empty(), "it's sent as any message there");
-
-    // What were words a moment ago doesn't run in your shell by surprise.
-    let mut app = saying("!ls is broken");
-    app.update(Msg::Asks(Vec::new()));
-    assert_eq!(press(&mut app, KeyCode::Enter), []);
-    assert_eq!(app.composer.text(), "!ls is broken");
-    assert!(shows(&app, "the card isn't asking any more"));
-}
-
-#[test]
-fn the_rule_says_who_isnt_started_by_what_you_write() {
-    for (words, rule) in [
-        (
-            "@developer again",
-            "not yet: developer works on with what you write",
-        ),
-        (
-            "@qa found it",
-            "not yet: developer works on, qa isn't started",
-        ),
-        (
-            "@qa @lead look",
-            "not yet: developer works on, the others aren't started",
-        ),
-    ] {
-        assert!(shows(&saying(words), rule), "{words}");
     }
 }
 
@@ -357,5 +201,5 @@ fn n_is_offered_only_if_a_bot_would_work_on() {
     let keys = "↑/↓ pick · y done · tab write · esc back";
     assert_eq!(hint_line(&app), keys);
     assert_eq!(press(&mut app, KeyCode::Char('n')), []);
-    assert!(app.saying_whats_missing().is_none());
+    assert_eq!(app.no_to(), None);
 }

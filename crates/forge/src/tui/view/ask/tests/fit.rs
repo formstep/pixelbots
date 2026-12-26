@@ -2,7 +2,7 @@
 //! cut to fit says it leaves out, and nothing a bot wrote ever stands as
 //! a line of Forge's, at any size.
 
-mod asks;
+pub(super) mod asks;
 
 use super::*;
 use asks::{long_asks, long_permissions, long_yes_nos, quoting};

@@ -9,7 +9,7 @@
 
 use super::app::{App, Composer, Screen};
 use super::composer::draft_for;
-use super::page_prompt::{About, Said};
+use super::page_prompt::{About, Said, Written};
 use forge::text::card_of;
 use forge_proto::LEAD_CHAT;
 use std::collections::HashMap;
@@ -81,7 +81,9 @@ impl App {
                 draft_for(&self.page_place(about), self.page_bot(about).as_deref())
             })
             .collect();
+        // One set aside for an ask is back in the composer first.
         let kept = self.drafts.kept.iter();
+        let kept = kept.filter(|(of, _)| **of != self.drafts.of);
         let mut moves: Vec<_> = kept
             .filter_map(|(of, draft)| {
                 let on = self.goes_on(of, &asked)?;
@@ -91,6 +93,10 @@ impl App {
         moves.sort_by(|a, b| a.0.cmp(&b.0));
         // Of the projects and the bots that went.
         let mut names = Vec::new();
+        let words = self.page_prompt.words_went.take();
+        let beside_words = moves
+            .iter()
+            .any(|(_, on, _)| words.as_ref() == Some(&on.place));
         for (of, on, text) in moves {
             self.drafts.kept.remove(&of);
             let text = match &on.named {
@@ -101,7 +107,10 @@ impl App {
             if let Some(name) = on.gone {
                 names.push(name);
             } else if self.screen == Screen::Waiting || on.named.is_none() {
-                self.say_on_page(Said::DraftMoved(on.place));
+                self.say_on_page(Said::Moved {
+                    what: Written::Draft,
+                    place: on.place,
+                });
             }
         }
         names.sort();
@@ -109,6 +118,15 @@ impl App {
         if !names.is_empty() {
             let one = names.pop().filter(|_| names.is_empty());
             self.say_on_page(Said::DraftKept(one));
+        }
+        // You wrote those last, and only on Waiting is their line out of view.
+        if let Some(place) = words.filter(|_| self.screen == Screen::Waiting) {
+            let what = if beside_words {
+                Written::WordsAndDraft
+            } else {
+                Written::Words
+            };
+            self.say_on_page(Said::Moved { what, place });
         }
     }
 
@@ -145,7 +163,7 @@ impl App {
 
     /// The project that's gone of which `place` is the chat or a card, once
     /// forged has listed those there are.
-    fn project_gone(&self, place: &str) -> Option<String> {
+    pub(super) fn project_gone(&self, place: &str) -> Option<String> {
         let listed = matches!(self.projects.asked, Some(Ok(())));
         if !listed || place == LEAD_CHAT {
             return None;
@@ -183,6 +201,7 @@ impl App {
     }
 
     fn turn_drafts_to(&mut self, here: String) {
+        self.leave_no();
         self.composer.unconfirm();
         let place = here.rsplit(' ').next().unwrap_or(&here);
         if let Some(card) = card_of(place)
@@ -201,8 +220,11 @@ impl App {
     }
 
     /// Set the draft aside while the composer is needed for an ask's
-    /// command.
+    /// command, or for why you say no to it.
     pub(super) fn set_draft_aside(&mut self) {
+        // Settled only later, the draft of the place you're in now would take
+        // the place of what you write for the ask, which would be a message.
+        self.settle_draft();
         self.composer.unconfirm();
         let draft = std::mem::take(&mut self.composer);
         if !draft.is_empty() {

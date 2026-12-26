@@ -16,7 +16,7 @@ use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::runs::waits_for_claude;
-use forge::text::{LEADS_CHAT, clean, tilde_home};
+use forge::text::{clean, tilde_home};
 use forge::when::{clock, date, day, lasted, near};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
@@ -183,12 +183,12 @@ fn on_a_line(error: &str) -> String {
     clean(error).replace('\n', " ")
 }
 
-/// Where a run answers, in words: `the factory's chat`, `#shop`, `qa chat`,
+/// Where a run answers, in words: `the factory's chat`, `shop's chat`, `qa chat`,
 /// or card `#61`.
 pub(super) fn place(chat: &str) -> String {
     match chat.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
-        None => forge::text::place(chat, LEADS_CHAT),
+        None => forge::text::place(chat),
     }
 }
 

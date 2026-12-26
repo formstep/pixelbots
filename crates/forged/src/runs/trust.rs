@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(
             of_messages(&history),
             [
-                "shell output in the lead's chat",
+                "shell output in the factory's chat",
                 "qa's message, written after reading untrusted content"
             ]
         );

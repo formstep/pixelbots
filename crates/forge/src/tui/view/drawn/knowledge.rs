@@ -181,7 +181,7 @@ fn all() -> Vec<ArtifactInfo> {
     }));
     for (title, name, days) in [("CSV export", "csv", 1), ("Pairing a phone", "pairing", 5)] {
         let path = format!("knowledge/briefs/{name}.md");
-        all.push((ArtifactKind::Brief, title, path, "Travis", days));
+        all.push((ArtifactKind::Brief, title, path, "lead", days));
     }
     let made =
         |(id, (kind, title, path, by, days)): (u64, (_, &str, String, &str, i64))| ArtifactInfo {

@@ -25,7 +25,7 @@ use std::time::Instant;
 #[derive(Debug, Clone)]
 pub struct LaunchForm {
     pub step: Step,
-    /// The lead's name, if it was the only bot when the form opened.
+    /// The lead's id, if it was the only bot when the form opened.
     pub alone: Option<String>,
     /// The folder forged would read, as it named it.
     pub folder: Option<String>,
@@ -239,7 +239,7 @@ impl App {
         effects
     }
 
-    /// The lead's name, if it's the factory's only bot.
+    /// The lead's id, if it's the factory's only bot.
     fn lead_alone(&self) -> Option<String> {
         let lead = self.lead().filter(|_| self.bots.len() == 1)?;
         Some(clean(lead))

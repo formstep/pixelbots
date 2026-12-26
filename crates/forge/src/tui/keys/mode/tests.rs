@@ -22,6 +22,7 @@ use crate::tui::new_factory::tests::{asked, naming};
 use crate::tui::not_done::tests as done;
 use crate::tui::page_prompt::tests as prompts;
 use crate::tui::places::{Place, View};
+use crate::tui::saying_no::tests as no;
 use crate::tui::secrets::tests::on_secrets;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -581,6 +582,24 @@ pub(super) const FIXTURES: &[Fixture] = &[
     ("whether a card is done", done::asked),
     ("saying what's missing, empty", || done::saying("")),
     ("saying what's missing", || done::saying("the header")),
+    ("saying what's missing under waiting", || {
+        no::written(done::waiting(), "the header")
+    }),
+    ("saying no, empty", || no::written(permission(), "")),
+    ("saying no", || {
+        no::written(permission(), "use the test keys")
+    }),
+    ("saying no under waiting", || {
+        no::written(no::on_waiting(), "use the test keys")
+    }),
+    ("saying no on a card", || {
+        no::written(no::on_a_card(), "use the test keys")
+    }),
+    ("saying no, its ask gone", || {
+        let mut app = no::written(permission(), "use the test keys");
+        app.update(Msg::Asks(Vec::new()));
+        app
+    }),
     ("waiting, a finished card selected", done::waiting),
     ("a budget ask", || card(vec![budget_ask(5, "shop")])),
     ("a skill change", || card(vec![skill_change_ask(6)])),
@@ -787,6 +806,7 @@ fn shift_tab_hides_the_prompt_wherever_it_isnt_taken() {
                 | KeyMode::Form
                 | KeyMode::NewFactory
                 | KeyMode::AskEdit(_)
+                | KeyMode::SayingNo(_)
                 | KeyMode::Completing(_)
                 | KeyMode::Entering(_)
         );
@@ -902,6 +922,8 @@ fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         "deleting a secret",
         "disconnecting a server",
         "editing an ask's command",
+        "saying no, empty",
+        "saying what's missing, empty",
         "a permission ask",
         "no factory yet",
         "first launch, your answer",
@@ -930,6 +952,7 @@ fn the_fixtures_cover_every_mode() {
     let modes: Vec<KeyMode> = FIXTURES.iter().map(|(_, f)| f().key_mode()).collect();
     let has = |want: fn(&KeyMode) -> bool| modes.iter().any(want);
     assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
+    assert!(has(|m| matches!(m, KeyMode::SayingNo(_))));
     assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
     assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
     assert!(has(|m| *m == KeyMode::Warning));

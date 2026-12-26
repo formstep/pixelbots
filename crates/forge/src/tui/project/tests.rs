@@ -312,6 +312,28 @@ fn the_page_takes_no_key_until_youve_stopped_typing_for_the_card_that_left() {
     assert!(!gone(&app));
 }
 
+/// Out of the page the keys stay where they are, and work at once.
+#[test]
+fn a_card_that_leaves_while_the_keys_are_out_of_the_page_doesnt_pull_them_in() {
+    for (size, focus) in [
+        ((120, 40), Focus::Navigating),
+        (SMALL, Focus::Navigating),
+        (SMALL, Focus::Places),
+    ] {
+        let mut app = forty();
+        resize(&mut app, size);
+        read(&mut app, 83);
+        app.put_keys(focus);
+        change(&mut app, |cards| cards.retain(|card| card.number != 83));
+        assert_eq!((app.screen, app.focus()), (Screen::Project, focus));
+        let before = app.place_lit();
+        if app.panes.has_sidebar() || focus == Focus::Places {
+            press(&mut app, KeyCode::Down);
+            assert_ne!(app.place_lit(), before, "{size:?}");
+        }
+    }
+}
+
 /// On the page you weren't typing: the next key works.
 #[test]
 fn a_card_that_leaves_under_your_arrows_holds_no_key_back() {

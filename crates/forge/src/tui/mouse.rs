@@ -36,6 +36,7 @@ impl App {
     }
 
     fn click(&mut self, Click { at, on }: Click) -> Vec<Effect> {
+        self.asks.went_on();
         let mode = self.key_mode();
         // What you're writing or confirming on a page stays before you
         // until a key ends it.
@@ -74,7 +75,7 @@ impl App {
                         | KeyMode::Navigating(_)
                         | KeyMode::Within(_)
                 );
-                if writes && !asks {
+                if (writes && !asks) || matches!(mode, KeyMode::SayingNo(_)) {
                     self.write_at(at, text, first);
                 }
             }

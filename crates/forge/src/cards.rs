@@ -411,8 +411,8 @@ pub fn says_something(e: &EventRecord) -> bool {
 }
 
 /// One entry of a card's activity in words, e.g. `you moved it to ready`;
-/// `columns` are its board's, and `leads` the words for the lead's chat.
-pub fn activity(e: &EventRecord, columns: &[ColumnInfo], leads: &str) -> String {
+/// `columns` are its board's.
+pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
     let by = e.data["by"]
         .as_str()
         .map_or("someone", |b| b.strip_prefix("bot:").unwrap_or(b));
@@ -440,7 +440,7 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo], leads: &str) -> String 
         }
         "card.mentioned" => {
             let channel = e.data["channel"].as_str().unwrap_or("?");
-            let place = crate::text::at_place(channel, leads);
+            let place = crate::text::at_place(channel);
             format!("{by} mentioned it {place}")
         }
         "card.started" => {
@@ -568,13 +568,13 @@ mod tests {
             "to": "in_progress", "to_id": "to-send",
         }));
         assert_eq!(
-            activity(&e, &[draft_it()], ""),
+            activity(&e, &[draft_it()]),
             "writer moved it from Draft it to to-send"
         );
         // From before the board named them.
         let e = moved(json!({ "by": "you", "from": "backlog", "to": "in_progress" }));
         assert_eq!(
-            activity(&e, &[draft_it()], ""),
+            activity(&e, &[draft_it()]),
             "you moved it from backlog to in progress"
         );
     }
@@ -599,7 +599,7 @@ mod tests {
                 subject: "card:61".into(),
                 data: json!({ "number": 61, "by": "forge", "branch": "forge/card-61" }),
             };
-            assert_eq!(activity(&e, &[], ""), says);
+            assert_eq!(activity(&e, &[]), says);
         }
     }
 
@@ -859,10 +859,7 @@ mod tests {
             json!({ "changed": ["title", "description"], "by": "bot:lead",
             "was": { "description": "GET\n\u{1b}[2J/orders", "title": "Export" } }),
         );
-        assert_eq!(
-            activity(&edit, &[], ""),
-            "lead changed its title, description"
-        );
+        assert_eq!(activity(&edit, &[]), "lead changed its title, description");
         assert_eq!(
             replaced(&edit),
             [
@@ -917,7 +914,7 @@ mod tests {
             ),
         ]
         .iter()
-        .map(|e| activity(e, &[], "Travis's chat"))
+        .map(|e| activity(e, &[]))
         .collect();
         assert_eq!(
             said,
@@ -928,7 +925,7 @@ mod tests {
                 "developer started on it as run #152",
                 "run #152 completed",
                 "workflow build-feature started on it as workflow run #3",
-                "you mentioned it in Travis's chat",
+                "you mentioned it in the factory's chat",
                 "you mentioned it on #62",
                 "developer mentioned it in @developer",
             ]

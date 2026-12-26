@@ -115,12 +115,26 @@ pub enum Said {
     FileRemoved,
     /// The place you were in, by its name, isn't there any more.
     PlaceGone(String),
-    /// The ask you had begun to write about went, and your draft is on
+    /// Why your no wasn't: its ask is gone, and your words stand in `place`,
+    /// which isn't on screen.
+    NoNotSent { place: String, why: String },
+    /// The ask you had begun to write about went, and what you wrote is in
     /// `place` now.
-    DraftMoved(String),
+    Moved { what: Written, place: String },
     /// The project or the bot of this name went, or several did, and what you
     /// had begun to write there is in the factory's chat now.
     DraftKept(Option<String>),
+}
+
+/// What you wrote about an ask that went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// A message you had begun.
+    Draft,
+    /// Why you say no.
+    Words,
+    /// Both, and they went to the same place.
+    WordsAndDraft,
 }
 
 /// What the prompt keeps besides what you write, which is the composer's.
@@ -133,12 +147,12 @@ pub struct PagePrompt {
     /// Where that goes and to whom, if it's about what waits on you: that may
     /// go meanwhile, and what you write is still for the one who asked.
     to: Option<(String, Option<String>)>,
-    /// Whether you're saying what's missing on a card that isn't done
-    /// (`not_done`), while you write.
-    pub(super) says_whats_missing: bool,
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
+    /// Where the words of a no went just now, its ask being gone, until the
+    /// drafts have moved on too and the rule says where it all is.
+    pub(super) words_went: Option<String>,
     /// The message you confirmed last and what it was to do, until forged
     /// says what it did.
     confirmed: Option<(Outgoing, Plan)>,
@@ -159,7 +173,7 @@ impl App {
     }
 
     /// Whether the prompt is drawn. Hidden, it still is while you write in
-    /// it, confirm a message there or edit an ask's command, and while it
+    /// it, confirm a message there or are at an ask in it, and while it
     /// says what came of a message: the keys are never in a prompt you
     /// can't see.
     pub fn prompt_shown(&self) -> bool {
@@ -192,7 +206,6 @@ impl App {
             app.unsay();
             app.composer.unconfirm();
             if app.focus() == Focus::Typing {
-                app.page_prompt.says_whats_missing = false;
                 app.put_keys(Focus::Within);
             }
         });
@@ -274,6 +287,7 @@ impl App {
     /// Another screen shows: what was said on the last one goes, and a
     /// message being confirmed there is a draft again.
     pub(super) fn left_page(&mut self) {
+        self.leave_no();
         self.page_prompt = PagePrompt::default();
         self.composer.unconfirm();
     }

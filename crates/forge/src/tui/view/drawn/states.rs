@@ -167,6 +167,7 @@ fn logged() -> App {
         "source": "a web page", "error": "cargo test exited 101", "path": "src/retry.rs",
     });
     let kinds = [
+        ("message.posted", "channel:csv-export"),
         ("message.posted", "channel:all"),
         ("run.queued", "run:41"),
         ("run.started", "run:41"),

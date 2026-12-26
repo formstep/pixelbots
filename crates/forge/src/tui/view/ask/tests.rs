@@ -112,7 +112,7 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
         vec![crate::tui::keys::asks::tests::mention_ask(8)],
     );
     let card = [
-        "mentioned you in #shop",
+        "mentioned you in shop's chat",
         "Its message of",
         "y seen",
         "n dismiss it",
@@ -692,6 +692,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
 }
 
 mod command;
+mod everywhere;
 mod fit;
 
 /// The answer you've picked is marked in the columns before its key, and

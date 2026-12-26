@@ -1,9 +1,10 @@
 //! The asks waiting on you, and what you did with each so far (spec §8.4,
 //! §17.3): answered it and wait for forged's reply, or edited its command, or
-//! picked an answer. One place, so whatever goes with an ask goes when it
-//! does.
+//! picked an answer, or wrote why not and didn't send it. One place, so
+//! whatever goes with an ask goes when it does.
 
 use super::not_done::whether_done;
+use super::saying_no::{No, NoTo};
 use forge::asks::{Act, Answer, answers};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
 use std::collections::HashSet;
@@ -27,16 +28,27 @@ pub struct Asks {
     /// The answer you're on in an ask's card, before `⏎` gives it. There's
     /// none until you pick one, so no `⏎` typed for something else answers.
     picked: Option<(u64, Act)>,
+    /// What you wrote for a no and didn't send, one for an ask.
+    unsent: Vec<No>,
+    /// The ask you said no to last, until your next key or click: refused
+    /// before that, the no is yours to write on.
+    said_last: Option<u64>,
 }
 
 impl Asks {
     /// The asks as forged listed them last: what you did with asks that
-    /// are gone goes with them.
-    pub fn take(&mut self, list: Vec<ApprovalInfo>) {
+    /// are gone goes with them, but for the words you wrote for a no, which
+    /// come back.
+    #[must_use]
+    pub fn take(&mut self, list: Vec<ApprovalInfo>) -> Vec<No> {
         self.list = list;
         let open = |id: &u64| self.list.iter().any(|a| a.id == *id);
         self.answered.retain(open);
         self.edit = self.edit.take().filter(|(id, _)| open(id));
+        let unsent = std::mem::take(&mut self.unsent).into_iter();
+        let (waits, gone) = unsent.partition(|no| self.still(&no.to).is_some());
+        self.unsent = waits;
+        gone
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ApprovalInfo> {
@@ -75,6 +87,44 @@ impl Asks {
     pub fn answer(&mut self, id: u64) {
         self.answered.insert(id);
         self.picked = None;
+    }
+
+    /// The ask a no is for, or the one that came in its place, while it asks.
+    pub fn still(&self, to: &NoTo) -> Option<&ApprovalInfo> {
+        let its = |a: &&ApprovalInfo| NoTo::of(a).is_some_and(|other| to.is_for_the_ask_of(&other));
+        self.get(to.id).or_else(|| self.list.iter().find(its))
+    }
+
+    /// You said no to it, the last thing you did.
+    pub fn said_no(&mut self, id: u64) {
+        self.answer(id);
+        self.said_last = Some(id);
+    }
+
+    /// Whether you've done nothing since you said no to ask `id`.
+    pub fn was_said_last(&self, id: u64) -> bool {
+        self.said_last == Some(id)
+    }
+
+    /// You pressed a key or clicked.
+    pub fn went_on(&mut self) {
+        self.said_last = None;
+    }
+
+    /// Keep the words of a no that wasn't sent, under any that are there.
+    pub fn keep_words(&mut self, no: No) {
+        let mut unsent = self.unsent.iter_mut();
+        match unsent.find(|had| had.to.is_for_the_ask_of(&no.to)) {
+            Some(had) => had.words = format!("{}\n{}", had.words, no.words),
+            None => self.unsent.push(no),
+        }
+    }
+
+    /// The words kept for a no to the ask of `to`, to write on.
+    pub fn take_words(&mut self, to: &NoTo) -> Option<String> {
+        let its = |no: &No| no.to.is_for_the_ask_of(to);
+        let at = self.unsent.iter().position(its)?;
+        Some(self.unsent.remove(at).words)
     }
 
     /// forged refused your answer: the ask is yours again.
@@ -156,12 +206,16 @@ mod tests {
 
     fn asks() -> Asks {
         let mut asks = Asks::default();
-        asks.take(vec![
+        assert_eq!(asks.take(three()), []);
+        asks
+    }
+
+    fn three() -> Vec<ApprovalInfo> {
+        vec![
             ask(1, "all", "cargo test", &["cargo test"]),
             ask(2, "all", "cargo fmt", &["cargo fmt"]),
             ask(3, "all", "cargo doc", &["cargo doc"]),
-        ]);
-        asks
+        ]
     }
 
     fn card(asks: &Asks) -> Option<u64> {
@@ -191,12 +245,9 @@ mod tests {
         asks.edited(3, "cargo doc --no-deps".into());
         assert_eq!(asks.edit_for(3), Some("cargo doc --no-deps"));
         assert_eq!(asks.edit_for(1), None, "an edit is one ask's");
-        asks.take(vec![ask(9, "all", "cargo test", &["cargo test"])]);
-        asks.take(vec![
-            ask(1, "all", "cargo test", &["cargo test"]),
-            ask(2, "all", "cargo fmt", &["cargo fmt"]),
-            ask(3, "all", "cargo doc", &["cargo doc"]),
-        ]);
+        let another = vec![ask(9, "all", "cargo test", &["cargo test"])];
+        assert_eq!(asks.take(another), []);
+        assert_eq!(asks.take(three()), []);
         assert!(!asks.answering(2), "gone, it was answered no more");
         assert_eq!(asks.edit_for(3), None);
         asks.edited(3, String::new());

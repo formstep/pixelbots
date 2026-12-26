@@ -23,7 +23,9 @@ use acme::{acme, board};
 use forge_proto::{ALL, LEAD_CHAT};
 
 const MIDDLING: (u16, u16) = (120, 32);
-const SIZES: [(u16, u16); 4] = [SMALLEST, SMALL, MIDDLING, BIG];
+/// Printed to be looked at: the document has no sketch at this size.
+const TALLER: (u16, u16) = (120, 40);
+const SIZES: [(u16, u16); 5] = [SMALLEST, SMALL, MIDDLING, TALLER, BIG];
 
 type State = (&'static str, fn() -> App);
 
@@ -118,7 +120,8 @@ fn the_places_as_drawn() {
             // Of the places' own page, which a wide terminal has beside each
             // other one.
             let Some(sketch) = drawn.next() else {
-                assert!(name.starts_with("The places") && size.0 >= MIDDLING.0);
+                let beside_it = name.starts_with("The places") && size.0 >= MIDDLING.0;
+                assert!(size == TALLER || beside_it, "{name} has no {size:?}");
                 continue;
             };
             assert!(drawn.next().is_none(), "{name} is drawn twice at {size:?}");

@@ -13,7 +13,7 @@ use crate::tui::view::ask::{UnderItsName, card_less_a_row, under_its_name};
 use crate::tui::view::chat::{MEASURE, news, shows_whole, written};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap};
-use forge::text::{LEADS_CHAT, clean, place};
+use forge::text::{clean, place};
 use forge::when::clock;
 use forge_proto::{ApprovalInfo, CardNews, LastSaid};
 
@@ -101,7 +101,7 @@ impl<'a> Quoted<'a> {
             });
         }
         let (mention, stands) = app.mention_in(a)?;
-        let place = place(&mention.channel, LEADS_CHAT);
+        let place = place(&mention.channel);
         Some(Self {
             said: Said::Bot {
                 bot: &mention.bot,
@@ -198,6 +198,7 @@ mod tests {
     use crate::tui::keys::asks::tests::{mention_ask, show, written_in};
     use crate::tui::keys::tests::with_bots;
     use crate::tui::not_done::tests::{but, done_ask};
+    use forge::text::LEADS_CHAT;
     use forge_proto::{Ask, EditedFile};
 
     const WIDTH: u16 = 54;

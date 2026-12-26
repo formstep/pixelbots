@@ -4,27 +4,28 @@
 //! characters, so they can't move the cursor, rewrite the screen, set the
 //! window title or hide links.
 
-/// What the lead's own chat is called: it's the factory's, whoever leads.
+/// What the chat outside the projects is called, where the lead answers.
 pub const LEADS_CHAT: &str = "the factory's chat";
 
-/// Where something is written as you'd write it, cleaned: a project's chat
-/// as `#shop`, a bot's as `@developer`, a card as `#61`, and the lead's chat
-/// as `leads`, the words for it.
-pub fn place(name: &str, leads: &str) -> String {
+/// Where something is written, by the one name Forge has for it, cleaned: a
+/// project's chat as `shop's chat`, a bot's as `@developer`, a card as `#61`,
+/// and the factory's as [`LEADS_CHAT`].
+pub fn place(name: &str) -> String {
     let name = clean(name);
     if name == forge_proto::LEAD_CHAT {
-        leads.to_string()
+        LEADS_CHAT.to_string()
     } else if name.starts_with(['@', '#']) {
         name
     } else {
-        format!("#{name}")
+        format!("{name}'s chat")
     }
 }
 
-/// The same with the word a sentence has before it: `in #shop`, `on #61`.
-pub fn at_place(name: &str, leads: &str) -> String {
+/// The same with the word a sentence has before it: `in shop's chat`, `on
+/// #61`.
+pub fn at_place(name: &str) -> String {
     let word = if card_of(name).is_some() { "on" } else { "in" };
-    format!("{word} {}", place(name, leads))
+    format!("{word} {}", place(name))
 }
 
 /// The card a place is, if it's one: `#61`, as forged names it.
@@ -333,16 +334,17 @@ pub fn quoted(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_place_is_named_as_you_write_it() {
+    fn a_place_has_one_name() {
         for (name, said, card) in [
-            ("all", "in Travis's chat", None),
-            ("shop", "in #shop", None),
+            ("all", "in the factory's chat", None),
+            ("shop", "in shop's chat", None),
+            ("sh\u{1b}[2Jop", "in shop's chat", None),
             ("@qa", "in @qa", None),
             ("#61", "on #61", Some(61)),
             // An old channel's name may be digits.
-            ("61", "in #61", None),
+            ("61", "in 61's chat", None),
         ] {
-            assert_eq!(super::at_place(name, "Travis's chat"), said);
+            assert_eq!(super::at_place(name), said);
             assert_eq!(super::card_of(name), card, "{name}");
         }
     }

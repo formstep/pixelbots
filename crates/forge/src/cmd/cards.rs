@@ -14,7 +14,7 @@ use forge::arrivals;
 use forge::cards::{
     State, activity, assignee, column, list, numbers, off, replaced, says_something, starts, state,
 };
-use forge::text::{LEADS_CHAT, clean, one_line};
+use forge::text::{clean, one_line};
 use forge::works;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
@@ -502,7 +502,7 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
     lines.push(String::new());
     lines.push("activity".into());
     for e in d.activity.iter().filter(|e| says_something(e)) {
-        lines.push(format!("  {}", activity(e, &d.columns, LEADS_CHAT)));
+        lines.push(format!("  {}", activity(e, &d.columns)));
         for (field, was) in replaced(e) {
             // The edge keeps it from passing for a line of Forge's.
             lines.push(format!("    its {field} was"));

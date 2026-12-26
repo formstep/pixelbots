@@ -14,7 +14,7 @@ use forge::asks::{
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, may_go_on, not_starting, waiting_line};
-use forge::text::{LEADS_CHAT, Out, clean, printed};
+use forge::text::{Out, clean, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
     Ask, AskTarget, DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
@@ -200,7 +200,7 @@ pub async fn held_files(client: &Client, factory: Option<String>) -> anyhow::Res
             format!(
                 "! {what}; that waits for your yes: `forge approval show {id}{of}` shows it, \
                  `forge approval resolve {id} once{of}` applies it",
-                what = what(a, LEADS_CHAT),
+                what = what(a),
                 id = a.id
             )
         })
@@ -240,7 +240,7 @@ pub fn line(a: &ApprovalInfo) -> String {
         a.id,
         a.status,
         clean(&a.requested_by),
-        what(a, LEADS_CHAT)
+        what(a)
     )
 }
 

@@ -130,7 +130,7 @@ fn the_bots_are_suggested_once_the_factory_and_its_code_are_there() {
     let load = |app: &mut App| {
         app.update(listed(vec![shop(&[])]));
         app.update(launch::chat(Vec::new()));
-        app.update(launch::travis_alone())
+        app.update(launch::lead_alone())
     };
     let making = || {
         let mut app = asked();
