@@ -650,10 +650,6 @@ impl App {
                 Effect::Request(Request::LoadAsks),
                 Effect::Request(Request::LoadProjects),
             ],
-            // The factory page counts each bot's waiting notes.
-            "note.sent" | "note.delivered" | "note.returned" => {
-                vec![Effect::Request(Request::LoadBots)]
-            }
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).
                 if let Ok(run) = RunChanged::deserialize(&e.data) {
