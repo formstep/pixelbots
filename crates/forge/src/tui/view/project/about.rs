@@ -8,7 +8,7 @@ use super::super::reading::{Reading, Whole};
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{short_count, wrap, wrap_styled};
 use super::super::words::Words;
-use super::super::{Theme, avatar, inside, roomy};
+use super::super::{Theme, airy, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::Pane;
@@ -30,7 +30,7 @@ const BETWEEN: usize = 3;
 const SET_IN: usize = 2;
 
 pub(in crate::tui::view) fn about(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let pad = usize::from(roomy(app, area));
+    let pad = usize::from(airy(app, area));
     let text = inside(area);
     let mut rows = vec![Row::blank(); pad];
     let height = usize::from(area.height).saturating_sub(rows.len());
@@ -42,7 +42,7 @@ pub(in crate::tui::view) fn about(frame: &mut Frame<'_>, app: &App, t: &Theme, a
 
 /// Which of its rows show in `area`.
 pub(in crate::tui::view) fn reading(app: &App, area: Rect) -> Reading {
-    let taken = u16::from(roomy(app, area));
+    let taken = u16::from(airy(app, area));
     let height = usize::from(area.height.saturating_sub(taken));
     let t = Theme::shown(app.settings.colored());
     whole(app, &t, inside(area).width).reading(height, app.pages.about_from)

@@ -723,7 +723,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   `done lately`, and a last group `factory` with `routines`, `connections`, `runs` and `log`. The rows `bots` and
   `usage` leave that group: each bot has its page, and usage its view. A used-up budget still stands under
   `needs a look`, and `⏎` on it opens `used`. The keys stay (`space`, `r`, `^c`, `p`).
-- **`used`** is the usage page.
+- **`used`** is the usage page, at most 100 cells wide.
 
 ## 6. The places, under 110 columns
 

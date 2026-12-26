@@ -171,7 +171,7 @@ impl Panes {
     /// The page's `area` with a head `head` rows tall and the panes under
     /// it, a list `list` columns wide beside the detail.
     pub fn new(app: &App, area: Rect, head: u16, list: u16) -> (Rect, Self) {
-        let pad = u16::from(super::roomy(app, area));
+        let pad = u16::from(super::airy(app, area));
         let [_, head, body] = Layout::vertical([
             Constraint::Length(pad),
             Constraint::Length(if head > 0 { head + pad } else { 0 }),

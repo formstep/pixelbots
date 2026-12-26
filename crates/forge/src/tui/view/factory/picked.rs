@@ -8,6 +8,7 @@ use crate::tui::app::{App, Part};
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
 use crate::tui::spots::Target;
+use crate::tui::view::chat::MEASURE;
 use crate::tui::view::panes::Shown;
 use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
@@ -65,8 +66,10 @@ pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<W
     Some(Whole::new(top, recent))
 }
 
-/// Your limits, and what the week's work used.
+/// Your limits, and what the week's work used, no wider than what's read
+/// in the chat: a number stays near its name.
 fn used(app: &App, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
+    let width = width.min(MEASURE.into());
     let mut rows = limits::rows(app, t, width);
     rows.push(Row::blank());
     rows.extend(usage::rows(app, t, width, shown));

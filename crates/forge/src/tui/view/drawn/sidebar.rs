@@ -67,6 +67,34 @@ const STATES: &[State] = &[
     }),
 ];
 
+/// The views of those places that the document says no more of than their
+/// names.
+const OTHER_VIEWS: &[State] = &[
+    ("A project's files", || {
+        let mut app = acme();
+        app.show(Screen::ProjectFiles, Focus::Within);
+        app
+    }),
+    ("A project's about", || {
+        let mut app = acme();
+        app.show(Screen::About, Focus::Within);
+        app
+    }),
+    ("A bot's memory", || {
+        let mut app = acme();
+        app.go_to_bot("developer", View::Memory);
+        app
+    }),
+    ("The factory's activity", || in_factory(Part::Overview)),
+    ("What the factory used", || in_factory(Part::Used)),
+];
+
+fn in_factory(part: Part) -> App {
+    let mut app = acme();
+    app.go_to_factory(part);
+    app
+}
+
 /// `app` at `size` in color and without, printed.
 fn print(name: &str, app: &mut App, (width, height): (u16, u16)) -> [Vec<String>; 2] {
     app.update(Msg::Resized { width, height });
@@ -112,38 +140,85 @@ fn the_places_as_drawn() {
     assert!(wrong.is_empty(), "is, and as sketched:\n{wrong}");
 }
 
+/// The rows of the page `app` shows at `size`, without the sidebar, the
+/// header, the prompt and the footer.
+fn page_of(app: &mut App, (width, height): (u16, u16)) -> Vec<String> {
+    app.update(Msg::Resized { width, height });
+    let drawn = buffer(app, &Theme::plain(), width, height);
+    let page = crate::tui::view::page(app);
+    let row = |y| {
+        let cells = (page.left()..page.right()).map(|x| drawn[(x, y)].symbol());
+        cells.collect::<String>().trim_end().to_owned()
+    };
+    (page.top()..page.bottom()).map(row).collect()
+}
+
+/// Going from place to place, the first words stay on one row: a page has a
+/// blank one over them from the same height as any other.
+#[test]
+fn every_page_starts_on_the_same_row() {
+    const KNOWLEDGE: State = ("Knowledge", || {
+        let mut app = acme();
+        app.show(Screen::Knowledge, Focus::Within);
+        app
+    });
+    const LISTS: [State; 4] = [
+        ("The factory's routines", || in_factory(Part::Routines)),
+        ("The factory's connections", || {
+            in_factory(Part::Connections)
+        }),
+        ("The factory's runs", || in_factory(Part::Runs)),
+        ("The factory's log", || in_factory(Part::Log)),
+    ];
+    let drawn = STATES.iter().filter(|(name, _)| {
+        // A chat ends at the prompt, and the places have the whole screen.
+        !name.ends_with("chat") && !name.starts_with("The places")
+    });
+    let pages = drawn.chain(OTHER_VIEWS).chain([&KNOWLEDGE]).chain(&LISTS);
+    for (name, state) in pages {
+        for (size, over) in [
+            (SMALLEST, 0),
+            (SMALL, 0),
+            ((120, 24), 0),
+            ((80, 30), 1),
+            ((80, 44), 1),
+            (MIDDLING, 1),
+            (BIG, 1),
+        ] {
+            let rows = page_of(&mut state(), size);
+            // The edge between two panes runs from the page's top.
+            let blank = |row: &&String| row.trim_matches([' ', '│']).is_empty();
+            let above = rows.iter().take_while(blank).count();
+            assert_eq!(above, over, "{name}, {size:?}:\n{}", rows.join("\n"));
+        }
+    }
+}
+
+/// A page with a blank row on top has one between the groups of what goes
+/// on too.
+#[test]
+fn activity_parts_its_groups_where_the_page_has_a_blank_row_on_top() {
+    for (size, apart) in [(SMALL, false), ((80, 30), true), (MIDDLING, true)] {
+        let rows = page_of(&mut in_factory(Part::Overview), size);
+        let name = crate::tui::factory::Group::Setup.name();
+        let named = |row: &String| row.trim_start().starts_with(name);
+        let at = rows.iter().position(named);
+        let above = &rows[at.expect("the last group") - 1];
+        let left = above.split('│').next().unwrap_or_default();
+        assert_eq!(
+            left.trim().is_empty(),
+            apart,
+            "{size:?}:\n{}",
+            rows.join("\n")
+        );
+    }
+}
+
 /// The pages the drawings leave out, and all of them in the states a person
 /// looks at: none is empty, and from 110 columns each has its sidebar.
 #[test]
 fn every_other_page_as_drawn() {
-    let views: [State; 5] = [
-        ("A project's files", || {
-            let mut app = acme();
-            app.show(Screen::ProjectFiles, Focus::Within);
-            app
-        }),
-        ("A project's about", || {
-            let mut app = acme();
-            app.show(Screen::About, Focus::Within);
-            app
-        }),
-        ("A bot's memory", || {
-            let mut app = acme();
-            app.go_to_bot("developer", View::Memory);
-            app
-        }),
-        ("The factory's activity", || {
-            let mut app = acme();
-            app.go_to_factory(Part::Overview);
-            app
-        }),
-        ("What the factory used", || {
-            let mut app = acme();
-            app.go_to_factory(Part::Used);
-            app
-        }),
-    ];
-    let views = views.into_iter().map(|(name, state)| (name, state()));
+    let views = OTHER_VIEWS.iter().map(|(name, state)| (*name, state()));
     for (name, mut app) in views.chain(screens()) {
         for size in SIZES {
             for shown in print(name, &mut app, size) {

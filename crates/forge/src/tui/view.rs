@@ -63,22 +63,16 @@ const ROOMY: u16 = 30;
 /// them. What you write in the prompt takes rows of the screen as it grows;
 /// those count here, so that nothing on it jumps as you write on.
 fn roomy(app: &App, area: Rect) -> bool {
-    is_roomy(area.height + page_prompt::grown(app))
+    area.height + page_prompt::grown(app) >= ROOMY
 }
 
-/// The same of a screen `height` rows tall, those that what you write takes
-/// of it included.
-pub fn is_roomy(height: u16) -> bool {
-    height >= ROOMY
-}
-
-/// The height from which blank rows part a board's cards, and one keeps a
-/// chat's newest message off the prompt's rule: a page of a terminal 30 rows
-/// tall.
+/// The height from which a page's first row is blank and blank rows part
+/// what stands in it, and one keeps a chat's newest message off the prompt's
+/// rule: a page of a terminal 30 rows tall.
 const AIRY: u16 = 24;
 
-/// Whether a page that has `area` parts what stands in it with blank rows,
-/// with what you write counted as in [`roomy`].
+/// Whether a page that has `area` has blank rows on top and between its
+/// parts, with what you write counted as in [`roomy`].
 fn airy(app: &App, area: Rect) -> bool {
     area.height + page_prompt::grown(app) >= AIRY
 }

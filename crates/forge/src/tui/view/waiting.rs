@@ -12,7 +12,7 @@ mod quoted;
 use super::ask::WIDEST;
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
-use super::{MARGIN, Theme};
+use super::{MARGIN, Theme, airy};
 use crate::tui::app::App;
 use crate::tui::spots::{Listed, Pane};
 use crate::tui::waiting::Item;
@@ -37,7 +37,7 @@ enum Form {
 }
 
 pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let ground = ground(area);
+    let ground = ground(app, area);
     let Some(page) = Page::of(app, t, ground) else {
         let nothing = Row::text(PAD, "Nothing waits for you.", t.muted);
         return paint(frame, ground, &[nothing]);
@@ -52,7 +52,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 pub(super) fn lit_is_whole(app: &App, area: Rect) -> bool {
     let t = Theme::plain();
     let lit = app.waiting_selected();
-    Page::of(app, &t, ground(area)).is_some_and(|page| {
+    Page::of(app, &t, ground(app, area)).is_some_and(|page| {
         let at = page.items.iter().position(|item| Some(*item) == lit);
         at.is_some_and(|at| page.forms()[at] == Form::Whole)
     })
@@ -62,7 +62,7 @@ pub(super) fn lit_is_whole(app: &App, area: Rect) -> bool {
 /// before it, that isn't whole there.
 pub(super) fn next_folded(app: &App, area: Rect, down: bool) -> Option<Item> {
     let t = Theme::plain();
-    let page = Page::of(app, &t, ground(area))?;
+    let page = Page::of(app, &t, ground(app, area))?;
     let forms = page.forms();
     let folded = |n: &usize| forms[*n] != Form::Whole;
     let next = if down {
@@ -74,15 +74,13 @@ pub(super) fn next_folded(app: &App, area: Rect, down: bool) -> Option<Item> {
 }
 
 /// Where the items stand in the page's `area`.
-fn ground(area: Rect) -> Rect {
-    // Beside the places nothing is above it; else it starts right under the
-    // header's rule.
-    let top = u16::from(area.x > 0).min(area.height);
+fn ground(app: &App, area: Rect) -> Rect {
+    let top = u16::from(airy(app, area));
     Rect {
         x: area.x + (MARGIN - PAD),
         y: area.y + top,
         width: area.width.saturating_sub(PAD).min(WIDEST),
-        height: area.height - top,
+        height: area.height.saturating_sub(top),
     }
 }
 

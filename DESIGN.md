@@ -130,7 +130,8 @@ Space is counted in cells across and rows down.
   priority while it's normal, no missing description.
 - **Waiting** has the asks under each other, oldest first, a blank row between them. Each is whole, or its first row
   alone where it doesn't fit under the lit one. Only the lit one is on a panel and has its answers' keys in the
-  accent. A bot's question and its last message have their `│` there too.
+  accent. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
+  at any size.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. With details, its path is there too.
@@ -156,8 +157,9 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under what stands at its top too. The factory
-  page has one between its groups. The prompt has one
+  and in the chat an ask that needs it has the blank row under what stands at its top too. Every page but
+  a chat, a card's and the settings then has a blank first row, on both sides where it has two panes, and
+  `activity` has one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24.
@@ -313,7 +315,8 @@ column, so nothing a bot wrote starts a row where a name does.
   else is in the text's own colors, so a quiet page has neither.
   What waits for your Claude limit to reset asks you nothing: `waits for Claude`, muted, without a mark.
 - **Your limits** (the factory's `used`): what your account has used of each provider's limits, a table for each,
-  over one of what the factory used each day this week. The title says once that all your use counts. A limit from 90% says
+  over one of what the factory used each day this week. All of it is at most 100 cells wide, so a number stays near
+  its name. The title says once that all your use counts. A limit from 90% says
   `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent;
   `activity`'s line for a used-up budget ends in `! near a limit` for the first. While a run waits for a reached limit to
   reset, the footer says `! at Claude's limit until 14:05` in the accent in place of `● Forge is on`, or

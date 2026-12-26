@@ -9,7 +9,7 @@ use super::project::{state_now, style_of};
 use super::rows::{Row, paint};
 use super::text::{tail_cut, wrap, wrap_under};
 use super::words::{EDGE, HANG};
-use super::{MARGIN, Theme, avatar, lit};
+use super::{MARGIN, Theme, airy, avatar, lit};
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Standing, Task, of_run};
@@ -36,12 +36,10 @@ const SAID: usize = 3;
 const SET_IN: u16 = 2;
 
 pub(super) fn work(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    // Beside the places nothing is above it; else it starts right under the
-    // header's rule.
-    let top = u16::from(area.x > 0).min(area.height);
+    let top = u16::from(airy(app, area));
     let area = Rect {
         y: area.y + top,
-        height: area.height - top,
+        height: area.height.saturating_sub(top),
         ..area
     };
     let bot = &app.work.bot;

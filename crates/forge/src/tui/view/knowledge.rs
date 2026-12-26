@@ -41,7 +41,7 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
     let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(app, t, area, level);
     if tab.list.is_none() {
-        let loading = Row::text(0, "Loading the documents…", t.muted);
+        let loading = Row::text(0, "loading…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
         let listing = listing(app, t, list.width, level);
@@ -62,7 +62,7 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
 /// the screen's `area`, under a blank row where the terminal is tall.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let tab = &app.knowledge;
-    let pad = Constraint::Length(u16::from(super::roomy(app, area)));
+    let pad = Constraint::Length(u16::from(super::airy(app, area)));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
@@ -359,7 +359,8 @@ mod tests {
     fn documents_are_grouped_by_what_they_are_with_who_made_them() {
         let mut app = on_knowledge();
         let shot = screen(&app, 164, 40);
-        assert!(shot.contains("Loading the documents…"), "{shot}");
+        assert_eq!(shot.matches("loading…").count(), 1, "{shot}");
+        assert!(!shot.contains("documents…"), "{shot}");
         let mut listed = knowledge();
         listed[1].pinned = true;
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));

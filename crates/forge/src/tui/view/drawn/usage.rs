@@ -173,19 +173,19 @@ const USUAL: &str = "   \
 
 ────────────────────────────────────────────────────────────────────────────────";
 
-/// 164×44, right of the sidebar.
+/// 164×44, right of the sidebar: 100 cells of the page's 128.
 const BESIDE: &str = "\
 Your limits · all your use counts, also outside Forge
 
-Claude                                                                                                      used          resets
-session                                                                                                      47%  tomorrow 01:00
-week                                                                                                         49%       tue 10:00
-week, Fable                                                                                                  41%       tue 10:00
+Claude                                                                          used          resets
+session                                                                          47%  tomorrow 01:00
+week                                                                             49%       tue 10:00
+week, Fable                                                                      41%       tue 10:00
 
-Used in this factory                                                                                      tokens     of 2M a day
-wed dec 23                                                                                                  1.3M             65%
-thu dec 24                                                                                                  1.2M             60%
-today                                                                                                       412k             21%
+Used in this factory                                                          tokens     of 2M a day
+wed dec 23                                                                      1.3M             65%
+thu dec 24                                                                      1.2M             60%
+today                                                                           412k             21%
 
 needed you   3 asks today, answered in 4 min on average
 went wrong   2 runs failed · 1 routine switched itself off

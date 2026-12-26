@@ -6,7 +6,7 @@
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
-use super::{MARGIN, PICKED, ROOMY, Theme, inside};
+use super::{MARGIN, PICKED, Theme, airy, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::{List, Listed, Pane};
@@ -22,8 +22,7 @@ use ratatui::text::Span;
 const TEXT_ROWS: usize = 12;
 
 pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    // The page starts on the row the chat's does.
-    let top = u16::from(area.height >= ROOMY);
+    let top = u16::from(airy(app, area));
     let page = Rect {
         y: area.y + top,
         height: area.height.saturating_sub(top),
@@ -32,15 +31,14 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = usize::from(inside(page).width);
     app.spots.pane(area, Pane::List);
     let tab = &app.memory;
-    let bot = clean(&tab.bot);
     let mut rows = Vec::new();
     let Some(list) = &tab.list else {
-        let loading = format!("Loading {bot}'s memories…");
-        rows.push(Row::text(MARGIN, loading, t.muted));
+        rows.push(Row::text(MARGIN, "loading…", t.muted));
         paint(frame, page, &rows);
         return;
     };
     let Some(selected) = tab.current() else {
+        let bot = clean(&tab.bot);
         let empty =
             format!("{bot} saves what it learns as it works. `a` writes a memory for it yourself.");
         let lines = wrap(&empty, width).into_iter();
@@ -81,7 +79,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         }
         Level::Overview => None,
     };
-    let about = [bot.clone()].into_iter().chain(count).chain([order.into()]);
+    let about = count.into_iter().chain([order.into()]);
     let about = tail_cut(&about.collect::<Vec<_>>().join(" · "), width);
     rows.push(Row::text(MARGIN, about, t.muted));
     rows.push(Row::blank());
@@ -236,7 +234,7 @@ mod tests {
         let mut app = with_bots();
         app.open_memory("developer");
         let shot = screen(&app, 100, 24);
-        assert!(shot.contains("Loading developer's memories…"), "{shot}");
+        assert!(shot.contains("\n   loading…\n"), "{shot}");
         app.update(listed(Vec::new()));
         let shot = screen(&app, 100, 24);
         assert!(shot.contains("developer saves what it learns"), "{shot}");
@@ -246,11 +244,13 @@ mod tests {
             memory(2, "Port 8080 is the staging proxy."),
         ]));
         assert_eq!(app.screen, Screen::Memory);
-        // Whose it is stands over the list, however wide the screen.
-        for width in [100, 62] {
+        // Whose it is stands over the list once, however wide the screen.
+        for width in [164, 100, 62] {
             let shot = screen(&app, width, 24);
-            let over = "developer · newest first";
-            assert!(shot.contains(over), "{width}: {shot}");
+            let over = shot.lines().find(|row| row.ends_with("newest first"));
+            let over = over.expect("the order they stand in");
+            assert!(!over.contains("developer · "), "{width}: {shot}");
+            assert!(shot.contains("developer"), "{width}: {shot}");
         }
         let shot = screen(&app, 100, 24);
         for said in [
@@ -384,7 +384,7 @@ mod tests {
         many[0].text = ["A line of it."; 12].join("\n");
         app.update(listed(many));
         let cut = screen(&app, 80, 24);
-        assert!(cut.contains("40 memories · newest first"), "{cut}");
+        assert!(cut.contains("\n   40 memories · newest first\n"), "{cut}");
         assert!(!cut.contains(" more"), "{cut}");
     }
 
