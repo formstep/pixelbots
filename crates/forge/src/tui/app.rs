@@ -145,8 +145,8 @@ pub struct App {
     pub place: Place,
     /// Where the other chats and cards were, by the name of their place.
     pub(super) places: HashMap<String, Place>,
-    /// The mention's message that `o` looks for in it.
-    pub(super) sought: Option<super::mentions::Sought>,
+    /// What's looked for in it, or how that ended.
+    pub(super) search: Option<super::looking::Search>,
     /// What the chats say, as last laid out.
     pub(super) laid: Laid,
     /// The text you're selecting with the mouse, or just did.
@@ -236,7 +236,7 @@ impl Default for App {
             recalled: None,
             place: Place::default(),
             places: HashMap::new(),
-            sought: None,
+            search: None,
             last_seq: 0,
             asks: Asks::default(),
             waiting_at: super::waiting::Selection::default(),

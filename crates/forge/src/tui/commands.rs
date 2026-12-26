@@ -415,11 +415,12 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 9] = [
+const HELP: [&str; 10] = [
     "esc, then ←/→ change the screen (the lead, projects, files, factory, settings); \
      ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
     "a project has its chat, what it's about, and its cards in columns: the arrows move \
      between them, ⏎ opens one, and esc leads back, and then to all projects",
+    "^p goes to your previous message in a chat, ^n to the next one and then to the newest",
     "tab asks a bot from the projects, files, factory or settings, and on a card writes to \
      its bot · ⇧tab hides the prompt on every screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \

@@ -216,7 +216,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 keys.push(Hint::new("alt+⏎", "new line").going(Goes::First));
             }
             if app.recalls() {
-                keys.push(Hint::new("↑", "your last message").going(Goes::First));
+                keys.push(Hint::new("↑", "reuse your last message").going(Goes::First));
             }
             keys
         }

@@ -163,7 +163,7 @@ impl App {
         self.board.detail = None;
         self.board.unopened = None;
         self.board.notice = None;
-        self.sought = None;
+        self.search = None;
     }
 
     /// Once all of an opened card is here, hold the place it opened at, so

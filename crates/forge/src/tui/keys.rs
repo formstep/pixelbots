@@ -79,7 +79,7 @@ impl App {
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.selection = None;
-        self.heard_missing();
+        self.heard_of_search();
         let quits = held(key) && key.code == KeyCode::Char('q');
         if !quits && self.is_for_the_card_that_left() {
             return Vec::new();
@@ -125,9 +125,15 @@ impl App {
             KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
             KeyCode::Char('o') if ctrl && self.waiting() > 0 => return self.open_waiting(),
+            KeyCode::Char('p') if ctrl => return self.go_to_previous(),
+            KeyCode::Char('n') if ctrl => {
+                self.go_to_next();
+                return Vec::new();
+            }
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
-            KeyCode::End if self.end_is_newest() => {
+            // At the newest message already, it still ends a search.
+            KeyCode::End if self.ends_are_the_places() => {
                 self.show_newest();
                 return Vec::new();
             }

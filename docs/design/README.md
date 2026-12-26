@@ -86,7 +86,7 @@ What the drawings decide beyond his answers, each open to a no:
 - Connections (MCP servers) are a part of `factory`; Settings keeps only the secrets they need.
 - `on = "mail"` in the proposal isn't a trigger the spec has yet (§9.1).
 - On a page a letter is a key, so `tab` hands the keys to the prompt (`@`, `/` and `!` start one
-  too), and pause all is `^p`, not a bare letter.
+  too), and pause all is `p`.
 - What's picked rides along even when the message is about something else, as in
   FactoryPrompt.html: the bot is told where you were, not what you meant.
 - Waiting has no prompt of its own: an ask has the keys there.

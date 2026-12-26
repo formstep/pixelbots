@@ -52,12 +52,39 @@ pub(super) struct Block {
     /// The rows at its top that say who wrote it. They can go when an older
     /// message of the same run comes above it.
     pub head: usize,
+    /// Whether you wrote it: `^p` and `^n` stop at it.
+    pub yours: bool,
+}
+
+impl Block {
+    /// Rows that nobody but you wrote.
+    pub fn of_yours(rows: Stack) -> Self {
+        Self {
+            rows,
+            head: 0,
+            yours: true,
+        }
+    }
+
+    /// Rows of another's, `head` of them saying whose.
+    fn of_others(rows: Stack, head: usize) -> Self {
+        Self {
+            rows,
+            head,
+            yours: false,
+        }
+    }
+}
+
+impl From<Stack> for Block {
+    fn from(rows: Stack) -> Self {
+        Self::of_others(rows, 0)
+    }
 }
 
 impl From<Vec<Row>> for Block {
     fn from(rows: Vec<Row>) -> Self {
-        let rows = rows.into();
-        Self { rows, head: 0 }
+        Stack::from(rows).into()
     }
 }
 
@@ -160,7 +187,7 @@ impl Page<'_> {
         }
         let mut rows = Stack::from(vec![mine(self.t, head)]);
         rows.share(self.said(&e.text, Said::ByYou));
-        Block { rows, head: 0 }
+        Block::of_yours(rows)
     }
 
     /// A command you ran with `!`, and what it printed.
@@ -206,7 +233,7 @@ impl Page<'_> {
             rows.push(Row::blank());
         }
         rows.extend(steps::each(calls, self.t, HANG, self.width));
-        Block { rows, head }
+        Block::of_others(rows, head)
     }
 
     /// A run that ended without a word: whose and since when, and the
@@ -215,7 +242,7 @@ impl Page<'_> {
         let head = self.head_of_run(&run.bot, run.created_at_ms, Some(run.number));
         let mut rows = Stack::from(vec![head]);
         rows.extend(steps::each(calls, self.t, HANG, self.width));
-        Block { rows, head: 0 }
+        rows.into()
     }
 
     /// How `run` ended where it didn't by itself, as Forge says it under
@@ -238,7 +265,7 @@ impl Page<'_> {
         }
         let head = rows.len();
         rows.share(self.said(s.text(), Said::ByBot(Reply::Writing)));
-        Block { rows, head }
+        Block::of_others(rows, head)
     }
 
     /// A run that works and writes nothing yet, so a quiet chat isn't taken

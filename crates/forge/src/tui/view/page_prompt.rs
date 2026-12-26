@@ -123,7 +123,8 @@ fn rule_says(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, page: Rect
         after: on_rule::TO_THE_EDGE,
     });
     let right = about.or_else(|| chat::newer(app, t, page));
-    on_rule::say(frame, app, t, rule, right, |room| {
+    let before = chat::previous(app, t, page);
+    on_rule::say(frame, app, t, rule, (before, right), |room| {
         said(app, t, writing, room)
     });
 }

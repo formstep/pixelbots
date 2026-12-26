@@ -52,6 +52,11 @@ const SILENT: &[Silent] = &[
         at: |_| true,
     },
     Silent {
+        why: "the prompt's rule names ^p where it helps, and /help has both",
+        keys: "^p ^n",
+        at: App::shows_a_place,
+    },
+    Silent {
         why: "they move in what you write, as in any editor",
         keys: "up left home backspace del ^a ^u ^w",
         at: writes,

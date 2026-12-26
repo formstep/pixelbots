@@ -47,6 +47,7 @@ use super::messages::{Place, Spot};
 use super::selection::Taken;
 use super::settings::lines::Line;
 use super::theme::Theme;
+use super::yours::Above;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -171,6 +172,18 @@ pub fn first_place(app: &App) -> Place {
 /// The place with what's said of older messages at the top of the chat.
 pub fn place_of_older(app: &App) -> Place {
     chat::place_of_older(app, page(app))
+}
+
+/// What there is of yours above what the chat shows, as it's laid out now;
+/// none where nothing goes through your messages.
+pub fn above_of_yours(app: &App) -> Option<Above> {
+    chat::above_of_yours(app, page(app))
+}
+
+/// The place with your next message at the top of the chat, or the newest;
+/// none where nothing goes through your messages.
+pub fn next_of_yours(app: &App) -> Option<Place> {
+    chat::next_of_yours(app, page(app))
 }
 
 /// Whether the chat has more rows than it shows, so pgup/pgdn scroll them.
@@ -622,7 +635,7 @@ pub(crate) mod tests {
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc back   ^c stop run   ↑ your last message   ⇧tab hide  ";
+        let all = "   ⏎ send   esc back   ^c stop run   ↑ reuse your last message   ⇧tab hide  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].contains("● Forge is on"), "{}", rows[23]);

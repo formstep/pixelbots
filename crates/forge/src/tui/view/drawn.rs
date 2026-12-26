@@ -20,6 +20,7 @@
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_usage_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, buffer, in_shop};
@@ -53,6 +54,7 @@ mod mentions;
 mod overview;
 mod pages;
 mod pointer;
+mod previous;
 mod project;
 mod project_files;
 mod projects;

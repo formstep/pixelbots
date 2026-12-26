@@ -26,6 +26,7 @@ mod folds;
 mod install;
 mod keys;
 mod log;
+mod looking;
 mod markup;
 mod memory;
 mod mentions;
@@ -58,6 +59,7 @@ mod to_card;
 mod view;
 mod waiting;
 mod wheel;
+mod yours;
 
 use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};

@@ -20,7 +20,7 @@ use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
-use super::on_rule::AtRight;
+use super::on_rule::{AtRight, InPlace};
 use super::rows::{Row, paint_targets};
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
@@ -29,6 +29,7 @@ use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::spots::{Pane, Target};
+use crate::tui::yours::Above;
 pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
@@ -156,6 +157,55 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     };
     let parts = Parts::of(app, &theme(app), area);
     (install::count(form, parts.body.width), parts.room)
+}
+
+/// The chat's flow and the rows it has, where `^p` and `^n` go through your
+/// messages in it: some of it must show.
+fn yours_in(app: &App, area: Rect) -> Option<(Flow, usize)> {
+    let laid = app.goes_through_yours().then(|| flow_in(app, area));
+    laid.filter(|(_, height)| *height > 0)
+}
+
+/// What there is of yours above what a chat screen whose body is `area`
+/// shows; none where nothing goes through your messages.
+pub(in crate::tui) fn above_of_yours(app: &App, area: Rect) -> Option<Above> {
+    let (flow, height) = yours_in(app, area)?;
+    Some(flow.above_of_yours(app.chat_place(), height, app.older()))
+}
+
+/// The place with your next message on top, or the newest; none where
+/// nothing goes through your messages.
+pub(in crate::tui) fn next_of_yours(app: &App, area: Rect) -> Option<Place> {
+    let (flow, height) = yours_in(app, area)?;
+    Some(flow.next_of_yours(app.chat_place(), height))
+}
+
+/// How far from the chat's right edge the way to your previous message
+/// starts: left of the longest that [`newer`] says.
+const PREVIOUS_FROM: u16 = 50;
+
+/// That a message of yours is above what you read in a chat screen whose body
+/// is `area`, or may be, and the key that goes there, for the rule under it.
+/// At the newest message it's said only while none of yours starts on screen,
+/// as after a long answer. What a card asks for has a row of its own that
+/// says so.
+pub(super) fn previous(app: &App, t: &Theme, area: Rect) -> Option<InPlace> {
+    if app.is_selecting() {
+        return None;
+    }
+    let (flow, height) = yours_in(app, area)?;
+    let place = app.chat_place();
+    let above = flow.above_of_yours(place, height, app.older());
+    let said = matches!(above, Above::Message(_) | Above::Older)
+        && (flow.more_below(place, height) || !flow.yours_starts_in_view(place, height));
+    said.then(|| InPlace {
+        words: Line::from(vec![
+            Span::styled("↑ previous message ", t.accent),
+            Span::styled("^p", t.muted),
+        ]),
+        click: Target::Previous,
+        from: PREVIOUS_FROM,
+    })
 }
 
 /// That there's more below what you read in a chat screen whose body is
