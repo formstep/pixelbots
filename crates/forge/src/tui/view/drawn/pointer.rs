@@ -27,6 +27,7 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadRun(_)
                 | Request::LoadRuns
                 | Request::LoadUsage
+                | Request::LoadUsageOf(_)
                 | Request::LoadLimits
                 | Request::LoadMacSettings
                 | Request::Board(

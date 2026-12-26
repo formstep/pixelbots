@@ -440,7 +440,7 @@ impl<'a> Talk<'a> {
         if let Some(under) = did.under.filter(|_| !self.page.details()) {
             let calls = app.activity.between(did.run, did.from, did.until);
             let calls: Vec<_> = calls.collect();
-            if let Some(row) = steps::told(&calls, did.earlier, t, width) {
+            if let Some(row) = steps::told(app, &calls, did.earlier, t, width) {
                 let run = did.run.to_string();
                 self.flow.count(Line { run, under }, row);
             }

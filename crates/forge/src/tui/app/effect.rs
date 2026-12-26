@@ -80,6 +80,8 @@ pub enum Request {
     LoadRuns,
     /// Load what the factory's runs used, for its page.
     LoadUsage,
+    /// Load what the runs of this project used, for what it's about.
+    LoadUsageOf(String),
     /// Load how much of your subscriptions' limits is used, for the same.
     LoadLimits,
     /// Load this Mac's settings that forged goes by.

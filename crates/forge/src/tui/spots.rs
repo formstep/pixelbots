@@ -29,6 +29,8 @@ pub enum Target {
     BotChat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
+    /// A project's file named in a chat, by its number: it opens.
+    WrittenFile(u64),
     /// The run a card started, by its number, on the factory page.
     Run(u64),
     /// The line that counts what a run did.

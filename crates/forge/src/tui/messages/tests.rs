@@ -289,7 +289,9 @@ fn one_page_is_asked_for_at_a_time_and_shows_only_in_its_chat() {
         assert_eq!(rows(&app, size), before, "{size:?}");
         assert_eq!(seqs(&app), [900]);
 
-        assert_eq!(app.open("all"), [], "what came is kept there");
+        let asked = app.open("all");
+        let said = |e: &Effect| matches!(e, Effect::Request(Request::LoadHistory(_)));
+        assert!(!asked.iter().any(said), "what came is kept there");
         assert_eq!(seqs(&app), (51..=450).collect::<Vec<_>>());
         assert_eq!(to_the_top(&mut app), asks(51));
     }

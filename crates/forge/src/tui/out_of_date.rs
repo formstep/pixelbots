@@ -1,7 +1,7 @@
 //! What's on screen that changes with no event of forged's to say so: your
 //! checkout's files and your branch under an ask whether a card is done,
-//! what a bot changed in its card's copy so far, and your limits on the
-//! factory page. The runtime has it read again every few seconds, only while
+//! what a bot changed in its card's copy so far, your limits on the factory
+//! page, and what a project used today once that's another day. The runtime has it read again every few seconds, only while
 //! it shows.
 
 use super::app::{App, Connection, Effect, Request};
@@ -26,7 +26,8 @@ impl App {
         });
         let page = page.map(|card| Request::Board(BoardCall::Open(card)));
         let limits = self.shows_limits().then_some(Request::LoadLimits);
-        let all = asks.into_iter().chain(page).chain(limits);
+        let used = self.use_of_another_day();
+        let all = asks.into_iter().chain(page).chain(limits).chain(used);
         all.map(Effect::Request).collect()
     }
 }

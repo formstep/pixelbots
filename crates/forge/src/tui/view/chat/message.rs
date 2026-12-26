@@ -236,7 +236,7 @@ impl Page<'_> {
         if says && !calls.is_empty() {
             rows.push(Row::blank());
         }
-        rows.extend(steps::each(calls, self.t, HANG, self.width));
+        rows.extend(steps::each(self.app, calls, self.t, HANG, self.width));
         Block::of_others(rows, head)
     }
 
@@ -245,7 +245,7 @@ impl Page<'_> {
     pub fn silent(&self, run: &RunSummary, calls: &[&ToolCall]) -> Block {
         let head = self.head_of_run(&run.bot, run.created_at_ms, Some(run.number));
         let mut rows = Stack::from(vec![head]);
-        rows.extend(steps::each(calls, self.t, HANG, self.width));
+        rows.extend(steps::each(self.app, calls, self.t, HANG, self.width));
         rows.into()
     }
 

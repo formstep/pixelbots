@@ -71,12 +71,14 @@ impl Details {
 }
 
 /// Whether `v` switches details in `mode`: in the lists that take letters
-/// (spec §17.3) of the screens that have a switch, on a card and in a
-/// project's files. The composer types `v`, so `/details` does it there; the
+/// (spec §17.3) of the screens that have a switch, on a card, in a project's
+/// files and in what it's about. The composer types `v`, so `/details` does it there; the
 /// overview, the factory and Waiting have none.
 pub fn switched_by_v(mode: KeyMode) -> bool {
     match mode {
-        KeyMode::Within(Screen::Project | Screen::Card | Screen::ProjectFiles) => true,
+        KeyMode::Within(Screen::Project | Screen::Card | Screen::ProjectFiles | Screen::About) => {
+            true
+        }
         KeyMode::Within(Screen::Projects) => false,
         KeyMode::Within(screen) => Details::SCREENS.contains(&screen),
         _ => false,
@@ -192,7 +194,12 @@ mod tests {
         }
         // The overview shows none, though a project's page does.
         assert!(!super::switched_by_v(KeyMode::Within(Screen::Projects)));
-        for screen in [Screen::Project, Screen::Card, Screen::ProjectFiles] {
+        for screen in [
+            Screen::Project,
+            Screen::Card,
+            Screen::ProjectFiles,
+            Screen::About,
+        ] {
             assert!(super::switched_by_v(KeyMode::Within(screen)), "{screen:?}");
         }
     }

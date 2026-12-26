@@ -23,8 +23,22 @@ pub struct ToolCall {
     pub verb: String,
     /// What it acted on: the command, the path, `card` and its title.
     pub target: String,
+    /// The project file it was to write, as the bot named it: by its name or
+    /// its number.
+    pub file: Option<String>,
     pub status: StepStatus,
 }
+
+impl ToolCall {
+    /// The project file it wrote, as the bot named it.
+    pub fn wrote(&self) -> Option<&str> {
+        let done = self.status == StepStatus::Finished;
+        self.file.as_deref().filter(|_| done)
+    }
+}
+
+/// What [`words`] has before the name of a project's file.
+const PROJECT_FILE: &str = "project file ";
 
 /// Tool calls by the id of the run that made them, oldest first.
 #[derive(Debug, Default)]
@@ -59,12 +73,15 @@ impl Activity {
         let at = calls.partition_point(|c| c.seq < e.seq);
         if calls.get(at).is_none_or(|c| c.seq != e.seq) {
             let (verb, target) = words(&called.tool, &called.summary);
+            let file = target.strip_prefix(PROJECT_FILE);
+            let file = file.filter(|_| called.tool == "write_kept_file");
             calls.insert(
                 at,
                 ToolCall {
                     seq: e.seq,
                     ts_ms: e.ts_ms,
                     verb,
+                    file: file.map(|file| file.trim().to_string()),
                     target,
                     status: called.status,
                 },
@@ -128,9 +145,9 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "save_memory" => ("save", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
         "list_kept_files" => ("list", "the project's files".to_string()),
-        "read_kept_file" => ("read", format!("project file {on}")),
-        "write_kept_file" => ("write", format!("project file {on}")),
-        "remove_kept_file" => ("remove", format!("project file {on}")),
+        "read_kept_file" => ("read", format!("{PROJECT_FILE}{on}")),
+        "write_kept_file" => ("write", format!("{PROJECT_FILE}{on}")),
+        "remove_kept_file" => ("remove", format!("{PROJECT_FILE}{on}")),
         "ask_bot" => ("ask", on.to_string()),
         "factory_overview" => {
             let part = match on {
