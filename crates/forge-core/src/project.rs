@@ -36,7 +36,7 @@ pub fn name(name: &str, factory: Option<&Factory>) -> Result<Slug, String> {
     let slug = Slug::new(name).map_err(|e| e.to_string())?;
     if slug.as_str() == LEAD_CHAT {
         return Err(format!(
-            "a project can't be called `{LEAD_CHAT}`: Forge keeps the lead's chat under that name"
+            "a project can't be called `{LEAD_CHAT}`: Forge keeps the factory's chat under that name"
         ));
     }
     if factory.is_some_and(|f| f.bots.contains_key(&slug)) {
@@ -67,7 +67,7 @@ mod tests {
         let factory = load_factory(dir.path()).expect("it loads");
         let bot = factory.bots.keys().next().expect("a bot").to_string();
         for (called, why) in [
-            ("all", "Forge keeps the lead's chat under that name"),
+            ("all", "Forge keeps the factory's chat under that name"),
             (bot.as_str(), "that's one of your bots"),
             ("#80", "is not a valid id"),
             ("80", "is not a valid id"),

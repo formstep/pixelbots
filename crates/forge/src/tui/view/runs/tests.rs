@@ -15,7 +15,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     interrupted.tokens_in = 2_449;
     interrupted.project = "shop".into();
     interrupted.tainted = true;
-    interrupted.taint_sources = vec!["shell output in the lead's chat".into()];
+    interrupted.taint_sources = vec!["shell output in the factory's chat".into()];
     let mut asking = run(5, "all", RunStatus::Waiting);
     asking.wait_reason = Some(WaitReason::Question);
     let effects = app.update(Msg::Runs(vec![
@@ -62,7 +62,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         let said = text.matches("run #7").count() - text.matches(asks).count();
         assert_eq!(said, 1, "its line says it: {text}");
         assert!(
-            text.contains("! it read shell output in the lead's chat: it can't"),
+            text.contains("! it read shell output in the factory's chat: it can't"),
             "{text}"
         );
         assert!(text.contains("loading its steps…"), "{text}");
