@@ -19,6 +19,10 @@ use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
+/// `pgdn` is pressed once the terminal has its size, as that's how far a page
+/// goes.
+const READ_ON: &str = "The list, read on";
+
 const STATES: &[State] = &[
     ("The project's page", || with(four())),
     ("The project's page, the row lit", || {
@@ -36,15 +40,19 @@ const STATES: &[State] = &[
         press(&mut app, KeyCode::Char('v'));
         app
     }),
-    ("The list, read on", || {
-        let mut app = websites();
-        press(&mut app, KeyCode::PageDown);
-        app
-    }),
+    (READ_ON, websites),
     ("The list, writing under it", || {
         let mut app = websites();
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "Leave out the blogs");
+        app
+    }),
+    ("Another file lit while you write", || {
+        let mut app = websites();
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, "Leave out the blogs");
+        app.step_project_file(1);
+        sends(&mut app, "# The plan\n\nAsk the likeliest three first.");
         app
     }),
     ("A file that isn't Markdown", || {
@@ -192,6 +200,9 @@ fn a_projects_files_as_drawn() {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let mut app = state();
                 resize(&mut app, size);
+                if *name == READ_ON {
+                    press(&mut app, KeyCode::PageDown);
+                }
                 let shown = rows(&buffer(&app, &t, size.0, size.1));
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
@@ -270,6 +281,16 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 
    Nine sites, the likeliest first. Checked on December 25.
 ",
+    ),
+    (
+        "Forty files",
+        60,
+        "   shop · files
+ › draft-1.md                              writer · today
+   draft-2.md                              writer · today
+   draft-3.md                              writer · today
+   ↓ 37 more
+────────────────────────────────────────────────────────────",
     ),
     (
         "The list",

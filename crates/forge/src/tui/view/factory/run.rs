@@ -79,8 +79,8 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
     if let Some(took) = took(run) {
         say("took", &took);
     }
-    if let Some(number) = run.card {
-        let from = say("card", &card(app, number));
+    if let Some((number, card)) = run.card.zip(card(app, run)) {
+        let from = say("card", &card);
         for row in &mut rows[from..] {
             *row = std::mem::take(row).on(Target::Link(number));
         }

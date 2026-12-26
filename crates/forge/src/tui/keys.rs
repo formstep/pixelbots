@@ -457,6 +457,7 @@ pub(crate) mod tests {
             tokens_out: 0,
             project: "shop".into(),
             card: None,
+            card_title: None,
             tainted: false,
             taint_sources: Vec::new(),
             routine: None,

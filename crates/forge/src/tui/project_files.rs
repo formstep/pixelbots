@@ -8,7 +8,7 @@
 //! stays until its newest version is here, so nothing you read goes blank.
 
 use super::app::{App, Connection, Effect, Focus, Request, Screen};
-use super::page_prompt::Said;
+use super::page_prompt::{About, Said};
 use super::project::At;
 use super::view::{self, Reading};
 use forge_proto::{EventRecord, FileChanged, FileDetail, FileInfo, LEAD_CHAT};
@@ -226,8 +226,7 @@ impl App {
     fn lit_file_removed(&mut self) {
         self.project_files.from = 0;
         self.project_files.adrift = true;
-        self.composer.unconfirm();
-        self.about_no_file();
+        self.turn_draft_to(About::Project(None));
         self.say_on_page(Said::FileRemoved);
     }
 
@@ -278,7 +277,8 @@ impl App {
         }
     }
 
-    /// Light file `number` and read it, if it's listed.
+    /// Light file `number` and read it, if it's listed. What you're writing
+    /// is about that one from now on.
     pub(super) fn light_file(&mut self, number: u64) -> Vec<Effect> {
         let Some(known) = self.project_files.of.get_mut(&self.current) else {
             return Vec::new();
@@ -286,22 +286,30 @@ impl App {
         if !known.files.iter().any(|file| file.number == number) {
             return Vec::new();
         }
-        if known.lit.replace(number) != Some(number) {
+        let another = known.lit.replace(number) != Some(number);
+        if another {
             self.project_files.from = 0;
         }
-        self.project_files.adrift = false;
+        let was_adrift = std::mem::take(&mut self.project_files.adrift);
+        if another || was_adrift {
+            self.turn_draft_to(About::ProjectFile(number));
+            if matches!(self.page_said(), Some(Said::FileRemoved)) {
+                self.unsay();
+            }
+        }
         self.load_file_text()
     }
 
-    /// Light the file `by` rows on, stopping at the list's ends.
+    /// Light the file `by` rows on, stopping at the list's ends. Where there's
+    /// none further on you've lit nothing, so a draft stays about what it was.
     pub(super) fn step_project_file(&mut self, by: isize) -> Vec<Effect> {
         let files = self.files_of_project();
         let at = self.known_files().and_then(Known::lit_at).unwrap_or(0);
         let to = at.saturating_add_signed(by);
-        let to = files.get(to.min(files.len().saturating_sub(1)));
-        match to.map(|file| file.number) {
-            Some(number) => self.light_file(number),
-            None => Vec::new(),
+        let to = to.min(files.len().saturating_sub(1));
+        match files.get(to).map(|file| file.number) {
+            Some(number) if to != at => self.light_file(number),
+            _ => self.load_file_text(),
         }
     }
 

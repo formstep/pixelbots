@@ -87,6 +87,8 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] A project's files, 2: the row on its page, their list and reading one, and `from projects · file 7`
   (card #171; [design/terminal-after-review-screens.md](design/terminal-after-review-screens.md); the
   TUI's `a_projects_files_as_drawn`)
+- [x] The usage page without its token tables (card #182; protocol 29): `usage.summary` no longer tells the
+  day's use apart, and `run.list` says the title of a run's card
 - [ ] A project's files, the rest: routines and use, the `knowledge` tab; then what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)

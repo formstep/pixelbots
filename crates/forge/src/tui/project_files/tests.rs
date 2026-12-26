@@ -4,9 +4,8 @@
 use super::*;
 use crate::tui::app::Msg;
 use crate::tui::composer::Outgoing;
-use crate::tui::keys::tests::{hint_line, press, type_text};
+use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
 use crate::tui::mouse::tests::click_on;
-use crate::tui::page_prompt::About;
 use crate::tui::project::tests::{SMALL, cards_of, forty, on, resize};
 use crate::tui::view::tests::screen;
 use forge_proto::FileVersion;
@@ -428,6 +427,111 @@ fn a_draft_about_a_removed_file_is_about_no_file_until_you_light_one() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Tab);
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 8");
+}
+
+/// Turn the wheel over the list, `by` files on.
+fn wheel(app: &mut App, by: isize) -> Vec<Effect> {
+    screen(app, 80, 24);
+    app.wheel(crate::tui::wheel::Turn {
+        at: ratatui::layout::Position::new(10, 4),
+        notches: by,
+    })
+}
+
+/// The message must be about the file on screen, not the one it was begun
+/// under.
+#[test]
+fn a_draft_is_about_the_file_you_light_while_you_write() {
+    let mut app = opened(60);
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "Drop the second");
+    assert_eq!(wheel(&mut app, 1), [reads(&four()[1])]);
+    assert_eq!((lit(&app), app.focus), (Some(5), Focus::Typing));
+    assert_eq!(posts(&app), "Drop the second\nfrom projects · file 5");
+    wheel(&mut app, 9);
+    assert_eq!(posts(&app), "Drop the second\nfrom projects · file 3");
+}
+
+#[test]
+fn a_message_you_confirm_is_a_draft_again_once_you_light_another_file() {
+    let confirming = || {
+        let mut app = opened(60);
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, "@developer drop it");
+        confirm(&mut app, &["developer"]);
+        assert!(app.composer.confirming().is_some());
+        app
+    };
+    let mut app = confirming();
+    wheel(&mut app, -1);
+    assert!(app.composer.confirming().is_some(), "it's the first");
+    wheel(&mut app, 1);
+    assert_eq!(app.composer.confirming(), None);
+    assert_eq!(posts(&app), "@developer drop it\nfrom projects · file 5");
+
+    let mut app = confirming();
+    click_on(&mut app, "plan.md");
+    assert_eq!(app.composer.confirming(), None);
+}
+
+/// What forged says of the message as it was about the other file neither
+/// posts it nor asks you to confirm it.
+#[test]
+fn an_answer_about_the_draft_as_it_was_starts_nothing() {
+    let mut app = opened(60);
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "@developer drop it");
+    let message = app.outgoing().expect("a message");
+    press(&mut app, KeyCode::Enter);
+    wheel(&mut app, 1);
+    let answer = forge_proto::PostPreview {
+        mentioned: true,
+        channel: String::new(),
+        note: None,
+        runs: vec![planned("developer")],
+        unknown_mentions: Vec::new(),
+    };
+    let effects = app.update(Msg::Preview {
+        message,
+        answer: Ok(answer),
+    });
+    assert_eq!(effects, []);
+    assert_eq!(app.composer.confirming(), None);
+}
+
+#[test]
+fn a_draft_whose_file_was_removed_is_about_the_one_you_light_while_you_write() {
+    let mut app = opened(60);
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "Drop the second");
+    listed(&mut app, four().split_off(1));
+    wheel(&mut app, -1);
+    assert_eq!(lit(&app), Some(5));
+    assert_eq!(posts(&app), "Drop the second\nfrom projects");
+    assert!(shows(&app, REMOVED), "nothing further up: you lit none");
+    wheel(&mut app, 1);
+    assert_eq!(posts(&app), "Drop the second\nfrom projects · file 8");
+    assert_eq!(app.page_said(), None);
+}
+
+#[test]
+fn files_out_of_view_are_counted_at_every_height() {
+    let many = |number| file(number, &format!("draft-{number}.md"), "writer", 0);
+    let mut app = forty();
+    listed(&mut app, (1..=40).map(many).collect());
+    open(&mut app);
+    for (width, height) in [(60, 20), (80, 24), (109, 30), (164, 44)] {
+        resize(&mut app, (width, height));
+        for by in [-40, 20, 40] {
+            app.step_project_file(by);
+            let shown = screen(&app, width, height);
+            let drafts = shown.matches("draft-").count();
+            let counts = shown.lines().find(|row| row.contains(" more"));
+            let numbers = counts.unwrap_or_default().split(' ');
+            let counted: usize = numbers.filter_map(|word| word.parse::<usize>().ok()).sum();
+            assert_eq!(drafts + counted, 40, "{width}×{height}:\n{shown}");
+        }
+    }
 }
 
 #[test]

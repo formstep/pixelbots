@@ -137,6 +137,8 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     Listing {
         picked,
         starts: (0..rows.len()).collect(),
+        // Files out of view are counted on the shortest terminal too.
+        spare: 1,
         ..Listing::unpicked(rows)
     }
 }

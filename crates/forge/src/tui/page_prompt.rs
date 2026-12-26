@@ -127,7 +127,8 @@ pub enum Said {
 #[derive(Debug, Default)]
 pub struct PagePrompt {
     /// What you're writing about, from when the keys came to the prompt: a
-    /// card or a run that comes meanwhile doesn't change it.
+    /// card or a run that comes meanwhile doesn't change it, but another of a
+    /// project's files does once you light it.
     about: Option<About>,
     /// Whether you're saying what's missing on a card that isn't done
     /// (`not_done`), while you write.
@@ -250,9 +251,11 @@ impl App {
         self.focus = Focus::Typing;
     }
 
-    /// What you write is about the project and none of its files.
-    pub(super) fn about_no_file(&mut self) {
-        self.page_prompt.about = Some(About::Project(None));
+    /// What you write is about something else from now on. Who it starts may
+    /// be too, so a message being confirmed is a draft again.
+    pub(super) fn turn_draft_to(&mut self, about: About) {
+        self.composer.unconfirm();
+        self.page_prompt.about = Some(about);
     }
 
     /// Another screen shows: what was said on the last one goes, and a

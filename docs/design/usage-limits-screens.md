@@ -3,6 +3,8 @@
 Designer's sketch for card #159, from the report of run #404 on 2026-12-25. Onur said yes to it that day, with
 its three choices: the factory list's usage line warns from 90%; Forge reads the limits while the factory page
 is open, at most every 5 minutes; a small table and no meters. The names and numbers are made up.
+What stands under the limits was drawn anew for card #182, and
+[The usage page](terminal-after-review-screens.md#the-usage-page) has its rules.
 
 ## All well, 164×44
 
@@ -17,34 +19,23 @@ is open, at most every 5 minutes; a small table and no meters. The names and num
                                                                                             week                                              49%       tue 10:00
    now                                                                                      week, Fable                                       41%       tue 10:00
     ◆  designer       #62 Export button on the orders page · asks you
-    ●  developer      #61 Export endpoint GET /orders.csv · 12 min                          Usage today
-
-   next                                                                                     by bot                                         tokens    share   runs
-       nightly-e2e    tomorrow 12:00  qa                                                    ✢ developer                                      238k      58%     14
-                                                                                            ❋ designer                                       121k      29%      9
-   done lately                                                                              ✽ reviewer                                        41k      10%     12
-    ✓  reviewer       22:11  The commit is fine as it is.                                   ✺ qa                                              12k       3%      1
-    ✓  developer      22:09  Two tests were wrong.
-                                                                                            by what started it                             tokens    share   runs
-   factory                                                                                  you, in a chat or on a card                      359k      87%     23
-       bots                                                                                 review-on-commit                                  41k      10%     12
-       routines                                                                             nightly-e2e                                       12k       3%      1
-       connections
- ›     usage          412k of 2M tokens                                                     by card                                        tokens    share
-       runs                                                                                 #61 Export endpoint GET /orders.csv              164k      40%
-       log                                                                                  #62 Export button on the orders page              58k      14%
-                                                                                            no card                                          190k      46%
-
-                                                                                            this week                                      tokens     of 2M a day
+    ●  developer      #61 Export endpoint GET /orders.csv · 12 min                          Used in this factory                           tokens     of 2M a day
                                                                                             wed dec 23                                       1.3M             65%
-                                                                                            thu dec 24                                       1.2M             60%
-
+   next                                                                                     thu dec 24                                       1.2M             60%
+       nightly-e2e    tomorrow 12:00  qa
                                                                                             needed you   3 asks today, answered in 4 min on average
-                                                                                            went wrong   2 runs failed
+   done lately                                                                              went wrong   2 runs failed
+    ✓  reviewer       22:11  The commit is fine as it is.
+    ✓  developer      22:09  Two tests were wrong.
 
-
-
-
+   factory
+       bots
+       routines
+       connections
+ ›     usage          412k of 2M tokens
+       runs
+       log
+[12 blank rows]
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
    Ask lead · @ another bot
@@ -65,26 +56,26 @@ is open, at most every 5 minutes; a small table and no meters. The names and num
    week                                                   49%       tue 10:00
    week, Fable                                            41%       tue 10:00
 
-   Usage today
-   412k of 2M tokens
+   Used in this factory                                tokens     of 2M a day
+   wed dec 23                                            1.3M             65%
+   thu dec 24                                            1.2M             60%
+   today                                                 412k             21%
 
-   by bot                                              tokens    share   runs
-   ✢ developer                                           238k      58%     14
-   ❋ designer                                            121k      29%      9
-   ✽ reviewer                                             41k      10%     12
-   ✺ qa                                                   12k       3%      1
+   needed you   3 asks today, answered in 4 min on average
+   went wrong   2 runs failed
 
-   by what started it                                  tokens    share   runs
-   … 16 more lines · pgdn
+
+
+
 ────────────────────────────────────────────────────────────────────────────────
    Ask lead · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ pick   esc list   pgup/pgdn read   tab ask            ● Forge is on
+   ↑/↓ pick   esc list   tab ask                             ● Forge is on
 ```
 
 ## The other states
 
-These are the rows above "Usage today", 74 cells wide as at 80 columns. At 164 the part is 69 cells wide, and only the gap before the numbers shrinks.
+These are the rows above "Used in this factory", 74 cells wide as at 80 columns. At 164 the part is 69 cells wide, and only the gap before the numbers shrinks.
 
 **One nearly used**
 ```
@@ -162,10 +153,9 @@ week                                                   91%       sun 08:00
 ## Rules
 
 **Layout**
-- One blank row stands under the title, between providers and before "Usage today", at every height. The tables below do the same.
+- One blank row stands under the title, between providers and before "Used in this factory", at every height.
 - `used` takes 9 cells and `resets` 16, both right-aligned. `used` ends where `tokens` ends below it.
 - At 60×20 it all fits in 54 cells. If a day has to stand in the head there (`yesterday 19:05`), `as of` goes.
-- Where the page is cut, the day's total stands under "Usage today", not under the first title.
 
 **Styles**
 - **Bold:** `Your limits` and the provider's name.
@@ -193,4 +183,3 @@ week                                                   91%       sun 08:00
 
 ## For the build
 - **Reading:** developer says forged can answer at once with what it last read, and the terminal can ask again every 5 seconds. New numbers then show about 10 seconds after the page first opens. After forged restarts, it starts at `loading…`.
-- **Tests:** at 80×40 the page is now one row too long to show whole, so the tests at that size change.
