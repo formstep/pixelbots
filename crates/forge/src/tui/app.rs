@@ -786,7 +786,7 @@ impl App {
     /// editing goes with the ask, and what you wrote for a no never does.
     fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
         for no in self.asks.take(asks) {
-            self.say_what_wasnt_sent(&no);
+            self.words_went(&no);
         }
         self.settle_no();
         if matches!(self.composer, Composer::AskEdit { id, .. } if self.asks.get(id).is_none()) {

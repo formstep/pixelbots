@@ -9,7 +9,7 @@
 
 use super::app::{App, Composer, Screen};
 use super::composer::draft_for;
-use super::page_prompt::{About, Said};
+use super::page_prompt::{About, Said, Written};
 use forge::text::card_of;
 use forge_proto::LEAD_CHAT;
 use std::collections::HashMap;
@@ -93,6 +93,10 @@ impl App {
         moves.sort_by(|a, b| a.0.cmp(&b.0));
         // Of the projects and the bots that went.
         let mut names = Vec::new();
+        let words = self.page_prompt.words_went.take();
+        let beside_words = moves
+            .iter()
+            .any(|(_, on, _)| words.as_ref() == Some(&on.place));
         for (of, on, text) in moves {
             self.drafts.kept.remove(&of);
             let text = match &on.named {
@@ -103,7 +107,10 @@ impl App {
             if let Some(name) = on.gone {
                 names.push(name);
             } else if self.screen == Screen::Waiting || on.named.is_none() {
-                self.say_on_page(Said::DraftMoved(on.place));
+                self.say_on_page(Said::Moved {
+                    what: Written::Draft,
+                    place: on.place,
+                });
             }
         }
         names.sort();
@@ -111,6 +118,15 @@ impl App {
         if !names.is_empty() {
             let one = names.pop().filter(|_| names.is_empty());
             self.say_on_page(Said::DraftKept(one));
+        }
+        // You wrote those last, and only on Waiting is their line out of view.
+        if let Some(place) = words.filter(|_| self.screen == Screen::Waiting) {
+            let what = if beside_words {
+                Written::WordsAndDraft
+            } else {
+                Written::Words
+            };
+            self.say_on_page(Said::Moved { what, place });
         }
     }
 

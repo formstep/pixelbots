@@ -586,6 +586,165 @@ fn refused_as_its_ask_is_gone_the_words_stand_where_it_stood() {
     }
 }
 
+/// `app` on Waiting, with a message to who asks begun and left there.
+pub(crate) fn with_a_draft(mut app: App) -> App {
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "half a thought");
+    press(&mut app, KeyCode::Esc);
+    settle(&mut app);
+    app
+}
+
+/// What the prompt's rule says on Waiting, where no line of a chat or a card
+/// is in view.
+fn assert_rule(app: &App, says: &str) {
+    assert_eq!(app.screen, Screen::Waiting);
+    let shown = screen(app, SMALL.0, SMALL.1);
+    assert!(shown.contains(&format!("── {says} ──")), "{says}:\n{shown}");
+}
+
+/// An ask on Waiting, with where its words go and why a no to it isn't sent
+/// once it's gone.
+type Gone = (fn() -> App, &'static str, &'static str);
+
+const ON_WAITING: [Gone; 3] = [
+    (on_waiting, "on #80", "its ask is gone"),
+    (done::waiting, "on #80", "the ask is gone"),
+    (shops_on_waiting, "in shop's chat", "its ask is gone"),
+];
+
+fn shops_on_waiting() -> App {
+    let mut app = in_a_chat();
+    app.open_waiting();
+    settle(&mut app);
+    app
+}
+
+#[test]
+fn on_waiting_the_rule_says_where_the_words_of_a_gone_ask_are() {
+    for (there, at, _) in ON_WAITING {
+        let says = format!("your words are {at}");
+        let mut app = written(there(), WHY);
+        app.update(Msg::Asks(Vec::new()));
+        press(&mut app, KeyCode::Esc);
+        assert_rule(&app, &says);
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, "x");
+        assert!(!shown(&app).contains(&says), "until you write");
+
+        // Left while it still asked.
+        let mut app = written(there(), WHY);
+        press(&mut app, KeyCode::Esc);
+        assert!(!shown(&app).contains("your words"), "they wait with it");
+        app.update(Msg::Asks(Vec::new()));
+        assert_rule(&app, &says);
+
+        let mut app = written(there(), "  ");
+        app.update(Msg::Asks(Vec::new()));
+        press(&mut app, KeyCode::Esc);
+        assert!(!shown(&app).contains("your words"), "nothing was written");
+    }
+}
+
+/// On its card or in its chat the line itself is in view.
+#[test]
+fn where_the_line_is_in_view_the_rule_says_nothing_of_it() {
+    for there in [in_a_chat, on_a_card, done::asked] {
+        let mut app = written(there(), WHY);
+        app.update(Msg::Asks(Vec::new()));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.page_said(), None);
+        let mut app = written(there(), WHY);
+        press(&mut app, KeyCode::Esc);
+        app.update(Msg::Asks(Vec::new()));
+        assert_eq!(app.page_said(), None);
+    }
+}
+
+#[test]
+fn a_draft_that_goes_where_the_words_go_is_named_with_them() {
+    for (there, at, _) in ON_WAITING {
+        let says = format!("your words and your draft are {at}");
+        let mut app = written(with_a_draft(there()), WHY);
+        app.update(Msg::Asks(Vec::new()));
+        press(&mut app, KeyCode::Esc);
+        assert_rule(&app, &says);
+
+        let mut app = written(with_a_draft(there()), WHY);
+        press(&mut app, KeyCode::Esc);
+        app.update(Msg::Asks(Vec::new()));
+        assert_rule(&app, &says);
+    }
+}
+
+/// Waiting with developer's asks on #80 and in shop's chat, the first lit.
+fn in_two_places() -> App {
+    let mut app = on_a_card();
+    show(
+        &mut app,
+        vec![asks_in("#80"), ask(8, "shop", "ls", &["ls"])],
+    );
+    app.open_waiting();
+    app.pick_item(Item::Ask(7));
+    settle(&mut app);
+    app
+}
+
+/// Ask `id` lit on Waiting, and settled.
+fn light(app: &mut App, id: u64) {
+    app.pick_item(Item::Ask(id));
+    settle(app);
+}
+
+#[test]
+fn of_two_places_the_rule_names_the_one_of_the_words_and_the_last() {
+    // A draft goes to #80 as the words go to shop's chat.
+    let mut app = with_a_draft(in_two_places());
+    light(&mut app, 8);
+    let mut app = written(app, WHY);
+    press(&mut app, KeyCode::Esc);
+    app.update(Msg::Asks(Vec::new()));
+    assert_rule(&app, "your words are in shop's chat");
+
+    // Words for both.
+    let mut app = written(in_two_places(), "one");
+    press(&mut app, KeyCode::Esc);
+    light(&mut app, 8);
+    let mut app = written(app, "two");
+    press(&mut app, KeyCode::Esc);
+    app.update(Msg::Asks(Vec::new()));
+    assert_rule(&app, "your words are in shop's chat");
+    assert!(said_in(&app, "#80").ends_with("You wrote: one"));
+    assert!(said_in(&app, "shop").ends_with("You wrote: two"));
+}
+
+/// The place comes first, so a narrow window cuts the reason.
+#[test]
+fn refused_as_its_ask_is_gone_the_rule_says_where_the_words_are() {
+    for (there, at, why) in ON_WAITING {
+        let says = format!("× not sent, your words are {at}: {why}");
+        for start in [there(), with_a_draft(there())] {
+            let mut app = written(start, WHY);
+            let sent = press(&mut app, KeyCode::Enter);
+            app.update(Msg::Asks(Vec::new()));
+            refused(&mut app, sent, "it was answered already");
+            assert_rule(&app, &says);
+        }
+        // Every page without messages says it.
+        let mut app = written(there(), WHY);
+        let sent = press(&mut app, KeyCode::Enter);
+        app.go_to_bot("developer", View::Work);
+        app.update(Msg::Asks(Vec::new()));
+        refused(&mut app, sent, "it was answered already");
+        assert_shows(&app, &says);
+    }
+    let mut app = written(on_a_card(), WHY);
+    let sent = press(&mut app, KeyCode::Enter);
+    app.update(Msg::Asks(Vec::new()));
+    refused(&mut app, sent, "it was answered already");
+    assert_shows(&app, "× your no to developer wasn't sent: its ask is gone");
+}
+
 /// Neither its card nor its project is there to say it in.
 #[test]
 fn the_words_for_an_ask_in_a_project_thats_gone_are_in_the_factorys_chat() {

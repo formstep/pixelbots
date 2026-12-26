@@ -226,7 +226,8 @@ column, so nothing a bot wrote starts a row where a name does.
   screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
   a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
   write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
-  your words in a line where it stood.
+  your words in a line where it stood. On Waiting, where that line isn't in view, the rule says where:
+  "your words are on #80".
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why

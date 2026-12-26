@@ -12,6 +12,7 @@
 use super::app::{App, Composer, Effect, Focus, Request, Screen};
 use super::board::Listed;
 use super::not_done::whether_done;
+use super::page_prompt::Said;
 use super::waiting::Item;
 use forge::text::{card_of, clean};
 use forge_proto::{ApprovalInfo, Ask, GrantScope, LEAD_CHAT};
@@ -194,8 +195,14 @@ impl App {
         if self.asks.still(&no.to).is_some() {
             self.asks.keep_words(no);
         } else {
-            self.say_what_wasnt_sent(&no);
+            self.words_went(&no);
         }
+    }
+
+    /// The ask of `no` is gone: its words stand where it stood, and the
+    /// prompt's rule says so where that's out of view.
+    pub(super) fn words_went(&mut self, no: &No) {
+        self.page_prompt.words_went = Some(self.say_what_wasnt_sent(no));
     }
 
     /// The asks were listed: what you're writing is for the one that came in
@@ -223,8 +230,13 @@ impl App {
         let (whole, its_ask) = no.to.in_a_sentence();
         let name = no.to.name();
         let Some(ask) = self.asks.still(&no.to).map(|ask| ask.id) else {
-            self.say_what_wasnt_sent(&no);
-            self.refuse(format!("{name} wasn't sent: {its_ask} is gone"));
+            let place = self.say_what_wasnt_sent(&no);
+            let why = format!("{its_ask} is gone");
+            if self.shows_a_place() {
+                self.refuse(format!("{name} wasn't sent: {why}"));
+            } else {
+                self.say_on_page(Said::NoNotSent { place, why });
+            }
             return Vec::new();
         };
         let waits = self.asks.was_said_last(no.to.id) && self.goes_to_ask(ask);
@@ -249,13 +261,15 @@ impl App {
         self.card().is_some_and(|ask| ask.id == id)
     }
 
-    /// The words of `no`, whose ask is gone, in a line where it stood.
-    pub(super) fn say_what_wasnt_sent(&mut self, no: &No) {
+    /// The words of `no`, whose ask is gone, in a line where it stood: the
+    /// place that's in.
+    fn say_what_wasnt_sent(&mut self, no: &No) -> String {
         let (whole, its_ask) = no.to.in_a_sentence();
         let place = self.place_of(&no.to);
         let words = no.words.trim();
         let says = format!("{whole} wasn't sent: {its_ask} is gone. You wrote: {words}");
-        self.note_in(place, &says);
+        self.note_in(place.clone(), &says);
+        place
     }
 
     /// Where the ask of `to` stands or stood, or the factory's chat if that's

@@ -7,7 +7,9 @@ use crate::tui::app::{App, Msg};
 use crate::tui::card_page::tests::{BIG, SMALL, Size, resize};
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::not_done::tests::waiting;
-use crate::tui::saying_no::tests::{in_a_chat, on_a_card, on_waiting, refused, written};
+use crate::tui::saying_no::tests::{
+    in_a_chat, on_a_card, on_waiting, refused, with_a_draft, written,
+};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use ratatui::crossterm::event::KeyCode;
@@ -21,6 +23,16 @@ const WHY: &str = "the tests write to the real shop: use the test keys";
 fn gone(mut app: App) -> App {
     app = written(app, WHY);
     app.update(Msg::Asks(Vec::new()));
+    app
+}
+
+/// You sent it and did `then`, and somebody else had answered before.
+fn refused_too_late(app: App, then: fn(&mut App)) -> App {
+    let mut app = written(app, WHY);
+    let sent = press(&mut app, KeyCode::Enter);
+    then(&mut app);
+    app.update(Msg::Asks(Vec::new()));
+    refused(&mut app, sent, "it was answered already");
     app
 }
 
@@ -84,6 +96,38 @@ const STATES: &[State] = &[
         "\
 Your no to developer wasn't sent: its ask is gone.
          You wrote: the tests write to the real shop: use the test keys",
+    ),
+    (
+        "On Waiting, its ask is gone, and you left",
+        || {
+            let mut app = gone(on_waiting());
+            press(&mut app, KeyCode::Esc);
+            app
+        },
+        "── your words are on #80 ──",
+    ),
+    (
+        "The same, with a draft to who asked",
+        || {
+            let mut app = gone(with_a_draft(on_waiting()));
+            press(&mut app, KeyCode::Esc);
+            app
+        },
+        "── your words and your draft are on #80 ──",
+    ),
+    (
+        "Refused as its ask is gone, on Waiting",
+        || refused_too_late(on_waiting(), |_| {}),
+        "── × not sent, your words are on #80: its ask is gone ──",
+    ),
+    (
+        "The same, and you had gone to the project's board",
+        || {
+            refused_too_late(on_waiting(), |app| {
+                app.go_to_project("shop");
+            })
+        },
+        "── × not sent, your words are on #80: its ask is gone ──",
     ),
     (
         "Refused",

@@ -37,7 +37,8 @@ the exact command or file, the bot's reason, and the rule that `always` would ke
 
 What you write after `n` goes to the bot with your no, and nowhere else. `esc` goes back to the ask and
 keeps your words for the next `n`. If the ask goes while you write, nothing is sent, and once you
-leave, a line where it stood holds what you wrote.
+leave, a line where it stood holds what you wrote. On Waiting the line over the prompt says where
+that is: `your words are on #80`.
 
 An ask to edit a card shows each field as it would be and as it is. An ask that starts work
 shows the whole card and every bot it starts, on which card. If the card changes while the ask
