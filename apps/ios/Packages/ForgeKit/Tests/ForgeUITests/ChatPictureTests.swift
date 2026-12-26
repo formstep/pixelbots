@@ -100,11 +100,18 @@ import Testing
     /// same for work that's finished and for work that didn't come in.
     @Test(arguments: [
         (false, "Say what's missing", "Not done"), (true, "Say what to do", "Not yet"),
-    ])
-    func aCardThatAsksSaysWhatWritingDoes(isMissed: Bool, hint: String, begins: String) async throws {
-        let answers = isMissed ? StagedLink.missed : StagedLink.finished
+    ], [false, true])
+    func aCardThatAsksSaysWhatWritingDoes(
+        _ card: (isMissed: Bool, hint: String, begins: String), isNamed: Bool
+    ) async throws {
+        let (isMissed, hint, begins) = card
+        var answers = isMissed ? StagedLink.missed : StagedLink.finished
+        if isNamed {
+            answers[.channelPreview] = answers[.channelPreview]?.replacing(
+                #""mentioned": false"#, with: #""mentioned": true"#)
+        }
         let demo = try await Demo(link: StagedLink(answers: answers, isWriting: false))
-        demo.store.chat(.card(61)).draft = "Name the header row"
+        demo.store.chat(.card(61)).draft = (isNamed ? "@developer " : "") + "Name the header row"
         let stage = try await stage(
             .card(61), demo.session, .dark.with { $0.foot = Setting.keyboard })
         try await stage.write()

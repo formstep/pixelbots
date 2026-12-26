@@ -545,9 +545,15 @@ struct ChatScreen: View {
         switch talk {
         case .lead: Writer(store, talk: talk, place: .leadsChat)
         case .project: Writer(store, talk: talk, place: .elsewhere)
-        case .card: Writer(store, talk: talk, place: .card(state))
+        case .card: Writer(store, talk: talk, place: .card(state, bot: ownBot))
         case .bot: nil
         }
+    }
+
+    /// The card's own.
+    private var ownBot: String? {
+        guard case .bot(let bot)? = card?.card.assignee else { return nil }
+        return bot
     }
 
     /// Whether its bot is done with it, and it's yours to look at.
@@ -565,7 +571,7 @@ struct ChatScreen: View {
             if case .bot = talk { return nil }
             return ask
         }
-        guard let card = card?.card, case .bot(let bot) = card.assignee else { return ask }
+        guard let card = card?.card, let bot = ownBot else { return ask }
         switch state {
         case .finished: return .missing
         case .missed: return .whatToDo

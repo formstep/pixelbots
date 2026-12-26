@@ -153,10 +153,10 @@ private func shown(
 // MARK: The line over the prompt
 
 private func preview(
-    _ runs: [(String, Int?)] = [], note: String? = nil, unknown: [String] = []
+    _ runs: [(String, Int?)] = [], named: Bool = true, note: String? = nil, unknown: [String] = []
 ) -> PostPreview {
     PostPreview(
-        mentioned: !runs.isEmpty, channel: "all",
+        mentioned: named && !runs.isEmpty, channel: "all",
         runs: runs.map { PlannedRun(bot: $0.0, card: $0.1) }, note: note, unknownMentions: unknown)
 }
 
@@ -175,12 +175,28 @@ private func says(_ text: String, _ place: Writing, _ preview: PostPreview? = ni
         says("x", .aboutBot("developer"), preview([("lead", nil)]))
             == "Sending starts Travis, about developer")
     #expect(
-        says("x", .card(.finished), preview([("developer", 61)]))
-            == "Not done: developer works on with what you write")
+        says("x", .card(.open, bot: "qa"), preview(note: "qa reads it")) == "qa reads it")
+}
+
+/// Your words answer whether the card is done only if they're for its bot.
+@Test(arguments: [
+    (Writing.Card.finished, "Not done", "developer", 61), (.missed, "Not yet", "designer", 62),
+])
+func onACardThatAsksTheLineSaysWhatYourWordsAnswer(
+    card: Writing.Card, begins: String, bot: String, number: Int
+) {
+    let place = Writing.card(card, bot: bot)
+    let goesOn = "\(begins): \(bot) works on with what you write"
+    #expect(says("x", place, preview([(bot, number)], named: false)) == goesOn)
+    #expect(says("@\(bot) x", place, preview([(bot, number)])) == goesOn)
+    #expect(says("@qa x", place, preview([("qa", nil)])) == "Sending starts qa")
     #expect(
-        says("x", .card(.missed), preview([("designer", 62)]))
-            == "Not yet: designer works on with what you write")
-    #expect(says("x", .card(.open), preview(note: "qa reads it")) == "qa reads it")
+        says("@qa @\(bot) x", place, preview([("qa", nil), (bot, number)]))
+            == "Sending starts qa and \(bot)")
+    // A card with no bot of its own is the lead's to answer.
+    #expect(
+        says("x", .card(card, bot: nil), preview([("lead", nil)], named: false))
+            == "\(begins): Travis works on with what you write")
 }
 
 @Test func whatGoesWithoutSayingIsntSaid() {

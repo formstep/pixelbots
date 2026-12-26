@@ -667,8 +667,9 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   Body, the send button at the trailing edge. Each button is `tap` by `tap` with a disc of 36 in
   `raised`, 10 from the prompt's end.
 - **The hint** says who gets it, the lead by its name. In Travis's chat, in a project and on a page
-  it's "Ask Travis · @ another bot", on a card "Write to developer", on a finished one "Say what's
-  missing", on one whose work didn't come in twice in a row "Say what to do", on a bot's page "Ask Travis about developer". At the accessibility sizes the first and
+  it's "Ask Travis · @ another bot", on a bot's page "Ask Travis about developer". On a card it's
+  "Write to developer"; once the card is finished, "Say what's missing"; and when its work didn't
+  come in twice in a row, "Say what to do". At the accessibility sizes the first and
   the last say only "Ask Travis", and the line over the prompt adds "about developer" once you write.
   VoiceOver always reads "Ask Travis, or another bot with @" and "Ask Travis about
   developer, or to change it". A hint is never cut: it wraps. "Name a bot with @" is the same at
@@ -694,6 +695,10 @@ sending does (`.starts`): the bot's spark, then "Sending starts" in muted and th
 - **On a page and in a project** it's there whenever there's text. On a bot's page it says what goes
   along: "Sending starts Travis, about developer". In Travis's chat only when you name another bot, or
   one nobody knows.
+- **On a card that waits for your word** it says what your words answer: "Not done: developer works on
+  with what you write" on a finished one, "Not yet: developer works on with what you write" on one
+  whose work didn't come in twice in a row. Only when you name nobody, or only the card's own bot.
+  With another bot named it's the usual line, "Sending starts qa", as the card goes on asking.
 - **After "@"** the bots that can be named stand over the prompt as chips (`.chip`, `tap` high).
   While a finger is on a chip its ground is `raised` instead of `panel`, at once and with no move. It
   goes back when the finger lifts or the row scrolls. Its spark keeps its hue there, as a mark and

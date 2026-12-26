@@ -39,7 +39,8 @@ public enum Writing: Hashable, Sendable {
     case elsewhere
     /// On a bot's page: the lead gets it, about that bot.
     case aboutBot(String)
-    case card(Card)
+    /// `bot` is the card's own, if it has one.
+    case card(Card, bot: String?)
 
     /// What a card's bot has done, as far as writing to it goes.
     public enum Card: Hashable, Sendable {
@@ -47,6 +48,15 @@ public enum Writing: Hashable, Sendable {
         case finished
         /// Finished, and its work didn't come in, twice in a row.
         case missed
+
+        /// How a no to Forge's question about it begins, if it asks one.
+        fileprivate var no: String? {
+            switch self {
+            case .open: nil
+            case .finished: "Not done: "
+            case .missed: "Not yet: "
+            }
+        }
     }
 }
 
@@ -68,6 +78,11 @@ extension Starts {
             return Starts(.words("No bot is called @\(inALine(unknown))."))
         }
         if let first = preview.runs.first {
+            if case .card(let card, let own) = `where`, let no = card.no,
+                !preview.mentioned || preview.runs.allSatisfy({ $0.bot == own })
+            {
+                return goesOn(no, first, leader)
+            }
             return sending(preview.runs, first, `where`, leader)
         }
         if let note = preview.note { return Starts(.words(flowing(note))) }
@@ -81,9 +96,7 @@ extension Starts {
         switch `where` {
         case .leadsChat:
             if case .bot(let lead) = leader, runs.allSatisfy({ $0.bot == lead.id }) { return nil }
-        case .card(.finished): return goesOn("Not done: ", first, leader)
-        case .card(.missed): return goesOn("Not yet: ", first, leader)
-        case .elsewhere, .aboutBot, .card(.open): break
+        case .elsewhere, .aboutBot, .card: break
         }
         for (at, run) in runs.enumerated() {
             if at > 0 { starts.parts.append(.words(at == runs.count - 1 ? " and " : ", ")) }
@@ -96,7 +109,9 @@ extension Starts {
         return starts
     }
 
-    /// What you write answers Forge's question about the card with no.
+    /// What you write answers Forge's question about the card with no. It does
+    /// so only if it's for the card's bot: with another named, the card goes
+    /// on asking.
     private static func goesOn(_ no: String, _ run: PlannedRun, _ leader: Leader) -> Starts {
         Starts(
             bot: run.bot, .words(no), .name(leader.shown(run.bot)),
