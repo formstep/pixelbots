@@ -30,3 +30,6 @@ set up projects and bots." Shown the design with both changes below, Onur chose 
 - Nothing that a bot asks may come up on its page any more: a bot without a project asks in the lead's
   chat.
 - Messages in old bot chats stay readable from the bot's page.
+- 2026-12-26, with card #197 (ADR 58): the lead's chat is called the factory's, and the lead `lead`. A message
+  under a bot's page goes there with that bot addressed, and it answers itself. Old bot chats are kept, and no
+  page shows them.

@@ -26,3 +26,5 @@ it. Asked whether a chat with Travis should replace `#all`, Onur said: "Yes, I a
 - "A factory with no lead works as before" (ADR 47) no longer holds.
 - The messages of `#all` stay readable: they're the start of the lead's chat.
 - The terminal has no board of every project's cards any more (ADR 54, since 2026-12-26).
+- 2026-12-26, with card #197 (ADR 58): the chat is called the factory's, and the lead `lead`. The name Travis
+  is gone. All its messages stay, and points 2 to 5 hold.
