@@ -52,8 +52,5 @@ shows the made-up factory acme and its project shop.
 - The prompt on a bot's page writes in the factory's chat, with that bot addressed; the answer
   stands there. Chats with single bots don't come back (ADR 51).
 
-## Open
-
-- Under which width the sidebar hides. Drawn: hidden at 80 columns, shown at 160.
-- Whether sextants draw in iTerm2 and Terminal.app. Not tested.
-- At 160 columns with the sidebar, a card's title wraps where it stood whole before.
+Settled in [sidebar-screens.md](../sidebar-screens.md): the sidebar hides under 110 columns, and a long
+title wraps. Open: whether sextants draw in iTerm2 and Terminal.app (card #195).

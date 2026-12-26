@@ -1,7 +1,8 @@
 # 51. The lead proposes bots, and chats with single bots go
 
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Not built. Changes ADR 46, points 3 and 6. The
-whole of it is in [docs/design/travis-first.md](../../../docs/design/travis-first.md).
+whole of it is in [docs/design/travis-first.md](../../../docs/design/travis-first.md). ADR 58
+changes where old bot chats are read.
 
 ## Context
 

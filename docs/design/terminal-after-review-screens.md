@@ -7,6 +7,9 @@ it, the projects page and their keys. Card #171 built `files`, card #172 `routin
 #184 the header, card #170 the `knowledge` tab, card #182 the usage page, card #183 the limit switch. Not built yet: card #179 builds
 the rest, and corrects the older documents as it does.
 
+Since 2026-12-26 the header, a project's page with its rows, the projects page and the table of keys are
+replaced by [sidebar-screens.md](sidebar-screens.md) (ADR 58, not built: card #196).
+
 What isn't drawn here isn't wanted: leave it out, or ask.
 
 **Three choices Onur accepted**

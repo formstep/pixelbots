@@ -2,7 +2,7 @@
 
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Changes ADR 50, point 1. Points 3 and 4 changed on
 2026-12-26, after Onur had used the first version for a day (below). Points 1 to 4 are built (cards #147, #148
-and #149).
+and #149). ADR 58 changes points 1 to 5.
 
 ## Context
 

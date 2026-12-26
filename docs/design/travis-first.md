@@ -1,5 +1,8 @@
 # Travis first: a simpler Forge
 
+Travis's own tab, and what waits at the end of his chat, are replaced by
+[sidebar-screens.md](sidebar-screens.md) (ADR 58, not built: card #196).
+
 Status: accepted (Onur, 2026-12-25). Built so far: his chat in the place of `#all` (card #127).
 [ADR 50](../../forge/knowledge/adr/0050-travis-chat-takes-the-place-of-all.md) and
 [ADR 51](../../forge/knowledge/adr/0051-travis-proposes-bots-and-chats-with-single-bots-go.md) say it in

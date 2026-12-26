@@ -1,6 +1,7 @@
 # 50. The lead's chat takes the place of `#all`
 
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Built with card #127. Changes ADR 46, point 3.
+ADR 58 changes point 1.
 
 ## Context
 
