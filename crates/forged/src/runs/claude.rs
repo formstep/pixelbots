@@ -12,6 +12,7 @@
 //! what a session [`Has`], and it's checked for anything else.
 
 mod events;
+mod stderr;
 
 pub use events::{Event, Usage};
 
@@ -26,8 +27,8 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use stderr::Stderr;
+use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdout, Command};
 
 /// The name Forge's MCP server has in a session.
@@ -47,9 +48,6 @@ pub fn takes(name: &str) -> bool {
 pub fn tool(name: &str) -> String {
     format!("{OURS}{name}")
 }
-
-/// The most of `claude`'s stderr kept to say why a session failed.
-const STDERR_TAIL: usize = 4000;
 
 /// How a session starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,9 +181,10 @@ impl Process {
     }
 
     /// End it now: `SIGKILL` to its group, so a call it was making is left
-    /// without a result and `--resume` marks it unknown. Nothing of it runs
-    /// any more when this is done. How `claude` ended is its own doing if it
-    /// had before.
+    /// without a result and `--resume` marks it unknown. Nothing of its group
+    /// runs any more when this is done, unless the kernel took longer to end
+    /// it than [`process::kill_groups`] waits (5 seconds). How `claude` ended
+    /// is its own doing if it had before.
     pub async fn end(mut self) -> io::Result<ExitStatus> {
         // Before `claude` is waited for: its number may be another's then.
         process::kill_groups(&[self.group]).await;
@@ -356,7 +355,7 @@ pub async fn auth_status(
 pub struct Session {
     process: Process,
     events: Events<ChildStdout>,
-    stderr: Arc<Mutex<String>>,
+    stderr: Stderr,
     _config: Config,
 }
 
@@ -395,26 +394,12 @@ impl Session {
             let _ = stdin.write_all(line.as_bytes()).await;
         });
         let events = Events::of(process.stdout()?);
-        let stderr = Arc::new(Mutex::new(String::new()));
-        if let Some(mut err) = process.child.stderr.take() {
-            let tail = Arc::clone(&stderr);
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                while let Ok(n) = err.read(&mut buf).await {
-                    if n == 0 {
-                        break;
-                    }
-                    if let Ok(mut t) = tail.lock() {
-                        t.push_str(&String::from_utf8_lossy(&buf[..n]));
-                        if t.len() > STDERR_TAIL {
-                            let cut = t.len() - STDERR_TAIL;
-                            let cut = (cut..t.len()).find(|i| t.is_char_boundary(*i)).unwrap_or(0);
-                            t.drain(..cut);
-                        }
-                    }
-                }
-            });
-        }
+        let stderr = process
+            .child
+            .stderr
+            .take()
+            .ok_or_else(|| io::Error::other("no stderr"))?;
+        let stderr = Stderr::of(stderr);
         Ok(Self {
             process,
             events,
@@ -430,11 +415,16 @@ impl Session {
 
     /// End the session now ([`Process::end`]); what `claude` said on stderr,
     /// unless it had ended well by itself.
+    ///
+    /// The rest of stderr is waited for, for at most 2 seconds, also when
+    /// `claude` was still going and is ended here, as after a run that
+    /// completed or was stopped.
     pub async fn end(self) -> Option<String> {
         let ended = self.process.end().await;
-        let failed = !ended.is_ok_and(|status| status.success());
-        let tail = self.stderr.lock().map(|t| t.trim().to_string()).ok();
-        failed.then(|| tail.unwrap_or_default())
+        if ended.is_ok_and(|status| status.success()) {
+            return None;
+        }
+        Some(self.stderr.end().await)
     }
 }
 
@@ -553,6 +543,7 @@ impl Has {
 mod tests {
     use super::*;
     use std::time::Duration;
+    use tokio::io::AsyncReadExt;
 
     fn launch<'a>(
         dir: &'a Path,
@@ -732,10 +723,10 @@ mod tests {
         assert!(!config.exists(), "it ended");
     }
 
-    /// A `claude` that started something, and is still there or has ended
-    /// before it; under way, with its group's number.
+    /// A `claude` that started something and closed its output, and is still
+    /// there or has ended before it; with its group's number.
     async fn with_company(home: &Path, then: &str) -> (Process, u32) {
-        let script = format!("/bin/sleep 600 & echo up; {then}");
+        let script = format!("/bin/sleep 600 > /dev/null & echo up; {then}");
         let program = stand_in(home, &script, 0o755);
         let mut process = ask_usage(&Surroundings {
             program: &program,
@@ -744,9 +735,10 @@ mod tests {
             extra_env: &[],
         })
         .expect("started");
-        let mut up = [0; 3];
+        let mut said = String::new();
         let mut output = process.stdout().expect("its output");
-        output.read_exact(&mut up).await.expect("it's up");
+        output.read_to_string(&mut said).await.expect("its output");
+        assert_eq!(said, "up\n");
         let group = process.group;
         (process, group)
     }
@@ -758,7 +750,7 @@ mod tests {
             let ended = tokio::time::timeout(time, process::groups_end(&[group])).await;
             ended.is_ok()
         };
-        for then in ["wait", "exit 0"] {
+        for then in ["exec > /dev/null; wait", "exit 0"] {
             let (process, group) = with_company(home.path(), then).await;
             process.end().await.expect("how it ended");
             assert!(gone_within(group, Duration::ZERO).await, "ended: {then}");
@@ -784,13 +776,8 @@ mod tests {
             let launch = launch(&dir, &program, &login, Start::New("s1".into()));
             let mut session = Session::start(&launch).expect("started");
             assert_eq!(session.next().await, None, "its output ends");
-            // Its end is a moment after its output's, and what it said is
-            // read on its own.
+            // Its end is a moment after its output's.
             process::groups_end(&[session.process.group]).await;
-            let unread = || session.stderr.lock().expect("its stderr").is_empty();
-            while said.is_some() && unread() {
-                tokio::task::yield_now().await;
-            }
             assert_eq!(session.end().await, said, "{script}");
         }
     }

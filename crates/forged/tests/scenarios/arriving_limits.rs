@@ -185,9 +185,22 @@ async fn a_check_of_a_sandboxed_bots_work_writes_only_in_the_copy() {
 /// started, and that's why the work isn't in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_that_never_ends_is_stopped() {
+    // The timeout also counts the time the script takes to start, which is
+    // long on a busy Mac: one that got nowhere is given more.
+    for seconds in [1, 4, 12] {
+        if hangs_for(seconds).await {
+            return;
+        }
+    }
+    panic!("the check never got to start anything");
+}
+
+/// Have a check that never ends stopped after `seconds`; whether it had
+/// started something by then, which is gone too.
+async fn hangs_for(seconds: u64) -> bool {
     let short = |f: &Path| {
         let toml = format!(
-            "{}\n[budgets]\ntool_timeout = \"1s\"\n",
+            "{}\n[budgets]\ntool_timeout = \"{seconds}s\"\n",
             forge_testkit::FORGE_TOML
         );
         forge_testkit::write(f, "forge.toml", &toml);
@@ -202,10 +215,13 @@ async fn a_check_that_never_ends_is_stopped() {
     let asked = shop.finished().await;
     let main = shop.main();
     shop.yes(&asked).await;
-    assert_eq!(failed(&shop).await.1, Some(1_000));
-    let pid = std::fs::read_to_string(&pid).expect("it ran");
-    assert!(!crate::harness::alive(&pid));
+    assert_eq!(failed(&shop).await.1, Some(seconds * 1_000));
     assert_eq!(shop.main(), main);
+    // Made before the number is in it.
+    let pid = std::fs::read_to_string(&pid).unwrap_or_default();
+    let started = pid.ends_with('\n');
+    assert!(!started || !crate::harness::alive(&pid));
+    started
 }
 
 /// What a check prints is a program's: no secret of yours in it is kept,

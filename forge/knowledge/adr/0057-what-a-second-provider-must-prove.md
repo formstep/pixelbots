@@ -36,7 +36,8 @@ can be closed, and can be seen to be.
    - **It goes on after it was cut off,** from the same conversation. Of a call that was cut off the model is
      told "outcome unknown", and Forge never makes that call again by itself.
    - **It says what it does as it does it:** its words, its calls and which message made each, the tokens they
-     used, and a limit that was reached apart from a failure. Budgets and waiting depend on these.
+     used, and, apart from a failure, that a limit was reached, with its reset if known. Budgets and waiting
+     depend on these.
 
 ## Consequences
 
