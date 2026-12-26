@@ -344,7 +344,11 @@ impl Agent {
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
             (_, None) => return Outcome::refused(NO_FOLDER),
             (Ready::Browser(call), Some(ws)) => match &call.asked {
-                BrowserLine::Own(command) => self.browse(command, ws).await,
+                BrowserLine::Own(command) => {
+                    // Its screenshot's path was checked as a redirect's.
+                    let from = ws.starting_at(&call.prepared.cwd);
+                    self.browse(command, from).await
+                }
                 BrowserLine::Read(urls) => self.read_pages(urls).await,
                 BrowserLine::Chrome(command) => {
                     let yours = go.decision.source == Some(DecidedBy::You);

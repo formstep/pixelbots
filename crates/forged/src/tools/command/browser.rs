@@ -271,7 +271,7 @@ mod tests {
         // A file it hasn't read, or that changed since, isn't replaced.
         std::fs::write(ws.root().join("shots/old.png"), "x").unwrap();
         let (old, _) = prepared(&ws, "forge browser screenshot shots/old.png").unwrap();
-        let why = check_redirect_writes(&old.line, &ws, &FileMemory::default()).unwrap_err();
+        let why = check_redirect_writes(&old, &ws, &FileMemory::default()).unwrap_err();
         assert!(why.contains("you haven't read it"), "{why}");
     }
 

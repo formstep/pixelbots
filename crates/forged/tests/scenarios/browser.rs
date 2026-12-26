@@ -583,6 +583,41 @@ async fn a_screenshot_is_a_file_write_its_bots_rules_decide() {
     assert!(width > 0 && height > 0);
 }
 
+/// A screenshot's path starts from the folder its command runs in, where it
+/// was checked: a file of that name at the top is left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_screenshot_is_saved_from_the_folder_its_command_runs_in() {
+    let site = Site::start().await;
+    let d = Daemon::start_with(
+        [
+            command(&format!("forge browser goto {}", site.at("/"))),
+            FakeTurn::call(
+                "",
+                "run_command",
+                &json!({ "command": "forge browser screenshot a.png", "cwd": "web" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        add_qa,
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    forge_testkit::write(project.path(), "web/index.html", "");
+    forge_testkit::write(project.path(), "a.png", "yours");
+    let root = d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::run_to_end(&client, &mut notes, "@qa take a shot", "completed").await;
+    let results = last_results(&d);
+    assert!(
+        results[1].starts_with("Saved a screenshot to `web/a.png`"),
+        "{}",
+        results[1]
+    );
+    size(&std::fs::read(root.join("web/a.png")).expect("the shot"));
+    let yours = std::fs::read_to_string(root.join("a.png")).expect("yours");
+    assert_eq!(yours, "yours");
+}
+
 /// Your edit of a `forge browser` line is checked as the bot's line is:
 /// one that would also run something else is refused, and an edited `goto`
 /// is the browser's.

@@ -1903,7 +1903,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     a pipeline (`a | git apply`): its files are checked just before it runs, and a pipeline's
     commands start together.
   - A redirect (`> file`) is decided by the bot's file rules and the stale-write check, like
-    `write_file`.
+    `write_file`. A relative file starts from the folder the command runs in, as in a shell; so
+    does the path of a `forge browser screenshot`.
   - When a linked project can reach the factory's repository (the same repository, a worktree
     of it, or one folder inside the other, as `forge/` in this repo), the last commit
     isn't trusted by itself: every change to a guarded factory file is asked about, your
