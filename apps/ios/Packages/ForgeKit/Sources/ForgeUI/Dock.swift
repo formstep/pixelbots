@@ -9,15 +9,17 @@ import SwiftUI
 
 /// What the prompt says while it's empty, and so where it goes.
 enum Hint: Hashable {
-    /// To the lead, by what it's called, or to the bot you name.
-    case ask(String)
+    /// To the lead, or to the bot you name.
+    case lead(String)
     /// The factory has no lead.
     case nameABot
-    /// To the lead, about a bot.
-    case about(String, String)
-    /// To a card's bot, which works on it or will.
-    case write(String)
-    /// The same, once its work is finished.
+    /// To a project, or to the bot you name.
+    case project(String)
+    /// To a bot, or on a card it works on or will.
+    case bot(String)
+    /// To the bot that asks, on its card.
+    case about(String, card: Int)
+    /// To a card's bot, once its work is finished.
     case missing
     /// The same, once its work didn't come in, twice in a row.
     case whatToDo
@@ -27,15 +29,16 @@ enum Hint: Hashable {
     /// None in a factory without bots, as nobody would get what's written.
     init?(_ leader: Leader, bots: [BotInfo]?) {
         if let bots, bots.isEmpty { return nil }
-        self = leader.called.map(Hint.ask) ?? .nameABot
+        self = leader.called.map(Hint.lead) ?? .nameABot
     }
 
     func shown(isLarge: Bool) -> String {
         switch self {
-        case .ask(let lead): isLarge ? "Ask \(lead)" : "Ask \(lead) · @ another bot"
+        case .lead(let lead): "Write to \(lead)" + (isLarge ? "" : " · @ another bot")
         case .nameABot: "Name a bot with @"
-        case .about(let lead, let bot): isLarge ? "Ask \(lead)" : "Ask \(lead) about \(bot)"
-        case .write(let bot): "Write to \(bot)"
+        case .project(let project): "Write to \(project)" + (isLarge ? "" : " · @ a bot")
+        case .bot(let bot): "Write to \(bot)"
+        case .about(let bot, let card): "Write to \(bot)" + (isLarge ? "" : " about #\(card)")
         case .missing: "Say what's missing"
         case .whatToDo: "Say what to do"
         case .note: "Leave a note"
@@ -56,9 +59,9 @@ enum Hint: Hashable {
 
     var spoken: String {
         switch self {
-        case .ask(let lead): "Ask \(lead), or another bot with @"
-        case .about(let lead, let bot): "Ask \(lead) about \(bot), or to change it"
-        case .nameABot, .write, .missing, .whatToDo, .note: shown(isLarge: false)
+        case .lead(let lead): "Write to \(lead), or to another bot with @"
+        case .project(let project): "Write to the project \(project), or to a bot with @"
+        case .nameABot, .bot, .about, .missing, .whatToDo, .note: shown(isLarge: false)
         }
     }
 }

@@ -125,12 +125,12 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         return (world, store)
     }
 
-    @Test func theLeadsChatIsReadFromItsOnePlace() async throws {
+    @Test func theFactorysChatIsReadFromItsOnePlace() async throws {
         let world = try await World.open()
         try world.acme.show([.chat(.lead)])
         await world.session.settled()
         #expect(world.link.asked() == ["channel.history acme all"])
-        #expect(try world.acme.chat(.lead).messages.count == 2)
+        #expect(try world.acme.chat(.lead).messages.count == 4)
     }
 
     @Test func aMessageThatsTakenIsInTheChatAtOnce() async throws {
@@ -204,7 +204,7 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         let posts = world.link.requests()
         #expect(posts.count == 3 && posts[0] == posts[1] && posts[1] != posts[2])
 
-        let run = try #require(store.runs(in: .lead).first { $0.isActive })
+        let run = try #require(store.runs(in: .card(86)).first { $0.isActive })
         world.link.fail(.runCancel, .noAnswer)
         _ = await store.stop(run)
         world.link.fail(.runCancel, .refused(RpcError(code: 4, message: "not now")))
@@ -239,38 +239,38 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
 
     @Test func aRunIsStoppedOnlyWhileTheMacIsReached() async throws {
         let (world, store) = try await world()
-        let run = try #require(store.runs(in: .lead).first { $0.isActive })
+        let run = try #require(store.runs(in: .card(86)).first { $0.isActive })
         world.link.lose(.macAway)
         try await world.until { !world.session.isOpen }
         #expect(await store.stop(run) == nil)
         #expect(world.link.asked() == [])
-        #expect(store.chat(.lead).stopped == [:])
+        #expect(store.chat(.card(86)).stopped == [:])
         try await world.connect()
         _ = world.link.asked()
         _ = await store.stop(run)
         #expect(world.link.asked() == ["run.cancel acme"])
-        #expect(store.chat(.lead).stopped[run.id] != nil)
+        #expect(store.chat(.card(86)).stopped[run.id] != nil)
         world.link.fail(.runCancel, .refused(RpcError(code: 4, message: "it ended")))
         #expect(await store.stop(run) == "it ended")
     }
 
     @Test func whatABotDidIsBetweenItsMessages() async throws {
-        let (world, store) = try await world(on: .card(61))
-        store.want(.run(151))
+        let (world, store) = try await world(on: .card(85))
+        store.want(.run(149))
         await world.session.settled()
-        let chat = store.chat(.card(61))
+        let chat = store.chat(.card(85))
         let said = try #require(chat.messages.last)
         #expect(
             store.steps(of: said, among: chat.messages).summed()
-                == "read 2 files, edited 1, ran 1 command, 1 failed")
+                == "read 2 files, ran 1 command, 1 failed")
         // A run's message in between that isn't here: it isn't known.
         var later = said
         later.reply = 3
         #expect(store.steps(of: later, among: [later]) == [])
         // Its next message is asked for with what it did.
         #expect(
-            try await world.happen("message.posted", "channel:#61")
-                == ["channel.history acme #61", "run.get acme"])
+            try await world.happen("message.posted", "channel:#85")
+                == ["channel.history acme #85", "run.get acme"])
     }
 }
 

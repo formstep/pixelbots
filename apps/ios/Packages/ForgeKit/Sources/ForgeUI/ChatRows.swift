@@ -140,22 +140,19 @@ struct Who: View {
     let name: String
     let look: Look?
     let time: String?
-    /// Over a reply being written its spark turns.
-    var isWriting = false
 
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let spark = Spark(look: look)
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            InlineSpark(look: look, face: .subheadline, works: isWriting)
+            InlineFace(look: look, face: .subheadline)
             let side = size.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.s))
             side {
                 Text(verbatim: name)
                     .type(.subheadlineSemibold)
-                    .foregroundStyle(spark.paint)
+                    .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
                 if let time {
                     Text(verbatim: time)
                         .type(.subheadline)
@@ -244,7 +241,7 @@ private struct StepLine: View {
                     Text(verbatim: " ")
                 }
             }
-            .frame(width: measures.lead, alignment: .leading)
+            .frame(width: Space.hang, alignment: .leading)
             let on = Text(verbatim: held(step.on)).font(measures.mono(.subheadline, share: Fixed.stepShare))
             Text("\(Text(verbatim: step.verb)) \(on)")
                 .type(.subheadline)
@@ -393,38 +390,15 @@ struct LiveLine: View {
         let status = Text.status(standing, measures)
         let line = time.map { Text("\(status) · \(Text(verbatim: $0))") } ?? status
         guard isNamed else { return line }
-        let spark = Text.spark(look, measures, in: .subheadline)
+        let face = Text.face(look, measures, in: .subheadline)
         let name = Text(verbatim: bot)
             .font(measures.font(.subheadlineSemibold))
-            .foregroundStyle(Spark(look: look).paint)
-        return Text("\(spark)\u{A0}\(name) · \(line)")
+            .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
+        return Text("\(face)\u{A0}\(name) · \(line)")
     }
 
     private var spoken: String {
         [isNamed ? bot : nil, standing?.word, time.map(aloud(lasted:))]
             .compactMap(\.self).joined(separator: ", ")
-    }
-}
-
-/// Everything that waits for you, at the end of the lead's chat, in one row.
-/// The asks themselves come into it with milestone I3 (card #139): until
-/// then it opens nothing.
-struct WaitingRow: View {
-    let count: Int
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Symbol.asks.drawn(beside: .body, measures)
-                .foregroundStyle(Paint.accentFill)
-            Text(verbatim: "\(count) waiting")
-                .type(.body)
-                .foregroundStyle(Paint.text)
-        }
-        .padding(.vertical, Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: waitForYou(count)))
     }
 }

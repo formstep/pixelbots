@@ -3,16 +3,15 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The app: three tabs, each with its own place, and the bar's two controls
-/// over them (docs/spec-ios.md §2).
+/// The app: three tabs, each with its own place, and the factory's menu over
+/// them (docs/spec-ios.md §2).
 public struct RootView: View {
     let session: Session
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
-    /// The screen's width, and the width of the title on the lead's tab.
+    /// The screen's width.
     @State private var wide: CGFloat = 0
-    @State private var title: CGFloat = 0
 
     public init(session: Session) {
         self.session = session
@@ -31,21 +30,11 @@ public struct RootView: View {
         .tint(Paint.text)
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
-        .background { measure }
         .environment(whereabouts)
-        .environment(\.leadTab, LeadTab(session.shown))
+        .environment(\.tabMarks, TabMarks(session.shown))
         .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
-    }
-
-    /// The title as wide as it is by itself: in a bar it can't be measured,
-    /// since one that doesn't fit isn't there.
-    private var measure: some View {
-        BarTitleView(title: BarTitle(.lead, in: session.shown) ?? .words(LeadTab.unknown))
-            .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { title = $0 }
-            .hidden()
     }
 
     /// The reach line is read when it comes.
@@ -58,46 +47,32 @@ public struct RootView: View {
     private func stack(_ tab: Tabs) -> some View {
         let path = Binding(
             get: { whereabouts.open[tab] ?? [] }, set: { whereabouts.open[tab] = $0 })
-        let shown = BarTitle(tab, in: session.shown)
-        let room = BarRoom(wide: wide, title: shown == nil ? nil : title)
         return NavigationStack(path: path) {
             FirstScreen(session: session, tab: tab)
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
-                        FactoryMenu(session: session, most: room.mostFactory) { showsSettings = true }
-                    }
-                    if let shown {
-                        ToolbarItem(placement: .principal) {
-                            Narrowed(width: room.mostTitle) { BarTitleView(title: shown) }
+                        FactoryMenu(session: session, most: BarRoom.mostFactory(wide: wide)) {
+                            whereabouts.push($0)
+                        } openSettings: {
+                            showsSettings = true
                         }
                     }
-                    // In the lead's chat it's for what's out of view.
-                    if tab != .lead || !whereabouts.seesWaiting { waiting }
                 }
                 .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { place in
-                    let title = BarTitle(place)
+                    let title = barTitle(place, factory: session.shownFactory?.name ?? "")
                     PushedScreen(session: session, place: place, tab: tab)
                         // What the back button's own menu calls it.
-                        .navigationTitle(Text(verbatim: title?.words ?? ""))
+                        .navigationTitle(Text(verbatim: title ?? ""))
                         .toolbarTitleDisplayMode(.inline)
                         .toolbar {
                             if let title {
                                 ToolbarItem(placement: .principal) { BarTitleView(title: title) }
                             }
-                            waiting
                         }
                         .hidesSystemTabs()
                 }
-        }
-    }
-
-    @ToolbarContentBuilder private var waiting: some ToolbarContent {
-        if let count = session.shown?.waiting, count > 0 {
-            ToolbarItem(placement: .primaryAction) {
-                WaitingMark(count: count) { whereabouts.openLead() }
-            }
         }
     }
 }
@@ -110,9 +85,9 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .lead: ChatScreen(session: session, store: store, talk: .lead, tab: tab)
+            case .waiting: WaitingScreen(session: session, store: store)
             case .projects: ProjectsScreen(session: session, store: store)
-            case .factory: FactoryScreen(session: session, store: store)
+            case .bots: BotsScreen(session: session, store: store)
             }
         } else {
             BeforeFactories(session: session, tab: tab)
@@ -127,22 +102,27 @@ struct PushedScreen: View {
     let tab: Tabs
 
     var body: some View {
-        switch (place, session.shown) {
-        case (.quiet, let store?): QuietScreen(session: session, store: store, tab: tab)
-        case (.project(let name), let store?):
-            ProjectScreen(session: session, store: store, name: name, tab: tab)
-        case (.chat(let name), let store?):
-            ChatScreen(session: session, store: store, talk: .project(name), tab: tab)
-        case (.card(let number), let store?):
-            ChatScreen(session: session, store: store, talk: .card(number), tab: tab)
-        case (.bot(let bot), let store?):
-            BotScreen(session: session, store: store, bot: bot, tab: tab)
-        case (.old(let bot), let store?):
-            ChatScreen(session: session, store: store, talk: .bot(bot), tab: tab)
-        case (.message(let talk, let id), let store?):
-            MessageScreen(store: store, talk: talk, id: id)
-        default: NotBuilt()
+        if let store = session.shown {
+            switch place {
+            case .quiet: QuietScreen(session: session, store: store, tab: tab)
+            case .project(let name):
+                ProjectScreen(session: session, store: store, name: name, tab: tab)
+            case .chat(let name): chat(.project(name), store)
+            case .factorysChat: chat(.lead, store)
+            case .card(let number): chat(.card(number), store)
+            case .old(let bot): chat(.bot(bot), store)
+            case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
+            case .message(let talk, let id): MessageScreen(store: store, talk: talk, id: id)
+            case .activity: ActivityScreen(session: session, store: store, tab: tab)
+            case .used, .run, .routine, .routines, .runs: NotBuilt()
+            }
+        } else {
+            NotBuilt()
         }
+    }
+
+    private func chat(_ talk: Talk, _ store: FactoryStore) -> some View {
+        ChatScreen(session: session, store: store, talk: talk)
     }
 }
 
@@ -155,7 +135,7 @@ private struct BeforeFactories: View {
         // Once it's known that there's no factory, nobody would get it.
         let hint = session.factories.value == nil ? Hint(.unknown, bots: nil) : nil
         Scrolling(session: session, tab: tab, hint: hint) {
-            if tab != .lead { PageName(tab) }
+            PageName(tab)
             if let problem = session.factories.problem {
                 FailureLine(words: flowing(problem)) { session.retry([]) }
             } else if session.factories.value != nil {

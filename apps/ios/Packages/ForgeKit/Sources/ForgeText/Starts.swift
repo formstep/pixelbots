@@ -5,11 +5,11 @@ import ForgeWire
 public struct Starts: Hashable, Sendable {
     public enum Part: Hashable, Sendable {
         case words(String)
-        /// What a bot is called.
+        /// A bot's.
         case name(String)
     }
 
-    /// The bot whose spark stands before it, if it's about one.
+    /// The bot whose face stands before it, if it's about one.
     public var bot: String?
     public var parts: [Part]
     /// Whether it says what went wrong.
@@ -32,13 +32,13 @@ public struct Starts: Hashable, Sendable {
 
 /// Where a prompt's words go, as far as the line over it tells.
 public enum Writing: Hashable, Sendable {
-    /// In the lead's chat, where it goes without saying that the lead reads
-    /// it.
-    case leadsChat
-    /// In a project, or on a page without a chat of its own.
-    case elsewhere
-    /// On a bot's page: the lead gets it, about that bot.
-    case aboutBot(String)
+    /// In the factory's chat, where it goes without saying that the lead
+    /// reads it.
+    case factorysChat
+    /// On a page of the factory: its chat gets it.
+    case page
+    /// In a project, or on its page.
+    case project
     /// `bot` is the card's own, if it has one.
     case card(Card, bot: String?)
 
@@ -49,14 +49,6 @@ public enum Writing: Hashable, Sendable {
         /// Finished, and its work didn't come in, twice in a row.
         case missed
 
-        /// How a no to Forge's question about it begins, if it asks one.
-        fileprivate var no: String? {
-            switch self {
-            case .open: nil
-            case .finished: "Not done: "
-            case .missed: "Not yet: "
-            }
-        }
     }
 }
 
@@ -78,10 +70,10 @@ extension Starts {
             return Starts(.words("No bot is called @\(inALine(unknown))."))
         }
         if let first = preview.runs.first {
-            if case .card(let card, let own) = `where`, let no = card.no,
+            if case .card(let card, let own) = `where`, card != .open,
                 !preview.mentioned || preview.runs.allSatisfy({ $0.bot == own })
             {
-                return goesOn(no, first, leader)
+                return goesOn(first)
             }
             return sending(preview.runs, first, `where`, leader)
         }
@@ -94,17 +86,18 @@ extension Starts {
     ) -> Starts? {
         var starts = Starts(bot: first.bot, .words("Sending starts "))
         switch `where` {
-        case .leadsChat:
+        case .factorysChat:
             if case .bot(let lead) = leader, runs.allSatisfy({ $0.bot == lead.id }) { return nil }
-        case .elsewhere, .aboutBot, .card: break
+        case .page, .project, .card: break
         }
         for (at, run) in runs.enumerated() {
             if at > 0 { starts.parts.append(.words(at == runs.count - 1 ? " and " : ", ")) }
-            starts.parts.append(.name(leader.shown(run.bot)))
+            starts.parts.append(.name(inALine(run.bot)))
         }
-        if let card = first.card { starts.parts.append(.words(", on #\(card)")) }
-        if case .aboutBot(let bot) = `where` {
-            starts.parts.append(.words(", about \(leader.shown(bot))"))
+        if let card = first.card {
+            starts.parts.append(.words(", on #\(card)"))
+        } else if `where` == .page {
+            starts.parts.append(.words(", \(leader.at(Leader.everyones))"))
         }
         return starts
     }
@@ -112,23 +105,27 @@ extension Starts {
     /// What you write answers Forge's question about the card with no. It does
     /// so only if it's for the card's bot: with another named, the card goes
     /// on asking.
-    private static func goesOn(_ no: String, _ run: PlannedRun, _ leader: Leader) -> Starts {
+    private static func goesOn(_ run: PlannedRun) -> Starts {
         Starts(
-            bot: run.bot, .words(no), .name(leader.shown(run.bot)),
+            bot: run.bot, .words("Not yet: "), .name(inALine(run.bot)),
             .words(" works on with what you write"))
     }
 
     /// What stands there once a message went from a screen that isn't its
-    /// chat. `chat` is how that's called from there.
-    public static func sent(_ bots: [String], to chat: String, _ leader: Leader) -> Starts {
-        guard let first = bots.first else { return Starts(.words("It's in \(chat)")) }
+    /// chat. `place` says where that is, as `in the chat`. `isBusy` is
+    /// whether the bot reads it only once it's done with something else.
+    public static func sent(_ bots: [String], _ place: String, isBusy: Bool = false) -> Starts {
+        guard let first = bots.first else { return Starts(.words("It's \(place)")) }
         var starts = Starts(bot: first)
         for (at, bot) in bots.enumerated() {
             if at > 0 { starts.parts.append(.words(at == bots.count - 1 ? " and " : ", ")) }
-            starts.parts.append(.name(leader.shown(bot)))
+            starts.parts.append(.name(inALine(bot)))
         }
-        let rest = bots.count == 1 ? "is on it · its answer is" : "are on it · their answers are"
-        starts.parts.append(.words(" \(rest) in \(chat)"))
+        let rest =
+            bots.count > 1
+            ? "are on it · their answers are"
+            : isBusy ? "reads it when its run ends · its answer is" : "is on it · its answer is"
+        starts.parts.append(.words(" \(rest) \(place)"))
         return starts
     }
 }

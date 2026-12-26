@@ -10,7 +10,8 @@ struct ProjectsScreen: View {
 
     var body: some View {
         Page(
-            session, store, .projects, needs: [.bots, .projects, .asks],
+            session, store, .projects,
+            needs: Need.ofActivity.union([.bots, .projects, .asks]),
             problems: [store.projects.problem, store.bots.problem, store.asks.problem],
             isRead: store.projects.value != nil && store.bots.isSettled
         ) { _ in

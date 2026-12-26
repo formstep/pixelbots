@@ -3,8 +3,8 @@ import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
 
-/// A page's name, first on the first screens of Projects and Factory: their
-/// tabs have no words.
+/// A page's name, first on the first screens of the three tabs, which have no
+/// words themselves.
 struct PageName: View {
     let tab: Tabs
 
@@ -13,8 +13,7 @@ struct PageName: View {
     }
 
     var body: some View {
-        // The lead's tab has its name in the bar.
-        Text(verbatim: tab.name(LeadTab()))
+        Text(tab.name)
             .type(.title2)
             .foregroundStyle(Paint.text)
             .accessibilityAddTraits(.isHeader)
@@ -115,9 +114,13 @@ extension EnvironmentValues {
 /// Three still rows of a list's own shape, once a first load takes long
 /// enough to be seen. VoiceOver passes over them.
 struct Skeleton: View {
+    /// Whether the rows it stands for have a lead.
+    var hasLead = true
+
     @State private var isShown = false
 
     @Environment(\.skeletonPause) private var pause
+    @Environment(\.leadSize) private var leads
     @Environment(\.measures) private var measures
 
     /// The two lines of each row, as shares of the width.
@@ -126,8 +129,10 @@ struct Skeleton: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Self.rows, id: \.0) { first, second in
-                Row {
-                    Circle().padding(measures.lead / 20)
+                Row(hasLead: hasLead) {
+                    RoundedRectangle(cornerRadius: Fixed.skeletonCorner)
+                        .frame(height: leads.width * Fixed.skeletonLead)
+                        .padding(.top, Space.xs)
                 } main: {
                     bar(first, 0.64).frame(height: measures.line)
                     bar(second, 0.6).frame(height: measures.subheadline.line)

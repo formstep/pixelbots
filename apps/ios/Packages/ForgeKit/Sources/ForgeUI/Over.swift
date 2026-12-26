@@ -18,33 +18,50 @@ struct Writer {
     /// What goes along as its last line, as the Mac writes it: where it was
     /// written.
     var from: String?
-    /// What the chat is called from there.
-    var chat = "the chat"
+    /// Where its answer is, as that's said there.
+    var at = "in the chat"
+    /// The bot it's for, which is named at its start.
+    var bot: String?
 
     init(_ store: FactoryStore, talk: Talk, place: Writing) {
         (self.store, self.talk, self.place) = (store, talk, place)
     }
 
-    /// On a tab's page: to the lead's chat.
-    init(_ store: FactoryStore, on tab: Tabs) {
-        self.init(store, talk: .lead, place: .elsewhere)
-        (isPage, chat) = (true, store.leader.chat(Leader.everyones))
-        from = tab == .factory ? "from factory" : nil
+    /// On a page of the factory: to its chat.
+    init(_ store: FactoryStore, from: String? = nil) {
+        self.init(store, talk: .lead, place: .page)
+        (isPage, at) = (true, store.leader.at(Leader.everyones))
+        self.from = from
     }
 
     init(_ store: FactoryStore, onProject name: String) {
-        self.init(store, talk: .project(name), place: .elsewhere)
+        self.init(store, talk: .project(name), place: .project)
         isPage = true
     }
 
     init(_ store: FactoryStore, onBot bot: String) {
-        self.init(store, talk: .lead, place: .aboutBot(bot))
-        (isPage, chat) = (true, store.leader.chat(Leader.everyones))
-        from = "from factory · bot \(bot)"
+        self.init(store)
+        self.bot = bot
     }
 
+    /// The text as it's sent. A bot you named yourself isn't named twice, and
+    /// what the Mac wouldn't take as words stays as it's written.
     func whole(_ text: String) -> String {
-        from.map { "\(text)\n\($0)" } ?? text
+        var whole = text
+        if let bot, !text.hasPrefix("/"), !text.hasPrefix("!"), !Self.names(bot, in: text) {
+            whole = "@\(bot) \(text)"
+        }
+        return from.map { "\(whole)\n\($0)" } ?? whole
+    }
+
+    /// Whether `@qa` stands in it as a word: `@qa-two` is another bot.
+    private static func names(_ bot: String, in text: String) -> Bool {
+        text.ranges(of: "@\(bot)").contains { at in
+            let before = text[..<at.lowerBound].last
+            let after = text[at.upperBound...].first
+            return before.map { !$0.isLetter && !$0.isNumber } ?? true
+                && after.map { !$0.isLetter && !$0.isNumber && $0 != "-" } ?? true
+        }
     }
 }
 
@@ -63,17 +80,19 @@ struct Landed: Equatable {
             let went = Talk(place: result.message.channel, leader)
             guard writer.isPage || went != writer.talk else { return nil }
             // One that names a card may have gone to that card.
-            let chat = went == writer.talk ? writer.chat : leader.chat(result.message.channel)
-            self.init(starts: .sent(result.runs.map(\.bot), to: chat, leader), talk: went)
+            let at = went == writer.talk ? writer.at : leader.at(result.message.channel)
+            let isBusy = result.runs.contains { writer.store.isBusy($0.bot, but: $0.id) }
+            self.init(
+                starts: .sent(result.runs.map(\.bot), at, isBusy: isBusy), talk: went)
         case .refused(let words):
             guard writer.isPage else { return nil }
             self.init(starts: Starts(.words(flowing(words)), isBad: true))
         case .held:
             guard writer.isPage else { return nil }
-            self.init(starts: Starts(.words("Not sent yet · it's in \(writer.chat)")), talk: writer.talk)
+            self.init(starts: Starts(.words("Not sent yet · it's \(writer.at)")), talk: writer.talk)
         case .unconfirmed:
             guard writer.isPage else { return nil }
-            self.init(starts: Starts(.words("Not confirmed · it's in \(writer.chat)")), talk: writer.talk)
+            self.init(starts: Starts(.words("Not confirmed · it's \(writer.at)")), talk: writer.talk)
         }
     }
 
@@ -102,7 +121,7 @@ struct Over: View {
             } else if let landed {
                 sent(landed)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {
-                StartsLine(starts: starts, sparks: sparks)
+                StartsLine(starts: starts, looks: looks)
                     .padding(.horizontal, Space.xs)
                     .padding(.bottom, -Space.xs)
                     .onChange(of: starts, initial: true) { _, starts in
@@ -113,9 +132,7 @@ struct Over: View {
         .padding(.bottom, Space.m)
     }
 
-    private var sparks: Sparks {
-        Sparks(bots: (writer.store.bots.value ?? []).map(\.id))
-    }
+    private var looks: Looks { writer.store.looks }
 
     private func chips(_ bots: [String]) -> some View {
         ScrollView(.horizontal) {
@@ -124,7 +141,7 @@ struct Over: View {
                     Button {
                         name(bot)
                     } label: {
-                        Chip(bot: bot, look: sparks[bot])
+                        Chip(bot: bot, look: looks[bot])
                     }
                     .buttonStyle(ChipStyle())
                     // A touch can bring the keyboard back, which lifts the
@@ -149,7 +166,7 @@ struct Over: View {
 
     @ViewBuilder
     private func sent(_ landed: Landed) -> some View {
-        let line = StartsLine(starts: landed.starts, sparks: sparks, opens: landed.talk != nil)
+        let line = StartsLine(starts: landed.starts, looks: looks, opens: landed.talk != nil)
             .padding(.horizontal, Space.xs)
             .onAppear { AccessibilityNotification.Announcement(landed.starts.words).post() }
         if let talk = landed.talk {
@@ -186,17 +203,17 @@ struct Previewed: ViewModifier {
             }
             try? await Task.sleep(for: Self.pause)
             guard !Task.isCancelled else { return }
-            let said = await writer.store.preview(text, to: writer.talk)
+            let said = await writer.store.preview(writer.whole(text), to: writer.talk)
             if !Task.isCancelled { preview = said }
         }
     }
 }
 
 extension Whereabouts {
-    /// A chat comes in front: the lead's on its tab, another on this one.
+    /// A chat comes in front, on the tab you're on.
     func open(_ talk: Talk) {
         switch talk {
-        case .lead: openLead()
+        case .lead: push(.factorysChat)
         case .project(let name): push(.chat(name))
         case .card(let number): push(.card(number))
         case .bot(let bot): push(.old(bot))
@@ -206,7 +223,7 @@ extension Whereabouts {
 
 private struct StartsLine: View {
     let starts: Starts
-    let sparks: Sparks
+    let looks: Looks
     var opens = false
 
     @Environment(\.measures) private var measures
@@ -218,7 +235,7 @@ private struct StartsLine: View {
                     .foregroundStyle(Paint.failed)
                     .accessibilityHidden(true)
             } else if let bot = starts.bot {
-                InlineSpark(look: sparks[bot], face: .subheadline)
+                InlineFace(look: looks[bot], face: .subheadline)
             }
             words
                 .type(.subheadline)
@@ -236,37 +253,6 @@ private struct StartsLine: View {
             case .name(let name): Text("\(line)\(Text(verbatim: name).foregroundStyle(Paint.text))")
             }
         }
-    }
-}
-
-/// A bot's spark beside its name in running text. It stands still, but over a
-/// reply being written.
-struct InlineSpark: View {
-    let look: Look?
-    let face: Typeface
-    var works = false
-
-    @Environment(\.measures) private var measures
-    @Environment(\.accessibilityReduceMotion) private var isStill
-
-    var body: some View {
-        let spark = Spark(look: look, works: works)
-        if spark.spins(isStill: isStill) {
-            TimelineView(.periodic(from: .now, by: Spark.frame)) { timeline in
-                character(spark, at: timeline.date)
-            }
-        } else {
-            character(spark, at: .now)
-        }
-    }
-
-    private func character(_ spark: Spark, at date: Date) -> some View {
-        Text(verbatim: String(spark.shown(at: date, isStill: isStill)))
-            .font(measures.spark(beside: face))
-            .foregroundStyle(spark.paint)
-            // Menlo's line is higher than the words' one.
-            .frame(height: measures.scale(face).line)
-            .accessibilityHidden(true)
     }
 }
 
@@ -292,7 +278,7 @@ private struct Chip: View {
 
     var body: some View {
         HStack(spacing: Fixed.markRoom) {
-            InlineSpark(look: look, face: .subheadline)
+            InlineFace(look: look, face: .subheadline)
             Text(verbatim: inALine(bot))
                 .type(.subheadline)
                 .foregroundStyle(Paint.text)

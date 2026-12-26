@@ -17,7 +17,7 @@ let package = Package(
         .target(name: "ForgeLink", dependencies: ["ForgeWire"]),
         .target(name: "ForgeStore", dependencies: ["ForgeLink", "ForgeText"]),
         .target(
-            name: "ForgeDemo", dependencies: ["ForgeLink"],
+            name: "ForgeDemo", dependencies: ["ForgeLink", "ForgeText"],
             resources: [.process("Factories")]),
         .target(
             name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"],

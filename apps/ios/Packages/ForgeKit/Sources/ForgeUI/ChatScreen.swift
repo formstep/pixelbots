@@ -3,13 +3,12 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The lead's chat, a project's, a card, or a bot's old one
+/// The factory's chat, a project's, a card, or a bot's old one
 /// (docs/spec-ios.md §5.3, §5.8).
 struct ChatScreen: View {
     let session: Session
     let store: FactoryStore
     let talk: Talk
-    let tab: Tabs
 
     /// The folds that are open, by their message.
     @State private var opened: Set<String> = []
@@ -101,8 +100,6 @@ struct ChatScreen: View {
         return store.askIfDone(ofCard: number)
     }
 
-    private var waiting: Int { talk == .lead ? store.waiting : 0 }
-
     private var runs: [RunSummary] { store.runs(in: talk) }
 
     /// Nothing stands over what's new, so it begins at the top.
@@ -136,9 +133,8 @@ struct ChatScreen: View {
             .padding(.top, Space.s)
         }
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
-        // One that fits starts under the bar, with the room at its foot. The
-        // rows without words stand where the lead's newest message will.
-        .defaultScrollAnchor(talk == .lead && !chat.isSettled ? .bottom : .top, for: .alignment)
+        // One that fits starts under the bar, with the room at its foot.
+        .defaultScrollAnchor(.top, for: .alignment)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
@@ -164,7 +160,7 @@ struct ChatScreen: View {
             wide = $0 - Space.margin - Space.margin
         }
         .overlay(alignment: .bottom) {
-            if !isAtEnd, waiting == 0 {
+            if !isAtEnd {
                 NewestButton(act: toEnd)
                     .padding(.bottom, Space.m)
                     .transition(.opacity)
@@ -183,10 +179,6 @@ struct ChatScreen: View {
             // What you just wrote is what you want to see.
             if new != nil, new != old { toEnd() }
         }
-        .onChange(of: whereabouts.toTop[tab]) { if talk == .lead { toEnd() } }
-        .onChange(of: whereabouts.toWaiting) { if talk == .lead { toEnd() } }
-        .onChange(of: waiting) { if waiting == 0 { whereabouts.seesWaiting = false } }
-        .onDisappear { if talk == .lead { whereabouts.seesWaiting = false } }
     }
 
     /// Told at each step of a scroll, so it writes only what's new.
@@ -260,8 +252,7 @@ struct ChatScreen: View {
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
         CardHead(
-            card: detail.card, then: seen.next(after: detail.card), leader: store.leader,
-            sparks: seen.sparks)
+            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks)
     }
 
     // MARK: Its lines
@@ -271,7 +262,7 @@ struct ChatScreen: View {
         if isGone, case .card(let number) = talk {
             EmptyLine("Card #\(String(number)) isn't there any more.").apart()
         } else if !chat.isSettled {
-            if session.reach == nil { Skeleton().apart() }
+            if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
             if let card { asksFor(card, seen) }
             let messages = chat.messages
@@ -295,7 +286,7 @@ struct ChatScreen: View {
                     view(row, lines, messages, seen)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                        AskNotice(what: ask.notice(store.leader)).apart()
+                        AskNotice(what: ask.notice).apart()
                     }
                 }
             }
@@ -307,7 +298,7 @@ struct ChatScreen: View {
     }
 
     /// The newest lines, and under them whether it's done, what isn't sent
-    /// yet, the runs without a word, and what waits.
+    /// yet, and the runs without a word.
     @ViewBuilder
     private func newest(
         _ rows: [ChatRow], @ViewBuilder _ view: @escaping (ChatRow) -> some View,
@@ -327,11 +318,6 @@ struct ChatScreen: View {
             .apart()
         }
         ForEach(atEnd, content: view)
-        if waiting > 0 {
-            WaitingRow(count: waiting)
-                .apart()
-                .onScrollVisibilityChange { whereabouts.seesWaiting = $0 }
-        }
     }
 
     @ViewBuilder private var nothing: some View {
@@ -353,7 +339,7 @@ struct ChatScreen: View {
                 ForEach(reading.pieces, id: \.self) { parts in
                     VStack(alignment: .leading, spacing: Space.m) {
                         if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
-                            Who(name: store.leader.shown(bot), look: seen.sparks[bot],
+                            Who(name: inALine(bot), look: seen.looks[bot],
                                 time: detail.card.createdAtMs.map(seen.moment.when))
                         }
                         MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
@@ -421,7 +407,7 @@ struct ChatScreen: View {
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                AskNotice(what: ask.notice(store.leader))
+                AskNotice(what: ask.notice)
             }
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)
@@ -452,16 +438,15 @@ struct ChatScreen: View {
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
             Who(
-                name: store.leader.shown(message.author), look: seen.sparks[message.author],
+                name: inALine(message.author), look: seen.looks[message.author],
                 time: seen.moment.when(message.tsMs))
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
             Who(
-                name: store.leader.shown(reply.bot), look: seen.sparks[reply.bot],
-                time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
-                isWriting: goesOn(reply) && !seen.isAway)
+                name: inALine(reply.bot), look: seen.looks[reply.bot],
+                time: run(of: reply).map { seen.moment.when($0.createdAtMs) })
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }
@@ -532,7 +517,7 @@ struct ChatScreen: View {
         LiveLine(
             standing: isSaid ? nil : run.standing,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
-            bot: store.leader.shown(run.bot), look: seen.sparks[run.bot], isNamed: isNamed,
+            bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
             canStop: store.isConnected
         ) {
             notStopped = await store.stop(run)
@@ -543,8 +528,8 @@ struct ChatScreen: View {
 
     private var writer: Writer? {
         switch talk {
-        case .lead: Writer(store, talk: talk, place: .leadsChat)
-        case .project: Writer(store, talk: talk, place: .elsewhere)
+        case .lead: Writer(store, talk: talk, place: .factorysChat)
+        case .project: Writer(store, talk: talk, place: .project)
         case .card: Writer(store, talk: talk, place: .card(state, bot: ownBot))
         case .bot: nil
         }
@@ -566,16 +551,19 @@ struct ChatScreen: View {
     }
 
     private var hint: Hint? {
-        let ask = Hint(store.leader, bots: store.bots.value)
+        let general = Hint(store.leader, bots: store.bots.value)
         guard case .card = talk, !isGone else {
-            if case .bot = talk { return nil }
-            return ask
+            return switch talk {
+            case .bot: nil
+            case .project(let name): general.map { _ in .project(inALine(name)) }
+            case .lead, .card: general
+            }
         }
-        guard let card = card?.card, let bot = ownBot else { return ask }
+        guard let card = card?.card, let bot = ownBot else { return general }
         switch state {
         case .finished: return .missing
         case .missed: return .whatToDo
-        case .open: return (card.waitsFor ?? []).isEmpty ? .write(store.leader.shown(bot)) : .note
+        case .open: return (card.waitsFor ?? []).isEmpty ? .bot(inALine(bot)) : .note
         }
     }
 }
@@ -634,10 +622,10 @@ extension ChatLine {
 }
 
 extension Seen {
-    /// The card that starts once this one is done.
-    func next(after card: CardInfo) -> Int? {
+    /// The cards that start once this one is done.
+    func next(after card: CardInfo) -> [Int] {
         let cards = card.project.flatMap { store[board: $0].value?.cards } ?? []
-        return cards.first { ($0.waitsFor ?? []).contains(card.number) }?.number
+        return cards.filter { ($0.waitsFor ?? []).contains(card.number) }.map(\.number).sorted()
     }
 }
 

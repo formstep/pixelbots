@@ -8,7 +8,8 @@ import SwiftUI
 /// that's always the made-up factory; from then on only with `-demo`.
 @main
 struct ForgeApp: App {
-    @State private var session = Session(link: DemoLink(), clock: .demo())
+    @State private var session = Session(
+        link: DemoLink(), clock: .demo(), hues: DemoLink.hues)
 
     var body: some Scene {
         WindowGroup {

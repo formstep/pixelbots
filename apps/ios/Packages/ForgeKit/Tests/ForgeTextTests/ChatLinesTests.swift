@@ -161,26 +161,27 @@ private func preview(
 }
 
 private func says(_ text: String, _ place: Writing, _ preview: PostPreview? = nil) -> String? {
-    Starts.writing(text, place, preview, .bot(travis))?.words
+    Starts.writing(text, place, preview, .bot(lead))?.words
 }
 
 @Test func theLineOverThePromptSaysWhoStarts() {
     let designer = preview([("designer", 62)])
-    #expect(says("x", .elsewhere, designer) == "Sending starts designer, on #62")
+    #expect(says("x", .page, designer) == "Sending starts designer, on #62")
     #expect(
-        says("x", .elsewhere, preview([("qa", nil), ("ops", nil)])) == "Sending starts qa and ops")
-    #expect(says("x", .elsewhere, preview()) == "Sending starts no bot. Name one with @.")
-    #expect(says("x", .leadsChat, preview(unknown: ["desinger"])) == "No bot is called @desinger.")
+        says("x", .page, preview([("qa", nil), ("ops", nil)]))
+            == "Sending starts qa and ops, in the factory's chat")
+    #expect(says("x", .page, preview()) == "Sending starts no bot. Name one with @.")
+    #expect(says("x", .factorysChat, preview(unknown: ["desinger"])) == "No bot is called @desinger.")
     #expect(
-        says("x", .aboutBot("developer"), preview([("lead", nil)]))
-            == "Sending starts Travis, about developer")
+        says("x", .project, preview([("lead", nil)])) == "Sending starts lead",
+        "in the project it's written in")
     #expect(
         says("x", .card(.open, bot: "qa"), preview(note: "qa reads it")) == "qa reads it")
 }
 
 /// Your words answer whether the card is done only if they're for its bot.
 @Test(arguments: [
-    (Writing.Card.finished, "Not done", "developer", 61), (.missed, "Not yet", "designer", 62),
+    (Writing.Card.finished, "Not yet", "developer", 61), (.missed, "Not yet", "designer", 62),
 ])
 func onACardThatAsksTheLineSaysWhatYourWordsAnswer(
     card: Writing.Card, begins: String, bot: String, number: Int
@@ -196,33 +197,37 @@ func onACardThatAsksTheLineSaysWhatYourWordsAnswer(
     // A card with no bot of its own is the lead's to answer.
     #expect(
         says("x", .card(card, bot: nil), preview([("lead", nil)], named: false))
-            == "\(begins): Travis works on with what you write")
+            == "\(begins): lead works on with what you write")
 }
 
 @Test func whatGoesWithoutSayingIsntSaid() {
-    #expect(says("x", .leadsChat, preview([("lead", nil)])) == nil)
-    #expect(says("x", .leadsChat, preview([("ops", nil)])) == "Sending starts ops")
-    #expect(says("x", .elsewhere, preview([("lead", nil)])) == "Sending starts Travis")
-    #expect(says(" \n", .elsewhere, preview([("lead", nil)])) == nil)
-    #expect(says("x", .elsewhere, nil) == nil, "the Mac hasn't said")
+    #expect(says("x", .factorysChat, preview([("lead", nil)])) == nil)
+    #expect(says("x", .factorysChat, preview([("ops", nil)])) == "Sending starts ops")
+    #expect(says("x", .page, preview([("lead", nil)]))
+            == "Sending starts lead, in the factory's chat")
+    #expect(says(" \n", .page, preview([("lead", nil)])) == nil)
+    #expect(says("x", .page, nil) == nil, "the Mac hasn't said")
 }
 
 @Test func whatIsWrongWithTheTextIsSaidWithoutTheMac() {
     let slash = "Slash commands and ! work on your Mac. This goes as text."
-    #expect(says("/loop", .leadsChat) == slash)
-    #expect(says("!ls", .leadsChat) == slash)
+    #expect(says("/loop", .factorysChat) == slash)
+    #expect(says("!ls", .factorysChat) == slash)
     let long = String(repeating: "x", count: Starts.most + 1)
-    #expect(says(long, .leadsChat) == "A message is at most 100,000 characters.")
+    #expect(says(long, .factorysChat) == "A message is at most 100,000 characters.")
 }
 
 @Test func whatWasSentSaysWhereItsAnswerIs() {
-    let leader = Leader.bot(travis)
     #expect(
-        Starts.sent(["lead"], to: "Travis's chat", leader).words
-            == "Travis is on it · its answer is in Travis's chat")
+        Starts.sent(["lead"], "in the factory's chat").words
+            == "lead is on it · its answer is in the factory's chat")
     #expect(
-        Starts.sent(["qa", "ops"], to: "the chat", leader).words
+        Starts.sent(["developer"], "on #85", isBusy: true).words
+            == "developer reads it when its run ends · its answer is on #85")
+    #expect(
+        Starts.sent(["qa", "ops"], "in the chat").words
             == "qa and ops are on it · their answers are in the chat")
+    #expect(Starts.sent([], "in the chat").words == "It's in the chat")
 }
 
 @Test func theBotsYouMayMeanStandThereWhileYouNameOne() {

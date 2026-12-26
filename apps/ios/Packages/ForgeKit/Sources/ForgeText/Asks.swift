@@ -3,7 +3,7 @@ import ForgeWire
 extension Ask {
     /// What stands after "asks you" on a bot's row: `to run a command`
     /// (docs/spec-ios.md §5.9). None for what the app can't name.
-    public func inAFewWords(card: Int?, _ leader: Leader) -> String? {
+    public func inAFewWords(card: Int?) -> String? {
         switch self {
         case .question(let about):
             inALine(about) + (card.map { " for #\($0)" } ?? "")
@@ -12,7 +12,7 @@ extension Ask {
         case .permission(.card): "to change a card"
         case .permission(.tool): "to call a tool"
         case .budget: "to go on"
-        case .runStart(let bot): "to start \(leader.shown(bot))"
+        case .runStart(let bot): "to start \(inALine(bot))"
         case .gate: "at a gate"
         // It's a sentence of its own (`words`), and no bot's row says it.
         case .done: nil
@@ -36,14 +36,14 @@ extension Ask.Done {
 extension ApprovalInfo {
     /// What its notice says where it arose, as far as a list tells:
     /// `developer asks to run a command`, `#61 is finished: done?`.
-    public func notice(_ leader: Leader) -> String {
+    public var notice: String {
         if case .done(let done) = ask { return done.words }
-        let who = requestedBy == "forge" ? "Forge" : leader.shown(requestedBy)
-        return "\(who) asks \(ask.inAFewWords(card: nil, leader) ?? "you something")"
+        let who = requestedBy == "forge" ? "Forge" : inALine(requestedBy)
+        return "\(who) asks \(ask.inAFewWords(card: nil) ?? "you something")"
     }
 }
 
-/// What the Waiting mark says aloud: `4 wait for you`.
+/// How many wait in another factory: `4 wait for you`.
 public func waitForYou(_ count: Int) -> String {
     count == 1 ? "1 waits for you" : "\(count) wait for you"
 }

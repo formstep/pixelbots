@@ -33,6 +33,8 @@ public enum Need: Hashable, Sendable {
 @MainActor @Observable
 public final class FactoryStore: Identifiable {
     public nonisolated let id: String
+    /// A made-up factory's own, by bot. A real one's are the Mac's.
+    private let hues: [String: Hue]
 
     public private(set) var bots = Loaded<[BotInfo]>()
     /// The oldest first, as forged lists them.
@@ -81,8 +83,9 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock) {
+    init(id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:]) {
         self.id = id
+        self.hues = hues
         self.link = link
         self.clock = clock
     }
@@ -158,10 +161,34 @@ public final class FactoryStore: Identifiable {
         (asks.value ?? []).contains { $0.channel == channel }
     }
 
-    /// Whether the lead's chat has something new since it was last open.
-    public var hasNewsInLeadsChat: Bool {
+    /// What its bots look like.
+    public var looks: Looks {
+        Looks(bots: (bots.value ?? []).map(\.id), hues: hues)
+    }
+
+    /// Whether a bot is at work on another run than this one.
+    public func isBusy(_ bot: String, but run: String) -> Bool {
+        (runs.value ?? []).contains { $0.bot == bot && $0.id != run && $0.isActive }
+    }
+
+    /// Whether the factory's chat has something new since it was last open.
+    public var hasNewsInFactorysChat: Bool {
         let leader = leader
         return news.keys.contains { leader.isChat($0) && hasNews(in: $0) }
+    }
+
+    /// The boards of the projects where something goes on.
+    public var busyBoards: Set<Need> {
+        Set(busyProjects.map { Need.board(project: $0.name) })
+    }
+
+    /// The cards on them that are for a bot, by project as the tab has them.
+    public func cards(for bot: String) -> [CardInfo] {
+        busyProjects.flatMap { cards(for: bot, in: $0.name) }
+    }
+
+    public func cards(for bot: String, in project: String) -> [CardInfo] {
+        (shownBoards[project]?.value?.cards ?? []).filter { $0.assignee == .bot(bot) }
     }
 
     /// The boards that hold the cards the runs are for, for their titles.

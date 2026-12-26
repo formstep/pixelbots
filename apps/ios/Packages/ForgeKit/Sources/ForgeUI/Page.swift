@@ -27,7 +27,7 @@ struct Page<Name: View, Content: View>: View {
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
         (self.session, self.store, self.tab, self.needs) = (session, store, tab, needs)
-        self.writer = writer ?? Writer(store, on: tab)
+        self.writer = writer ?? Writer(store)
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         self.name = name
@@ -56,9 +56,8 @@ struct Page<Name: View, Content: View>: View {
 
     private var hint: Hint? {
         let hint = Hint(store.leader, bots: store.bots.value)
-        if case .aboutBot(let bot) = writer.place, case .ask(let lead)? = hint {
-            return .about(lead, store.leader.shown(bot))
-        }
+        if hint != nil, let bot = writer.bot { return .bot(inALine(bot)) }
+        if hint != nil, case .project(let name) = writer.talk { return .project(inALine(name)) }
         return hint
     }
 

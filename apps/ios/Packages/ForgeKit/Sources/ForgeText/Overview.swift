@@ -32,6 +32,11 @@ public struct Overview: Hashable, Sendable {
 
     public var groups: [Group]
 
+    /// How many need a look.
+    public var lookingFor: Int {
+        groups.first { $0.kind == .look }.map { $0.lines.count + $0.more } ?? 0
+    }
+
     private static let hour = 3_600_000
     private static let failedFor = 72 * hour
     private static let lately = 24 * hour
@@ -157,9 +162,9 @@ public enum Work: Hashable, Sendable {
 
 extension RunSummary {
     /// `qa failed: playwright exited 1`
-    public func failure(_ leader: Leader) -> String {
+    public var failure: String {
         let why = error.map(flowing) ?? ""
-        return "\(leader.shown(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
+        return "\(inALine(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
     }
 
     /// What came of a run that's done, as its bot said it. A run that ended
@@ -178,9 +183,9 @@ func start(of text: String) -> String? {
 
 extension RoutineInfo {
     /// What it starts: `reviewer`, `workflow heal`.
-    public func starts(_ leader: Leader) -> String {
+    public var starts: String {
         switch action {
-        case .bot(let bot): leader.shown(bot)
+        case .bot(let bot): inALine(bot)
         case .workflow(let workflow): "workflow \(inALine(workflow))"
         case .other(let kind): inALine(kind)
         }

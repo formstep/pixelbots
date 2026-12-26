@@ -10,11 +10,15 @@ enum Typeface: CaseIterable {
     case title2
     case headline
     case body
+    /// A command in an ask, which a machine reads.
+    case callout
     case subheadline
     /// A text button's.
     case subheadlineSemibold
     /// Forge's words under what they're about.
     case footnote
+    /// How many wait, on the Waiting tab.
+    case caption
     /// What was written to be read: a project's instructions, a bot's reply.
     case reading
 
@@ -23,16 +27,18 @@ enum Typeface: CaseIterable {
         case .title2: .title2
         case .headline: .headline
         case .body, .reading: .body
+        case .callout: .callout
         case .subheadline, .subheadlineSemibold: .subheadline
         case .footnote: .footnote
+        case .caption: .caption
         }
     }
 
     fileprivate var weight: Font.Weight {
         switch self {
         case .title2: .bold
-        case .headline, .subheadlineSemibold: .semibold
-        case .body, .subheadline, .footnote, .reading: .regular
+        case .headline, .subheadlineSemibold, .caption: .semibold
+        case .body, .callout, .subheadline, .footnote, .reading: .regular
         }
     }
 
@@ -53,6 +59,10 @@ enum Space {
     static let xxxl: CGFloat = 32
     /// The one left and right edge of every screen.
     static let margin: CGFloat = 20
+    /// The column of a row's face or symbol.
+    static let lead: CGFloat = 32
+    /// How far the steps under a fold are set in.
+    static let hang: CGFloat = 20
     /// The least a thing you tap measures.
     static let tap: CGFloat = 44
     /// The least height of a button and of a choice.
@@ -74,7 +84,6 @@ enum Fixed {
     static let unread: CGFloat = 8
     /// Asks wait in a factory that isn't shown: the tray's square.
     static let elsewhere: CGFloat = 13
-    static let meter: CGFloat = 6
     /// The prompt's height with one line.
     static let prompt: CGFloat = 56
     /// Over and under the prompt's words.
@@ -85,17 +94,22 @@ enum Fixed {
     /// How wide a tab is, and the size of its symbol.
     static let tab: CGFloat = 64
     static let tabSymbol: CGFloat = 26
-    /// The lead's spark in its tab, and how far it's raised: Menlo draws it
-    /// under the middle of its line.
-    static let tabSpark: CGFloat = 44
-    static let tabSparkRise: CGFloat = 3
-    /// Where the dot stands in the lead's tab, from its top leading corner.
+    /// Where the dot stands in the Bots tab, from its top leading corner.
     static let tabDot = CGSize(width: 44, height: 8)
-    /// What the system's bar puts between a button's edge and its label, and
-    /// the room of the Waiting mark with what's around it, as iOS 27.3 has
-    /// them.
+    /// How many wait, on the Waiting tab: where it stands from the same
+    /// corner, how high it is and at least as wide, and its sides.
+    static let tabCount = CGSize(width: 36, height: 2)
+    static let count: CGFloat = 18
+    static let countSides: CGFloat = 5
+    /// What the system's bar puts between a button's edge and its label, as
+    /// iOS 27.3 has it.
     static let barButton: CGFloat = 10
-    static let barMark: CGFloat = 80
+    /// The column of a face in the list of bots.
+    static let botLead: CGFloat = 40
+    /// How high a skeleton's lead is, against its width, and how round what
+    /// a skeleton draws is.
+    static let skeletonLead: CGFloat = 0.875
+    static let skeletonCorner: CGFloat = 6
     /// How wide the column of the facts' names is, in ems.
     static let factName: CGFloat = 4.6
     /// Over and under the words in your bubble, and how much of the screen's
@@ -118,17 +132,27 @@ enum Fixed {
     static let caretRoom: CGFloat = 3
     static let caretCorner: CGFloat = 2
     static let caretDrop: CGFloat = 0.16
-    /// How far a spark in running text hangs under the line, in ems.
-    static let sparkDrop: CGFloat = 0.12
+    /// How far a face in running text hangs under the line, in ems.
+    static let faceDrop: CGFloat = 0.12
     /// A chip's sides, and from a mark to its words.
     static let chipSides: CGFloat = 14
     static let markRoom: CGFloat = 6
-    /// The spark over a bot's page.
-    static let bigSpark: CGFloat = 64
-    /// How high its line is, in ems.
-    static let bigSparkLine: CGFloat = 0.8
     /// How faint the arrow is on what opens something.
     static let opens: Double = 0.6
+}
+
+/// How large one pixel of a face is. It's a whole number of points, so that
+/// its edges are sharp.
+enum Pixel {
+    /// Beside a name in running text, where alone it grows with the text.
+    static let name: CGFloat = 2
+    static let tab: CGFloat = 3
+    /// A row's lead, and an ask's head.
+    static let row: CGFloat = 4
+    /// The list of bots.
+    static let list: CGFloat = 5
+    /// A bot's own page.
+    static let page: CGFloat = 8
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,
@@ -140,14 +164,14 @@ struct Measures: Equatable {
         let line: CGFloat
     }
 
-    /// The column of a row's spark or symbol.
-    let lead: CGFloat
-    /// The character of a spark.
+    /// What a symbol in a row's lead is a share of.
     let leadSize: CGFloat
     let title2: Scale
     let body: Scale
+    let callout: Scale
     let subheadline: Scale
     let footnote: Scale
+    let caption: Scale
 
     /// Whether Bold Text is on: each face is then the next heavier one.
     let isBold: Bool
@@ -167,12 +191,13 @@ struct Measures: Equatable {
             let share = CGFloat(at - places[next - 1]) / CGFloat(places[next] - places[next - 1])
             return (numbers[next - 1] + share * (numbers[next] - numbers[next - 1])).rounded()
         }
-        lead = between([20, 24, 32, 38])
         leadSize = between([30, 36, 48, 56])
         title2 = Scale(size: between([22, 28, 44, 56]), line: between([28, 34, 52, 66]))
         body = Scale(size: between([17, 23, 40, 53]), line: between([22, 29, 48, 62]))
+        callout = Scale(size: between([16, 22, 38, 51]), line: between([21, 28, 46, 60]))
         subheadline = Scale(size: between([15, 21, 36, 49]), line: between([20, 28, 43, 58]))
         footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
+        caption = Scale(size: between([12, 18, 32, 43]), line: between([16, 23, 39, 51]))
     }
 
     func scale(_ face: Typeface) -> Scale {
@@ -180,8 +205,10 @@ struct Measures: Equatable {
         case .title2: title2
         case .headline, .body: body
         case .reading: Scale(size: body.size, line: body.line + Fixed.chatLeading)
+        case .callout: callout
         case .subheadline, .subheadlineSemibold: subheadline
         case .footnote: footnote
+        case .caption: caption
         }
     }
 
@@ -232,26 +259,10 @@ struct Measures: Equatable {
         return font.weight(face.weight).scaled(by: share)
     }
 
-    /// The face of a spark, in the terminal's cell.
-    func spark() -> Font {
-        Self.spark(leadSize)
-    }
-
-    /// A spark beside a name in running text: Menlo draws them small.
-    func spark(beside face: Typeface) -> Font {
-        Self.spark(scale(face).size * Self.beside)
-    }
-
-    private static let beside: CGFloat = 1.4
-
-    /// The same font, for its characters' shapes.
-    static func menlo(beside size: CGFloat) -> CTFont {
-        CTFontCreateWithName("Menlo-Bold" as CFString, size * beside, nil)
-    }
-
-    /// A spark of a size that doesn't grow.
-    static func spark(_ size: CGFloat) -> Font {
-        .custom("Menlo-Bold", fixedSize: size)
+    /// One pixel of a bot's face beside its name.
+    func pixel(beside face: Typeface) -> CGFloat {
+        let grown = scale(face).size / Measures(.large).scale(face).size
+        return max(Pixel.name, (Pixel.name * grown).rounded())
     }
 }
 

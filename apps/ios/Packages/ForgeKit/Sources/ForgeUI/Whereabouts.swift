@@ -1,10 +1,12 @@
+import ForgeStore
 import SwiftUI
 
 enum Tabs: CaseIterable {
-    /// The lead's chat, called as the lead is.
-    case lead
+    /// Everything that waits for you.
+    case waiting
     case projects
-    case factory
+    /// The bots, and the factory's chat over them.
+    case bots
 }
 
 /// Where the person is: the tab in front, what's open on each, and what
@@ -12,14 +14,10 @@ enum Tabs: CaseIterable {
 @MainActor @Observable
 final class Whereabouts {
     /// The app opens where what waits for you stands.
-    private(set) var tab = Tabs.lead
+    private(set) var tab = Tabs.waiting
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
     private(set) var toTop: [Tabs: Int] = [:]
-    /// Grows each time the Waiting mark is tapped, which goes to what waits.
-    private(set) var toWaiting = 0
-    /// Whether what waits is in view, in the lead's chat.
-    var seesWaiting = false
 
     /// The factory shown, once there's one.
     private var factory: String?
@@ -36,14 +34,6 @@ final class Whereabouts {
 
     func push(_ place: Place) {
         open[tab, default: []].append(place)
-    }
-
-    /// The lead's chat, where what waits for you stands. It's only ever the
-    /// first screen of its tab, and the tab you leave stays as it was.
-    func openLead() {
-        tab = .lead
-        open[.lead] = []
-        toWaiting += 1
     }
 
     /// Another tab comes to the front as it was left. The one in front goes
@@ -67,4 +57,27 @@ final class Whereabouts {
         }
         factory = shown
     }
+}
+
+/// A screen a row opens.
+enum Place: Hashable {
+    /// A project's page, by its name.
+    case project(String)
+    /// And its chat.
+    case chat(String)
+    case factorysChat
+    case quiet
+    case card(Int)
+    /// By its id.
+    case bot(String)
+    /// And its old chat.
+    case old(String)
+    /// One message whole, by its id, that's too long for its chat.
+    case message(Talk, String)
+    case activity
+    case used
+    case run(Int)
+    case routine(String)
+    case routines
+    case runs
 }
