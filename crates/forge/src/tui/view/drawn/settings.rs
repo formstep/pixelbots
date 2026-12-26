@@ -54,7 +54,7 @@ const TOP: &str = "   This Mac
 
  › details on the chat         off
    details on projects         off
-   details on files            off
+   details on knowledge        off
    details on settings         off
    details on a bot's memory   off
    colors                      on

@@ -5,9 +5,9 @@ use crate::tui::board::BoardMsg;
 use crate::tui::completion::Item;
 use crate::tui::composer::{Outgoing, Posted};
 use crate::tui::dialog::form::Answered;
-use crate::tui::files::FilesMsg;
 use crate::tui::first_launch::StarterMsg;
 use crate::tui::install::TemplateMsg;
+use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
 use crate::tui::not_done::WhatsMissing;
@@ -144,7 +144,7 @@ pub enum Msg {
         why: String,
     },
     Board(BoardMsg),
-    Files(FilesMsg),
+    Knowledge(KnowledgeMsg),
     ProjectFiles(ProjectFilesMsg),
     Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.

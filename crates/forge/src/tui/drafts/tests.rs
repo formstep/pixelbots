@@ -65,7 +65,7 @@ fn each_card_and_the_project_keep_what_you_began_there() {
 #[test]
 fn the_pages_that_write_to_the_lead_share_his() {
     let mut app = forty();
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     write(&mut app, "split");
     app.show(Screen::Settings, Focus::Within);
     press(&mut app, KeyCode::Tab);

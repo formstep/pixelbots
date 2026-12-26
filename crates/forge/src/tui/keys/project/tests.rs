@@ -92,7 +92,7 @@ fn the_arrows_and_hjkl_move_between_rows_columns_and_cards() {
     press(&mut app, KeyCode::Right);
     assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
     press(&mut app, KeyCode::Right);
-    assert_eq!(app.screen, Screen::Files);
+    assert_eq!(app.screen, Screen::Knowledge);
 }
 
 /// Moving, adding, assigning and editing a card is what you ask a bot for

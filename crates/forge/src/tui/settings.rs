@@ -379,7 +379,7 @@ pub(crate) mod tests {
     /// A display unlike the defaults in every way.
     fn changed() -> Display {
         Display {
-            details: [Screen::Files, Screen::Chat].into_iter().collect(),
+            details: [Screen::Knowledge, Screen::Chat].into_iter().collect(),
             colors: false,
             mouse: false,
             prompt: false,
@@ -393,7 +393,7 @@ pub(crate) mod tests {
         changed().write(&path).unwrap();
         assert_eq!(Display::read(&path), changed());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("files = true"), "screens by name: {text}");
+        assert!(text.contains("knowledge = true"), "screens by name: {text}");
         assert!(text.contains("projects = false"), "{text}");
 
         Display::default().write(&path).unwrap();
@@ -429,11 +429,17 @@ pub(crate) mod tests {
             );
             std::fs::write(&path, kept).unwrap();
             let read = Display::read(&path);
-            assert_eq!(read, changed(), "{width}: its other settings kept");
+            let still_there = Display {
+                details: std::iter::once(Screen::Chat).collect(),
+                ..changed()
+            };
+            assert_eq!(read, still_there, "{width}: its other settings kept");
 
             read.write(&path).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
-            for gone in ["sidebar", "waiting", "runs", "board", "git", "secrets"] {
+            for gone in [
+                "sidebar", "waiting", "runs", "files", "board", "git", "secrets",
+            ] {
                 assert!(!text.contains(gone), "{gone}: {text}");
             }
         }
@@ -470,16 +476,16 @@ pub(crate) mod tests {
         assert!(!path.exists(), "nothing changed, nothing written");
 
         let mut app = App::with_display(display, false, path.clone());
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
         assert!(kept.differs(&app.display()));
         kept.keep(app.display()).unwrap();
         let read = Display::read(&path);
-        assert!(read.details.shows(Screen::Files), "the switch is kept");
+        assert!(read.details.shows(Screen::Knowledge), "the switch is kept");
         assert!(!kept.differs(&app.display()));
 
         let again = App::with_display(read, false, path);
-        assert!(again.details.shows(Screen::Files), "and comes back");
+        assert!(again.details.shows(Screen::Knowledge), "and comes back");
     }
 
     /// A prompt you've hidden stays hidden: the chat, where Forge opens, has

@@ -1,8 +1,8 @@
 # 55. A project has files of its own, and what all projects share is Knowledge
 
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Points 2 to 13 and 15 to 18 are built (card #169),
-and a project's files, routines and use in the terminal, as decided on 2026-12-26 (cards #171 and #172, below);
-the `knowledge` tab (1) and what you send (14) aren't yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
+the `knowledge` tab (1, card #170), and a project's files, routines and use in the terminal, as decided on
+2026-12-26 (cards #171 and #172, below); what you send (14) isn't yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of
 ADR 30 where that says what the Files screen lists.
 
 ## Context

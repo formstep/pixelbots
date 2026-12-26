@@ -129,9 +129,9 @@ Space is counted in cells across and rows down.
   priority while it's normal, no missing description.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
   below, and a list too long for its place counts the rest in its last row, as a form's does.
-- **Files** names only the groups that hold something. A file's head is its title and one muted line of
-  facts (`spec · pinned`), so a small window keeps its rows for what you read. Who made it and when is
-  on its line in the list.
+- **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
+  while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
+  cuts it. With details, its path is there too.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why.
@@ -173,7 +173,7 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** from the margin the lead's tab by its spark and its name, the other tabs, **◆ N waiting**
   with a muted `^o` beside it while something waits, but not on the lead's own tab, and the factory. The
-  files, the factory page and settings have the main project after it. A project's pages name it at their
+  factory page and settings have the main project after it. A project's pages name it at their
   top. Where it doesn't all fit, these go in this order: `^o`, the project, the factory's name (cut to 8
   columns, then gone; the factory page has it over its list instead), one of the two columns between the
   tabs, the lead's name (cut to 8), the word `waiting`. The number never goes. `^o` is back where

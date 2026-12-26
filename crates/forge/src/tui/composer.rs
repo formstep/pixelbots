@@ -45,7 +45,7 @@ impl Outgoing {
             | About::Runs(_)
             | About::Card(_)
             | About::Projects
-            | About::Files
+            | About::Knowledge
             | About::Factory
             | About::Log
             | About::Settings => None,

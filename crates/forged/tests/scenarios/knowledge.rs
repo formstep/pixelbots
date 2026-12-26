@@ -1,17 +1,15 @@
-//! Files (spec §10.2): the factory's knowledge, listed by what it is, each
-//! with who made it, in which run and when; asked for by id, pinned, and
-//! shown without secrets. A file is shown only if it's a small text file
-//! inside the factory.
+//! Knowledge (spec §10.2): the documents all projects share, listed by what
+//! they are, each with who last changed it, in which run and when; asked for
+//! by id, pinned, and shown without secrets. One is shown only if it's a
+//! small text file inside the folder it's in.
 
-use crate::harness::{Daemon, git, reload, rpc, run_to_end};
+use crate::harness::{Daemon, MAIN, git, link_folder, reload, rpc, works_in};
 use forge::Client;
-use forge_core::files::{ArtifactKind as Kind, Origin};
-use forge_llm::FakeTurn;
 use forge_proto::{
     ArtifactDetail, ArtifactInfo, ArtifactKind, ArtifactListParams, ArtifactParams,
     ArtifactPinParams, RpcError, code, method,
 };
-use forge_store::artifacts::{self, NewArtifact};
+use forge_store::artifacts;
 use std::os::unix::fs::symlink;
 
 async fn list(client: &Client) -> Vec<ArtifactInfo> {
@@ -45,7 +43,7 @@ async fn pin(client: &Client, id: u64, pinned: bool) -> Result<ArtifactInfo, Rpc
 fn by_path<'a>(listed: &'a [ArtifactInfo], path: &str) -> &'a ArtifactInfo {
     listed
         .iter()
-        .find(|a| a.path.as_deref() == Some(path))
+        .find(|a| a.path == path)
         .unwrap_or_else(|| panic!("{path} isn't listed"))
 }
 
@@ -173,9 +171,7 @@ async fn a_file_is_shown_only_if_its_small_text_inside_the_factory() {
     assert!(link.message.contains("link"), "{}", link.message);
     let listed = list(&client).await;
     assert!(
-        listed
-            .iter()
-            .all(|a| a.path.as_deref() != Some("knowledge/adr/0001-a.md")),
+        listed.iter().all(|a| a.path != "knowledge/adr/0001-a.md"),
         "a link isn't listed"
     );
 }
@@ -235,44 +231,55 @@ async fn a_factory_in_a_projects_repository_shows_its_commits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_runs_file_shows_its_bot_and_run_but_no_text_yet() {
-    let d = Daemon::start([FakeTurn::text("Here's the report.")]).await;
-    let (client, mut notes) = d.watcher().await;
-    let run = run_to_end(
-        &client,
-        &mut notes,
-        "@developer report the flaky tests",
-        "completed",
-    )
-    .await
-    .run;
-    let run_id = run.id.clone();
-    d.store()
-        .write(1, move |tx| {
-            artifacts::insert(
-                tx,
-                NewArtifact {
-                    kind: Kind::Report,
-                    title: "Flaky tests",
-                    blob_ref: Some("blobs/1"),
-                    repo_path: None,
-                    origin: Origin::Run,
-                    origin_id: Some(&run_id),
-                },
-            )
-        })
-        .await
-        .expect("a run's report");
+async fn the_main_projects_product_and_design_are_shown_from_its_folder() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shop = d
+        .new_project(&[
+            ("PRODUCT.md", "# The till\n\nFor shops.\n"),
+            ("README.md", "# Read me\n"),
+        ])
+        .await;
+    let shop = shop.path();
+    git(shop, &["init", "-q"]);
+    git(shop, &["add", "."]);
+    git(shop, &["commit", "-qm", "what it is\n\nForge-Run: 7"]);
+    // Newer commits of other files aren't its own.
+    forge_testkit::write(shop, "README.md", "# Read me first\n");
+    git(shop, &["commit", "-qam", "say more"]);
+    forge_testkit::write(shop, "DESIGN.md", "# How it looks\n");
+
     let listed = list(&client).await;
-    let report = listed
-        .iter()
-        .find(|a| a.kind == ArtifactKind::Report)
-        .expect("listed");
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    let product = by_path(&listed, "app/PRODUCT.md");
     assert_eq!(
-        (report.by.as_deref(), report.run, report.path.as_deref()),
-        (Some("developer"), Some(run.number), None)
+        (product.kind, product.title.as_str(), product.run),
+        (ArtifactKind::Product, "Product", Some(7))
     );
-    let unkept = get(&client, report.id).await.expect_err("no text kept");
-    assert_eq!(unkept.code, code::NOT_FOUND);
-    assert!(unkept.message.contains("isn't kept"), "{}", unkept.message);
+    assert_eq!(product.by.as_deref(), Some("Test"));
+    let design = by_path(&listed, "app/DESIGN.md");
+    assert_eq!(
+        (design.kind, design.title.as_str(), design.by.as_deref()),
+        (ArtifactKind::Design, "Design", None)
+    );
+    let shown = get(&client, product.id).await.expect("artifact.get");
+    assert_eq!(shown.text, "# The till\n\nFor shops.\n");
+    assert_eq!(shown.artifact, *product);
+    let pinned = pin(&client, product.id, true).await.expect("pinned");
+    assert_eq!((pinned.pinned, pinned.run), (true, Some(7)));
+
+    // A link in a document's place shows nothing of what it leads to.
+    std::fs::remove_file(shop.join("DESIGN.md")).expect("rm");
+    symlink("README.md", shop.join("DESIGN.md")).expect("link");
+    let link = get(&client, design.id).await.expect_err("a link");
+    assert_eq!(link.code, code::CONFLICT);
+    assert_eq!(list(&client).await.len(), 1, "a link isn't listed");
+
+    // The main project works elsewhere now, where there's neither.
+    let web = tempfile::tempdir().expect("a folder");
+    link_folder(&client, "web", web.path()).await;
+    works_in(&client, MAIN, "web").await;
+    let gone = get(&client, product.id).await.expect_err("gone");
+    assert_eq!(gone.code, code::NOT_FOUND);
+    assert_eq!(list(&client).await, []);
 }

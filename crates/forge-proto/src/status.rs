@@ -91,16 +91,13 @@ wire_enum!(
 );
 
 wire_enum!(
-    /// What a file is (spec §10.2).
+    /// What a document of Knowledge is (spec §10.2).
     ArtifactKind {
         Glossary => "glossary",
         Decision => "decision",
         Brief => "brief",
-        Report => "report",
+        Product => "product",
         Design => "design",
-        Attachment => "attachment",
-        Image => "image",
-        Log => "log",
     }
 );
 
@@ -499,16 +496,7 @@ mod tests {
     fn artifact_kinds_are_pinned() {
         assert_eq!(
             wire_strings(ArtifactKind::ALL),
-            [
-                "glossary",
-                "decision",
-                "brief",
-                "report",
-                "design",
-                "attachment",
-                "image",
-                "log"
-            ]
+            ["glossary", "decision", "brief", "product", "design"]
         );
     }
 

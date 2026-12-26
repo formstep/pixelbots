@@ -397,7 +397,7 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     // Each bot once, developer too: the line alone doesn't say what it does.
     let counted = "● Forge is on · 4 bots working";
     assert!(said.ends_with(counted), "{said}");
-    app.show(Screen::Files, Focus::Within);
+    app.show(Screen::Knowledge, Focus::Within);
     let said = footer(&app, WIDE);
     assert!(said.ends_with(counted), "{said}");
 }

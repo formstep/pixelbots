@@ -1,37 +1,48 @@
-//! Files (spec §10.2): what there is to read, grouped by what it is.
+//! Knowledge (spec §10.2, ADR 55): the documents all projects share.
 //!
-//! Knowledge is the factory's own (`knowledge/GLOSSARY.md`,
-//! `knowledge/adr/`, `knowledge/briefs/`); reports and designs are made by
-//! runs; attachments and uploads are brought in.
+//! The glossary, the decisions and the specs are the factory's own
+//! (`knowledge/GLOSSARY.md`, `knowledge/adr/`, `knowledge/briefs/`); what the
+//! product is and how it looks stand at the top of the main project's folder.
+//! The files a project's bots write are `project_files`'.
 
 str_enum!(
-    /// What a file is (Appendix A's `artifacts.kind`, plus the glossary and
-    /// decisions, which live in the factory).
+    /// What a document is (Appendix A's `artifacts.kind`).
     ArtifactKind {
         Glossary => "glossary",
         Decision => "decision",
         Brief => "brief",
-        Report => "report",
+        /// What the product is and who it's for.
+        Product => "product",
+        /// How the product looks.
         Design => "design",
-        Attachment => "attachment",
-        Image => "image",
-        Log => "log",
     }
 );
 
 str_enum!(
-    /// Where a file came from.
+    /// Which folder a document is in.
     Origin {
-        /// A file in the factory repository.
+        /// The factory's.
         Factory => "factory",
-        /// Made by a run.
-        Run => "run",
-        /// Brought in from mail.
-        Mail => "mail",
-        /// Brought in by you.
-        Upload => "upload",
+        /// The main project's, with its code.
+        Project => "project",
     }
 );
+
+impl ArtifactKind {
+    pub fn origin(self) -> Origin {
+        match self {
+            Self::Glossary | Self::Decision | Self::Brief => Origin::Factory,
+            Self::Product | Self::Design => Origin::Project,
+        }
+    }
+}
+
+/// The documents at the top of the main project's folder, by the one name
+/// each is looked for, with what it's called whatever its text says.
+pub const OF_THE_PROJECT: [(&str, ArtifactKind, &str); 2] = [
+    ("PRODUCT.md", ArtifactKind::Product, "Product"),
+    ("DESIGN.md", ArtifactKind::Design, "Design"),
+];
 
 /// The most of a file Forge shows, in bytes.
 pub const MAX_SHOWN: u64 = 256 * 1024;

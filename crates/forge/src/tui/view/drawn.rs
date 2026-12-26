@@ -1,5 +1,5 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
-//! from (DESIGN.md), Files and a run's steps where they scroll, Settings
+//! from (DESIGN.md), Knowledge and a run's steps where they scroll, Settings
 //! (`settings`), and your `@all` as you send it (`an_all_you_send_as_drawn`)
 //! and while it goes on (both in `roll_call`). To look at them, all or one
 //! by its test's name:
@@ -18,6 +18,7 @@
 //! cargo test -p forge --locked --bin forge what_a_project_is_about_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge what_a_bot_wrote_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_header_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_overview_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
@@ -32,10 +33,10 @@ use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::shop_board;
-use crate::tui::files::FilesMsg;
-use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{press, run};
+use crate::tui::knowledge::KnowledgeMsg;
+use crate::tui::knowledge::tests::document;
 use crate::tui::theme::Theme;
 use forge::when::clock;
 use forge_proto::{
@@ -54,6 +55,7 @@ mod card;
 mod done;
 mod forms;
 mod header;
+mod knowledge;
 mod limits;
 mod mentions;
 mod overview;
@@ -486,8 +488,8 @@ mod the_chat_screens_as_drawn {
             }
         }
         let mut app = with_a_lead();
-        app.show(crate::tui::app::Screen::Files, Focus::Within);
-        print("the files' prompt", &app, SMALL_SIZE);
+        app.show(crate::tui::app::Screen::Knowledge, Focus::Within);
+        print("the knowledge's prompt", &app, SMALL_SIZE);
         // In its own chat every message without a name is the lead's.
         let about = "Travis · Turns requests into specs";
         for (open, typed, listed) in [
@@ -612,22 +614,23 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// The last of more files than show is the list's last row.
+    /// The last of more documents than show is the list's last row.
     #[test]
-    fn files_on_the_last_one() {
+    fn knowledge_on_the_last_one() {
         let mut app = in_shop();
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         let named = |id| {
-            let title = format!("file {id}");
-            file(id, ArtifactKind::Brief, &title, "knowledge/briefs/f.md")
+            let title = format!("spec {id}");
+            document(id, ArtifactKind::Brief, &title, "knowledge/briefs/s.md")
         };
-        app.update(Msg::Files(FilesMsg::Listed((10..50).map(named).collect())));
+        let listed = (10..50).map(named).collect();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         for _ in 10..50 {
             press(&mut app, KeyCode::Down);
         }
         for size in [SMALL_SIZE, (164, 40)] {
-            for drawn in print("files, the last one", &app, size) {
-                assert_in_order(&drawn, &["file 48", "› file 49"]);
+            for drawn in print("knowledge, the last one", &app, size) {
+                assert_in_order(&drawn, &["spec 48", "› spec 49"]);
             }
         }
     }

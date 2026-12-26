@@ -88,40 +88,39 @@ fn the_header_as_drawn() {
     }
 }
 
-/// The sketch's rows of a state, at one of the widths. Its `knowledge` is
-/// still `files`, 4 columns shorter: at 60 the count keeps its word.
+/// The sketch's rows of a state, at one of the widths.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "A project",
         60,
-        "   ✹ Travis projects files factory settings   ◆ 3 waiting
+        "   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
 ────────────━━━━━━━━────────────────────────────────────────",
     ),
     (
         "A project",
         80,
-        "   ✹ Travis  projects  files  factory  settings         ◆ 3 waiting ^o   acme
+        "   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
 ─────────────━━━━━━━━───────────────────────────────────────────────────────────",
     ),
     (
         "A project",
         120,
-        "   ✹ Travis  projects  files  factory  settings                                                 ◆ 3 waiting ^o   acme",
+        "   ✹ Travis  projects  knowledge  factory  settings                                             ◆ 3 waiting ^o   acme",
     ),
     (
         "The lead's chat",
         80,
-        "   ✹ Travis  projects  files  factory  settings            ◆ 3 waiting   acme
+        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 3 waiting   acme
 ───━━━━━━━━─────────────────────────────────────────────────────────────────────",
     ),
     (
         "The factory page of forge-dev",
         80,
-        "   ✹ Travis  projects  files  factory  settings    ◆ 3 waiting ^o   forge-dev",
+        "   ✹ Travis  projects  knowledge  factory  settings   ◆ 3 waiting   forge-dev",
     ),
     (
         "The factory page of forge-dev",
         120,
-        "   ✹ Travis  projects  files  factory  settings                                    ◆ 3 waiting ^o   forge-dev / forge",
+        "   ✹ Travis  projects  knowledge  factory  settings                                ◆ 3 waiting ^o   forge-dev / forge",
     ),
 ];

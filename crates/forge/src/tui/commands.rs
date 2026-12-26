@@ -363,13 +363,13 @@ pub const COMMANDS: &[Command] = &[
         run: super::details::command,
     },
     Command {
-        name: "files",
+        name: "knowledge",
         also: &[],
         args: Args::None,
-        about: "open the factory's files",
+        about: "open what all projects share",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Files, Focus::Within)),
+        run: |app, _| Ok(app.show(Screen::Knowledge, Focus::Within)),
     },
     Command {
         name: "settings",
@@ -416,12 +416,12 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 10] = [
-    "esc, then ←/→ change the screen (the lead, projects, files, factory, settings); \
+    "esc, then ←/→ change the screen (the lead, projects, knowledge, factory, settings); \
      ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
     "a project has its chat, what it's about, and its cards in columns: the arrows move \
      between them, ⏎ opens one, and esc leads back, and then to all projects",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest",
-    "tab asks a bot from the projects, files, factory or settings, and on a card writes to \
+    "tab asks a bot from the projects, knowledge, factory or settings, and on a card writes to \
      its bot · ⇧tab hides the prompt on every screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
@@ -547,11 +547,11 @@ mod tests {
                 "workflow" => &["7", "feature"],
                 _ => &[],
             };
-            app.show(Screen::Files, Focus::Within);
+            app.show(Screen::Knowledge, Focus::Within);
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
             let did = !effects.is_empty()
-                || app.screen != Screen::Files
+                || app.screen != Screen::Knowledge
                 || app.dialog.is_some()
                 || note.is_some();
             assert!(did, "{}: does nothing", command.name);

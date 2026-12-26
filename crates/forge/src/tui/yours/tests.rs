@@ -390,7 +390,7 @@ fn nothing_happens_where_no_chat_shows_or_a_form_is_open() {
     let elsewhere: [Named<fn() -> App>; 5] = [
         ("the files", || {
             let mut app = of_bots(1000, &[990]);
-            app.show(Screen::Files, Focus::Within);
+            app.show(Screen::Knowledge, Focus::Within);
             app
         }),
         ("a chat that loads", || {

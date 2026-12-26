@@ -1,5 +1,5 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
-//! all projects, a project's pages, the files, the factory and the settings,
+//! all projects, a project's pages, the knowledge, the factory and the settings,
 //! so that you can ask a bot from wherever you are; on a card (`card_page`)
 //! it writes there. Here is where such a message goes, what it says it's
 //! about, and what came of it. Its keys are the composer's (`keys`), and it's
@@ -27,7 +27,7 @@ pub enum About {
     ProjectFile(u64),
     /// A card's own page: what you write there is said on the card.
     Card(u64),
-    Files,
+    Knowledge,
     /// The factory page's lists, on anything but a run: a bot or a routine
     /// has a name and no number.
     Factory,
@@ -49,7 +49,7 @@ impl About {
             Self::Projects
             | Self::ProjectFile(_)
             | Self::Card(_)
-            | Self::Files
+            | Self::Knowledge
             | Self::Factory
             | Self::Log
             | Self::Settings => None,
@@ -62,7 +62,7 @@ impl About {
             Self::Projects | Self::Project(_) | Self::ProjectFile(_) | Self::Card(_) => {
                 Screen::Projects
             }
-            Self::Files => Screen::Files,
+            Self::Knowledge => Screen::Knowledge,
             Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
         };
@@ -91,7 +91,7 @@ impl fmt::Display for About {
             Self::Projects
             | Self::Project(_)
             | Self::Card(_)
-            | Self::Files
+            | Self::Knowledge
             | Self::Factory
             | Self::Runs(Some(_))
             | Self::Settings => match self.picked() {
@@ -209,7 +209,7 @@ impl App {
                 Some(lit.map_or(About::Project(None), |lit| About::ProjectFile(lit.number)))
             }
             Screen::Card => self.board.open.map(About::Card),
-            Screen::Files => Some(About::Files),
+            Screen::Knowledge => Some(About::Knowledge),
             Screen::Factory => Some(match self.factory.part {
                 Part::Overview => match self.selected_run() {
                     Some(run) => About::Runs(Some(run.number)),
@@ -335,7 +335,7 @@ impl App {
             About::Card(card) => format!("#{card}"),
             About::Project(_) | About::ProjectFile(_) => self.current.clone(),
             About::Projects
-            | About::Files
+            | About::Knowledge
             | About::Factory
             | About::Runs(_)
             | About::Log

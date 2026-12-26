@@ -99,7 +99,16 @@ fn is_page_line(line: &str) -> bool {
         return false;
     };
     match page.split_once(" · ") {
-        None => ["projects", "board", "files", "factory", "settings"].contains(&page),
+        // `board` and `files` are an older TUI's.
+        None => [
+            "projects",
+            "board",
+            "knowledge",
+            "files",
+            "factory",
+            "settings",
+        ]
+        .contains(&page),
         Some(("projects", file)) if file.starts_with("file ") => {
             file.strip_prefix("file ").is_some_and(number)
         }
@@ -224,8 +233,9 @@ mod tests {
             assert_eq!(told("all", &asks), None, "{line}");
             assert_eq!(told("all", line), None, "{line}");
         }
-        // A TUI from before a project was one page (ADR 54) writes these.
-        for line in ["from board", "from board · #61"] {
+        // A TUI from before a project was one page (ADR 54) writes these, and
+        // one from before the tab was `knowledge` (ADR 55) the last.
+        for line in ["from board", "from board · #61", "from files"] {
             let stop = format!("@all stop\n{line}");
             assert_eq!(told("all", &stop), Some(Stop::Everyone), "{line}");
         }
@@ -247,6 +257,9 @@ mod tests {
             "@all stop\nfrom board · #",
             "@all stop\nfrom board · the export",
             "@all stop\nfrom files · log",
+            "@all stop\nfrom knowledge · 7",
+            "@all stop\nfrom knowledge · Glossary",
+            "@all stop\nfrom knowledge base",
             "@all stop\nfrom factory · run #x",
             "@all stop\nfrom the board",
             "@all stop\nfrom board\nfrom board",

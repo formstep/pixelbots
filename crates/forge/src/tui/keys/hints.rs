@@ -85,7 +85,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Factory => factory(app),
             Screen::Memory => memory(app),
             Screen::Settings => settings(app),
-            Screen::Files => files(app),
+            Screen::Knowledge => knowledge(app),
             Screen::Waiting => waiting(app),
             Screen::Projects => projects(app),
             // It has no list for the keys to be in.
@@ -230,7 +230,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
     let down = match screen {
         Screen::Chat => return in_a_chat(app),
         Screen::Factory => Some(app.factory.part.name()),
-        Screen::Files => Some("files"),
+        Screen::Knowledge => Some("documents"),
         Screen::Settings => Some("settings"),
         // They're a list, and nothing beside it to go around in.
         Screen::Projects
@@ -472,22 +472,22 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
     keys
 }
 
-/// In the Files screen's list: `space` pins the selected file or takes its
-/// pin off; `t` groups by folder or by what files are.
-fn files(app: &App) -> Vec<Hint> {
+/// In the Knowledge screen's list: `space` pins the selected document or
+/// takes its pin off; `t` groups by folder or by what the documents are.
+fn knowledge(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
-    let current = app.files.current();
+    let current = app.knowledge.current();
     if current.is_some() {
-        keys.push(Hint::new("↑/↓", "files"));
+        keys.push(Hint::new("↑/↓", "documents"));
     }
     keys.extend(hint::prompt(app));
-    if let Some(file) = current {
-        let pin = if file.pinned { "unpin" } else { "pin" };
+    if let Some(document) = current {
+        let pin = if document.pinned { "unpin" } else { "pin" };
         keys.push(Hint::new("space", pin));
-        if app.files.text().is_some_and(Result::is_ok) {
+        if app.knowledge.text().is_some_and(Result::is_ok) {
             keys.push(Hint::new("pgup/pgdn", "read"));
         }
-        let group = if app.files.folders {
+        let group = if app.knowledge.folders {
             "by what"
         } else {
             "by folder"

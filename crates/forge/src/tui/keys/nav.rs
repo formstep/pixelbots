@@ -28,7 +28,7 @@ impl App {
                 }
                 self.show_part(self.factory.part)
             }
-            Screen::Files => vec![Self::load_files()],
+            Screen::Knowledge => vec![Self::load_knowledge()],
             Screen::ProjectFiles => self.load_files_page(),
             Screen::Settings => self.load_settings(),
             Screen::About => self.load_about(),
@@ -99,10 +99,10 @@ impl App {
     }
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
-    /// on (down) or back (up): the file on the Files screen; a page of all
-    /// projects, or of a project's file; what a project is about; on the
-    /// factory page a page of what's picked, or of the selected run's steps;
-    /// else what was said on the open card or in the chat.
+    /// on (down) or back (up): a page of the document on the Knowledge
+    /// screen, of all projects, or of a project's file; what a project is
+    /// about; on the factory page a page of what's picked, or of the selected
+    /// run's steps; else what was said on the open card or in the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
@@ -114,7 +114,7 @@ impl App {
             Reading::page_back
         };
         match self.screen {
-            Screen::Files => self.read_on(by),
+            Screen::Knowledge => self.read_on(page),
             Screen::Projects => self.page_overview(by),
             Screen::Project => {}
             Screen::ProjectFiles => self.read_file_on(page),
@@ -162,9 +162,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{Focus, Msg, Screen};
-    use crate::tui::files::FilesMsg;
-    use crate::tui::files::tests::knowledge;
     use crate::tui::keys::tests::press;
+    use crate::tui::knowledge::KnowledgeMsg;
+    use crate::tui::knowledge::tests::knowledge;
     use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
 
@@ -181,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_move_the_files_file_on_its_screen_and_the_chat_anywhere_else() {
+    fn page_keys_read_the_document_on_its_screen_and_the_chat_anywhere_else() {
         let mut app = opened(100, (80, 24));
         press(&mut app, KeyCode::PageUp);
         let up = app.place.clone();
@@ -201,22 +201,24 @@ mod tests {
             "a screen with no text of its own pages the chat"
         );
 
-        app.show(Screen::Files, Focus::Within);
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.show(Screen::Knowledge, Focus::Within);
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok("a line\n".repeat(60)),
         }));
         press(&mut app, KeyCode::PageDown);
+        let on = app.knowledge.scroll;
         press(&mut app, KeyCode::PageDown);
+        assert!(app.knowledge.scroll > on && on > 0, "{on}");
         press(&mut app, KeyCode::PageUp);
-        assert_eq!((app.files.scroll, &app.place), (10, &up));
+        assert_eq!((app.knowledge.scroll, &app.place), (on, &up));
         for _ in 0..20 {
             press(&mut app, KeyCode::PageDown);
         }
-        let end = app.files.scroll;
+        let end = app.knowledge.scroll;
         assert!(end < 60, "never past its end, so pgup moves at once: {end}");
         press(&mut app, KeyCode::PageUp);
-        assert_eq!(app.files.scroll, end - 10);
+        assert!(app.knowledge.scroll < end);
     }
 }

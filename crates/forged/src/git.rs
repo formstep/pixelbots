@@ -221,16 +221,30 @@ pub struct LastCommit {
     pub run: Option<u64>,
 }
 
-/// The most commits [`last_commits`] looks through.
-const LAST_COMMITS: &str = "--max-count=2000";
-
 /// The last commit that changed each file in `folder`, a folder relative to
 /// `dir` (itself anywhere inside a repo), by path relative to `dir`, in one
-/// `git log`; empty if git can't say. `env` must come from [`safe_env`].
+/// `git log` of at most 2000 commits; empty if git can't say. `env` must
+/// come from [`safe_env`].
 pub async fn last_commits(
     dir: &Path,
     env: &[(String, String)],
     folder: &str,
+) -> HashMap<String, LastCommit> {
+    commits_of(dir, env, folder, "--max-count=2000").await
+}
+
+/// As [`last_commits`], of the one file `path`: git stops at the newest, so
+/// a long history isn't walked to its start.
+pub async fn last_commit(dir: &Path, env: &[(String, String)], path: &str) -> Option<LastCommit> {
+    let mut found = commits_of(dir, env, path, "--max-count=1").await;
+    found.remove(path)
+}
+
+async fn commits_of(
+    dir: &Path,
+    env: &[(String, String)],
+    path: &str,
+    most: &str,
 ) -> HashMap<String, LastCommit> {
     let format = "--format=%x01%an%x00%at%x00%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
     // Names as they are, not quoted with octal escapes; a name git still
@@ -240,12 +254,14 @@ pub async fn last_commits(
         "core.quotePath=false",
         "--literal-pathspecs",
         "log",
-        LAST_COMMITS,
+        most,
+        // Git names no file of a merge, so it can't be a file's last commit.
+        "--no-merges",
         "--relative",
         "--name-only",
         format,
         "--",
-        folder,
+        path,
     ];
     let Ok(out) = git(dir, env, &args).await else {
         return HashMap::new();
@@ -253,7 +269,7 @@ pub async fn last_commits(
     let mut found = HashMap::new();
     for commit in out.split('\u{1}') {
         let mut lines = commit.lines();
-        let Some(made) = lines.next().and_then(last_commit) else {
+        let Some(made) = lines.next().and_then(made_by) else {
             continue;
         };
         for path in lines.filter(|l| !l.is_empty()) {
@@ -265,8 +281,8 @@ pub async fn last_commits(
     found
 }
 
-/// A commit as `last_commits` prints it: `<author>\0<time>\0<runs>`.
-fn last_commit(line: &str) -> Option<LastCommit> {
+/// A commit as `commits_of` has git print it: `<author>\0<time>\0<runs>`.
+fn made_by(line: &str) -> Option<LastCommit> {
     let mut fields = line.split('\0');
     let author = fields.next().filter(|a| !a.is_empty())?.to_string();
     let at: i64 = fields.next()?.trim().parse().ok()?;

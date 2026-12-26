@@ -8,11 +8,11 @@
 
 use super::tests::{FIXTURES, Fixture, keys, on, runs};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
-use crate::tui::files::FilesMsg;
-use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
 use crate::tui::keys::tests::{press, run, with_bots};
+use crate::tui::knowledge::KnowledgeMsg;
+use crate::tui::knowledge::tests::{knowledge, of_the_project};
 use crate::tui::overview::tests as overview;
 use crate::tui::project::tests::forty;
 use crate::tui::settings::lines::tests::{on_factory, project};
@@ -359,45 +359,48 @@ const WALKED: &[Fixture] = &[
         app.bots = (1..=12).map(named).collect();
         app
     }),
-    ("40 files", many_files),
+    ("40 documents", many_documents),
     ("40 files of a project", many_project_files),
-    ("40 files, every one pinned", || {
-        let mut app = many_files();
-        for file in app.files.list.as_mut().expect("files listed") {
-            file.pinned = true;
+    ("40 documents, every one pinned", || {
+        let mut app = many_documents();
+        for document in app.knowledge.list.as_mut().expect("documents listed") {
+            document.pinned = true;
         }
         app
     }),
-    ("3 files, every one pinned", || {
+    ("3 documents, every one pinned", || {
         let mut listed = knowledge();
-        for file in &mut listed {
-            file.pinned = true;
+        for document in &mut listed {
+            document.pinned = true;
         }
-        files(listed)
+        documents(listed)
     }),
-    ("one file, by folder", || {
-        let mut app = files(knowledge());
-        app.files.list.as_mut().expect("files listed").truncate(1);
-        app.files.folders = true;
-        app
-    }),
-    ("3 files, by folder", || {
-        let mut app = files(knowledge());
-        app.files.folders = true;
-        app
-    }),
-    ("3 files and one brought in", || {
+    ("one document, by folder", || {
         let mut listed = knowledge();
-        let kind = forge_proto::ArtifactKind::Image;
-        listed.push(file(4, kind, "The checkout", "knowledge/checkout.png"));
-        files(listed)
+        listed.truncate(1);
+        let mut app = documents(listed);
+        app.knowledge.folders = true;
+        app
     }),
+    ("5 documents, by folder", || {
+        let mut app = documents(with_the_projects());
+        app.knowledge.folders = true;
+        app
+    }),
+    ("5 documents", || documents(with_the_projects())),
 ];
+
+/// The factory's three documents and the main project's two.
+fn with_the_projects() -> Vec<ArtifactInfo> {
+    let mut listed = knowledge();
+    listed.extend(of_the_project("shop"));
+    listed
+}
 
 /// The test above is content with a row any of the footer's keys brings
 /// into view in either direction; here `↓` alone does, and `↑` alone.
 #[test]
-fn walking_settings_and_files_either_way_shows_every_row_of_the_list() {
+fn walking_settings_and_documents_either_way_shows_every_row_of_the_list() {
     for (name, fixture) in WALKED {
         for on in [false, true] {
             let (tall, _) = panes(&app(*fixture, on, TALL), TALL);
@@ -459,7 +462,7 @@ const TALL_FIXTURES: &[Fixture] = &[
     ("40 runs, one of 40 steps", many_runs),
     ("30 routines", many_routines),
     ("a log of 60 events", long_log),
-    ("40 files", many_files),
+    ("40 documents", many_documents),
     ("40 files of a project", many_project_files),
     ("40 memories", many_memories),
     ("settings with 12 of each part", full_settings),
@@ -620,34 +623,34 @@ fn long_log() -> App {
     app
 }
 
-/// The Files screen with `listed`, its keys in the list.
-fn files(listed: Vec<ArtifactInfo>) -> App {
-    let mut app = on(Screen::Files, Focus::Within);
-    app.update(Msg::Files(FilesMsg::Listed(listed)));
+/// The Knowledge screen with `listed`, its keys in the list.
+fn documents(listed: Vec<ArtifactInfo>) -> App {
+    let mut app = on(Screen::Knowledge, Focus::Within);
+    app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
     app
 }
 
-/// 40 files, the selected one's text longer than the screen.
-fn many_files() -> App {
+/// 40 documents, the selected one's text longer than the screen.
+fn many_documents() -> App {
     use forge_proto::ArtifactKind;
-    let file = |id| ArtifactInfo {
+    let document = |id| ArtifactInfo {
         id,
         kind: if id % 2 == 0 {
             ArtifactKind::Decision
         } else {
             ArtifactKind::Brief
         },
-        title: format!("file {id}"),
-        path: Some(format!("knowledge/briefs/file-{id}.md")),
+        title: format!("document {id}"),
+        path: format!("knowledge/briefs/document-{id}.md"),
         pinned: false,
         by: Some("Onur".into()),
         run: Some(id),
         at_ms: Some(1_765_022_400_000),
     };
-    let mut app = files((1..=40).map(file).collect());
+    let mut app = documents((1..=40).map(document).collect());
     let text: Vec<String> = (1..=60).map(long).collect();
-    let id = app.files.current().expect("a file selected").id;
-    app.update(Msg::Files(FilesMsg::Shown {
+    let id = app.knowledge.current().expect("a document selected").id;
+    app.update(Msg::Knowledge(KnowledgeMsg::Shown {
         id,
         text: Ok(text.join("\n")),
     }));

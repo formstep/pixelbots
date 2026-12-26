@@ -1,23 +1,23 @@
-//! The Files screen (spec §10.2, mockup `Files`): the files grouped by what
-//! they are, each with who made it and when, or by folder; and the
-//! selected one beside them, or under them where the terminal is narrow.
-//! A file's path, its run and that it isn't committed yet show with the
-//! Files screen's details (spec §17.1).
+//! The Knowledge screen (spec §10.2, ADR 55): the documents grouped by what
+//! they are, each with who made it and when, or by folder; and the selected
+//! one beside them, or under them where the terminal is narrow. A document's
+//! path, its run and that it isn't committed yet show with the Knowledge
+//! screen's details (spec §17.1).
 
 use super::chrome::{edge, hrule};
 use super::links::note_links;
 use super::panes::{Listing, Shown};
+use super::reading::{Reading, Whole};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{tail_cut, wrap, wrap_whole};
+use super::text::{tail_cut, whole_parts, wrap, wrap_under, wrap_whole};
 use super::words::Words;
 use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
-use crate::tui::files::{Collection, kind_name};
-use crate::tui::spots::{List, Listed, Pane, Target};
-use crate::tui::wheel;
+use crate::tui::knowledge::{Group, kind_name, placed};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
-use forge::text::clean;
+use forge::text::{clean, one_line};
 use forge::when::day;
 use forge_proto::ArtifactInfo;
 use ratatui::Frame;
@@ -26,26 +26,26 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::path::Path;
 
-/// The list's width when the file stands beside it.
+/// The list's width when the document stands beside it.
 const LIST: u16 = 64;
-/// The widest a file's text runs, so it reads in one sweep on a wide
+/// The widest a document's text runs, so it reads in one sweep on a wide
 /// terminal.
 const READABLE: usize = 100;
-/// The rows a file's head leaves its text, however long its title: what's
+/// The rows a document's head leaves its text, however long its title: what's
 /// above it, a line, and what's below.
 const TEXT: usize = 3;
 
-pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let tab = &app.files;
-    let level = app.details.level(Screen::Files);
+pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let tab = &app.knowledge;
+    let level = app.details.level(Screen::Knowledge);
     let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(app, t, area, level);
     if tab.list.is_none() {
-        let loading = Row::text(0, "Loading the files…", t.muted);
+        let loading = Row::text(0, "Loading the documents…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
         let listing = listing(app, t, list.width, level);
-        listing.draw(frame, app, t, List::Files, list);
+        listing.draw(frame, app, t, List::Knowledge, list);
         let read = detail_rows(app, t, detail, level, &listing.shown(list.height));
         paint_targets(frame, &app.spots, detail, &read);
         note_links(app, t, detail, &read);
@@ -53,15 +53,15 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
     if beside {
         edge(frame, rule);
-    } else if tab.list.is_some() {
+    } else if rule.height > 0 {
         hrule(frame, t, rule);
     }
 }
 
-/// The list, what stands beside or under it, and the selected file, in
+/// The list, what stands beside or under it, and the selected document, in
 /// the screen's `area`, under a blank row where the terminal is tall.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
-    let tab = &app.files;
+    let tab = &app.knowledge;
     let pad = Constraint::Length(u16::from(super::roomy(app, area)));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
@@ -69,12 +69,13 @@ fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     } else if tab.list.is_none() {
         [body, Rect::ZERO, Rect::ZERO]
     } else {
-        // The list keeps what it needs, up to half; the file goes below.
+        // The list keeps what it needs, up to half; the document goes below.
         let listed = listing(app, t, body.width, level).rows.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
         Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
-            Constraint::Length(1),
+            // Without a list there's nothing to set the text off from.
+            Constraint::Length(wanted.min(1)),
             Constraint::Min(0),
         ])
         .areas(body)
@@ -82,28 +83,27 @@ fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     [list, rule, inside(detail)]
 }
 
-/// The most rows of the selected file you can have read past in a Files
-/// screen `area` large: its last row is then in sight.
-pub(super) fn read_most(app: &App, area: Rect) -> usize {
-    let tab = &app.files;
+/// Which rows of the selected document's text show in a Knowledge screen
+/// `area` large.
+pub(super) fn reading(app: &App, area: Rect) -> Reading {
+    let tab = &app.knowledge;
     let (Some(a), Some(Ok(text))) = (tab.current(), tab.text()) else {
-        return 0;
+        return Whole::new(Vec::new(), Vec::new()).reading(0, 0);
     };
     // Where things are doesn't depend on their colours.
     let t = Theme::plain();
-    let level = app.details.level(Screen::Files);
+    let level = app.details.level(Screen::Knowledge);
     let [list, _, detail] = panes(app, &t, area, level);
     let shown = listing(app, &t, list.width, level).shown(list.height);
     let head = head_rows(app, a, &t, detail, level, &shown).len();
-    // One row says what's above.
-    let room = usize::from(detail.height).saturating_sub(head + 1);
-    let all = text_rows(app, a.path.as_deref(), text, &t, usize::from(detail.width)).len();
-    if all <= room + 1 { 0 } else { all - room }
+    let room = usize::from(detail.height).saturating_sub(head);
+    let text = text_rows(app, &a.path, text, &t, usize::from(detail.width));
+    Whole::new(text, Vec::new()).reading(room, tab.scroll)
 }
 
 /// The list, in a pane `width` wide.
 fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
-    let tab = &app.files;
+    let tab = &app.knowledge;
     let across = width;
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
@@ -115,40 +115,31 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
         if Some(a.id) == selected {
             picked = rows.len()..rows.len() + 1;
             let row = line(name, &made, t.strong, t.muted, width);
-            let row = row.marked(PICKED, t.accent).on(Listed::File(a.id));
+            let row = row.marked(PICKED, t.accent).on(Listed::Document(a.id));
             rows.push(row.fill(0, across, t.picked));
         } else {
             let row = line(name, &made, t.text, t.muted, width);
-            rows.push(row.on(Listed::File(a.id)));
+            rows.push(row.on(Listed::Document(a.id)));
         }
     };
     let ordered = tab.ordered();
     if tab.folders {
         let mut folder = None;
         for a in &ordered {
-            let (dir, name) = match a.path.as_deref() {
-                Some(path) => path
-                    .rsplit_once('/')
-                    .map_or(("", path), |(dir, name)| (dir, name)),
-                None => ("kept by Forge", a.title.as_str()),
-            };
+            let (dir, name) = placed(a);
             if folder != Some(dir) {
                 folder = Some(dir);
                 if !rows.is_empty() {
                     rows.push(Row::blank());
                 }
-                let dir = tail_cut(&format!("{}/", clean(dir)), width);
+                let dir = tail_cut(&format!("{}/", clean(dir.path)), width);
                 rows.push(Row::text(MARGIN, dir, t.strong));
             }
             item(&mut rows, a, name);
         }
     } else {
-        // No Code group until Git is built: its tab is hidden till then.
-        for collection in Collection::ALL {
-            let mut mine = ordered
-                .iter()
-                .filter(|a| Collection::of(a) == collection)
-                .peekable();
+        for group in Group::ALL {
+            let mut mine = ordered.iter().filter(|a| Group::of(a) == group).peekable();
             // Nothing in it: no heading for it.
             if mine.peek().is_none() {
                 continue;
@@ -156,7 +147,7 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
             if !rows.is_empty() {
                 rows.push(Row::blank());
             }
-            rows.push(Row::text(MARGIN, collection.name(), t.strong));
+            rows.push(Row::text(MARGIN, group.name(), t.strong));
             for a in mine {
                 item(&mut rows, a, &a.title);
             }
@@ -170,10 +161,10 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
     }
 }
 
-/// One file in the list: its `name`, and `made`, who made it and when, at
-/// the right edge.
+/// One document in the list: its `name`, and `made`, who made it and when, at
+/// the right edge: as many of those facts as fit in half of it.
 fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row {
-    let made = tail_cut(made, width / 2);
+    let made = whole_parts(made, width / 2);
     let name = tail_cut(&clean(name), width.saturating_sub(wide(&made) + 2));
     let gap = width.saturating_sub(wide(&name) + wide(&made));
     Row::new(
@@ -186,7 +177,7 @@ fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row
     )
 }
 
-/// Who made a file and when, as far as Forge knows; with details, in which
+/// Who made a document and when, as far as Forge knows; with details, in which
 /// run too, or that its file isn't committed yet.
 fn made(app: &App, a: &ArtifactInfo, level: Level) -> String {
     let when = a.at_ms.map(|at| day(at, app.now_ms));
@@ -197,17 +188,16 @@ fn made(app: &App, a: &ArtifactInfo, level: Level) -> String {
     if let Some(when) = when {
         parts.push(when);
     }
-    if parts.is_empty() && level == Level::Details && a.path.is_some() {
+    if parts.is_empty() && level == Level::Details {
         return "not committed".into();
     }
     parts.join(" · ")
 }
 
-/// The selected file: its title, what it is, and its text from where you've
-/// read to; with details, where it is too. What its line in the list has
-/// `shown` isn't said again.
+/// The selected document: its head, and its text from where you've read to.
+/// What its line in the list has `shown` isn't said again.
 fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) -> Vec<Row> {
-    let tab = &app.files;
+    let tab = &app.knowledge;
     let width = usize::from(area.width);
     let height = usize::from(area.height);
     let Some(a) = tab.current() else {
@@ -221,30 +211,16 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
     };
     let mut rows = head_rows(app, a, t, area, level, shown);
     match tab.text() {
-        None => rows.push(Row::text(0, "Loading…", t.muted)),
-        Some(Err(why)) => rows.extend(
-            wrap(&clean(why), width)
-                .into_iter()
-                .map(|l| Row::text(0, l, t.muted)),
-        ),
+        None => rows.push(Row::text(0, "loading…", t.muted)),
+        Some(Err(why)) => {
+            let why = format!("can't read it: {}", one_line(why));
+            let lines = wrap_under("× ", &why, width).into_iter();
+            rows.extend(lines.map(|line| Row::text(0, line, t.bad)));
+        }
         Some(Ok(text)) => {
-            let lines = text_rows(app, a.path.as_deref(), text, t, width);
-            let room = height.saturating_sub(rows.len()).max(1);
-            let page = wheel::page(room);
-            let from = tab.scroll.min(lines.len().saturating_sub(1));
-            let more = lines.len().saturating_sub(from + room);
-            let take = if more > 0 { room - 1 } else { room };
-            if from > 0 {
-                let above = format!("… {from} lines above · pgup");
-                rows.push(Row::text(0, above, t.muted).on(Target::More(-page)));
-            }
-            let take = take.saturating_sub(usize::from(from > 0));
-            let more = lines.len().saturating_sub(from + take);
-            rows.extend(lines.into_iter().skip(from).take(take));
-            if more > 0 {
-                let below = format!("… {more} more lines · pgdn");
-                rows.push(Row::text(0, below, t.muted).on(Target::More(page)));
-            }
+            let text = Whole::new(text_rows(app, &a.path, text, t, width), Vec::new());
+            let size = (width, height.saturating_sub(rows.len()));
+            rows.extend(text.rows(tab.scroll, size, t));
         }
     }
     rows.truncate(height);
@@ -254,17 +230,9 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
 /// The text of the file at `path` in rows: what it marks up drawn as in the
 /// chat, or as it is when it isn't Markdown. A project's file has its name
 /// for a path.
-pub(super) fn text_rows(
-    app: &App,
-    path: Option<&str>,
-    text: &str,
-    t: &Theme,
-    width: usize,
-) -> Vec<Row> {
+pub(super) fn text_rows(app: &App, path: &str, text: &str, t: &Theme, width: usize) -> Vec<Row> {
     let text = clean(text);
-    let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
-    // What a run made and Forge keeps has no file: it's a bot's text.
-    if !path.is_none_or(marked) {
+    if Path::new(path).extension().is_none_or(|e| e != "md") {
         let lines = text.lines().flat_map(|l| wrap_whole(&[(l, t.text)], width));
         return lines
             .map(|(line, broken)| Row::line(line).broken(broken))
@@ -280,9 +248,10 @@ pub(super) fn text_rows(
     words.page()
 }
 
-/// What the selected file is, over its text: its title, then its kind where
-/// the title doesn't name it, and who made it and when, unless its line in the
-/// list has `shown` that whole; with details, where it is too.
+/// What the selected document is, over its text: its title, then its kind
+/// while it's pinned, as else its group says it, and who made it and when,
+/// unless its line in the list has `shown` that whole; with details, where it
+/// is too.
 fn head_rows(
     app: &App,
     a: &ArtifactInfo,
@@ -297,18 +266,18 @@ fn head_rows(
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
         .collect();
-    let kind = Some(kind_name(a.kind)).filter(|kind| !a.title.eq_ignore_ascii_case(kind));
-    let made = Some(made(app, a, level)).filter(|made| !shown.says(made));
+    let kind = kind_name(a.kind).filter(|_| a.pinned);
+    let made = Some(made(app, a, level)).filter(|made| !made.is_empty() && !shown.says(made));
     let facts = kind.into_iter().chain(made.as_deref());
-    let facts = facts.chain(a.pinned.then_some("pinned"));
     let facts = facts.collect::<Vec<_>>().join(" · ");
-    let place = a.path.as_deref().filter(|_| level == Level::Details);
-    let lines = [Some(facts), place.map(clean)];
-    let lines = lines.into_iter().flatten().filter(|line| !line.is_empty());
-    let lines: Vec<String> = lines.collect();
-    let mut whole: Vec<String> = lines.iter().flat_map(|line| wrap(line, width)).collect();
+    let facts = Some(facts).filter(|facts| !facts.is_empty());
+    let place = (level == Level::Details).then(|| clean(&a.path));
+    let lines = facts.iter().chain(&place);
+    let mut whole: Vec<String> = lines.flat_map(|line| wrap(line, width)).collect();
     if rows.len() + whole.len() + 1 > most {
-        whole = lines.iter().map(|line| tail_cut(line, width)).collect();
+        let facts = facts.map(|facts| whole_parts(&facts, width));
+        let place = place.map(|place| tail_cut(&place, width));
+        whole = facts.into_iter().chain(place).collect();
     }
     rows.extend(whole.into_iter().map(|line| Row::text(0, line, t.muted)));
     rows.push(Row::blank());
@@ -320,15 +289,15 @@ fn head_rows(
 mod tests {
     use super::super::tests::screen;
     use crate::tui::app::{Focus, Msg, Screen};
-    use crate::tui::files::FilesMsg;
-    use crate::tui::files::tests::knowledge;
     use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::knowledge::KnowledgeMsg;
+    use crate::tui::knowledge::tests::knowledge;
     use crate::tui::spots::Target;
     use ratatui::crossterm::event::KeyCode;
 
-    fn on_files() -> crate::tui::app::App {
+    fn on_knowledge() -> crate::tui::app::App {
         let mut app = with_bots();
-        app.show(Screen::Files, Focus::Navigating);
+        app.show(Screen::Knowledge, Focus::Navigating);
         app
     }
 
@@ -336,10 +305,10 @@ mod tests {
     /// drawn without the letters of an escape, as the file's name is.
     #[test]
     fn a_folder_is_drawn_clean() {
-        let mut app = on_files();
+        let mut app = on_knowledge();
         let mut listed = knowledge();
-        listed[0].path = Some("know\u{1b}[2Jledge/GLOSSARY.md".into());
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        listed[0].path = "know\u{1b}[2Jledge/GLOSSARY.md".into();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('t'));
         let shot = screen(&app, 80, 24);
@@ -349,8 +318,8 @@ mod tests {
 
     #[test]
     fn the_last_file_by_folder_hides_no_row_of_a_list_that_fits() {
-        let mut app = on_files();
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        let mut app = on_knowledge();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('t'));
         for _ in 0..3 {
@@ -362,41 +331,41 @@ mod tests {
         let first = rows.iter().position(|row| *row == "knowledge/");
         let picked = rows.iter().position(|row| row.starts_with("› "));
         assert!(first.is_some() && first < picked, "{shot}");
-        // The last file is the list's last row: no file follows it.
-        let next = rows[picked.expect("a selected file") + 1];
+        // The last document is the list's last row: none follows it.
+        let next = rows[picked.expect("a selected document") + 1];
         assert!(next.starts_with('─'), "{next}:\n{shot}");
     }
 
-    /// A group's name with nothing under it would take rows from the file
+    /// A group's name with nothing under it would take rows from the document
     /// below, and say nothing.
     #[test]
-    fn a_group_with_no_files_isnt_named() {
-        let mut app = on_files();
+    fn a_group_with_no_documents_isnt_named() {
+        let mut app = on_knowledge();
         let mut listed = knowledge();
-        for file in &mut listed {
-            file.pinned = true;
+        for document in &mut listed {
+            document.pinned = true;
         }
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         let shot = screen(&app, 80, 24);
         assert!(shot.lines().any(|row| row.trim() == "Pinned"), "{shot}");
-        for group in ["Knowledge", "Made by runs", "Brought in"] {
+        for group in ["Documents", "Decisions", "Specs"] {
             assert!(!shot.contains(group), "{group}:\n{shot}");
         }
-        app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 80, 24);
         assert!(shot.contains("its specs show here once it has"), "{shot}");
-        assert!(!shot.contains("↑/↓ files"), "no key of a list: {shot}");
+        assert!(!shot.contains("↑/↓ documents"), "no key of a list: {shot}");
     }
 
     #[test]
-    fn files_are_grouped_by_what_they_are_with_who_made_them() {
-        let mut app = on_files();
+    fn documents_are_grouped_by_what_they_are_with_who_made_them() {
+        let mut app = on_knowledge();
         let shot = screen(&app, 164, 40);
-        assert!(shot.contains("Loading the files…"), "{shot}");
+        assert!(shot.contains("Loading the documents…"), "{shot}");
         let mut listed = knowledge();
         listed[1].pinned = true;
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 2,
             text: Ok("# Use SQLite\n\nOne writer thread.".into()),
         }));
@@ -405,40 +374,41 @@ mod tests {
             "Pinned",
             "› Use SQLite",
             "Onur · dec 6",
-            "Knowledge",
+            "Documents",
             "Glossary",
+            "Specs",
             "CSV export",
-            "decision · pinned",
+            "decision",
             "One writer thread.",
-            "↓ files",
+            "↓ documents",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         let made = shot.matches("Onur · dec 6").count();
-        assert_eq!(made, 3, "once for each file, picked or not: {shot}");
-        assert!(!shot.contains("isn't in this version yet"), "{shot}");
+        assert_eq!(made, 3, "once for each document, picked or not: {shot}");
         assert!(
-            !shot.contains("Git screen"),
-            "no Code group till Git: {shot}"
+            !shot.contains("Decisions"),
+            "its only one is pinned: {shot}"
         );
-        // A file's path and its run show with the details.
+        // A document's path and its run show with the details.
         for folded in ["run #12", "knowledge/adr/0001-sqlite.md"] {
             assert!(!shot.contains(folded), "{folded}:\n{shot}");
         }
         app.switch_details();
         let shot = screen(&app, 164, 40);
-        for said in [
-            "Onur · run #12 · dec 6",
-            "decision · pinned",
-            "knowledge/adr/0001-sqlite.md",
-        ] {
+        for said in ["Onur · run #12 · dec 6", "knowledge/adr/0001-sqlite.md"] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         app.switch_details();
 
         press(&mut app, KeyCode::Down);
         let shot = screen(&app, 164, 40);
-        for said in ["↑/↓ files", "space unpin", "pgup/pgdn read", "t by folder"] {
+        for said in [
+            "↑/↓ documents",
+            "space unpin",
+            "pgup/pgdn read",
+            "t by folder",
+        ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         press(&mut app, KeyCode::Char('t'));
@@ -453,14 +423,46 @@ mod tests {
         }
     }
 
-    /// Who made a file and when, its line says, and its head where that's
-    /// cut there.
+    /// What kind of document it is, its group says; under `Pinned` its head
+    /// does, but for the glossary, whose title does.
     #[test]
-    fn who_made_a_file_is_said_whole_once() {
-        let mut app = on_files();
+    fn only_a_pinned_documents_head_says_its_kind() {
+        use crate::tui::knowledge::tests::of_the_project;
+        for (at, kind) in [
+            (0, None),
+            (1, Some("decision")),
+            (2, Some("spec")),
+            (3, Some("document")),
+            (4, Some("document")),
+        ] {
+            for pinned in [false, true] {
+                let mut listed = knowledge();
+                listed.extend(of_the_project("shop"));
+                listed[at].pinned = pinned;
+                let (id, title) = (listed[at].id, listed[at].title.clone());
+                let mut app = on_knowledge();
+                app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
+                app.pick_document(id);
+                let shot = screen(&app, 164, 40);
+                let beside = shot.lines().filter_map(|row| row.split_once('│'));
+                let beside: Vec<&str> = beside.map(|(_, row)| row.trim()).collect();
+                let head = beside.iter().skip_while(|row| row.is_empty());
+                let head: Vec<&str> = head.take_while(|row| !row.is_empty()).copied().collect();
+                let kind = kind.filter(|_| pinned);
+                let wanted = [title.as_str()].into_iter().chain(kind);
+                assert_eq!(head, wanted.collect::<Vec<_>>(), "{pinned}: {shot}");
+            }
+        }
+    }
+
+    /// Who made a document and when, its line says, and its head where
+    /// that's cut there.
+    #[test]
+    fn who_made_a_document_is_said_whole_once() {
+        let mut app = on_knowledge();
         let mut listed = knowledge();
         listed[0].by = Some("documentation-writer-of-shop".into());
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         let whole = "documentation-writer-of-shop · dec 6";
         for (width, height) in [(110, 30), (164, 40), (80, 24)] {
             let shot = screen(&app, width, height);
@@ -469,7 +471,7 @@ mod tests {
         // It wraps there, rather than being cut again.
         let mut listed = knowledge();
         listed[0].by = Some("documentation-writer-of-the-shop".into());
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         let shot = screen(&app, 110, 30);
         let head = shot.lines().filter_map(|row| row.split_once('│'));
         let head: Vec<&str> = head.flat_map(|(_, row)| row.split_whitespace()).collect();
@@ -477,35 +479,34 @@ mod tests {
         assert!(head.join(" ").contains(whole), "{shot}");
     }
 
-    /// However long a file's name and path are, a line of its text and what
-    /// more there is of it stay in a small window, also further down.
+    /// However long a document's title and path are, a line of its text and
+    /// what more there is of it stay in a small window, also further down.
     #[test]
-    fn a_files_head_leaves_room_for_its_text() {
+    fn a_documents_head_leaves_room_for_its_text() {
         let mut long = knowledge().remove(0);
         long.title = "how the shop keeps ".repeat(4);
-        long.path = Some(format!(
-            "knowledge/{}orders.md",
-            "of-the-web-shop/".repeat(5)
-        ));
+        long.path = format!("knowledge/{}orders.md", "of-the-web-shop/".repeat(5));
         long.by = Some("documentation-writer".into());
         let files = (1..=15).map(|id| forge_proto::ArtifactInfo { id, ..long.clone() });
         let files: Vec<_> = files.collect();
         let text: Vec<String> = (1..=40).map(|n| format!("- line {n} of it")).collect();
         for (width, height) in [(60, 20), (66, 20), (80, 20), (80, 24)] {
-            let mut app = on_files();
+            let mut app = on_knowledge();
             app.switch_details();
             app.update(Msg::Resized { width, height });
-            app.update(Msg::Files(FilesMsg::Listed(files.clone())));
-            app.update(Msg::Files(FilesMsg::Shown {
+            app.update(Msg::Knowledge(KnowledgeMsg::Listed(files.clone())));
+            app.update(Msg::Knowledge(KnowledgeMsg::Shown {
                 id: 1,
                 text: Ok(text.join("\n")),
             }));
             let top = screen(&app, width, height);
             assert!(top.contains("• line 1 of it"), "{width}: {top}");
             assert!(top.contains("more lines · pgdn"), "{width}: {top}");
-            // Where the path has a row, `…` says that it goes on.
+            // Where the path has a row and isn't whole, `…` says so.
             let path = top.lines().find(|row| row.starts_with("   knowledge/"));
-            assert!(path.is_none_or(|row| row.ends_with('…')), "{width}: {top}");
+            let cut = path.is_some_and(|row| row.ends_with('…'));
+            let whole = top.contains("orders.md");
+            assert!(path.is_none() || cut || whole, "{width}: {top}");
             press(&mut app, KeyCode::PageDown);
             let down = screen(&app, width, height);
             for said in ["of it\n", "lines above · pgup", "more lines · pgdn"] {
@@ -514,26 +515,26 @@ mod tests {
         }
     }
 
-    /// Files out of view are counted under those in it, and only then.
+    /// Documents out of view are counted under those in it, and only then.
     #[test]
-    fn a_file_out_of_view_is_counted() {
+    fn a_document_out_of_view_is_counted() {
         use crate::tui::mouse::tests::click_on;
-        let mut app = on_files();
+        let mut app = on_knowledge();
         app.update(Msg::Resized {
             width: 80,
             height: 24,
         });
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         assert!(!screen(&app, 80, 24).contains(" more"));
         let one = knowledge().remove(1);
         let many = (10..50).map(|id| forge_proto::ArtifactInfo { id, ..one.clone() });
-        app.update(Msg::Files(FilesMsg::Listed(many.collect())));
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(many.collect())));
         for (width, height) in [(60, 20), (80, 24), (164, 40)] {
             let shot = screen(&app, width, height);
             assert!(shot.contains("↓ ") && shot.contains(" more"), "{shot}");
         }
         // A click on the count goes on to them, and back.
-        let picked = |app: &crate::tui::app::App| app.files.current().map(|a| a.id);
+        let picked = |app: &crate::tui::app::App| app.knowledge.current().map(|a| a.id);
         let first = picked(&app);
         click_on(&mut app, " more");
         assert!(picked(&app) > first);
@@ -547,11 +548,11 @@ mod tests {
     }
 
     #[test]
-    fn narrow_the_file_goes_under_the_list_and_reads_on() {
-        let mut app = on_files();
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+    fn narrow_the_document_goes_under_the_list_and_reads_on() {
+        let mut app = on_knowledge();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let long = (1..=60).fold(String::new(), |all, n| all + &format!("line {n}\n"));
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(long),
         }));
@@ -569,21 +570,78 @@ mod tests {
         }
         press(&mut app, KeyCode::PageDown);
         let shot = screen(&app, 90, 26);
-        assert!(shot.contains("10 lines above · pgup"), "{shot}");
-        assert!(shot.contains("line 11"), "{shot}");
+        assert!(shot.contains(" lines above · pgup"), "{shot}");
         assert!(!shot.contains("line 1\n"), "{shot}");
     }
 
-    /// A file nobody committed yet shows its title and text; that it isn't
-    /// committed, and where it is, show with the details.
+    /// A page goes on by what shows, however little that is.
     #[test]
-    fn that_a_file_isnt_committed_shows_with_the_details() {
-        let mut app = on_files();
+    fn paging_through_a_document_shows_every_line_on_and_back() {
+        const LINES: usize = 60;
+        for (width, height) in [(60, 20), (80, 24), (164, 44)] {
+            let mut app = on_knowledge();
+            app.update(Msg::Resized { width, height });
+            app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
+            let lines: Vec<String> = (1..=LINES).map(|n| format!("- line {n}.")).collect();
+            let text = Ok(lines.join("\n"));
+            app.update(Msg::Knowledge(KnowledgeMsg::Shown { id: 1, text }));
+            for (key, last) in [(KeyCode::PageDown, LINES), (KeyCode::PageUp, 1)] {
+                let mut seen = String::new();
+                for _ in 0..LINES {
+                    seen += &screen(&app, width, height);
+                    press(&mut app, key);
+                }
+                for n in 1..=LINES {
+                    assert!(seen.contains(&format!("line {n}.")), "{width}, {key}: {n}");
+                }
+                let end = screen(&app, width, height);
+                assert!(end.contains(&format!("line {last}.")), "{end}");
+            }
+        }
+    }
+
+    /// Without a list there's no rule to set the page off from it.
+    #[test]
+    fn with_nothing_to_list_the_page_starts_under_the_header() {
+        let mut app = on_knowledge();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
+        for (width, height) in [(60, 20), (80, 24)] {
+            let shot = screen(&app, width, height);
+            let row = shot.lines().nth(2).expect("a row under the header's rule");
+            assert!(row.starts_with("   The factory's glossary"), "{shot}");
+        }
+    }
+
+    /// Half a fact says less than none: `run #40` isn't the run's number.
+    #[test]
+    fn a_line_leaves_out_whole_facts_and_the_head_says_them_all() {
+        let mut app = on_knowledge();
+        app.update(Msg::Resized {
+            width: 60,
+            height: 20,
+        });
+        app.switch_details();
+        let mut listed = knowledge();
+        listed[1].by = Some("domain-expert".into());
+        listed[1].run = Some(401);
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
+        app.pick_document(2);
+        let shot = screen(&app, 60, 20);
+        assert!(shot.contains("domain-expert · run #401\n"), "{shot}");
+        assert!(shot.contains("domain-expert · run #401 · dec 6"), "{shot}");
+        assert!(!shot.contains("·…"), "{shot}");
+    }
+
+    /// A document nobody committed yet shows its title and text; that it
+    /// isn't committed, and where it is, show with the details.
+    #[test]
+    fn that_a_document_isnt_committed_shows_with_the_details() {
+        let mut app = on_knowledge();
         let mut listed = knowledge();
         listed[0].by = None;
         listed[0].at_ms = None;
-        app.update(Msg::Files(FilesMsg::Listed(listed)));
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok("CSV: comma-separated values.".into()),
         }));
@@ -603,19 +661,16 @@ mod tests {
     }
 
     #[test]
-    fn a_file_forged_wont_show_says_why() {
-        let mut app = on_files();
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
-        app.update(Msg::Files(FilesMsg::Shown {
+    fn a_document_that_cant_be_read_says_why() {
+        let mut app = on_knowledge();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
-            text: Err("file 1 can't be shown: it isn't text".into()),
+            text: Err("it isn't text".into()),
         }));
         let shot = screen(&app, 120, 30);
-        assert!(
-            shot.contains("file 1 can't be shown: it isn't text"),
-            "{shot}"
-        );
-        app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
+        assert!(shot.contains("× can't read it: it isn't text"), "{shot}");
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
         assert!(shot.contains("The factory's glossary, its"), "{shot}");
     }
@@ -623,10 +678,10 @@ mod tests {
     /// What a Markdown file marks up is drawn; any other file is as it is.
     #[test]
     fn a_markdown_file_is_drawn_and_another_is_as_written() {
-        let mut app = on_files();
-        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        let mut app = on_knowledge();
+        app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let text = "# Orders\n\nAn **order** is `paid`.\n";
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(text.into()),
         }));
@@ -637,7 +692,7 @@ mod tests {
         let mut board = crate::tui::board::tests::board();
         board.project = "shop".into();
         app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok("See #61.".into()),
         }));
@@ -645,12 +700,12 @@ mod tests {
         let y = shown.lines().position(|row| row.contains("See #61."));
         let at = (72, u16::try_from(y.expect("its text")).expect("a row"));
         assert_eq!(app.spots.at(at.into()), Some(Target::Link(61)), "{shown}");
-        app.update(Msg::Files(FilesMsg::Shown {
+        app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(text.into()),
         }));
-        for a in app.files.list.iter_mut().flatten() {
-            a.path = Some("knowledge/orders.toml".into());
+        for a in app.knowledge.list.iter_mut().flatten() {
+            a.path = "knowledge/orders.toml".into();
         }
         let shown = screen(&app, 164, 40);
         assert!(shown.contains("# Orders"), "{shown}");

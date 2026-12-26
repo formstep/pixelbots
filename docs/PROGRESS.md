@@ -79,8 +79,7 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   [design/channels.md](design/channels.md) was about.
 - [x] TUI navigation and look
 - [x] TUI polish, responsive layout and completion (dd92a5f and after)
-- [x] Files screen collections; artifacts (§10.2) (`scenarios/files.rs`). Nothing makes a file
-  from a run or brings one in yet, and the code link has no Git screen (under "Needs you").
+- [x] Files screen collections; artifacts (§10.2). It's the `knowledge` tab since card #170, below.
 - [x] A project's files (ADR 55), 1: the store, the bots' four tools, what a run is told, `file.*`,
   `usage.summary` by project and `forge file list|show` (card #169; protocol 28, database 47;
   `scenarios/project_files.rs`)
@@ -95,7 +94,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] A project's files, 3: its routines and what it used on `about`, and `· wrote websites.md` under a bot's
   message, which opens the file (card #172; the TUI's `what_a_project_is_about_as_drawn` and
   `what_a_bot_wrote_as_drawn`)
-- [ ] A project's files, the rest: the `knowledge` tab; then what you send
+- [x] The files tab is `knowledge` (ADR 55, point 1; card #170; protocol 31): the glossary, the main
+  project's `PRODUCT.md` and `DESIGN.md`, the decisions and the specs. "Made by runs" and "Brought in" went
+  with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
+- [ ] A project's files, the rest: what you send
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
@@ -1686,22 +1688,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   write into any bot's chat by mentioning it.
 
 - **Files** (spec §10.2, §14.2, Appendix A; accept or say otherwise):
-  - *Made by runs and brought in are empty.* The store keeps such files and the screen groups
-    them, but nothing makes one: the spec's RPC is `artifact list, get, pin`, with no tool for
-    a run to keep a report or a design (the designer's mocks, "kept in Files › designs", M5)
-    and no upload (mail is M4). Say how a run keeps a file (a tool, or the workflow engine
-    keeping a step's outputs) and whether you upload files (`artifact.add`, `forge file add`).
-  - *The code link has nowhere to go.* §10.2's "code (a link to today's changes in Git)" needs
-    the Git screen (§10.3), which no item in this list builds; Files says so. Say which
-    milestone builds it (it fits M4, with worktrees and native GitHub).
+  - *Settled by ADR 55 and card #170:* what runs make are a project's own files, and the groups for what was
+    made and brought in are gone with their kinds. So is §10.2's link to the code, which the Git screen
+    (§10.3) will hold.
   - *The glossary is shown as text*: the spec doesn't fix `GLOSSARY.md`'s format, so the
     mockup's term list, and adding and editing terms (`a`, `e`), wait for the domain-expert's
     glossary proposals (M6).
   - *What's knowledge*: `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and the files directly in
     `knowledge/briefs/`; a link is left out. A file's pin goes when it's renamed (a new file).
-  - *Beyond Appendix A*: `artifacts.kind` also takes `glossary` and `decision` (Appendix A lists
-    brief, design, report, attachment, image, log), and `origin_type` is factory, run, mail or
-    upload. Who made a factory file reads its last commit's `Forge-Run` trailer as a run number
+  - *Who made it*: who made a factory file reads its last commit's `Forge-Run` trailer as a run number
     (`Forge-Run: 12` or `#12`); the spec names the trailer but not its value, and nothing writes
     it yet (bots' commits, M4/M5). `artifact.*` made the protocol 11, in `forge-proto`, which
     §22.2 keeps for your review: a bot's session can't call them (`scenarios/sessions.rs`).

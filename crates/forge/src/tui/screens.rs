@@ -17,8 +17,8 @@ pub enum Screen {
     ProjectFiles,
     /// What the project is about, over the whole width.
     About,
-    /// What there is to read (spec §10.2).
-    Files,
+    /// The documents all projects share (spec §10.2).
+    Knowledge,
     /// The factory's bots, routines, runs and connections, and what the
     /// day's work used (spec §17.2).
     Factory,
@@ -41,7 +41,7 @@ impl Screen {
             Self::Card => "card",
             Self::ProjectFiles => "project files",
             Self::About => "about",
-            Self::Files => "files",
+            Self::Knowledge => "knowledge",
             Self::Factory => "factory",
             Self::Settings => "settings",
             Self::Waiting => "waiting",

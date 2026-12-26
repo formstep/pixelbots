@@ -1,7 +1,7 @@
 //! The header's tabs (spec §17.2, ADR 54): the lead's chat first, then all
-//! projects, the files, the factory and the settings. Here is
-//! which tab a screen stands under and what a tab opens; what's drawn of
-//! them is `view::chrome`'s.
+//! projects, the knowledge, the factory and the settings. Here is which tab
+//! a screen stands under and what a tab opens; what's drawn of them is
+//! `view::chrome`'s.
 //!
 //! `projects` opens on the overview (`overview`) the first time and then
 //! where you left it: the overview, or the page of a project or the chat of a
@@ -18,7 +18,7 @@ pub enum Tab {
     /// The lead's chat, by the lead's own name.
     Lead,
     Projects,
-    Files,
+    Knowledge,
     Factory,
     Settings,
 }
@@ -29,7 +29,7 @@ impl Tab {
     pub const ALL: [Self; 5] = [
         Self::Lead,
         Self::Projects,
-        Self::Files,
+        Self::Knowledge,
         Self::Factory,
         Self::Settings,
     ];
@@ -73,7 +73,7 @@ impl App {
             | Screen::About
             | Screen::Chat
             | Screen::Memory => Tab::Projects,
-            Screen::Files => Tab::Files,
+            Screen::Knowledge => Tab::Knowledge,
             Screen::Factory => Tab::Factory,
             Screen::Settings => Tab::Settings,
         }
@@ -102,7 +102,7 @@ impl App {
         match tab {
             Tab::Lead => self.go_to_chat(LEAD_CHAT, focus),
             Tab::Projects => self.go_to_projects(focus),
-            Tab::Files => self.show(Screen::Files, focus),
+            Tab::Knowledge => self.show(Screen::Knowledge, focus),
             Tab::Factory => self.show(Screen::Factory, focus),
             Tab::Settings => self.show(Screen::Settings, focus),
         }

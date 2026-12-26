@@ -6,7 +6,7 @@
 # cargo project, asking before each new thing it does. Drives the TUI through
 # it in a pseudo-terminal and writes each screen as HTML, and as PNG when
 # Google Chrome is installed: the command palette, the confirm, the ask card,
-# the finished chat, a bot's chat, the files, the runs, the log and the settings. Then a
+# the finished chat, a bot's chat, Knowledge, the runs, the log and the settings. Then a
 # few cards go on the board, one of them moved to Ready, which starts the
 # developer on it: the board, a card open with its comments and activity, and
 # what you ask a bot about it; last, a second project's chat. The
@@ -88,7 +88,7 @@ git -C "$work/acme" init -q
 git -C "$work/acme" add .
 git -C "$work/acme" -c user.name=shots -c user.email=shots@example.invalid commit -qm "the factory"
 "$forge" factory reload >/dev/null
-# Something to read on the Files screen besides the starter glossary.
+# Something to read under Knowledge besides the starter glossary.
 mkdir -p "$work/acme/knowledge/adr"
 cat >"$work/acme/knowledge/adr/0001-one-writer.md" <<'MD'
 # One writer per factory
@@ -113,14 +113,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "until:Fixed:" "wait:2" "show:5-done" \
   "/details" "\r" "wait:1" "show:5-done-details" "/details" "\r" "wait:1" \
   "$esc" "wait:1" "show:16-navigating" "$down" "$down" "\r" "wait:1" "show:6-bot-chat" \
-  "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
+  "$esc" "$right" "$right" "$down" "wait:1" "show:17-knowledge" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs" \
   "v" "wait:1" "show:7-runs-details" "$right" "$right" "wait:1" "show:8-log" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
   "$esc" "wait:1" "show:16-navigating-90x26" \
-  "$right" "$right" "$down" "wait:1" "show:17-files-90x26" \
+  "$right" "$right" "$down" "wait:1" "show:17-knowledge-90x26" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs-90x26" \
   "v" "$right" "$right" "wait:1" "show:8-log-90x26" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings-90x26" >>"$out/screens.txt"

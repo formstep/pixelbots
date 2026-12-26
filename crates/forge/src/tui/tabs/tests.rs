@@ -23,7 +23,7 @@ fn the_arrows_go_through_the_tabs_from_the_leads_chat_to_the_settings() {
     assert_eq!(app.tab(), Tab::Lead, "the first");
     for tab in [
         Tab::Projects,
-        Tab::Files,
+        Tab::Knowledge,
         Tab::Factory,
         Tab::Settings,
         Tab::Settings,
@@ -79,7 +79,7 @@ fn the_tab_opens_where_you_left_it() {
     // And a bot's chat over its project.
     app.go_to_chat("shop", Focus::Within);
     app.open("@developer");
-    app.show(Screen::Files, Focus::Navigating);
+    app.show(Screen::Knowledge, Focus::Navigating);
     press(&mut app, KeyCode::Left);
     assert_eq!(at(&app), (Screen::Chat, "@developer"));
     assert_eq!(app.picked(), "shop");
@@ -88,7 +88,7 @@ fn the_tab_opens_where_you_left_it() {
 #[test]
 fn a_project_that_is_gone_isnt_opened_again() {
     let mut app = in_a_project(Focus::Within);
-    app.show(Screen::Files, Focus::Navigating);
+    app.show(Screen::Knowledge, Focus::Navigating);
     app.update(listed(vec![project("docs", &[]), shop(&[])]));
     press(&mut app, KeyCode::Left);
     assert_eq!(app.screen, Screen::Projects);
@@ -103,7 +103,7 @@ fn slash_opens_in_the_project_youre_in_and_elsewhere_in_the_leads_chat() {
         (Screen::About, "web"),
         (Screen::ProjectFiles, "web"),
         (Screen::Projects, LEAD_CHAT),
-        (Screen::Files, LEAD_CHAT),
+        (Screen::Knowledge, LEAD_CHAT),
         (Screen::Factory, LEAD_CHAT),
         (Screen::Settings, LEAD_CHAT),
     ] {

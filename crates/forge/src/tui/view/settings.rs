@@ -391,7 +391,7 @@ fn place(screen: Screen) -> &'static str {
         Screen::Projects
         | Screen::ProjectFiles
         | Screen::About
-        | Screen::Files
+        | Screen::Knowledge
         | Screen::Settings
         | Screen::Waiting => screen.name(),
     }

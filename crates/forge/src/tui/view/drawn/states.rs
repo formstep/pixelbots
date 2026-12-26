@@ -362,8 +362,11 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
         ("waiting-empty", nothing_waits),
         ("project-empty", no_cards),
         (
-            "files-empty",
-            empty(Screen::Files, Msg::Files(FilesMsg::Listed(Vec::new()))),
+            "knowledge-empty",
+            empty(
+                Screen::Knowledge,
+                Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())),
+            ),
         ),
         ("runs-empty", empty(Screen::Factory, Msg::Runs(Vec::new()))),
     ]

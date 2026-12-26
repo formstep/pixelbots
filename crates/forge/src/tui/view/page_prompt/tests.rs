@@ -353,7 +353,7 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
 fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
     let ids = |bots: &[&str]| bots.iter().map(ToString::to_string).collect::<Vec<_>>();
     let said = |bots: &[&str], asked: &[&str]| {
-        let mut app = written(pages::on_files(), "@all @developer look");
+        let mut app = written(pages::on_knowledge(), "@all @developer look");
         confirm(&mut app, &["developer", "lead"]);
         let message = app.outgoing().expect("everyone's");
         press(&mut app, KeyCode::Enter);
@@ -406,7 +406,7 @@ fn a_message_that_is_refused_over_another_draft_says_where_it_is() {
     use crate::tui::drafts::tests::{sent_from_here, write};
     let said = |why: &str, size| {
         let mut app = crate::tui::project::tests::forty();
-        app.show(Screen::Files, Focus::Within);
+        app.show(Screen::Knowledge, Focus::Within);
         let message = sent_from_here(&mut app, "split it");
         write(&mut app, "and");
         let answer = Err(why.into());

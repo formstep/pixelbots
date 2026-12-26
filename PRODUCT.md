@@ -50,7 +50,7 @@ Every screen is in impeccable's **Operate** mode: the person completes a task.
   everything that waits on the person, on every screen as **◆ N waiting**.
 - **Projects** has them all at a glance: what each is about, its cards, who works on what and what asks
   you. Each is one page: its cards in columns, and over them its chat and what it's about.
-- **Files, factory, settings** are views of the same work.
+- **Knowledge, factory, settings** are views of the same work.
 
 ## Personality
 

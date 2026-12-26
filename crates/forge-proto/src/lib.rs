@@ -118,9 +118,13 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 31: `artifact.list` lists Knowledge alone, the main project's product
+/// document (kind `product`) and design among it, which an older client
+/// can't read; the kinds for what runs made or was brought in are gone, and
+/// each has a `path`.
 /// 30: a run may wait for your word that it may go on, your Claude limit
 /// having reset (wait reason `go_on`), which an older client can't read.
 /// `settings.get` and `settings.set` are new, which an older forged doesn't
@@ -220,7 +224,7 @@ pub const PROTOCOL_VERSION: u32 = 30;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 30;
+pub const MIN_PROTOCOL_VERSION: u32 = 31;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

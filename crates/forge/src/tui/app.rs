@@ -18,10 +18,10 @@ use super::composer::{Outgoing, Posted};
 use super::details::Details;
 use super::drafts::Drafts;
 use super::factory::{self, FactoryPage};
-use super::files::FilesTab;
 use super::first_launch::LaunchForm;
 use super::folds::Folds;
 use super::install::InstallForm;
+use super::knowledge::KnowledgeTab;
 use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChatLog, Place};
@@ -169,8 +169,8 @@ pub struct App {
     pub memory: MemoryTab,
     /// The Settings screen's secrets and servers.
     pub secrets: SecretsPage,
-    /// The Files screen.
-    pub files: FilesTab,
+    /// The Knowledge screen.
+    pub knowledge: KnowledgeTab,
     /// The files the projects' bots write.
     pub(super) project_files: ProjectFiles,
     /// What each project's runs used, for the page of what it's about.
@@ -249,7 +249,7 @@ impl Default for App {
             board: Board::default(),
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
-            files: FilesTab::default(),
+            knowledge: KnowledgeTab::default(),
             project_files: ProjectFiles::default(),
             uses: Uses::default(),
             install: None,
@@ -365,7 +365,7 @@ impl App {
             }
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
-            Msg::Files(msg) => self.files_msg(msg),
+            Msg::Knowledge(msg) => self.knowledge_msg(msg),
             Msg::ProjectFiles(msg) => self.project_files_msg(msg),
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
@@ -707,8 +707,8 @@ impl App {
         let kind = e.kind.as_str();
         match self.screen {
             // Pins, and the factory's knowledge, which a load may change.
-            Screen::Files if kind.starts_with("artifact.") || kind == "factory.loaded" => {
-                vec![Self::load_files()]
+            Screen::Knowledge if kind.starts_with("artifact.") || kind == "factory.loaded" => {
+                vec![Self::load_knowledge()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
             Screen::Settings => Self::settings_heard(kind),
@@ -723,7 +723,7 @@ impl App {
             | Screen::ProjectFiles
             | Screen::Factory
             | Screen::Waiting
-            | Screen::Files
+            | Screen::Knowledge
             | Screen::Memory => Vec::new(),
         }
     }

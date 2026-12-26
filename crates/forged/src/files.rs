@@ -1,21 +1,69 @@
-//! Files (spec §10.2): the factory's knowledge files as they are in its
-//! folder, and what a file shows. A file is read only as `inside` reads:
-//! a plain file inside the factory root (no link), small enough, and text.
+//! Knowledge (spec §10.2): the documents all projects share as they are in
+//! their folders, and what one shows. A file is read only as `inside` reads:
+//! a plain file inside its folder (no link), small enough, and text.
 
+use crate::host::FactoryHost;
 use crate::inside::{self, ReadError};
-use forge_core::files::{KNOWLEDGE, MAX_KNOWLEDGE, MAX_SHOWN, knowledge_kind, title};
+use crate::local::Folder;
+use forge_core::files::{
+    KNOWLEDGE, MAX_KNOWLEDGE, MAX_SHOWN, OF_THE_PROJECT, Origin, knowledge_kind, title,
+};
 use forge_store::artifacts::Found;
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How much of a file its title is looked for in.
 const HEAD: u64 = 4096;
+
+/// The folders on this Mac that the documents are in.
+#[derive(Debug, Clone)]
+pub struct Homes {
+    pub factory: PathBuf,
+    /// The main project's, if it has one that's linked here.
+    pub project: Option<Folder>,
+}
+
+impl Homes {
+    pub fn of(host: &FactoryHost) -> Self {
+        let places = host.workplaces();
+        let main = places.find(places.projects().main().name.as_str());
+        Self {
+            factory: host.path.clone(),
+            // One that isn't linked on this Mac has nothing to show here.
+            project: main.ok().and_then(|main| main.folder),
+        }
+    }
+
+    pub fn root(&self, origin: Origin) -> Option<&Path> {
+        match origin {
+            Origin::Factory => Some(&self.factory),
+            Origin::Project => self.project.as_ref().map(|folder| folder.path.as_path()),
+        }
+    }
+}
+
+/// The documents there are: the factory's knowledge, then what stands at the
+/// top of the main project's folder by the names in [`OF_THE_PROJECT`]. Each is a
+/// plain file inside its folder: a link is left out.
+pub fn scan(homes: &Homes) -> Vec<Found> {
+    let mut found = knowledge(&homes.factory);
+    if let Some(root) = homes.root(Origin::Project) {
+        let there = OF_THE_PROJECT.into_iter();
+        let there = there.filter(|(path, ..)| inside::open(root, path).is_ok());
+        found.extend(there.map(|(path, kind, title)| Found {
+            path: path.into(),
+            kind,
+            title: title.into(),
+        }));
+    }
+    found
+}
 
 /// The knowledge files in the factory at `root`, sorted by path: the
 /// glossary, the decisions and the specs, each a plain file inside the
 /// factory (a link, or a folder that leads out, is left out), at most
 /// [`MAX_KNOWLEDGE`].
-pub fn scan(root: &Path) -> Vec<Found> {
+fn knowledge(root: &Path) -> Vec<Found> {
     let base = root.join(KNOWLEDGE);
     let mut paths = vec![forge_core::files::GLOSSARY.to_string()];
     for folder in ["adr", "briefs"] {
@@ -76,8 +124,8 @@ pub enum Unreadable {
 impl std::fmt::Display for Unreadable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Gone => write!(f, "it isn't in the factory anymore"),
-            Self::Outside => write!(f, "it's a link, or leads out of the factory"),
+            Self::Gone => write!(f, "it isn't there anymore"),
+            Self::Outside => write!(f, "it's a link, or leads out of its folder"),
             Self::TooLarge => write!(
                 f,
                 "it's larger than {} KB, more than Forge shows",
@@ -89,7 +137,7 @@ impl std::fmt::Display for Unreadable {
     }
 }
 
-/// The text of the factory file at `path`, relative to `root`
+/// The text of the document at `path`, relative to `root`, the folder it's in
 /// ([`inside::read`]).
 pub fn read(root: &Path, path: &str) -> Result<String, Unreadable> {
     inside::read(root, path, MAX_SHOWN).map_err(|e| match e {
@@ -135,7 +183,7 @@ mod tests {
             root.join("knowledge/briefs"),
         )
         .unwrap();
-        let found = scan(&root);
+        let found = knowledge(&root);
         let listed: Vec<(&str, ArtifactKind, &str)> = found
             .iter()
             .map(|f| (f.path.as_str(), f.kind, f.title.as_str()))
@@ -153,7 +201,38 @@ mod tests {
             root.join("knowledge/briefs"),
         )
         .unwrap();
-        assert_eq!(scan(&root).len(), 3, "the specs, in their own folder");
+        assert_eq!(knowledge(&root).len(), 3, "the specs, in their own folder");
+    }
+
+    #[test]
+    fn of_the_projects_folder_only_two_plain_files_by_name_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let shop = dir.path().join("shop");
+        for path in ["README.md", "docs/PRODUCT.md", ".env"] {
+            forge_testkit::write(&shop, path, "# Not listed\n");
+        }
+        let listed = |project: Option<&Path>| {
+            let homes = Homes {
+                factory: dir.path().join("factory"),
+                project: project.map(|path| Folder {
+                    name: forge_core::Slug::new("shop").unwrap(),
+                    path: path.into(),
+                }),
+            };
+            let found = scan(&homes).into_iter();
+            let found = found.map(|f| (f.path, f.title));
+            found.collect::<Vec<_>>()
+        };
+        assert_eq!(listed(Some(&shop)), []);
+        // It's called the same whatever its text says.
+        forge_testkit::write(&shop, "PRODUCT.md", "# The shop's till\n");
+        forge_testkit::write(dir.path(), "secret.md", "# Outside\n");
+        symlink(dir.path().join("secret.md"), shop.join("DESIGN.md")).unwrap();
+        let product = ("PRODUCT.md".to_string(), "Product".to_string());
+        assert_eq!(listed(Some(&shop)), [product]);
+        assert_eq!(read(&shop, "DESIGN.md"), Err(Unreadable::Outside));
+        assert_eq!(listed(None), [], "no folder on this Mac");
+        assert_eq!(listed(Some(&dir.path().join("gone"))), []);
     }
 
     #[test]

@@ -51,7 +51,7 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 | Moving, making or editing a card | Ask a bot. A phone may write on a card |
 | Switching a routine, starting one now, resuming or discarding a run | The Mac. A phone may stop a run (`run.cancel`) |
 | Files, git, memory, the event log, connections, slash commands, the `!` shell | The Mac |
-| Searching cards (`card.search`) and the Files list (`artifact.list`, `artifact.get`) | Not used yet, though a phone may call them. A project's cards are one short list |
+| Searching cards (`card.search`) and Knowledge (`artifact.list`, `artifact.get`) | Not used yet, though a phone may call them. A project's cards are one short list |
 | An iPad layout, landscape, widgets, a share extension, a watch | Later. The app is for iPhone, upright |
 | Other languages than English | Every word the app says is in a string catalog, so it can be translated later |
 

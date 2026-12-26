@@ -147,7 +147,7 @@ fn a_form_not_yet_seen_takes_no_enter() {
     assert!(app.install_form().is_none());
     assert!(!sent(&press(&mut app, KeyCode::Enter)));
     let mut app = shown(preview(1));
-    app.show(Screen::Files, crate::tui::app::Focus::Navigating);
+    app.show(Screen::Knowledge, crate::tui::app::Focus::Navigating);
     assert!(!sent(&press(&mut app, KeyCode::Enter)));
 }
 
