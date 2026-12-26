@@ -3,7 +3,8 @@
 //! in, so your checkout stays as you left it. This finds the one a card has
 //! and makes the one it hasn't; [`left`] commits what work leaves in it,
 //! [`outlook`] says how a yes would bring that into your branch,
-//! [`arriving`] does on your yes, and [`gone`] removes the copy.
+//! [`arriving`] does on your yes, [`gone`] removes the copy, and [`turns`]
+//! has one run at a time write in it.
 //!
 //! Each step is written in the store before or after it's done on disk
 //! ([`forge_store::card_copies`]), so a forged stopped in between goes on
@@ -15,6 +16,7 @@ pub mod bring;
 pub mod gone;
 pub mod left;
 pub mod outlook;
+pub mod turns;
 
 use crate::daemon::Daemon;
 use crate::git::{self, copying, worktree::Checkout};
@@ -27,7 +29,7 @@ use forge_core::conversation::ChatMessage;
 use forge_core::run::WorkspaceKind;
 use forge_store::card_copies::{self, Copy, LeftOut, Making};
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, card_arrivals, cards, run_messages};
+use forge_store::{Connection, StoreError, Tx, card_arrivals, cards, run_messages};
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
@@ -45,56 +47,74 @@ pub enum Works {
 /// `run` with the folder it works in: its card's copy, made now if it isn't
 /// there, for a run on a card that has one or gets one; else as it is. While
 /// a merge is checked in the copy it waits, until `stop`, which leaves the
-/// run as it is. The error says why it can't start.
+/// run as it is. `None` if another run took its turn there since `run`
+/// waited for its own ([`turns::wait`]). The error says why it can't start.
 pub async fn placed(
     daemon: &Daemon,
     host: &FactoryHost,
     run: &Run,
     stop: &CancellationToken,
-) -> Result<Run, String> {
+) -> Result<Option<Run>, String> {
+    let as_it_is = || Ok(Some(run.clone()));
     // Its workflow run found where its steps work.
     if run.workflow_run.is_some() {
-        return Ok(run.clone());
+        return as_it_is();
     }
     let Some(card) = card_of(host, run).await.map_err(said)? else {
-        return Ok(run.clone());
+        return as_it_is();
     };
     let place = host.workplaces().find(&run.project)?;
     let Some(folder) = place.folder else {
-        return Ok(run.clone());
+        return as_it_is();
     };
     loop {
         if !is_free(host, card, stop).await? {
-            return Ok(run.clone());
+            return as_it_is();
         }
         let works = of_card(daemon, host, card, &folder).await?;
-        let (id, own) = (run.id.clone(), run.card == Some(card));
-        let queued = run.workspace == WorkspaceKind::Checkout;
+        let placing = run.clone();
         let written = host.write(daemon.now_ms(), move |tx| match works {
             Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
             Works::InCopy(copy) => {
-                // One that has its conversation already was told of your
-                // checkout.
-                if queued && !run_messages::list(tx.conn(), &id)?.is_empty() {
-                    let told = ChatMessage::user(context::in_a_copy(&copy.branch));
-                    runs::tell(tx, &id, &told)?;
+                if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
+                    return Ok(Placed::NotItsTurn);
                 }
-                let placed = forge_store::runs::works_in_copy(tx, &id, &copy.path)?;
+                catch_up(tx, &placing, &copy)?;
+                let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
                 Ok(Placed::InCopy(Box::new(placed)))
             }
             Works::InCheckout(why) => {
-                if own {
+                if placing.card == Some(card) {
                     card_copies::in_checkout(tx, card, &why)?;
                 }
                 Ok(Placed::AsItIs)
             }
         });
         match written.await.map_err(said)? {
-            Placed::InCopy(placed) => return Ok(*placed),
-            Placed::AsItIs => return Ok(run.clone()),
+            Placed::InCopy(placed) => return Ok(Some(*placed)),
+            Placed::AsItIs => return as_it_is(),
+            Placed::NotItsTurn => return Ok(None),
             Placed::Taken => {}
         }
     }
+}
+
+/// Tell `run`, about to be placed in `copy` for the first time, what its
+/// conversation can't have if it has one already: it was made when the run
+/// was queued, for your checkout and before what bots said since.
+fn catch_up(tx: &mut Tx<'_>, run: &Run, copy: &Copy) -> Result<(), StoreError> {
+    let queued = run.workspace == WorkspaceKind::Checkout;
+    if !queued || run_messages::list(tx.conn(), &run.id)?.is_empty() {
+        return Ok(());
+    }
+    let told = ChatMessage::user(context::in_a_copy(&copy.branch));
+    runs::tell(tx, &run.id, &told)?;
+    let since = context::said::by_bots_since(tx.conn(), copy.card, run)?;
+    if !since.text.is_empty() {
+        runs::tell(tx, &run.id, &ChatMessage::user(since.text))?;
+        runs::trust::taint(tx, &run.id, &since.sources)?;
+    }
+    Ok(())
 }
 
 /// What came of placing a run.
@@ -103,6 +123,8 @@ enum Placed {
     AsItIs,
     /// A merge came into the copy's files meanwhile.
     Taken,
+    /// Another run has its turn in the copy.
+    NotItsTurn,
 }
 
 /// Wait until nothing of Forge's is in the copy of `card`; false if `stop`

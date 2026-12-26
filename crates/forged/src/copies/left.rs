@@ -91,7 +91,7 @@ pub async fn completing(
     let Some((copy, one_at_a_time)) = of_run(host, run).await? else {
         return Ok(None);
     };
-    if run.card.is_none() && busy(host, &copy, Some(&run.id)).await? {
+    if run.card.is_none() && shared(host, &copy, run).await? {
         return Ok(None);
     }
     let ended = ended(daemon, host, copy, Some(run), Some(one_at_a_time)).await?;
@@ -107,7 +107,7 @@ pub async fn run_ended(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result
     let Some((copy, one_at_a_time)) = of_run(host, run).await? else {
         return Ok(());
     };
-    if busy(host, &copy, Some(&run.id)).await? {
+    if shared(host, &copy, run).await? {
         return Ok(());
     }
     let ended = ended(daemon, host, copy, Some(run), Some(one_at_a_time)).await?;
@@ -140,7 +140,7 @@ pub async fn answering(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result
     let read = move |c: &Connection| {
         let taken = card_arrivals::of_card(c, card)?.is_some_and(|yes| yes.has_the_copy());
         let copy = card_copies::of_card(c, card)?.filter(|copy| copy.there && !taken);
-        let idle = |copy: &Copy| works_in(c, copy, None).map(|busy| !busy);
+        let idle = |copy: &Copy| works_in(c, copy).map(|busy| !busy);
         Ok(match copy {
             Some(copy) if idle(&copy)? => Some(copy),
             _ => None,
@@ -192,14 +192,25 @@ async fn of_run(
     Ok(copy.filter(|copy| copy.there).map(|c| (c, one_at_a_time)))
 }
 
-/// Whether anything works in `copy`, but for the run `besides`.
-pub(super) async fn busy(
-    host: &FactoryHost,
-    copy: &Copy,
-    besides: Option<&str>,
-) -> Result<bool, StoreError> {
-    let (copy, besides) = (copy.clone(), besides.map(String::from));
-    let read = move |c: &Connection| works_in(c, &copy, besides.as_deref());
+/// Whether anything works in `copy`, or is to.
+pub(super) async fn busy(host: &FactoryHost, copy: &Copy) -> Result<bool, StoreError> {
+    let copy = copy.clone();
+    host.store.read(move |c| works_in(c, &copy)).await
+}
+
+/// Whether anything but `run` is in `copy` now, so that what's there is left
+/// to that. A run that waits for its turn isn't: what `run` leaves there is
+/// `run`'s work, not that one's.
+async fn shared(host: &FactoryHost, copy: &Copy, run: &Run) -> Result<bool, StoreError> {
+    let (copy, id) = (copy.clone(), run.id.clone());
+    let read = move |c: &Connection| {
+        let there = runs::unfinished(c)?;
+        let mut others = there.iter().filter(|run| run.id != id);
+        Ok(
+            others.any(|run| run.workspace_path.as_ref() == Some(&copy.path))
+                || workflow_goes_on(c, &copy)?,
+        )
+    };
     host.store.read(read).await
 }
 
@@ -214,15 +225,11 @@ pub fn working_in(conn: &Connection, copy: &Copy) -> Result<Vec<Run>, StoreError
 }
 
 /// [`busy`], in a transaction.
-pub(super) fn works_in(
-    conn: &Connection,
-    copy: &Copy,
-    besides: Option<&str>,
-) -> Result<bool, StoreError> {
-    let there = working_in(conn, copy)?;
-    if there.iter().any(|run| Some(run.id.as_str()) != besides) {
-        return Ok(true);
-    }
+pub(super) fn works_in(conn: &Connection, copy: &Copy) -> Result<bool, StoreError> {
+    Ok(!working_in(conn, copy)?.is_empty() || workflow_goes_on(conn, copy)?)
+}
+
+fn workflow_goes_on(conn: &Connection, copy: &Copy) -> Result<bool, StoreError> {
     let workflows = forge_store::workflow_runs::of_card(conn, copy.card)?;
     Ok(workflows.last().is_some_and(|run| !run.status.is_over()))
 }

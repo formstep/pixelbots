@@ -33,14 +33,14 @@ instruction = "Build what the card asks."
 
 /// How work on card #1, developer's, starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Way {
+pub enum Way {
     /// You move it into Ready.
     Board,
     /// You write this in this place.
     Says(&'static str, &'static str),
 }
 
-const WAYS: [Way; 4] = [
+pub const WAYS: [Way; 4] = [
     Way::Board,
     Way::Says("#1", "@developer please begin"),
     Way::Says("all", "@developer please begin with #1"),
@@ -66,7 +66,7 @@ async fn preview(client: &Client, channel: &str, text: &str) -> PostPreview {
 
 /// Start card #1 this way; what your message came to, if it was one. It
 /// goes to the card, and the preview said so.
-async fn begin(client: &Client, way: Way) -> Option<PostResult> {
+pub async fn begin(client: &Client, way: Way) -> Option<PostResult> {
     let card = export(client).await;
     let Way::Says(channel, text) = way else {
         ready(client, &card).await;

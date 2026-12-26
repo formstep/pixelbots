@@ -107,7 +107,7 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
         let yes = card_arrivals::of_card(c, card)?;
         Ok(yes.is_some_and(|yes| yes.turn.is_some() || yes.has_the_copy()))
     };
-    if host.store.read(comes_in).await? || left::busy(host, &copy, None).await? {
+    if host.store.read(comes_in).await? || left::busy(host, &copy).await? {
         return Ok(());
     }
     let path = copy.path.clone();
@@ -126,7 +126,7 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
             return Ok(false);
         }
         // Work may have begun since.
-        if left::works_in(tx.conn(), &copy, None)? {
+        if left::works_in(tx.conn(), &copy)? {
             return Ok(false);
         }
         card_copies::removing(tx, card).map(|_| true)

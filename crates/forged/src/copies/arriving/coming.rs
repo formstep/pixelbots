@@ -417,7 +417,7 @@ impl Coming<'_> {
         self.copy().await?;
         let _one_at_a_time = self.host.copies.lock().await;
         let copy = self.recorded().await?;
-        if left::busy(self.host, &copy, None).await? {
+        if left::busy(self.host, &copy).await? {
             return Err(Halt::Later);
         }
         let dropped = self.drop_unsolved(&copy).await;
@@ -474,7 +474,7 @@ impl Coming<'_> {
                 return Ok(Err(Halt::Over));
             };
             let takes_it = matches!(step, Step::Checking { .. } | Step::Solving { .. });
-            if takes_it && left::works_in(tx.conn(), &copy, None)? {
+            if takes_it && left::works_in(tx.conn(), &copy)? {
                 return Ok(Err(Halt::Later));
             }
             let begins = matches!(step, Step::Merging { .. });

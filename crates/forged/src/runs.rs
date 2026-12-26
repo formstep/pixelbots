@@ -296,7 +296,10 @@ pub async fn run_ended(
             }
         }
     }
-    if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
+    // The workflow it's a step of goes on, or one that waited for its turn
+    // in the copy the run worked in.
+    let goes_on = |run: &Run| run.workflow_run.is_some() || run.workspace == WorkspaceKind::Branch;
+    if run.as_ref().is_some_and(goes_on) {
         daemon.workflows.notify_one();
     }
     if let Some(run) = &run
@@ -323,21 +326,31 @@ async fn drive(
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
     let line = Line::of(&host, &run).await?;
-    let Some(slots) = slots::acquire(&daemon, &host, line, &control).await else {
-        return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
-    };
-    // Read again: a run handed over by your answer may have been cancelled
-    // since.
-    let id = run.id.clone();
-    let Some(run) = host.store.read(move |c| runs::get(c, &id)).await? else {
-        return Ok(());
-    };
-    if run.status.is_terminal() {
-        return Ok(());
-    }
-    let agent = match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
-        Ok(agent) => agent,
-        Err(why) => return fail(&daemon, &host, &run, None, &why).await,
+    let (run, agent) = loop {
+        // Before it takes a slot: the run it waits for may need one to go on.
+        let its_turn = copies::turns::wait(&daemon, &host, &run, control.stopping()).await?;
+        let slots = if its_turn {
+            slots::acquire(&daemon, &host, line, &control).await
+        } else {
+            None
+        };
+        let Some(slots) = slots else {
+            return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
+        };
+        // Read again: a run handed over by your answer may have been
+        // cancelled since.
+        let id = run.id.clone();
+        let Some(run) = host.store.read(move |c| runs::get(c, &id)).await? else {
+            return Ok(());
+        };
+        if run.status.is_terminal() {
+            return Ok(());
+        }
+        match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
+            Prepared::Ready(agent) => break (run, agent),
+            Prepared::NotItsTurn => {}
+            Prepared::Cannot(why) => return fail(&daemon, &host, &run, None, &why).await,
+        }
     };
     tracing::info!(run = run.number, bot = %run.bot, "run started");
     match Box::pin(agent.run()).await? {
@@ -371,41 +384,55 @@ async fn drive(
     }
 }
 
+/// What came of setting a run up.
+enum Prepared {
+    Ready(Box<Agent>),
+    /// Another run took its turn in the card's copy first.
+    NotItsTurn,
+    /// It can't run, and why.
+    Cannot(String),
+}
+
 /// Set a queued run up to be driven: its bot, `claude` and workspace, and
 /// its conversation, seeded from the chat on its first start and read
 /// back from the journal on a resume, or when it was queued with its
-/// opening ([`opening::Opening::queue`]). The inner error says why it can't run.
+/// opening ([`opening::Opening::queue`]).
 async fn prepare(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     run: &Run,
     control: &Arc<RunControl>,
     (line, slots): (Line, Slots),
-) -> Result<Result<Agent, String>, StoreError> {
+) -> Result<Prepared, StoreError> {
     let loaded = match host.loaded() {
         Ok(l) => l,
-        Err(why) => return Ok(Err(format!("the factory can't be used: {why}"))),
+        Err(why) => {
+            return Ok(Prepared::Cannot(format!(
+                "the factory can't be used: {why}"
+            )));
+        }
     };
     let Some(bot) = loaded.factory.bots.get(run.bot.as_str()) else {
-        return Ok(Err(format!(
+        return Ok(Prepared::Cannot(format!(
             "the bot `{}` no longer exists in this factory",
             run.bot
         )));
     };
     let Some(claude) = claude::find(daemon).await else {
-        return Ok(Err(
+        return Ok(Prepared::Cannot(
             "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
              once with `claude`, then resume the run"
                 .into(),
         ));
     };
     let run = &match copies::placed(daemon, host, run, control.stopping()).await {
-        Ok(run) => run,
-        Err(why) => return Ok(Err(why)),
+        Ok(Some(run)) => run,
+        Ok(None) => return Ok(Prepared::NotItsTurn),
+        Err(why) => return Ok(Prepared::Cannot(why)),
     };
     let workspace = match workspace(daemon, host, run).await {
         Ok(workspace) => workspace,
-        Err(why) => return Ok(Err(why)),
+        Err(why) => return Ok(Prepared::Cannot(why)),
     };
 
     let conversation = conversation::start(daemon, host, run, &loaded).await?;
@@ -424,7 +451,7 @@ async fn prepare(
         })
         .await?;
     let budget = budgets::of_run(run, &loaded.factory, bot);
-    Ok(Ok(Agent {
+    Ok(Prepared::Ready(Box::new(Agent {
         daemon: Arc::clone(daemon),
         host: Arc::clone(host),
         run: run.clone(),
@@ -447,7 +474,7 @@ async fn prepare(
         running_before_ms: run.running_ms,
         drive_started: std::time::Instant::now(),
         plants: std::sync::OnceLock::new(),
-    }))
+    })))
 }
 
 /// How `run`'s next session starts: again, if one got `going`, or anew.
