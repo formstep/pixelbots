@@ -7,7 +7,6 @@ use crate::render::{Printer, Seen};
 use anyhow::Context;
 use forge::Client;
 use forge::runs::{MAY_GO_ON, asks_to_go_on};
-use forge::text::LEADS_CHAT;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
     RunStatus, SubscribeParams, SubscribeResult, method,
@@ -195,7 +194,7 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
 /// Print what came of a message written in `place` besides its runs.
 fn report(result: &PostResult, place: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
     if result.message.channel != place {
-        let to = forge::text::place(&result.message.channel, LEADS_CHAT);
+        let to = forge::text::place(&result.message.channel);
         printer.note(&format!("forge: sent to {to}"))?;
     }
     // Only on a card is `@all` nobody's name.

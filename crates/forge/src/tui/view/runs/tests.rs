@@ -457,7 +457,7 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
     app.open_part(Part::Runs);
     let mut short = run(5, "all", RunStatus::Waiting);
     short.wait_reason = Some(WaitReason::Question);
-    let mut long = run(6, "release-notes-for-customers", RunStatus::Waiting);
+    let mut long = run(6, "release-notes-for-all", RunStatus::Waiting);
     long.bot = "documentation-writer".into();
     long.project = "storefront".into();
     long.wait_reason = Some(WaitReason::Question);
@@ -467,7 +467,7 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
         height: 40,
     });
     // Its line says only what it waits for: the rest didn't fit whole.
-    let whole = "documentation-writer · from #release-notes-for-customers · storefront";
+    let whole = "documentation-writer · from release-notes-for-all's chat · storefront";
     let text = screen(&app, 164, 40);
     assert!(flat(&text).contains(whole), "{text}");
     assert_eq!(text.matches("waits: question").count(), 2, "each: {text}");
@@ -499,7 +499,12 @@ fn a_run_whose_second_line_is_too_long_leaves_out_whole_parts() {
         rows[at.expect("its line") + 1].trim().to_owned()
     };
     for (channel, project, tainted, says) in [
-        ("ops", "shop", false, "from #ops · shop · waits: question"),
+        (
+            "ops",
+            "shop",
+            false,
+            "from ops's chat · shop · waits: question",
+        ),
         (
             "all",
             "shop",
@@ -510,8 +515,14 @@ fn a_run_whose_second_line_is_too_long_leaves_out_whole_parts() {
         (
             "ops",
             "customer-portal",
+            false,
+            "from ops's chat · waits: question",
+        ),
+        (
+            "x",
+            "shop",
             true,
-            "from #ops · waits: question · ! tainted",
+            "from x's chat · waits: question · ! tainted",
         ),
     ] {
         assert_eq!(line(channel, project, tainted), says);
@@ -656,8 +667,8 @@ fn a_run_in_its_projects_chat_names_it_once() {
     other.project = "shop".into();
     app.update(Msg::Runs(vec![own, other]));
     let text = screen(&app, 80, 40);
-    assert!(text.contains("from #shop"), "{text}");
-    assert!(!text.contains("#shop · shop"), "{text}");
+    assert!(text.contains("from shop's chat"), "{text}");
+    assert!(!text.contains("shop's chat · shop"), "{text}");
     assert!(text.contains("from the factory's chat · shop"), "{text}");
 }
 

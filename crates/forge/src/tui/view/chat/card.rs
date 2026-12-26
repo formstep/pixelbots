@@ -24,7 +24,7 @@ use forge::cards::{
     workflow_state,
 };
 use forge::columns::wide;
-use forge::text::{LEADS_CHAT, clean, one_line, tilde_home};
+use forge::text::{clean, one_line, tilde_home};
 use forge::when::clock;
 use forge::works;
 use forge_proto::{
@@ -379,7 +379,7 @@ pub(super) fn changes<'a>(app: &'a App, card: &CardInfo) -> Vec<&'a EventRecord>
 pub(super) fn changed(page: &Page<'_>, change: &EventRecord) -> Block {
     let Page { app, t, width, .. } = *page;
     let columns = app.board.detail.as_ref().map_or(&[][..], |d| &d.columns);
-    let words = activity(change, columns, LEADS_CHAT);
+    let words = activity(change, columns);
     let mut rows = page.forge_says(change.ts_ms, &words);
     for (field, was) in replaced(change) {
         rows.push(Row::text(UNDER, format!("its {field} was"), t.muted));

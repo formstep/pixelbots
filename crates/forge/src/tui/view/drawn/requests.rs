@@ -31,12 +31,12 @@ fn assert_drawn(name: &str, asked: RunStartAsk, sketches: [&str; 2]) {
 #[test]
 fn for_a_project_whose_folder_is_linked() {
     let small = "     \
-     starts developer on sonnet in #shop, for csv-export · in your checkout
-     of shop · reads it as qa's words, not yours
+     starts developer on sonnet in shop's chat, for csv-export · in your
+     checkout of shop · reads it as qa's words, not yours
        y  start it
        n  start nothing";
     let big = "
-     starts   developer on sonnet in #shop, for csv-export
+     starts   developer on sonnet in shop's chat, for csv-export
      in       your checkout of shop
      reads it as qa's words, not yours
 
@@ -57,14 +57,14 @@ fn for_a_project_whose_folder_isnt_linked_here() {
     let small = "     \
      ! It can't start: the folder shop isn't linked on this Mac.
        `forge folder link shop <path>` links it.
-     starts developer on sonnet in #shop, for csv-export · in the folder
-     shop · reads it as qa's words, not yours
+     starts developer on sonnet in shop's chat, for csv-export · in the
+     folder shop · reads it as qa's words, not yours
        y  start it
        n  start nothing";
     let big = "
      ! It can't start: the folder shop isn't linked on this Mac.
        `forge folder link shop <path>` links it.
-     starts   developer on sonnet in #shop, for csv-export
+     starts   developer on sonnet in shop's chat, for csv-export
      in       the folder shop
      reads it as qa's words, not yours
 
@@ -80,12 +80,12 @@ fn for_a_project_without_a_folder() {
         ..request_for_work()
     };
     let small = "     \
-     starts developer on sonnet in #shop, for csv-export · in no folder:
-     csv-export has none · reads it as qa's words, not yours
+     starts developer on sonnet in shop's chat, for csv-export · in no
+     folder: csv-export has none · reads it as qa's words, not yours
        y  start it
        n  start nothing";
     let big = "
-     starts   developer on sonnet in #shop, for csv-export
+     starts   developer on sonnet in shop's chat, for csv-export
      in       no folder: csv-export has none
      reads it as qa's words, not yours
 
@@ -103,13 +103,13 @@ fn for_a_project_forge_cant_read() {
     };
     let small = "     \
      ! Forge can't read which project this is for.
-     starts   developer on sonnet in #shop
+     starts   developer on sonnet in shop's chat
      reads it as qa's words, not yours
        y  start it
        n  start nothing";
     let big = "
      ! Forge can't read which project this is for.
-     starts   developer on sonnet in #shop
+     starts   developer on sonnet in shop's chat
      reads it as qa's words, not yours
 
        y  start it

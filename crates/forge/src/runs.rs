@@ -4,7 +4,7 @@
 //! on with it. Fetching runs and acting on them stays with the commands.
 
 use crate::cards::CAN_GO_ON;
-use crate::text::{LEADS_CHAT, at_place, clean, place, short};
+use crate::text::{at_place, clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, place, tokens.
@@ -14,7 +14,7 @@ pub fn line(r: &RunSummary) -> String {
         .as_deref()
         .map(|e| format!(" · {}", clean(e)))
         .unwrap_or_default();
-    let place = place(&r.channel, LEADS_CHAT);
+    let place = place(&r.channel);
     format!(
         "#{:<5} {:<12} {:<16} {place:<15} {} in / {} out{error}",
         r.number,
@@ -117,7 +117,7 @@ pub const MAY_GO_ON: &str = "Claude's limit has reset: may it go on?";
 /// run's number there would read as an approval's.
 pub fn waiting_line(r: &RunSummary) -> String {
     let n = r.number;
-    let place = at_place(&r.channel, LEADS_CHAT);
+    let place = at_place(&r.channel);
     let who = format!("{} (run #{n}) {place}", clean(&r.bot));
     if doesnt_start(r) {
         return format!(

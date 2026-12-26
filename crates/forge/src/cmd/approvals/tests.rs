@@ -904,7 +904,7 @@ fn a_finished_card_is_shown_with_what_a_yes_starts() {
             "  ! src/csv.rs has changes of yours that aren't committed.",
             "    Until you commit or stash them, a yes brings nothing in.",
             "  frees:   #84 stays in Ready: it has no bot",
-            "  not done: forge card not-done 80 \"what's missing\", and developer works on",
+            "  not yet: forge card not-done 80 \"what's missing\", and developer works on",
             "  answers: once (try again · brings it into main if `cargo test` passes; your files \
              in /code/shop change with it; then starts developer on #83)",
         ]

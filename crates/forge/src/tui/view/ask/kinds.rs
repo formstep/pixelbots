@@ -8,7 +8,7 @@ use crate::tui::app::App;
 use crate::tui::view::chat::shows_whole;
 use crate::tui::view::text::tail_cut;
 use forge::asks::{Proposed, ProposedKind, start_warning, trust_words, what, whole_text, works_in};
-use forge::text::{LEADS_CHAT, at_place, clean, place};
+use forge::text::{at_place, clean, place};
 use forge_proto::{ApprovalInfo, Ask, BudgetAsk, ProposalAsk, RunStartAsk, TrustAsk};
 use ratatui::text::Span;
 
@@ -21,7 +21,7 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
         (Ask::Mention(m), Page::Waiting) => mention::asks(card, m),
         (Ask::Mention(m), Page::Chat(start)) => {
             let does = (start == Start::OutOfView).then_some("shows it");
-            let place = place(&m.channel, LEADS_CHAT);
+            let place = place(&m.channel);
             let stands = app.where_stands(m);
             mention::mention(card, m, (stands, &place), a.created_at_ms, does);
         }
@@ -42,7 +42,7 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
 
 /// A workflow stopped where it asks you.
 fn gate(card: &mut Card<'_>, a: &ApprovalInfo) {
-    about(card, &what(a, LEADS_CHAT), None);
+    about(card, &what(a), None);
     card.stay();
     let stopped = "Stopped there, it waits for you, and resuming it asks again.";
     decided(card, stopped);
@@ -52,7 +52,7 @@ fn gate(card: &mut Card<'_>, a: &ApprovalInfo) {
 /// would start, for which project and where.
 fn run_start(card: &mut Card<'_>, r: &RunStartAsk) {
     let (bot, by) = (clean(&r.bot), clean(&r.by));
-    let place = at_place(&r.channel, LEADS_CHAT);
+    let place = at_place(&r.channel);
     let title = format!("{by} asks {bot} for work {place}");
     let why =
         format!("! {by} had read content from outside: {bot} would count as having read it too");

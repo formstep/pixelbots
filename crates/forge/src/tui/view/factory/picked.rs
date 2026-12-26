@@ -15,7 +15,7 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::runs::time_of;
 use crate::tui::view::text::{cell, tail_cut, wrap};
 use crate::tui::view::{Theme, routines};
-use forge::text::{LEADS_CHAT, clean};
+use forge::text::clean;
 use forge::when::{clock_seconds, near};
 use forge_proto::{McpConnect, McpServerInfo, RunSummary};
 use ratatui::layout::Rect;
@@ -154,7 +154,7 @@ fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let events = app.log.events.iter().rev();
     let rows = events.map(|e| {
         let at = Span::styled(cell(&clock_seconds(e.ts_ms), TIME), t.muted);
-        let what = tail_cut(&describe(e, LEADS_CHAT), width.saturating_sub(TIME));
+        let what = tail_cut(&describe(e), width.saturating_sub(TIME));
         Row::new(0, vec![at, Span::styled(what, t.text)])
     });
     let mut rows: Vec<Row> = rows.collect();

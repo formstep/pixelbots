@@ -11,7 +11,7 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::text::{LEADS_CHAT, at_place, clean};
+use forge::text::{at_place, clean};
 use forge_proto::{BotInfo, LEAD_CHAT};
 
 /// What an item of the list is, which is how the list draws it.
@@ -334,7 +334,7 @@ fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
                 "{} · {} · {}",
                 clean(&r.bot),
                 r.status,
-                at_place(&r.channel, LEADS_CHAT)
+                at_place(&r.channel)
             ),
             kind: Kind::Word,
         })

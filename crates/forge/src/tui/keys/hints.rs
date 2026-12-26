@@ -23,7 +23,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge::text::{LEADS_CHAT, card_of, clean};
+use forge::text::{card_of, clean, place};
 use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
 
 /// The keys valid right now, for the footer.
@@ -566,16 +566,11 @@ fn answered_by(ask: &Ask) -> Option<Hint> {
 
 /// Where `item` arose, as `⏎` opens it; none if that's in several places.
 fn opens(app: &App, item: Item) -> Option<String> {
-    let place = match item {
+    let at = match item {
         Item::GoOn => return None,
         item => app.arose_in(item).unwrap_or(LEAD_CHAT),
     };
-    Some(match (card_of(place), place.strip_prefix('@')) {
-        (Some(card), _) => format!("#{card}"),
-        (None, Some(bot)) => clean(bot),
-        (None, None) if place == LEAD_CHAT => LEADS_CHAT.into(),
-        (None, None) => format!("{}'s chat", clean(place)),
-    })
+    Some(at.strip_prefix('@').map_or_else(|| place(at), clean))
 }
 
 /// `o` on what's about a card, which its own words name too.

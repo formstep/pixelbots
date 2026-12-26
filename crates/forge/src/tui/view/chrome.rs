@@ -9,7 +9,7 @@ use crate::tui::keys::{Goes, Hint, hints};
 use crate::tui::looking::Search;
 use crate::tui::yours::Sought;
 use forge::columns::wide;
-use forge::text::{LEADS_CHAT, clean, place as chat_name};
+use forge::text::{clean, place as chat_name};
 use forge::when::clock;
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -92,7 +92,7 @@ fn looks(search: &Search) -> String {
             let bot = clean(&sought.bot);
             let message = format!("{bot}'s message of {}", clock(sought.at_ms));
             if sought.missing {
-                let chat = chat_name(&sought.channel, LEADS_CHAT);
+                let chat = chat_name(&sought.channel);
                 format!("{message} isn't in {chat}")
             } else {
                 format!("looking for {message}…")

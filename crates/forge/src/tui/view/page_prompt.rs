@@ -18,8 +18,7 @@ use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
 use forge::columns::wide;
-use forge::text::{LEADS_CHAT, card_of, clean};
-use forge_proto::LEAD_CHAT;
+use forge::text::{LEADS_CHAT, at_place, card_of, clean};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
@@ -171,7 +170,8 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         }
         // The place first: a narrow window cuts the reason.
         Said::NotSent { channel, why } => {
-            let (says, style) = failure(&format!("not sent, it's {}: {why}", at(channel)), t);
+            let says = format!("not sent, it's {}: {why}", at_place(channel));
+            let (says, style) = failure(&says, t);
             return Line::styled(tail_cut(&says, width), style);
         }
         Said::Wrong(what) => return Line::styled(tail_cut(&clean(what), width), t.bad),
@@ -194,12 +194,12 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             return Line::styled(tail_cut(&says, width), t.muted);
         }
         Said::DraftMoved(place) => {
-            let says = format!("your draft is {}", at(place));
+            let says = format!("your draft is {}", at_place(place));
             return Line::styled(tail_cut(&says, width), t.muted);
         }
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let there = at(channel);
+    let there = at_place(channel);
     let mut spans = Vec::new();
     for (i, bot) in posted.bots.iter().enumerate() {
         if i > 0 {
@@ -342,26 +342,9 @@ fn to_who_waits(app: &App, about: About) -> String {
     let (bot, place) = (clean(&bot), app.page_place(about));
     let at = match card_of(&place) {
         Some(card) => format!("about #{card}"),
-        None => format!("in {}", chat_of(&place)),
+        None => at_place(&place),
     };
     format!("Write to {bot} {at}{}", another_bot(app))
-}
-
-/// Where something stands, as a sentence says it: `in shop's chat`, `on #61`.
-fn at(place: &str) -> String {
-    match card_of(place) {
-        Some(card) => format!("on #{card}"),
-        None => format!("in {}", chat_of(place)),
-    }
-}
-
-/// A chat as a sentence names it: `shop's chat`.
-fn chat_of(place: &str) -> String {
-    if place == LEAD_CHAT {
-        LEADS_CHAT.into()
-    } else {
-        format!("{}'s chat", clean(place))
-    }
 }
 
 /// That another bot than the one it's for can be asked, where there's one.

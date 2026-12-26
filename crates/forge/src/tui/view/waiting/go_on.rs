@@ -6,7 +6,7 @@ use super::super::text::tail_cut;
 use crate::tui::app::App;
 use forge::columns::wide;
 use forge::runs::may_go_on;
-use forge::text::{LEADS_CHAT, at_place, clean, one_line};
+use forge::text::{at_place, clean, one_line};
 use forge_proto::RunSummary;
 
 /// Between two of the runs.
@@ -39,7 +39,7 @@ fn named(run: &RunSummary) -> String {
     let place = if run.channel.strip_prefix('@') == Some(run.bot.as_str()) {
         "in its own chat".to_string()
     } else {
-        at_place(&run.channel, LEADS_CHAT)
+        at_place(&run.channel)
     };
     format!("{} {place}", clean(&run.bot))
 }
