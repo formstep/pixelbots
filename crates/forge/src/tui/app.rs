@@ -303,8 +303,7 @@ impl App {
             Msg::Refused(why) => {
                 // Why is said in the chat, which the form would cover.
                 self.close_new_factory();
-                let text = format!("forge: {why}");
-                self.unserved(Connection::Refused(why), &text)
+                self.unserved(Connection::Refused(why.clone()), &why)
             }
             Msg::Event(e) => self.heard(e),
             Msg::Board(m) => {
@@ -433,7 +432,7 @@ impl App {
             self.note(&if open {
                 format!("ask {id} is still open: {why}")
             } else {
-                format!("forge: {why}")
+                why
             });
         }
         Vec::new()
@@ -568,7 +567,7 @@ impl App {
             Err(why) if still => self.refuse(why),
             // It's a draft there. Changed since, its next `⏎` asks anew.
             Err(why) if !self.writes_in(&message.channel) => {
-                self.note_in(message.channel, &format!("forge: {why}"));
+                self.note_in(message.channel, &why);
             }
             Ok(preview) if still => {
                 let mentions = preview.mentioned && !preview.runs.is_empty();

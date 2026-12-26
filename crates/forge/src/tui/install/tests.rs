@@ -233,7 +233,7 @@ fn a_refused_install_leaves_nothing_to_press() {
     let Some(Effect::Request(Request::Template(call))) = effects.into_iter().next() else {
         panic!("sent");
     };
-    let why = "forge: the template's files aren't the ones previewed: preview it again";
+    let why = "the template's files aren't the ones previewed: preview it again";
     app.update(Msg::Template(TemplateMsg::Failed(call, why.into())));
     assert!(app.install.is_none());
 }

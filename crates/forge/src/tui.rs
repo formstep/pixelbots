@@ -671,7 +671,7 @@ async fn record(shot: Shot, session: Arc<Session>, tx: mpsc::UnboundedSender<Inp
     };
     let recorded: Result<PostResult, _> = client.call(method::SHELL_RECORD, params).await;
     if let Err(e) = recorded {
-        note(format!("forge: {e}"));
+        note(e.to_string());
     }
 }
 

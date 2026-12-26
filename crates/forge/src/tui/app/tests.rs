@@ -79,7 +79,7 @@ fn a_refusal_is_said_once_and_connecting_ends_it() {
         app.update(Msg::Refused(why.into()));
     }
     let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(shown, ["forge: several factories", "forge: no factory `x`"]);
+    assert_eq!(shown, ["several factories", "no factory `x`"]);
 
     app.update(Msg::Connected {
         daemon: "0.1.0".into(),
@@ -357,7 +357,7 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
             reply: Err("#80 has changed".into()),
         });
         let said = &app.entries().last().expect("a note").text;
-        assert_eq!(said, "forge: #80 has changed");
+        assert_eq!(said, "#80 has changed");
     }
 }
 
