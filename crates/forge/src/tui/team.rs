@@ -4,7 +4,6 @@
 //! prompt, the lists and the titles say of it before.
 
 use super::app::{App, Effect, Request};
-use forge::text::{LEADS_CHAT, clean};
 use forge_proto::LEAD_CHAT;
 
 impl App {
@@ -17,30 +16,13 @@ impl App {
         Some(&bot.id)
     }
 
-    /// What the lead's chat is called: `Travis's chat`.
-    pub fn leads_chat(&self) -> String {
-        match self.lead() {
-            Some(lead) => format!("{}'s chat", self.shown_as(lead)),
-            None => LEADS_CHAT.into(),
-        }
-    }
-
     /// The projects or the bots were listed. If another bot leads now, what
-    /// was said to it alone stands in the lead's chat: that's read again, and
-    /// opened if the bot's own was open.
-    pub(super) fn lead_known(&mut self) -> Vec<Effect> {
-        let Some(lead) = self.lead().map(String::from) else {
-            return Vec::new();
-        };
-        let mut effects = Vec::new();
-        if self.current.strip_prefix('@') == Some(&lead) {
-            effects.extend(self.open(LEAD_CHAT));
-        }
+    /// was said to it alone stands in the factory's chat: that's read again.
+    pub(super) fn lead_known(&mut self) -> Option<Effect> {
+        let lead = self.lead()?.to_string();
         let was = self.led_by.replace(lead);
-        if was.is_some_and(|was| Some(&was) != self.led_by.as_ref()) {
-            effects.push(Effect::Request(Request::LoadHistory(LEAD_CHAT.into())));
-        }
-        effects
+        let another = was.is_some_and(|was| Some(&was) != self.led_by.as_ref());
+        another.then(|| Effect::Request(Request::LoadHistory(LEAD_CHAT.into())))
     }
 
     /// The bot `word` calls after an `@`, by its id or its name.
@@ -53,24 +35,14 @@ impl App {
         name == "you" || self.handle.as_deref() == Some(name)
     }
 
-    /// Bot `id` as it's shown: the lead by its name, every other by its id.
-    pub fn shown_as(&self, id: &str) -> String {
-        let bot = self.bots.iter().find(|bot| bot.id == id);
-        let lead = bot.filter(|_| self.lead() == Some(id));
-        clean(lead.map_or(id, |bot| &bot.name))
-    }
-
     /// The bots where a message from here goes, the lead after those a
-    /// project lists; `None` when every bot is there, as in the lead's chat,
-    /// and on a card, which any bot can be asked on.
+    /// project lists; `None` when every bot is there, as in the factory's
+    /// chat, and on a card, which any bot can be asked on.
     pub(super) fn members_here(&self) -> Option<Vec<String>> {
-        if let Some(about) = self.page_about() {
-            return self.members_of(&self.page_place(about));
+        match self.page_about() {
+            Some(about) => self.members_of(&self.page_place(about)),
+            None => self.members_of(&self.current),
         }
-        if let Some(bot) = self.current.strip_prefix('@') {
-            return Some(vec![bot.to_string()]);
-        }
-        self.members_of(&self.current)
     }
 
     /// The bots in project `name`, the lead after those it lists; `None`
@@ -87,6 +59,7 @@ impl App {
 mod tests {
     use crate::tui::app::{App, Effect, Request};
     use crate::tui::keys::tests::with_bots;
+    use crate::tui::places::View;
     use crate::tui::projects::tests::{listed, shop};
     use forge_proto::{LEAD_CHAT, ProjectInfo};
 
@@ -113,37 +86,16 @@ mod tests {
             let here = here.iter().map(ToString::to_string).collect();
             assert_eq!(app.members_here(), Some(here));
             assert_eq!(app.lead(), Some("lead"), "wherever you are");
-            app.open("@developer");
-            assert_eq!(app.members_here(), Some(vec!["developer".into()]));
+            app.go_to_bot("developer", View::Work);
+            assert_eq!(app.members_here(), None, "it's written to there");
         }
     }
 
+    /// What was said to a bot alone before it led is in the factory's chat
+    /// from now on.
     #[test]
-    fn the_lead_is_shown_by_its_name_and_every_other_bot_by_its_id() {
+    fn another_lead_has_the_factorys_chat_read_again() {
         let mut app = app(Some("lead"), &["developer"]);
-        app.bots[0].name = "Travis\u{1b}[2J".into();
-        app.bots[1].name = "Dee".into();
-        let shown = ["lead", "developer", "ghost"].map(|id| app.shown_as(id));
-        assert_eq!(shown, ["Travis", "developer", "ghost"]);
-    }
-
-    /// The lead's own chat is the first one, by its name.
-    #[test]
-    fn the_leads_chat_is_one_place_by_either_name() {
-        let mut app = app(Some("lead"), &["developer"]);
-        app.bots[0].name = "Travis".into();
-        assert_eq!(app.leads_chat(), "Travis's chat");
-        app.open("shop");
-        app.open("@lead");
-        assert_eq!((app.current.as_str(), app.picked()), (LEAD_CHAT, LEAD_CHAT));
-    }
-
-    /// The chat of a bot that leads from now on is the lead's chat, which
-    /// has what was said there.
-    #[test]
-    fn another_leads_chat_is_the_first_once_it_leads() {
-        let mut app = app(Some("lead"), &["developer"]);
-        app.open("@developer");
         let led_by = |bot: &str| {
             listed(vec![ProjectInfo {
                 answers: Some(bot.into()),
@@ -152,10 +104,7 @@ mod tests {
         };
         let read = Effect::Request(Request::LoadHistory(LEAD_CHAT.into()));
         assert!(!app.update(led_by("lead")).contains(&read), "as it was");
-        assert_eq!(app.current, "@developer");
         assert!(app.update(led_by("developer")).contains(&read));
-        assert_eq!(app.current, LEAD_CHAT);
-        assert_eq!(app.leads_chat(), "developer's chat");
     }
 
     #[test]
@@ -163,7 +112,6 @@ mod tests {
         for answers in [None, Some("ghost")] {
             let mut app = app(answers, &["developer"]);
             assert_eq!(app.lead(), None, "{answers:?}");
-            assert_eq!(app.leads_chat(), "the lead's chat");
             app.open("shop");
             assert_eq!(app.members_here(), Some(vec!["developer".into()]));
         }

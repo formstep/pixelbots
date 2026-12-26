@@ -376,7 +376,7 @@ mod tests {
         );
         assert_eq!(
             told("@lead", "all", Some("read")),
-            "forge: sent to the lead's chat\nforge: read\n"
+            "forge: sent to the factory's chat\nforge: read\n"
         );
     }
 

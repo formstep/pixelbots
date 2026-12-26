@@ -3,7 +3,7 @@
 //! with why it isn't. So a new key gets its hint, or a reason.
 
 use super::tests::{FIXTURES, keys};
-use crate::tui::app::{App, Part, Screen};
+use crate::tui::app::{App, Focus, Part, Screen};
 use crate::tui::keys::{KeyMode, hints};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::HashSet;
@@ -34,7 +34,6 @@ fn writes(app: &App) -> bool {
         | KeyMode::NewFactory
         | KeyMode::Completing(_)
         | KeyMode::Typing(_)
-        | KeyMode::Navigating(Screen::Chat)
         | KeyMode::Entering(Screen::Factory) => true,
         KeyMode::Launch { .. } => app.launch_writing(),
         _ => false,
@@ -57,14 +56,29 @@ const SILENT: &[Silent] = &[
         at: App::shows_a_place,
     },
     Silent {
+        why: "/help names it, and Settings has the switch",
+        keys: "⇧tab",
+        at: |app| {
+            matches!(
+                mode(app),
+                KeyMode::Typing(_) | KeyMode::Navigating(_) | KeyMode::Within(_)
+            )
+        },
+    },
+    Silent {
+        why: "the places have the whole screen, and the prompt comes back with the page",
+        keys: "tab",
+        at: |app| app.focus() == Focus::Places,
+    },
+    Silent {
+        why: "in a chat ⏎ goes to the prompt too, and is named",
+        keys: "tab",
+        at: |app| mode(app) == KeyMode::Navigating(Screen::Chat),
+    },
+    Silent {
         why: "they move in what you write, as in any editor",
         keys: "up left home backspace del ^a ^u ^w",
         at: writes,
-    },
-    Silent {
-        why: "a card or a form that has just come has the footer already, and not yet the keys",
-        keys: "tab ⇧tab",
-        at: |app| mode(app) != app.key_mode(),
     },
     Silent {
         why: "↑/↓ do the same",
@@ -90,11 +104,6 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "one item waits, and they stay on it",
-        keys: "up down",
-        at: |app| mode(app) == KeyMode::Within(Screen::Waiting),
-    },
-    Silent {
         why: "↑/↓ and ←/→ do the same",
         keys: "h j k l",
         at: |app| {
@@ -105,9 +114,19 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "the ends and the pages of what ↑/↓ go through, or of what's over the prompt",
-        keys: "home end pgup pgdn",
-        at: |_| true,
+        why: "the ends of what ↑/↓ go through, or of what's over the prompt",
+        keys: "home end",
+        at: |app| match mode(app) {
+            KeyMode::Typing(_) | KeyMode::Within(_) | KeyMode::Navigating(Screen::Chat) => true,
+            // The card's page is read on under an ask.
+            KeyMode::Card { .. } => app.screen == Screen::Card,
+            _ => false,
+        },
+    },
+    Silent {
+        why: "a page of the text on screen, whatever has the keys",
+        keys: "pgup pgdn",
+        at: App::page_on_screen,
     },
     Silent {
         why: "what's read fits, and stays where it is",
@@ -122,11 +141,11 @@ const SILENT: &[Silent] = &[
     Silent {
         why: "Settings has the switch too, and says so",
         keys: "v",
-        at: |app| matches!(mode(app), KeyMode::Within(_)),
+        at: |app| matches!(mode(app), KeyMode::Within(_) | KeyMode::Navigating(_)),
     },
     Silent {
         why: "the ask's card names its digits, and an answer it can't take says why",
-        keys: "1 2 3 4 y e",
+        keys: "1 2 3 4 y",
         at: |app| {
             matches!(
                 mode(app),
@@ -135,21 +154,27 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "a command starts anywhere but in text",
+        why: "a command starts anywhere but in text: a chat's prompt names it, and /help",
         keys: "/",
         at: |app| {
             matches!(
                 mode(app),
                 KeyMode::Card { .. }
                     | KeyMode::Install { .. }
-                    | KeyMode::Within(Screen::Projects | Screen::Project)
+                    | KeyMode::Within(_)
+                    | KeyMode::Navigating(_)
             )
         },
     },
     Silent {
-        why: "a shell line starts there as anywhere, and its footer has keys enough of its own",
+        why: "a shell line starts there as anywhere: /help names it",
         keys: "!",
-        at: |app| mode(app) == KeyMode::Within(Screen::Project),
+        at: |app| matches!(mode(app), KeyMode::Within(_) | KeyMode::Navigating(_)),
+    },
+    Silent {
+        why: "⏎ does the same",
+        keys: "o",
+        at: |app| mode(app) == KeyMode::Within(Screen::Waiting),
     },
     Silent {
         why: "on a card that nothing goes on with, it says so",

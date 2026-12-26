@@ -240,7 +240,7 @@ async fn call(
     }))
 }
 
-/// A call for a bot's Memory tab. Your text for a memory replaces its
+/// A call for a bot's memory. Your text for a memory replaces its
 /// text and keeps its tags; a new one has none.
 async fn memory(
     client: &Client,
@@ -417,7 +417,7 @@ async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> Set
         SetupCall::Start(bot) => client
             .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
             .await
-            .map(|s| SetupMsg::Started(s.run.bot)),
+            .map(|_| SetupMsg::Started),
         SetupCall::Later(bot) => client
             .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
             .await
@@ -520,7 +520,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
 
 /// A call for the factory's routines. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
-/// tab, where you asked.
+/// page, where you asked.
 async fn routines(client: &Client, factory: Option<String>, call: RoutineCall) -> RoutinesMsg {
     let asked = call.clone();
     routine_call(client, factory, call)
@@ -799,6 +799,7 @@ mod tests {
             channel: "@lead".into(),
             text: "split it".into(),
             about: Some(About::Knowledge),
+            bot: None,
         };
         for message in [from_a_page, Outgoing::in_chat("shop", "split it")] {
             assert!(matches!(

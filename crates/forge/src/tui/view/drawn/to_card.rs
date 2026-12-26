@@ -1,20 +1,20 @@
 //! A message that goes to a card, as you confirm it and once it's sent, from
-//! the lead's chat, a bot's chat and a project's page.
+//! the factory's chat, a bot's page and a project's page.
 
 use super::rows;
 use crate::tui::app::{App, Msg};
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::page_prompt::tests::PAGES;
 use crate::tui::theme::Theme;
-use crate::tui::to_card::tests::{ALL_COMES, enter, in_chat, preview, sent};
+use crate::tui::to_card::tests::{ALL_COMES, at_bot, enter, in_chat, preview, sent};
 use crate::tui::view::tests::buffer;
 use ratatui::crossterm::event::KeyCode;
 
 /// `name`'s page with a message for the card it's about, and that card.
 fn written(name: &str) -> (App, u64) {
     match name {
-        "the lead's chat" => (in_chat("all", "@developer take #61"), 61),
-        "a bot's chat" => (in_chat("@developer", "take #61"), 61),
+        "the factory's chat" => (in_chat("all", "@developer take #61"), 61),
+        "a bot's page" => (at_bot("developer", "take #61"), 61),
         _ => {
             let page = PAGES.iter().find(|(page, _, _)| *page == name);
             let mut app = page.expect("a page").1();
@@ -27,7 +27,7 @@ fn written(name: &str) -> (App, u64) {
 
 #[test]
 fn a_message_to_a_card_as_drawn() {
-    for from in ["the lead's chat", "a bot's chat", "a project"] {
+    for from in ["the factory's chat", "a bot's page", "a project"] {
         for comes in ALL_COMES {
             let (mut asked, card) = written(from);
             enter(&mut asked, preview(comes, card));

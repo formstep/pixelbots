@@ -2,6 +2,7 @@ use super::super::tests::{app, buffer, detail, flat, screen, step};
 use super::{Theme, Window};
 use crate::tui::app::{Msg, Part};
 use crate::tui::keys::tests::{hint_line, press, run};
+use crate::tui::view::tests::beside;
 use forge_proto::{RunStatus, StepKind, StepStatus, WaitReason};
 use ratatui::buffer::Cell;
 use ratatui::crossterm::event::KeyCode;
@@ -24,12 +25,16 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     ]));
     assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
     for (width, height) in [(164, 40), (90, 28)] {
+        app.update(Msg::Resized { width, height });
         let text = screen(&app, width, height);
-        assert!(
-            text.lines().next().unwrap().contains("◆ 1 waiting"),
-            "{text}"
-        );
-        assert!(text.contains("   factory · runs"), "{text}");
+        // The sidebar counts it where that shows, else the header.
+        let counted = if width < 110 {
+            "◆ 1 waiting"
+        } else {
+            "◆ waiting               1"
+        };
+        assert!(text.lines().next().unwrap().contains(counted), "{text}");
+        assert!(text.contains("   activity · runs"), "{text}");
         assert!(
             text.contains("run #7    developer       ■ interrupted"),
             "{text}"
@@ -42,7 +47,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             text.contains("run #6    developer       ✓ completed"),
             "{text}"
         );
-        assert!(text.contains("from Travis's chat"), "{text}");
+        assert!(text.contains("from the factory's chat"), "{text}");
         assert!(
             text.contains("run #5    developer       ● waiting"),
             "a run waiting for a bot's answer is at work: {text}"
@@ -50,10 +55,10 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         if height == 40 {
             // Under 30 rows the list keeps a third: run #5's second line
             // is below it there.
-            let waits = "Travis's chat · shop · waits: question";
-            assert!(text.contains(waits), "{text}");
+            let waits = "from the factory's chat · waits: question";
+            assert!(text.contains(waits), "its project is left out: {text}");
         }
-        let asks = "Ask Travis about run #7";
+        let asks = "Write to lead about run #7";
         let said = text.matches("run #7").count() - text.matches(asks).count();
         assert_eq!(said, 1, "its line says it: {text}");
         assert!(
@@ -438,7 +443,7 @@ fn what_a_run_names_is_drawn_clean() {
     for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
         assert!(text.contains("run #7    dev "), "{text}");
-        assert!(text.contains("from Travis's chat · shop"), "{text}");
+        assert!(text.contains("from the factory's chat · shop"), "{text}");
         assert!(text.contains("in /work/shop"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
     }
@@ -461,18 +466,56 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
         width: 164,
         height: 40,
     });
-    let whole = "documentation-writer · from #release-notes-for-customers · storefront · waits: \
-                 question";
+    // Its line says only what it waits for: the rest didn't fit whole.
+    let whole = "documentation-writer · from #release-notes-for-customers · storefront";
     let text = screen(&app, 164, 40);
     assert!(flat(&text).contains(whole), "{text}");
+    assert_eq!(text.matches("waits: question").count(), 2, "each: {text}");
     press(&mut app, KeyCode::Down);
     let text = screen(&app, 164, 40);
-    assert_eq!(text.matches("waits: question").count(), 1, "{text}");
+    assert_eq!(text.matches("waits: question").count(), 2, "each: {text}");
     assert_eq!(
         text.matches("waiting ").count(),
         3,
         "header and lines: {text}"
     );
+}
+
+/// The list leaves out whole parts of a run's second line, never the end of
+/// one: its project first, then where it came from.
+#[test]
+fn a_run_whose_second_line_is_too_long_leaves_out_whole_parts() {
+    let line = |channel: &str, project: &str, tainted: bool| {
+        let mut app = app();
+        app.open_part(Part::Runs);
+        let mut waits = run(5, channel, RunStatus::Waiting);
+        waits.wait_reason = Some(WaitReason::Question);
+        waits.project = project.into();
+        waits.tainted = tainted;
+        app.update(Msg::Runs(vec![waits]));
+        let text = screen(&app, 60, 24);
+        let rows: Vec<&str> = text.lines().collect();
+        let at = rows.iter().position(|row| row.contains("run #5 "));
+        rows[at.expect("its line") + 1].trim().to_owned()
+    };
+    for (channel, project, tainted, says) in [
+        ("ops", "shop", false, "from #ops · shop · waits: question"),
+        (
+            "all",
+            "shop",
+            false,
+            "from the factory's chat · waits: question",
+        ),
+        ("all", "shop", true, "waits: question · ! tainted"),
+        (
+            "ops",
+            "customer-portal",
+            true,
+            "from #ops · waits: question · ! tainted",
+        ),
+    ] {
+        assert_eq!(line(channel, project, tainted), says);
+    }
 }
 
 /// However long a run's second line is, what it waits for is said whole, and
@@ -483,6 +526,7 @@ fn a_run_says_what_it_waits_for_and_why_it_failed_whole_and_once() {
     let words = |text: &str| {
         let rows = text
             .lines()
+            .map(beside)
             .map(|row| row.split_once('│').unwrap_or((row, "")));
         let (list, detail): (Vec<&str>, Vec<&str>) = rows.unzip();
         let words = [list, detail].concat().join(" ");
@@ -533,7 +577,7 @@ fn a_run_far_down_the_list_says_why_it_failed_too() {
             let text = screen(&app, width, height);
             let picked = text
                 .lines()
-                .any(|l| l.starts_with(&format!(" › run #{n} ")));
+                .any(|l| beside(l).starts_with(&format!(" › run #{n} ")));
             assert!(picked, "{n} at {width}: {text}");
             let times = text.matches(&format!("test {n} exited 101")).count();
             assert_eq!(times, 1, "{n} at {width}: {text}");
@@ -614,7 +658,7 @@ fn a_run_in_its_projects_chat_names_it_once() {
     let text = screen(&app, 80, 40);
     assert!(text.contains("from #shop"), "{text}");
     assert!(!text.contains("#shop · shop"), "{text}");
-    assert!(text.contains("from Travis's chat · shop"), "{text}");
+    assert!(text.contains("from the factory's chat · shop"), "{text}");
 }
 
 /// With nothing to say of a run but its steps, they start beside its line's
@@ -625,11 +669,12 @@ fn a_run_without_facts_starts_with_its_steps() {
     app.open_part(Part::Runs);
     app.update(Msg::Runs(vec![run(5, "all", RunStatus::Running)]));
     let text = screen(&app, 164, 44);
-    let beside = |row: &str| {
-        row.split_once('│')
+    let detail_of = |row: &str| {
+        beside(row)
+            .split_once('│')
             .map(|(_, detail)| detail.trim().to_owned())
     };
-    let detail: Vec<String> = text.lines().filter_map(beside).collect();
+    let detail: Vec<String> = text.lines().filter_map(detail_of).collect();
     let first = detail.iter().position(|row| !row.is_empty());
     assert_eq!(first, Some(1), "under the pane's own blank row: {text}");
     assert_eq!(detail[1], "loading its steps…", "{text}");

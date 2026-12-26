@@ -4,11 +4,13 @@
 
 use super::*;
 use crate::tui::app::tests::message;
-use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
+use crate::tui::app::{Msg, Screen};
 use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
 use crate::tui::messages::Page;
+use crate::tui::project::tests::resize;
 use crate::tui::projects::tests::{listed, shop};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::screen;
 use forge_proto::MessageInfo;
 use ratatui::crossterm::event::KeyModifiers;
@@ -500,7 +502,7 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
         "May I read the repo in /code/shop?",
         "you: features",
         "I suggest 2 bots.",
-        "Travis leads it, and is here already",
+        "lead leads it, and is here already",
         "› [x] qa  qa's job · asks before commands",
         "  [x] developer  developer's job · asks before commands",
         "  [ ] architect  add later if the codebase grows",
@@ -518,7 +520,10 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
 /// line of its own.
 #[test]
 fn the_welcome_is_set_flush() {
-    let shown = screen(&asking(), 80, 24);
+    // Wide enough that no row of it wraps.
+    let mut app = asking();
+    resize(&mut app, (100, 30));
+    let shown = screen(&app, 100, 30);
     let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
     let at = rows
         .iter()
@@ -527,7 +532,7 @@ fn the_welcome_is_set_flush() {
     let edge = rows[at].strip_suffix("Welcome to Forge").expect("its edge");
     let welcome = [
         "A team of AI bots that builds, tests, reviews and repairs your software.",
-        "Travis leads it, and is here already.",
+        "lead leads it, and is here already.",
         "Answer two questions, and I suggest others.",
     ];
     let welcome = welcome.map(|row| format!("{edge}{row}"));
@@ -564,6 +569,29 @@ fn a_command_typed_over_the_form_is_the_composers() {
     assert!(app.launch.is_none());
     let said = &app.entries().last().expect("a note").text;
     assert!(said.contains("/starter"), "{said}");
+}
+
+/// An ask that comes while the form is on screen was never seen, so it takes
+/// no key until it has been on screen once the form is gone.
+#[test]
+fn an_ask_that_came_behind_the_form_waits_to_be_seen() {
+    use crate::tui::keys::asks::tests::ask;
+    use crate::tui::keys::tests::{in_shop, type_text};
+    let mut app = in_shop();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 40,
+    });
+    type_text(&mut app, "/starter");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.launch.is_some());
+    app.update(Msg::Asks(vec![ask(3, "shop", "cargo test", &["x"])]));
+    settle(&mut app);
+    assert!(app.card().is_none());
+    press(&mut app, KeyCode::Esc);
+    app.open("shop");
+    assert!(app.card().is_some());
+    assert_eq!(app.live_card(), None, "not seen yet");
 }
 
 /// In a terminal too short for a card the form never settles: keys are
@@ -605,26 +633,6 @@ fn a_paste_is_the_answers_and_never_keys() {
     app.launch.as_mut().unwrap().drawn = Some(Instant::now());
     app.paste("y");
     assert_eq!((step(&app), app.composer.text()), (Step::Asking, "y"));
-}
-
-/// The form is where a card goes: an ask behind it is never seen, so it
-/// takes no key until it has been on screen once the form is gone.
-#[test]
-fn an_ask_behind_the_form_waits_to_be_seen() {
-    let mut app = with_bots();
-    app.update(Msg::Resized {
-        width: 120,
-        height: 40,
-    });
-    type_text(&mut app, "/starter");
-    press(&mut app, KeyCode::Enter);
-    let ask = crate::tui::keys::asks::tests::ask(3, "all", "cargo test", &["cargo test"]);
-    app.update(Msg::Asks(vec![ask]));
-    settle(&mut app);
-    assert!(app.card().is_none());
-    press(&mut app, KeyCode::Esc);
-    assert!(app.card().is_some());
-    assert_eq!(app.live_card(), None, "not seen yet");
 }
 
 /// The starter's nine, listed in an 80x24 terminal, `at` selected.

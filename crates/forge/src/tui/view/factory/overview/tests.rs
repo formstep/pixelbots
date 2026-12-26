@@ -3,8 +3,8 @@
 use crate::tui::app::{App, Msg, Part};
 use crate::tui::factory::Item;
 use crate::tui::mouse::tests::click_on;
-use crate::tui::view::factory::tests::{NARROW, WIDE, acme, in_order, on, says, usage};
-use crate::tui::view::tests::{flat, screen};
+use crate::tui::view::factory::tests::{NARROW, WIDE, WIDEST, acme, in_order, on, says, usage};
+use crate::tui::view::tests::{beside, flat, screen};
 use forge_proto::{RunStatus, RunSummary, WaitReason};
 
 /// The page of [`acme`] in a window `size` big.
@@ -39,7 +39,16 @@ fn line(app: &App, bot: &str) -> String {
 /// What needs you is on top, and each line says why it's there.
 #[test]
 fn the_page_says_what_goes_on_the_most_urgent_first() {
-    for size in [NARROW, WIDE] {
+    // Beside the sidebar and the detail a title is cut, not what goes on.
+    let whole = [
+        "◆ designer #62 Export button on the orders page · asks you",
+        "● developer #61 Export endpoint GET /orders.csv · 12 min",
+    ];
+    let cut = [
+        "◆ designer #62 Export button on the orde… · asks you",
+        "● developer #61 Export endpoint GET /orders… · 12 min",
+    ];
+    for (size, [designer, developer]) in [(NARROW, whole), (WIDE, cut), (WIDEST, whole)] {
         in_order(
             &drawn(&page(size)),
             &[
@@ -48,41 +57,32 @@ fn the_page_says_what_goes_on_the_most_urgent_first() {
                 "× heal-incident switched itself off after failing",
                 "! sentry needs connecting on this Mac",
                 "now",
-                "◆ designer #62 Export button on the orders page · asks you",
-                "● developer #61 Export endpoint GET /orders.csv · 12 min",
+                designer,
+                developer,
                 "next",
                 "nightly-e2e tomorrow",
                 "done lately",
                 "✓ reviewer",
                 "✓ developer",
                 "factory",
-                "bots",
                 "routines",
                 "connections",
-                "usage 412k of 2M tokens",
                 "runs",
                 "log",
             ],
         );
     }
     let app = page(NARROW);
+    // Each bot has its page, and what was used a view.
+    let text = drawn(&app);
+    for row in ["bots", "usage"] {
+        let its = |line: &str| line.trim_start().starts_with(row);
+        assert!(!text.lines().any(its), "{row}: {text}");
+    }
     assert!(line(&app, "ops").ends_with(" failed · cargo test exited 101"));
     assert!(line(&app, "nightly-e2e").ends_with(" qa"), "who it starts");
     let came = line(&app, "reviewer");
     assert!(came.ends_with(" The commit is fine as it is."), "{came}");
-}
-
-/// The factory's own name stands over the list only where the header can't
-/// say it.
-#[test]
-fn the_factory_is_named_once() {
-    let named = |width| {
-        let text = drawn(&page((width, 40)));
-        let header = text.lines().next().expect("a header").contains("acme");
-        (header, text.lines().any(|line| line.trim() == "acme"))
-    };
-    assert_eq!(named(62), (false, true));
-    assert_eq!(named(120), (true, false));
 }
 
 /// What holds a run up is said in its line, by what you can do about it.
@@ -161,7 +161,7 @@ fn a_run_without_a_card_says_what_it_was_asked() {
         (Some("nightly-e2e"), asked.clone(), "nightly-e2e"),
         (None, asked, "please look at the red test"),
         (None, Some("@developer build it".into()), "build it"),
-        (None, None, "from lead's chat"),
+        (None, None, "from the factory's chat"),
     ];
     for (routine, asked, said) in cases {
         let app = with(152, |run| {
@@ -258,24 +258,28 @@ fn a_click_on_a_cards_number_opens_the_card() {
 /// What a line of the list says, nothing beside it says again.
 #[test]
 fn nothing_is_said_twice_on_the_page() {
-    let once = |item: &Item, all: &[&str]| {
-        let text = drawn(&on(item, WIDE));
+    let once_at = |size, item: &Item, all: &[&str]| {
+        // The sidebar names every bot, whatever the page is about.
+        let text = drawn(&on(item, size));
+        let text = text.lines().map(beside).collect::<Vec<_>>().join("\n");
         for said in all {
             assert_eq!(text.matches(said).count(), 1, "{said} by {item:?}: {text}");
         }
     };
+    let once = |item: &Item, all: &[&str]| {
+        once_at(WIDE, item, all);
+        once_at(WIDEST, item, all);
+    };
     once(&Item::Run(150), &["cargo test exited 101", "ops"]);
-    once(&Item::Run(152), &["#61 Export endpoint", "12 min"]);
+    once(&Item::Run(152), &["GET /orders.csv", "12 min"]);
+    // Where its line cuts the title the detail has it whole.
+    once_at(WIDEST, &Item::Run(152), &["#61 Export endpoint"]);
     once(&Item::Run(153), &["The commit is fine", "reviewer"]);
     let nightly = Item::Routine("nightly-e2e".into());
     once(&nightly, &["qa", "tomorrow"]);
-    once(&Item::Page(Part::Bots), &["asks you", "needs connecting"]);
-    let beside = drawn(&on(&Item::Page(Part::Bots), WIDE));
-    assert!(!beside.contains("working"), "{beside}");
-    assert!(!beside.contains("asking you"), "{beside}");
     once(&Item::Page(Part::Routines), &["after failing", "tomorrow"]);
     once(&Item::Page(Part::Connections), &["needs connecting"]);
-    once(&Item::Usage, &["switched itself off", "412k of 2M"]);
+    once(&Item::Usage, &["switched itself off", "of 2M a day"]);
     let runs = drawn(&on(&Item::Page(Part::Runs), WIDE));
     assert!(!runs.contains("run #15"), "they're all listed: {runs}");
 }
@@ -303,17 +307,21 @@ fn lines_that_read_the_same_say_their_run() {
 /// run is for and what came of it.
 #[test]
 fn a_line_beside_the_detail_keeps_its_words() {
-    let mut app = page((120, 40));
-    let mut runs = app.runs.clone();
-    let sentence = "The commit does all the card asks.";
-    for run in &mut runs {
-        run.tainted = run.number == 151;
-        run.said = Some(sentence.into());
+    for size in [(150, 40), WIDE] {
+        let mut app = page(size);
+        assert!(crate::tui::view::beside(&app));
+        let mut runs = app.runs.clone();
+        let sentence = "The commit does all the card asks.";
+        for run in &mut runs {
+            run.tainted = run.number == 151;
+            run.said = Some(sentence.into());
+        }
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        let page: Vec<_> = text.lines().map(beside).collect();
+        let said = |words: &str| page.iter().any(|line| flat(line).contains(words));
+        assert!(said("designer #62 Export button"), "{text}");
+        assert!(said("asks you · ! tainted"), "{text}");
+        assert!(said(&format!("reviewer 11:59 {sentence}")), "{text}");
     }
-    app.update(Msg::Runs(runs));
-    let asks = line(&app, "designer");
-    assert!(asks.contains("#62 Export button"), "{asks}");
-    assert!(asks.contains("asks you · ! tainted"), "{asks}");
-    let came = line(&app, "reviewer");
-    assert!(came.contains(sentence), "{came}");
 }

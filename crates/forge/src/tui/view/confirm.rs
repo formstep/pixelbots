@@ -174,7 +174,7 @@ fn there(app: &App, plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
             let model = model.filter(|_| told == Told::Model);
             let mut spans = vec![
                 muted(", and starts ".into()),
-                Span::styled(app.shown_as(&bot), t.accent),
+                Span::styled(clean(&bot), t.accent),
             ];
             spans.extend(model.map(|model| muted(format!(" ({})", clean(model)))));
             spans
@@ -238,10 +238,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         .partition(|run| message.only_calls_the_roll_of(&run.bot, |name| app.called(name)));
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
-    let place = match app.current.strip_prefix('@') {
-        Some(bot) => format!("your chat with {}", clean(bot)),
-        None => format!("#{}", clean(&app.current)),
-    };
+    let place = format!("#{}", clean(&app.current));
     let from_page = app.has_page_prompt();
     let who = |d: Detail| -> String {
         let named: Vec<String> = runs
@@ -261,7 +258,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                         format!("not in {place}")
                     });
                 }
-                let mut who = app.shown_as(&r.bot);
+                let mut who = clean(&r.bot);
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
@@ -500,17 +497,12 @@ mod tests {
         assert_eq!(line, "starts developer · asks 1 more: it only reads");
     }
 
-    /// `@all` in a bot's own chat is an ordinary run, and so is one for
-    /// every bot you name.
+    /// Every bot you name beside `@all` has an ordinary run.
     #[test]
     fn with_no_roll_call_the_line_is_the_one_it_was() {
         let mut app = app();
-        let starts = "starts developer · ⏎ start · esc edit";
         let line = line_for(&mut app, "@all @developer go", &["developer"], 80);
-        assert_eq!(line, starts);
-        app.open("@developer");
-        let line = line_for(&mut app, "@all go", &["developer"], 80);
-        assert_eq!(line, starts);
+        assert_eq!(line, "starts developer · ⏎ start · esc edit");
     }
 
     #[test]

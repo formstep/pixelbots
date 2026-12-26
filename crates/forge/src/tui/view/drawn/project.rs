@@ -25,7 +25,12 @@ use ratatui::crossterm::event::KeyCode;
 type State = (&'static str, fn() -> App);
 
 const STATES: &[State] = &[
-    ("Forty cards, as it opens", said),
+    ("Forty cards, the keys out of the page", || {
+        let mut app = said();
+        press(&mut app, KeyCode::Esc);
+        app
+    }),
+    ("Forty cards, the keys in the page", said),
     ("Forty cards, a card lit", || {
         let mut app = said();
         asks(&mut app, "#85");
@@ -68,7 +73,7 @@ const STATES: &[State] = &[
     }),
     ("Its chat", || {
         let mut app = said();
-        press(&mut app, KeyCode::Enter);
+        app.go_to_chat("shop", Focus::Typing);
         app
     }),
     ("What it's about", || {
@@ -127,7 +132,11 @@ const ELSEWHERE: &[State] = &[
         app.show(Screen::Knowledge, Focus::Within);
         not_sent(app)
     }),
-    ("Not sent, from its page", || not_sent(said())),
+    ("Not sent, from its page", || {
+        let mut app = said();
+        press(&mut app, KeyCode::Esc);
+        not_sent(app)
+    }),
     ("Not sent, on a card", || {
         let mut app = said();
         read(&mut app, 83);
@@ -145,7 +154,7 @@ const ELSEWHERE: &[State] = &[
         app.update(Msg::Asks(vec![command("#80")]));
         app.open_waiting();
         settle(&mut app);
-        press(&mut app, KeyCode::Char('o'));
+        press(&mut app, KeyCode::Enter);
         app
     }),
 ];
@@ -262,12 +271,10 @@ fn as_drawn(states: &[State]) {
 /// the first shape its spark turns through.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
-        "Forty cards, as it opens",
+        "Forty cards, the keys out of the page",
         80,
-        "   shop
- › chat     ✹ Travis · Semicolons are on #83 now, and #88 waits for it.
-   about    What belongs to no feature: small fixes, and the upkeep of the s…
-
+        "   shop   board  chat  about
+──────────━━━━━─────────────────────────────────────────────────────────────────
    ‹ backlog 11                                                     done 21 ›
    ready 3                    in progress 4              review 1
    #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
@@ -282,51 +289,58 @@ const SKETCHES: &[(&str, u16, &str)] = &[
                               #86 Pair on the same
                                   network
                                ✢  ● working
+
+
+
+
 ────────────────────────────────────────────────────────────────────────────────
-   Ask Travis for something · @ another bot · / commands
+   Write to shop · @ a bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ pick   ⏎ open   tab ask   esc projects   ←/→ screens     ● Forge is on",
+   esc projects and bots   ←/→ view   ⏎ cards   tab ask         ● Forge is on",
     ),
     (
         "Forty cards, a card lit",
         60,
-        "   shop
-   chat     ✹ Travis · Semicolons are on #83 now, and…
-   about    What belongs to no feature: small fixes, and…
+        "   shop   board  chat  about               ◆ 1 waiting ^o
+──────────━━━━━─────────────────────────────────────────────
    ‹ backlog 11 · ready 3                       done 21 ›
    in progress 4                 review 1
    #83 Semicolons, not commas    #80 Refund a part of an
     ✢  ● working                     order
    #84 Retry a failed payment     ✽  ◆ finished
     ✢  × failed
- › #85 Check the file in Exc…
+ › #85 Check the file in
+       Excel
     ❋  ◆ asks you
-   #86 Pair on the same netw…
+   #86 Pair on the same
+       network
     ✢  ● working
 
+
 ────────────────────────────────────────────────────────────
-   Ask Travis about #85 · @ another bot
+   Write to shop about #85 · @ a bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ card   ←/→ column   ⏎ open   esc projects     ● on",
+   ↑/↓ card   ←/→ column   ⏎ open   esc back         ● on",
     ),
     (
         "Forty cards, a card lit",
         164,
-        "   backlog 11                       ready 3                          in progress 4                    review 1                         done 21
-
-   #97 Gift cards                   #88 Tax rates for 2026           #83 Semicolons, not commas       #80 Refund a part of an order    #79 Paginate GET /orders
-    ✺  designer                      ✢  waits for #83                 ✢  ● working                     ✽  ◆ finished                    ✢  developer
-
-   #98 Dark mode for the till       #90 Unpair a lost phone          #84 Retry a failed payment                                        #78 Export endpoint
-    ✺  designer                      ✶  waits for #86                 ✢  × failed                                                       ✢  developer
-
-   #99 Print a receipt twice        #91 Faster search              › #85 Check the file in Excel                                       #77 Search by customer
-   unassigned                        ✢  waits for #83                 ❋  ◆ asks you                                                     ❋  qa",
+        " › shop                      │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
+   csv-export                │
+                             │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
+   bots                      │    ✺  designer                ✢  waits for #83              commas                     order                      /orders
+    ✹  lead                  │                                                          ✢  ● working               ✽  ◆ finished              ✢  developer
+    ✢  developer             │   #98 Dark mode for the      #90 Unpair a lost phone
+    ❋  qa                    │       till                    ✶  waits for #86          #84 Retry a failed                                    #78 Export endpoint
+    ✽  reviewer              │    ✺  designer                                              payment                                            ✢  developer
+    ✺  designer              │                              #91 Faster search           ✢  × failed
+    ✶  ios-developer         │   #99 Print a receipt         ✢  waits for #83                                                                #77 Search by customer
+                             │       twice                                           › #85 Check the file in                                  ❋  qa",
     ),
     (
         "Forty cards, a card lit",
         164,
-        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   ⇧tab hide   esc projects   v details                                                 ● Forge is on · 2 bots working",
+        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc projects and bots   v details                                                                     ● Forge is on",
     ),
     (
         "A card that asks, opened",
@@ -345,20 +359,21 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Its chat",
         80,
-        "   shop · chat
+        "     ▌ you
+     ▌ Excel here needs semicolons, not commas.
 
-   ▌ you 01:00
-   ▌ Excel here needs semicolons, not commas.
-
-   ✹ Travis 01:00
-   │ Semicolons are on #83 now, and #88 waits for it.",
+    ✹  lead
+     │ Semicolons are on #83 now, and #88 waits for it.
+────────────────────────────────────────────────────────────────────────────────
+   Write to shop · @ a bot · / commands",
     ),
     (
         "What it's about",
         80,
-        "   shop · about
+        "   shop   board  chat  about
+───────────────────────━━━━━────────────────────────────────────────────────────
    folder   /code/shop
-   bots     ✹ Travis   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer
+   bots     ✹ lead   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer
             ✶ ios-developer
    used     84k tokens today · 410k this week
 
@@ -371,52 +386,52 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "What it's about",
         80,
-        "   Ask Travis about shop, or to change it · @ another bot
+        "   Write to shop to change this · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
-   tab ask   esc back   ←/→ screens   / commands   ! shell      ● Forge is on",
+   tab ask   esc back                                           ● Forge is on",
     ),
     (
         "No cards",
         80,
-        "   Ask Travis for a card · @ another bot",
+        "   Write to csv-export for a first card",
     ),
     (
         "Not sent, from the knowledge",
         60,
-        "── × not sent, it's in Travis's chat: can't reach forged ───
+        "── × not sent, it's in the factory's chat: can't reach f… ──
    And the quotes",
     ),
     (
         "Not sent, from the knowledge",
         80,
-        "── × not sent, it's in Travis's chat: can't reach forged ───────────────────────
+        "── × not sent, it's in the factory's chat: can't reach forged ──────────────────
    And the quotes",
     ),
     (
         "Not sent, from its page",
         60,
-        "── × not sent, it's in #shop: can't reach forged ───────────
+        "── × not sent, it's in shop's chat: can't reach fo… ─ #83 ──
    And the quotes",
     ),
     (
         "Not sent, from its page",
         80,
-        "── × not sent, it's in #shop: can't reach forged ───────────────────────────────
+        "── × not sent, it's in shop's chat: can't reach forged ────────────────── #83 ──
    And the quotes",
     ),
     (
         "Not sent, on a card",
         80,
         "   #83 Semicolons, not commas
-   shop · in progress · ✢ developer · then #88, #91 start
+   in progress · ✢ developer · then #88, #91 start
 
-   ▌ you 01:00
-   ▌ Excel in German and Norwegian opens a CSV with commas as one column.
-   ▌ Shops there need semicolons; the others keep their commas.
+     ▌ you
+     ▌ Excel in German and Norwegian opens a CSV with commas as one column.
+     ▌ Shops there need semicolons; the others keep their commas.
 
-   ✢ developer 01:00
-   │ I'll start with the writer.
+    ✢  developer
+     │ I'll start with the writer.
 
-     forge 01:00 · can't reach forged. You wrote: Keep the comma",
+       forge 01:00 · can't reach forged. You wrote: Keep the comma",
     ),
 ];

@@ -4,8 +4,9 @@
 //! forged didn't take puts your words back in the prompt, where the next `⏎`
 //! answers the ask as it is now.
 
-use super::app::{App, CARD_SETTLE, Composer, Effect, Focus, Request};
+use super::app::{App, Composer, Effect, Focus, Request};
 use super::page_prompt::About;
+use super::waiting::Item;
 use forge::text::clean;
 use forge_proto::{ApprovalInfo, Ask, DoneAsk};
 
@@ -23,7 +24,7 @@ impl App {
     /// The ask that what you write in the prompt answers, if you're saying
     /// what's missing on its card.
     pub fn saying_whats_missing(&self) -> Option<&ApprovalInfo> {
-        if self.focus != Focus::Typing || !self.page_prompt.says_whats_missing {
+        if self.focus() != Focus::Typing || !self.page_prompt.says_whats_missing {
             return None;
         }
         match self.page_about()? {
@@ -49,8 +50,8 @@ impl App {
         if self.card_page() != Some(card) {
             return effects;
         }
-        // Its page shows it again, also if you had put it off.
-        self.asks.open_again(id);
+        // What you write is the answer now, and nothing picked is.
+        self.asks.unpick();
         self.write_whats_missing();
         effects
     }
@@ -64,12 +65,12 @@ impl App {
     /// been on screen long enough to be seen.
     pub(super) fn answer_whats_missing(&mut self, id: u64) -> Vec<Effect> {
         let card = self.asks.get(id).and_then(whether_done).map(|d| d.card);
-        let Some(card) = card.filter(|_| self.asks.settled(id, CARD_SETTLE)) else {
+        let Some(card) = card.filter(|_| self.has_settled(Item::Ask(id))) else {
             return Vec::new();
         };
         let words = self.composer.take().trim().to_string();
         self.asks.answer(id);
-        self.focus = Focus::Within;
+        self.put_keys(Focus::Within);
         self.show_newest();
         let answer = WhatsMissing { id, card, words };
         vec![Effect::Request(Request::WhatsMissing(answer))]
@@ -114,9 +115,9 @@ impl App {
         let others: Vec<&str> = others.into_iter().filter(|other| *other != bot).collect();
         let bot = clean(bot);
         Some(match others.as_slice() {
-            [] => format!("not done: {bot} works on with what you write"),
-            [one] => format!("not done: {bot} works on, {} isn't started", clean(one)),
-            _ => format!("not done: {bot} works on, the others aren't started"),
+            [] => format!("not yet: {bot} works on with what you write"),
+            [one] => format!("not yet: {bot} works on, {} isn't started", clean(one)),
+            _ => format!("not yet: {bot} works on, the others aren't started"),
         })
     }
 }

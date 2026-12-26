@@ -221,7 +221,7 @@ fn an_install_under_way_holds_its_form() {
 fn a_form_too_short_to_settle_keeps_nothing_moving() {
     let mut app = shown(preview(1));
     app.install.as_mut().unwrap().drawn = Some(Instant::now());
-    let height = crate::tui::app::CARD_HEIGHT - 1;
+    let height = crate::tui::settling::CARD_HEIGHT - 1;
     app.update(Msg::Resized { width: 120, height });
     assert!(!app.animating());
 }
@@ -306,6 +306,7 @@ fn a_templates_words_never_pass_for_forges_rows() {
             // Each row's text, with the blanks before it counted.
             let rows: Vec<(usize, &str)> = text
                 .lines()
+                .map(crate::tui::view::tests::beside)
                 .map(|row| {
                     let said = row.trim_start();
                     (row.chars().count() - said.chars().count(), said)

@@ -5,6 +5,7 @@
 //! in Waiting above the ask.
 
 use super::Card;
+use super::fit::Part;
 use crate::tui::details::Level;
 use crate::tui::view::chat::aside;
 use forge::arrivals::{COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
@@ -25,8 +26,13 @@ const FILES: usize = 5;
 /// shows the rest.
 pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: (Level, &str)) {
     let t = card.t;
-    card.title(&finished(d));
     let missed = d.missed.as_ref();
+    // The row over it says of which card.
+    if card.whose.is_some() && missed.is_none() {
+        card.title("finished. Is it done?");
+    } else {
+        card.title(&finished(d));
+    }
     let missed_at = missed.and_then(|missed| missed_at(missed, &clock(missed.at_ms)));
     let from_outside = d.tainted.then(|| {
         let bot = clean(&a.requested_by);
@@ -34,13 +40,15 @@ pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: 
     });
     let warns = missed_at.into_iter().chain(changed_words(d));
     for warn in warns.chain(from_outside) {
-        card.text(&[(&format!("! {warn}"), t.bad)]);
+        card.warning(&format!("! {warn}"));
     }
-    if let Some(since) = since_words(d, clock) {
-        card.text(&[(&since, t.muted)]);
-    }
-    card.gap();
-    files(card, a.id, d);
+    card.giving(Part::Files, |card| {
+        if let Some(since) = since_words(d, clock) {
+            card.text(&[(&since, t.muted)]);
+        }
+        card.gap();
+        files(card, a.id, d);
+    });
     // What to know before you say yes stays: files are cut first.
     card.stay();
     if let Some(branch) = &d.branch {
@@ -51,9 +59,11 @@ pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: 
     for answer in &std::mem::take(&mut card.takes) {
         card.answer(answer, t.muted, &[(&answer.label, t.text)]);
         if answer.act == Act::Answer(GrantScope::Once) {
-            for stays in &d.stays {
-                card.beside(&[(&stays_words(stays), t.muted)]);
-            }
+            card.giving(Part::Stays, |card| {
+                for stays in &d.stays {
+                    card.beside(&[(&stays_words(stays), t.muted)]);
+                }
+            });
         }
     }
 }
@@ -138,16 +148,16 @@ fn before(
     }
     let way = branch.comes_in.as_ref();
     if let Some(nowhere) = way.and_then(|way| no_place(way, &branch.onto)) {
-        return card.text(&[(&format!("! {nowhere}"), t.bad)]);
+        return card.warning(&format!("! {nowhere}"));
     }
     if let Some(yours) = way.and_then(|way| in_the_way(&way.in_the_way)) {
-        card.text(&[(&format!("! {yours}"), t.bad)]);
+        card.warning(&format!("! {yours}"));
         card.text(&[(COMMIT_OR_STASH, t.muted)]);
     }
     let Some((missed, (why, to_do))) = missed.and_then(|m| Some((m, reason(m)?))) else {
         return;
     };
-    card.text(&[(&format!("! {why}"), t.bad)]);
+    card.warning(&format!("! {why}"));
     // Files in conflict and what a check printed stand on the card already.
     let unsaid = matches!(missed.why, NotInWhy::Other(_));
     if let Some(said) = beside(missed).filter(|_| unsaid) {

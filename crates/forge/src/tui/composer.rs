@@ -15,13 +15,16 @@ pub use writing::{Breaks, Edit, Step, Writing};
 /// Enter: what's previewed is what you confirm, and what's posted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outgoing {
-    /// `all`, a project, or `@bot` for a bot's chat.
+    /// `all`, a project, or a card (`#80`).
     pub channel: String,
     /// What you wrote.
     pub text: String,
     /// The page you wrote it under and what's picked there; none in the
     /// chat.
     pub about: Option<About>,
+    /// The bot that page writes to. It's named before your words, unless
+    /// those name somebody.
+    pub bot: Option<String>,
 }
 
 impl Outgoing {
@@ -31,7 +34,14 @@ impl Outgoing {
             channel: channel.into(),
             text: text.into(),
             about: None,
+            bot: None,
         }
+    }
+
+    /// The key its draft is kept by: where it goes, and whom it's for if
+    /// that isn't who answers there.
+    pub fn draft(&self) -> String {
+        draft_for(&self.channel, self.bot.as_deref())
     }
 
     /// The card the page it's from names in it, and not you: the one
@@ -44,7 +54,8 @@ impl Outgoing {
             About::ProjectFile(_)
             | About::Runs(_)
             | About::Card(_)
-            | About::Projects
+            | About::Waiting(_)
+            | About::Bot
             | About::Knowledge
             | About::Factory
             | About::Log
@@ -66,16 +77,34 @@ impl Outgoing {
         let named = mentioned
             .iter()
             .any(|(_, name)| *name == bot || called(name) == Some(bot));
-        !self.channel.starts_with('@') && all && !named
+        all && !named
     }
 
-    /// What's posted: what you wrote and, as its last line, the page it's
-    /// from, unless it stays on that page.
+    /// What's posted: what you wrote, after the bot it's for where you name
+    /// none, and as its last line the page it's from, unless it stands with
+    /// what that shows.
     pub fn whole(&self) -> String {
-        match self.about {
-            None | Some(About::Card(_)) => self.text.clone(),
-            Some(about) => format!("{}\n{about}", self.text),
+        let bot = self
+            .bot
+            .as_ref()
+            .filter(|_| mentions(&self.text).is_empty());
+        let said = match bot {
+            Some(bot) => format!("@{bot} {}", self.text),
+            None => self.text.clone(),
+        };
+        match self.about.and_then(About::line) {
+            Some(line) => format!("{said}\n{line}"),
+            None => said,
         }
+    }
+}
+
+/// The key a draft for `place` is kept by, or for `bot` there: nothing you
+/// began to write to one bot is ever in the prompt to another.
+pub fn draft_for(place: &str, bot: Option<&str>) -> String {
+    match bot {
+        Some(bot) => format!("@{bot} {place}"),
+        None => place.into(),
     }
 }
 

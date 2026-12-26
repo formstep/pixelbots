@@ -121,7 +121,8 @@ impl Listing {
         let ends = self.starts.iter().skip(1).copied();
         let lines = self.starts.iter().zip(ends.chain([self.rows.len()]));
         let above = lines.clone().filter(|(from, _)| **from < shown.start);
-        let below = lines.filter(|(_, to)| *to > shown.end);
+        // Several can stand in one row, which then says how many.
+        let below = lines.filter(|(from, to)| *to > shown.end || **from >= shown.end);
         let counts = [("↑", above.count()), ("↓", below.count())];
         let said = counts.iter().filter(|(_, n)| *n > 0);
         let said: Vec<String> = said.map(|(way, n)| format!("{way} {n} more")).collect();
@@ -170,7 +171,7 @@ impl Panes {
     /// The page's `area` with a head `head` rows tall and the panes under
     /// it, a list `list` columns wide beside the detail.
     pub fn new(app: &App, area: Rect, head: u16, list: u16) -> (Rect, Self) {
-        let pad = u16::from(super::roomy(app, area));
+        let pad = u16::from(super::airy(app, area));
         let [_, head, body] = Layout::vertical([
             Constraint::Length(pad),
             Constraint::Length(if head > 0 { head + pad } else { 0 }),

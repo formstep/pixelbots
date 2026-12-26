@@ -1,5 +1,5 @@
-//! What's picked in one of the factory page's lists, in full: a bot and
-//! what it did last, a connection, the newest runs or events, and the list a
+//! What's picked in one of the factory page's lists, in full: a connection,
+//! the newest runs or events, and the list a
 //! line opens. A run is drawn by `run`, a routine by `routines`, what the week
 //! used by `usage` and your limits by `limits`.
 
@@ -8,15 +8,16 @@ use crate::tui::app::{App, Part};
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
 use crate::tui::spots::Target;
+use crate::tui::view::chat::MEASURE;
 use crate::tui::view::panes::Shown;
 use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
 use crate::tui::view::runs::time_of;
 use crate::tui::view::text::{cell, tail_cut, wrap};
-use crate::tui::view::{Theme, avatar, routines};
-use forge::text::{clean, flowing};
+use crate::tui::view::{Theme, routines};
+use forge::text::{LEADS_CHAT, clean};
 use forge::when::{clock_seconds, near};
-use forge_proto::{BotInfo, McpConnect, McpServerInfo, RunSummary};
+use forge_proto::{McpConnect, McpServerInfo, RunSummary};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -37,18 +38,11 @@ pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<W
             return Some(routines::whole(app, a, t, width, shown));
         }
         Item::Usage => (used(app, t, width, shown), Vec::new()),
-        Item::Bot(id) => {
-            let bot = app.bots.iter().find(|b| b.id == id)?;
-            (
-                about_bot(app, bot, t, width, shown),
-                recent_runs(app, t, width, app.runs_of(&bot.id), Whose::ItsBots),
-            )
-        }
         Item::Connection(id) => {
             let server = app.connection(&id)?;
             (about_connection(app, server, t, width, shown), Vec::new())
         }
-        Item::Page(part @ (Part::Bots | Part::Routines | Part::Connections)) => {
+        Item::Page(part @ (Part::Routines | Part::Connections)) => {
             let mut rows = vec![Row::text(0, part.name(), t.strong), Row::blank()];
             rows.extend(setup::preview(app, t, part, area.width));
             (rows, Vec::new())
@@ -66,22 +60,16 @@ pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<W
             told(t, width, "log", "Every event on a line, to search."),
             newest_events(app, t, width),
         ),
-        // No line opens the page it's on.
-        Item::Page(Part::Overview) => return None,
+        // No line opens the page it's on, and usage's own opens its view.
+        Item::Page(Part::Overview | Part::Used) => return None,
     };
     Some(Whole::new(top, recent))
 }
 
-/// Whose runs a list of them has.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Whose {
-    /// One bot's, which the page names already.
-    ItsBots,
-    Anyones,
-}
-
-/// Your limits, and what the week's work used.
+/// Your limits, and what the week's work used, no wider than what's read
+/// in the chat: a number stays near its name.
 fn used(app: &App, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
+    let width = width.min(MEASURE.into());
     let mut rows = limits::rows(app, t, width);
     rows.push(Row::blank());
     rows.extend(usage::rows(app, t, width, shown));
@@ -111,55 +99,21 @@ pub(super) fn labelled(t: &Theme, width: usize, label: &str, text: &str) -> Vec<
     lines.into_iter().enumerate().map(row).collect()
 }
 
-fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
-    let mut title = avatar::line(app, t, &bot.id);
-    title.push(Span::raw(" "));
-    title.push(Span::styled(clean(&bot.id), t.strong));
-    let mut rows = vec![Row::new(0, title)];
-    let about = clean(&bot.description);
-    if !shown.says(&flowing(&about)) {
-        rows.extend(said(&about, width, t.muted));
-    }
-    let mut facts = Vec::new();
-    // What it's doing, the newest of its runs says.
-    let notes = usize::try_from(bot.notes).unwrap_or(usize::MAX);
-    if notes > 0 && !shown.says(&counted(notes, "note")) {
-        facts.extend(labelled(t, width, "notes", &format!("{notes} waiting")));
-    }
-    // Whether one of these is on, the routines' own list says.
-    let by = setup::routines_of(app, &bot.id);
-    if !by.is_empty() {
-        facts.extend(labelled(t, width, "routines", &by.join(", ")));
-    }
-    if !facts.is_empty() {
-        rows.push(Row::blank());
-        rows.extend(facts);
-    }
-    rows
-}
-
-/// The first of `runs`, each a click from its steps: the newest of a bot, or
-/// anyone's from before those the page lists, each by its bot.
+/// The first of `runs` from before those the page lists, each by its bot and
+/// a click from its steps.
 fn recent_runs<'a>(
     app: &App,
     t: &Theme,
     width: usize,
     runs: impl Iterator<Item = &'a RunSummary>,
-    whose: Whose,
 ) -> Vec<Row> {
     /// More than any terminal is tall.
     const MOST: usize = 200;
-    let heading = match whose {
-        Whose::ItsBots => "recent",
-        Whose::Anyones => "earlier",
-    };
-    let mut rows = vec![Row::blank(), Row::text(0, heading, t.muted)];
+    let mut rows = vec![Row::blank(), Row::text(0, "earlier", t.muted)];
     rows.extend(runs.take(MOST).map(|run| {
         let look = forge::cards::look(run.status, run.wait_reason);
-        let mut words = vec![format!("run #{} {}", run.number, run.status)];
-        if whose == Whose::Anyones {
-            words.insert(0, clean(&run.bot));
-        }
+        let number = format!("run #{} {}", run.number, run.status);
+        let mut words = vec![clean(&run.bot), number];
         if run.card.is_some() {
             words.push(work(app, run));
         }
@@ -177,9 +131,6 @@ fn recent_runs<'a>(
         )
         .on(Target::Run(run.number))
     }));
-    if rows.len() == 2 {
-        rows.push(Row::text(0, "nothing yet", t.muted));
-    }
     rows
 }
 
@@ -194,17 +145,16 @@ fn earlier_runs(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     if earlier.peek().is_none() {
         return Vec::new();
     }
-    recent_runs(app, t, width, earlier, Whose::Anyones)
+    recent_runs(app, t, width, earlier)
 }
 
 /// The newest events, once the log has loaded.
 fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     const TIME: usize = 10;
-    let leads = app.leads_chat();
     let events = app.log.events.iter().rev();
     let rows = events.map(|e| {
         let at = Span::styled(cell(&clock_seconds(e.ts_ms), TIME), t.muted);
-        let what = tail_cut(&describe(e, &leads), width.saturating_sub(TIME));
+        let what = tail_cut(&describe(e, LEADS_CHAT), width.saturating_sub(TIME));
         Row::new(0, vec![at, Span::styled(what, t.text)])
     });
     let mut rows: Vec<Row> = rows.collect();

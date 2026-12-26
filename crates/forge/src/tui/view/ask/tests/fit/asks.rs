@@ -30,7 +30,7 @@ pub(super) fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
 /// asks here are.
 fn finished(how: impl FnOnce(&mut forge_proto::DoneAsk)) -> ApprovalInfo {
     ApprovalInfo {
-        channel: Some("all".into()),
+        channel: Some("shop".into()),
         ..but(done_ask(9), how)
     }
 }

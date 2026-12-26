@@ -1,7 +1,7 @@
 # The screens for Travis first
 
 Travis's own tab, and what waits at the end of his chat, are replaced by
-[sidebar-screens.md](sidebar-screens.md) (ADR 58, not built: card #196).
+[sidebar-screens.md](sidebar-screens.md) (ADR 58, built with card #196).
 
 Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis is a tab and a project is one
 page. Where things stand and which keys go there is in

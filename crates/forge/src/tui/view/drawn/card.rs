@@ -184,103 +184,103 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "a. In Backlog, with a note of yours",
         "   #84 Export button on the orders page
-   csv-export · backlog · ✢ developer · waits for #83
+   backlog · ✢ developer · waits for #83
 
-   ✹ lead 09:12
-   │ A button over the list of orders that downloads what the list shows,
-   │ with its filters.
-   │
-   │ • It's called Export, and stands right of the search field
-   │ • While the file is made it says so, and can't be pressed again
-   │ • Without an order in the list it isn't there
+    ✹  lead
+     │ A button over the list of orders that downloads what the list shows,
+     │ with its filters.
+     │
+     │ • It's called Export, and stands right of the search field
+     │ • While the file is made it says so, and can't be pressed again
+     │ • Without an order in the list it isn't there
 
-   ▌ you 09:40
-   ▌ Not on the phone's layout yet: the bar is full there.
+     ▌ you
+     ▌ Not on the phone's layout yet: the bar is full there.
 ",
     ),
     (
         "b. At work",
         "   #83 Semicolons, not commas
-   csv-export · in progress · ✢ developer · then #84 starts
+   in progress · ✢ developer · then #84 starts
 
-   ✹ lead 14:03
-   │ Excel in German and Norwegian opens a CSV with commas as one column.
-   │ Shops there need semicolons; the others keep their commas.
+    ✹  lead
+     │ Excel in German and Norwegian opens a CSV with commas as one column.
+     │ Shops there need semicolons; the others keep their commas.
 
-   ✢ developer 14:06
-   │ I'll start with how the writer quotes a field today.
+    ✢  developer
+     │ I'll start with how the writer quotes a field today.
 
-   │ The separator is an argument of the writer, so that's one line. The
-   │ quotes are the real work: an address has commas in it.
-     · 2 edits · 3 commands · 9 reads
-   ✢ working…
+     │ The separator is an argument of the writer, so that's one line. The
+     │ quotes are the real work: an address has commas in it.
+       · 2 edits · 9 reads · 3 commands
+    ✢  working…
 
-   ▌ you 14:20 · developer reads it when its run ends
-   ▌ Keep the comma for the API: only the download changes.",
+     ▌ you · developer reads it when its run ends
+     ▌ Keep the comma for the API: only the download changes.",
     ),
     (
         "c. A run ended, and one before it",
         "   #80 Export endpoint GET /orders.csv
-   csv-export · in progress · ✢ developer · then #83 starts
+   in progress · ✢ developer · then #83 starts
    … what it asks for is above · home
-   │ • It streams: a shop may have 200,000 orders
-   │ • Only the shop's owner may call it
+     │ • It streams: a shop may have 200,000 orders
+     │ • Only the shop's owner may call it
 
-   ✢ developer 11:52
-   │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates are
-   │ written as 2026-12-25.
-     · 6 earlier messages · 4 edits · 5 commands · 31 reads · 1 failed
+    ✢  developer
+     │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates
+     │ are written as 2026-12-25.
+       · 6 earlier messages · 4 edits · 31 reads · 5 commands · × 1 failed
 
-   ▌ you 13:10
-   ▌ Dates as the shop writes them, please: 25.12.2026.
+     ▌ you
+     ▌ Dates as the shop writes them, please: 25.12.2026.
 
-   ✢ developer 13:34
-   │ Dates follow the shop's country now, and so do decimal commas. The tests
-   │ cover four countries. `cargo test -p export` passes.
-     · 2 earlier messages · 2 edits · 2 commands · 8 reads",
+    ✢  developer
+     │ Dates follow the shop's country now, and so do decimal commas. The
+     │ tests cover four countries. `cargo test -p export` passes.
+       · 2 earlier messages · 2 edits · 8 reads · 2 commands",
     ),
     (
         "c, the first run opened",
         "   … what it asks for is above · home
-   │ The test's shop had no country. I gave it one; the code was right.
+     │ The test's shop had no country. I gave it one; the code was right.
 
-     run      cargo test -p export
+       run      cargo test -p export
 
-   │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates are
-   │ written as 2026-12-25.
-     · 6 earlier messages · 4 edits · 5 commands · 31 reads · 1 failed
+     │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates
+     │ are written as 2026-12-25.
+       · 6 earlier messages · 4 edits · 31 reads · 5 commands · × 1 failed
 
-   ▌ you 13:10",
+     ▌ you",
     ),
     (
         "d. Failed",
-        "   ✢ developer 14:31
-   │ I'll run the whole suite once more before I write it up.
-     · 3 earlier messages · 1 edit · 4 commands
-     × failed 14:52 · its budget of 2 hours is used up",
+        "    ✢  developer
+     │ I'll run the whole suite once more before I write it up.
+       · 3 earlier messages · 1 edit · 4 commands
+       × failed 14:52 · its budget of 2 hours is used up",
     ),
     (
         "d. Stopped",
-        "   ✢ developer 14:31
-   │ I'll run the whole suite once more before I write it up.
-     · 3 earlier messages · 1 edit · 4 commands
-     ■ stopped 14:40",
+        "    ✢  developer
+     │ I'll run the whole suite once more before I write it up.
+       · 3 earlier messages · 1 edit · 4 commands
+       ■ stopped 14:40",
     ),
     (
         "e. A long text, after home",
         "   #83 Semicolons, not commas
-   csv-export · in progress · ✢ developer · then #84 starts
+   in progress · ✢ developer · then #84 starts
 ",
     ),
     (
         "Failed before it wrote anything",
-        "   ✢ developer 14:05
-     · 3 reads
-     × failed 14:40 · claude exited with 1",
+        "    ✢  developer
+       · 3 reads
+       × failed 14:40 · claude exited with 1",
     ),
     (
         "Stopped before it did anything",
-        "   ✢ developer 14:05
-     ■ stopped 14:40",
+        "    ✢  developer
+       ■ stopped 14:40",
     ),
 ];

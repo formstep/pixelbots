@@ -129,15 +129,15 @@ fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
     let mut app = asked();
     assert_eq!(
         hint_line(&app),
-        "↑/↓ pick · y done · n not done · tab write · ⇧tab hide · esc back"
+        "↑/↓ pick · y done · n not yet · tab write · esc back"
     );
     assert_eq!(press(&mut app, KeyCode::Char('n')), []);
     settle(&mut app);
-    assert_eq!(hint_line(&app), "⏎ send · esc back · ⇧tab hide");
+    assert_eq!(hint_line(&app), "⏎ send · esc back");
     for part in [
         "◆ #80 is finished: done?",
         "y  done · starts developer on #83",
-        "── not done: developer works on with what you write ──",
+        "── not yet: developer works on with what you write ──",
         "What's missing?",
     ] {
         assert!(shows(&app, part), "no {part:?}");
@@ -154,7 +154,7 @@ fn n_hands_the_keys_to_the_prompt_and_what_you_write_is_the_answer() {
         sends(31, "yes, but no header")
     );
     assert!(!shows(&app, "◆ #80 is finished"), "it's answered");
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
     assert!(app.composer.is_empty());
 }
 
@@ -251,15 +251,15 @@ fn the_rule_says_who_isnt_started_by_what_you_write() {
     for (words, rule) in [
         (
             "@developer again",
-            "not done: developer works on with what you write",
+            "not yet: developer works on with what you write",
         ),
         (
             "@qa found it",
-            "not done: developer works on, qa isn't started",
+            "not yet: developer works on, qa isn't started",
         ),
         (
             "@qa @lead look",
-            "not done: developer works on, the others aren't started",
+            "not yet: developer works on, the others aren't started",
         ),
     ] {
         assert!(shows(&saying(words), rule), "{words}");
@@ -306,7 +306,7 @@ fn y_is_no_key_while_theres_nowhere_to_bring_it() {
             let branch = d.branch.as_mut().expect("its branch");
             how(branch.comes_in.as_mut().expect("how it comes in"));
         });
-        let keys = "↑/↓ pick · n not done · tab write · ⇧tab hide · esc back";
+        let keys = "↑/↓ pick · n not yet · tab write · esc back";
         assert_eq!(hint_line(&app), keys);
         assert!(!takes_y(&mut app));
     }
@@ -326,7 +326,7 @@ fn twice_in_a_row_the_keys_are_to_try_again_or_not_yet() {
     });
     assert_eq!(
         hint_line(&app),
-        "↑/↓ pick · y try again · n not yet · tab write · ⇧tab hide · esc back"
+        "↑/↓ pick · y try again · n not yet · tab write · esc back"
     );
 }
 
@@ -354,7 +354,7 @@ fn a_message_while_the_work_comes_in_is_a_note() {
 fn n_is_offered_only_if_a_bot_would_work_on() {
     let mut app = ended_twice();
     show(&mut app, vec![but(done_ask(31), |d| d.works_on = None)]);
-    let keys = "↑/↓ pick · y done · tab write · ⇧tab hide · esc back";
+    let keys = "↑/↓ pick · y done · tab write · esc back";
     assert_eq!(hint_line(&app), keys);
     assert_eq!(press(&mut app, KeyCode::Char('n')), []);
     assert!(app.saying_whats_missing().is_none());

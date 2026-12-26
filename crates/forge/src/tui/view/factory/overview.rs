@@ -84,7 +84,7 @@ fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>) -> Option<Line> 
             Some(setup::connection_line(lines, server))
         }
         Item::Usage => Some(part(lines, item)),
-        _ => None,
+        Item::Page(_) => None,
     }
 }
 
@@ -135,7 +135,6 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
     said.pop();
     said.reverse();
     let line = Line {
-        tells_of: run.status.is_active().then(|| run.bot.clone()),
         card: run.card.filter(|_| names_work),
         ..Line::new(item, said)
     };

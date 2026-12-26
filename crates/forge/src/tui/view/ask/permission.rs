@@ -127,7 +127,6 @@ fn edited(card: &mut Card<'_>, e: &EditAsk) {
 /// A permission ask (spec §8.4): what the bot wants, the exact command,
 /// where and why, and the answers with what each keeps.
 pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
-    let t = card.t;
     let bot = a.requested_by.as_str();
     let (title, mut facts) = headline(bot, &p.target);
     // An interactive run's commands and files are worked as you, not in a
@@ -207,8 +206,7 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
             write: None,
             ..
         } => {
-            let unsaid = "! Forge can't show what it changes: read the file before you answer.";
-            card.text(&[(unsaid, t.bad)]);
+            card.warning("! Forge can't show what it changes: read the file before you answer.");
         }
         AskTarget::Edit(e) => {
             let more = e.description.as_ref().map_or(0, |w| w.more);
@@ -218,7 +216,7 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
     }
     card.stay();
     if matches!(&p.target, AskTarget::Move(m) if starts_tainted(m)) {
-        card.text(&[(&format!("! {CARD_FROM_OUTSIDE}."), t.bad)]);
+        card.warning(&format!("! {CARD_FROM_OUTSIDE}."));
     }
     facts.extend(if_kept(bot, p).map(|covers| ("if kept", covers)));
     card.gap();

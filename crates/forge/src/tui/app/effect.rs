@@ -133,7 +133,7 @@ pub enum Request {
     Filled(Box<Request>),
     /// Load the newest page of the log for a search.
     LoadLog(String),
-    /// A bot's memories, for its Memory tab.
+    /// A bot's memories, for its page.
     Memory(MemoryCall),
     /// The secrets and servers Settings lists, a value set or deleted, or
     /// a server connected.

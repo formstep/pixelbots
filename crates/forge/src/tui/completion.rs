@@ -11,7 +11,7 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::text::{at_place, clean};
+use forge::text::{LEADS_CHAT, at_place, clean};
 use forge_proto::{BotInfo, LEAD_CHAT};
 
 /// What an item of the list is, which is how the list draws it.
@@ -97,7 +97,7 @@ impl App {
         let composes = self.screen == Screen::Chat || self.has_page_prompt();
         // What's missing on a card is words, and none of them starts a bot.
         let words = self.saying_whats_missing().is_some();
-        if !composes || self.focus != Focus::Typing || words {
+        if !composes || self.focus() != Focus::Typing || words {
             return None;
         }
         let Composer::Draft(writing) = &self.composer else {
@@ -238,21 +238,13 @@ impl App {
             .map(|b| bot(b, clean(&b.description)))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
-        // In a bot's chat no other is.
-        let page = page.is_some();
-        let shared = page || !self.current.starts_with('@');
-        let away = if shared {
-            "not in this project; reads only this message"
-        } else {
-            "not in this chat; reads only this message"
-        };
+        let away = "not in this project; reads only this message";
         out.extend(outside.map(|b| bot(b, away.into())));
         let all = match self.card_page() {
             // `@all` asks nobody on a card.
             Some(_) => None,
             None if leads => Some("every bot in the factory"),
-            None if page => Some("every bot in this project"),
-            None => shared.then_some("every bot in this chat"),
+            None => Some("every bot in this project"),
         };
         out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
         out.push(("you".into(), "yourself; starts nothing".into(), Kind::Word));
@@ -287,7 +279,7 @@ impl App {
     /// asked for yet; asking is the runtime's, off the key path.
     pub(super) fn shell_line_to_complete(&mut self) -> Option<String> {
         let line = match &self.composer {
-            Composer::Draft(writing) if self.focus == Focus::Typing => {
+            Composer::Draft(writing) if self.focus() == Focus::Typing => {
                 let line = writing.text().trim_start();
                 line.strip_prefix('!').map(str::to_string)
             }
@@ -342,7 +334,7 @@ fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
                 "{} · {} · {}",
                 clean(&r.bot),
                 r.status,
-                at_place(&r.channel, &app.leads_chat())
+                at_place(&r.channel, LEADS_CHAT)
             ),
             kind: Kind::Word,
         })
@@ -463,12 +455,13 @@ mod tests {
         assert_eq!(list.what, What::Mentions);
         assert!(list.items[1].about.starts_with("not in this project"));
 
-        app.open("@developer");
+        app.go_to_bot("developer", crate::tui::places::View::Work);
+        press(&mut app, KeyCode::Tab);
         app.composer = "@".into();
         assert_eq!(
             labels(&app),
-            ["@developer", "@lead", "@you", "@onur"],
-            "a bot's chat has no @all"
+            ["@lead", "@developer", "@all", "@you", "@onur"],
+            "a bot's page writes in the factory's chat"
         );
         for text in ["mail me@", "a@b", "@dev!", "@developer ", "/add-bot @d"] {
             app.composer = text.into();
@@ -483,7 +476,7 @@ mod tests {
     fn the_lead_isnt_offered_in_its_own_chat() {
         let mut app = with_bots();
         let offers = |app: &mut App| {
-            app.focus = Focus::Typing;
+            app.put_keys(Focus::Typing);
             app.composer = "@".into();
             let items = app.completion().expect("a list").items;
             let all = items.iter().find(|i| i.label == "@all");
@@ -496,12 +489,10 @@ mod tests {
         app.show(Screen::Knowledge, Focus::Within);
         assert_eq!(offers(&mut app), (others, factory.into()), "sent there");
         app.show(Screen::Chat, Focus::Typing);
-        for open in ["shop", "@developer"] {
-            app.composer.clear();
-            app.open(open);
-            app.composer = "@".into();
-            assert!(labels(&app).contains(&"@lead".into()), "{open}");
-        }
+        app.composer.clear();
+        app.open("shop");
+        app.composer = "@".into();
+        assert!(labels(&app).contains(&"@lead".into()));
     }
 
     /// Called by its name or its id, a bot is offered by its id.
@@ -558,7 +549,7 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "closed");
         assert_eq!(
-            (app.focus, app.composer.text()),
+            (app.focus(), app.composer.text()),
             (Focus::Typing, "@le"),
             "and you keep writing"
         );
@@ -783,10 +774,10 @@ mod tests {
         found(&mut app, "git");
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "esc closes the list");
-        assert_eq!((app.focus, app.composer.text()), (Focus::Typing, "!git"));
+        assert_eq!((app.focus(), app.composer.text()), (Focus::Typing, "!git"));
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            app.focus,
+            app.focus(),
             Focus::Navigating,
             "and again leaves the composer"
         );
@@ -805,6 +796,7 @@ mod tests {
         effects.extend(press(&mut app, KeyCode::Esc));
         assert_eq!(app.composer.text(), "!cat secrets.env ");
         // And a pick accepted with Enter.
+        effects.extend(press(&mut app, KeyCode::Enter));
         effects.extend(press(&mut app, KeyCode::Char('n')));
         app.update(Msg::ShellCompleted {
             line: "cat secrets.env n".into(),

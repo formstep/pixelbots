@@ -14,10 +14,11 @@ pub use says::Says;
 #[cfg(test)]
 pub use says::WORKFLOW;
 
-use super::app::{App, Effect, Focus, Part, Request, Screen};
+use super::app::{App, Effect, Focus, Part, Request};
 use super::completion::{self, Offers};
-use super::tabs::Tab;
+use super::places::Place;
 use args::{one, word, written};
+use forge_proto::LEAD_CHAT;
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -148,10 +149,10 @@ pub const COMMANDS: &[Command] = &[
         name: "projects",
         also: &[],
         args: Args::None,
-        about: "open all projects",
+        about: "go to your projects",
         group: Group::Projects,
         offers: None,
-        run: |app, _| Ok(app.all_projects()),
+        run: |app, _| Ok(app.go_to_projects()),
     },
     Command {
         name: "workflow",
@@ -166,7 +167,7 @@ pub const COMMANDS: &[Command] = &[
         name: "factory",
         also: &[],
         args: Args::None,
-        about: "open the factory: bots, routines, usage",
+        about: "open what goes on in the factory",
         group: Group::Runs,
         offers: None,
         run: |app, _| Ok(app.open_part(Part::Overview)),
@@ -193,7 +194,7 @@ pub const COMMANDS: &[Command] = &[
         name: "asks",
         also: &["waiting"],
         args: Args::None,
-        about: "open Waiting, with the asks you put off",
+        about: "open what waits on you",
         group: Group::Runs,
         offers: None,
         run: |app, _| Ok(asks(app)),
@@ -250,10 +251,10 @@ pub const COMMANDS: &[Command] = &[
         name: "chat",
         also: &[],
         args: Args::None,
-        about: "open the lead's chat",
+        about: "open the factory's chat, with its lead",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.go_to_tab(Tab::Lead, Focus::Typing)),
+        run: |app, _| Ok(app.go_to_chat(LEAD_CHAT, Focus::Typing)),
     },
     Command {
         name: "share",
@@ -268,15 +269,12 @@ pub const COMMANDS: &[Command] = &[
         name: "memory",
         also: &[],
         args: Args::May("bot"),
-        about: "open a bot's memory; in a bot's chat, its own",
+        about: "open a bot's memory",
         group: Group::Forge,
         offers: Some(completion::a_bot),
         run: |app, args| match args {
             [] => {
-                if let Some(bot) = app.chat_bot().map(String::from) {
-                    return Ok(app.open_memory(&bot));
-                }
-                app.note("whose memory? `/memory <bot>`, or `tab` in a bot's chat");
+                app.note("whose memory? `/memory <bot>`, or `memory` on a bot's page");
                 Ok(Vec::new())
             }
             [bot] => Ok(app.open_memory(bot.trim_start_matches('@'))),
@@ -300,7 +298,7 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Forge,
         offers: None,
         run: |app, _| {
-            let mut effects = app.go_to_tab(Tab::Lead, Focus::Typing);
+            let mut effects = app.go_to_chat(LEAD_CHAT, Focus::Typing);
             effects.extend(app.open_launch());
             Ok(effects)
         },
@@ -369,7 +367,7 @@ pub const COMMANDS: &[Command] = &[
         about: "open what all projects share",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Knowledge, Focus::Within)),
+        run: |app, _| Ok(app.go_to_place(&Place::Knowledge, Focus::Within)),
     },
     Command {
         name: "settings",
@@ -378,7 +376,7 @@ pub const COMMANDS: &[Command] = &[
         about: "this Mac's settings, and the factory's",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Settings, Focus::Within)),
+        run: |app, _| Ok(app.go_to_place(&Place::Settings, Focus::Within)),
     },
     Command {
         name: "doctor",
@@ -416,19 +414,22 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 10] = [
-    "←/→ change the screen (the lead, projects, knowledge, factory, settings) from any list, \
-     and from the lead's chat after esc; ⏎ or typing writes again · ^o goes to what waits on you from anywhere",
-    "a project has its chat, what it's about, and its cards in columns: the arrows move \
-     between them, ⏎ opens one, and esc leads back, and then to all projects",
-    "^p goes to your previous message in a chat, ^n to the next one and then to the newest",
-    "tab asks a bot from the projects, knowledge, factory or settings, and on a card writes to \
-     its bot · ⇧tab hides the prompt on every screen, or shows it again",
+    "at the left is what waits on you, your projects, the bots, knowledge, the factory and \
+     settings: ↑/↓ go through them, ←/→ through the views of one, ⏎ goes into the page and \
+     esc back out · ^o goes to what waits on you from anywhere",
+    "a project has its board, its chat, its files and what it's about · the arrows move \
+     between its cards, and ⏎ opens one",
+    "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \
+     pgup and pgdn scroll",
+    "tab writes from anywhere: to the project, the bot or the card you're on, else to the \
+     lead · alt+⏎ breaks a line, ↑ in an empty prompt brings back your last message · ⇧tab \
+     hides the prompt on every screen, or shows it again",
     "v in any list shows or hides the details on every screen: each step, numbers, paths, \
      tokens · /details does it in a chat",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
-    "click a screen, a project or a line to go to it, a card again to open it · the wheel \
+    "click a place, a view or a line to go to it, a card again to open it · the wheel \
      scrolls what it's over · drag over text to copy it · /mouse gives the terminal its \
      mouse back",
     "^c stops the run here · a message that's only `stop` stops every run in its chat, \
@@ -466,8 +467,8 @@ pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Bring back the asks you put off, and any answer still without a reply
-/// (forged refuses a second answer).
+/// Open Waiting, where an ask whose answer never got a reply can be answered
+/// again (forged refuses a second answer).
 fn asks(app: &mut App) -> Vec<Effect> {
     app.asks.bring_back();
     let mut effects = app.open_waiting();
@@ -510,6 +511,7 @@ fn git(_: &mut App, args: &[&str]) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::app::Screen;
 
     #[test]
     fn every_command_has_one_name_and_its_groups_stay_together() {
@@ -563,22 +565,35 @@ mod tests {
         }
     }
 
-    /// `/help` names the screens as the header does.
+    /// `/help` names the places from the top of the sidebar, and a project's
+    /// views as the header does.
     #[test]
-    fn help_names_every_screen_of_the_header() {
-        let app = App::default();
-        let header = crate::tui::view::tests::screen(&app, 120, 24);
-        let header = header.lines().next().unwrap_or_default();
-        let named = HELP[0]
-            .split_once('(')
-            .and_then(|(_, on)| on.split_once(')'));
-        let (screens, _) = named.expect("the screens in brackets");
-        let mut after = 0;
-        for name in screens.split(", ") {
-            let at = header[after..].find(name);
-            after += at.unwrap_or_else(|| panic!("no {name} in {header}"));
+    fn help_names_every_place_and_a_projects_views() {
+        let in_order = |line: &str, names: &[&str]| {
+            let mut after = 0;
+            for name in names {
+                let at = line[after..].find(name);
+                after += at.unwrap_or_else(|| panic!("no {name} in {line}"));
+            }
+        };
+        let places = "waits, projects, bots, knowledge, factory, settings";
+        in_order(HELP[0], &places.split(", ").collect::<Vec<_>>());
+        in_order(HELP[1], &["board", "chat", "files", "about"]);
+    }
+
+    /// The keys no footer names.
+    #[test]
+    fn help_names_the_keys_the_footer_has_no_room_for() {
+        let all = HELP.join("\n");
+        for key in [
+            "alt+⏎",
+            "↑ in an empty prompt",
+            "pgup and pgdn",
+            "⇧tab",
+            "^q",
+        ] {
+            assert!(all.contains(key), "{key}");
         }
-        assert_eq!(screens.split(", ").count(), Tab::ALL.len());
     }
 
     #[test]

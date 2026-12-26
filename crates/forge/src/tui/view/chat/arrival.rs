@@ -4,14 +4,14 @@
 //! the files in conflict and what a program printed, stands under that behind
 //! an edge of its own. The words are [`forge::arrivals`]'s.
 
-use super::{HANG, Theme, card};
+use super::{HANG, Theme, UNDER, card};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, bar};
 use forge::arrivals::{self, Beside, CAME_IN, DIDNT_COME_IN, NOT_COMMITTED};
-use forge::text::one_line;
+use forge::text::{clean, one_line};
 use forge::when::clock;
 use forge_proto::{CardComing, CardNews};
 use ratatui::style::Style;
@@ -28,17 +28,17 @@ pub(in crate::tui::view) fn shows_whole(app: &App, number: u64) -> (Level, Strin
     if app.card_page() == Some(number) {
         (app.details, " · v".into())
     } else {
-        (Level::Overview, format!(": o opens card #{number}"))
+        (Level::Overview, format!(": ⏎ opens card #{number}"))
     }
 }
 
 /// What Forge does with a card's work now, and that nothing of yours has
 /// changed meanwhile, in rows `width` wide after the marks' columns.
-pub(super) fn coming(app: &App, coming: &CardComing, t: &Theme, width: usize) -> Vec<Row> {
-    let (state, rest) = arrivals::coming(coming, |bot| app.shown_as(bot));
+pub(super) fn coming(coming: &CardComing, t: &Theme, width: usize) -> Vec<Row> {
+    let (state, rest) = arrivals::coming(coming, clean);
     let mut rows = stated((state, t.good), &rest, t, width);
     let untouched = wrap(&arrivals::untouched(coming), set_in(width)).into_iter();
-    rows.extend(untouched.map(|line| Row::text(HANG * 2, line, t.muted)));
+    rows.extend(untouched.map(|line| Row::text(UNDER, line, t.muted)));
     rows
 }
 
@@ -89,7 +89,7 @@ pub(in crate::tui::view) fn news(
 
 /// The columns before row `i` of what Forge says.
 const fn indent(i: usize) -> u16 {
-    if i == 0 { HANG } else { HANG * 2 }
+    if i == 0 { HANG } else { UNDER }
 }
 
 fn set_in(width: usize) -> usize {
@@ -192,12 +192,12 @@ mod tests {
             files: YourFiles::Along,
             now: ComingNow::Checking("cargo test".into()),
         };
-        let rows = coming(&App::default(), &on_its_way, &t, 72);
+        let rows = coming(&on_its_way, &t, 72);
         assert_eq!(
             words(&rows),
             [
-                "  ● comes in… · `cargo test` runs on it and main together",
-                "    main and your files in /code/shop are as they were",
+                "    ● comes in… · `cargo test` runs on it and main together",
+                "      main and your files in /code/shop are as they were",
             ]
         );
         assert_eq!(rows[0].line.spans[1].style, t.good);
@@ -217,22 +217,22 @@ mod tests {
         });
         let at = clock(0);
         let says = [
-            format!("  ! didn't come in {at} · `cargo test` failed ·"),
-            "    nothing of yours has changed".into(),
+            format!("    ! didn't come in {at} · `cargo test` failed ·"),
+            "      nothing of yours has changed".into(),
         ];
         let cut = drawn(&failed, 60, Level::Overview);
         assert_eq!(cut[..2], says);
         assert_eq!(
             cut[2..],
             [
-                "  ⋯ 7 lines before these · v",
-                "│ line 8",
-                "│ line 9",
-                "│ ✓ done 14:12",
+                "    ⋯ 7 lines before these · v",
+                "  │ line 8",
+                "  │ line 9",
+                "  │ ✓ done 14:12",
             ]
         );
         let whole = drawn(&failed, 60, Level::Details);
-        assert_eq!((whole.len(), whole[2].as_str()), (2 + 11, "│ line 1"));
+        assert_eq!((whole.len(), whole[2].as_str()), (2 + 11, "  │ line 1"));
     }
 
     /// It's the only sign that something is wrong, as nothing asks "done?"
@@ -263,11 +263,11 @@ mod tests {
             })
         };
         let five = drawn(&files(5), 90, Level::Overview);
-        assert_eq!(five.last().map(String::as_str), Some("│ 5.rs"));
+        assert_eq!(five.last().map(String::as_str), Some("  │ 5.rs"));
         let more = drawn(&files(9), 90, Level::Overview);
-        assert_eq!(more[6..], ["  ⋯ 4 more files · v"]);
+        assert_eq!(more[6..], ["    ⋯ 4 more files · v"]);
         let all = drawn(&files(9), 90, Level::Details);
-        assert_eq!((all.len(), all[9].as_str()), (10, "│ 9.rs"));
+        assert_eq!((all.len(), all[9].as_str()), (10, "  │ 9.rs"));
     }
 
     #[test]
@@ -280,7 +280,7 @@ mod tests {
             files: YourFiles::Along,
         });
         let says = "`cargo test` passed · your files in /code/shop have it";
-        let says = format!("  ✓ done {} · {says}", clock(0));
+        let says = format!("    ✓ done {} · {says}", clock(0));
         assert_eq!(drawn(&came, 90, Level::Overview), [says]);
     }
 }

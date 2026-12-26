@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 impl App {
     pub(super) fn factory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match self.factory.part {
-            Part::Overview | Part::Bots | Part::Routines | Part::Connections => self.list_key(key),
+            Part::Overview | Part::Used | Part::Routines | Part::Connections => self.list_key(key),
             Part::Runs => self.runs_key(key),
             Part::Log => self.log_key(key),
         }
@@ -23,6 +23,8 @@ impl App {
                 return self.step_run(1);
             }
             KeyCode::Char('k') | KeyCode::Up => return self.step_run(-1),
+            KeyCode::Home => return self.step_run(isize::MIN),
+            KeyCode::End => return self.step_run(isize::MAX),
             KeyCode::Char('r') => {
                 return selected
                     .map(|n| Effect::Request(Request::Resume(n)))
@@ -94,6 +96,8 @@ impl App {
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => self.log.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.log.step(-1),
+            KeyCode::Home => self.log.step(isize::MIN),
+            KeyCode::End => self.log.step(isize::MAX),
             KeyCode::Char('f') => self.log.typing = Some(self.log.search.clone()),
             KeyCode::Esc if !self.log.search.is_empty() => {
                 self.log.search.clear();
@@ -128,7 +132,7 @@ mod tests {
         });
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            (app.focus, app.factory.part, app.factory_item()),
+            (app.focus(), app.factory.part, app.factory_item()),
             (Focus::Within, Part::Overview, Some(Item::Page(Part::Log))),
             "esc goes back to its line"
         );
@@ -145,19 +149,14 @@ mod tests {
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::LoadLog("cargo".into()))]
         );
-        assert_eq!(
-            hint_line(&app),
-            "↑/↓ move · tab ask · ⇧tab hide · f find · esc clear search · \
-             ←/→ screens · / commands · ! shell"
-        );
+        let keys = "↑/↓ move · tab ask · f find · esc clear search";
+        assert_eq!(hint_line(&app), keys);
         assert_eq!(press(&mut app, KeyCode::Esc), [all]);
         assert_eq!(app.factory.part, Part::Log, "it only ends the search");
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(
-            (app.screen, app.focus, app.factory.part),
-            (Screen::Factory, Focus::Within, Part::Overview),
-            "esc leaves no tab"
-        );
+        for focus in [Focus::Within, Focus::Navigating] {
+            press(&mut app, KeyCode::Esc);
+            let at = (app.screen, app.focus(), app.factory.part);
+            assert_eq!(at, (Screen::Factory, focus, Part::Overview));
+        }
     }
 }

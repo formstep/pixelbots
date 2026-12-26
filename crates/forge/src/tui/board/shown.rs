@@ -2,38 +2,44 @@
 //! project's cards, whose names the lead's chat knows. `crate::tui::picked`
 //! says which.
 
-use super::{Board, BoardCall, Kept};
+use super::{Board, BoardCall, Kept, Since};
 use forge_proto::{BoardInfo, CardInfo};
 
 impl Board {
-    /// Show the board of `picked`, a project or `all`.
-    pub fn show(&mut self, picked: &str) -> Vec<BoardCall> {
+    /// Show the board of `picked`, a project or `all`, as it was if you've
+    /// been there; [`load`](Self::load) asks for it as it is.
+    pub fn show(&mut self, picked: &str) {
         if self.picked == picked {
-            return Vec::new();
+            return;
         }
         self.leave_cards();
         if let Some(kept) = self.kept.remove(picked) {
             (self.column, self.selected) = (kept.column, kept.selected);
             self.info = Some(kept.info);
         }
-        self.turn_to(picked)
+        self.turn_to(picked);
     }
 
     /// Whether card `number` was on the shown board and isn't any more.
     pub fn is_gone(&self, number: u64) -> bool {
-        self.fresh && self.among_shown(number).is_none()
+        self.since == Since::Loaded && self.among_shown(number).is_none()
     }
 
     /// Show the board of `picked` once it's loaded, and until then the one
     /// before, whose cards you may be on: what there is to show changed, and
     /// you didn't go anywhere.
-    pub fn turn_to(&mut self, picked: &str) -> Vec<BoardCall> {
+    pub fn turn_to(&mut self, picked: &str) {
         if self.picked == picked {
-            return Vec::new();
+            return;
         }
         self.picked = picked.into();
-        (self.fresh, self.failed) = (false, None);
-        if self.visited {
+        (self.since, self.failed) = (Since::TurnedTo, None);
+    }
+
+    /// Ask for the board that's shown, unless it was asked for since it was
+    /// turned to.
+    pub fn load(&mut self) -> Vec<BoardCall> {
+        if self.visited && self.since == Since::TurnedTo {
             self.reload()
         } else {
             Vec::new()
@@ -134,10 +140,13 @@ pub(crate) mod tests {
         b.pick(58);
         b.open = Some(58);
         b.notice = Some(crate::tui::board::Notice::news("moved".into()));
-        assert_eq!(b.show("all"), [], "it's here");
+        b.show("all");
+        assert_eq!(b.load(), [], "it's here");
         assert_eq!(b.open, Some(58));
         let load = BoardCall::Load("web".into());
-        assert_eq!(b.show("web"), [load, BoardCall::Boards]);
+        b.show("web");
+        assert_eq!(b.load(), [load, BoardCall::Boards]);
+        assert_eq!(b.load(), [], "once");
         assert!(b.info.is_none() && b.current().is_none() && b.notice.is_none());
         assert_eq!((b.column, b.open, b.selected), (0, None, None));
     }

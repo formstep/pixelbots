@@ -1,5 +1,5 @@
-//! Your limits on the factory page (docs/design/usage-limits-screens.md),
-//! the list and usage opened; the page where all is well is held to its
+//! Your limits on the factory's `used` (docs/design/usage-limits-screens.md);
+//! the page where all is well is held to its
 //! sketch by `usage`. To print them:
 //!
 //! ```sh
@@ -14,17 +14,11 @@ use crate::tui::view::factory::tests::{limits, noon as now, on};
 use crate::tui::view::tests::flat;
 use forge_proto::{LimitsRead, ProviderLimits, RunStatus, UsageLimit, WaitReason};
 
-/// A state: its name, what makes it of the page where all is well, what the
-/// list's line ends with, and what the rows say.
-type State = (
-    &'static str,
-    fn(&mut App),
-    &'static str,
-    &'static [&'static str],
-);
+/// A state: its name, what makes it of the page where all is well, and what
+/// the rows say.
+type State = (&'static str, fn(&mut App), &'static [&'static str]);
 
-/// The smallest window, the usual one, and one with the list and usage side
-/// by side.
+/// The smallest window, the usual one, and one with the sidebar.
 pub(super) const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
 
 const MINUTE: i64 = 60_000;
@@ -35,13 +29,11 @@ const STATES: &[State] = &[
     (
         "All well",
         |_| (),
-        "tokens",
         &["session 47% tomorrow 01:00", "week, Fable 41%"],
     ),
     (
         "One nearly used",
         |app| claude(app, |_, read| read.limits[0].percent = 93),
-        "· ! near a limit",
         &["session · ! nearly used 93% tomorrow 01:00"],
     ),
     (
@@ -55,7 +47,6 @@ const STATES: &[State] = &[
             run.wait_reason = Some(WaitReason::Provider);
             app.update(Msg::Runs(runs));
         },
-        "tokens",
         &[
             "session · ! reached 100% tomorrow 01:00",
             "Run #152 goes on by itself once the limit resets.",
@@ -64,7 +55,6 @@ const STATES: &[State] = &[
     (
         "Not read yet",
         |app| app.factory.limits = None,
-        "tokens",
         &["Claude loading…"],
     ),
     (
@@ -75,7 +65,6 @@ const STATES: &[State] = &[
             all.providers[0].unread = Some(NO_ANSWER.into());
             app.update(Msg::Limits(Ok(all)));
         },
-        "tokens",
         &["× can't be read: Claude Code didn't answer in time"],
     ),
     (
@@ -86,7 +75,6 @@ const STATES: &[State] = &[
                 read.at_ms = now() - 32 * MINUTE;
             });
         },
-        "tokens",
         &["session 47%", "× can't be read now: Claude Code didn't"],
     ),
     (
@@ -97,19 +85,16 @@ const STATES: &[State] = &[
                 read.limits[0].resets_at_ms = Some(now() - MINUTE);
             });
         },
-        "tokens",
         &["session passed", "week 49%"],
     ),
     (
         "Numbers of yesterday",
         |app| claude(app, |_, read| read.at_ms = now() - 24 * 60 * MINUTE),
-        "tokens",
         &["yesterday ", "session 47%"],
     ),
     (
         "No limits",
         |app| claude(app, |_, read| read.limits.clear()),
-        "tokens",
         &["Claude gives no limits now."],
     ),
     (
@@ -131,7 +116,6 @@ const STATES: &[State] = &[
             });
             app.update(Msg::Limits(Ok(all)));
         },
-        "· ! near a limit",
         &["week, Fable 41%", "Codex used resets session 12%"],
     ),
 ];
@@ -160,40 +144,18 @@ pub(super) fn on_a_tuesday(shown: Vec<String>) -> Vec<String> {
     rows.map(|row| row.replace(&resets, "tue 10:00")).collect()
 }
 
-/// Each state's page at each size, with color and without: usage's line in
-/// the list, and usage opened where it isn't beside it.
+/// Each state's page at each size, with color and without.
 #[test]
 fn your_limits_as_drawn() {
-    for (name, state, line, says) in STATES {
+    for (name, state, says) in STATES {
         for size in SIZES {
-            let beside = size.0 == 164;
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let mut app = on(&Item::Usage, size);
                 state(&mut app);
-                let draw = |app: &App, what: &str| {
-                    let drawn = buffer(app, &t, size.0, size.1);
-                    let shown = on_a_tuesday(rows(&drawn));
-                    println!("\n== {name}, {what}, {}×{}, {colors}\n", size.0, size.1);
-                    println!("{}", shown.join("\n"));
-                    shown
-                };
-                let mut shown = draw(&app, "the list");
-                let list = shown.iter().find(|row| row.starts_with(" ›"));
-                let list = list.unwrap_or_else(|| panic!("{name}: usage isn't picked"));
-                let side = if beside { 88 } else { usize::from(size.0) };
-                let list: String = list.chars().take(side).collect();
-                let whole = flat(&list);
-                assert!(whole.contains("usage 412k of 2M"), "{name}: {list}");
-                assert!(whole.trim_end().ends_with(line), "{name}: {list}");
-                if !beside {
-                    app.factory.open = true;
-                    shown = draw(&app, "usage opened");
-                }
-                let right = |row: &String| {
-                    let from = if beside { 88 } else { 0 };
-                    row.chars().skip(from).collect::<String>()
-                };
-                let page = flat(&shown.iter().map(right).collect::<Vec<_>>().join("\n"));
+                let drawn = buffer(&app, &t, size.0, size.1);
+                let shown = on_a_tuesday(rows(&drawn)).join("\n");
+                println!("\n== {name}, {}×{}, {colors}\n\n{shown}", size.0, size.1);
+                let page = flat(&shown);
                 for said in *says {
                     assert!(page.contains(said), "{name}, {size:?}: no {said:?}: {page}");
                 }

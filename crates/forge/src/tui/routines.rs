@@ -151,7 +151,7 @@ impl RoutinesTab {
         matches!(self.said, Some((RoutineCall::PauseAll, Said::Did(_))))
     }
 
-    /// The tab opens: what came of a key on one routine goes. What came
+    /// The page opens: what came of a key on one routine goes. What came
     /// of pausing or resuming them all stays, as that's typed in the chat.
     pub(super) fn opened(&mut self) {
         self.said.take_if(|(call, _)| call.about().is_some());

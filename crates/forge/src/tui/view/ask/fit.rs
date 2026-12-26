@@ -1,7 +1,9 @@
 //! What a card too tall for its room leaves out, and the line that says so
 //! (spec §8.4). An ask to run a command gives up its parts in an order of
 //! its own ([`Part`]), so that the command shows for as long as anything
-//! else can go. Every other ask is cut from the end of its box.
+//! else can go, and so does the one whether a card is done, so that its
+//! warnings do. Every other ask is cut from the end of its box, and its
+//! warnings stay.
 
 use super::Card;
 use crate::tui::view::rows::Row;
@@ -10,9 +12,17 @@ use forge::columns::{drawn, wide};
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// A part of a command's ask that can give way, in the order they do.
+/// A part that can give way of a command's ask or of one whether a card is
+/// done, in the order they do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
+    /// The cards that a yes frees and that don't start.
+    Stays,
+    /// The files a finished card's work changed.
+    Files,
+    /// What else a yes does than its answer says: what becomes of your
+    /// files, and what it starts.
+    Also,
     Reason,
     /// The answer that edits the command: its key works without it.
     Edit,
@@ -28,7 +38,10 @@ pub(super) enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 10] = [
+        Self::Stays,
+        Self::Files,
+        Self::Also,
         Self::Reason,
         Self::Edit,
         Self::Rule,
@@ -40,11 +53,16 @@ impl Part {
 
     /// Whether it gives way a row at a time, from its end, and not at once.
     fn goes_by_rows(self) -> bool {
+        self.is_one_text() || self == Self::Files
+    }
+
+    /// Whether it's one text: where its end is cut, `…` says so.
+    fn is_one_text(self) -> bool {
         matches!(self, Self::Reason | Self::Given | Self::Command)
     }
 }
 
-/// How many rows of each part of a command's ask show, from its first.
+/// How many rows of each part of an ask show, from its first.
 struct Kept<'c, 't> {
     card: &'c Card<'t>,
     id: u64,
@@ -98,7 +116,7 @@ impl<'c, 't> Kept<'c, 't> {
     fn greatest(&self, part: Part) -> usize {
         let rows = self.card.part(part);
         match (part, self.card.padded) {
-            (Part::Reason, Some(row)) if rows.contains(&row) => row - rows.start,
+            (Part::Reason | Part::Files, Some(row)) if rows.contains(&row) => row - rows.start,
             _ => rows.len(),
         }
     }
@@ -157,9 +175,10 @@ impl<'c, 't> Kept<'c, 't> {
             .any(|part| self.gone(part).contains(&row))
     }
 
-    /// The last row that shows of each part whose end doesn't.
+    /// The last row that shows of each text whose end doesn't.
     fn cut_short(&self) -> impl Iterator<Item = usize> {
-        Part::ALL.into_iter().filter_map(|part| {
+        let texts = Part::ALL.into_iter().filter(|part| part.is_one_text());
+        texts.filter_map(|part| {
             let gone = self.gone(part);
             let some = self.rows[part as usize] > 0 && !gone.is_empty();
             some.then(|| gone.start - 1)
@@ -167,30 +186,20 @@ impl<'c, 't> Kept<'c, 't> {
     }
 }
 
-/// Where a card too tall for the screen is cut, if it isn't a command's.
+/// Where a card too tall for the screen is cut, if its parts don't give way.
 struct Cut {
-    /// The rows left for the card besides the line that says what's cut.
-    room: usize,
-    /// How many rows stay on screen at its end, if there's room for them.
-    staying: usize,
+    /// How many rows show before the line that says what's cut.
+    start: usize,
+    /// The warnings among what's cut: they show after that line.
+    warns: Vec<usize>,
+    /// The rows that stay at its end.
+    end: Range<usize>,
     /// Whether all before the answers goes, the rule an answer keeps too.
     before_answers: bool,
-    /// See [`Card::padded`].
-    padded: Option<usize>,
-}
-
-impl Cut {
-    /// How many rows show before the line that says what's cut, and how
-    /// many after it.
-    fn shown(&self) -> (usize, usize) {
-        let end = self.staying.min(self.room.saturating_sub(1));
-        let start = self.room - end;
-        (self.padded.map_or(start, |row| start.min(row)), end)
-    }
 }
 
 impl Card<'_> {
-    /// Puts `part` of a command's ask on the card, as `draws` does.
+    /// Puts `part` on the card, as `draws` does.
     pub(super) fn giving(&mut self, part: Part, draws: impl FnOnce(&mut Self)) {
         let from = self.rows.len();
         draws(self);
@@ -203,14 +212,14 @@ impl Card<'_> {
         of.map_or(0..0, |(_, rows)| rows.clone())
     }
 
-    fn asks_for_a_command(&self) -> bool {
-        !self.part(Part::Command).is_empty()
+    fn gives_way_by_parts(&self) -> bool {
+        !self.part(Part::Command).is_empty() || !self.part(Part::Files).is_empty()
     }
 
     /// Whether the rule an answer keeps isn't on screen with the card of
     /// ask `id` in `most` rows.
     pub(super) fn leaves_out_its_rule(&self, id: u64, most: usize) -> bool {
-        if self.asks_for_a_command() {
+        if self.gives_way_by_parts() {
             !Kept::of(self, id, most).gone(Part::Rule).is_empty()
         } else {
             self.cut(id, most).before_answers
@@ -227,25 +236,24 @@ impl Card<'_> {
         if all <= most {
             return self.rows;
         }
-        if self.asks_for_a_command() {
+        if self.gives_way_by_parts() {
             return self.giving_way(id, most);
         }
-        let (start, end) = self.cut(id, most).shown();
-        let says = self.left_out(id, all - start - end);
-        let last = if self.lit.is_empty() {
-            all
-        } else {
-            all.min(self.lit.start + end)
-        };
-        self.rows.truncate(last);
-        self.rows.splice(start..last - end, says);
+        let cut = self.cut(id, most);
+        let shown = cut.start + cut.warns.len() + cut.end.len();
+        let mut last = self.left_out(id, all - shown);
+        let end = cut.warns.into_iter().chain(cut.end);
+        last.extend(end.map(|row| self.rows[row].clone()));
+        self.rows.truncate(cut.start);
+        self.rows.append(&mut last);
         self.rows.truncate(most);
         self.rows
     }
 
-    /// [`Card::fit`] of a command's ask that's too tall: its parts give way.
-    /// Where all have and its answers still don't fit, the title and the
-    /// command's first row stay over those that do.
+    /// [`Card::fit`] of an ask that's too tall and whose parts give way.
+    /// Where all have and the rest still doesn't fit, the title and the
+    /// command's first row stay over those of its answers that do; the
+    /// answers of any other ask stay under its title.
     fn giving_way(mut self, id: u64, most: usize) -> Vec<Row> {
         let kept = Kept::of(&self, id, most);
         let missing = kept.missing();
@@ -264,10 +272,17 @@ impl Card<'_> {
         }
         let mut says = self.left_out(id, missing);
         if head.len() + says.len() + tail.len() > most {
-            let all = tail.len();
+            let (before, all) = (head.len(), tail.len());
             // As tall as the line gets, with as many answers as can be gone.
             let line = self.left_out(id, missing + all).len();
-            head.truncate(most.saturating_sub(line + 1));
+            let answering = if self.part(Part::Command).is_empty() {
+                tail.iter().filter(|row| **row >= answers).count()
+            } else {
+                1
+            };
+            let titled = most.saturating_sub(line + 1).min(1);
+            head.truncate(most.saturating_sub(line + answering).max(titled));
+            let missing = missing + before - head.len();
             let room = most.saturating_sub(head.len() + line).min(all);
             let lit = tail.iter().position(|row| self.lit.contains(row));
             let last = lit.map_or(all, |lit| all.min(lit + room));
@@ -301,12 +316,19 @@ impl Card<'_> {
     }
 
     /// Whether the card of ask `id`, too tall for `most` rows anyway, can do
-    /// with one less at the cost of a row of its box alone: never of its
-    /// title, a warning, or what stays.
+    /// with one less at the cost of a row of its box or of a card that stays
+    /// alone: never of its title, a warning, or what else stays.
     pub(super) fn spares_a_row(&self, id: u64, most: usize) -> bool {
-        let (start, end) = self.cut(id, most.saturating_sub(1)).shown();
-        let all = self.rows.len();
-        all > most && self.boxed.contains(&start) && end == all - self.stays
+        let (all, less) = (self.rows.len(), most.saturating_sub(1));
+        if all <= most {
+            return false;
+        }
+        if self.gives_way_by_parts() {
+            let kept = Kept::of(self, id, less);
+            return kept.fits() && kept.gone(Part::Also).is_empty();
+        }
+        let cut = self.cut(id, less);
+        self.boxed.contains(&cut.start) && cut.end == (self.stays..all)
     }
 
     /// How the card of ask `id` is cut to `most` rows.
@@ -316,11 +338,28 @@ impl Card<'_> {
         let stays = all - self.stays;
         let before_answers = all > most && stays > room.saturating_sub(1);
         let answers = self.answers.filter(|_| before_answers);
+        let staying = answers.map_or(stays, |answers| all - answers);
+        let staying = staying.min(room.saturating_sub(1));
+        let to = if self.lit.is_empty() {
+            all
+        } else {
+            all.min(self.lit.start + staying)
+        };
+        let end = to - staying..to;
+        let room = room - staying;
+        let warned = |start: usize| {
+            let warns = self.warns.iter().copied();
+            warns.filter(move |row| *row >= start && *row < to - staying)
+        };
+        let mut start = self.padded.map_or(room, |row| room.min(row));
+        while start > 1 && start + warned(start).count() > room {
+            start -= 1;
+        }
         Cut {
-            room,
-            staying: answers.map_or(stays, |answers| all - answers),
+            start,
+            warns: warned(start).take(room.saturating_sub(start)).collect(),
+            end,
             before_answers: answers.is_some(),
-            padded: self.padded,
         }
     }
 

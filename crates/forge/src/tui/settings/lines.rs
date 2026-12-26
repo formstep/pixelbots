@@ -96,18 +96,13 @@ impl App {
         after.or(lines.last()).cloned().unwrap_or_default()
     }
 
-    /// Select the line `by` lines from this one; whether there is one.
-    pub(in crate::tui) fn settings_step(&mut self, by: isize) -> bool {
-        let lines = self.settings_lines();
+    /// Select the line `by` lines from this one, stopping at the ends.
+    pub(in crate::tui) fn settings_step(&mut self, by: isize) {
+        let mut lines = self.settings_lines();
         let here = self.settings_line();
         let at = lines.iter().position(|l| *l == here).unwrap_or(0);
-        match at.checked_add_signed(by).and_then(|to| lines.get(to)) {
-            Some(line) => {
-                self.settings.selected = line.clone();
-                true
-            }
-            None => false,
-        }
+        let last = lines.len().saturating_sub(1);
+        self.settings.selected = lines.swap_remove(at.saturating_add_signed(by).min(last));
     }
 
     /// What the Settings screen shows, asked for again. A value half

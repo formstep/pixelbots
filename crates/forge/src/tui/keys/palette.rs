@@ -179,16 +179,16 @@ mod tests {
         press(&mut app, KeyCode::Backspace);
         assert!(app.completion().is_none(), "gone with the slash");
 
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         press(&mut app, KeyCode::Char('/'));
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         assert!(app.completion().is_some(), "from browsing too");
         press(&mut app, KeyCode::Esc);
         assert!(
             app.completion().is_none() && app.composer.is_empty(),
             "esc closes"
         );
-        assert_eq!(app.focus, Focus::Typing, "and you keep typing");
+        assert_eq!(app.focus(), Focus::Typing, "and you keep typing");
     }
 
     #[test]
@@ -200,10 +200,11 @@ mod tests {
         }
         press(&mut app, KeyCode::Up);
         assert_eq!(selected(&app), "asks");
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::LoadAsks)]
-        );
+        let effects = press(&mut app, KeyCode::Enter);
+        let load = Effect::Request(Request::LoadAsks);
+        assert!(effects.contains(&load), "{effects:?}");
+        assert_eq!(app.screen, Screen::Waiting);
+        app.go_to_chat("all", Focus::Typing);
         assert!(app.composer.is_empty());
 
         type_text(&mut app, "/ru");
@@ -232,7 +233,7 @@ mod tests {
 
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(
-            (app.screen, app.focus),
+            (app.screen, app.focus()),
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );

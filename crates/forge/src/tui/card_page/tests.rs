@@ -15,7 +15,7 @@ use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::view::tests::screen;
+use crate::tui::view::tests::{beside, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
     BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
@@ -172,7 +172,7 @@ pub(crate) fn change(app: &mut App, how: impl FnOnce(&mut CardInfo)) {
     detailed(app, &changed, activity.unwrap_or_default());
 }
 
-/// Goes to the lead's tab and back to the card, with nothing kept of where
+/// Goes to the factory's chat and back to the card, with nothing kept of where
 /// you were on it.
 pub(crate) fn open_again(app: &mut App) {
     let number = app.card_page().expect("the open card");
@@ -188,7 +188,8 @@ fn reopen(app: &mut App) {
     let card = app.board.card(number).expect("it's known").clone();
     open_again(app);
     let waits = card.version > 1;
-    let loading = row_of(app, SMALL, "loading what was said…");
+    let size = (app.panes.width, app.panes.height);
+    let loading = row_of(app, size, "loading…");
     assert_eq!(loading.is_some(), waits);
     detailed(app, &card, Vec::new());
 }
@@ -478,7 +479,7 @@ pub(crate) fn long_text() -> App {
 
 pub(crate) fn rows(app: &App, size: Size) -> Vec<String> {
     let text = screen(app, size.0, size.1);
-    text.lines().map(String::from).collect()
+    text.lines().map(|row| beside(row).into()).collect()
 }
 
 /// The row that has `words`, if it's on screen.
@@ -542,7 +543,7 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     asks_for(&mut app, &format!("The first line.\n\n{long}"));
     reopen(&mut app);
     let before = rows(&app, SMALL);
-    assert_shows(&app, SMALL, "✹ lead 09:12");
+    assert_shows(&app, SMALL, "✹  lead");
     assert_shows(&app, SMALL, "The first line.");
     assert_shows(&app, SMALL, "↓ newer messages end");
 
@@ -568,7 +569,7 @@ fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
     let mut app = in_backlog();
     resize(&mut app, (60, 20));
     reopen(&mut app);
-    assert_shows(&app, (60, 20), "✹ lead 09:12");
+    assert_shows(&app, (60, 20), "✹  lead");
     assert_shows(&app, (60, 20), "↓ newer messages end");
 }
 
@@ -592,13 +593,13 @@ fn home_and_end_go_to_what_it_asks_for_and_to_the_newest() {
     let mut app = long_text();
     assert_shows(&app, SMALL, ABOVE);
     press(&mut app, KeyCode::Home);
-    assert_shows(&app, SMALL, "✹ lead 14:03");
+    assert_shows(&app, SMALL, "✹  lead");
     assert_eq!(row_of(&app, SMALL, ABOVE), None, "it's in view");
     assert_shows(&app, SMALL, "↓ newer messages end");
     press(&mut app, KeyCode::End);
     assert_eq!(app.place_here(), &Place::Newest);
     click_on(&mut app, ABOVE);
-    assert_shows(&app, SMALL, "✹ lead 14:03");
+    assert_shows(&app, SMALL, "✹  lead");
     // Over a draft `home` is the start of what you wrote.
     press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Tab);
@@ -662,7 +663,7 @@ fn older_messages_that_load_move_nothing() {
         let mut app = crowded();
         resize(&mut app, size);
         press(&mut app, KeyCode::Home);
-        let text = row_of(&app, size, "Shops there need").expect("its text");
+        let text = row_of(&app, size, "keep their commas").expect("its text");
         let before = rows(&app, size);
         older_come(&mut app);
         assert_eq!(rows(&app, size)[..=text], before[..=text], "{size:?}");
@@ -740,7 +741,7 @@ fn nothing_is_said_to_be_below_where_all_of_it_shows() {
     let mut app = at_work();
     resize(&mut app, WIDE);
     ends(&mut app, RunStatus::Completed);
-    let line = "2 edits · 3 commands · 9 reads";
+    let line = "2 edits · 9 reads · 3 commands";
     click_on(&mut app, line);
     click_on(&mut app, line);
     let shown = rows(&app, WIDE);
@@ -774,7 +775,7 @@ fn an_ask_on_the_page_is_answered_there() {
         command: Some("cargo test -p export --locked -q".into()),
     };
     assert_eq!(edited, [Effect::Request(resolve)]);
-    assert_eq!(app.focus, Focus::Within);
+    assert_eq!(app.focus(), Focus::Within);
 }
 
 /// An ask is answered where it was asked: another card's, or the chat's,
@@ -813,7 +814,7 @@ fn a_message_sent_from_the_page_lands_on_the_card_though_it_changed_meanwhile() 
     assert_shows(&app, SMALL, "── qa works on ──");
     let effects = press(&mut app, KeyCode::Enter);
     assert_eq!(posts(&effects), ("#84", "And an icon.".into()));
-    assert_eq!((app.focus, app.card_page()), (Focus::Within, Some(84)));
+    assert_eq!((app.focus(), app.card_page()), (Focus::Within, Some(84)));
 
     let stored = says(84, 9, at(9, 50), "you", None, "And an icon.");
     app.update(posted(9, &stored));
@@ -882,5 +883,5 @@ fn a_card_named_on_the_page_opens_in_its_place() {
     let read = Effect::Request(Request::LoadHistory("#84".into()));
     assert!(effects.contains(&read), "{effects:?}");
     assert_eq!(app.board.place, None, "not settled before it's here");
-    assert_shows(&app, SMALL, "loading what was said…");
+    assert_shows(&app, SMALL, "loading…");
 }

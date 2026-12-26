@@ -239,17 +239,16 @@ fn what_was_left_and_what_failed_dont_fill_the_page() {
     assert_eq!((look.items.len(), look.more), (FAILED + 1, 30 - FAILED));
 }
 
-/// Usage is what to look at once the day's budget is used, and a way to the
-/// numbers until then.
+/// Usage is what to look at once the day's budget is used. Until then it's
+/// a view of its own, and no line.
 #[test]
 fn usage_is_to_be_looked_at_once_the_budget_is_used() {
     let mut app = acme();
     let mut used = usage();
-    assert!(items(&app, Group::Setup).contains(&Item::Usage));
+    assert!(!app.factory_items().contains(&Item::Usage));
     used.today.tokens = used.daily_tokens;
     app.update(Msg::Usage(Ok(used)));
     assert_eq!(items(&app, Group::Look)[0], Item::Usage);
-    assert!(!items(&app, Group::Setup).contains(&Item::Usage));
 }
 
 /// What was read of a day says nothing of the next one; a budget of nothing

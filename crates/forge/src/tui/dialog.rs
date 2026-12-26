@@ -54,8 +54,8 @@ pub struct Warning {
 enum About {
     /// A run, and whether it had stopped halfway when you were asked.
     Run { number: u64, interrupted: bool },
-    /// A memory of the open Memory tab, as it was last written when you
-    /// were asked.
+    /// A memory of the bot whose page is open, as it was last written when
+    /// you were asked.
     Memory { id: i64, updated_at_ms: i64 },
     /// This Mac's value for a secret.
     Secret(String),
@@ -88,8 +88,8 @@ impl App {
         Vec::new()
     }
 
-    /// Ask before `memory`, of the open Memory tab, is deleted. The box may
-    /// cover it, so the warning quotes its first line, under whose it is.
+    /// Ask before `memory`, of the bot whose page is open, is deleted. The
+    /// box may cover it, so the warning quotes its first line, under whose it is.
     pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
         let mut lines = memory.text.lines();
         let first = quotable(lines.next().unwrap_or_default());
@@ -234,7 +234,7 @@ pub(crate) mod tests {
     use crate::tui::mouse::tests::click;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{on_secrets, secret, server};
-    use crate::tui::view::tests::screen;
+    use crate::tui::view::tests::{beside, screen};
     use crate::tui::wheel::Turn;
     use ratatui::crossterm::event::KeyModifiers;
     use ratatui::layout::Position;
@@ -269,7 +269,7 @@ pub(crate) mod tests {
         app
     }
 
-    /// On developer's Memory tab, asked whether its second memory goes.
+    /// In developer's memory, asked whether its second memory goes.
     pub fn forgetting() -> App {
         let mut app = with_bots();
         app.open_memory("developer");
@@ -481,7 +481,8 @@ pub(crate) mod tests {
             for (width, height) in [(60, 20), (80, 24), (120, 40)] {
                 let shot = screen(&app, width, height);
                 // As one line: where it wraps is the box's to say.
-                let words: Vec<&str> = shot.split_whitespace().collect();
+                let rows = shot.lines().map(beside);
+                let words: Vec<&str> = rows.flat_map(str::split_whitespace).collect();
                 let words = words.join(" ");
                 for said in said {
                     assert!(words.contains(said), "{width}×{height}: {said}\n{shot}");

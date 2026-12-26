@@ -6,13 +6,13 @@
 //! How rows are laid out, and so where a scroll ends up, is the chat
 //! view's.
 
-use super::app::{App, Effect, Request, Screen};
+use super::app::{App, Effect, Request, Screen, board};
 use super::folds::Line;
 use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
-use forge_proto::{ApprovalNotice, CardNews, LEAD_CHAT, MessageInfo};
+use forge_proto::{ApprovalNotice, CardNews, MessageInfo};
 use std::collections::HashSet;
 
 /// The messages a page holds.
@@ -404,41 +404,41 @@ impl App {
             .push(Entry::ours(Author::Local, text.to_string(), self.now_ms));
     }
 
-    /// Open a chat where you left it, the first time at its newest message,
-    /// and load its history then. The lead's or a project's is picked, and
-    /// the board shows its cards; another bot's leaves what's picked. The
-    /// lead's own is the lead's chat.
+    /// Open the factory's chat or a project's, and load what it needs.
+    #[cfg(test)]
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
-        let bot = channel.strip_prefix('@');
-        let leads = bot.is_some() && bot == self.lead();
-        let channel = if leads { LEAD_CHAT } else { channel };
+        self.turn_to_chat(channel);
+        self.load_chat()
+    }
+
+    /// Turn to the factory's chat or a project's where you left it, the first
+    /// time at its newest message, with nothing loaded yet. The board is of
+    /// its cards.
+    pub(super) fn turn_to_chat(&mut self, channel: &str) {
         self.folds.left();
         self.search = None;
         self.composer.unconfirm();
         self.unsay();
-        // What's known of its files may be old by now.
-        let ask_for_files = self.current != channel || !self.files_are_listed();
         if self.current != channel {
             self.leave_card();
             let place = self.places.remove(channel).unwrap_or_default();
             let place = std::mem::replace(&mut self.place, place);
             let left = std::mem::replace(&mut self.current, channel.to_string());
             self.places.insert(left, place);
+            self.files_may_be_old();
         }
-        let mut effects = if channel.starts_with('@') {
-            Vec::new()
-        } else {
-            self.picked = channel.to_string();
-            self.show_board_of_picked()
-        };
-        self.keep_open_chat();
-        if !self.logs.get(channel).is_some_and(|l| l.loaded) {
-            effects.push(Effect::Request(Request::LoadHistory(channel.to_string())));
-        }
-        if ask_for_files {
-            effects.extend(self.load_files_written_here());
-        }
+        self.show_board_of_picked();
         self.settle_project();
+    }
+
+    /// Ask for what the open chat needs and hasn't been asked for: its board,
+    /// what was said there, and the files it names.
+    pub(super) fn load_chat(&mut self) -> Vec<Effect> {
+        let mut effects = board(self.board.load());
+        if !self.logs.get(&self.current).is_some_and(|l| l.loaded) {
+            effects.push(Effect::Request(Request::LoadHistory(self.current.clone())));
+        }
+        effects.extend(self.load_old_files());
         effects
     }
 

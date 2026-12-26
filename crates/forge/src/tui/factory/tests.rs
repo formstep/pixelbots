@@ -12,12 +12,12 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 const WIDE: (u16, u16) = (164, 44);
 const NARROW: (u16, u16) = (80, 24);
 
-fn bot(id: &str) -> Item {
-    Item::Bot(id.into())
+fn routine(name: &str) -> Item {
+    Item::Routine(name.into())
 }
 
 fn review() -> Item {
-    Item::Routine("review-on-commit".into())
+    routine("review-on-commit")
 }
 
 fn asked(call: RoutineCall) -> Effect {
@@ -47,7 +47,7 @@ fn opening_the_page_asks_for_all_it_lists() {
     assert_eq!(app.show(Screen::Factory, Focus::Within), asks);
     assert_eq!(
         at(&app),
-        picked(Part::Overview, Item::Page(Part::Bots), false)
+        picked(Part::Overview, Item::Page(Part::Routines), false)
     );
 }
 
@@ -55,12 +55,7 @@ fn opening_the_page_asks_for_all_it_lists() {
 /// at the ends.
 #[test]
 fn the_arrows_go_through_every_part() {
-    for part in [
-        Part::Overview,
-        Part::Bots,
-        Part::Routines,
-        Part::Connections,
-    ] {
+    for part in [Part::Overview, Part::Routines, Part::Connections] {
         let mut app = acme();
         app.open_part(part);
         let items = app.factory_items();
@@ -84,7 +79,6 @@ fn the_arrows_go_through_every_part() {
 fn enter_goes_to_the_run_and_esc_comes_back_to_its_line() {
     for (item, part, run) in [
         (Item::Run(150), Part::Overview, 150),
-        (bot("developer"), Part::Bots, 152),
         (review(), Part::Routines, 153),
     ] {
         let mut app = on(&item, WIDE);
@@ -106,7 +100,6 @@ fn enter_goes_to_the_run_and_esc_comes_back_to_its_line() {
 #[test]
 fn the_lines_of_the_factory_open_its_lists() {
     for (item, part) in [
-        (Item::Page(Part::Bots), Part::Bots),
         (Item::Page(Part::Routines), Part::Routines),
         (Item::Page(Part::Connections), Part::Connections),
         (Item::Page(Part::Runs), Part::Runs),
@@ -116,7 +109,7 @@ fn the_lines_of_the_factory_open_its_lists() {
             let mut app = on(&item, size);
             press(&mut app, KeyCode::Enter);
             assert_eq!((app.factory.part, app.factory.open), (part, false));
-            let factory = "esc factory";
+            let factory = "esc activity";
             assert!(hint_line(&app).contains(factory), "{}", hint_line(&app));
             press(&mut app, KeyCode::Esc);
             assert_eq!(at(&app), picked(Part::Overview, item.clone(), false));
@@ -127,31 +120,35 @@ fn the_lines_of_the_factory_open_its_lists() {
 /// Where only one fits, an enter shows what's picked in full first.
 #[test]
 fn in_a_narrow_window_enter_opens_the_detail_and_esc_the_list() {
-    let mut app = on(&bot("developer"), NARROW);
+    let mut app = on(&review(), NARROW);
+    app.open_part(Part::Routines);
+    app.pick_item_of_factory(review());
     assert_eq!(press(&mut app, KeyCode::Enter), []);
-    assert_eq!(at(&app), picked(Part::Bots, bot("developer"), true));
+    assert_eq!(at(&app), picked(Part::Routines, review(), true));
     let text = screen(&app, NARROW.0, NARROW.1);
-    assert!(text.contains("Writes the code and its tests"), "{text}");
-    assert!(!text.contains("designer"), "the list's: {text}");
+    assert!(text.contains("review-on-commit"), "{text}");
+    assert!(!text.contains("board-summary"), "the list's: {text}");
     assert!(hint_line(&app).contains("esc list"), "{}", hint_line(&app));
 
     press(&mut app, KeyCode::Esc);
-    assert_eq!(at(&app), picked(Part::Bots, bot("developer"), false));
+    assert_eq!(at(&app), picked(Part::Routines, review(), false));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.runs[app.run_cursor].number, 152);
+    assert_eq!(app.runs[app.run_cursor].number, 153);
     press(&mut app, KeyCode::Esc);
-    let there = picked(Part::Bots, bot("developer"), true);
+    let there = picked(Part::Routines, review(), true);
     assert_eq!(at(&app), there, "back to where the run was opened");
 }
 
-/// A bot that never ran, a server and the day's use open nothing more, and
-/// the footer says no key that would.
+/// A routine that never ran and a server open nothing more, and the footer
+/// says no key that would.
 #[test]
 fn enter_does_nothing_where_there_is_no_run() {
     let github = Item::Connection("github".into());
-    for item in [bot("lead"), github, Item::Usage] {
+    for item in [routine("board-summary"), github] {
         let mut app = on(&item, WIDE);
+        let never = RoutinesMsg::Happened("board-summary".into(), Vec::new());
+        app.update(Msg::Routines(never));
         assert!(!hint_line(&app).contains('⏎'), "{}", hint_line(&app));
         let before = at(&app);
         assert_eq!(press(&mut app, KeyCode::Enter), [], "{item:?}");
@@ -341,7 +338,7 @@ fn only_a_picked_routine_is_switched_or_run() {
 /// again, or held, it never ends the pause it began.
 #[test]
 fn p_pauses_every_routine_and_never_lets_them_start_again() {
-    let mut app = on(&bot("lead"), WIDE);
+    let mut app = on(&Item::Page(Part::Runs), WIDE);
     let press_p = |app: &mut App| press(app, KeyCode::Char('p'));
     let list = app.routines.list.take().expect("listed");
     for listed in [None, Some(list.clone())] {
@@ -372,7 +369,7 @@ fn pausing_them_all_by_command_opens_the_page_that_says_so() {
         ("routines pause-all", RoutineCall::PauseAll),
         ("routines resume-all", RoutineCall::ResumeAll),
     ] {
-        let mut app = on(&bot("lead"), WIDE);
+        let mut app = on(&Item::Page(Part::Runs), WIDE);
         app.show(Screen::Chat, Focus::Typing);
         let effects = crate::tui::commands::run(&mut app, typed);
         assert!(effects.contains(&asked(asks.clone())), "{typed}");
@@ -388,7 +385,7 @@ fn pausing_them_all_by_command_opens_the_page_that_says_so() {
 /// and reads what last happened to it.
 #[test]
 fn routines_asked_for_early_are_picked_when_they_come() {
-    let mut app = on(&bot("lead"), WIDE);
+    let mut app = on(&Item::Page(Part::Runs), WIDE);
     let list = app.routines.list.take().expect("listed");
     app.show(Screen::Chat, Focus::Navigating);
     app.open_routines();
@@ -407,7 +404,7 @@ fn the_page_loads_again_once_forged_is_back() {
         factory: "acme".into(),
     };
     let usage = Effect::Request(Request::LoadUsage);
-    let mut app = on(&bot("lead"), WIDE);
+    let mut app = on(&Item::Page(Part::Runs), WIDE);
     assert!(app.update(connected()).contains(&usage));
     app.show(Screen::Chat, Focus::Navigating);
     assert!(!app.update(connected()).contains(&usage));
@@ -424,7 +421,7 @@ fn a_click_on_the_page_above_goes_back_to_the_list() {
         let mut app = on(&line, WIDE);
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.factory.part, part);
-        click_on(&mut app, "factory · ");
+        click_on(&mut app, "activity · ");
         assert_eq!(at(&app), picked(Part::Overview, line, false));
     }
 }
@@ -433,15 +430,20 @@ fn a_click_on_the_page_above_goes_back_to_the_list() {
 /// back from its runs is that again.
 #[test]
 fn a_click_on_the_page_above_forgets_the_way_there() {
-    let mut app = on(&Item::Page(Part::Bots), NARROW);
+    let mut app = on(&Item::Page(Part::Routines), NARROW);
     press(&mut app, KeyCode::Enter);
-    app.pick_item_of_factory(bot("developer"));
+    app.pick_item_of_factory(review());
+    let fires = crate::tui::routines::RoutinesMsg::Happened(
+        "review-on-commit".into(),
+        vec![crate::tui::view::factory::tests::started(153, app.now_ms)],
+    );
+    app.update(Msg::Routines(fires));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.factory.part, Part::Runs);
-    let effects = click_on(&mut app, "factory · ");
+    let effects = click_on(&mut app, "activity · ");
     assert!(effects.contains(&Effect::Request(Request::LoadRuns)));
-    let line = Item::Page(Part::Bots);
+    let line = Item::Page(Part::Routines);
     assert_eq!(at(&app), picked(Part::Overview, line, false));
     app.pick_item_of_factory(Item::Page(Part::Runs));
     press(&mut app, KeyCode::Enter);
@@ -449,18 +451,27 @@ fn a_click_on_the_page_above_forgets_the_way_there() {
     assert_eq!(app.factory.part, Part::Overview);
 }
 
-/// What's picked is a thing, not a row: bots and routines come and go
-/// above it. Once it's gone itself, the first line of its list is picked;
-/// on the page's first list the line that opens the one it was in.
+/// What's picked is a thing, not a row: routines come and go above it. Once
+/// it's gone itself, the first line of its list is picked; on the page's
+/// first list the line that opens the one it was in.
 #[test]
 fn the_picked_line_stays_while_the_list_changes() {
-    let mut app = on(&bot("reviewer"), WIDE);
-    let fewer: Vec<_> = app.bots.iter().skip(2).cloned().collect();
-    app.update(Msg::Bots(fewer.clone()));
-    assert_eq!(app.factory_item(), Some(bot("reviewer")));
-    let without = fewer.into_iter().filter(|b| b.id != "reviewer");
-    app.update(Msg::Bots(without.collect()));
-    assert_eq!(app.factory_item(), Some(bot("designer")));
+    let mut app = acme();
+    app.update(Msg::Resized {
+        width: WIDE.0,
+        height: WIDE.1,
+    });
+    app.open_part(Part::Routines);
+    let summary = routine("board-summary");
+    app.pick_item_of_factory(summary.clone());
+    let mut fewer = app.routines.list.clone().expect("listed");
+    fewer.routines.retain(|a| a.name != "review-on-commit");
+    app.update(Msg::Routines(RoutinesMsg::Listed(fewer.clone())));
+    assert_eq!(app.factory_item(), Some(summary));
+    fewer.routines.retain(|a| a.name != "board-summary");
+    app.update(Msg::Routines(RoutinesMsg::Listed(fewer)));
+    let first = app.factory_items().first().cloned();
+    assert_eq!(app.factory_item(), first);
     let mut app = on(&Item::Connection("sentry".into()), WIDE);
     let mut servers = app.secrets.servers.clone();
     for server in &mut servers {
@@ -513,12 +524,9 @@ fn what_happened_to_a_routine_is_read_once_for_each_event() {
     assert_eq!(effects, [asked(happened)]);
 }
 
-/// A line of the list shown beside `bots` is a way into it.
+/// A line of the list shown beside `routines` is a way into it.
 #[test]
 fn a_click_on_a_line_beside_the_list_opens_its_own() {
-    let mut app = on(&Item::Page(Part::Bots), WIDE);
-    click_on(&mut app, "Plans the work");
-    assert_eq!(at(&app), picked(Part::Bots, bot("lead"), false));
     let mut app = on(&Item::Page(Part::Routines), WIDE);
     click_on(&mut app, "weekdays at 17:45");
     let summary = Item::Routine("board-summary".into());
@@ -550,7 +558,7 @@ fn the_list_is_read_again_when_something_happens() {
 /// both don't fit.
 fn long_reply((width, height): (u16, u16)) -> App {
     let mut app = on(&Item::Run(149), (width, height));
-    app.factory.open = width < 110;
+    app.factory.open = !crate::tui::view::beside(&app);
     let run = app.run_numbered(149).expect("listed").clone();
     let lines = (1..=60).map(|n| format!("- finding {n} of all"));
     let said = lines.collect::<Vec<_>>().join("\n");
@@ -576,7 +584,7 @@ fn a_long_reply_is_read_to_its_end() {
         let hints = hint_line(&app);
         assert!(hints.contains("pgup/pgdn read"), "{size:?}: {hints}");
         // In a narrow footer the way back comes first.
-        let list = size.0 < 110;
+        let list = app.factory.open;
         assert_eq!(top.contains("esc list"), list, "{size:?}: {top}");
         for _ in 0..30 {
             press(&mut app, KeyCode::PageDown);
@@ -638,8 +646,8 @@ fn another_line_is_read_from_its_top() {
 /// All the day used can be read in the smallest window there is.
 #[test]
 fn usage_is_read_to_its_end_in_a_small_window() {
-    let mut app = on(&Item::Usage, (60, 20));
-    app.factory.open = true;
+    let mut app = on(&Item::Page(Part::Runs), (60, 20));
+    app.show_part(Part::Used);
     assert!(!drawn(&app).contains("went wrong"));
     for _ in 0..10 {
         press(&mut app, KeyCode::PageDown);
@@ -665,7 +673,7 @@ fn a_list_alone_has_nothing_to_read() {
 fn a_new_first_line_is_read_from_its_top() {
     let mut app = acme();
     app.update(Msg::Resized {
-        width: 110,
+        width: WIDE.0,
         height: 12,
     });
     let first = app.factory_item();

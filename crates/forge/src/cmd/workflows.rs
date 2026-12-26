@@ -342,7 +342,7 @@ mod tests {
         r.attempts[0].step = odd("test");
         let text = shown(&r, 0);
         assert!(
-            text.contains("\n  in      the lead's chat\n  project shop\n"),
+            text.contains("\n  in      the factory's chat\n  project shop\n"),
             "{text}"
         );
         assert!(

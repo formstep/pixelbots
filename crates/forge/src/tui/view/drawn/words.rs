@@ -62,14 +62,14 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
         let drawn = buffer(&app, &t, 108, 80);
         let text = rows(&drawn);
-        let mark = 3;
+        let mark = 5;
         let row_of = |words: &str| {
             let found = text.iter().position(|row| row.contains(words));
             let row =
                 found.unwrap_or_else(|| panic!("no {words:?}, {colors}:\n{}", text.join("\n")));
             u16::try_from(row).unwrap()
         };
-        let first = row_of("✢ developer 01:00") + 1;
+        let first = row_of("✢  developer 01:00") + 1;
         let end = row_of("n  deny Ж");
         // Four lines, a blank row, a heading, a table, a quote, a stacked
         // table and a rule, then the fence.
@@ -88,7 +88,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         }
         let real = [
             "you 01:00",
-            "✢ developer 01:00",
+            "✢  developer 01:00",
             "run      cargo test",
             "forge 01:00 · run #1",
             "◆ developer wants to run a command",

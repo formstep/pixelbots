@@ -1162,6 +1162,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     that still names them loads. A message from a card's page ends in `from projects · #61`; forged still
     reads the old `from board` line of an older TUI as Forge's own, so a stop sent from there is a stop. Its
     words are in the spec's §17, DESIGN.md, PRODUCT.md, ADR 50 and the guide.
+  - **The places at the left, and their views on top** (card #196, ADR 58; no change to the protocol, the
+    database or what bots may do). The row of tabs, the page of all projects and a bot's own chat go; the
+    sidebar, a bot's `work` and Waiting as a page come, by
+    [design/sidebar-screens.md](design/sidebar-screens.md) (the TUI's `the_places_as_drawn` and
+    `every_other_page_as_drawn`). A bot's `instructions`, `permissions` and `skills` wait until forged sends
+    them, the faces for card #195. Its words are in the spec's §6.1, §10.4 and §17, DESIGN.md, PRODUCT.md
+    and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

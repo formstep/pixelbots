@@ -1,5 +1,5 @@
 //! What the mouse's button does (spec §17.3). A click goes where the arrow
-//! keys and `⏎` could: to a tab, a chat, a line of a list, a card, or
+//! keys and `⏎` could: to a place, a view, a line of a list, a card, or
 //! a place in what you're writing. Dragging over text selects it
 //! (`selection`), so a click counts once you let go. No click answers an ask, runs a command, changes a setting or starts a
 //! bot, so a stray one never does anything you'd regret. What's where is
@@ -7,10 +7,9 @@
 
 use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
-use super::project::At;
+use super::places::Place;
 use super::selection::Click;
 use super::spots::{Listed, Target};
-use super::tabs::Tab;
 use super::view;
 use super::wheel::Turn;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -58,28 +57,24 @@ impl App {
             Target::Text => self.show_the_text(),
             Target::More(notches) => return self.turn_wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),
-            Target::BotChat(bot) => return self.go_to_chat(&bot, Focus::Typing),
             Target::Covered => {}
-            // Its name leads back to its list from the pages that opens.
-            Target::Tab(Tab::Factory) if self.screen == Screen::Factory => {
-                self.focus = Focus::Within;
-                return self.back_to_overview();
+            Target::Place(place) => return self.open_place(&place),
+            Target::View(view) => {
+                let place = self.place_lit();
+                return self.go_to_view(&place, Some(view), Focus::Navigating);
             }
-            Target::Tab(Tab::Projects) if self.tab() == Tab::Projects => {
-                return self.all_projects();
-            }
-            Target::Tab(Tab::Lead) => return self.go_to_tab(Tab::Lead, Focus::Typing),
-            Target::Tab(tab) => return self.go_to_tab(tab, Focus::Navigating),
-            Target::Waiting => return self.go_to_waiting(),
+            Target::Waiting => return self.open_place(&Place::Waiting),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
-                if matches!(
+                let asks = self.screen == Screen::Chat && self.card().is_some();
+                let writes = matches!(
                     mode,
                     KeyMode::Typing(_)
                         | KeyMode::Completing(_)
                         | KeyMode::Navigating(_)
                         | KeyMode::Within(_)
-                ) {
+                );
+                if writes && !asks {
                     self.write_at(at, text, first);
                 }
             }
@@ -91,7 +86,8 @@ impl App {
     /// Select what you clicked, on row `y`, in a screen's list: the keys
     /// then act on it.
     fn click_listed(&mut self, listed: Listed, y: u16) -> Vec<Effect> {
-        let was = std::mem::replace(&mut self.focus, Focus::Within);
+        let was = self.focus();
+        self.put_keys(Focus::Within);
         match listed {
             Listed::Part(Part::Overview) => return self.back_to_overview(),
             Listed::Part(part) => return self.show_part(part),
@@ -103,18 +99,14 @@ impl App {
                 return self.pick_item_of_factory(item);
             }
             Listed::Item(item) => self.pick_item(item),
-            Listed::Row(at) => return self.click_row(at, was),
-            Listed::Column(column) => {
-                self.board.pick_column(column);
-                self.go_at(At::Cards);
-            }
+            Listed::Column(column) => self.board.pick_column(column),
             Listed::Card(card) => return self.click_card(card, was),
             Listed::Document(id) => return self.pick_document(id),
             Listed::ProjectFile(file) => return self.light_file(file),
             Listed::Run(run) => return self.pick_run(run),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
-            Listed::Overview(project) => return self.click_overview(&project, was),
+            Listed::Work(item) => return self.click_work(item, was),
             Listed::Setting(line) => {
                 self.settings.read = Some(view::settings_top_for(self, &line, y));
                 self.settings.selected = line;
@@ -126,10 +118,10 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        if self.focus != Focus::Typing {
+        if self.focus() != Focus::Typing {
             // Under a page, it's about what's picked there now.
             self.write_here();
-            self.focus = Focus::Typing;
+            self.put_keys(Focus::Typing);
         }
         // A blank row over your text or under it is the row it's beside.
         let down = at.y.saturating_sub(text.y);
@@ -149,6 +141,7 @@ pub(crate) mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::knowledge::{KnowledgeCall, KnowledgeMsg, tests::knowledge};
     use crate::tui::panes::Panes;
+    use crate::tui::places::View;
     use crate::tui::view::tests::screen;
     use crate::tui::waiting::Item;
     use forge_proto::RunStatus;
@@ -214,41 +207,47 @@ pub(crate) mod tests {
     const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
 
     #[test]
-    fn a_click_goes_to_a_screen_a_chat_and_back_to_writing() {
+    fn a_click_goes_to_a_place_and_to_a_view_of_it() {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
-        click_target(&mut app, Target::Tab(Tab::Knowledge));
-        assert_eq!((app.screen, app.focus), (Screen::Knowledge, Focus::Within));
-        click_target(&mut app, Target::Tab(Tab::Lead));
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
+        click_target(&mut app, Target::Place(Place::Knowledge));
+        let there = (Screen::Knowledge, Focus::Navigating);
+        assert_eq!((app.screen, app.focus()), there);
+        click_target(&mut app, Target::Place(Place::Factory));
+        assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Navigating));
         assert_eq!(app.composer.text(), "half a thought");
 
-        click_target(&mut app, Target::Tab(Tab::Projects));
-        let only = (Screen::Project, "shop", Focus::Within);
-        assert_eq!((app.screen, app.current.as_str(), app.focus), only);
-        click_target(&mut app, Listed::Row(At::Chat));
-        assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
-        assert!(app.composer.is_empty(), "the lead's draft is in his chat");
+        click_target(&mut app, Target::Place(Place::Project("shop".into())));
+        let on_its_board = (Screen::Project, "shop", Focus::Navigating);
+        assert_eq!(
+            (app.screen, app.current.as_str(), app.focus()),
+            on_its_board
+        );
+        click_target(&mut app, Target::View(View::Chat));
+        assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Navigating));
+        assert!(app.composer.is_empty(), "that draft is in the factory's");
     }
 
-    /// The header's count opens the lead's tab: with what waits, or where
-    /// nothing does on what's said there.
+    /// Where the sidebar is hidden the header counts what waits. There the
+    /// keys go into the page: it has no views to be on.
     #[test]
-    fn a_click_on_the_count_opens_the_leads_tab() {
-        let mut app = with_bots();
-        app.open("shop");
-        app.update(Msg::Runs(vec![run(7, "shop", RunStatus::Interrupted)]));
-        let mut app = drawn(app, 120, 40);
-        click_on(&mut app, "1 waiting");
-        assert_eq!((app.screen, app.tab()), (Screen::Waiting, Tab::Lead));
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
-
-        app.open("shop");
-        app.update(Msg::Runs(Vec::new()));
-        click_on(&mut app, "0 waiting");
-        assert_eq!((app.screen, app.tab()), (Screen::Chat, Tab::Lead));
+    fn a_click_on_the_count_opens_what_waits() {
+        for (width, says, focus) in [
+            (80, "3 waiting", Focus::Within),
+            (120, "◆ waiting", Focus::Navigating),
+        ] {
+            let mut app = with_bots();
+            app.open("shop");
+            let runs = [7, 8, 9].map(|n| run(n, "shop", RunStatus::Interrupted));
+            app.update(Msg::Runs(runs.into()));
+            let mut app = drawn(app, width, 40);
+            click_on(&mut app, says);
+            assert_eq!((app.screen, app.focus()), (Screen::Waiting, focus));
+            assert!(app.page_on_screen(), "{width}");
+            let shown = screen(&app, width, 40);
+            assert!(shown.contains("Run #7 stopped"), "{width}:\n{shown}");
+        }
     }
 
     #[test]
@@ -263,21 +262,22 @@ pub(crate) mod tests {
             click_on(&mut app, &title),
             [Effect::Request(Request::Knowledge(KnowledgeCall::Get(id)))]
         );
-        assert_eq!(app.focus, Focus::Within, "the keys act on it now");
+        assert_eq!(app.focus(), Focus::Within, "the keys act on it now");
 
         app.update(Msg::Runs(
             (1..=5)
                 .map(|n| run(n, "all", RunStatus::Completed))
                 .collect(),
         ));
-        click_target(&mut app, Target::Tab(Tab::Factory));
+        click_target(&mut app, Target::Place(Place::Factory));
+        click_target(&mut app, Target::View(View::Activity));
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Overview, "it's only picked");
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Runs);
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
-        click_target(&mut app, Target::Tab(Tab::Factory));
+        click_target(&mut app, Target::View(View::Activity));
         assert_eq!(app.factory.part, Part::Overview, "the header goes back");
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
         click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
@@ -285,22 +285,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_goes_from_a_card_to_one_it_names_and_from_a_bot_to_its_run() {
+    fn a_click_goes_from_a_card_to_one_it_names_and_to_a_run() {
         let mut app = drawn(crate::tui::keys::project::tests::on_board(), 164, 40);
         app.open_card(61);
         click_on(&mut app, "#63 starts");
         assert_eq!(app.card_page(), Some(63));
 
-        app.update(Msg::Runs(vec![run(152, "#61", RunStatus::Completed)]));
-        app.open_part(Part::Bots);
-        app.pick_item_of_factory(factory::Item::Bot("developer".into()));
-        let effects = click_target(&mut app, Target::Run(152));
+        // A routine's detail names the run it started.
+        let review = factory::Item::Routine("review-on-commit".into());
+        let mut app = crate::tui::view::factory::tests::on(&review, (164, 40));
+        let effects = click_target(&mut app, Target::Run(149));
         assert_eq!(
             (app.screen, app.factory.part),
             (Screen::Factory, Part::Runs)
         );
-        let loads = [Request::LoadRuns, Request::LoadRun(152)].map(Effect::Request);
-        assert_eq!(effects, loads);
+        assert!(effects.contains(&Effect::Request(Request::LoadRun(149))));
     }
 
     /// A click selects an ask; only a key answers it, once it has been
@@ -329,19 +328,20 @@ pub(crate) mod tests {
     fn a_click_writes_on_from_there_but_not_under_an_ask() {
         let mut app = with_bots();
         type_text(&mut app, "check the exports");
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         let mut app = drawn(app, 120, 40);
         click_on(&mut app, "the exports");
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         type_text(&mut app, "all ");
         assert_eq!(app.composer.text(), "check all the exports");
 
         let mut app = with_bots();
-        show(&mut app, vec![ask(1, "all", "cargo test", &[])]);
+        app.open("shop");
+        show(&mut app, vec![ask(1, "shop", "cargo test", &[])]);
         let mut app = drawn(app, 120, 40);
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         click_on(&mut app, "Answer developer's request");
-        assert_eq!(app.focus, Focus::Navigating);
+        assert_eq!(app.focus(), Focus::Navigating);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's
@@ -355,8 +355,8 @@ pub(crate) mod tests {
         let row = |shot: &str, text: &str| shot.lines().position(|l| l.contains(text));
         let words = "message 56";
         let y = u16::try_from(row(&shot, words).expect("on screen")).expect("a row");
-        assert!(app.mouse(at(DOWN, 4, y)).is_empty());
-        assert!(app.mouse(at(DRAG, 1, y + 1)).is_empty());
+        assert!(app.mouse(at(DOWN, 34, y)).is_empty());
+        assert!(app.mouse(at(DRAG, 31, y + 1)).is_empty());
         assert!(app.mouse(at(DRAG, 119, y)).is_empty());
         for id in 100..110 {
             app.update(posted(id, &message(id, "all", "qa", "bot", "one more")));
@@ -416,16 +416,18 @@ pub(crate) mod tests {
         use crate::tui::board::tests::{card, shop_board};
         let mut app = drawn(crate::tui::keys::project::tests::on_board(), 120, 40);
         let row = Some(Target::from(Listed::Card(65)));
-        let y = (0..40).find(|y| app.spots.at(Position::new(5, *y)) == row);
+        // In the board's first column, right of the sidebar.
+        let x = 35;
+        let y = (0..40).find(|y| app.spots.at(Position::new(x, *y)) == row);
         let y = y.expect("#65 on the page");
-        app.mouse(at(DOWN, 5, y));
+        app.mouse(at(DOWN, x, y));
         let mut board = shop_board();
         let new = card(70, forge_proto::CardColumn::Backlog, "Another");
         board.cards.insert(0, new);
         app.update(Msg::Board(BoardMsg::Loaded(board)));
         screen(&app, 120, 40);
-        assert_ne!(app.spots.at(Position::new(5, y)), row, "another is there");
-        app.mouse(at(UP, 5, y));
+        assert_ne!(app.spots.at(Position::new(x, y)), row, "another is there");
+        app.mouse(at(UP, x, y));
         assert_eq!(app.card_at(), Some(65));
     }
 
@@ -462,12 +464,12 @@ pub(crate) mod tests {
     fn a_click_on_nothing_does_nothing() {
         use crate::tui::messages::tests::opened;
         let mut app = opened(100, (120, 40));
-        let before = (app.current.clone(), app.focus, app.screen);
+        let before = (app.current.clone(), app.focus(), app.screen);
         let right = MouseEventKind::Down(MouseButton::Right);
         for (kind, column, row) in [(DOWN, 60, 4), (UP, 60, 4), (right, 5, 6)] {
             assert!(app.mouse(at(kind, column, row)).is_empty());
         }
-        assert_eq!(before, (app.current.clone(), app.focus, app.screen));
+        assert_eq!(before, (app.current.clone(), app.focus(), app.screen));
         assert!(app.composer.is_empty());
     }
 }

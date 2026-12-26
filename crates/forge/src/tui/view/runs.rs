@@ -16,7 +16,7 @@ use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::runs::waits_for_claude;
-use forge::text::{clean, tilde_home};
+use forge::text::{LEADS_CHAT, clean, tilde_home};
 use forge::when::{clock, date, day, lasted, near};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
@@ -72,7 +72,7 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         if picked {
             line = line.marked(PICKED, t.accent);
         }
-        for row in [line, Row::text(MARGIN, about(app, r, inner), t.muted)] {
+        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
             let row = row.on(Listed::Run(r.number));
             rows.push(if picked {
                 row.fill(0, width, t.picked)
@@ -148,28 +148,34 @@ fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) 
     Row::new(MARGIN, spans)
 }
 
-/// Where a run came from and what it waits for.
-fn came(app: &App, r: &RunSummary) -> String {
-    let mut parts = vec![format!("from {}", place(app, &r.channel))];
-    // A project's chat has its name.
-    let project = Some(&r.project).filter(|p| **p != r.channel);
-    parts.extend(project.map(|p| clean(p)));
-    parts.extend(r.wait_reason.map(forge::runs::waits));
-    parts.join(" · ")
+/// Where a run came from.
+fn from(r: &RunSummary) -> String {
+    format!("from {}", place(&r.channel))
 }
 
-/// A run's second line: where it came from and what holds it up.
-fn about(app: &App, r: &RunSummary, width: usize) -> String {
-    let mut parts = vec![came(app, r)];
-    if r.tainted {
-        parts.push("! tainted".into());
-    }
+/// Which project a run is of, unless it's the one whose chat it came from:
+/// that has its name.
+fn project(r: &RunSummary) -> Option<String> {
+    (r.project != r.channel).then(|| clean(&r.project))
+}
+
+/// A run's second line: where it came from and what holds it up. Where that
+/// doesn't fit, whole parts are left out: its project first, then where it
+/// came from. Only why it failed is cut, if that's too long.
+fn about(r: &RunSummary, width: usize) -> String {
+    let room = width.saturating_sub(NUMBER);
+    let waits = r.wait_reason.map(forge::runs::waits);
+    let tainted = r.tainted.then(|| "! tainted".to_string());
+    let holds: Vec<String> = waits.into_iter().chain(tainted).collect();
+    let after = |came: Vec<String>| [came, holds.clone()].concat().join(" · ");
+    let project = project(r).map(|project| after(vec![from(r), project]));
+    let in_order = [project, Some(after(vec![from(r)])), Some(after(Vec::new()))];
+    let fits = |line: &String| wide(line) <= room;
+    let line = in_order.into_iter().flatten().find(fits);
+    let mut parts: Vec<String> = line.filter(|line| !line.is_empty()).into_iter().collect();
     parts.extend(r.error.as_deref().map(on_a_line));
     let indent = " ".repeat(NUMBER);
-    format!(
-        "{indent}{}",
-        tail_cut(&parts.join(" · "), width.saturating_sub(NUMBER))
-    )
+    format!("{indent}{}", tail_cut(&parts.join(" · "), room))
 }
 
 /// Why a run failed, on one line.
@@ -177,12 +183,12 @@ fn on_a_line(error: &str) -> String {
     clean(error).replace('\n', " ")
 }
 
-/// Where a run answers, in words: `Travis's chat`, `#shop`, `qa chat`, or
-/// card `#61`.
-pub(super) fn place(app: &App, chat: &str) -> String {
+/// Where a run answers, in words: `the factory's chat`, `#shop`, `qa chat`,
+/// or card `#61`.
+pub(super) fn place(chat: &str) -> String {
     match chat.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
-        None => forge::text::place(chat, &app.leads_chat()),
+        None => forge::text::place(chat, LEADS_CHAT),
     }
 }
 
@@ -237,8 +243,14 @@ impl<'a> Detail<'a> {
                     .map(|l| Row::text(0, l, style)),
             );
         };
-        let cut = [clean(&r.bot), came(app, r)].into_iter();
-        let cut = cut.filter(|words| !shown.says(words));
+        // Another's name may hold the project's, so that's looked for as
+        // the line sets it apart.
+        let project = project(r).filter(|project| !shown.says(&format!("· {project}")));
+        let waits = r.wait_reason.map(forge::runs::waits);
+        let bot = Some(clean(&r.bot)).filter(|bot| !shown.says(bot));
+        let from = Some(from(r)).filter(|from| !shown.says(from));
+        let waits = waits.filter(|waits| !shown.says(waits));
+        let cut = bot.into_iter().chain(from).chain(project).chain(waits);
         let facts: Vec<String> = cut.chain(lasts(app, r)).chain(facts(r, detail)).collect();
         if !facts.is_empty() {
             said(&mut top, &facts.join(" · "), t.muted);

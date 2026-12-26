@@ -10,7 +10,7 @@ reached limit. To print what card #179 built:
 `cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1`.
 
 Since 2026-12-26 the header, a project's page with its rows, the projects page and the table of keys are
-replaced by [sidebar-screens.md](sidebar-screens.md) (ADR 58, not built: card #196).
+replaced by [sidebar-screens.md](sidebar-screens.md) (ADR 58, built with card #196).
 
 What isn't drawn here isn't wanted: leave it out, or ask.
 

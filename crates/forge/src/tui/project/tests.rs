@@ -2,15 +2,15 @@
 //! forty cards that `view::drawn::project` prints.
 
 use super::*;
-use crate::tui::app::Msg;
 use crate::tui::app::tests::{message, posted};
-use crate::tui::board::BoardMsg;
+use crate::tui::app::{Msg, Request};
 use crate::tui::board::tests::{card, five, running, written_on};
+use crate::tui::board::{BoardCall, BoardMsg};
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::messages::Place;
 use crate::tui::mouse::tests::click_on;
+use crate::tui::places::Place as SidebarPlace;
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::tabs::Tab;
 use crate::tui::view::tests::{bot, screen};
 use forge_proto::{Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::crossterm::event::KeyCode;
@@ -163,8 +163,8 @@ fn change(app: &mut App, how: impl FnOnce(&mut Vec<CardInfo>)) {
 
 /// The keys go to card `number` on the page.
 pub(crate) fn on(app: &mut App, number: u64) {
+    app.show(Screen::Project, Focus::Within);
     app.board.pick(number);
-    app.go_at(At::Cards);
 }
 
 /// Card `number` is open, with what was said on it.
@@ -175,19 +175,13 @@ pub(crate) fn read(app: &mut App, number: u64) {
 }
 
 #[test]
-fn a_project_opens_on_its_chat_and_down_goes_to_where_the_work_is() {
+fn a_project_opens_on_its_board_where_the_work_is() {
     let mut app = forty();
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.at(), At::About);
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.card_at(), Some(83));
-    // Up from a column's top card, and back to the column you were in.
+    assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
+    // Up from a column's top card goes nowhere.
     press(&mut app, KeyCode::Right);
     assert_eq!(app.card_at(), Some(80));
     press(&mut app, KeyCode::Up);
-    assert_eq!(app.at(), At::About);
-    press(&mut app, KeyCode::Down);
     assert_eq!(app.card_at(), Some(80));
 }
 
@@ -223,7 +217,7 @@ fn every_one_of_forty_cards_is_reached_with_the_arrows() {
 
 /// There's nothing for the keys to be on in one.
 #[test]
-fn an_empty_column_is_passed_by_and_without_cards_there_are_only_the_rows() {
+fn an_empty_column_is_passed_by_and_without_cards_the_keys_are_on_none() {
     let mut app = forty();
     change(&mut app, |cards| {
         cards.retain(|card| card.column != CardColumn::Review);
@@ -232,10 +226,10 @@ fn an_empty_column_is_passed_by_and_without_cards_there_are_only_the_rows() {
     press(&mut app, KeyCode::Right);
     assert_eq!(app.card_at(), Some(79));
     change(&mut app, Vec::clear);
-    assert_eq!((app.at(), app.card_at()), (At::Chat, None));
+    assert_eq!(app.card_at(), None);
     press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
-    assert_eq!(app.at(), At::About);
+    assert_eq!(press(&mut app, KeyCode::Enter), []);
+    assert_eq!((app.screen, app.card_at()), (Screen::Project, None));
 }
 
 #[test]
@@ -255,10 +249,10 @@ fn a_card_that_changes_column_keeps_the_keys_and_stays_open() {
     }
     read(&mut app, 83);
     for focus in [Focus::Within, Focus::Typing] {
-        app.focus = focus;
+        app.put_keys(focus);
         for to in [Done, Review, Backlog] {
             moves(&mut app, to);
-            assert_eq!((app.card_page(), app.focus), (Some(83), focus), "{to:?}");
+            assert_eq!((app.card_page(), app.focus()), (Some(83), focus), "{to:?}");
         }
     }
 }
@@ -301,14 +295,14 @@ fn the_page_takes_no_key_until_youve_stopped_typing_for_the_card_that_left() {
     type_text(&mut app, "Keep the com");
     change(&mut app, |cards| cards.retain(|card| card.number != 83));
     let on_the_next = (Screen::Project, Some(84), Focus::Within);
-    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
+    assert_eq!((app.screen, app.card_at(), app.focus()), on_the_next);
     let gone = |app: &App| screen(app, 80, 24).contains("── #83 is no longer in shop ──");
     assert!(gone(&app));
 
     type_text(&mut app, "mab");
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!((app.screen, app.card_at(), app.focus), on_the_next);
+    assert_eq!((app.screen, app.card_at(), app.focus()), on_the_next);
     assert!(gone(&app), "until the page takes a key");
     assert_eq!(app.composer.text(), "");
 
@@ -339,13 +333,18 @@ fn where_you_were_waits_for_you() {
     read(&mut app, 85);
     app.go_to(at(3));
     press(&mut app, KeyCode::Esc);
-    for tab in [Tab::Knowledge, Tab::Settings, Tab::Factory] {
-        app.go_to_tab(tab, Focus::Within);
-        app.go_to_tab(Tab::Projects, Focus::Within);
+    let its = SidebarPlace::Project("shop".into());
+    for other in [
+        SidebarPlace::Knowledge,
+        SidebarPlace::Settings,
+        SidebarPlace::Factory,
+    ] {
+        app.go_to_place(&other, Focus::Within);
+        app.go_to_place(&its, Focus::Within);
         assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(85)));
     }
     app.go_to_project("csv-export");
-    assert_eq!(app.at(), At::Chat, "the other has its own");
+    assert_eq!(app.card_at(), None, "the other has its own");
     app.go_to_project("shop");
     assert_eq!(app.card_at(), Some(85), "before its board is loaded again");
     cards_of(&mut app, "shop", forty_cards());
@@ -376,7 +375,7 @@ fn a_cards_number_in_the_chat_opens_it_and_esc_leads_to_its_project() {
         &message(61, "shop", "lead", "bot", "I put it on #90."),
     ));
     click_on(&mut app, "#90.");
-    assert_eq!((app.card_page(), app.focus), (Some(90), Focus::Within));
+    assert_eq!((app.card_page(), app.focus()), (Some(90), Focus::Within));
     press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(90)));
 }
@@ -390,8 +389,7 @@ fn long_instructions_are_read_on_row_by_row() {
         let lines: Vec<String> = (1..=40).map(|n| format!("- rule {n}")).collect();
         project.about = lines.join("\n");
     }
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Enter);
+    app.show(Screen::About, Focus::Within);
     let shows = |app: &App, words: &str| screen(app, 80, 24).contains(words);
     assert!(shows(&app, "folder") && !shows(&app, "rule 40"));
     press(&mut app, KeyCode::End);

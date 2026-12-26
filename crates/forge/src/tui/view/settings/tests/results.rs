@@ -80,8 +80,19 @@ fn sized(app: &mut App, (width, height): (u16, u16)) {
     app.update(Msg::Resized { width, height });
 }
 
+/// Where the page starts: beside the sidebar and its edge, where there's
+/// room for them, else under the header.
+fn page(drawn: &Buffer) -> (u16, u16) {
+    if drawn.area.width < 110 {
+        (0, 2)
+    } else {
+        (30, 0)
+    }
+}
+
+/// Row `y` of the page, from its column `from`.
 fn cells(drawn: &Buffer, y: u16, from: u16) -> String {
-    let row: String = (from..drawn.area.width)
+    let row: String = (page(drawn).0 + from..drawn.area.width)
         .map(|x| drawn[(x, y)].symbol())
         .collect();
     row.trim_end().to_string()
@@ -91,7 +102,7 @@ fn cells(drawn: &Buffer, y: u16, from: u16) -> String {
 /// under it that hold only a value.
 fn rows_of(drawn: &Buffer, name: &str) -> Vec<u16> {
     // Under the page is its prompt.
-    let body = 2..drawn.area.height - 4;
+    let body = page(drawn).1..drawn.area.height - 4;
     let named = |y: &u16| {
         let row = cells(drawn, *y, 3);
         row == name || row.starts_with(&format!("{name}  "))
@@ -143,7 +154,8 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
                 for theme in [Theme::color(), Theme::plain()] {
                     let drawn = buffer(&app, &theme, size.0, size.1);
                     for y in rows_of(&drawn, name(&on)) {
-                        for x in [0, VALUE, size.0 - 1] {
+                        let left = page(&drawn).0;
+                        for x in [left, left + VALUE, size.0 - 1] {
                             let cell = &drawn[(x, y)];
                             let lit = theme.picked.bg.is_some_and(|bg| cell.bg == bg)
                                 || cell.modifier.contains(Modifier::REVERSED);

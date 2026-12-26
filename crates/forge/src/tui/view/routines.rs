@@ -307,6 +307,9 @@ mod tests {
         vec![Effect::Request(Request::Routines(call))]
     }
 
+    /// Beside the sidebar, the list and the detail side by side.
+    const BESIDE: [u16; 2] = [164, 194];
+
     #[test]
     fn routines_are_listed_with_what_starts_them_and_the_picked_ones_events() {
         let mut app = on_routines(listed(None));
@@ -323,20 +326,29 @@ mod tests {
                 fired_at_ms: 0,
             }],
         )));
-        let text = screen(&app, 164, 40);
-        for said in ["routines", "45 17 * * 1-5", "off after failing"] {
-            assert!(text.contains(said), "{said}: {text}");
+        for width in BESIDE {
+            app.update(Msg::Resized { width, height: 40 });
+            let text = screen(&app, width, 40);
+            for said in ["routines", "off after failing"] {
+                assert!(text.contains(said), "{said}: {text}");
+            }
+            // Where the list is too narrow for it, only the detail says it.
+            assert_eq!(text.contains("45 17 * * 1-5"), width == 194, "{text}");
+            let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
+            assert!(at("  review ") < at("  board-summary "), "{text}");
+            assert!(!text.contains("None starts"), "{text}");
         }
-        let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
-        assert!(at("  review ") < at("  board-summary "), "{text}");
-        assert!(!text.contains("None starts"), "{text}");
-        for (width, height) in [(164, 40), (90, 34)] {
+        for (width, height) in [(194, 40), (164, 44), (90, 34)] {
             let text = opened(&mut app, width, height);
-            // The list beside it says that it's on, and when it starts.
-            let beside = width == 164;
+            // The list beside it says that it's on, and in the widest one when
+            // it starts.
             let opened = text.contains("now      on");
-            assert_eq!(opened, !beside, "{text}");
-            assert_eq!(text.contains("when     on a commit"), !beside, "{text}");
+            assert_eq!(opened, !BESIDE.contains(&width), "{text}");
+            assert_eq!(
+                text.contains("when     on a commit"),
+                width != 194,
+                "{text}"
+            );
             for said in [
                 "routines/review.toml",
                 "on a commit to main",
@@ -354,10 +366,13 @@ mod tests {
     fn a_routines_name_is_drawn_clean() {
         let mut list = listed(None);
         list.routines[1].name = "re\u{1b}[2Jview".into();
-        let text = screen(&on_routines(list), 164, 40);
-        assert!(text.contains("review "), "{text}");
-        assert!(text.contains("routines/review.toml"), "{text}");
-        assert!(!text.contains("[2J"), "{text}");
+        let app = on_routines(list);
+        for width in BESIDE {
+            let text = screen(&app, width, 44);
+            assert!(text.contains("review "), "{text}");
+            assert!(text.contains("routines/review.toml"), "{text}");
+            assert!(!text.contains("[2J"), "{text}");
+        }
     }
 
     /// The answer for one selected before, late, doesn't take the place of
@@ -432,10 +447,10 @@ mod tests {
             "{text}"
         );
         app.update(Msg::Resized {
-            width: 120,
+            width: 150,
             height: 30,
         });
-        let text = screen(&app, 120, 30);
+        let text = screen(&app, 150, 30);
         let next = format!("next {}", near(tomorrow, now));
         assert!(text.contains(&format!("review         {next} ")), "{text}");
         assert!(text.contains("board-summary  off after failing"), "{text}");
@@ -523,8 +538,10 @@ mod tests {
         for project in [None, Some("shop".to_string())] {
             list.routines[1].project = project;
             let app = on_routines(list.clone());
-            let text = screen(&app, 164, 40);
-            assert!(text.contains("never edit,"), "{text}");
+            for width in BESIDE {
+                let text = screen(&app, width, 44);
+                assert!(text.contains("never edit,"), "{text}");
+            }
         }
     }
 
@@ -551,7 +568,7 @@ mod tests {
             }],
         )));
         let stays = [
-            "on a commit to main  on",
+            "on a commit to main",
             "reviewer",
             "Review the diff.",
             "off after failing",
@@ -560,16 +577,20 @@ mod tests {
         ];
         let machinery = [
             "routines/review.toml",
-            "commit or push; anything else it asks you for",
+            "commit or push; anything else it asks",
             "once for each event",
             "`[routines]`",
         ];
-        let text = screen(&app, 164, 40);
-        for said in stays.iter().chain(&machinery) {
-            assert!(text.contains(said), "{said}: {text}");
+        let its_line = ["review         on ", "on a commit to main  on "];
+        for (width, line) in BESIDE.into_iter().zip(its_line) {
+            app.update(Msg::Resized { width, height: 44 });
+            let text = screen(&app, width, 44);
+            for said in stays.iter().chain(&machinery).chain([&line]) {
+                assert!(text.contains(said), "{said}: {text}");
+            }
+            press(&mut app, KeyCode::Char('v'));
+            assert_eq!(screen(&app, width, 44), text, "v changes nothing");
         }
-        press(&mut app, KeyCode::Char('v'));
-        assert_eq!(screen(&app, 164, 40), text, "v changes nothing");
     }
 
     #[test]

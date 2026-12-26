@@ -38,12 +38,12 @@ fn worked(status: RunStatus) -> App {
 }
 
 const FOLDED: [&str; 7] = [
-    "   ▌ you 01:00",
-    "   ▌ And qa?",
+    "     ▌ you",
+    "     ▌ And qa?",
     "",
-    "   ✢ developer 01:00",
-    "   │ Fixed.",
-    "     · 2 earlier messages · 1 edit · 1 command · 1 read · 1 failed",
+    "    ✢  developer",
+    "     │ Fixed.",
+    "       · 2 earlier messages · 1 edit · 1 read · 1 command · × 1 failed",
     "",
 ];
 
@@ -70,7 +70,7 @@ fn a_run_that_has_ended_is_its_last_message_and_a_line_that_counts_the_rest() {
     (last.run_id, last.reply) = (Some("r1".into()), Some(6));
     app.update(posted(9, &last));
     let counted = drawn(&app);
-    assert_eq!(counted.last().unwrap(), "     · 6 earlier messages");
+    assert_eq!(counted.last().unwrap(), "       · 6 earlier messages");
 }
 
 /// forged lists no run from long ago: it has ended for all that.
@@ -92,9 +92,9 @@ fn a_run_that_isnt_listed_anymore_has_ended() {
     assert_eq!(
         drawn(&app),
         [
-            "   ✢ developer 01:00",
-            "   │ Message 1.",
-            "     · 1 earlier message"
+            "    ✢  developer",
+            "     │ Message 1.",
+            "       · 1 earlier message"
         ]
     );
 }
@@ -105,7 +105,7 @@ fn a_run_that_isnt_listed_anymore_has_ended() {
 fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
     let leave: [fn(&mut App); 2] = [
         |app| {
-            app.open("@qa");
+            app.open("all");
             app.open("shop");
         },
         |app| {
@@ -116,7 +116,7 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
     for leave in leave {
         let mut app = worked(RunStatus::Waiting);
         let before = rows(&app);
-        assert!(before.contains(&"   │ I'll look.".into()), "{before:#?}");
+        assert!(before.contains(&"     │ I'll look.".into()), "{before:#?}");
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
         assert_eq!(rows(&app), before);
         // Listed again, it has still ended as you looked.
@@ -133,7 +133,7 @@ fn a_run_that_ends_as_you_look_stands_as_it_stood_until_you_leave() {
 fn a_followed_run_opens_its_steps_then_folds_then_opens_whole() {
     let mut app = worked(RunStatus::Waiting);
     app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Completed)]));
-    let first = "· 1 command · 1 read · 1 failed";
+    let first = "· 1 read · 1 command · × 1 failed";
     let at = row_of(&app, first);
     click_on(&mut app, first);
     assert_eq!(row_of(&app, first), at);
@@ -142,6 +142,8 @@ fn a_followed_run_opens_its_steps_then_folds_then_opens_whole() {
         row_of(&app, "It's the clock.") < at - 1,
         "under its message"
     );
+    app.scroll_chat(20);
+    let at = row_of(&app, first);
     assert!(row_of(&app, "edit     src/lib.rs") > at, "all its steps");
 
     click_on(&mut app, first);
@@ -156,8 +158,8 @@ fn a_followed_run_opens_its_steps_then_folds_then_opens_whole() {
     assert!(screen(&app, 120, 32).contains("I'll look."), "all of it");
 }
 
-/// In a chat with rows to spare there's nothing under the line to hold it,
-/// and it stays all the same, until the wheel or another size of terminal.
+/// In a chat with rows to spare, what a line opens takes the blank ones
+/// above it, and the line stays.
 #[test]
 fn an_opened_runs_line_stays_where_the_chat_has_rows_to_spare() {
     let mut app = worked(RunStatus::Completed);
@@ -165,7 +167,6 @@ fn an_opened_runs_line_stays_where_the_chat_has_rows_to_spare() {
     let at = row_of(&app, line);
     click_on(&mut app, line);
     assert_eq!(row_of(&app, line), at);
-    assert_ne!(app.place, Place::Newest);
     let mut wheeled = worked(RunStatus::Completed);
     click_on(&mut wheeled, line);
     wheeled.scroll_chat(-1);
@@ -217,16 +218,16 @@ fn how_a_run_broke_off_or_was_stopped_stands_under_it() {
     let mut notice = message(50, "shop", "forge", "forge", "run #1 failed: its budget");
     notice.run_id = Some("r1".into());
     app.update(posted(50, &notice));
-    let line = "     · 2 earlier messages · 1 edit · 1 command · 1 read · 1 failed";
+    let line = "       · 2 earlier messages · 1 edit · 1 read · 1 command · × 1 failed";
     let ends = |app: &App| drawn(app).into_iter().rev().take(2).collect::<Vec<_>>();
     assert_eq!(
         ends(&app),
-        ["     × failed 01:00 · its budget is used up", line]
+        ["       × failed 01:00 · its budget is used up", line]
     );
     app.switch_details();
     let last = ends(&app);
     assert_eq!(
-        last[0], "     × failed 01:00 · its budget is used up",
+        last[0], "       × failed 01:00 · its budget is used up",
         "with details too"
     );
     app.switch_details();
@@ -236,10 +237,10 @@ fn how_a_run_broke_off_or_was_stopped_stands_under_it() {
     let rows = drawn(&app);
     let at = rows.iter().position(|row| row.contains("× failed"));
     let after = &rows[at.expect("how it ended") + 1];
-    assert!(after.starts_with("       "), "set in: {after:?}");
+    assert!(after.starts_with("         "), "set in: {after:?}");
 
     app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Cancelled)]));
-    assert_eq!(ends(&app), ["     ■ stopped 01:00", line]);
+    assert_eq!(ends(&app), ["       ■ stopped 01:00", line]);
 }
 
 /// A run that ended before it wrote anything has a head and how it ended, in
@@ -267,18 +268,18 @@ fn a_run_that_ended_without_a_word_says_so_where_it_began() {
     assert_eq!(
         drawn(&app),
         [
-            "   ▌ you 01:00",
-            "   ▌ Fix it.",
+            "     ▌ you",
+            "     ▌ Fix it.",
             "",
-            "   ✢ developer 01:00",
-            "     × failed 01:00 · Claude Code didn't start",
+            "    ✢  developer",
+            "       × failed 01:00 · Claude Code didn't start",
             "",
-            "   ✢ developer 01:00",
-            "     · 1 read",
-            "     ■ stopped 01:00",
+            "    ✢  developer",
+            "       · 1 read",
+            "       ■ stopped 01:00",
             "",
-            "   ▌ you 01:00",
-            "   ▌ Well?",
+            "     ▌ you",
+            "     ▌ Well?",
         ]
     );
 }
@@ -301,11 +302,11 @@ fn a_message_from_a_run_elsewhere_stands_by_itself() {
         rows[rows.len() - 6..],
         [
             "",
-            "   ✢ developer 01:00",
-            "   │ See #61.",
+            "    ✢  developer",
+            "     │ See #61.",
             "",
-            "   ✢ developer 01:00",
-            "   │ And #62."
+            "    ✢  developer",
+            "     │ And #62."
         ]
     );
     assert_eq!(rows[..6], FOLDED[..6]);

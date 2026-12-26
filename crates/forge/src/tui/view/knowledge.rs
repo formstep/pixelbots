@@ -41,7 +41,7 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
     let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(app, t, area, level);
     if tab.list.is_none() {
-        let loading = Row::text(0, "Loading the documents…", t.muted);
+        let loading = Row::text(0, "loading…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
         let listing = listing(app, t, list.width, level);
@@ -62,7 +62,7 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
 /// the screen's `area`, under a blank row where the terminal is tall.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let tab = &app.knowledge;
-    let pad = Constraint::Length(u16::from(super::roomy(app, area)));
+    let pad = Constraint::Length(u16::from(super::airy(app, area)));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
@@ -359,7 +359,8 @@ mod tests {
     fn documents_are_grouped_by_what_they_are_with_who_made_them() {
         let mut app = on_knowledge();
         let shot = screen(&app, 164, 40);
-        assert!(shot.contains("Loading the documents…"), "{shot}");
+        assert_eq!(shot.matches("loading…").count(), 1, "{shot}");
+        assert!(!shot.contains("documents…"), "{shot}");
         let mut listed = knowledge();
         listed[1].pinned = true;
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
@@ -441,8 +442,10 @@ mod tests {
                 app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
                 app.pick_document(id);
                 let shot = screen(&app, 164, 40);
-                let beside = shot.lines().filter_map(|row| row.split_once('│'));
-                let beside: Vec<&str> = beside.map(|(_, row)| row.trim()).collect();
+                // Right of the sidebar and of the list.
+                let beside = shot.lines().filter_map(|row| row.rsplit_once('│'));
+                let beside = beside.map(|(_, row)| row.trim());
+                let beside: Vec<&str> = beside.collect();
                 let head = beside.iter().skip_while(|row| row.is_empty());
                 let head: Vec<&str> = head.take_while(|row| !row.is_empty()).copied().collect();
                 let kind = kind.filter(|_| pinned);
@@ -675,6 +678,10 @@ mod tests {
     #[test]
     fn a_markdown_file_is_drawn_and_another_is_as_written() {
         let mut app = on_knowledge();
+        app.update(Msg::Resized {
+            width: 164,
+            height: 40,
+        });
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         let text = "# Orders\n\nAn **order** is `paid`.\n";
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {
@@ -694,7 +701,7 @@ mod tests {
         }));
         let shown = screen(&app, 164, 40);
         let y = shown.lines().position(|row| row.contains("See #61."));
-        let at = (72, u16::try_from(y.expect("its text")).expect("a row"));
+        let at = (103, u16::try_from(y.expect("its text")).expect("a row"));
         assert_eq!(app.spots.at(at.into()), Some(Target::Link(61)), "{shown}");
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,

@@ -1,6 +1,7 @@
 # 58. Places stand at the left, and their views on top
 
-Date: 2026-12-26 · Status: accepted (Onur, 2026-12-26). Not built: card #196. Changes ADR 50, point 1; ADR 53,
+Date: 2026-12-26 · Status: accepted (Onur, 2026-12-26). Built with card #196, but for a bot's
+`instructions`, `permissions` and `skills` (point 3), and the iPhone (point 9). Changes ADR 50, point 1; ADR 53,
 points 1, 2 and 5; ADR 54, points 1 to 5.
 
 ## Context

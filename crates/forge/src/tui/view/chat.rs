@@ -13,7 +13,6 @@ mod runs;
 mod shell;
 mod steps;
 mod talk;
-mod top;
 
 use super::ask::{self, Room, Start, card_in_chat};
 use super::field::{At, Shown};
@@ -22,7 +21,7 @@ use super::install;
 use super::links::note_links;
 use super::on_rule::{AtRight, InPlace};
 use super::rows::{Row, paint_targets};
-use super::words::HANG;
+use super::words::{HANG, UNDER};
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::folds::Line as Steps;
@@ -38,8 +37,8 @@ pub(super) use message::written;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
+pub(super) use steps::told;
 use talk::message_rows;
-use top::top;
 
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
@@ -291,8 +290,6 @@ impl Parts {
             if ask.is_none_or(|a| ask::fits(app, a, t, inner.width, left, start)) {
                 head.extend(under);
             }
-        } else {
-            head.extend(top(app, t, width.min(measure)));
         }
         // Messages stand apart from what's over them, if anything is.
         let apart = u16::from(head.len() > usize::from(pad));
@@ -325,7 +322,9 @@ impl Parts {
         // what's above them.
         let tall = u16::try_from(unopened.len()).unwrap_or(u16::MAX);
         let under = spare.min(tall.saturating_add(apart));
-        let (above, below) = if card_height == 0 {
+        let (above, below) = if card_height == 0 && open.is_none() {
+            (0, u16::from(super::airy(app, area)))
+        } else if card_height == 0 {
             (0, pad)
         } else {
             let above = (spare - under).min(1);
@@ -436,9 +435,10 @@ mod tests {
     use crate::tui::app::App;
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::messages::tests::opened;
+    use crate::tui::project::tests::resize;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, composer_area, in_shop, screen};
+    use crate::tui::view::tests::{app, beside, buffer, composer_area, in_shop, screen};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -456,6 +456,7 @@ mod tests {
     #[test]
     fn yours_the_bots_and_forges_are_told_apart_at_a_glance() {
         let mut app = in_shop();
+        resize(&mut app, (120, 32));
         app.update(posted(
             1,
             &message(1, "shop", "you", "you", "fix the build\nand the docs"),
@@ -467,15 +468,21 @@ mod tests {
             &message(4, "shop", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
-        for row in ["\n   ▌ you ", "\n   ▌ fix the build", "\n   ▌ and the docs"] {
+        // Beside the sidebar's edge: a face of three cells and the name after
+        // one, and every bar under the face's third.
+        for row in [
+            "│     ▌ you",
+            "│     ▌ fix the build",
+            "│     ▌ and the docs",
+        ] {
             assert!(text.contains(row), "your bar beside {row:?}:\n{text}");
         }
-        assert!(text.contains("\n   ✢ developer "), "{text}");
-        assert!(text.contains("\n   │ Done."), "under its name: {text}");
-        assert!(text.contains("\n   ❋ qa "), "each bot its spark: {text}");
-        assert!(text.contains("\n   │ Checked."), "{text}");
+        assert!(text.contains("│    ✢  developer"), "{text}");
+        assert!(text.contains("│     │ Done."), "under its name: {text}");
+        assert!(text.contains("│    ❋  qa"), "each bot its spark: {text}");
+        assert!(text.contains("│     │ Checked."), "{text}");
         assert!(
-            text.contains("\n     forge "),
+            text.contains("│       forge "),
             "no mark for a notice: {text}"
         );
 
@@ -483,10 +490,18 @@ mod tests {
         let painted = buffer(&app, &t, 120, 32);
         let hue = |id: &str| avatar::hue(&app, &t, id).fg.unwrap();
         assert_ne!(hue("developer"), hue("qa"), "each bot its hue");
-        assert_eq!(color_of(&text, &painted, "you 0"), t.accent.fg.unwrap());
-        assert_eq!(color_of(&text, &painted, "developer 0"), hue("developer"));
-        assert_eq!(color_of(&text, &painted, "✢ developer"), hue("developer"));
-        assert_eq!(color_of(&text, &painted, "qa 0"), hue("qa"));
+        // The heads in the chat: the sidebar has the bots' names too.
+        let head = |of: &str, name: &str| {
+            let row = text.lines().position(|row| row.contains(of)).unwrap();
+            let line = text.lines().nth(row).unwrap();
+            let x = line.rfind(name).map(|at| line[..at].chars().count());
+            let at = (x.unwrap(), row);
+            painted[(u16::try_from(at.0).unwrap(), u16::try_from(at.1).unwrap())].fg
+        };
+        assert_eq!(head("▌ you", "you"), t.accent.fg.unwrap());
+        assert_eq!(head("│    ✢  developer", "developer"), hue("developer"));
+        assert_eq!(head("│    ✢  developer", "✢"), hue("developer"));
+        assert_eq!(head("│    ❋  qa", "qa"), hue("qa"));
         assert_eq!(color_of(&text, &painted, "forge 0"), t.muted.fg.unwrap());
     }
 
@@ -508,9 +523,10 @@ mod tests {
             text.lines().nth(at - 1).unwrap().to_string()
         };
         assert_eq!(head(&first, "Earlier."), head(&later, "Earlier."));
-        assert!(head(&first, "Earlier.").contains("✢ developer"), "{first}");
+        let face = "✢  developer";
+        assert!(head(&first, "Earlier.").contains(face), "{first}");
         assert_ne!(head(&first, "On it▍"), head(&later, "On it▍"));
-        assert!(head(&later, "On it▍").contains("✻ developer"), "{later}");
+        assert!(head(&later, "On it▍").contains("✻  developer"), "{later}");
     }
 
     /// Where `needle` is drawn: its first cell's column and row.
@@ -547,10 +563,10 @@ mod tests {
         let said = "after #61 comes #777, see run #58";
         app.update(posted(1, &message(1, "all", "developer", "bot", said)));
         // A run's number that wraps away from its word, at 120 columns.
-        let long = format!("{}run #61", "word ".repeat(15));
+        let long = format!("{}run #61", "word ".repeat(13));
         app.update(posted(3, &message(3, "all", "developer", "bot", &long)));
         // A long word the wrap cuts right after `#61`.
-        let cut = format!("{}-(#6199)", "x".repeat(76));
+        let cut = format!("{}-(#6199)", "x".repeat(68));
         app.update(posted(4, &message(4, "all", "developer", "bot", &cut)));
         // A number the board doesn't have, alone on its line.
         app.update(posted(2, &message(2, "all", "developer", "bot", "#4040")));
@@ -604,13 +620,11 @@ mod tests {
         use crate::tui::keys::asks::tests::{ask, show};
         let t = Theme::plain();
         let mut filled = 0;
-        // A project's chat has its name over it, and the lead's gives that
-        // row to an ask.
-        let sizes = [20, 29, 30, 46].map(|height| [("all", 0, height), ("shop", 1, height)]);
-        for (place, title, height) in sizes.into_iter().flatten() {
+        // No name stands over a chat, so an ask has that row too.
+        let (place, title) = ("shop", 0);
+        for height in [20, 29, 30, 46] {
             for lines in 1..60 {
-                let mut app = app();
-                app.open(place);
+                let mut app = in_shop();
                 let command = "cargo-test-all ".repeat(lines * 4);
                 show(&mut app, vec![ask(7, place, &command, &["cargo test"])]);
                 let parts = Parts::of(&app, &t, Rect::new(0, 0, 80, height));
@@ -680,12 +694,12 @@ mod tests {
             let text = screen(&app, width, height);
             let rows: Vec<&str> = text.lines().collect();
             assert_eq!(rows.len(), usize::from(height));
-            for said in ["✹ Travis", "projects", "settings", "◆ 0"] {
+            for said in ["board", "chat", "about"] {
                 assert!(rows[0].contains(said), "{width}: {}", rows[0]);
             }
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("\n   Ask Travis for something"), "{text}");
+            assert!(text.contains("   Write to shop"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"
@@ -694,6 +708,7 @@ mod tests {
             let widest = rows
                 .iter()
                 .filter(|r| r.contains("sentence long enough"))
+                .map(|r| beside(r).trim_end())
                 .map(|r| r.chars().count())
                 .max()
                 .unwrap();

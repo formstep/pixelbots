@@ -60,19 +60,6 @@ pub(super) fn tail_cut_whole(text: &str, width: usize) -> String {
     }
 }
 
-/// The first `most` of `lines`, `width` columns wide; the last of them ends
-/// in `…` if there are more.
-pub(super) fn first_lines(mut lines: Vec<String>, most: usize, width: usize) -> Vec<String> {
-    if lines.len() > most {
-        lines.truncate(most);
-        if let Some(last) = lines.last_mut() {
-            // A character too many, so the cut shows.
-            *last = tail_cut(&format!("{last}  "), wide(last).clamp(1, width));
-        }
-    }
-    lines
-}
-
 /// How many of a list are out of view: `↑ 2 more · ↓ 8 more`.
 pub(super) fn left_out(above: usize, below: usize) -> String {
     let counts = [("↑", above), ("↓", below)].into_iter();

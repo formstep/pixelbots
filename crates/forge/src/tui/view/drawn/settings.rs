@@ -45,7 +45,7 @@ fn print(name: &str, app: &mut App, (width, height): (u16, u16)) -> [Vec<String>
 
 /// Whether some row of `drawn` is `row`.
 fn has(drawn: &[String], row: &str) -> bool {
-    drawn.iter().any(|r| r == row)
+    drawn.iter().any(|r| r == row || beside(r) == row)
 }
 
 const TOP: &str = "   This Mac
@@ -104,8 +104,8 @@ const LAST: &str = "   MCP servers
    developer                   bots/developer/bot.toml · model, permissions";
 
 const WIDE: &str = "   Routines on this Mac
-   Work that starts on its own when something happens, such as a commit to main. Each is a file in the
-   factory's routines/; switching one here changes this Mac only.
+   Work that starts on its own when something happens, such as a commit to main. Each is a file
+   in the factory's routines/; switching one here changes this Mac only.
 
    review-on-commit            on
  › heal-incident               off after failing";
@@ -204,7 +204,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   esc back"),
                 "{footer}"
             );
         }
@@ -309,7 +309,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   ←/→ screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   esc back"),
                 "{footer}"
             );
         }

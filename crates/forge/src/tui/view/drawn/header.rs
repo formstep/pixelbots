@@ -1,5 +1,5 @@
 //! The header and its rule ("The header" in
-//! docs/design/terminal-after-review-screens.md), beside the sketch's rows.
+//! docs/design/sidebar-screens.md), beside the sketch's rows.
 //! To print it:
 //!
 //! ```sh
@@ -16,7 +16,7 @@ use forge_proto::{ApprovalInfo, LEAD_CHAT, ProjectInfo};
 
 type State = (&'static str, fn() -> App);
 
-const WIDTHS: [u16; 4] = [60, 80, 120, 164];
+const WIDTHS: [u16; 5] = [60, 80, 109, 120, 164];
 
 const STATES: &[State] = &[
     ("A project", || {
@@ -24,7 +24,7 @@ const STATES: &[State] = &[
         app.go_to_project("shop");
         app
     }),
-    ("The lead's chat", || {
+    ("The factory's chat", || {
         let mut app = three_wait();
         app.open(LEAD_CHAT);
         app
@@ -41,6 +41,11 @@ const STATES: &[State] = &[
         });
         app.update(Msg::Asks(asks()));
         app.show(Screen::Factory, Focus::Within);
+        app
+    }),
+    ("Waiting", || {
+        let mut app = three_wait();
+        app.open_waiting();
         app
     }),
     ("Nothing waits", || {
@@ -93,34 +98,49 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "A project",
         60,
-        "   ✹ Travis projects knowledge factory settings    ◆ 3 ^o
-────────────━━━━━━━━────────────────────────────────────────",
+        "   shop   board  chat  about               ◆ 3 waiting ^o
+──────────━━━━━─────────────────────────────────────────────",
     ),
     (
         "A project",
         80,
-        "   ✹ Travis  projects  knowledge  factory  settings     ◆ 3 waiting ^o   acme
-─────────────━━━━━━━━───────────────────────────────────────────────────────────",
+        "   shop   board  chat  about                                   ◆ 3 waiting ^o
+──────────━━━━━─────────────────────────────────────────────────────────────────",
     ),
     (
         "A project",
         120,
-        "   ✹ Travis  projects  knowledge  factory  settings                                             ◆ 3 waiting ^o   acme",
+        "   ◆ waiting               3 │   board   chat   about
+                             ├───━━━━━──────────────────────────────────────────────────────────────────────────────────",
     ),
     (
-        "The lead's chat",
+        "The factory's chat",
         80,
-        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 3 waiting   acme
-───━━━━━━━━─────────────────────────────────────────────────────────────────────",
+        "   factory   chat  activity  used                              ◆ 3 waiting ^o
+─────────────━━━━───────────────────────────────────────────────────────────────",
     ),
     (
         "The factory page of forge-dev",
         80,
-        "   ✹ Travis  projects  knowledge  factory  settings   ◆ 3 waiting   forge-dev",
+        "   factory   chat  activity  used                              ◆ 3 waiting ^o
+───────────────────━━━━━━━━─────────────────────────────────────────────────────",
     ),
     (
         "The factory page of forge-dev",
         120,
-        "   ✹ Travis  projects  knowledge  factory  settings                                ◆ 3 waiting ^o   forge-dev / forge",
+        "   ◆ waiting               3 │   chat   activity   used
+                             ├──────────━━━━━━━━────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Waiting",
+        60,
+        "   ◆ 3 waiting
+────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Nothing waits",
+        60,
+        "   shop   board  chat  about
+──────────━━━━━─────────────────────────────────────────────",
     ),
 ];

@@ -34,10 +34,16 @@ impl Level {
     }
 }
 
-/// Whether `v` switches details in `mode`: in every list that takes letters
-/// (spec §17.3) but the factory page's.
+/// Whether `v` switches details in `mode`: on every page and from the
+/// places beside it (spec §17.3), but on a chat, whose letters are for
+/// writing, and on the factory's, which always shows them.
 pub fn switched_by_v(mode: KeyMode) -> bool {
-    matches!(mode, KeyMode::Within(screen) if screen != Screen::Factory)
+    match mode {
+        KeyMode::Within(screen) | KeyMode::Navigating(screen) => {
+            !matches!(screen, Screen::Factory | Screen::Chat)
+        }
+        _ => false,
+    }
 }
 
 impl App {
@@ -71,7 +77,8 @@ mod tests {
     #[test]
     fn v_in_any_list_switches_the_details_of_every_screen() {
         for screen in [
-            Screen::Projects,
+            Screen::Project,
+            Screen::Work,
             Screen::Knowledge,
             Screen::Settings,
             Screen::Waiting,
@@ -119,14 +126,14 @@ mod tests {
     }
 
     #[test]
-    fn v_is_a_letter_in_a_chat_in_its_prompt_or_out_of_it() {
+    fn v_is_a_letter_in_a_prompt_and_nothing_beside_the_page() {
         let mut app = with_bots();
         type_text(&mut app, "v");
         assert_eq!(app.composer.text(), "v", "typed");
         assert!(!app.details.shown());
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('v'));
-        assert_eq!(app.composer.text(), "vv");
+        assert_eq!(app.composer.text(), "v");
         assert!(!app.details.shown());
     }
 
