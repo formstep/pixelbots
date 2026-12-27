@@ -97,57 +97,8 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 /// start, end or break a card's number.
 #[test]
 fn the_tui_links_the_cards_forged_reads() {
-    const PIECES: [&str; 29] = [
-        "#",
-        "##",
-        "#0",
-        "#7",
-        "#62",
-        "#1234567890123",
-        "#000000000012",
-        " ",
-        "\n",
-        "(",
-        ")",
-        "run ",
-        "Runs ",
-        "runs",
-        "*",
-        "**",
-        "~~",
-        "`",
-        "``",
-        "\n```\n",
-        "\n~~~~\n",
-        "\n> ",
-        "\\",
-        "é",
-        "\u{3000}",
-        "-",
-        "_",
-        "a",
-        "9",
-    ];
-    let texts = [
-        "#62 then (#7), #61. and #62 again",
-        "page#62 #62abc #62-x #62_x #62# ##62 &#62; # 62 #all # #",
-        "#0 #1234567890123 #123456789012",
-        "run #5 Runs  #6 (run\n#7) overrun #8 run: #9 rerun #10 run#11",
-        "é #62, ünï #63\t#64\n#65!",
-        "#1 #2 #3 #4 #5 #6 #7",
-        "**#62, r/x**: *#63* a*#64 run **#65** **run** #66 * #67",
-        "_#62_ ~~#63~~ __#64__x _run_ #65 a_#66_ #67_",
-        "`a #62` #63 ``b ` #64`` ` #65\n````\n```\n#66\n```\n````\n#67\n~~~\n#68",
-        "> ```\n> #62\n#63\n> > ~~~\n> #64\n>\t>\t```\n#65",
-        "x.#62 \"#63\" [#64] (#65)",
-    ];
-    let mut next = forge_testkit::random::numbers(7);
-    let made = std::iter::repeat_with(|| {
-        let pieces = 1 + next(12);
-        (0..pieces).map(|_| PIECES[next(PIECES.len())]).collect()
-    });
     let mut found = 0;
-    for text in texts.map(String::from).into_iter().chain(made.take(20_000)) {
+    for text in forge_testkit::random::card_texts() {
         let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(&text)
             .into_iter()
             .map(|(at, n)| (at, u64::try_from(n).expect("positive")))
@@ -243,6 +194,30 @@ async fn naming_cards_gives_bots_their_context_and_one_to_its_own_bot_alone_is_i
         kinds(&export)[2..],
         ["card.moved", "card.started", "run.completed"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_log_cannot_hide_the_card_the_page_supplies() {
+    let d = Daemon::start([FakeTurn::text("On it.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    let export = card(
+        &client,
+        json!({
+            "title": "Export orders", "assignee": { "bot": "developer" }
+        }),
+    )
+    .await;
+    let n = export.number;
+    let text = format!("@developer take it\n```log\n#999\nfrom projects · #{n}");
+    assert_eq!(
+        planned(&client, &text).await,
+        (format!("#{n}"), vec![("developer".to_string(), Some(n))])
+    );
+    let posted = post(&client, "all", &text).await;
+    assert_eq!(posted.message.channel, format!("#{n}"));
+    assert_eq!(posted.runs[0].card, Some(n));
+    all_ended(&mut notes, &posted.runs).await;
+    assert_eq!(asked_with(&d, "it's your task now").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

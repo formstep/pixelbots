@@ -127,8 +127,9 @@ pub fn card_refs(text: &str) -> Vec<i64> {
 ///
 /// A reference starts where a mention may, as in `**#62, the export**`. It's
 /// digits only, ending where a word would: so `page#62`, `#62abc`, `#62-x`,
-/// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62. A project is never digits only (its name starts with a
-/// letter), so `#shop` is a project and `#62` a card. A run is written the
+/// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62.
+/// A project is never digits only (its name starts with a letter), so
+/// `#shop` is a project and `#62` a card. A run is written the
 /// same way, so a number after the word `run` or `runs` is a run's. Zero,
 /// numbers too long to be a card and what's in code are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
@@ -310,6 +311,17 @@ pub fn answers_on_card<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_fence_never_hides_the_pages_card() {
+        for page in ["projects", "board"] {
+            let text = format!("@developer take it\n```log\n#7\nfrom {page} · #61");
+            assert_eq!(
+                card_spans(&text),
+                [(text.find("#61").unwrap()..text.len(), 61)]
+            );
+        }
+    }
 
     #[test]
     fn your_message_asks_the_bots_it_names_or_who_answers_there() {
@@ -562,7 +574,7 @@ mod tests {
 
     /// Messages that show `@developer`, `@all`, `@you` or `#7` in code, and
     /// outside it name lead and card 62 alone.
-    const SHOWN_IN_CODE: [&str; 14] = [
+    const SHOWN_IN_CODE: [&str; 20] = [
         "@lead `ask @developer` #62",
         "`see @all and @you, #7` @lead #62",
         "@lead ``a ` @developer #7`` #62",
@@ -577,6 +589,12 @@ mod tests {
         "@lead #62\n````\n@developer\n```\n@all #7",
         "> ```\n> @developer #7\n\n@lead #62",
         "- @lead #62\n  ```\n  @developer #7\n  ```",
+        "- ```\n  @developer #7\n  ```\n@lead #62",
+        "1. ```\n   @developer #7\n   ```\n@lead #62",
+        "- 1. ~~~\n@developer #7\n~~~\n@lead #62",
+        "@lead #62\n- ```\n@developer #7",
+        "@lead #62\n1. ```\n@developer #7",
+        "1. item\n    > ```\n    > @developer #7\n@lead #62",
     ];
 
     /// Whoever writes it: you in a chat or on a card, or a bot, there or in
@@ -631,7 +649,19 @@ mod tests {
     /// Marks that open no code hide no name after them.
     #[test]
     fn what_only_looks_like_code_hides_no_name() {
+        let dir = forge_testkit::temp_factory();
+        forge_testkit::write(
+            dir.path(),
+            "bots/qa/bot.toml",
+            "[bot]\nid = \"qa\"\nname = \"QA\"\n",
+        );
+        forge_testkit::write(dir.path(), "bots/qa/system.md", "Test it.");
+        let f = crate::config::load_factory(dir.path()).unwrap();
         for text in [
+            "    > ```\n    > @qa #62",
+            "\t> ```\n\t> @qa #62",
+            "<!--\n```\n-->\n@qa #62",
+            "<!-- ` @qa #62 ` -->",
             "it's a ` and @qa #62",
             "\\`see @qa #62`",
             "`` see @qa #62`",
@@ -644,6 +674,17 @@ mod tests {
         ] {
             assert_eq!(mentions(text), ["qa"], "{text:?}");
             assert_eq!(card_refs(text), [62], "{text:?}");
+            for by in [
+                Writer::YouIn(Chat::Lead),
+                Writer::YouOnCard(Some("developer")),
+                Writer::Bot("lead"),
+            ] {
+                assert_eq!(
+                    asked(&f, text, by, |m| m == "you").bots,
+                    ["qa"],
+                    "{by:?}: {text:?}"
+                );
+            }
         }
     }
 

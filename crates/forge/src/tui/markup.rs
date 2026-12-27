@@ -5,6 +5,8 @@
 //! bot's own message is read this way: an ask never is. How a piece looks
 //! on screen is the view's to decide, not this module's.
 
+#[cfg(test)]
+mod code_tests;
 mod fence;
 mod gist;
 mod inline;
@@ -19,7 +21,7 @@ pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
-use forge::code::{End, Marks, SET_IN, indentation, quotes};
+use forge::code::{End, Marks, SET_IN, after_lists, indentation, quotes};
 use inline::Words;
 use std::ops::Range;
 
@@ -412,7 +414,7 @@ impl Reader<'_> {
     fn in_quote(&mut self, at: Range<usize>, quoted: &mut Quoted, end: End) -> Line {
         let line = &self.text[at.clone()];
         let (blanks, indent) = indentation(line);
-        let opening = Marks::opening(&line[blanks..]);
+        let opening = Marks::opening(after_lists(&line[blanks..]));
         match quoted.fence {
             Some(marks) if marks.closed_by(line) => quoted.fence = None,
             Some(_) => {}

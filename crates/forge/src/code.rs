@@ -41,6 +41,23 @@ pub fn quotes(words: &str) -> Option<(usize, usize)> {
     (levels > 0).then_some((levels, marks))
 }
 
+/// The words after any list markers and their separating blanks.
+pub fn after_lists(mut words: &str) -> &str {
+    loop {
+        words = words.trim_start_matches([' ', '\t']);
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return words,
+        };
+        if !words[end..].starts_with(' ') {
+            return words;
+        }
+        words = &words[end..];
+    }
+}
+
 /// The marks that open a code block, which as many close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Marks {
@@ -70,6 +87,21 @@ impl Marks {
     }
 }
 
+/// A generated card context is separate from the words above it, even
+/// when those words left a fence open.
+fn before_page_card(text: &str) -> &str {
+    let Some((words, last)) = text.trim_end().rsplit_once('\n') else {
+        return text;
+    };
+    let card = last
+        .strip_prefix("from projects · #")
+        .or_else(|| last.strip_prefix("from board · #"));
+    match card {
+        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => words,
+        _ => text,
+    }
+}
+
 /// A code block that hasn't ended.
 struct Block {
     from: usize,
@@ -85,14 +117,18 @@ struct Block {
 /// The client's copy of forge-core's `chat::code::spans`: in code no name
 /// and no card's number counts (spec §6.2). A test in forged checks that
 /// the two agree on those.
-fn spans(text: &str) -> Vec<Range<usize>> {
+pub fn spans(text: &str) -> Vec<Range<usize>> {
+    let text = before_page_card(text);
     let mut spans = Vec::new();
     let mut block: Option<Block> = None;
     let mut next = 0;
+    let mut lists = Lists::default();
+    let mut comment_to = 0;
+    let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
     for line in text.split('\n') {
         let at = next..next + line.len();
         next = at.end + 1;
-        let (levels, words) = unquoted(line);
+        let (levels, words) = unquoted(line, lists.limit(line));
         if let Some(open) = &block {
             // Outside a quote, a `>` is code like the rest.
             let its = if open.levels == 0 { line } else { words };
@@ -104,15 +140,34 @@ fn spans(text: &str) -> Vec<Range<usize>> {
                 continue;
             }
             spans.push(open.from..at.start);
+            block = None;
         }
-        block = Marks::opening(words).map(|marks| Block {
+        if at.start < comment_to {
+            if comment_to < at.end {
+                let mut codes = inline(text, &(comment_to..at.end), End::Ended)
+                    .into_iter()
+                    .map(|code| code.at)
+                    .collect();
+                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+                spans.extend(codes);
+            }
+            continue;
+        }
+        block = Marks::opening(after_lists(words)).map(|marks| Block {
             from: at.start,
             levels,
             marks,
         });
         if block.is_none() {
-            let codes = inline(text, &at, End::Ended).into_iter();
-            spans.extend(codes.map(|code| code.at));
+            if levels == 0 {
+                lists.line(line);
+            }
+            let mut codes: Vec<_> = inline(text, &at, End::Ended)
+                .into_iter()
+                .map(|code| code.at)
+                .collect();
+            literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+            spans.extend(codes);
         }
     }
     spans.extend(block.map(|open| open.from..text.len()));
@@ -123,16 +178,112 @@ fn spans(text: &str) -> Vec<Range<usize>> {
 /// longer once words stand before it.
 pub fn comes_first(text: &str) -> bool {
     let first = text.split('\n').next().unwrap_or_default();
-    Marks::opening(unquoted(first).1).is_some()
+    Marks::opening(after_lists(unquoted(first, SET_IN).1)).is_some()
+}
+
+/// The list items a following quote can be set in under, as the drawing
+/// keeps them: each item's indentation and its hanging column.
+#[derive(Default)]
+struct Lists(Vec<(usize, usize)>);
+
+impl Lists {
+    fn limit(&self, line: &str) -> usize {
+        let indent = indentation(line).1;
+        self.0
+            .iter()
+            .rev()
+            .find(|(at, _)| *at < indent)
+            .map_or(SET_IN, |(_, hang)| hang + SET_IN)
+    }
+
+    fn line(&mut self, line: &str) {
+        let (bytes, indent) = indentation(line);
+        let words = &line[bytes..];
+        if words.is_empty() {
+            return;
+        }
+        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
+            self.0.pop();
+        }
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return,
+        };
+        let rest = &words[end..];
+        if rest.starts_with(' ') && !rest.trim().is_empty() {
+            let spaces = rest.len() - rest.trim_start_matches(' ').len();
+            self.0.push((indent, indent + end + spaces));
+        }
+    }
 }
 
 /// How many quotes `line` is in, and its words right of their `>`s and the
 /// blanks after those.
-fn unquoted(line: &str) -> (usize, &str) {
-    let words = &line[indentation(line).0..];
-    let (levels, marks) = quotes(words).unwrap_or_default();
+fn unquoted(line: &str, limit: usize) -> (usize, &str) {
+    let (blanks, columns) = indentation(line);
+    let words = &line[blanks..];
+    let (levels, marks) = quotes(words)
+        .filter(|_| columns < limit)
+        .unwrap_or_default();
     let words = &words[marks..];
     (levels, &words[indentation(words).0..])
+}
+
+/// Comments are drawn literally, including their code marks. A comment
+/// starting its line can cross blocks; one within words ends within its
+/// paragraph instead.
+fn literal_comments(
+    text: &str,
+    line: Range<usize>,
+    codes: &mut Vec<Range<usize>>,
+    until: &mut usize,
+    last: usize,
+) {
+    for (offset, _) in text[line.clone()].match_indices("<!--") {
+        let start = line.start + offset;
+        if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
+            continue;
+        }
+        let first = text[line.start..start].trim().is_empty();
+        let words = text[line.clone()].trim_start();
+        let hashes = words.len() - words.trim_start_matches('#').len();
+        let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
+        let limit = if first {
+            last
+        } else if heading {
+            line.end
+        } else {
+            let mut end = line.end;
+            for next in text[line.end..].split('\n').skip(1) {
+                if starts_paragraph(next) {
+                    break;
+                }
+                end += 1 + next.len();
+            }
+            end
+        };
+        if let Some(end) = text[start + 4..limit].find("-->") {
+            *until = start + 4 + end + 3;
+            codes.retain(|at| !(*until > at.start && at.start >= start));
+        }
+    }
+}
+
+/// The same paragraph boundaries as the drawing, needed only by comments
+/// that start among other words.
+fn starts_paragraph(line: &str) -> bool {
+    let words = line.trim();
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    words.is_empty()
+        || Marks::opening(after_lists(words)).is_some()
+        || quotes(words).is_some()
+        || ((1..=6).contains(&hashes) && words[hashes..].starts_with(' '))
+        || after_lists(words) != words
+        || words.starts_with('|')
+        || (words.len() >= 3 && words.bytes().all(|b| b == b'-'))
+        || matches!(words, "***" | "___")
 }
 
 /// Those of `found`, each with where it is in `text`, that no code has.

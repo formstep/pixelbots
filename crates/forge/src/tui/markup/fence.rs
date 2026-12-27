@@ -1,7 +1,7 @@
 //! Code blocks: the lines between two rows of backticks or tildes, kept as
 //! they are.
 
-use forge::code::{Marks, indentation};
+use forge::code::{Marks, SET_IN, after_lists};
 use std::ops::Range;
 
 /// A code block.
@@ -21,8 +21,10 @@ pub struct Fence {
 /// them it takes.
 pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)> {
     let (first, rest) = lines.split_first()?;
-    let (blanks, _) = indentation(&text[first.clone()]);
+    let words = after_lists(&text[first.clone()]);
+    let blanks = first.len() - words.len();
     let opening = first.start + blanks..first.end;
+    let columns = text[first.start..opening.start].bytes().map(width).sum();
     let marks = Marks::opening(&text[opening.clone()])?;
     let named = &text[opening.start + marks.count()..first.end];
     let start = first.end - named.trim_start().len();
@@ -33,8 +35,19 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
     let code = rest[..end.unwrap_or(rest.len())]
         .iter()
         .map(|line| {
-            let (own, _) = indentation(&text[line.clone()]);
-            line.start + own.min(blanks)..line.end
+            let mut left = columns;
+            let own = text[line.clone()]
+                .bytes()
+                .take_while(|b| matches!(b, b' ' | b'\t'))
+                .take_while(|b| {
+                    if width(*b) > left {
+                        return false;
+                    }
+                    left -= width(*b);
+                    true
+                })
+                .count();
+            line.start + own..line.end
         })
         .collect();
     let fence = Fence {
@@ -44,6 +57,12 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
         closing: end.map(|at| rest[at].clone()),
     };
     Some((fence, end.map_or(lines.len(), |at| at + 2)))
+}
+
+/// The structural prefix's columns: tabs use the drawing's indentation
+/// width, not their byte length.
+fn width(byte: u8) -> usize {
+    if byte == b'\t' { SET_IN } else { 1 }
 }
 
 #[cfg(test)]
@@ -67,6 +86,20 @@ mod tests {
     fn code(text: &str) -> Vec<&str> {
         let fence = only_fence(text);
         fence.code.iter().map(|at| &text[at.clone()]).collect()
+    }
+
+    #[test]
+    fn a_list_marker_can_open_a_fence() {
+        for prefix in ["- ", "1. ", "- 1. ", "\t- "] {
+            let text = format!(
+                "{prefix}```sh\n{}@inside\n```\n@after",
+                " ".repeat(prefix.bytes().map(|b| if b == b'\t' { 4 } else { 1 }).sum())
+            );
+            assert_eq!(code(&text), ["@inside"], "{text:?}");
+            assert_eq!(looks(&text), ["a fence", "@after"], "{text:?}");
+            let open = format!("{prefix}```sh\n@inside");
+            assert_eq!(only_fence(&open).closing, None, "{open:?}");
+        }
     }
 
     #[test]

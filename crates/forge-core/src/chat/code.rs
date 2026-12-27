@@ -17,13 +17,17 @@ const SET_IN: usize = 4;
 /// A block ends at a line of at least as many of the marks that opened it,
 /// or with the quote it's in, or with the message.
 pub(super) fn spans(text: &str) -> Vec<Range<usize>> {
+    let text = before_page_card(text);
     let mut spans = Vec::new();
     let mut block: Option<Block> = None;
     let mut next = 0;
+    let mut lists = Lists::default();
+    let mut comment_to = 0;
+    let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
     for line in text.split('\n') {
         let start = next;
         next += line.len() + 1;
-        let (levels, words) = unquoted(line);
+        let (levels, words) = unquoted(line, lists.limit(line));
         if let Some(open) = &block {
             // Outside a quote, a `>` is code like the rest.
             let inside = match open.levels {
@@ -43,19 +47,102 @@ pub(super) fn spans(text: &str) -> Vec<Range<usize>> {
                 }
             }
         }
-        match Fence::opening(words) {
-            Some(fence) => {
-                block = Some(Block {
-                    from: start,
-                    levels,
-                    fence,
-                });
+        if start < comment_to {
+            if comment_to < start + line.len() {
+                let mut codes = inline(&text[comment_to..start + line.len()])
+                    .map(|at| comment_to + at.start..comment_to + at.end)
+                    .collect();
+                literal_comments(
+                    text,
+                    start..start + line.len(),
+                    &mut codes,
+                    &mut comment_to,
+                    last_comment,
+                );
+                spans.extend(codes);
             }
-            None => spans.extend(inline(line).map(|at| start + at.start..start + at.end)),
+            continue;
+        }
+        if let Some(fence) = Fence::opening(words) {
+            block = Some(Block {
+                from: start,
+                levels,
+                fence,
+            });
+        } else {
+            if levels == 0 {
+                lists.line(line);
+            }
+            let mut codes: Vec<_> = inline(line)
+                .map(|at| start + at.start..start + at.end)
+                .collect();
+            literal_comments(
+                text,
+                start..start + line.len(),
+                &mut codes,
+                &mut comment_to,
+                last_comment,
+            );
+            spans.extend(codes);
         }
     }
     spans.extend(block.map(|open| open.from..text.len()));
     spans
+}
+
+/// Comments are drawn literally, including their code marks. A comment
+/// starting its line can cross blocks; one within words ends within its
+/// paragraph instead.
+fn literal_comments(
+    text: &str,
+    line: Range<usize>,
+    codes: &mut Vec<Range<usize>>,
+    until: &mut usize,
+    last: usize,
+) {
+    for (offset, _) in text[line.clone()].match_indices("<!--") {
+        let start = line.start + offset;
+        if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
+            continue;
+        }
+        let first = text[line.start..start].trim().is_empty();
+        let words = text[line.clone()].trim_start();
+        let hashes = words.len() - words.trim_start_matches('#').len();
+        let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
+        let limit = if first {
+            last
+        } else if heading {
+            line.end
+        } else {
+            let mut end = line.end;
+            for next in text[line.end..].split('\n').skip(1) {
+                if starts_paragraph(next) {
+                    break;
+                }
+                end += 1 + next.len();
+            }
+            end
+        };
+        if let Some(end) = text[start + 4..limit].find("-->") {
+            *until = start + 4 + end + 3;
+            codes.retain(|at| !(*until > at.start && at.start >= start));
+        }
+    }
+}
+
+/// The same paragraph boundaries as the drawing, needed only by comments
+/// that start among other words.
+fn starts_paragraph(line: &str) -> bool {
+    let words = line.trim();
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    words.is_empty()
+        || Fence::opening(words).is_some()
+        || unquoted(words, SET_IN).0 > 0
+        || ((1..=6).contains(&hashes) && words[hashes..].starts_with(' '))
+        || after_lists(words) != words
+        || words.starts_with('|')
+        || (words.len() >= 3 && words.bytes().all(|b| b == b'-'))
+        || matches!(words, "***" | "___")
 }
 
 /// Those of `found`, each with where it is in `text`, that no code has.
@@ -68,6 +155,21 @@ pub(super) fn outside<T>(text: &str, mut found: Vec<(Range<usize>, T)>) -> Vec<(
         });
     }
     found
+}
+
+/// A generated card context is separate from the words above it, even
+/// when those words left a fence open.
+fn before_page_card(text: &str) -> &str {
+    let Some((words, last)) = text.trim_end().rsplit_once('\n') else {
+        return text;
+    };
+    let card = last
+        .strip_prefix("from projects · #")
+        .or_else(|| last.strip_prefix("from board · #"));
+    match card {
+        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => words,
+        _ => text,
+    }
 }
 
 /// A code block that hasn't ended.
@@ -88,7 +190,7 @@ impl Fence {
     /// Those `line` opens one with, if it does. Backticks that close in
     /// their own line are code in it.
     fn opening(line: &str) -> Option<Self> {
-        let words = line.trim_start_matches(BLANKS);
+        let words = after_lists(line);
         let mark = words.chars().next().filter(|c| matches!(c, '`' | '~'))?;
         let after = words.trim_start_matches(mark);
         let count = words.len() - after.len();
@@ -103,14 +205,77 @@ impl Fence {
 
 const BLANKS: [char; 2] = [' ', '\t'];
 
+/// The words after any list markers and their separating blanks.
+fn after_lists(mut words: &str) -> &str {
+    loop {
+        words = words.trim_start_matches(BLANKS);
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return words,
+        };
+        if !words[end..].starts_with(' ') {
+            return words;
+        }
+        words = &words[end..];
+    }
+}
+
+/// The spaces before a line, in bytes and terminal columns.
+fn indentation(line: &str) -> (usize, usize) {
+    line.bytes()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .fold((0, 0), |(bytes, columns), b| {
+            (bytes + 1, columns + if b == b'\t' { SET_IN } else { 1 })
+        })
+}
+
+/// The list items a following quote can be set in under, as the drawing
+/// keeps them: each item's indentation and its hanging column.
+#[derive(Default)]
+struct Lists(Vec<(usize, usize)>);
+
+impl Lists {
+    fn limit(&self, line: &str) -> usize {
+        let indent = indentation(line).1;
+        self.0
+            .iter()
+            .rev()
+            .find(|(at, _)| *at < indent)
+            .map_or(SET_IN, |(_, hang)| hang + SET_IN)
+    }
+
+    fn line(&mut self, line: &str) {
+        let (bytes, indent) = indentation(line);
+        let words = &line[bytes..];
+        if words.is_empty() {
+            return;
+        }
+        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
+            self.0.pop();
+        }
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return,
+        };
+        let rest = &words[end..];
+        if rest.starts_with(' ') && !rest.trim().is_empty() {
+            let spaces = rest.len() - rest.trim_start_matches(' ').len();
+            self.0.push((indent, indent + end + spaces));
+        }
+    }
+}
+
 /// How many quotes `line` is in, and what it says right of their `>`s.
-fn unquoted(line: &str) -> (usize, &str) {
+fn unquoted(line: &str, limit: usize) -> (usize, &str) {
     let (mut levels, mut words) = (0, line);
     loop {
         let after = words.trim_start_matches(BLANKS);
-        let blanks = &words[..words.len() - after.len()];
-        // Only between two `>`s: a list may set in the first by any.
-        let far = levels > 0 && (blanks.len() >= SET_IN || blanks.contains('\t'));
+        let columns = indentation(words).1;
+        let far = columns >= if levels == 0 { limit } else { SET_IN };
         let Some(quoted) = after.strip_prefix('>').filter(|_| !far) else {
             return (levels, words);
         };
@@ -185,10 +350,58 @@ mod tests {
     }
 
     #[test]
+    fn list_markers_can_open_a_fence() {
+        for prefix in ["- ", "1. ", "- 1. ", "\t- "] {
+            for close in ["\n   ```\n@after", ""] {
+                let text = format!("{prefix}```sh\n@inside{close}");
+                let found = outside(
+                    &text,
+                    vec![(
+                        text.find("@inside").unwrap()..text.find("@inside").unwrap() + 7,
+                        "inside",
+                    )],
+                );
+                assert!(found.is_empty(), "{text:?}");
+                if let Some(at) = text.find("@after") {
+                    assert_eq!(
+                        outside(&text, vec![(at..at + 6, "after")]).len(),
+                        1,
+                        "{text:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_block_that_never_ends_goes_on_to_the_end() {
         for text in ["```\nb\n\nc", "~~~ sh\nb\n```\n", "````\nb\n```", "```"] {
             assert_eq!(code(text), [text], "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_fence_in_a_closed_html_comment_is_literal() {
+        for text in [
+            "<!--\n```\n-->\n@qa",
+            "  <!--\n~~~\n-->\n@qa",
+            "<!-- `@qa` -->\n@after",
+            "<!--\n--><!-- `@qa` -->\n@after",
+        ] {
+            assert!(code(text).is_empty(), "{text:?}");
+        }
+        assert_eq!(code("<!--\n```\n@qa"), ["```\n@qa"]);
+        assert_eq!(code("```\n<!--\n```\n@qa\n-->"), ["```\n<!--\n```"]);
+    }
+
+    #[test]
+    fn a_deep_quote_is_literal_except_under_a_list() {
+        for prefix in ["    ", "\t", "        "] {
+            let text = format!("{prefix}> ```\n@qa");
+            assert!(code(&text).is_empty(), "{text:?}");
+        }
+        let text = "1. item\n    > ```\n    > @qa\n@after";
+        assert_eq!(code(text), ["    > ```\n    > @qa\n"]);
     }
 
     #[test]
