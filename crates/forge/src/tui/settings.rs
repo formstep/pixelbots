@@ -180,8 +180,7 @@ pub fn no_color_set() -> bool {
 
 /// What the terminal Forge runs in draws small faces with.
 pub fn characters_here() -> Characters {
-    let (program, term) = (std::env::var("TERM_PROGRAM"), std::env::var("TERM"));
-    Characters::of_terminal(program.ok().as_deref(), term.ok().as_deref())
+    Characters::of_terminal(|name| std::env::var(name).ok())
 }
 
 /// One line of the Settings screen's This Mac part.

@@ -86,15 +86,16 @@ pub enum Characters {
 }
 
 impl Characters {
-    /// Those for the terminal that `TERM_PROGRAM` and `TERM` name. Only the
-    /// ones known to draw sextants get them: elsewhere they may be boxes.
-    pub fn of_terminal(program: Option<&str>, term: Option<&str>) -> Self {
-        let term = term.unwrap_or_default();
-        // An old tmux, or screen, leaves the `TERM_PROGRAM` of the terminal
-        // it's in.
-        let is_inside_another = term.starts_with("tmux") || term.starts_with("screen");
-        let draws_them =
-            matches!(program, Some("iTerm.app" | "ghostty")) || term == "xterm-ghostty";
+    /// Those for the terminal that the environment variables `var` reads tell
+    /// of. Only the ones known to draw sextants get them: elsewhere they may
+    /// be boxes.
+    pub fn of_terminal(var: impl Fn(&str) -> Option<String>) -> Self {
+        // tmux and screen draw for the terminal they're in, and what they say
+        // of it may be that one's own.
+        let is_inside_another = ["TMUX", "STY"].into_iter().any(|name| var(name).is_some());
+        let program = var("TERM_PROGRAM");
+        let draws_them = matches!(program.as_deref(), Some("iTerm.app" | "ghostty"))
+            || var("TERM").as_deref() == Some("xterm-ghostty");
         if draws_them && !is_inside_another {
             Self::Sextants
         } else {
@@ -266,27 +267,37 @@ mod tests {
 
     #[test]
     fn only_a_terminal_known_to_draw_sextants_gets_them() {
-        let drawn = |program, term| Characters::of_terminal(program, Some(term));
-        for (program, term) in [
-            (Some("iTerm.app"), "xterm-256color"),
-            (Some("ghostty"), "xterm-256color"),
-            (None, "xterm-ghostty"),
-        ] {
-            let characters = drawn(program, term);
-            assert_eq!(characters, Characters::Sextants, "{program:?} {term}");
+        let iterm = ("TERM_PROGRAM", "iTerm.app");
+        let ghostty = ("TERM_PROGRAM", "ghostty");
+        let as_ghostty = ("TERM", "xterm-ghostty");
+        let common = ("TERM", "xterm-256color");
+        let tmux = ("TMUX", "/private/tmp/tmux-501/default,4242,0");
+        let screen = ("STY", "4242.ttys001.mac");
+        let drawn = |vars: &[(&str, &str)]| {
+            Characters::of_terminal(|name| {
+                let var = vars.iter().find(|(known, _)| *known == name);
+                var.map(|(_, value)| (*value).to_string())
+            })
+        };
+        for vars in [&[iterm, common][..], &[ghostty, common], &[as_ghostty]] {
+            assert_eq!(drawn(vars), Characters::Sextants, "{vars:?}");
         }
-        for (program, term) in [
-            (Some("Apple_Terminal"), "xterm-256color"),
-            (Some("tmux"), "tmux-256color"),
-            (Some("iTerm.app"), "screen-256color"),
-            (Some("ghostty"), "tmux-256color"),
-            (Some("something new"), "xterm-256color"),
-            (None, "xterm-256color"),
+        for vars in [
+            &[][..],
+            &[common],
+            &[("TERM_PROGRAM", "Apple_Terminal"), common],
+            &[("TERM_PROGRAM", "something new"), common],
+            &[tmux, ("TERM_PROGRAM", "tmux"), ("TERM", "tmux-256color")],
+            // Its `default-terminal` can be any.
+            &[tmux, ("TERM_PROGRAM", "tmux"), as_ghostty],
+            // An old one leaves the `TERM_PROGRAM` of the terminal it's in.
+            &[tmux, iterm, common],
+            &[tmux, ghostty, as_ghostty],
+            &[screen, iterm, common],
+            &[screen, as_ghostty],
         ] {
-            let characters = drawn(program, term);
-            assert_eq!(characters, Characters::Quadrants, "{program:?} {term}");
+            assert_eq!(drawn(vars), Characters::Quadrants, "{vars:?}");
         }
-        assert_eq!(Characters::of_terminal(None, None), Characters::Quadrants);
     }
 
     /// The twelve as they're drawn, to look at in a terminal:
