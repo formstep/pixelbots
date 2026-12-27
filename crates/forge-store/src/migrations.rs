@@ -755,6 +755,7 @@ mod tests {
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
 
         // Each that was marked, and in the open setup's chat what you talk to.
+        // One that only answers a question stays so, as a setup may do more.
         assert_eq!(of_setups(&conn), ["marked", "queued"]);
         let places = |table: &str| -> Vec<(String, String)> {
             conn.prepare(&format!("SELECT id, channel FROM {table} ORDER BY rowid"))
@@ -774,6 +775,7 @@ mod tests {
                 is("approved", "all"),
                 is("elsewhere", "app"),
                 is("ops", "all"),
+                is("answers", "all"),
             ]
         );
         assert_eq!(
@@ -790,6 +792,7 @@ mod tests {
                 is("the brief", "all"),
                 is("an answered ask", "@qa"),
                 is("the request", "all"),
+                is("for you", "all"),
                 is("yours to a project", "app"),
             ]
         );
@@ -800,6 +803,7 @@ mod tests {
             .map(|a| {
                 let named = match a.ask {
                     Ask::RunStart(ask) => Some(ask.channel),
+                    Ask::Mention(ask) => Some(ask.channel),
                     _ => None,
                 };
                 (a.channel.unwrap(), named)
@@ -811,6 +815,7 @@ mod tests {
                 ("all".to_string(), None),
                 ("all".to_string(), None),
                 ("@qa".to_string(), None),
+                ("all".to_string(), Some("all".to_string())),
                 ("all".to_string(), Some("all".to_string())),
             ]
         );
@@ -835,6 +840,8 @@ mod tests {
             ('elsewhere', 5, 'qa', 'app', 'waiting', 'you_confirmed', 'interactive', 'none', 'r',
                 's', 1, 1, 1, 'app', NULL, 0),
             ('ops', 6, 'ops', '@ops', 'interrupted', 'you_confirmed', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', NULL, 0),
+            ('answers', 7, 'qa', '@qa', 'waiting', 'you_confirmed', 'question', 'none', 'r',
                 's', 1, 1, 1, 'app', NULL, 0);
         INSERT INTO setups VALUES ('qa', 'started', 'marked', 1, 1), ('ops', 'done', NULL, 1, 1);
         INSERT INTO workflow_runs (id, number, workflow, version, status, config_snapshot, inputs,
@@ -849,7 +856,9 @@ mod tests {
                 (3, 'permission', 'approved', 'over', 'qa', '@qa',
                     '{"tool":"write_file","file_op":"write","path":"a","rules":["files.write"]}', 1),
                 (4, 'run_start', 'pending', NULL, 'qa', '@qa',
-                    '{"bot":"ops","by":"qa","channel":"@qa","run":1,"message":"the request","text":"@ops look","trust":"bot","tainted":false}', 1);
+                    '{"bot":"ops","by":"qa","channel":"@qa","run":1,"message":"the request","text":"@ops look","trust":"bot","tainted":false}', 1),
+                (5, 'mention', 'pending', NULL, 'qa', '@qa',
+                    '{"bot":"qa","channel":"@qa","run":1,"text":"@you see","message":"for you","tainted":false}', 1);
         INSERT INTO messages (id, channel, author, author_kind, trust, text, run_id, created_at,
                 approval) VALUES
             ('old question', '@qa', 'you', 'you', 'you', 'x', NULL, 1, NULL),
@@ -862,6 +871,7 @@ mod tests {
             ('an answered ask', '@qa', 'forge', 'forge', 'bot', 'x', 'over', 1,
                 '{"asks":{"id":3,"what":"x"}}'),
             ('the request', '@qa', 'qa', 'bot', 'bot', '@ops look', 'over', 1, NULL),
+            ('for you', '@qa', 'qa', 'bot', 'bot', '@you see', 'over', 1, NULL),
             ('yours to a project', 'app', 'you', 'you', 'you', 'x', NULL, 1, NULL);
     "#;
 

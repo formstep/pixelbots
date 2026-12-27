@@ -9,7 +9,7 @@ use crate::harness::{
 use crate::routines::MANY_LOOKS;
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{CardInfo, GrantScope, RunStatus, code, method};
+use forge_proto::{Ask, CardInfo, GrantScope, RunStatus, code, method};
 use serde_json::json;
 
 /// What's written in `place`, each with its author, but for what forge tells
@@ -113,8 +113,18 @@ const AS_BEFORE: &str = "
     UPDATE messages SET channel = '@developer' WHERE channel = 'all';
     UPDATE runs SET channel = '@developer';
     UPDATE approvals SET channel = '@developer';
+    UPDATE approvals SET payload = json_set(payload, '$.channel', '@developer')
+        WHERE kind IN ('mention', 'run_start');
     PRAGMA user_version = 48;
 ";
+
+/// Starts forged on the database [`AS_BEFORE`], which it brings along.
+async fn brought_along(d: &mut Daemon) {
+    d.stop().await;
+    let back = |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute_batch(AS_BEFORE)?);
+    d.store().write(0, back).await.expect("as it was");
+    d.boot().await;
+}
 
 /// What waited in a bot's chat as those ended is in the factory's, where your
 /// answer is taken and the run says how it went. What was over stays.
@@ -128,11 +138,7 @@ async fn an_ask_that_waited_in_a_bots_chat_is_answered_in_the_factorys() {
     post(&client, "all", "@developer look").await;
     let id = next_ask(&mut notes).await;
     drop((client, notes));
-
-    d.stop().await;
-    let back = |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute_batch(AS_BEFORE)?);
-    d.store().write(0, back).await.expect("as it was");
-    d.boot().await;
+    brought_along(&mut d).await;
 
     let (client, mut notes) = d.watcher().await;
     let waiting = approvals(&client).await;
@@ -160,5 +166,56 @@ async fn an_ask_that_waited_in_a_bots_chat_is_answered_in_the_factorys() {
         said_in(&client, "@developer").await,
         [line("you", "@developer hi"), line("developer", "Hello.")],
         "it's kept"
+    );
+}
+
+/// What a bot asked of another and of you there outlives its run: your yes
+/// starts the other in the factory's chat, and nothing is written in the old
+/// one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_waited_in_a_bots_chat_starts_its_bot_in_the_factorys() {
+    let said = "Exported. @qa check it, and @you see.";
+    let (mut d, _dir) = Daemon::start_in_app([FakeTurn::text(said)], qa_bot).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer export").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    drop((client, notes));
+    brought_along(&mut d).await;
+
+    let (client, mut notes) = d.watcher().await;
+    let (mut request, mut mention) = (None, None);
+    for waits in approvals(&client).await {
+        assert_eq!(waits.channel.as_deref(), Some("all"), "{waits:?}");
+        match waits.ask {
+            Ask::RunStart(ask) => {
+                assert_eq!(ask.channel, "all");
+                request = Some(waits.id);
+            }
+            Ask::Mention(ask) => {
+                assert_eq!(ask.channel, "all");
+                mention = Some(waits.id);
+            }
+            other => panic!("nobody asked this: {other:?}"),
+        }
+    }
+    d.fake.push_for("QA", [FakeTurn::text("Checked.")]);
+    for id in [request, mention] {
+        let id = id.expect("it still waits");
+        let answered = resolve(&client, id, GrantScope::Once, None).await;
+        answered.expect("the answer is taken");
+    }
+    event(&mut notes, "run.completed", "run:2").await;
+    let run = run_detail(&client, 2).await.run;
+    assert_eq!((run.bot.as_str(), run.channel.as_str()), ("qa", "all"));
+    assert_eq!(approvals(&client).await, []);
+
+    let line = |by: &str, text: &str| (by.to_string(), text.to_string());
+    assert_eq!(
+        said_in(&client, "all").await,
+        [line("developer", said), line("qa", "Checked.")]
+    );
+    assert_eq!(
+        said_in(&client, "@developer").await,
+        [line("you", "@developer export")]
     );
 }
