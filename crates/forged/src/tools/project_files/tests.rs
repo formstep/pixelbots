@@ -30,11 +30,7 @@ async fn store() -> (tempfile::TempDir, Store) {
 fn by(run_id: &str) -> Writer {
     Writer {
         project: FACTORY.into(),
-        run: Candidate {
-            bot: "developer".into(),
-            run_id: run_id.into(),
-            may_be_part: false,
-        },
+        run_id: run_id.into(),
     }
 }
 

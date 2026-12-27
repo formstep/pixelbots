@@ -18,6 +18,7 @@ use forge_proto::{
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
+use std::ops::Range;
 
 /// Why nothing was done while forged isn't there.
 pub(in crate::tui::view) const UNREACHED: &str =
@@ -25,7 +26,10 @@ pub(in crate::tui::view) const UNREACHED: &str =
 
 /// The column a result starts in: the one after the names.
 const FROM: u16 = 21;
-const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (130, 50)];
+/// The page's first column beside the sidebar.
+const PAGE: u16 = 30;
+/// Alone, beside the sidebar, and with a detail beside it too.
+const SIZES: [(u16, u16); 4] = [(60, 20), (80, 24), (130, 50), (160, 50)];
 
 pub(in crate::tui::view) fn name(n: usize) -> String {
     format!("routine-{n}")
@@ -114,12 +118,15 @@ fn long(rows: usize) -> String {
     words.join("\n")
 }
 
-/// The width of the list's pane: all of the screen, or beside the detail.
-fn across(drawn: &Buffer) -> u16 {
-    if drawn.area.width >= 110 {
-        60
+/// The columns of the list's pane: all of the page, or beside the detail,
+/// and the page beside the sidebar where there's one.
+fn across(drawn: &Buffer) -> Range<u16> {
+    let end = drawn.area.width;
+    let from = if end >= 110 { PAGE } else { 0 };
+    if end - from >= 110 {
+        from..from + 60
     } else {
-        drawn.area.width
+        from..end
     }
 }
 
@@ -128,12 +135,12 @@ fn across(drawn: &Buffer) -> u16 {
 fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
     let drawn = buffer(app, theme, app.panes.width, app.panes.height);
     let row = |y| -> String {
-        let cells = (0..across(&drawn)).map(|x| drawn[(x, y)].symbol());
+        let cells = across(&drawn).map(|x| drawn[(x, y)].symbol());
         cells.collect::<String>().trim_end().to_string()
     };
     let tall = u16::from(app.panes.height >= 34);
     let head = 2 + tall;
-    let way_back = row(head).starts_with("   factory · ");
+    let way_back = row(head).starts_with("   activity · ");
     let first = head + if way_back { 1 + tall } else { 0 };
     let body = (first..app.panes.height - 2).map(row);
     let rows = body.take_while(|row| !row.starts_with('─')).collect();
@@ -170,7 +177,7 @@ fn result(app: &App, n: usize) -> Option<String> {
 
 /// Whether row `y` of the pane is lit from edge to edge.
 fn lit(drawn: &Buffer, theme: &Theme, y: u16) -> bool {
-    (0..across(drawn)).all(|x| {
+    across(drawn).all(|x| {
         let cell = &drawn[(x, y)];
         theme.picked.bg.is_some_and(|bg| cell.bg == bg)
             || cell.modifier.contains(Modifier::REVERSED)
@@ -208,7 +215,8 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
                     let y = first + u16::try_from(line + more).expect("a row");
                     let style = if came.is_ok() { theme.muted } else { theme.bad };
                     let fg = style.fg.unwrap_or_default();
-                    assert_eq!(drawn[(FROM, y)].fg, fg, "{at}: its color");
+                    let x = across(&drawn).start + FROM;
+                    assert_eq!(drawn[(x, y)].fg, fg, "{at}: its color");
                 }
             }
         }
@@ -243,9 +251,9 @@ fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
             let fg = theme.muted.fg.unwrap_or_default();
             assert_eq!(drawn[(FROM, end)].fg, fg, "{n}");
         }
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         click_on(&mut app, "   …");
-        assert!(app.focus == Focus::Within, "the list has the keys");
+        assert!(app.focus() == Focus::Within, "the list has the keys");
 
         failed(&mut app, off(n), &long(last));
         let shown = pane(&app);

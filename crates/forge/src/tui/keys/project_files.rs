@@ -18,7 +18,7 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => return self.step_project_file(1),
             KeyCode::Home => self.read_file_on(|reading| reading.moved(isize::MIN)),
             KeyCode::End => self.read_file_on(|reading| reading.moved(isize::MAX)),
-            KeyCode::Esc => return self.back_to_project(),
+            KeyCode::Esc => self.go_out(),
             _ => {}
         }
         Vec::new()
@@ -31,14 +31,10 @@ pub(super) fn hints(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     keys.extend(several.then(|| Hint::new("↑/↓", "file")));
     keys.extend(goes_on.then(|| Hint::new("pgup/pgdn", "read")));
-    keys.extend(hint::prompt(app));
-    keys.push(hint::way_out(app, "back"));
-    // They work on every page, so that Forge is on comes before them.
-    keys.push(hint::screens().going(Goes::First));
+    keys.push(hint::to_prompt(app));
+    keys.push(hint::out(app));
     if app.lit_file().is_some() {
         keys.push(Hint::new("v", "details").going(Goes::First));
     }
-    keys.push(Hint::new("/", "commands").going(Goes::First));
-    keys.push(Hint::new("!", "shell").going(Goes::First));
     keys
 }

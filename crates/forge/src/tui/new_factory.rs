@@ -122,6 +122,7 @@ impl App {
     /// one: what you've written stays.
     pub(super) fn no_factory(&mut self, here: Here) -> Vec<Effect> {
         self.connection = Connection::NoFactory;
+        self.settle_doubts_unlisted();
         self.new_factory
             .get_or_insert_with(|| NewFactory::new(here));
         Vec::new()
@@ -185,7 +186,7 @@ impl App {
     /// form isn't taking any.
     pub(super) fn new_factory_pasted(&mut self, line: &str) -> bool {
         let asking = self.new_factory_form().map(|form| form.stage) == Some(Stage::Asking);
-        let taken = asking && self.focus == Focus::Typing;
+        let taken = asking && self.focus() == Focus::Typing;
         if let Some(form) = self.new_factory.as_mut().filter(|_| taken) {
             line.trim().chars().for_each(|c| form.edit(Edit::Write(c)));
         }
@@ -194,7 +195,7 @@ impl App {
 
     pub(super) fn new_factory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if key.code == KeyCode::Esc {
-            self.focus = Focus::Navigating;
+            self.put_keys(Focus::Navigating);
             return Vec::new();
         }
         let asking = |form: &&mut NewFactory| form.stage == Stage::Asking;

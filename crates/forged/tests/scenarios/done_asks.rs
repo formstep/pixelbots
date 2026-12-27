@@ -414,16 +414,17 @@ async fn your_no_is_words_that_its_bot_works_on_with() {
 /// Any other ask would drop them: you'd think its bot had read them.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_of_another_kind_takes_no_words() {
-    let (d, _dir) = Daemon::start_in_app([command("ls")], |_| {}).await;
+    let (d, _dir) = Daemon::start_in_app([FakeTurn::text("@you which one?")], |_| {}).await;
     let (client, mut notes) = d.watcher().await;
-    let first = export(&client).await;
-    ready(&client, &first).await;
-    let ask = next_ask(&mut notes).await;
+    post(&client, "all", "@developer look").await;
+    let ask = next_ask_of(&client, &mut notes, ApprovalKind::Mention)
+        .await
+        .id;
     let refused = not_done(&client, ask, "add a header").await;
     assert_refused(
-        &refused.expect_err("it's about a command"),
+        &refused.expect_err("it's a mention"),
         code::INVALID_PARAMS,
-        "only an ask whether a card is done takes words",
+        "only an ask for permission, or whether a card is done, takes words",
     );
     assert_eq!(
         approval(&client, ask).await.status,

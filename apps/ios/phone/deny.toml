@@ -1,0 +1,43 @@
+# deny.toml at the top, for this crate alone: with UniFFI's license, and for
+# the machines the app's library is built for (docs/spec-relay.md §13.3).
+# Run: cargo deny --manifest-path apps/ios/phone/Cargo.toml check
+
+[graph]
+targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim", "aarch64-apple-darwin"]
+# UniFFI's command line too, which isn't in the app.
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  # UniFFI's. No crate of crates/ may have it.
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+[licenses.private]
+# Forge's own crates aren't published.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Forge's own crates refer to each other by path; none is published.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

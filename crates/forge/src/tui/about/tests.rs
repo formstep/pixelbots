@@ -2,9 +2,7 @@
 //! which routines are the project's.
 
 use super::*;
-use crate::tui::app::Msg;
-use crate::tui::keys::tests::press;
-use crate::tui::project::At;
+use crate::tui::app::{Focus, Msg};
 use crate::tui::project::tests::forty;
 use crate::tui::project_files::tests::NOW;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
@@ -13,7 +11,6 @@ use forge_proto::{
     EventRecord, RoutineAction, RoutineList, RoutineSwitch, TriggerKind, Used, UsedInDay,
 };
 use jiff::civil::date;
-use ratatui::crossterm::event::KeyCode;
 
 fn routine(name: &str, on: TriggerKind, when: &str, bot: &str) -> RoutineInfo {
     RoutineInfo {
@@ -101,10 +98,10 @@ pub(crate) fn listed(app: &mut App, list: RoutineList) {
     app.update(Msg::Routines(RoutinesMsg::Listed(list)));
 }
 
-/// `⏎` on the row `about` of the open project.
+/// To what the open project is about, from its board.
 pub(crate) fn open(app: &mut App) -> Vec<Effect> {
-    app.go_at(At::About);
-    press(app, KeyCode::Enter)
+    app.show(Screen::Project, Focus::Within);
+    app.show(Screen::About, Focus::Within)
 }
 
 fn asks_for(project: &str) -> [Effect; 2] {
@@ -190,7 +187,7 @@ fn after_midnight_what_was_used_today_is_asked_for_again() {
     app.now_ms += 24 * 60 * 60 * 1000;
     let again = [Effect::Request(Request::LoadUsageOf("shop".into()))];
     assert_eq!(app.out_of_date(), again);
-    press(&mut app, KeyCode::Esc);
+    app.show(Screen::Project, Focus::Within);
     assert_eq!(app.out_of_date(), [], "nobody sees it");
 }
 

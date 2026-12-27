@@ -2,9 +2,9 @@
 //! or, for a run a message in a chat started, made on its first start
 //! from what its bot reads there (spec §6.2).
 //!
-//! What it reads is decided here: in a chat it's in or on the card it's asked
-//! on, the recent messages; asked in a chat it isn't in, only the one that
-//! asked it; the card it's asked on and those your message names; a bot's
+//! What it reads is decided here: the message that asked it, however much was
+//! written since; in a chat it's in or on the card it's asked on, the recent
+//! ones too; the card it's asked on and those your message names; a bot's
 //! request you approved, fenced as the bot's words; in a roll call, what
 //! Forge knows of its bot's work; and for the factory's lead, how the whole
 //! factory is ([`overview`]).
@@ -20,7 +20,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use forge_core::authz::Authorization;
 use forge_core::chat::{Place, Visibility, card_refs};
-use forge_core::config::{Bot, Factory};
+use forge_core::config::Factory;
 use forge_core::conversation::{ChatMessage, Role};
 use forge_core::run::{RunMode, RunStatus};
 use forge_store::cards::{Authors, Card};
@@ -69,10 +69,10 @@ pub async fn start(
         return Ok(conversation);
     }
     let (asked, projects) = (run.clone(), host.projects());
-    let reader = Reader {
-        member: reads(factory, &projects, &run.bot, &run.channel),
-        may_be_setup: run.authorization == Authorization::YouConfirmed
-            && crate::setups::may_be_part(factory.team(), run),
+    let reader = if reads(factory, &projects, &run.bot, &run.channel) {
+        Reader::Member
+    } else {
+        Reader::OnlyAsked
     };
     let read = host
         .store
@@ -80,9 +80,9 @@ pub async fn start(
         .await?;
     let secrets = redaction::for_factory(daemon, host).await;
     let overview = overview::opening(daemon, host, factory, run, &secrets).await?;
-    let bot = loaded.bot(&run.bot)?;
-    let mut first = read.first(run, &projects, bot, overview);
+    let mut first = read.first(run, &projects, overview);
     if run.mode == RunMode::RollCall {
+        let bot = loaded.bot(&run.bot)?;
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
         let known = context::at_work(host, factory, id, now_ms, &secrets).await?;
         let asked = context::roll_call(&run.channel, &known.text);
@@ -124,64 +124,53 @@ struct Read {
     /// The card it's asked on and those the message that started it names,
     /// each with who wrote its title and description.
     cards: Vec<(Card, Authors)>,
-    /// Whether it goes on with its bot's open setup (ADR 23).
-    in_setup: bool,
 }
 
-/// What the factory says of a run where it's asked.
-#[derive(Clone, Copy)]
-struct Reader {
-    /// Whether its bot [`reads`] what's said there.
-    member: bool,
-    /// Whether it's your answer to its bot, which goes on with a setup of
-    /// the bot's that's open.
-    may_be_setup: bool,
+/// What a run's bot reads where it's asked, as [`reads`] says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// What's said there.
+    Member,
+    /// Only the message that asked it.
+    OnlyAsked,
 }
 
 impl Read {
     fn of(conn: &Connection, run: &Run, reader: Reader) -> Result<Self, StoreError> {
-        let member = reader.member;
+        let member = reader == Reader::Member;
         let trigger = run
             .trigger_message
             .as_deref()
             .map(|id| messages::get(conn, id))
             .transpose()?
             .flatten();
-        // What the bot reads of its chat (spec §6.2): in it, the recent
-        // messages; asked there without being in it, only the one that
-        // asked it. Your shell output stays out until you share it (§6.5).
-        let recent = context::HISTORY_LIMIT;
-        let history = match &trigger {
+        // What the bot reads of its chat (spec §6.2): the message that asked
+        // it and, if it's in the chat, the recent ones. Your shell output
+        // stays out until you share it (§6.5).
+        let limit = context::HISTORY_LIMIT;
+        let recent = match &trigger {
             // A roll call that starts late reads no other's answer.
             Some(called) if member && run.mode == RunMode::RollCall => {
-                messages::for_bots_up_to(conn, &run.channel, called.seq, recent)?
+                messages::for_bots_up_to(conn, &run.channel, called.seq, limit)?
             }
-            _ if member => messages::for_bots(conn, &run.channel, recent)?,
-            _ => asking(&run.channel, trigger.as_ref()),
+            _ if member => messages::for_bots(conn, &run.channel, limit)?,
+            _ => Vec::new(),
         };
-        let in_setup = reader.may_be_setup && crate::setups::open_for(conn, &run.bot)?;
+        let history = with_asking(asking(&run.channel, trigger.as_ref()), recent);
         Ok(Self {
             cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,
             history,
-            in_setup,
         })
     }
 
-    /// What `run` of `bot` starts from besides what's in every opening: what
-    /// it reads, what it's asked and, for the factory's lead, its `overview`.
-    fn first(
-        self,
-        run: &Run,
-        projects: &Projects,
-        bot: &Bot,
-        overview: Option<ChatMessage>,
-    ) -> First {
+    /// What `run` starts from besides what's in every opening: what it
+    /// reads, what it's asked and, for the factory's lead, its `overview`.
+    fn first(self, run: &Run, projects: &Projects, overview: Option<ChatMessage>) -> First {
         let Self {
             trigger,
             mut history,
             cards,
-            in_setup,
         } = self;
         // A bot's request you approved is given fenced (below), and only
         // so: in the history too, it would read as the bot's plain words.
@@ -208,17 +197,11 @@ impl Read {
             after.push(ChatMessage::user(context::requested(&m.author, &m.text)));
             sources.extend(trust::of_messages([m]));
         }
-        // Told again that its setup is open (ADR 23).
-        let setup = bot.config.setup.as_ref().filter(|_| in_setup);
-        if let Some(setup) = setup {
-            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
-        }
         First {
             overview,
             history,
             after,
             sources,
-            told_setup: setup.is_some(),
             request: trigger.map(|m| m.text).unwrap_or_default(),
         }
     }
@@ -235,8 +218,6 @@ struct First {
     after: Vec<ChatMessage>,
     /// What in `after` taints the run.
     sources: Vec<String>,
-    /// Whether it was told its setup is still open.
-    told_setup: bool,
     /// The text of the message that started it, if one did: what its
     /// memories are searched by.
     request: String,
@@ -259,9 +240,6 @@ impl First {
         }
         opening.read(self.sources);
         let conversation = opening.begin(tx, run)?;
-        if self.told_setup {
-            forge_store::setups::told(tx, &run.bot, &run.id)?;
-        }
         runs::set_status(tx, &run.id, RunStatus::Running, None, None)?;
         Ok(conversation)
     }
@@ -285,14 +263,20 @@ fn names_cards(message: &Message) -> bool {
     message.author_kind == "you" && message.visibility == Visibility::All
 }
 
-/// The message that asked a bot in a chat it isn't in, if it was posted
+/// The message that asked a bot in the place `channel`, if it was posted
 /// there for bots to read.
-fn asking(channel: &str, trigger: Option<&Message>) -> Vec<Message> {
+fn asking(channel: &str, trigger: Option<&Message>) -> Option<Message> {
     trigger
         .filter(|m| m.channel == channel && m.visibility == Visibility::All)
         .cloned()
-        .into_iter()
-        .collect()
+}
+
+/// The `recent` messages of a chat with the one that asked, `asked`, once:
+/// if they don't have it, more was written since than a run reads, so it's
+/// older than all of them.
+fn with_asking(asked: Option<Message>, recent: Vec<Message>) -> Vec<Message> {
+    let missing = asked.filter(|asked| recent.iter().all(|m| m.id != asked.id));
+    missing.into_iter().chain(recent).collect()
 }
 
 #[cfg(test)]
@@ -352,7 +336,7 @@ mod tests {
             ("export", &["developer", "lead"]),
             ("shop", &["lead"]),
             ("#1", &["developer", "lead", "qa"]),
-            ("@qa", &["qa"]),
+            ("@qa", &[]),
             // A channel of before, which is no project.
             ("retro", &[]),
         ] {
@@ -369,14 +353,57 @@ mod tests {
     #[test]
     fn a_bot_outside_the_chat_reads_only_the_message_that_asked_it_there() {
         let asked = message("you", Visibility::All);
-        let read = asking("all", Some(&asked));
+        let read = with_asking(asking("all", Some(&asked)), Vec::new());
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].id, "m1");
 
-        assert!(asking("incidents", Some(&asked)).is_empty(), "elsewhere");
+        assert_eq!(asking("incidents", Some(&asked)), None, "elsewhere");
         let hidden = message("shell", Visibility::Humans);
-        assert!(asking("all", Some(&hidden)).is_empty(), "hidden from bots");
-        assert!(asking("all", None).is_empty(), "nothing asked it");
+        assert_eq!(asking("all", Some(&hidden)), None, "hidden from bots");
+        assert_eq!(asking("all", None), None, "nothing asked it");
+    }
+
+    /// A message hidden from bots stays hidden from the run it started, and
+    /// from one in the chat too.
+    #[tokio::test]
+    async fn a_hidden_message_that_asked_isnt_read_in_the_chat_either() {
+        use crate::testing::{forged_with_factory, new_run};
+        use forge_store::messages::NewMessage;
+        use forge_store::runs::{NewRun, StartedBy};
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let made = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            let shared = NewMessage {
+                id: "shared",
+                channel: "all",
+                author: "you",
+                author_kind: "you",
+                trust: "you",
+                text: "hello",
+                run_id: None,
+                reply: None,
+                visibility: Visibility::All,
+                approval: None,
+            };
+            let hidden = NewMessage {
+                id: "hidden",
+                visibility: Visibility::Humans,
+                ..shared
+            };
+            messages::insert(tx, hidden)?;
+            messages::insert(tx, shared)?;
+            let mut read_by = |id, asked| {
+                let new = NewRun {
+                    started_by: StartedBy::Message(asked),
+                    ..new_run(id, "developer", "all")
+                };
+                let run = runs::insert(tx, new)?;
+                let read = Read::of(tx.conn(), &run, Reader::Member)?;
+                Ok::<_, StoreError>(read.history.into_iter().map(|m| m.id).collect::<Vec<_>>())
+            };
+            Ok([read_by("a", "hidden")?, read_by("b", "shared")?])
+        });
+        assert_eq!(made.await.expect("read"), [["shared"], ["shared"]]);
     }
 
     /// `#62` names a card only in what you typed for bots to read: what a

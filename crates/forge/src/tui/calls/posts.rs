@@ -88,12 +88,13 @@ mod tests {
     #[test]
     fn forged_gets_the_whole_message_for_the_chat_it_goes_to() {
         let message = Outgoing {
-            channel: "@lead".into(),
+            channel: "all".into(),
             text: "split it".into(),
             about: Some(About::Project(Some(61))),
+            bot: None,
         };
         let params = params(Some("acme".into()), &message);
-        assert_eq!(params.channel, "@lead");
+        assert_eq!(params.channel, "all");
         assert_eq!(params.text, "split it\nfrom projects · #61");
     }
 }

@@ -1,6 +1,6 @@
 //! What came last of the review (card #179,
 //! docs/design/terminal-after-review-screens.md): one switch for the
-//! details, `←/→` in every list, a project's name alone in the prompt, what
+//! details, a project's name alone in the prompt, what
 //! waits for Claude, and the footer at a reached limit. To print it:
 //!
 //! ```sh
@@ -8,7 +8,7 @@
 //! ```
 
 use super::{buffer, rows};
-use crate::tui::app::{App, Focus, Msg, Part, Screen};
+use crate::tui::app::{App, Focus, Msg, Part};
 use crate::tui::drafts::tests::{refused, write};
 use crate::tui::keys::tests::{press, run, type_text, with_bots};
 use crate::tui::messages::tests::none_said;
@@ -151,27 +151,8 @@ mod after_the_review_as_drawn {
                     _ => format!("{keys}   esc close"),
                 };
                 assert!(footer.starts_with(&says), "{width}: {footer}");
-                let full = footer.ends_with("● Forge is on · no bot working");
-                assert_eq!(full, width == 164, "{footer}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_arrows_change_the_tab() {
-        let mut app = connected();
-        app.open("all");
-        says("Travis's chat", &mut app, &["⏎ send   esc screens"]);
-        press(&mut app, KeyCode::Esc);
-        let keys = "   ←/→ screens   ⏎ or type to write";
-        says("Travis's chat, after esc", &mut app, &[keys]);
-        for screen in [Screen::Projects, Screen::Knowledge, Screen::Settings] {
-            app.show(screen, Focus::Within);
-            for (size, drawn) in drawn(&format!("{screen:?}, its list"), &mut app) {
-                let shown = drawn.join("\n");
-                assert!(!shown.contains('‹'), "{size:?}: {shown}");
-                let footer = drawn.last().expect("a footer");
-                assert!(!footer.contains("esc"), "{size:?}: {footer}");
+                let full = footer.ends_with("● Forge is on");
+                assert_eq!(full, width != 60, "{footer}");
             }
         }
     }
@@ -208,63 +189,52 @@ mod after_the_review_as_drawn {
         says("a message that wasn't sent", &mut app, &[once]);
     }
 
-    /// The project's page and Travis's chat: the footer has the longest form
-    /// its keys leave room for.
+    /// A project's board and the factory's chat: the footer has the longest
+    /// form its keys leave room for.
     #[test]
     fn the_footer_at_a_reached_limit() {
-        for (name, resets_in, whole, at_80) in [
-            (
-                "with a time",
-                Some(125),
-                "! at Claude's limit until 14:05",
-                "",
-            ),
-            (
-                "without a time",
-                None,
-                "! at Claude's limit",
-                " · 1 bot working",
-            ),
+        for (name, resets_in, whole) in [
+            ("with a time", Some(125), "! at Claude's limit until 14:05"),
+            ("without a time", None, "! at Claude's limit"),
         ] {
             let mut app = at_the_limit(resets_in);
             for ((width, _), drawn) in drawn(&format!("a project, {name}"), &mut app) {
                 let footer = drawn.last().expect("a footer");
                 let says = match width {
-                    164 => format!("  {whole} · 1 bot working"),
+                    164 => format!("  {whole}"),
                     _ => "  ! at a limit".into(),
                 };
                 assert!(footer.ends_with(&says), "{width}: {footer}");
             }
             app.go_to_chat(forge_proto::LEAD_CHAT, Focus::Typing);
-            for ((width, _), drawn) in drawn(&format!("Travis's chat, {name}"), &mut app) {
+            for ((width, _), drawn) in drawn(&format!("the factory's chat, {name}"), &mut app) {
                 let footer = drawn.last().expect("a footer");
                 let says = match width {
-                    60 => "  ! at a limit".into(),
-                    80 => format!("  {whole}{at_80}"),
-                    _ => format!("  {whole} · 1 bot working"),
+                    164 => format!("  {whole}"),
+                    80 if resets_in.is_some() => "  ! at a limit until 14:05".into(),
+                    80 => "  ! at Claude's limit".into(),
+                    _ => "  ! at a limit".into(),
                 };
                 assert!(footer.ends_with(&says), "{width}: {footer}");
             }
         }
     }
 
-    /// The factory's list says nothing of it, and the footer nothing while
-    /// the table's own row is in view.
+    /// The footer says it on every page but the one whose table does.
     #[test]
     fn a_reached_limit_is_said_once() {
-        for open in [false, true] {
+        for (part, table) in [(Part::Used, true), (Part::Overview, false)] {
             let mut app = factory();
             let mut all = app.factory.limits.clone().expect("told").expect("read");
             let read = all.providers[0].read.as_mut().expect("read");
             read.limits[0].percent = 100;
             app.update(Msg::Limits(Ok(all)));
-            app.factory.open = open;
-            let name = format!("a reached limit, usage open: {open}");
+            app.open_part(part);
+            let name = format!("a reached limit, on {part:?}");
             for ((width, _), drawn) in drawn(&name, &mut app) {
                 let shown = drawn.join("\n");
                 let footer = drawn.last().expect("a footer");
-                let table = shown.contains("! reached");
-                assert_eq!(table, open || width == 164, "{width}: {shown}");
+                assert_eq!(shown.contains("! reached"), table, "{width}: {shown}");
                 assert_eq!(shown.contains("! at "), !table, "{width}: {shown}");
                 assert_eq!(footer.contains("● "), table, "{width}: {footer}");
             }
@@ -288,9 +258,8 @@ mod after_the_review_as_drawn {
             says(&format!("a card's workflow, {why}"), &mut app, &[words]);
         }
         let mut app = factory();
-        says("the factory at the limit", &mut app, &[limited]);
-        app.open_part(Part::Bots);
-        let bots = [limited, "asking you"];
+        app.open_part(Part::Overview);
+        let bots = [limited, "asks you"];
         says("one bot waits, one asks you too", &mut app, &bots);
         app.open_part(Part::Runs);
         let unmarked = "run #152  developer         waiting";

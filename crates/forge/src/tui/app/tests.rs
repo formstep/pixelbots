@@ -364,16 +364,14 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
 #[test]
 fn opening_a_chat_loads_its_history_once() {
     let mut app = App::default();
-    assert_eq!(
-        app.open("@developer"),
-        [Effect::Request(Request::LoadHistory("@developer".into()))]
-    );
+    let load = Effect::Request(Request::LoadHistory("shop".into()));
+    assert!(app.open("shop").contains(&load));
     app.update(Msg::History {
-        channel: "@developer".into(),
+        channel: "shop".into(),
         page: Page::new(Vec::new()),
     });
     app.open("all");
-    assert!(app.open("@developer").is_empty());
+    assert!(!app.open("shop").contains(&load));
 }
 
 #[test]
@@ -384,6 +382,7 @@ fn frames_pass_only_while_something_moves() {
         id: "developer".into(),
         name: "developer".into(),
         description: String::new(),
+        face: forge_proto::Face { shape: 0, hue: 0 },
         status,
         run: None,
         card: None,

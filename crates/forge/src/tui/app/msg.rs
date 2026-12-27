@@ -10,11 +10,10 @@ use crate::tui::install::TemplateMsg;
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
-use crate::tui::not_done::WhatsMissing;
 use crate::tui::project_files::ProjectFilesMsg;
 use crate::tui::routines::RoutinesMsg;
+use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretsMsg;
-use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, Check, EventRecord, MacSettings, MemoryList, PostPreview, ProjectInfo,
@@ -101,7 +100,7 @@ pub enum Msg {
         search: String,
         events: Vec<EventRecord>,
     },
-    /// A bot's memories, for its Memory tab.
+    /// A bot's memories, for its page.
     Memories {
         bot: String,
         list: MemoryList,
@@ -138,9 +137,15 @@ pub enum Msg {
         id: u64,
         reply: Result<(), String>,
     },
-    /// forged didn't take what you said is missing on a card, and why.
-    WhatsMissingRefused {
-        answer: WhatsMissing,
+    /// forged didn't take a no of yours with its words, and why.
+    NoRefused {
+        no: No,
+        why: String,
+    },
+    /// The connection ended, as this says, before forged's answer to a no of
+    /// yours: whether it took it shows once the asks are listed again.
+    NoInDoubt {
+        no: No,
         why: String,
     },
     Board(BoardMsg),
@@ -151,6 +156,4 @@ pub enum Msg {
     Template(TemplateMsg),
     /// What forged said for first launch's form.
     Starter(StarterMsg),
-    /// What forged said for `/setup`.
-    Setup(SetupMsg),
 }

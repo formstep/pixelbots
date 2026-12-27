@@ -40,14 +40,16 @@ fn every_starter_bot_loads_alone_and_all_load_together() {
     assert_eq!(f.bots.len(), BOTS.len());
 }
 
-/// Its id says what it is, its name what you call it (spec §5.1).
+/// It's called by its id, as every bot is (ADR 58), and by nothing else.
 #[test]
-fn the_starters_lead_is_travis_and_in_every_project() {
+fn the_starters_lead_is_called_lead_and_is_in_every_project() {
     let dir = factory(BOTS);
     let f = load_factory(dir.path()).expect("all of them");
     let team = f.team();
     assert_eq!(team.lead.as_str(), "lead");
-    assert_eq!(team.called("travis", |m| m == "you"), Some(team.lead));
+    assert_eq!(f.bots["lead"].config.bot.name, "Lead");
+    assert_eq!(team.called("Lead", |m| m == "you"), Some(team.lead));
+    assert_eq!(team.called("travis", |m| m == "you"), None);
     let one_that_lists_nobody = crate::chat::Chat::Project(&[]);
     assert!(team.is_in(one_that_lists_nobody, "lead"));
 }

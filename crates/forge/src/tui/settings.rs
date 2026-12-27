@@ -252,7 +252,7 @@ impl App {
         app.prompt_off = !display.prompt;
         if app.prompt_off {
             // The keys in it would have it drawn.
-            app.focus = Focus::Navigating;
+            app.put_keys(Focus::Navigating);
         }
         app.settings = Settings {
             colors: display.colors,
@@ -303,6 +303,8 @@ impl App {
         match (key.code, &line) {
             (KeyCode::Up | KeyCode::Char('k'), _) => self.walk_on(false),
             (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
+            (KeyCode::Home, _) => self.walk_to_the_end(false),
+            (KeyCode::End, _) => self.walk_to_the_end(true),
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
                 return self.switch_setting(*setting);
             }
@@ -313,6 +315,7 @@ impl App {
                 return self.set_secret(&line);
             }
             (KeyCode::Char('d'), Line::Secret(_) | Line::Server(_)) => self.ask_to_delete(&line),
+            (KeyCode::Esc, _) => self.go_out(),
             _ => {}
         }
         Vec::new()
@@ -337,6 +340,16 @@ impl App {
     fn walk_on(&mut self, down: bool) {
         let walk = view::settings_walk(self, down);
         self.walk(walk, if down { 1 } else { -1 });
+    }
+
+    /// `end` (`down`) or `home`: the last line or the first, and past it what
+    /// the arrows would still read.
+    fn walk_to_the_end(&mut self, down: bool) {
+        self.settings_step(if down { isize::MAX } else { isize::MIN });
+        self.settings.read = None;
+        while let walk @ SettingsWalk::Read(_) = view::settings_walk(self, down) {
+            self.walk(walk, 0);
+        }
     }
 
     /// Do what `walk` says, one line on (`1`) or back (`-1`).
@@ -478,7 +491,7 @@ pub(crate) mod tests {
         let (mut kept, display) = Kept::read(path.clone());
         let mut app = App::with_display(display, false, path.clone());
         assert!(app.prompt_shown());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         press(&mut app, KeyCode::BackTab);
         kept.keep(app.display()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -511,14 +524,20 @@ pub(crate) mod tests {
     #[test]
     fn settings_shows_a_prompt_thats_hidden_and_there_for_what_it_says() {
         use crate::tui::page_prompt::tests::sent_from;
-        let mut app = on_settings();
+        let there = || {
+            let mut app = on_settings();
+            press(&mut app, KeyCode::BackTab);
+            let mut app = sent_from(app);
+            select(&mut app, Setting::Prompt);
+            assert!(app.prompt_shown() && app.prompt_off);
+            app
+        };
+        let mut app = there();
         press(&mut app, KeyCode::BackTab);
-        let mut app = sent_from(app);
-        select(&mut app, Setting::Prompt);
-        assert!(app.prompt_shown() && app.prompt_off);
+        assert!(!app.prompt_shown(), "it hides the one you see");
+        let mut app = there();
         let keys = crate::tui::keys::tests::hint_line(&app);
         assert!(keys.contains("⏎ show it"), "{keys}");
-        assert!(keys.contains("⇧tab hide"), "{keys}");
         press(&mut app, KeyCode::Enter);
         assert!(app.prompt_shown() && app.display().prompt, "it stays");
     }
@@ -582,7 +601,7 @@ pub(crate) mod tests {
             );
         }
         let mut app = on_settings();
-        assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+        assert_eq!((app.screen, app.focus()), (Screen::Settings, Focus::Within));
         press(&mut app, KeyCode::Enter);
         assert!(app.details.shown());
         select(&mut app, Setting::Colors);
@@ -595,9 +614,9 @@ pub(crate) mod tests {
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
-        for key in [KeyCode::Up, KeyCode::Esc] {
+        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
             press(&mut app, key);
-            assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+            assert_eq!((app.screen, app.focus()), (Screen::Settings, focus));
             assert_eq!(app.settings_line(), Line::default(), "it stays there");
         }
     }
@@ -639,31 +658,31 @@ pub(crate) mod tests {
         let rows = [
             (
                 Line::Mac(Setting::Details),
-                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   esc back",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   esc back",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   tab ask   ⏎ give it back   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ give it back   esc back",
             ),
             (
                 Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   tab ask   ⏎ switch off   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   esc back",
             ),
             (
                 Line::Routine("heal-incident".into()),
-                "↑/↓ setting   tab ask   ⏎ switch on   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   esc back",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   tab ask   ⏎ replace   d delete   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ replace   d delete   esc back",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   tab ask   ⏎ connect   ←/→ screens",
+                "↑/↓ setting   tab ask   ⏎ connect   esc back",
             ),
         ];
         for (line, footer) in rows {
@@ -675,18 +694,15 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ take it   ←/→ screens"
+            "↑/↓ setting   tab ask   ⏎ take it   esc back"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
-        assert_eq!(
-            hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ set   ←/→ screens"
-        );
+        assert_eq!(hint_line(&app), "↑/↓ setting   tab ask   ⏎ set   esc back");
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   ←/→ screens"
+            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   esc back"
         );
     }
 }

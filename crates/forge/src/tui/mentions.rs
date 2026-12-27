@@ -155,8 +155,8 @@ impl App {
         self.go_to(view::place_of_older(self));
     }
 
-    /// The ask of a mention is answered or put off: its message isn't looked
-    /// for any longer.
+    /// The ask of a mention is answered: its message isn't looked for any
+    /// longer.
     pub(super) fn forget_mention(&mut self) {
         let other = |search: &Search| !matches!(search, Search::Mention(_));
         self.search = self.search.take().filter(other);
@@ -170,9 +170,9 @@ mod tests {
     use crate::tui::keys::asks::tests::{mention_ask, settle, show, written_in};
     use crate::tui::keys::tests::{hint_line, press};
     use crate::tui::messages::Place;
-    use crate::tui::messages::tests::{SIZES, older, opened, page};
+    use crate::tui::messages::tests::{SIZES, older_in, opened_in, page};
     use crate::tui::mouse::tests::at;
-    use crate::tui::view::tests::screen;
+    use crate::tui::view::tests::{beside, screen};
     use crate::tui::wheel::Turn;
     use ratatui::crossterm::event::{KeyCode, MouseEventKind};
 
@@ -181,22 +181,22 @@ mod tests {
     /// Something that ends the search, and what it's called.
     type Way = (&'static str, Box<dyn Fn(&mut App)>);
 
-    /// developer's mention in message `seq` of the lead's chat.
+    /// developer's mention in message `seq` of `shop`'s chat.
     fn mention_in(seq: i64) -> ApprovalInfo {
         let id = format!("m{seq}");
-        written_in(mention_ask(8), "all", Some(&id))
+        written_in(mention_ask(8), "shop", Some(&id))
     }
 
-    /// The lead's chat of 450 messages, the newest 200 loaded, with the card of a
+    /// `shop`'s chat of 450 messages, the newest 200 loaded, with the card of a
     /// mention in message `seq`.
     fn asked(seq: i64, size: (u16, u16)) -> App {
-        let mut app = opened(450, size);
+        let mut app = opened_in("shop", 450, size);
         show(&mut app, vec![mention_in(seq)]);
         app
     }
 
     fn asks(before: i64) -> [Effect; 1] {
-        let channel = "all".into();
+        let channel = "shop".into();
         [Effect::Request(Request::LoadOlder { channel, before })]
     }
 
@@ -229,7 +229,8 @@ mod tests {
         let rows = rows(app, size);
         let first = if size.1 >= 30 { 3 } else { 2 };
         let said = format!("│ message {seq}");
-        assert!(rows[first].contains(" developer "), "{}", rows.join("\n"));
+        let head = beside(&rows[first]).trim();
+        assert_eq!(head, "✢  developer", "{}", rows.join("\n"));
         assert!(rows[first + 1].ends_with(&said), "{}", rows.join("\n"));
     }
 
@@ -256,15 +257,15 @@ mod tests {
 
             // The page before it doesn't have it: the one before that does.
             let answer = Msg::Older {
-                channel: "all".into(),
-                answer: Ok(page("all", 450, Some(251))),
+                channel: "shop".into(),
+                answer: Ok(page("shop", 450, Some(251))),
             };
             assert_eq!(app.update(answer), asks(51));
             assert!(footer(&app).starts_with(&looks), "it goes on");
             // Picking an answer doesn't end it.
             press(&mut app, KeyCode::Down);
             assert!(footer(&app).starts_with(&looks));
-            older(&mut app, Ok(page("all", 450, Some(51))));
+            older_in(&mut app, "shop", Ok(page("shop", 450, Some(51))));
             assert_on_top(&app, 22, size);
             assert!(footer(&app).starts_with("   ↑/↓ pick   "), "the keys again");
         }
@@ -276,7 +277,7 @@ mod tests {
     fn o_is_offered_only_while_the_messages_head_is_out_of_view() {
         // In 40 columns the longer of the card's notes takes two rows.
         for size in [SMALL, SIZES[1], (60, 20), (40, 30)] {
-            let mut app = opened(40, size);
+            let mut app = opened_in("shop", 40, size);
             show(&mut app, vec![mention_in(22)]);
             let mut offers = Vec::new();
             loop {
@@ -287,7 +288,7 @@ mod tests {
                 assert!(text.contains("is above"), "{at}");
                 assert_eq!(text.contains("above · o shows it"), offered, "{at}");
                 let said = before.iter().position(|row| row.ends_with("│ message 22"));
-                let whole = said.is_some_and(|row| before[row - 1].contains(" developer "));
+                let whole = said.is_some_and(|row| before[row - 1].ends_with("✢  developer"));
                 assert!(!(offered && whole), "{at}");
                 assert!(offered || whole || said.is_none(), "{at}");
                 // The longer note decides: once the shorter one gives the
@@ -328,7 +329,7 @@ mod tests {
             ("y", Box::new(key(KeyCode::Char('y')))),
             ("n", Box::new(key(KeyCode::Char('n')))),
             ("esc", Box::new(key(KeyCode::Esc))),
-            ("another chat", Box::new(|app| drop(app.open("@qa")))),
+            ("another chat", Box::new(|app| drop(app.open("all")))),
             (
                 "another screen",
                 Box::new(|app| drop(app.show(Screen::Factory, Focus::Navigating))),
@@ -343,8 +344,8 @@ mod tests {
             let place = app.place.clone();
             // What was asked for still comes, and moves nothing.
             let answer = Msg::Older {
-                channel: "all".into(),
-                answer: Ok(page("all", 450, Some(251))),
+                channel: "shop".into(),
+                answer: Ok(page("shop", 450, Some(251))),
             };
             assert_eq!(app.update(answer), [], "{what}: no more is asked for");
             assert_eq!(app.place, place, "{what}");
@@ -356,7 +357,11 @@ mod tests {
         for size in SIZES {
             let mut app = asked(22, size);
             press(&mut app, KeyCode::Char('o'));
-            older(&mut app, Err("forged closed the connection.".into()));
+            older_in(
+                &mut app,
+                "shop",
+                Err("forged closed the connection.".into()),
+            );
             let text = crate::tui::view::tests::flat(&screen(&app, size.0, size.1));
             let why = "⋯ older messages didn't load: forged closed the connection";
             assert!(text.contains(why), "{text}");
@@ -368,13 +373,13 @@ mod tests {
 
     #[test]
     fn a_message_that_isnt_there_is_said_and_the_chat_stays() {
-        let mut app = opened(300, SMALL);
+        let mut app = opened_in("shop", 300, SMALL);
         show(&mut app, vec![mention_in(9999)]);
         app.scroll_chat(-20);
         let before = chat(&app);
         press(&mut app, KeyCode::Char('o'));
-        older(&mut app, Ok(page("all", 300, Some(101))));
-        let says = format!("   {} isn't in lead's chat  ", message_of());
+        older_in(&mut app, "shop", Ok(page("shop", 300, Some(101))));
+        let says = format!("   {} isn't in shop's chat  ", message_of());
         assert!(footer(&app).starts_with(&says), "{}", footer(&app));
         assert_eq!(chat(&app), before);
         // It's said until you do something else, which still does it.
@@ -387,55 +392,64 @@ mod tests {
         assert_eq!(app.looking(), None);
     }
 
-    /// A chat not opened before loads as Waiting opens over it, and its older
-    /// messages only then.
+    /// A chat not opened before loads as you go there, and its older messages
+    /// only then.
     #[test]
-    fn o_in_waiting_opens_the_chat_at_the_message() {
+    fn enter_in_waiting_opens_the_chat_at_the_message() {
         let mut app = asked(400, SMALL);
-        app.open("@qa");
+        app.open("web");
         app.open_waiting();
         settle(&mut app);
         let hints = hint_line(&app);
-        assert!(hints.contains("n dismiss it · o its message"), "{hints}");
-        assert_eq!(press(&mut app, KeyCode::Char('o')), []);
-        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
+        assert!(hints.contains("⏎ open shop's chat"), "{hints}");
+        let effects = press(&mut app, KeyCode::Enter);
+        let says = |e: &Effect| {
+            let loads =
+                |r: &Request| matches!(r, Request::LoadHistory(_) | Request::LoadOlder { .. });
+            matches!(e, Effect::Request(request) if loads(request))
+        };
+        assert!(!effects.iter().any(says), "it's here: {effects:?}");
+        assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
         assert_on_top(&app, 400, SMALL);
 
-        let mut app = App::default();
+        let mut app = crate::tui::keys::tests::with_bots();
         let (width, height) = SMALL;
         app.update(Msg::Resized { width, height });
         show(&mut app, vec![mention_in(22)]);
-        app.open("@qa");
-        let loads = Effect::Request(Request::LoadHistory("all".into()));
-        assert_eq!(app.open_waiting(), [loads]);
+        app.open("web");
+        app.open_waiting();
         settle(&mut app);
-        assert_eq!(press(&mut app, KeyCode::Char('o')), []);
+        let loads = Effect::Request(Request::LoadHistory("shop".into()));
+        assert!(press(&mut app, KeyCode::Enter).contains(&loads));
         assert_eq!(app.looking(), None, "no older page is on its way yet");
         let newest = Msg::History {
-            channel: "all".into(),
-            page: page("all", 300, None),
+            channel: "shop".into(),
+            page: page("shop", 300, None),
         };
         assert_eq!(app.update(newest), asks(101));
         assert!(app.looking().is_some());
-        older(&mut app, Ok(page("all", 300, Some(101))));
+        older_in(&mut app, "shop", Ok(page("shop", 300, Some(101))));
         assert_on_top(&app, 22, SMALL);
     }
 
     #[test]
-    fn o_opens_the_card_a_comment_is_on_and_nothing_where_forged_didnt_say() {
+    fn the_card_a_comment_is_on_opens_and_nothing_where_forged_didnt_say() {
         let on_card = written_in(mention_ask(8), "#61", Some("m1"));
-        for place in [Screen::Chat, Screen::Waiting] {
-            let mut app = opened(300, SMALL);
+        for (place, focus, key) in [
+            (Screen::Chat, Focus::Typing, KeyCode::Char('o')),
+            (Screen::Waiting, Focus::Within, KeyCode::Enter),
+        ] {
+            let mut app = opened_in("shop", 300, SMALL);
             crate::tui::board::tests::arrives(&mut app, crate::tui::board::tests::board());
             show(&mut app, vec![on_card.clone()]);
-            app.show(place, Focus::Within);
+            app.show(place, focus);
             settle(&mut app);
-            press(&mut app, KeyCode::Char('o'));
+            press(&mut app, key);
             assert_eq!((app.screen, app.card_page()), (Screen::Card, Some(61)));
 
-            let mut app = opened(300, SMALL);
+            let mut app = opened_in("shop", 300, SMALL);
             show(&mut app, vec![mention_ask(8)]);
-            app.show(place, Focus::Within);
+            app.show(place, focus);
             settle(&mut app);
             assert!(!hint_line(&app).contains("o its"));
             assert!(!hint_line(&app).contains("open where"));

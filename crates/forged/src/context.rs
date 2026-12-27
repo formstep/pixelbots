@@ -16,10 +16,7 @@ mod recalled;
 pub mod said;
 mod telling;
 
-pub use asked::{
-    Failed, Step, automated, pull_given, question, requested, roll_call, said_last, setup,
-    setup_again,
-};
+pub use asked::{Failed, Step, automated, pull_given, question, requested, roll_call, said_last};
 pub use at_work::at_work;
 pub use came_back::came_back;
 pub use cards::{card_given, card_task, cards_about, cards_given};
@@ -33,7 +30,8 @@ use forge_store::messages::Message;
 use forge_store::projects::Projects;
 use std::fmt::Write as _;
 
-/// How many recent messages of its chat a turn includes.
+/// How many recent messages of its chat a run starts from. The one that asked
+/// it comes on top if it's older.
 pub const HISTORY_LIMIT: u32 = 30;
 /// The most memories a run starts with.
 pub const MEMORY_LIMIT: u32 = 8;
@@ -86,14 +84,14 @@ pub fn in_a_copy(branch: &str) -> String {
     )
 }
 
-/// Where `place` is, as a person reads it: `in the lead's chat`, `in shop's
-/// chat`, `in developer chat` or `on card #80`.
+/// Where `place` is, as a person reads it: `in the factory's chat`, `in
+/// shop's chat` or `on card #80`; and of before, `in developer's old chat`.
 pub fn whereabouts(place: &str) -> String {
     match Place::read(place) {
         Some(Place::Project(name)) => format!("in {name}'s chat"),
-        Some(Place::Bot(bot)) => format!("in {bot} chat"),
+        Some(Place::Bot(bot)) => format!("in {bot}'s old chat"),
         Some(Place::Card(card)) => format!("on card #{card}"),
-        Some(Place::Lead) => "in the lead's chat".into(),
+        Some(Place::Lead) => "in the factory's chat".into(),
         None => format!("in #{place}"),
     }
 }
@@ -212,6 +210,17 @@ fn reaching_you(you: Option<&str>) -> String {
     )
 }
 
+/// How a bot writes where people read along (spec §6.2). It stands before the
+/// bot's own instructions, which may ask for more.
+const IN_A_CHAT: &str = "How to write in a chat:\n\
+    - Answer the question first, and size the answer to it: a short question gets a short \
+    answer.\n\
+    - Don't announce what you're about to do. Do it, then say what came of it.\n\
+    - Don't repeat what stands there already.\n\
+    - No thanks, and no \"noted\".\n\
+    - Say what you couldn't do, and why.\n\
+    A report on a card is as long as the card asks for.\n";
+
 fn system_prompt(factory: &Factory, bot: &Bot, work: Work<'_>, you: Option<&str>) -> String {
     let b = &bot.config.bot;
     let about = match b.description.as_str() {
@@ -249,7 +258,7 @@ fn system_prompt(factory: &Factory, bot: &Bot, work: Work<'_>, you: Option<&str>
     format!(
         "You are {}, a bot in the Forge factory \"{}\".{about}\n\
          Messages from other participants start with their name, e.g. `you: ...`.\n\
-         {}{}{place}\n\n{}{}",
+         {IN_A_CHAT}{}{}{place}\n\n{}{}",
         b.name,
         factory.forge.factory.name,
         reaching_you(you),
@@ -374,6 +383,32 @@ mod tests {
                 .contains("You work in the folder of the project `shop`.")
         );
         assert!(!seeded[0].content.contains("without its folder"));
+    }
+
+    /// Every bot is told, wherever it works, before its own instructions.
+    #[test]
+    fn a_bot_is_told_how_to_write_in_a_chat() {
+        let dir = forge_testkit::temp_factory();
+        let factory = forge_core::config::load_factory(dir.path()).unwrap();
+        for (bot, workspace) in [
+            ("developer", WorkspaceKind::Branch),
+            ("lead", WorkspaceKind::None),
+        ] {
+            let bot = &factory.bots[bot];
+            let told = &seed(&factory, bot, &[], in_shop(workspace, ""), None)[0].content;
+            let own = told.find(&bot.system_prompt).expect("its instructions");
+            for rule in [
+                "Answer the question first, and size the answer to it",
+                "Don't announce what you're about to do",
+                "Don't repeat what stands there already",
+                "No thanks, and no \"noted\"",
+                "Say what you couldn't do",
+                "A report on a card is as long as the card asks for",
+            ] {
+                let at = told.find(rule);
+                assert!(at.is_some_and(|at| at < own), "{rule}: {told}");
+            }
+        }
     }
 
     #[test]

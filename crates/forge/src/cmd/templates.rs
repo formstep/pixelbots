@@ -109,7 +109,7 @@ pub async fn template(
                 narrowed: BTreeMap::new(),
             };
             let done: TemplateInstalled = client.call(method::TEMPLATE_INSTALL, params).await?;
-            println!("{}", installed(&done, "forge setup"));
+            println!("{}", installed(&done));
         }
         TemplateCommand::Update {
             name,
@@ -223,12 +223,11 @@ fn applied(u: &TemplateUpdate) -> String {
         )
     };
     forge::text::closed_up(&format!(
-        "Updated template {} from {} to {}: wrote {}{removed}{off}. Nothing is committed.{}",
+        "Updated template {} from {} to {}: wrote {}{removed}{off}. Nothing is committed.",
         one_line(&u.name),
         short(&u.from),
         short(&u.to),
-        named(&u.written),
-        forge::setups::waiting(&u.setups, "forge setup")
+        named(&u.written)
     ))
 }
 

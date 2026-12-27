@@ -95,22 +95,22 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 
 ## Ask a bot
 
-You talk to bots in the lead's chat, the first tab, under its name (Travis), in a project's chat,
-which you open from the `projects` tab, on a card and in another bot's own chat. In the lead's chat
-is every bot; in a project's chat are its bots and the lead.
+You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is
+every bot; in a project's chat are its bots and the lead.
 
-The `projects` tab lists all projects: what each is about, its cards by column, who works on which,
-and whether one asks you something. `⏎` opens one. Projects nobody has touched for three days stand last. With one project the tab opens
-on it.
+At the left stand the places: what waits for you, your projects, the bots, knowledge, the factory and
+the settings. `↑/↓` go through them and each shows its page at once; `←/→` go through its views, `⏎`
+goes into the page and `esc` comes back out. In a terminal under 110 columns `esc` brings the places
+up. Projects nobody has touched for three days stand last.
 
-A project is one page: its cards in columns, and over them the rows `chat`, `files` once it has
-some, and `about`. The arrows move, `⏎` opens its chat, its files, what it's about or a card, and `esc` goes back to the page and from there to all
-projects. On an open card `tab` writes on it; on the page it asks the lead. What you began to write stays
-with its card or its chat.
+A project has its `board` of cards, its `chat`, its `files` once it has some, and what it's `about`.
+On an open card `tab` writes on it; on the board it writes to the project. A bot has its `work` in
+every project and its `memory`. What you write on its page goes to the factory's chat, to that bot.
+What you began to write stays with its card, its bot or its chat.
 
-Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
-shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat
-(`/memory docs-writer`, then `tab`) needs no mention.
+Mention the bots you want, by id (`@qa`) or by the `name` in their `bot.toml`, and they answer. Forge
+shows every bot by its id, the lead as `lead`. It first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. On a bot's page
+you needn't mention it.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every

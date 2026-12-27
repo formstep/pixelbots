@@ -138,7 +138,7 @@ pub fn leads(factory: &Factory, run: &Run) -> bool {
 }
 
 /// What `run` opens with, if it's one of the lead's that does: any but its
-/// answer to another bot and its own setup.
+/// answer to another bot and one of a setup, from when bots had them.
 pub async fn opening(
     daemon: &Daemon,
     host: &FactoryHost,

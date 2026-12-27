@@ -16,8 +16,10 @@ impl App {
         if !matches!(self.connection, Connection::Connected { .. }) {
             return Vec::new();
         }
-        let asked = self.card().or_else(|| self.saying_whats_missing());
-        let branch = asked.and_then(whether_done).and_then(|d| d.branch.as_ref());
+        let branch = self
+            .card()
+            .and_then(whether_done)
+            .and_then(|d| d.branch.as_ref());
         let comes_in = branch.is_some_and(|branch| branch.comes_in.is_some());
         let asks = comes_in.then_some(Request::LoadAsks);
         let page = self.card_page().filter(|_| {
@@ -110,7 +112,7 @@ mod tests {
         let mut app = acme();
         assert_eq!(app.out_of_date(), limits);
         assert_eq!(app.update(Msg::ReadAgain), limits);
-        for part in [Part::Bots, Part::Routines, Part::Runs, Part::Log] {
+        for part in [Part::Routines, Part::Runs, Part::Log] {
             app.open_part(part);
             assert_eq!(app.out_of_date(), [], "{part:?}");
         }

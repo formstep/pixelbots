@@ -13,6 +13,8 @@ pub enum KeyMode {
     Form,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
+    /// Writing why you say no to an ask in the composer.
+    SayingNo(u64),
     /// An ask's card in the chat (spec §17.3, focused card). It takes the
     /// keys once it has been on screen long enough to be seen; until then
     /// they go where they would without it.
@@ -28,8 +30,8 @@ pub enum KeyMode {
     Completing(What),
     /// Writing in the composer.
     Typing(ComposerMode),
-    /// Out of a chat's prompt, or on a screen that has nothing to show yet:
-    /// the arrows scroll, and change the tab.
+    /// Out of the page, or on one that has nothing to show yet: the arrows go
+    /// to other places and views.
     Navigating(Screen),
     /// In a screen's own list or text: letters act on what's selected.
     Within(Screen),
@@ -62,11 +64,16 @@ impl App {
         if let Some(dialog) = &self.dialog {
             return dialog.mode();
         }
-        if let ComposerMode::AskEdit(id) = self.composer_mode() {
-            return KeyMode::AskEdit(id);
+        match self.composer_mode() {
+            ComposerMode::AskEdit(id) => return KeyMode::AskEdit(id),
+            ComposerMode::SayingNo(id) => return KeyMode::SayingNo(id),
+            _ => {}
         }
-        if self.new_factory_form().is_some() && self.focus == Focus::Typing {
+        if self.new_factory_form().is_some() && self.focus() == Focus::Typing {
             return KeyMode::NewFactory;
+        }
+        if self.out_of_the_page() {
+            return self.focus_mode();
         }
         if self.install_form().is_some() {
             return KeyMode::Install {
@@ -90,16 +97,18 @@ impl App {
         self.focus_mode()
     }
 
-    /// Whether the ask on screen has the keys: one on a card's page stands
-    /// there as you write to its bot.
+    /// Whether the ask on screen has the keys: one on a card's page, and all
+    /// of Waiting's, stand there as you write under them, and so does one
+    /// anywhere as you write why you say no to it.
     pub fn ask_has_keys(&self) -> bool {
-        self.screen != Screen::Card || self.focus != Focus::Typing
+        let writes_under_it = self.screen != Screen::Chat || self.no_to().is_some();
+        let writes = writes_under_it && self.focus() == Focus::Typing;
+        !self.out_of_the_page() && !writes
     }
 
-    /// The mode the focus gives, as if no card were shown. A focus the
-    /// screen doesn't have is read as the nearest it has.
+    /// The mode the focus gives, as if no card were shown.
     pub fn focus_mode(&self) -> KeyMode {
-        let focus = match self.screen.focus(self.focus) {
+        let focus = match self.focus() {
             // There's no prompt under a page until there's a factory.
             Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
                 Focus::Within
@@ -111,7 +120,7 @@ impl App {
                 Some(list) => KeyMode::Completing(list.what),
                 None => KeyMode::Typing(self.composer_mode()),
             },
-            Focus::Navigating => KeyMode::Navigating(self.screen),
+            Focus::Navigating | Focus::Places => KeyMode::Navigating(self.screen),
             Focus::Within if self.nothing_to_show() => KeyMode::Navigating(self.screen),
             Focus::Within if self.entering() => KeyMode::Entering(self.screen),
             Focus::Within => KeyMode::Within(self.screen),

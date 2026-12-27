@@ -6,7 +6,7 @@ use crate::tui::not_done::tests::{but, done_ask};
 
 /// An ask of every kind and about every target, each with more to say
 /// than a screen holds.
-pub(super) fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
+pub(in crate::tui::view::ask) fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
     let long = format!("start {} END", "word ".repeat(1500));
     let mut asks = long_permissions(&long);
     asks.push(("done", finished(|d| d.edited[0].path.clone_from(&long))));
@@ -30,7 +30,7 @@ pub(super) fn long_asks() -> Vec<(&'static str, ApprovalInfo)> {
 /// asks here are.
 fn finished(how: impl FnOnce(&mut forge_proto::DoneAsk)) -> ApprovalInfo {
     ApprovalInfo {
-        channel: Some("all".into()),
+        channel: Some("shop".into()),
         ..but(done_ask(9), how)
     }
 }

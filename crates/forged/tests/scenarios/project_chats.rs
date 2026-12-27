@@ -37,7 +37,7 @@ async fn change(client: &Client, params: Value) -> ProjectInfo {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_reads_only_the_chats_it_is_in() {
-    let turns = ["Ask the developer.", "Noted.", "Sure.", "Done.", "Seen."];
+    let turns = ["Ask the developer.", "Noted.", "Seen."];
     let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     // Developer's and the lead's. A note to yourself starts nothing there:
@@ -55,13 +55,6 @@ async fn a_bot_reads_only_the_chats_it_is_in() {
     let seen = chat_seen(&d);
     assert!(seen.contains("the db password rotates at noon"), "{seen}");
     assert!(seen.contains("qa: Ask the developer."), "{seen}");
-
-    // A bot's chat is its bot's alone, and not the lead's either.
-    asks(&client, &mut notes, "@developer", "my plan: ship friday").await;
-    asks(&client, &mut notes, "@developer", "@lead any thoughts?").await;
-    let seen = chat_seen(&d);
-    assert!(seen.contains("any thoughts?"), "{seen}");
-    assert!(!seen.contains("ship friday"), "a stranger read it:\n{seen}");
 
     // In the lead's chat is every bot.
     post(&client, "all", "@you the demo moved to 3pm").await;
@@ -335,9 +328,7 @@ async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_the_main_o
             );
         }
     }
-    for chat in ["@developer", "all"] {
-        assert_eq!(history(&client, chat).await, [], "{chat}");
-    }
+    assert_eq!(history(&client, "all").await, []);
 }
 
 /// What a run in a project's chat asks you is said there.

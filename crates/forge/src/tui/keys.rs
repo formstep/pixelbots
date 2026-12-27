@@ -17,6 +17,7 @@ use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::{cards, commands};
 use forge_proto::{LEAD_CHAT, RunStatus};
 pub(super) use mode::KeyMode;
+pub(super) use nav::Moves;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Whether `key` is held with ctrl or alt, so it's not the letter or the
@@ -35,6 +36,7 @@ impl App {
     /// it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
         self.selection = None;
+        self.asks.went_on();
         if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
@@ -55,6 +57,11 @@ impl App {
         let mut effects = Vec::new();
         match mode {
             KeyMode::AskEdit(_) => line.chars().for_each(|c| self.composer.push(c)),
+            KeyMode::SayingNo(_) => {
+                let kept = |c| if c == '\n' { c } else { blanked(c) };
+                let words = text.trim_end_matches('\n').chars();
+                words.for_each(|c| self.composer.push(kept(c)));
+            }
             KeyMode::Typing(_) | KeyMode::Completing(_) => {
                 for c in text.trim_end_matches('\n').chars() {
                     if c == '\n' && self.composer.new_line() {
@@ -84,11 +91,19 @@ impl App {
         if !quits && self.is_for_the_card_that_left() {
             return Vec::new();
         }
+        self.asks.went_on();
         // On a project's pages what a key did is said until the next one.
         if self.in_project().is_some() {
             self.board.notice = None;
         }
-        let effects = self.handle(key);
+        let held = self.moves.held.take();
+        let mut effects = self.handle(key);
+        self.back_to_the_lit();
+        if held.is_some() {
+            let mut loads = self.went_in();
+            loads.retain(|load| !effects.contains(load));
+            effects.splice(..0, loads);
+        }
         self.after_keys(effects)
     }
 
@@ -124,7 +139,15 @@ impl App {
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
-            KeyCode::Char('o') if ctrl && self.waiting() > 0 => return self.open_waiting(),
+            KeyCode::Char('o') if ctrl => {
+                // The footer names it only while something waits.
+                let waits = self.waiting() > 0;
+                return if waits {
+                    self.open_waiting()
+                } else {
+                    Vec::new()
+                };
+            }
             KeyCode::Char('p') if ctrl => return self.go_to_previous(),
             KeyCode::Char('n') if ctrl => {
                 self.go_to_next();
@@ -171,28 +194,27 @@ impl App {
             return Vec::new();
         }
         let on_the_page = matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_));
-        if on_the_page && key.code == KeyCode::Tab && self.has_page_prompt() {
-            self.write_here();
+        if on_the_page && key.code == KeyCode::Tab && self.has_prompt() {
+            if self.screen == Screen::Chat {
+                // An answer picked before is no answer to the `⏎` after this.
+                self.asks.unpick();
+                self.put_keys(Focus::Typing);
+            } else {
+                self.write_here();
+            }
             return Vec::new();
-        }
-        if let Some(effects) = self.arrow_to_tab(mode, key) {
-            return effects;
         }
         match mode {
             KeyMode::Warning => self.warning_key(key),
             KeyMode::Form => self.form_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
+            KeyMode::SayingNo(_) => self.saying_no_key(key),
             KeyMode::Card { id, settled: true } => {
-                let scrolls = matches!(key.code, KeyCode::Up | KeyCode::Down);
                 let tabs = matches!(key.code, KeyCode::Tab | KeyCode::BackTab);
                 let letters = matches!(key.code, KeyCode::Char(' ' | 'v'));
                 let under = self.focus_mode();
-                let not_the_asks = match under {
-                    KeyMode::Navigating(_) => scrolls || tabs,
-                    KeyMode::Within(_) => tabs || letters,
-                    _ => false,
-                };
+                let not_the_asks = matches!(under, KeyMode::Within(_)) && (tabs || letters);
                 match key.code {
                     // None of these answers an ask, so it doesn't hold them.
                     KeyCode::Char('/') if key.modifiers.is_empty() => self.start_command(),
@@ -230,7 +252,7 @@ impl App {
                 Screen::Settings => self.settings_key(key),
                 Screen::Knowledge => self.knowledge_key(key),
                 Screen::Waiting => self.waiting_key(key),
-                Screen::Projects => self.overview_key(key),
+                Screen::Work => self.work_key(key),
                 // It has no list for the keys to be in.
                 Screen::Chat => Vec::new(),
             },
@@ -242,39 +264,18 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // From what's missing on a card back to its ask, else out of a
-            // project's chat or card; out of any other composer to what's
+            // Out of the card or the chat; out of any other prompt to the page
             // over it.
-            KeyCode::Esc => {
-                let was_missing = std::mem::take(&mut self.page_prompt.says_whats_missing);
-                if !was_missing && self.shows_a_place() && self.in_project().is_some() {
-                    return self.back_to_project();
-                }
-                self.focus = self.screen.focus(Focus::Within);
-            }
+            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
+            KeyCode::Esc => self.put_keys(Focus::Within),
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
             KeyCode::Down => self.down(),
-            KeyCode::Tab if self.tab_opens_waiting() => return self.open_waiting(),
-            KeyCode::Char('!')
-                if self.composer.is_empty() && self.saying_whats_missing().is_none() =>
-            {
-                return self.shell_here();
-            }
+            KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             _ => self.write(key),
         }
         Vec::new()
-    }
-
-    /// Whether `tab` in the lead's chat goes to what waits on you, as
-    /// something does and there's no name or path for it to fill in.
-    pub(super) fn tab_opens_waiting(&self) -> bool {
-        let writes = matches!(
-            self.composer_mode(),
-            ComposerMode::Empty | ComposerMode::Message
-        );
-        writes && self.screen == Screen::Chat && self.current == LEAD_CHAT && self.waiting() > 0
     }
 
     /// Open the shell prompt (spec §6.5) where its command is recorded.
@@ -291,13 +292,9 @@ impl App {
         effects
     }
 
-    /// Where a shell command is recorded (spec §6.5): in another bot's chat,
-    /// if that's on screen, where the bot sees it, or else in the lead's,
+    /// Where a shell command is recorded (spec §6.5): in the factory's chat,
     /// hidden from bots.
     fn go_to_shell(&mut self) -> Vec<Effect> {
-        if self.screen == Screen::Chat && self.current.starts_with('@') {
-            return self.show(Screen::Chat, Focus::Typing);
-        }
         self.go_to_chat(LEAD_CHAT, Focus::Typing)
     }
 
@@ -315,13 +312,6 @@ impl App {
     fn submit(&mut self) -> Vec<Effect> {
         let text = self.composer.text().trim().to_string();
         if text.is_empty() {
-            return Vec::new();
-        }
-        // Words, whatever they start with.
-        if let Some(ask) = self.saying_whats_missing().map(|ask| ask.id) {
-            return self.answer_whats_missing(ask);
-        }
-        if self.were_whats_missing(&text) {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
@@ -362,13 +352,12 @@ impl App {
                 return Vec::new();
             }
         };
-        // It may @mention bots, name a card of the bot whose chat it's in,
-        // or be from a page that names a card for you: let the daemon say
-        // where it goes and which runs it starts.
-        let to_a_bot = message.channel.starts_with('@');
+        // It may @mention bots, name a card of the bot it's for, or be from a
+        // page that names a card for you: let the daemon say where it goes
+        // and which runs it starts.
         let asks = message.text.contains('@')
             || message.page_card().is_some()
-            || (to_a_bot && !cards::named(&message.text).is_empty());
+            || (message.bot.is_some() && !cards::named(&message.text).is_empty());
         if self.composer.confirming() == Some(&message) || !asks {
             return self.post(message);
         }
@@ -402,7 +391,7 @@ pub(crate) mod tests {
     use crate::tui::factory::Item;
     use crate::tui::projects::tests::{listed, shop};
     use crate::tui::to_card::Plan;
-    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{BotInfo, BotStatus, Face, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
     pub(crate) fn hint_line(app: &App) -> String {
@@ -435,6 +424,7 @@ pub(crate) mod tests {
                 id: (*id).into(),
                 name: (*id).into(),
                 description: String::new(),
+                face: Face { shape: 0, hue: 0 },
                 status: BotStatus::Idle,
                 run: None,
                 card: None,
@@ -443,6 +433,13 @@ pub(crate) mod tests {
             .collect();
         app.update(Msg::Bots(bots));
         app.update(listed(vec![shop(&["developer"])]));
+        app
+    }
+
+    /// The same in `shop`'s chat, where an ask has a card.
+    pub(crate) fn in_shop() -> App {
+        let mut app = with_bots();
+        app.open("shop");
         app
     }
 
@@ -530,9 +527,9 @@ pub(crate) mod tests {
         confirm(&mut app, &["developer"]);
         press(&mut app, KeyCode::Esc);
         assert!(app.composer.plan().is_none());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus, Focus::Navigating);
+        assert_eq!(app.focus(), Focus::Navigating);
     }
 
     #[test]
@@ -561,10 +558,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stale_preview_is_ignored() {
-        let changes: [fn(&mut App); 2] = [
-            |app| type_text(app, "b"),
-            |app| drop(app.open("@developer")),
-        ];
+        let changes: [fn(&mut App); 2] = [|app| type_text(app, "b"), |app| drop(app.open("shop"))];
         for change in changes {
             let mut app = with_bots();
             type_text(&mut app, "@developer a");
@@ -616,7 +610,7 @@ pub(crate) mod tests {
     fn resume_without_a_run_resumes_the_interrupted_run_in_this_chat() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![
-            run(3, "@developer", RunStatus::Interrupted),
+            run(3, "shop", RunStatus::Interrupted),
             run(2, "all", RunStatus::Interrupted),
         ]));
         type_text(&mut app, "/resume");
@@ -627,7 +621,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn esc_then_arrows_move_between_the_screens() {
+    fn esc_then_arrows_move_between_the_views() {
         let mut app = with_bots();
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Down);
@@ -637,54 +631,43 @@ pub(crate) mod tests {
             "while you write, arrows move nothing"
         );
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus, Focus::Navigating);
-        let around =
-            |keys| format!("←/→ screens · {keys} · ⇧tab hide · / commands · ! shell · ^q quit");
-        assert_eq!(hint_line(&app), around("⏎ or type to write"));
+        assert_eq!(app.focus(), Focus::Navigating);
+        let around = |goes| format!("esc projects and bots · ←/→ view · ⏎ {goes}");
+        assert_eq!(hint_line(&app), around("write"));
         press(&mut app, KeyCode::Right);
-        assert_eq!(
-            (app.screen, app.current.as_str()),
-            (Screen::Project, "shop")
-        );
-        let listed = "↑/↓ pick · ⏎ open · tab ask · ⇧tab hide · ←/→ screens";
-        assert_eq!(hint_line(&app), listed);
+        assert_eq!(app.screen, Screen::Factory);
+        assert_eq!(hint_line(&app), around("activity · tab ask"));
         press(&mut app, KeyCode::Left);
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "all"));
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus, Focus::Navigating, "esc has nowhere further out");
     }
 
     #[test]
-    fn enter_or_typing_goes_back_to_the_composer() {
+    fn only_enter_or_tab_goes_back_to_the_composer() {
         let mut app = with_bots();
-        press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(app.focus, Focus::Typing);
-        assert!(app.composer.is_empty(), "enter sends nothing");
-        press(&mut app, KeyCode::Esc);
-        for letter in "quit".chars() {
-            assert_eq!(press(&mut app, KeyCode::Char(letter)), []);
+        for key in [KeyCode::Enter, KeyCode::Tab] {
+            press(&mut app, KeyCode::Esc);
+            for letter in "quit".chars() {
+                assert_eq!(press(&mut app, KeyCode::Char(letter)), []);
+            }
+            assert_eq!(app.focus(), Focus::Navigating, "no letter does anything");
+            press(&mut app, key);
+            assert_eq!(app.focus(), Focus::Typing, "{key}");
+            assert!(app.composer.is_empty(), "enter sends nothing");
         }
-        assert_eq!(
-            (app.focus, app.composer.text()),
-            (Focus::Typing, "quit"),
-            "no letter is a command: it's what you write"
-        );
         assert_eq!(ctrl(&mut app, 'q'), [Effect::Quit], "^q leaves, anywhere");
     }
 
     #[test]
-    fn the_arrows_go_from_list_to_list_and_esc_only_out_of_one_it_opened() {
+    fn esc_goes_out_of_a_list_to_where_it_was_opened() {
         let mut app = with_bots();
         app.update(Msg::Runs(vec![
             run(2, "all", RunStatus::Interrupted),
             run(1, "all", RunStatus::Completed),
         ]));
-        press(&mut app, KeyCode::Esc);
-        for _ in 0..3 {
-            press(&mut app, KeyCode::Right);
+        for key in [KeyCode::Esc, KeyCode::Right, KeyCode::Enter] {
+            press(&mut app, key);
         }
-        assert_eq!((app.screen, app.focus), (Screen::Factory, Focus::Within));
+        assert_eq!((app.screen, app.focus()), (Screen::Factory, Focus::Within));
         // The runs have a page of their own in it, one more step in.
         app.pick_item_of_factory(Item::Page(Part::Runs));
         press(&mut app, KeyCode::Enter);
@@ -697,58 +680,58 @@ pub(crate) mod tests {
             [Effect::Request(Request::Resume(2))]
         );
         press(&mut app, KeyCode::Up);
-        assert_eq!((app.focus, app.run_cursor), (Focus::Within, 0), "the first");
+        assert_eq!(
+            (app.focus(), app.run_cursor),
+            (Focus::Within, 0),
+            "the first"
+        );
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            (app.focus, app.factory.part, app.factory_item()),
+            (app.focus(), app.factory.part, app.factory_item()),
             (Focus::Within, Part::Overview, Some(Item::Page(Part::Runs)))
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(
-            (app.screen, app.focus, app.factory.part),
-            (Screen::Factory, Focus::Within, Part::Overview),
-            "it's the tab's first list"
+            (app.screen, app.focus(), app.factory.part),
+            (Screen::Factory, Focus::Navigating, Part::Overview),
+            "it's the view's first list"
         );
     }
 
     #[test]
-    fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
-        // Board and factory lists, the factory's second line, and what a project is about.
-        let reach: [(usize, &[KeyCode]); 6] = [
-            (2, &[]),
-            (2, &[KeyCode::Down]),
-            (3, &[]),
-            (5, &[]),
-            (5, &[KeyCode::Down]),
-            (4, &[KeyCode::Down, KeyCode::Right]),
-        ];
-        for (right, then) in reach {
-            let mut app = with_bots();
-            app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
-            press(&mut app, KeyCode::Esc);
-            for _ in 0..right {
-                press(&mut app, KeyCode::Right);
+    fn slash_opens_the_commands_from_every_page_and_from_outside_it() {
+        for screen in [
+            Screen::Waiting,
+            Screen::Project,
+            Screen::ProjectFiles,
+            Screen::About,
+            Screen::Work,
+            Screen::Memory,
+            Screen::Knowledge,
+            Screen::Factory,
+            Screen::Settings,
+        ] {
+            for focus in [Focus::Within, Focus::Navigating, Focus::Places] {
+                let mut app = with_bots();
+                app.show(screen, focus);
+                press(&mut app, KeyCode::Char('/'));
+                assert_eq!(
+                    (app.screen, app.focus(), app.composer.text()),
+                    (Screen::Chat, Focus::Typing, "/"),
+                    "from {screen:?}, {focus:?}"
+                );
             }
-            for key in then {
-                press(&mut app, *key);
-            }
-            let from = (app.screen, app.focus);
-            assert_ne!(from.0, Screen::Chat);
-            press(&mut app, KeyCode::Char('/'));
-            assert_eq!(
-                (app.screen, app.focus, app.composer.text()),
-                (Screen::Chat, Focus::Typing, "/"),
-                "from {from:?} after {then:?}"
-            );
         }
     }
 
     #[test]
     fn a_card_never_takes_what_you_type_to_move_and_slash_still_opens_commands() {
         use crate::tui::keys::asks::tests::{ask, show};
-        let mut app = with_bots();
-        press(&mut app, KeyCode::Esc);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
         for arrow in [KeyCode::Right, KeyCode::Left] {
@@ -760,20 +743,19 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('/'));
         assert!(app.completion().is_some(), "/ is never an answer");
         assert_eq!(
-            app.asks.card_in("all").map(|a| a.id),
+            app.asks.card_in("shop").map(|a| a.id),
             Some(7),
-            "neither put off nor answered"
+            "and it's still open"
         );
     }
 
     #[test]
-    fn bang_opens_the_shell_in_the_leads_chat_unless_in_another_bots() {
+    fn bang_opens_the_shell_in_the_factorys_chat() {
         let mut app = with_bots();
-        app.open("general");
-        app.focus = Focus::Navigating;
+        app.show(Screen::Knowledge, Focus::Navigating);
         press(&mut app, KeyCode::Char('!'));
         assert_eq!((app.current.as_str(), app.composer.text()), ("all", "!"));
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
         type_text(&mut app, "cargo test");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -784,16 +766,6 @@ pub(crate) mod tests {
         );
         assert!(app.composer.is_empty());
 
-        app.open("@developer");
-        type_text(&mut app, "!ls");
-        assert_eq!(app.current, "@developer", "a bot's chat keeps it");
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Shell {
-                channel: "@developer".into(),
-                command: "ls".into()
-            }]
-        );
         type_text(&mut app, "!  ");
         assert!(press(&mut app, KeyCode::Enter).is_empty(), "nothing to run");
     }
@@ -840,7 +812,7 @@ pub(crate) mod tests {
     fn bang_never_drops_a_draft() {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         press(&mut app, KeyCode::Char('!'));
         assert_eq!(app.composer.text(), "half a thought");
         type_text(&mut app, "!");

@@ -1,0 +1,88 @@
+//! What the keys act on (spec §17.3). There's one answer, and it always fits
+//! the place you're in and the terminal's width: whoever wants the keys
+//! elsewhere asks for a [`Focus`] and gets the nearest one there is, here
+//! and nowhere else. When a place or the size changes it's fitted anew.
+
+use super::app::{App, Screen};
+
+/// What the keys act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    /// Writing in the composer, the chat's or under a page: letters are
+    /// text.
+    Typing,
+    /// The places over the whole screen, where a terminal is too narrow for
+    /// the sidebar. The page isn't on screen then.
+    Places,
+    /// Out of the page: in the sidebar, where ↑/↓ go to another place and
+    /// ←/→ to another view, or in a terminal too narrow for it on the page's
+    /// views.
+    Navigating,
+    /// In a screen's own list or text (a project's cards, the runs, what's
+    /// said on a card): ↑/↓ move in it and letters act on what's selected.
+    Within,
+}
+
+/// The focus the app has, which only this module sets.
+#[derive(Debug)]
+pub struct Keys(Focus);
+
+impl Default for Keys {
+    /// A chat is written in.
+    fn default() -> Self {
+        Self(Focus::Typing)
+    }
+}
+
+impl App {
+    /// What the keys act on now.
+    pub fn focus(&self) -> Focus {
+        self.keys.0
+    }
+
+    /// Put the keys on `wanted`, or on the nearest there is in this place. A
+    /// form they come to from out of the page settles anew.
+    pub(in crate::tui) fn put_keys(&mut self, wanted: Focus) {
+        let was_out = self.out_of_the_page();
+        self.keys.0 = self.nearest(wanted);
+        if was_out && !self.out_of_the_page() {
+            self.forms_unseen();
+        }
+    }
+
+    /// The place or the terminal's size changed: the keys stay on their step
+    /// if it's still there, and else go to the nearest.
+    pub(in crate::tui) fn settle_focus(&mut self) {
+        self.put_keys(self.focus());
+    }
+
+    /// Whether the keys are out of the page: they go to other places and
+    /// views, and nothing on the page is theirs.
+    pub fn out_of_the_page(&self) -> bool {
+        matches!(self.focus(), Focus::Navigating | Focus::Places)
+    }
+
+    /// Whether the page is on screen, and not the places in its stead: what
+    /// can't be seen is neither answered nor stopped, and doesn't settle.
+    pub fn page_on_screen(&self) -> bool {
+        self.focus() != Focus::Places
+    }
+
+    /// A chat has no list, so out of its prompt you're out of the page. The
+    /// places have the whole screen only where there's no sidebar, and there
+    /// a page without views has no step between it and them.
+    fn nearest(&self, wanted: Focus) -> Focus {
+        let wanted = match wanted {
+            Focus::Within if self.screen == Screen::Chat => Focus::Navigating,
+            wanted => wanted,
+        };
+        let beside = self.panes.has_sidebar();
+        match wanted {
+            Focus::Places if beside => Focus::Navigating,
+            Focus::Navigating if !beside && self.views_of(&self.place_lit()).is_empty() => {
+                Focus::Places
+            }
+            wanted => wanted,
+        }
+    }
+}

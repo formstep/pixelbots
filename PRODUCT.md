@@ -46,11 +46,13 @@ matters, with all I need to decide."
 
 Every screen is in impeccable's **Operate** mode: the person completes a task.
 
-- **Travis** (the lead's tab, by its name) is where you ask and answer. Waiting is a part of it:
-  everything that waits on the person, on every screen as **◆ N waiting**.
-- **Projects** has them all at a glance: what each is about, its cards, who works on what and what asks
-  you. Each is one page: its cards in columns, and over them its chat and what it's about.
-- **Knowledge, factory, settings** are views of the same work.
+- **The sidebar** has every place: what waits, the projects, the bots, knowledge, the factory, the settings. It
+  says which project asks you. In a narrow terminal it's hidden until you ask for it.
+- **Waiting** has everything that waits on you, each ask whole, and you answer there.
+- **A project** has its cards in columns, its chat, its files and what it's about.
+- **A bot** shows what it works on in every project, and how it's set up.
+- **The factory** has a chat, where the lead answers what belongs to no project; its activity; and what was used.
+- **Knowledge and settings** are views of the same work.
 
 ## Personality
 

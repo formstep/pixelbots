@@ -20,6 +20,7 @@ use forge_core::config::{
     Bot, Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
 };
 use forge_core::digest::sha256_hex;
+use forge_core::face::Face;
 use forge_core::project::first_name;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_core::text::in_a_line;
@@ -27,9 +28,9 @@ use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::projects::{self, Projects};
 use forge_store::runs::Run;
-use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
+use forge_store::{Store, StoreError, Tx, channels, events, faces, messages, snapshots};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -40,9 +41,17 @@ use tokio::sync::{broadcast, watch};
 pub struct Loaded {
     pub factory: Factory,
     pub snapshot: String,
+    /// Each of its bots' face.
+    faces: BTreeMap<String, Face>,
 }
 
 impl Loaded {
+    /// The face of `bot`, one of the factory's.
+    pub fn face(&self, bot: &Slug) -> Face {
+        let face = self.faces.get(bot.as_str());
+        *face.expect("each bot of a loaded factory has a face")
+    }
+
     /// The bot `id`, for a run of it to start; a conflict if it isn't in the
     /// factory.
     pub fn bot(&self, id: &str) -> Result<&Bot, StoreError> {
@@ -271,43 +280,46 @@ impl FactoryHost {
 
         let body = serde_json::to_string(&factory).unwrap_or_default();
         let snapshot = sha256_hex(body.as_bytes());
-        // The lead's chat, where all are, and each other bot's own.
-        let team = factory.team();
-        let lead = team.lead.to_string();
-        let others = team.bots.keys().filter(|bot| *bot != team.lead);
-        let mut names = vec![(LEAD_CHAT.to_string(), "factory")];
-        names.extend(others.map(|b| (team.own_chat(b.as_str()).to_string(), "bot")));
+        let lead = factory.team().lead.to_string();
         let snap = snapshot.clone();
-        let bots = factory.bots.len();
+        let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();
+        let (ignored, main) = (factory.ignored(), self.main_chat());
         let stored = self
             .write(daemon.now_ms(), move |tx| {
-                // A new load's `factory.loaded` announces the chats it
-                // makes too: each one's `channel.created` says so. Going
-                // back to files it had before is a new load too, also after
-                // some that couldn't be loaded.
+                // The first load makes the lead's chat, where all are, and
+                // its `factory.loaded` announces that too: the
+                // `channel.created` says so. Going back to files it had
+                // before is a new load too, also after some that couldn't
+                // be loaded.
                 snapshots::put(tx, &snap, &body)?;
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
                 let loaded = new.then_some(snap.as_str());
-                for (name, source) in &names {
-                    channels::ensure_in(tx, name, source, loaded)?;
-                }
+                channels::ensure_in(tx, LEAD_CHAT, "factory", loaded)?;
                 channels::join_leads(tx, &lead)?;
                 if new {
-                    let data = json!({ "snapshot": snap, "bots": bots });
+                    let data = json!({ "snapshot": snap, "bots": bots.len() });
                     tx.event("factory.loaded", "factory", data)?;
                 }
-                Ok(())
+                say_ignored(tx, &main, &ignored)?;
+                faces::settle(tx, &bots)
             })
             .await;
-        if let Err(e) = stored {
-            let issues = vec![issue("forge.db", e.to_string())];
-            self.set_degraded(&issues);
-            return Err(issues);
-        }
+        let faces = match stored {
+            Ok(faces) => faces,
+            Err(e) => {
+                let issues = vec![issue("forge.db", e.to_string())];
+                self.set_degraded(&issues);
+                return Err(issues);
+            }
+        };
 
         learn_secrets(daemon, &factory).await;
         self.slots.set_limit(run_limit(&factory.forge.budgets));
-        let loaded = Arc::new(Loaded { factory, snapshot });
+        let loaded = Arc::new(Loaded {
+            factory,
+            snapshot,
+            faces,
+        });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)
     }
@@ -498,6 +510,18 @@ async fn main_name(id: &str, path: &Path, folder: Option<&Slug>) -> anyhow::Resu
         first_name(folder.as_ref(), &id, loaded.as_ref())
     };
     Ok(tokio::task::spawn_blocking(named).await?)
+}
+
+/// Say in `chat` what Forge ignores in the factory's files: once of each
+/// file, however often it's loaded.
+fn say_ignored(tx: &mut Tx<'_>, chat: &str, ignored: &[Issue]) -> Result<(), StoreError> {
+    for issue in ignored {
+        let id = format!("ignored:{}", issue.file);
+        if messages::get(tx.conn(), &id)?.is_none() {
+            post_notice(tx, &id, chat, &issue.to_string(), None)?;
+        }
+    }
+    Ok(())
 }
 
 /// A message from forge itself, posted in `channel`.

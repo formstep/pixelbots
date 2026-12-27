@@ -485,6 +485,7 @@ async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
                     answer: forge_core::approval::GrantScope::Once,
                     command: None,
                     rules: Vec::new(),
+                    words: None,
                 },
                 "you",
             )

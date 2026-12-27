@@ -4,6 +4,10 @@ Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with
 Onur chose, on 2026-12-19, that a setup spans its runs until the bot says it's done
 (`finish_setup`).
 
+2026-12-27: no longer in force, with card #132. Setups ran in chats with single bots, and both are gone
+(ADR 51, points 1 and 6). A `[setup]` in a `bot.toml` is ignored, and Forge says so. What follows is how
+it was.
+
 ## Context
 
 Spec §6.3: when a bot is added, it runs its setup skill once (`[setup] skill` in `bot.toml`,

@@ -11,7 +11,9 @@
 
 use super::Theme;
 use crate::tui::app::App;
-use forge_proto::{BotInfo, BotStatus};
+use forge_proto::BotInfo;
+#[cfg(test)]
+use forge_proto::BotStatus;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
@@ -86,7 +88,10 @@ pub(super) fn hue(app: &App, t: &Theme, id: &str) -> Style {
 }
 
 /// A bot's avatar on one line, three cells: what it's doing is in its
-/// shape and its color. A bot the factory no longer has is a grey dot.
+/// shape and its color. A bot the factory no longer has is a grey dot. No
+/// screen here says it so any more; the iPhone app does, and its test reads
+/// what this draws.
+#[cfg(test)]
 pub(super) fn line(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
     let bot = app.bots.iter().find(|b| b.id == id);
     let Some((bot, look)) = bot.zip(look(&app.bots, id)) else {
@@ -117,6 +122,12 @@ pub(super) fn mark(app: &App, t: &Theme, id: &str) -> Span<'static> {
     }
 }
 
+/// A bot's face where it stands still whatever the bot does: three cells,
+/// with its spark in the middle one.
+pub(super) fn face(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
+    vec![Span::raw(" "), mark(app, t, id), Span::raw(" ")]
+}
+
 /// The same of a bot at work, as over the reply it's writing now: spinning
 /// with the tick, as a working one does in lists.
 pub(super) fn mark_writing(app: &App, t: &Theme, id: &str) -> Span<'static> {
@@ -139,6 +150,7 @@ mod tests {
             id: id.into(),
             name: id.into(),
             description: String::new(),
+            face: forge_proto::Face { shape: 0, hue: 0 },
             status,
             run: None,
             card: None,

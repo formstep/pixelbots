@@ -55,8 +55,7 @@ impl Workplaces {
     }
 
     /// The project that what's asked in `place` is for: a card's own, a
-    /// project's chat its, and the lead's chat and a bot's page the main
-    /// one's.
+    /// project's chat its, and the lead's chat the main one's.
     pub fn asked_in(&self, conn: &Connection, place: &str) -> Result<String, StoreError> {
         let named = match Place::read(place) {
             Some(Place::Card(number)) => cards::get(conn, number)?.map(|card| card.project),

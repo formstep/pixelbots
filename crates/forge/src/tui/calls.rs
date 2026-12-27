@@ -4,6 +4,7 @@
 
 mod board;
 mod each;
+mod no;
 mod posts;
 mod project_files;
 mod projects;
@@ -17,10 +18,8 @@ use super::install::{self, TemplateCall, TemplateMsg};
 use super::knowledge::{KnowledgeCall, KnowledgeMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
-use super::not_done::WhatsMissing;
 use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
-use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
 use crate::cmd::{admin, mcp};
 use crate::launch;
@@ -28,14 +27,13 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MacSettings,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MacSettings,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
-    SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
-    SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
-    TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
+    SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams, StarterSuggestParams,
+    TemplateInstallParams, TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -100,8 +98,8 @@ fn unsent(request: &Request, why: String) -> Msg {
             id: *id,
             reply: Err(why),
         },
-        Request::WhatsMissing(answer) => Msg::WhatsMissingRefused {
-            answer: answer.clone(),
+        Request::SayNo { no, .. } => Msg::NoRefused {
+            no: no.clone(),
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
@@ -109,7 +107,6 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
-        Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadUsageOf(project) => Msg::UsageOf {
@@ -196,8 +193,8 @@ async fn call(
             };
             return Ok(Some(resolve(client, params).await));
         }
-        Request::WhatsMissing(answer) => {
-            return Ok(Some(whats_missing(client, factory, answer).await));
+        Request::SayNo { no, command } => {
+            return Ok(Some(no::say(client, factory, no, command).await));
         }
         Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
         Request::GitRestore(id) => {
@@ -236,11 +233,10 @@ async fn call(
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
-        Request::Setup(call) => Msg::Setup(setup(client, factory, call).await),
     }))
 }
 
-/// A call for a bot's Memory tab. Your text for a memory replaces its
+/// A call for a bot's memory. Your text for a memory replaces its
 /// text and keeps its tags; a new one has none.
 async fn memory(
     client: &Client,
@@ -407,25 +403,6 @@ async fn knowledge(
     }
 }
 
-/// A call for `/setup`; what forged refused is said as it said it.
-async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
-    let reply = match call {
-        SetupCall::List => client
-            .call(method::SETUP_LIST, SetupListParams { factory })
-            .await
-            .map(SetupMsg::Listed),
-        SetupCall::Start(bot) => client
-            .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
-            .await
-            .map(|s| SetupMsg::Started(s.run.bot)),
-        SetupCall::Later(bot) => client
-            .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
-            .await
-            .map(SetupMsg::Listed),
-    };
-    reply.unwrap_or_else(|e| SetupMsg::Failed(forge::text::clean(&e.to_string())))
-}
-
 /// A call for first launch's form. The folder you're in goes with each
 /// suggestion asked for, for forged to name the one it would read; once
 /// you've said yes, the folder you said yes to goes instead, and only that
@@ -520,7 +497,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
 
 /// A call for the factory's routines. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
-/// tab, where you asked.
+/// page, where you asked.
 async fn routines(client: &Client, factory: Option<String>, call: RoutineCall) -> RoutinesMsg {
     let asked = call.clone();
     routine_call(client, factory, call)
@@ -699,29 +676,6 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
     }
 }
 
-/// Say what's missing on a card that isn't done; a refusal gives your words
-/// back.
-async fn whats_missing(client: &Client, factory: Option<String>, answer: WhatsMissing) -> Msg {
-    let params = ApprovalResolveParams {
-        factory,
-        id: answer.id,
-        answer: GrantScope::Deny,
-        command: None,
-        words: Some(answer.words.clone()),
-    };
-    let taken: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
-    match taken {
-        Ok(_) => Msg::Answered {
-            id: answer.id,
-            reply: Ok(()),
-        },
-        Err(why) => Msg::WhatsMissingRefused {
-            answer,
-            why: why.to_string(),
-        },
-    }
-}
-
 /// Replace a skill change's text; its card shows the new text once
 /// `approval.edited` comes.
 async fn edit_text(
@@ -771,6 +725,8 @@ mod tests {
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
     use crate::tui::project_files::{ProjectFilesCall, ProjectFilesMsg};
+    use crate::tui::saying_no::{No, NoTo};
+    use forge_proto::GrantScope;
 
     #[test]
     fn what_never_left_says_so_where_it_was_asked() {
@@ -786,19 +742,24 @@ mod tests {
                 reply: Err(_)
             }
         ));
-        let answer = WhatsMissing {
-            id: 7,
-            card: 80,
+        let asked = crate::tui::not_done::tests::done_ask(7);
+        let no = No {
+            to: NoTo::of(&asked).expect("it takes words"),
             words: "the header".into(),
         };
+        let answer = Request::SayNo {
+            no: no.clone(),
+            command: None,
+        };
         assert!(matches!(
-            unsent(&Request::WhatsMissing(answer.clone()), String::new()),
-            Msg::WhatsMissingRefused { answer: kept, .. } if kept == answer
+            unsent(&answer, String::new()),
+            Msg::NoRefused { no: kept, .. } if kept == no
         ));
         let from_a_page = Outgoing {
-            channel: "@lead".into(),
+            channel: "all".into(),
             text: "split it".into(),
             about: Some(About::Knowledge),
+            bot: None,
         };
         for message in [from_a_page, Outgoing::in_chat("shop", "split it")] {
             assert!(matches!(

@@ -19,10 +19,6 @@ pub(super) struct Row {
     /// The stretches a click goes somewhere from, and where to: the column
     /// each starts at and its width.
     targets: Vec<(u16, u16, Target)>,
-    /// The bots it says the work of, by their ids.
-    bots: Vec<String>,
-    /// Whether it counts the bots that read for your `@all`.
-    readers: bool,
     /// Whether it's of a limit of yours that's reached.
     limit_reached: bool,
     /// The columns before its own text: marks, and what it's set in by.
@@ -106,6 +102,13 @@ impl Row {
         self
     }
 
+    /// The row on a ground `width` wide, behind all that's painted on it.
+    #[must_use]
+    pub fn over(mut self, width: u16, style: Style) -> Self {
+        self.fills.insert(0, (0, width, style));
+        self
+    }
+
     /// The row as part of `target`, which a click on it goes to.
     #[must_use]
     pub fn on(self, target: impl Into<Target>) -> Self {
@@ -124,20 +127,6 @@ impl Row {
     #[must_use]
     pub fn on_part(mut self, from: u16, width: u16, target: impl Into<Target>) -> Self {
         self.targets.push((from, width, target.into()));
-        self
-    }
-
-    /// The row as one that says what `bot` does.
-    #[must_use]
-    pub fn saying_work_of(mut self, bot: &str) -> Self {
-        self.bots.push(bot.into());
-        self
-    }
-
-    /// The row as the one that counts the bots reading for your `@all`.
-    #[must_use]
-    pub fn counting_readers(mut self) -> Self {
-        self.readers = true;
         self
     }
 
@@ -168,12 +157,6 @@ pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, ro
         };
         let own = column(usize::from(row.edge))..column(row.line.width());
         spots.note_text(y, own, row.broken);
-        for bot in &row.bots {
-            spots.note_bot(bot);
-        }
-        if row.readers {
-            spots.note_readers();
-        }
         if row.limit_reached {
             spots.note_limit_reached();
         }

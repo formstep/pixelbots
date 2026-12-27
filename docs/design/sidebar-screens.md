@@ -2,7 +2,7 @@
 
 Drawn by designer for card #194, from the nine drawings Onur accepted on 2026-12-26
 ([sidebar/](sidebar/README.md)). They decide; this says the same in cells, at every size, and settles
-what they left open. Card #196 builds it. The decision is
+what they left open. It's built (card #196). The decision is
 [ADR 58](../../forge/knowledge/adr/0058-places-at-the-left-and-their-views-on-top.md).
 
 It takes the place of these parts of older documents:
@@ -41,7 +41,9 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
   `◆ waiting` and the last three, which stay. Its last row counts the rest, `↓ 9 more`, with `asks you`
   at the right in the accent if a project out of view does.
 - **Nothing waits:** `◆ waiting` with a `muted` `◆` and no number. The narrow header then says nothing of it.
-- **No projects or no bots:** the heading isn't there either. Without a factory only `settings` is.
+- **No projects or no bots:** the heading isn't there either.
+- **Without a factory** only `factory` and `settings` are there. Forge starts on `factory`, with the form that makes one
+  in the page and no views over it: `⏎` puts the keys in the form, `esc` takes them out and keeps what's filled in.
 - **Styles:** headings and the factory's name `muted`. The lit row has the `panel` background over its 29
   cells, `›` in the accent and its name `strong`. The number and `◆ asks you` are in the accent. The line is
   drawn as the edge between two panes is today.
@@ -181,11 +183,13 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │   unassigned                                                                                                  #71 Log in with a code
                              │                                                                                                               ▙█▟ developer
                              │   #105 Remember the last
-                             │        printer                                                                                                ↓ 13 more
-                             │   ▚█▞ mobile
+                             │        printer                                                                                                #13 Long done
+                             │   ▚█▞ mobile                                                                                                  unassigned
                              │
-                             │   ↓ 3 more
-[3 blank rows]
+                             │   #106 An idea                                                                                                #12 Long done
+                             │   unassigned                                                                                                  unassigned
+                             │
+                             │   ↓ 2 more                                                                                                    ↓ 11 more
                              ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                              │
                              │   Write to shop · @ a bot · / commands
@@ -195,8 +199,8 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 
 - **A long title wraps** onto a second row, under its first word. That settles the open point at 160 columns:
-  a card is a row taller, nothing is cut, and the drawing's eight cards still fit. Without blank rows between
-  the cards a title has one row where its column wouldn't fit otherwise, as today.
+  a card is a row taller, nothing is cut, and a column counts only the cards that don't fit. Without blank
+  rows between the cards a title has one row where its column wouldn't fit otherwise, as today.
 - **The columns** share the page's width as they do today: at least 24 cells each and at most 40, 3 blank
   cells before a card's words and 1 after. A column without cards isn't there.
 - **A card's second row** is the face, 1 cell, and its state, or its bot's name where it has none.
@@ -228,7 +232,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ────────────────────────────────────────────────────────────
    Then start #88 as soon as #83 is in▏
 ────────────────────────────────────────────────────────────
-   ⏎ send to shop   esc then ←/→ view                ● on
+   ⏎ send to shop   esc then ←/→ view       ● Forge is on
 ```
 80×24
 ```
@@ -331,8 +335,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **The bars stay,** though the drawing in a browser has none: `│` before each row of a bot's words, `▌` before
   each of yours (spec §8.4, §17.1). A bot could write a line that looks like yours or Forge's without them.
 - **No clock** after a name, as drawn. It's there with `/details`.
+- **A short chat ends at the prompt:** its blank rows are above the first message. That holds for a project's chat
+  and the factory's. A card's page and the welcome form start at the top. From 30 rows up one blank row stands
+  between the last message and the prompt's rule.
 - **Everything else** in a chat is as it's built: Forge's lines, asks, folds, `↑ previous message`.
-- **Empty:** the page is blank, and the prompt says `Write to shop · @ a bot · / commands`.
+- **Empty:** `Nothing here yet.`, `muted`, where `loading…` stood, and the prompt says
+  `Write to shop · @ a bot · / commands`. An ask, a form or a bot at work takes its place.
 
 ## 3. A bot's work
 
@@ -352,8 +360,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    │ The payment sandbox answered 503 three times. I
    │ stopped there, and nothing was charged.
      · 1 edit · 4 commands · × 1 failed
-   ↓ 13 more
 
+   ↓ 13 more
 ────────────────────────────────────────────────────────────
    Write to developer in the factory's chat
 ────────────────────────────────────────────────────────────
@@ -417,7 +425,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Write to developer in the factory's chat · it reads it when its run ends
+                             │   Write to developer in the factory's chat · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   v details                                        ● Forge is on
 ```
@@ -458,7 +466,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   the name have a row of their own, and the list starts at the margin.
 - **A row** is at most 100 cells wide: number and title at the left, state at the right. A title that doesn't
   fit is cut with `…`, never its number or the state.
-- **Its cards** are those assigned to it, and the one its run is on if that's somebody else's.
+- **Its cards** are those assigned to it, and the one its run is on if that's somebody else's. A run that
+  only answers in a card's comments counts too: the card has one row, with that run's state and words until
+  it ends. A card that isn't loaded is its number alone, never `chat`.
 - **Their order:** projects with work under way first, then as in the sidebar. In a project: at work; what
   failed, asks you or is finished; ready; backlog; then the three done last and `↓ 6 more`, which `⏎` opens.
 - **Under a card at work:** the bot's last message behind `│`, what the run did, and its newest command. Under a
@@ -467,11 +477,16 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **Work without a card** stands as a row too: `chat`, or the routine's name, under its project or `factory`.
 - **A page that doesn't fit** counts the cards below in its last row, and scrolls with the lit card.
 - **Styles:** project names, done cards, `·` and `$` rows `muted`; numbers underlined; states as on the board.
+- **While the cards aren't read** the runs that go on are there, and under them, after a blank row, why the cards
+  aren't, in the board's words (`loading…`). `↓ N more` doesn't count it; with the last run lit it's in view.
 - **Nothing yet:** `What developer works on stands here.`, `muted`, beside the face.
 - **The prompt** writes in the factory's chat, and Forge puts `@developer` before your words there. The answer
   stands there too, and the prompt's rule says so once sent: `developer is on it · its answer is in the
   factory's chat`. `it reads it when its run ends` is there only while it works, and goes first where it
   doesn't fit; then `@ another bot` goes. The place never goes.
+- **A run in an old chat with one bot** leads to the bot's page: from Waiting the footer says `⏎ open developer`, and
+  `work` opens with that run's row lit if it has one. An interrupted run's row reads like a failed one, with the
+  state `interrupted`. `/memory developer` opens that bot's `memory`.
 
 ## 4. Waiting
 
@@ -484,13 +499,13 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        $ cargo test --workspace --locked
        in       ~/code/shop
        reason   check the export
-       as you, on this Mac
+       as       you, on this Mac
        1  allow once
        2  allow for this run · recommended
        3  always allow `cargo test …` for qa, on this Mac
        4  always allow, and share with the team ·
           proposes qa's bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
        ↓ 2 more
 ────────────────────────────────────────────────────────────
@@ -507,12 +522,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        $ cargo test --workspace --locked
        in       ~/code/shop
        reason   check the export
-       as you, on this Mac
+       as       you, on this Mac
          1  allow once
          2  allow for this run · recommended
          3  always allow `cargo test …` for qa, on this Mac
          4  always allow, and share with the team · proposes qa's bot.toml
-         n  deny
+         n  deny · say why if you like
          e  edit the command first
 
    ▜█▛ reviewer · shop · #80 Refund a part of an order
@@ -533,12 +548,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    shop           ◆ asks you │       $ cargo test --workspace --locked
    checkout       ◆ asks you │       in       ~/code/shop
    mobile till               │       reason   check the export
-                             │       as you, on this Mac
+                             │       as       you, on this Mac
    bots                      │         1  allow once
    ▟█▙ lead                  │         2  allow for this run · recommended
    ▙█▟ developer             │         3  always allow `cargo test …` for qa, on this Mac
    ▚█▞ mobile                │         4  always allow, and share with the team · proposes qa's bot.toml
-   ▛█▜ qa                    │         n  deny
+   ▛█▜ qa                    │         n  deny · say why if you like
    ▜█▛ reviewer              │         e  edit the command first
    ▛▀▜ designer              │
                              │   ▜█▛ reviewer · shop · #80 Refund a part of an order
@@ -553,8 +568,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │   ▛▀▜ designer · checkout · #40 Apple Pay on the web
                              │       ◆ asks you
                              │       │ Which button goes on the cart page?
-                             │         1  black, as Apple's guide shows it
-                             │         2  white with an outline, as the other buttons
+                             │         y  seen
+                             │         n  dismiss it
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │   Write to qa about #85 · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
@@ -578,12 +593,24 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   alone, and opens whole once lit. Those without room for that are counted: `↓ 2 more`, `↑ 1 more`.
 - **A lit ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
   more lines · forge approval show 7`.
+- **The wheel** opens the next ask that isn't whole, and lights none. The lit one takes keys only while it's whole in
+  view. An answer or `⏎` before that only brings it back.
 - **What an ask holds is what its card shows today,** no less: the command, its folder and secrets, warnings after
   `!`, the files a finished card changed, and every row of what `y` does.
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the
   sidebar a digit does nothing. A new ask in the place of one that went takes no key for a moment, as today.
+- **While the keys are in the sidebar** no ask is lit: no `›`, no panel, the answers' keys `muted`, and the footer says
+  `⏎ answer`.
 - **`⏎`** opens the lit ask's card, or the chat it stands in: `⏎ open shop's chat`. It gives no answer.
+- **The prompt** writes where the ask stands, and Forge puts `@qa` before your words unless you name another bot:
+  `Write to qa about #85 · @ another bot`, and without a card `Write to qa in shop's chat · @ another bot`. What
+  waits for no single bot has `Write to lead · @ another bot`.
+- **Each ask has its own draft,** as each bot's page has. If the ask goes while you write, the prompt stays about it
+  until you send or leave it. Otherwise the draft moves to where it would have gone, with `@qa` written out, under
+  any draft there, and the prompt's rule says `your draft is on #85`.
+- **A mention in an old chat with one bot** shows its message whole above its answers, or `× its message can't be
+  read: ‹why›`.
 - **Nothing waits:** `Nothing waits for you.`, and the prompt says `Write to lead · @ another bot`.
 
 ## 5. The factory's chat
@@ -609,7 +636,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ────────────────────────────────────────────────────────────
    Yes, make it▏
 ────────────────────────────────────────────────────────────
-   ⏎ send to lead   esc then ←/→ view                ● on
+   ⏎ send to lead   esc then ←/→ view       ● Forge is on
 ```
 80×24
 ```
@@ -700,7 +727,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   `done lately`, and a last group `factory` with `routines`, `connections`, `runs` and `log`. The rows `bots` and
   `usage` leave that group: each bot has its page, and usage its view. A used-up budget still stands under
   `needs a look`, and `⏎` on it opens `used`. The keys stay (`space`, `r`, `^c`, `p`).
-- **`used`** is the usage page.
+- **`used`** is the usage page, at most 100 cells wide.
 
 ## 6. The places, under 110 columns
 
@@ -798,6 +825,17 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 - **At the right** only `● Forge is on`, or what's wrong in its place. How many bots work is no longer said there.
 - **Where it doesn't fit,** hints you can do without go first, then the state shortens to `● on`, then an ask's
   answers go, then the other keys from the end. `esc projects and bots` is `esc back` where that saves a key.
+  In the places under 110 columns the state shortens before `^o what waits` goes. In a chat `@ a bot` and `# a card`
+  go first.
+- **In the sidebar and on a page's views** the footer has the hints drawn here and no others. `alt+⏎` and
+  `↑ reuse…` are only in `/help`. In the page it has the page's keys, without `←/→ screens`, `⇧tab hide`, `/`, `!` and
+  `^q`; `esc` is always there: `esc projects and bots` from 110 columns, `esc back` under that.
+- **`⏎` says what it goes into,** by the page: `cards`, `write`, `answer`, `files`, `documents`, `settings`,
+  `memories`, `activity`, and `read` where a text doesn't fit. Where there's nothing to go into it isn't named.
+- **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right
+  after `⏎ send to …`, while there's something to stop.
+- **What a key on a card came to** is left on the prompt's rule until the next key: `── #64 · ready ──` in `muted`,
+  or `×` and why in `bad`. The words are cut, never the number. A hidden prompt shows for as long as it says this.
 
 ## Without colour
 
@@ -841,9 +879,9 @@ sidebar and in the prompt (where you are, and where your words go).
 - **Not drawn here:** a bot's `instructions`, `permissions` and `skills`. Forge can't send them to the terminal
   yet, so until that's built a bot's header is `work · memory`.
 
-## What other documents say once this is built
+## What other documents say since it's built
 
-These texts go in with #196, as it's built, since those documents say what Forge is today.
+These texts went in with #196, a few of them with more words, and those documents say what holds now.
 
 ### PRODUCT.md
 

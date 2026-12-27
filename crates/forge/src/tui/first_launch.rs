@@ -15,7 +15,7 @@ use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
 use crate::tui::composer::{Edit, Writing};
 use crate::tui::keys::held;
 use crate::tui::messages::{Author, Entry};
-use forge::text::one_line;
+use forge::text::{clean, one_line};
 use forge_proto::{BotInfo, LEAD_CHAT, StarterAdded, StarterBot, StarterSuggestions};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::BTreeMap;
@@ -25,7 +25,7 @@ use std::time::Instant;
 #[derive(Debug, Clone)]
 pub struct LaunchForm {
     pub step: Step,
-    /// The lead's name, if it was the only bot when the form opened.
+    /// The lead's id, if it was the only bot when the form opened.
     pub alone: Option<String>,
     /// The folder forged would read, as it named it.
     pub folder: Option<String>,
@@ -231,16 +231,18 @@ impl App {
 
     /// The factory's bots, loaded.
     pub(crate) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
+        let places = self.places();
         self.bots = bots;
-        let mut effects = self.lead_known();
+        let mut effects = self.leave_place_gone(&places);
+        effects.extend(self.lead_known());
         effects.extend(self.offer_launch());
         effects
     }
 
-    /// The lead's name, if it's the factory's only bot.
+    /// The lead's id, if it's the factory's only bot.
     fn lead_alone(&self) -> Option<String> {
         let lead = self.lead().filter(|_| self.bots.len() == 1)?;
-        Some(self.shown_as(lead))
+        Some(clean(lead))
     }
 
     /// Open the form, once, if the lead is the only bot and nothing has been
@@ -271,8 +273,8 @@ impl App {
 
     /// Whether the form takes what you type as your answer.
     pub(super) fn launch_writing(&self) -> bool {
-        self.launch_form()
-            .is_some_and(|f| f.step == Step::Answering)
+        let form = self.launch_form().filter(|_| !self.out_of_the_page());
+        form.is_some_and(|form| form.step == Step::Answering)
     }
 
     pub(crate) fn starter_msg(&mut self, msg: StarterMsg) -> Vec<Effect> {
@@ -284,14 +286,13 @@ impl App {
                 }
                 let n = done.bots.len();
                 self.note(&format!(
-                    "Added {}. {} in the factory's bots/ folder, yours to change.{}",
+                    "Added {}. {} in the factory's bots/ folder, yours to change.",
                     done.bots.join(", "),
                     if n == 1 {
                         "Its files are"
                     } else {
                         "Their files are"
-                    },
-                    forge::setups::waiting(&done.setups, "/setup")
+                    }
                 ));
                 vec![
                     Effect::Request(Request::LoadBots),

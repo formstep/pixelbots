@@ -8,12 +8,12 @@ use super::app::Part;
 use super::dialog::form::Line as FormLine;
 use super::factory;
 use super::folds;
-use super::project::At;
+use super::places::{Place, View};
 use super::settings::lines::Line;
-use super::tabs::Tab;
 use super::waiting::Item;
+use super::work;
 use ratatui::layout::{Position, Rect};
-use std::cell::{Cell, Ref, RefCell};
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 /// What a click on a part of the screen goes to. It names the thing and
@@ -21,12 +21,12 @@ use std::ops::Range;
 /// you clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A tab of the header.
-    Tab(Tab),
+    /// A place of the sidebar.
+    Place(Place),
+    /// A view of the place you're in, in the header.
+    View(View),
     /// What waits on you: the count in the header.
     Waiting,
-    /// The chat of the bot whose memory is shown, from its page tabs.
-    BotChat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
     /// A project's file named in a chat, by its number: it opens.
@@ -67,8 +67,6 @@ pub enum Listed {
     /// A line of the factory page's list.
     Factory(factory::Item),
     Item(Item),
-    /// A row over a project's cards.
-    Row(At),
     /// A column of a project's cards, from the left.
     Column(usize),
     Card(u64),
@@ -80,8 +78,8 @@ pub enum Listed {
     /// An event in the log, by its sequence number.
     Event(i64),
     Memory(i64),
-    /// A project of the page of them all, by its name.
-    Overview(String),
+    /// Something a bot works on.
+    Work(work::Item),
     Setting(Line),
 }
 
@@ -105,6 +103,8 @@ pub enum Pane {
     Completions,
     /// What you write, at the foot of the screen.
     Prompt,
+    /// The sidebar.
+    Places,
 }
 
 /// A list longer than its place on the screen can be.
@@ -121,12 +121,13 @@ pub enum List {
     Knowledge,
     Log,
     Memories,
-    /// The projects of the page of them all.
-    Overview,
+    /// The projects and the bots of the sidebar.
+    Places,
     /// The files of the open project.
     ProjectFiles,
     Runs,
-    Waiting,
+    /// What a bot works on.
+    Work,
 }
 
 /// How a row of words came of the one above it, too long for its width.
@@ -152,11 +153,6 @@ pub struct Spots {
     clicks: RefCell<Vec<(Rect, Target)>>,
     panes: RefCell<Vec<(Rect, Pane)>>,
     texts: RefCell<Vec<Text>>,
-    /// The bots of which the screen says what they do, by id.
-    bots: RefCell<Vec<String>>,
-    /// Whether the chat's line that counts those reading for your `@all` is
-    /// in view.
-    readers: Cell<bool>,
     /// Whether the row of a limit of yours that's reached is in view.
     limit_reached: Cell<bool>,
     /// The first row each list showed.
@@ -169,8 +165,6 @@ impl Spots {
         self.clicks.borrow_mut().clear();
         self.panes.borrow_mut().clear();
         self.texts.borrow_mut().clear();
-        self.bots.borrow_mut().clear();
-        self.readers.set(false);
         self.limit_reached.set(false);
     }
 
@@ -182,27 +176,6 @@ impl Spots {
     /// Whether what's drawn so far says that a limit of yours is reached.
     pub fn says_limit_reached(&self) -> bool {
         self.limit_reached.get()
-    }
-
-    /// The screen counts the bots that read for your `@all` in the open
-    /// chat.
-    pub fn note_readers(&self) {
-        self.readers.set(true);
-    }
-
-    /// Whether what's drawn so far counts them.
-    pub fn counts_readers(&self) -> bool {
-        self.readers.get()
-    }
-
-    /// The screen says what `bot` does.
-    pub fn note_bot(&self, bot: &str) {
-        self.bots.borrow_mut().push(bot.into());
-    }
-
-    /// The bots of which what's drawn so far says what they do.
-    pub fn bots(&self) -> Ref<'_, [String]> {
-        Ref::map(self.bots.borrow(), Vec::as_slice)
     }
 
     pub fn note(&self, area: Rect, target: impl Into<Target>) {

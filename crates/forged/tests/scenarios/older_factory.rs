@@ -21,6 +21,7 @@ const AS_BEFORE: &str = "
     DROP TABLE card_checkouts;
     DROP TABLE card_arrivals;
     DROP TABLE cards_held;
+    DROP TABLE bot_faces;
     ALTER TABLE messages DROP COLUMN news;
     ALTER TABLE messages DROP COLUMN limit_resets_at;
     ALTER TABLE runs DROP COLUMN limit_over_at;
@@ -29,7 +30,13 @@ const AS_BEFORE: &str = "
     ALTER TABLE file_changes DROP COLUMN added;
     ALTER TABLE file_changes DROP COLUMN removed;
     ALTER TABLE run_steps DROP COLUMN result;
-    ALTER TABLE runs DROP COLUMN setup;
+    CREATE TABLE setups (
+        bot TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'started', 'done')),
+        run_id TEXT REFERENCES runs(id),
+        added_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
     PRAGMA user_version = 40;
 ";
 

@@ -73,6 +73,7 @@ mod tests {
     use crate::tui::app::Msg;
     use crate::tui::app::tests::{message, posted};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
+    use crate::tui::keys::tests::in_shop;
 
     /// forged's whole notice of ask 7; the TUI shows what it asks instead.
     const ASKED: &str = "developer asks to run `cargo test` (reason: check my fix). It waits for \
@@ -93,10 +94,10 @@ mod tests {
         ApprovalNotice::Answers { id }
     }
 
-    /// Forge's notice in the lead's chat about run #1, saying which approval
+    /// Forge's notice in `shop`'s chat about run #1, saying which approval
     /// it asks or answers, if any.
     fn notice(app: &mut App, seq: i64, text: &str, about: Option<ApprovalNotice>) {
-        let mut m = message(seq, "all", "forge", "forge", text);
+        let mut m = message(seq, "shop", "forge", "forge", text);
         m.run_id = Some("run-1".into());
         m.approval = about;
         app.update(posted(seq, &m));
@@ -109,17 +110,23 @@ mod tests {
 
     #[test]
     fn an_ask_on_a_card_isnt_said_twice() {
-        let mut app = App::default();
+        let mut app = in_shop();
         asked(&mut app, 1);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         assert_eq!(app.notice(0), None, "the card says it");
     }
 
     #[test]
     fn an_ask_you_just_answered_doesnt_come_back_as_waiting() {
-        let mut app = App::default();
+        let mut app = in_shop();
         asked(&mut app, 1);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         app.asks.answer(7);
         assert!(app.card().is_none(), "the card went with the answer");
         assert_eq!(app.notice(0), None, "forged's reply is on its way");
@@ -127,28 +134,27 @@ mod tests {
 
     #[test]
     fn budget_and_trust_asks_on_a_card_arent_said_twice_either() {
-        let mut app = App::default();
+        let mut app = in_shop();
         notice(
             &mut app,
             1,
             &format!("{BUDGET} (approval 5)."),
             Some(asks(5, BUDGET)),
         );
-        show(&mut app, vec![budget_ask(5, "all")]);
+        show(&mut app, vec![budget_ask(5, "shop")]);
         assert_eq!(app.notice(0), None, "the card says it");
-        app.asks.put_off(5);
-        assert_eq!(
-            app.notice(0),
-            Some(format!("{BUDGET} · waits for you · /asks shows it"))
-        );
     }
 
+    /// One card is on screen at a time.
     #[test]
-    fn an_ask_put_off_keeps_a_line_that_says_how_to_get_it_back() {
-        let mut app = App::default();
+    fn an_ask_behind_another_has_a_line_that_says_what_shows_it() {
+        let mut app = in_shop();
         asked(&mut app, 1);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        app.asks.put_off(7);
+        let first = ask(6, "shop", "cargo fmt", &["cargo fmt"]);
+        show(
+            &mut app,
+            vec![first, ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         assert_eq!(
             app.notice(0).as_deref(),
             Some("developer asks to run `cargo test` · waits for you · /asks shows it")
@@ -157,7 +163,7 @@ mod tests {
 
     #[test]
     fn an_answered_ask_is_one_line_with_the_answer() {
-        let mut app = App::default();
+        let mut app = in_shop();
         asked(&mut app, 1);
         notice(
             &mut app,
@@ -175,7 +181,7 @@ mod tests {
 
     #[test]
     fn budget_and_trust_answers_are_answers_too() {
-        let mut app = App::default();
+        let mut app = in_shop();
         notice(&mut app, 1, BUDGET, Some(asks(5, BUDGET)));
         notice(
             &mut app,
@@ -184,12 +190,12 @@ mod tests {
             Some(answers(5)),
         );
         // A trust ask belongs to no run.
-        let mut trusting = message(3, "all", "forge", "forge", "(the trust ask)");
+        let mut trusting = message(3, "shop", "forge", "forge", "(the trust ask)");
         trusting.approval = Some(asks(6, "`bots/developer/bot.toml` changed outside Forge"));
         app.update(posted(3, &trusting));
         let mut trusted = message(
             4,
-            "all",
+            "shop",
             "forge",
             "forge",
             "You trusted it; it applies now.",
@@ -211,7 +217,7 @@ mod tests {
 
     #[test]
     fn an_ask_that_ended_without_your_answer_still_shows() {
-        let mut app = App::default();
+        let mut app = in_shop();
         asked(&mut app, 1);
         notice(&mut app, 2, "run #1 was cancelled", None);
         assert_eq!(app.notice(0).as_deref(), Some(CARGO_TEST));
@@ -219,7 +225,7 @@ mod tests {
 
     #[test]
     fn an_answer_to_another_ask_of_the_run_doesnt_hide_this_one() {
-        let mut app = App::default();
+        let mut app = in_shop();
         asked(&mut app, 1);
         notice(&mut app, 2, "You allowed `ls` once.", Some(answers(8)));
         show(&mut app, vec![trust_ask(9, forge_proto::TrustChange::New)]);
@@ -228,7 +234,7 @@ mod tests {
 
     #[test]
     fn what_an_ask_asks_is_cleaned_like_its_text() {
-        let mut app = App::default();
+        let mut app = in_shop();
         let what = "developer asks to run `\u{1b}]0;title\u{7}ls`";
         notice(&mut app, 1, what, Some(asks(7, what)));
         assert_eq!(app.notice(0).as_deref(), Some("developer asks to run `ls`"));
@@ -236,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_notice_is_never_read_for_what_it_asks() {
-        let mut app = App::default();
+        let mut app = in_shop();
         // Words that look like ask 7, its card on screen: they aren't one.
         notice(&mut app, 1, ASKED, None);
         notice(
@@ -246,7 +252,10 @@ mod tests {
             None,
         );
         notice(&mut app, 3, "You allowed `cargo test` once.", None);
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         assert_eq!(app.notice(0).as_deref(), Some(ASKED));
         assert_eq!(
             app.notice(1).as_deref(),

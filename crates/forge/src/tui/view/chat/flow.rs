@@ -125,8 +125,18 @@ struct Placed {
     yours: bool,
 }
 
+/// Where rows that don't fill their pane stand in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Short {
+    #[default]
+    AtTheTop,
+    /// Over the prompt, the blank rows above them.
+    AtTheEnd,
+}
+
 #[derive(Default)]
 pub(super) struct Flow {
+    short: Short,
     rows: Stack,
     blocks: Vec<Placed>,
     /// The lines that count what a run did, each with its row.
@@ -179,6 +189,14 @@ impl Flow {
         Self {
             rows: rows.into(),
             ..Self::default()
+        }
+    }
+
+    /// The same rows, which end at the prompt also where they're few.
+    pub fn at_the_end(self) -> Self {
+        Self {
+            short: Short::AtTheEnd,
+            ..self
         }
     }
 
@@ -243,9 +261,14 @@ impl Flow {
         })
     }
 
-    /// The top row of a pane `height` rows tall at the newest message.
+    /// The top row of a pane `height` rows tall at the newest message;
+    /// negative for the blank rows above those that end at the prompt.
     fn last(&self, height: usize) -> isize {
-        signed(self.rows.len().saturating_sub(height))
+        let last = signed(self.rows.len()) - signed(height);
+        match self.short {
+            Short::AtTheTop => last.max(0),
+            Short::AtTheEnd => last,
+        }
     }
 
     /// The top row at `place`; negative for blank rows above the first. A
@@ -430,7 +453,8 @@ impl Flow {
     /// its row, above the first one or under the last, if `place` has any.
     pub fn without_blanks(&self, place: &Place, height: usize) -> Option<Place> {
         let top = self.top(place, height);
-        let filled = top.clamp(0, self.last(height));
+        let last = self.last(height);
+        let filled = top.clamp(last.min(0), last);
         (top != filled).then(|| self.place(filled, height))
     }
 

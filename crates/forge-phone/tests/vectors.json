@@ -1,0 +1,107 @@
+{
+  "about": [
+    "What forge-phone writes for given values (docs/spec-relay.md §4.4, §4.5, §6.2), for the Rust tests and the Swift package's.",
+    "They were worked out apart from the Rust, from the spec's words. Bytes are hex; an approval's id is a text, as it may need 64 bits.",
+    "A refused code says why in the words the app shows."
+  ],
+  "codes": [
+    {
+      "text": "FORGE1:AAAQEAYEAUDAOCAJBIFQYDIOB5NHU6GMUSQPIIGZXRRLWZU4HQTVTY47OI6TVYINZPQPBAK2A7WNIEARCIJRIFIWC4MBSGQ3DQOR4HY7MZXXEZ3FFVZGK3DBPEXGK6DBNVYGYZJOO5XXE23FOJZS4ZDFOY",
+      "place": "000102030405060708090a0b0c0d0e0f",
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "secret": "101112131415161718191a1b1c1d1e1f",
+      "relay": "forge-relay.example.workers.dev",
+      "door": "20343855f4998bed58a5bb058cf79fcd"
+    },
+    {
+      "text": "FORGE1:77777777777777777777777775NHU6GMUSQPIIGZXRRLWZU4HQTVTY47OI6TVYINZPQPBAK2A7WNIAAAAAAAAAAAAAAAAAAAAAAAAAAONRXWGYLMNBXXG5B2HA3TQNY",
+      "place": "ffffffffffffffffffffffffffffffff",
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "secret": "00000000000000000000000000000000",
+      "relay": "localhost:8787",
+      "door": "1138943875b2b5a359fa0494bf15eba6"
+    },
+    {
+      "text": "FORGE1:AAAQEAYEAUDAOCAJBIFQYDIOB5NHU6GMUSQPIIGZXRRLWZU4HQTVTY47OI6TVYINZPQPBAK2A7WNIEARCIJRIFIWC4MBSGQ3DQOR4HYEMEXGEYY",
+      "place": "000102030405060708090a0b0c0d0e0f",
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "secret": "101112131415161718191a1b1c1d1e1f",
+      "relay": "a.bc",
+      "door": "20343855f4998bed58a5bb058cf79fcd"
+    }
+  ],
+  "refused": [
+    {
+      "text": "https://forge.example",
+      "says": "this isn't a pairing code of Forge; one starts with FORGE1:"
+    },
+    {
+      "text": "FORGE2:AAAQ",
+      "says": "this pairing code is of another version; update the app and Forge on the Mac"
+    },
+    {
+      "text": "FORGE1:AAAQ1",
+      "says": "a pairing code has only the letters A to Z and the digits 2 to 7, not '1'"
+    },
+    {
+      "text": "FORGE1:AAAQEAYEAUDAOCAJ",
+      "says": "this pairing code is too short; a part of it is missing"
+    },
+    {
+      "text": "FORGE1:AAAQEAYEAUDAOCAJBIFQYDIOB5NHU6GMUSQPIIGZXRRLWZU4HQTVTY47OI6TVYINZPQPBAK2A7WNIEARCIJRIFIWC4MBSGQ3DQOR4HYEMEXGEYYA",
+      "says": "this pairing code doesn't end where it says; it was cut or has more after it"
+    }
+  ],
+  "digits": [
+    {
+      "mac": "3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "connection": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "answer": "3059301306072a8648ce3d020106082a8648ce3d030107034200047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1",
+      "secret": "101112131415161718191a1b1c1d1e1f",
+      "digits": "236637"
+    },
+    {
+      "mac": "3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "connection": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "answer": null,
+      "secret": "101112131415161718191a1b1c1d1e1f",
+      "digits": "307283"
+    },
+    {
+      "mac": "3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+      "connection": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "answer": "3059301306072a8648ce3d020106082a8648ce3d030107034200047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1",
+      "secret": "00000000000000000000000000000011",
+      "digits": "030177"
+    }
+  ],
+  "answers": [
+    {
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "factory": "acme",
+      "approval": "812",
+      "answer": "once",
+      "shown": "e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e2",
+      "request_id": "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e77",
+      "message": "666f7267652d70686f6e6520616e73776572207631005a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4000461636d65000000000000032c01e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e20193e0c27d4b7a109c3e5b1f0a6d2e77"
+    },
+    {
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "factory": "acme",
+      "approval": "812",
+      "answer": "deny",
+      "shown": "e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e2",
+      "request_id": "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e77",
+      "message": "666f7267652d70686f6e6520616e73776572207631005a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4000461636d65000000000000032c00e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e20193e0c27d4b7a109c3e5b1f0a6d2e77"
+    },
+    {
+      "mac": "5a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd4",
+      "factory": "café",
+      "approval": "18446744073709551615",
+      "answer": "once",
+      "shown": "e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e2",
+      "request_id": "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e77",
+      "message": "666f7267652d70686f6e6520616e73776572207631005a7a78cca4a0f420d9bc62bb669c3c2759e39f723d3ae10dcbe0f0815a07ecd40005636166c3a9ffffffffffffffff01e5d29671b7b79b4c02c88115fd266826390e8ca9881ea5cafce0ac168e2bf6e20193e0c27d4b7a109c3e5b1f0a6d2e77"
+    }
+  ]
+}

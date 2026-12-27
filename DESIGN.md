@@ -98,7 +98,7 @@ muted and whole, never underlined: only a card's number opens. Each line the bot
 Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup;
 a mention's message is a message, not an ask, and is drawn as one.
 
-A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
+A line of a message is at most 100 cells wide. Sentences start with a capital; labels, views and
 keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out, or
 a long run of blanks (`⋯ 400 blanks`).
 
@@ -109,36 +109,39 @@ Space is counted in cells across and rows down.
 - **One left edge.** Every screen has 3 blank cells at its left and right, the header and the footer
   too, and a pane's text starts on that column (`view::MARGIN`).
 - **A list's selected row** is lit from edge to edge of its pane. Its mark `›` stands in the margin, 1
-  cell in, never against the lit edge. In a panel (the ask card, Waiting's list) the marks stand on
+  cell in, never against the lit edge. In a panel (an ask) the marks stand on
   the text's edge instead, and what isn't marked keeps their 2 cells blank.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
-- **A project's page** has its name, the rows `chat`, `files` (once it has some) and `about` with what's in
-  them, then its cards in columns. The project's and the columns' names are bold, the rows' names muted. The row or the card
-  the keys are on is lit.
+- **The sidebar** is 29 cells and its line, at the left from 110 columns; the page has the rest. Its marks are in
+  cell 1, its words start in cell 3, and what stands at the right ends in cell 27. One blank row stands between
+  its groups while all of it fits. The place you're on is on the panel's color with `›`, its name in bold. Under
+  110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `bots`, `routines` and `used`. A routine too long for its row breaks after a `·` and goes on 2 cells
   further in, so the next one's name stands out.
-- **The columns** share every cell of the width, up to 40 each, the first ones taking what an even split
+- **The columns** share every cell of the page's width, up to 40 each, the first ones taking what an even split
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
   column does: inside its own lit card, and clear of one lit in the next column. A column without cards
   isn't there. Those out of view are named in a muted row over the others, with their counts, on the side
   where they are. A title takes up to two rows. Where the screen has no blank rows between its parts, it does
-  so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Ask Travis for a card`. An open card's facts name only what it has: no
+  so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Write to shop for a first card`. An open card's facts name only what it has: no
   priority while it's normal, no missing description.
-- **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
-  below, and a list too long for its place counts the rest in its last row, as a form's does.
+- **Waiting** has the asks under each other, oldest first, a blank row between them. Each is whole, or its first row
+  alone where it doesn't fit under the lit one. Only the lit one is on a panel and has its answers' keys in the
+  accent. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
+  at any size.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. With details, its path is there too.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why.
-- **Two panes side by side:** a list with what's selected in it beside it. Space is
+- **Two panes side by side,** where the page has 110 columns: a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. Without color it's a line.
-- **The chat** has a margin of 3 cells on each side. At the top of a project's stands whose it is
-  (`shop · chat`), at the top of another bot's its name and what it does, on two rows at most. One blank row stands between blocks: a message
+- **The chat** has a margin of 3 cells on each side. A chat shorter than its page ends at the
+  prompt, with the blank rows above it; a card's page starts at the top. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
   name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
   message one blank row stands around a fenced block, above a heading and wherever the bot left some;
@@ -154,8 +157,9 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under what stands at its top too. The factory
-  page has one between its groups. The prompt has one
+  and in the chat an ask that needs it has the blank row under what stands at its top too. Every page but
+  a chat, a card's and the settings then has a blank first row, on both sides where it has two panes, and
+  `activity` has one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24.
@@ -171,23 +175,19 @@ column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** from the margin the lead's tab by its spark and its name, the other tabs, **◆ N waiting**
-  with a muted `^o` beside it while something waits, but not on the lead's own tab, and the factory. The
-  factory page and settings have the main project after it. A project's pages name it at their
-  top. Where it doesn't all fit, these go in this order: `^o`, the project, the factory's name (cut to 8
-  columns, then gone; the factory page has it over its list instead), one of the two columns between the
-  tabs, the lead's name (cut to 8), the word `waiting`. The number never goes. `^o` is back where
-  something that went leaves it room, and the tabs never move for it.
-- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
-  is on · 1 bot working`, without the count where the page shows the line of each bot that works, or
-  the chat's line counts those that read for your `@all`. It names no key that what's selected
-  doesn't take, nor what the page says already: an empty composer names `@`, `/` and `!`, and the
-  header counts what waits. On a page with a prompt under it `tab ask` comes right after the keys
-  that move, so 80 columns keep it. Where they don't all fit, `⇧tab hide` goes before anything else,
-  as Settings has a line for it. Then the hints you can do without go (`o its message`, or `tab
-  pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all at
-  once, as its card has each by its key, then the other keys, from the end.
-- **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
+- **Header:** the views of the place you're on, 3 cells between them, the current one over a `━` in the accent. A
+  place without views has none beside the sidebar. Where the sidebar is hidden the place's name stands first, in
+  bold, the views have 2 cells between them, and **◆ N waiting** is at the right with a muted `^o`. Where it doesn't
+  all fit, these go in this order: `^o`, the word `waiting`, one of the two cells between views, the name, which
+  the page then says in its first row. The number never goes.
+- **Footer:** one row across the terminal, the keys that work now, how to move first, then how Forge is doing:
+  `● Forge is on`, or `● on` where the keys need the room. It names no key that what's selected
+  doesn't take, nor what the page says already: an empty composer names `@` and `/`. `⏎` says what it goes into
+  (`⏎ cards`, `⏎ open #85`). Where they don't all fit, the hints you can do without go first, then the state
+  gets shorter, then an ask's answers go, all at once, as its card has each by its key, then the other keys,
+  from the end. `esc projects and bots` is `esc back` where that saves a key.
+- **Message:** the bot's face and name, and with details the time, then its words, then what it did. A face has 3
+  cells and the name follows after one; the bar stands under the face's third cell, and the words under the name.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
   own, where its work is: what its copy won't have, then its branch and how much changed, then how to
   try it, then the commit it came in as. What it asks for is the first message under them, and all that was said and
@@ -202,7 +202,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
-- **Mouse:** a click goes where a key goes and does nothing a key would be needed to confirm: a tab, a
+- **Mouse:** a click goes where a key goes and does nothing a key would be needed to confirm: a place, a view, a
   row, a card's number, a card's run, a folded line. A card's number that opens is
   underlined in the accent, in a message and on a card alike. The wheel turns what's under it,
   and a click on a row that counts what's out of view (`↓ 8 more`) brings it in. A click in a list of
@@ -218,33 +218,40 @@ column, so nothing a bot wrote starts a row where a name does.
   accent, `! ` before it if it's marked, and a click on that opens the file:
   `· wrote ! websites.md · 12 reads`, or `· wrote 2 files · 12 reads`. One that's gone is muted.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge. It stands between two rules, its own and the footer's, on the canvas:
+- **Prompt:** one composer at the foot of every page, the chat's too, from edge to edge of the page. It stands between two rules, its own and the footer's, on the canvas:
   no background, no box and no bar. Your text starts at the margin, where the header's and the
   footer's words do. The cursor is in it while the keys are the prompt's own, and only then. It grows with what you write, up to a third of the body and 12 rows at
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
   you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
-  screen above. Waiting and a bot's memory have none.
+  screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
+  a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
+  write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
+  your words in a line where it stood. Wherever that line isn't in view, the rule says where:
+  "your words are on #80". Where the words of two went, a no that may have arrived is told of first, and where
+  the other's words are once that's gone, never while you write.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
-  last one: the bot's spark and name and `is on it · its answer is in #shop`, or `×` and why
-  it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in Travis's
-  chat: can't reach forged`). A message that goes to a card names it first: `goes to #80, and starts developer`,
+  last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why
+  it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in the factory's
+  chat: can't reach forged`), or `!` in coral where Forge can't know whether your no arrived (`! may have
+  arrived, your words are on #80: its ask is gone`). A message that goes to a card names it first: `goes to #80, and starts developer`,
   `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
   rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
   before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
   read, and answer if they have something to say`, and once sent from a page `asked all 13 · any
-  answers are in Travis's chat`. One alone is named. While you confirm, the wording, the keys and the named
+  answers are in the factory's chat`. One alone is named. While you confirm, the wording, the keys and the named
   bots' details give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
-  words at the left are cut first. It names no screen, since the header does. A project's file has
+  words at the left are cut first. It names no place, since the sidebar or the header does. What a key on a card came to stands at the left too,
+  until the next key. A project's file has
   no number there: its row stays lit while you write. On a card's own page it isn't there: the title
   says it. In the chat, `↓ newer messages` stands on the same rule, and left of it `↑ previous
   message`, which goes to your own message before what's on screen. It has a place of its own, so
   neither moves when the other goes. It's there whole or not at all, and at the newest message only
   while none of yours starts on screen.
-- **Under a page** the empty prompt says whom you'd ask and about what (`Ask Travis about #61 · @
-  another bot`). In a project's chat and the lead's it names Travis (`Ask Travis for something · @ another
-  bot`); `@ another bot` goes while there's none. The lead is shown by its name, every other bot by its id. The completion list lies over the page, right above the prompt, and its rows are
+- **Under a page** the empty prompt says where you'd write and about what: `Write to shop about #61 · @
+  a bot`, `Write to lead · @ another bot` where the factory's lead answers, and on a bot's page `Write to developer in
+  the factory's chat`. `@ another bot` goes while there's none. Every bot is shown by its id, the lead too. The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
 - **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
   footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while
@@ -266,13 +273,16 @@ column, so nothing a bot wrote starts a row where a name does.
   out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
+- **Forge's own item on Waiting that doesn't fit** (an interrupted run, one that isn't started yet) keeps its
+  first row, its title and its keys. What explains it gives way from its end, and its last row ends in `…`.
+  The runs that may go on after a limit are never left out: `y` is about them.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
 - **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
   `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
   for each thing it does: the branch it comes into and the check it has to pass, what happens to your
-  own files, and every card and bot it starts. `n` hands the keys to the card's prompt. The bot's last
+  own files, and every card and bot it starts. `n` takes your words first (see Prompt). The bot's last
   message stands once, above it.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
@@ -303,28 +313,29 @@ column, so nothing a bot wrote starts a row where a name does.
   its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
-  the line it's about: in Settings last in the value column, on the factory page under the line,
+  the line it's about: in Settings last in the value column, in the factory's lists under the line,
   from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
   wraps there and stays when you move, until the next such key in that part or until the screen
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
-  it alone is taller than the factory page's list, and its last row is then `…`.
-- **A line of what goes on** (the factory page, ADR 41): a mark in its status's color, the bold name
+  it alone is taller than that list, and its last row is then `…`.
+- **A line of what goes on** (the factory's `activity`, ADR 41): a mark in its status's color, the bold name
   of whose it is, and why the line is there. Times stand in one column within a group. Coral says
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
   What waits for your Claude limit to reset asks you nothing: `waits for Claude`, muted, without a mark.
-- **Your limits** (the usage page): what your account has used of each provider's limits, a table for each,
-  over one of what the factory used each day this week. The title says once that all your use counts. A limit from 90% says
-  `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent; the factory
-  list's usage line ends in `! near a limit` for the first. While a run waits for a reached limit to
+- **Your limits** (the factory's `used`): what your account has used of each provider's limits, a table for each,
+  over one of what the factory used each day this week. All of it is at most 100 cells wide, so a number stays near
+  its name. The title says once that all your use counts. A limit from 90% says
+  `! nearly used` after its name, and one at 100% `! reached`, in the accent with its percent;
+  `activity`'s line for a used-up budget ends in `! near a limit` for the first. While a run waits for a reached limit to
   reset, the footer says `! at Claude's limit until 14:05` in the accent in place of `● Forge is on`, or
   shorter before a key goes, but not where the table's own `! reached` is in view. Numbers over 10 minutes old say
   `as of 19:05` after the provider's name, so no row moves when new ones come. No meters.
-- **What's cut of a text you read** (a file, what's picked on the factory page) is said on a muted row
+- **What's cut of a text you read** (a file, what's picked in `activity`) is said on a muted row
   where it's cut: `… 24 more lines · pgdn` below, `… 12 lines above · pgup` above. A click on the row
   goes there.
 - **What's about all the routines** (why they can't be listed, what came of pausing them or
-  letting them go on, why none starts) stands above the factory page's list and above the routines'
+  letting them go on, why none starts) stands above the list in `activity` and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
 - **Spark:** made from the bot's id; spins while it works, still otherwise, and still while all

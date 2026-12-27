@@ -7,6 +7,7 @@ use super::*;
 use crate::tui::app::{Effect, Request};
 use crate::tui::board::BoardCall;
 use crate::tui::knowledge::KnowledgeCall;
+use crate::tui::memory::MemoryCall;
 use crate::tui::mouse::tests::click;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
@@ -37,11 +38,17 @@ fn reads(effect: &Effect) -> bool {
                         | BoardCall::Workflows
                 )
                 | Request::Knowledge(KnowledgeCall::Get(_) | KnowledgeCall::List)
+                | Request::Memory(MemoryCall::Load { .. })
                 | Request::ProjectFiles(ProjectFilesCall::List(_) | ProjectFilesCall::Read { .. })
                 | Request::Routines(RoutineCall::Load | RoutineCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)
         )
     )
+}
+
+/// What the wheel leaves as it is besides: which ask your keys answer.
+fn lit(app: &App) -> Option<crate::tui::waiting::Item> {
+    app.waiting_selected()
 }
 
 /// What the mouse leaves as it is: what you wrote, the asks, the board's
@@ -60,7 +67,7 @@ fn kept(app: &App) -> String {
 /// Where the keys are. Over a list that has them the wheel moves what's lit,
 /// so that isn't told.
 fn keys_at(app: &App) -> String {
-    let place = (app.screen, app.focus, app.factory.part, &app.current);
+    let place = (app.screen, app.focus(), app.factory.part, &app.current);
     format!("{place:?} {:?} {:?}", app.card_page(), app.factory.open)
 }
 
@@ -74,7 +81,7 @@ fn the_wheel_only_looks_wherever_it_turns() {
         for (name, mut app) in screens() {
             app.update(Msg::Resized { width, height });
             screen(&app, width, height);
-            let before = (kept(&app), keys_at(&app));
+            let before = (kept(&app), keys_at(&app), lit(&app));
             // Every part of a screen is wider and taller than this.
             for at in cells(width, height).filter(|at| at.x % 7 == 0 && at.y % 2 == 0) {
                 for notches in [-1, 2, -3, 1] {
@@ -82,7 +89,8 @@ fn the_wheel_only_looks_wherever_it_turns() {
                     assert!(effects.iter().all(reads), "{name} {at}: {effects:?}");
                 }
             }
-            assert_eq!((kept(&app), keys_at(&app)), before, "{name} at {width}");
+            let after = (kept(&app), keys_at(&app), lit(&app));
+            assert_eq!(after, before, "{name} at {width}");
         }
     }
 }
@@ -143,7 +151,16 @@ fn no_click_answers_an_ask_or_starts_or_changes_anything() {
                 }
                 clicked.push(spot);
             }
-            assert!(clicked.iter().flatten().count() > 5, "{name}: {clicked:?}");
+            // The sidebar has the most of them; without a factory it has two
+            // places.
+            let fewest = match width {
+                164 if name.starts_with("new-factory") => 2,
+                164 => 6,
+                _ if name.starts_with("new-factory") => 0,
+                _ => 1,
+            };
+            let places: Vec<_> = clicked.iter().flatten().collect();
+            assert!(places.len() >= fewest, "{name}: {places:?}");
         }
     }
 }

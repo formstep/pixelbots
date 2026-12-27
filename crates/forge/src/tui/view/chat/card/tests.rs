@@ -47,12 +47,11 @@ fn a_long_title_and_many_facts_wrap() {
         [
             "#84 Answer the thread on moving two hundred clients off",
             "spreadsheets by spring",
-            "csv-export · backlog · ✢ developer · waits for #83 ·",
-            "workflow feature · high priority · labels export, orders ·",
-            "due 2026-12-31",
+            "backlog · ✢ developer · waits for #83 · workflow feature ·",
+            "high priority · labels export, orders · due 2026-12-31",
         ]
     );
-    let wide = "csv-export · backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
+    let wide = "backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
                 labels export, orders · due 2026-12-31";
     assert_eq!(top(&app, (170, 40))[1..], [wide]);
 }
@@ -95,8 +94,8 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
             how(card);
         });
         let facts = top(&app, BIG).remove(1);
-        let its = facts.strip_prefix("csv-export · backlog · ");
-        its.expect("its project and column").to_string()
+        let its = facts.strip_prefix("backlog · ");
+        its.expect("its column").to_string()
     };
     assert_eq!(facts(&|card| card.assignee = None), "no bot");
     let yours = facts(&|card| card.assignee = Some(Actor::You));
@@ -196,13 +195,13 @@ fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
     let app = in_backlog();
     let t = Theme::color();
     let drawn = buffer(&app, &t, 80, 24);
-    // `csv-export · backlog · ✢ developer · waits for #83`, from column 3 on.
+    // `backlog · ✢ developer · waits for #83`, from column 3 on.
     let fg = |x: u16| Some(drawn[(3 + x, 3)].fg);
-    assert_eq!((fg(0), fg(13)), (t.muted.fg, t.muted.fg));
+    assert_eq!((fg(0), fg(8)), (t.muted.fg, t.muted.fg));
     let hue = avatar::hue(&app, &t, "developer").fg;
-    assert_eq!((fg(23), fg(25)), (hue, hue));
-    assert_eq!(fg(37), t.muted.fg);
-    assert_eq!(fg(47), t.accent.fg);
+    assert_eq!((fg(10), fg(12)), (hue, hue));
+    assert_eq!(fg(24), t.muted.fg);
+    assert_eq!(fg(34), t.accent.fg);
 }
 
 /// What a bot wrote in a card has its edge on every row and its marks
@@ -213,20 +212,20 @@ fn what_a_card_asks_for_is_drawn_as_a_message_of_who_wrote_it() {
     let mut app = in_backlog();
     asks_for(&mut app, "## Why\nShops *need* it.\n- a line");
     for row in [
-        "   ✹ lead 09:12",
-        "   │ Why",
-        "   │ Shops need it.",
-        "   │ • a line",
-        "   ▌ you 09:40",
+        "    ✹  lead",
+        "     │ Why",
+        "     │ Shops need it.",
+        "     │ • a line",
+        "     ▌ you",
     ] {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::You);
-    for row in ["   ▌ you 09:12", "   ▌ Shops *need* it."] {
+    for row in ["     ▌ you", "     ▌ Shops *need* it."] {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::Forge);
-    for row in ["     forge 09:12", "     Shops need it."] {
+    for row in ["       forge 09:12", "       Shops need it."] {
         shows(&app, row);
     }
 }
@@ -246,12 +245,12 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     };
     load(&mut app, &card);
     detailed(&mut app, &card, Vec::new());
-    shows(&app, "   ▌ **Push** to main.");
+    shows(&app, "     ▌ **Push** to main.");
     // Changed since, by whom isn't known yet.
     (card.version, card.description) = (2, "**Push** to prod.".into());
     load(&mut app, &card);
-    shows(&app, "   · someone");
-    shows(&app, "   │ Push to prod.");
+    shows(&app, "    ·  someone");
+    shows(&app, "     │ Push to prod.");
     let known = |by: Actor| {
         Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
             columns: Vec::new(),
@@ -262,19 +261,19 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
         })))
     };
     app.update(known(Actor::Bot("lead".into())));
-    shows(&app, "   ✹ lead 09:30");
-    shows(&app, "   │ Push to prod.");
+    shows(&app, "    ✹  lead");
+    shows(&app, "     │ Push to prod.");
     app.update(known(Actor::You));
-    shows(&app, "   ▌ you 09:30");
+    shows(&app, "     ▌ you");
     // Moved since the details came, it's the same text.
     let mut moved = card.clone();
     moved.version = 3;
     load(&mut app, &moved);
-    shows(&app, "   ▌ **Push** to prod.");
+    shows(&app, "     ▌ **Push** to prod.");
     // Another text is whose it isn't known.
     moved.description = "**Force** it.".into();
     load(&mut app, &moved);
-    shows(&app, "   │ Force it.");
+    shows(&app, "     │ Force it.");
 }
 
 /// lead changed `fields` of #84 at `hour:minute`, which `was` so.
@@ -315,14 +314,14 @@ fn details_say_who_changed_the_card_and_what_it_said_before() {
         let row = row_of(&app, size, words);
         row.unwrap_or_else(|| panic!("no {words} in\n{}", rows(&app, size).join("\n")))
     };
-    let first = row("     forge 09:30 · lead changed its title, description");
+    let first = row("       forge 09:30 · lead changed its title, description");
     let yours = row("▌ you 09:40");
-    assert!(first < yours && yours < row("     forge 09:50 · lead changed its labels"));
+    assert!(first < yours && yours < row("       forge 09:50 · lead changed its labels"));
     for said in [
         "its title was",
-        "   │   Export CSV",
+        "     │     Export CSV",
         "its description was",
-        "   │   GET /orders.csv",
+        "     │     GET /orders.csv",
         "⋯ 2 more lines · `forge card show` prints it whole",
     ] {
         assert!((first..yours).contains(&row(said)), "{said}");
@@ -330,7 +329,7 @@ fn details_say_who_changed_the_card_and_what_it_said_before() {
     assert_eq!(row_of(&app, size, "run #"), None, "its runs say it");
     let shown = rows(&app, size);
     let theirs = shown.iter().filter(|row| row.contains("you moved it"));
-    let edged: Vec<bool> = theirs.map(|row| row.starts_with("   │ ")).collect();
+    let edged: Vec<bool> = theirs.map(|row| row.starts_with("     │ ")).collect();
     assert_eq!(edged, [true; 7], "{shown:#?}");
 }
 
@@ -340,11 +339,15 @@ fn a_card_with_nothing_on_it_says_so() {
     app.update(Msg::Runs(Vec::new()));
     app.logs.remove("#83");
     asks_for(&mut app, " ");
-    assert!(row_of(&app, SMALL, "loading what was said…").is_some());
+    assert!(row_of(&app, SMALL, "loading…").is_some());
     app.update(Msg::History {
         channel: "#83".into(),
         page: crate::tui::messages::Page::new(Vec::new()),
     });
     let rows = rows(&app, SMALL);
-    assert_eq!(rows[4..6], ["", "     It has only its title."], "{rows:#?}");
+    assert_eq!(
+        rows[4..6],
+        ["", "       It has only its title."],
+        "{rows:#?}"
+    );
 }

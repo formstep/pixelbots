@@ -55,7 +55,7 @@ pub fn new_run<'a>(id: &'a str, bot: &'a str, channel: &'a str) -> NewRun<'a> {
         authorization: Authorization::System,
         mode: RunMode::Interactive,
         workspace: WorkspaceKind::None,
-        started_by: StartedBy::Setup,
+        started_by: StartedBy::Message("asked"),
         config_snapshot: "snap",
         budget_tokens: 1000,
         budget: None,

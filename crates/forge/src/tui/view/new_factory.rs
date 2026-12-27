@@ -65,7 +65,7 @@ fn page<'a>(app: &App, form: &NewFactory, t: &'a Theme, width: usize, gap: usize
         cursor: None,
     };
     let keys = |field| {
-        let asking = form.stage == Stage::Asking && app.focus == Focus::Typing;
+        let asking = form.stage == Stage::Asking && app.focus() == Focus::Typing;
         if asking && form.field == field {
             Keys::Here
         } else {

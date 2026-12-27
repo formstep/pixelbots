@@ -300,14 +300,6 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
         lines.push(line(0, Tone::Warn, said));
         as_changed(&bot.before, &bot.after, 4, &mut lines);
     }
-    if !u.setups.is_empty() {
-        let names: Vec<String> = u.setups.iter().map(|b| one_line(b)).collect();
-        let said = format!(
-            "Bots it adds with a setup, which waits for you: {}",
-            names.join(", ")
-        );
-        lines.push(line(0, Tone::Plain, said));
-    }
     if !u.switched_off.is_empty() {
         let names: Vec<String> = u.switched_off.iter().map(|a| one_line(a)).collect();
         let said = format!(
@@ -407,7 +399,7 @@ fn as_changed(old: &str, new: &str, indent: u16, lines: &mut Vec<Line>) {
 }
 
 /// What installing did: the factory's files it wrote, by path.
-pub fn installed(done: &TemplateInstalled, how: &str) -> String {
+pub fn installed(done: &TemplateInstalled) -> String {
     let off = if done.switched_off.is_empty() {
         String::new()
     } else {
@@ -419,11 +411,10 @@ pub fn installed(done: &TemplateInstalled, how: &str) -> String {
     };
     let files: Vec<String> = done.files.iter().map(|f| one_line(f)).collect();
     closed_up(&format!(
-        "Installed template {} at {}, writing {}.{off}{}",
+        "Installed template {} at {}, writing {}.{off}",
         one_line(&done.name),
         short(&done.commit),
-        files.join(", "),
-        crate::setups::waiting(&done.setups, how)
+        files.join(", ")
     ))
 }
 

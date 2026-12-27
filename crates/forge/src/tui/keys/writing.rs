@@ -18,7 +18,7 @@ enum Sent {
 impl App {
     /// A key that changes the text or moves in it, the same whatever the
     /// composer holds.
-    pub(super) fn write(&mut self, key: KeyEvent) {
+    pub(in crate::tui) fn write(&mut self, key: KeyEvent) {
         match Edit::of(key) {
             Some(Edit::Go(step)) => self.composer.go(step),
             Some(Edit::Delete(step)) => self.composer.delete(step),
@@ -31,7 +31,7 @@ impl App {
     /// Whether this `⏎` starts a new line instead of sending: with alt or
     /// shift where the terminal says so, or after a `\`, which works in any
     /// terminal.
-    pub(super) fn starts_a_line(&self, key: KeyEvent) -> bool {
+    pub(in crate::tui) fn starts_a_line(&self, key: KeyEvent) -> bool {
         let held = KeyModifiers::ALT | KeyModifiers::SHIFT;
         key.modifiers.intersects(held) || self.after_a_backslash()
     }
@@ -43,7 +43,7 @@ impl App {
     }
 
     /// Start a line; the `\` that asked for it goes.
-    pub(super) fn new_line(&mut self) {
+    pub(in crate::tui) fn new_line(&mut self) {
         if self.after_a_backslash() {
             self.composer.delete(Step::Left);
         }
@@ -52,7 +52,7 @@ impl App {
 
     /// Move `by` rows in the text as it's drawn; `false` when there's no
     /// row there.
-    pub(super) fn step_row(&mut self, by: isize) -> bool {
+    pub(in crate::tui) fn step_row(&mut self, by: isize) -> bool {
         let width = view::composer_width(self);
         self.composer.step_row(by, width)
     }
@@ -72,11 +72,6 @@ impl App {
         if !self.step_row(1) && !self.recall(Sent::After) {
             self.composer.go(Step::End);
         }
-    }
-
-    /// Whether `↑` brings back a message you sent here.
-    pub(super) fn recalls(&self) -> bool {
-        self.composer.is_empty() && self.sent(Sent::Before).is_some()
     }
 
     /// Put the message you sent before or after the one in the composer
@@ -300,14 +295,17 @@ mod tests {
         assert!(app.completion().is_none());
         press(&mut app, KeyCode::End);
         assert!(app.completion().is_some());
-        assert_eq!(app.focus, Focus::Typing);
+        assert_eq!(app.focus(), Focus::Typing);
     }
 
     #[test]
     fn an_edited_command_stays_on_one_line() {
         use crate::tui::keys::asks::tests::{ask, show};
-        let mut app = with_bots();
-        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let mut app = crate::tui::keys::tests::in_shop();
+        show(
+            &mut app,
+            vec![ask(7, "shop", "cargo test", &["cargo test"])],
+        );
         press(&mut app, KeyCode::Char('e'));
         assert!(held(&mut app, KeyModifiers::ALT, KeyCode::Enter).is_empty());
         assert_eq!(app.composer_mode(), ComposerMode::AskEdit(7), "not kept");

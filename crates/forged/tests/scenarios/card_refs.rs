@@ -7,11 +7,12 @@ use crate::harness::{
     Daemon, MAIN, board_rules, call, command, event, events, link_folder, make_project, next_ask,
     next_event, post, resolve, run_detail, runs,
 };
+use crate::tainted::shared_output;
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     CardColumn, CardDetail, CardInfo, GrantScope, Notification, PostParams, PostPreview,
-    RunSummary, ShellRecordParams, method,
+    RunSummary, method,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -354,7 +355,7 @@ async fn of_two_messages_at_once_one_starts_the_card_and_one_run_follows_for_the
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_what_you_type_names_a_card() {
-    let d = Daemon::start([FakeTurn::text("Seen."), FakeTurn::text("Card #1 is done.")]).await;
+    let d = Daemon::start([FakeTurn::text("Card #1 is done.")]).await;
     let (client, mut notes) = d.watcher().await;
     let export = card(
         &client,
@@ -363,31 +364,9 @@ async fn only_what_you_type_names_a_card() {
     .await;
     assert_eq!(export.number, 1);
 
-    // What a command printed, shared in the developer's chat: the
-    // developer reacts, but the output names nothing.
-    let shared: forge_proto::PostResult = call(
-        &client,
-        method::SHELL_RECORD,
-        serde_json::to_value(ShellRecordParams {
-            factory: None,
-            channel: "@developer".into(),
-            command: "git log --oneline".into(),
-            cwd: std::env::temp_dir().display().to_string(),
-            output: "abc123 Fix #1 export".into(),
-            exit_code: Some(0),
-        })
-        .expect("params"),
-    )
-    .await;
-    let run = &shared.runs[0];
-    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
-    assert_eq!(run.card, None);
-    assert_eq!(
-        asked_with(&d, "Your message names these cards"),
-        [] as [String; 0]
-    );
-
-    // A bot writing `#1` is listed on the card, and starts nothing.
+    // What a command printed, shared with the bots, names nothing. A bot
+    // writing `#1` is listed on the card, and starts nothing.
+    shared_output(&client, "abc123 Fix #1 export").await;
     let asked = post(&client, "all", "@developer how's the export?").await;
     event(
         &mut notes,
@@ -395,7 +374,13 @@ async fn only_what_you_type_names_a_card() {
         &format!("run:{}", asked.runs[0].number),
     )
     .await;
-    assert_eq!(runs(&client).await.len(), 2, "no run from the bot's words");
+    assert_eq!(asked.runs[0].card, None);
+    assert_eq!(asked_with(&d, "abc123 Fix #1 export").len(), 1, "it's read");
+    assert_eq!(
+        asked_with(&d, "Your message names these cards"),
+        [] as [String; 0]
+    );
+    assert_eq!(runs(&client).await.len(), 1, "no run from the bot's words");
     let export = shown(&client, 1).await;
     assert_eq!(export.card.column, CardColumn::Backlog);
     assert_eq!(kinds(&export), ["card.created", "card.mentioned"]);
@@ -461,26 +446,15 @@ async fn a_run_is_on_the_project_of_its_place() {
     }
 }
 
-/// What a command printed, or another bot's mention you said yes to, is
-/// for the main project too, whatever card it names.
+/// Another bot's mention you said yes to is for the main project too,
+/// whatever card it names.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_words_take_a_run_to_another_project() {
-    let turns = ["Seen.", "@developer look at #1", "Looked."].map(FakeTurn::text);
+    let turns = ["@developer look at #1", "Looked."].map(FakeTurn::text);
     let d = Daemon::start(turns).await;
     let (client, mut notes) = d.watcher().await;
     make_project(&client, "shop", None).await;
     card(&client, json!({ "title": "Export", "project": "shop" })).await;
-
-    let shared: forge_proto::PostResult = call(
-        &client,
-        method::SHELL_RECORD,
-        json!({ "channel": "@developer", "command": "git log --oneline",
-            "cwd": std::env::temp_dir(), "output": "abc123 Fix #1 export", "exit_code": 0 }),
-    )
-    .await;
-    let run = &shared.runs[0];
-    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
-    assert_eq!(run.project, MAIN);
 
     post(&client, "all", "@lead who takes the export?").await;
     let asked = next_event(&mut notes, "the mention's ask", |e| {
@@ -493,7 +467,7 @@ async fn no_words_take_a_run_to_another_project() {
         .expect("the mention is let through");
     let led = crate::harness::eventually("the mention starts developer", async || {
         let all = runs(&client).await;
-        all.into_iter().find(|r| r.number == 3)
+        all.into_iter().find(|r| r.number == 2)
     })
     .await;
     assert_eq!(

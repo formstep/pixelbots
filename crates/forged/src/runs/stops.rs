@@ -9,6 +9,7 @@
 //! message starts isn't. A run queued and not driven yet is cancelled in the
 //! store, where its task looks once more before it begins.
 
+use crate::context::whereabouts;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::workflows::{Control, control};
@@ -299,15 +300,12 @@ fn at_work(cards: &[(String, i64)]) -> Vec<String> {
 }
 
 fn is_elsewhere(run: &Run) -> String {
-    let place = match Place::read(&run.channel) {
-        Some(Place::Bot(bot)) if bot == run.bot => "in its own chat".into(),
-        Some(Place::Bot(bot)) => format!("in {bot}'s chat"),
-        Some(Place::Card(card)) => format!("on card #{card}"),
-        Some(Place::Project(project)) => format!("in {project}'s chat"),
-        Some(Place::Lead) => "in the lead's chat".into(),
-        None => format!("in #{}", run.channel),
-    };
-    format!("{} is {} {place}.", its(run), run.status)
+    format!(
+        "{} is {} {}.",
+        its(run),
+        run.status,
+        whereabouts(&run.channel)
+    )
 }
 
 #[cfg(test)]
@@ -345,7 +343,7 @@ mod tests {
     }
 
     async fn said(host: &FactoryHost, channel: &'static str) -> Vec<String> {
-        let read = host.store.read(|c| messages::for_bots(c, channel, 20));
+        let read = host.store.read(|c| messages::history(c, channel, None, 20));
         let said = read.await.expect("read").into_iter();
         said.map(|m| m.text).collect()
     }
@@ -389,11 +387,11 @@ mod tests {
         let (_home, daemon, host) = forged_with_factory().await;
         queued(&host, &[("asker", "developer", "all")]).await;
         let made = host.write(2, |tx| {
-            forge_store::channels::ensure(tx, "@lead", "factory")?;
+            forge_store::channels::ensure(tx, "incidents", "factory")?;
             let asker = runs::get(tx.conn(), "asker")?.expect("the asker");
             let new = NewRun {
                 started_by: StartedBy::Question(&asker),
-                ..new_run("answer", "lead", "@lead")
+                ..new_run("answer", "lead", "incidents")
             };
             runs::insert(tx, new)?;
             questions::link(tx, "answer", "asker/1/0")
@@ -465,9 +463,9 @@ mod tests {
     async fn with_none_to_stop_the_line_says_where_the_bots_are_at_work() {
         let (_home, daemon, host) = forged_with_factory().await;
         let new = &[
-            ("a", "developer", "@developer"),
+            ("a", "developer", "shop"),
             ("b", "developer", "incidents"),
-            ("c", "lead", "@developer"),
+            ("c", "lead", "shop"),
             ("d", "developer", "#80"),
         ];
         queued(&host, new).await;
@@ -478,10 +476,10 @@ mod tests {
         assert_eq!(
             said(&host, "all").await,
             [
-                "Nothing is running here. lead's #3 is queued in developer's chat.",
-                "Nothing is running here. developer's #1 is queued in its own chat. \
+                "Nothing is running here. lead's #3 is queued in shop's chat.",
+                "Nothing is running here. developer's #1 is queued in shop's chat. \
                  developer's #2 is queued in incidents's chat. lead's #3 is queued in \
-                 developer's chat. developer's #4 is queued on card #80.",
+                 shop's chat. developer's #4 is queued on card #80.",
             ]
         );
         for id in ["a", "b", "c"] {

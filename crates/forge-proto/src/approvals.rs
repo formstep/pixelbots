@@ -287,7 +287,7 @@ pub struct ProposalEditParams {
 #[serde(deny_unknown_fields)]
 pub struct MentionAsk {
     pub bot: String,
-    /// Where it said it: `all`, a project, a bot's chat, or a card as `#62`.
+    /// Where it said it: `all`, a project, or a card as `#62`.
     pub channel: String,
     /// The message it said it in, by id; `None` for a mention stored before
     /// this was kept.
@@ -535,8 +535,10 @@ pub struct ApprovalResolveParams {
     /// The command as you edited it; it runs instead, checked again.
     #[serde(default)]
     pub command: Option<String>,
-    /// What's missing, with a `deny` of whether a card is done: it's
-    /// written on the card as your message, and its bot works on.
+    /// Your words with a `deny`. Of a permission ask, why, which the bot
+    /// reads in the call's result. Of whether a card is done, what's
+    /// missing: it's written on the card as your message, and its bot works
+    /// on. A yes, or an ask of another kind, is refused with them.
     #[serde(default)]
     pub words: Option<String>,
 }

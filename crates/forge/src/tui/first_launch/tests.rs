@@ -4,11 +4,13 @@
 
 use super::*;
 use crate::tui::app::tests::message;
-use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
+use crate::tui::app::{Msg, Screen};
 use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
 use crate::tui::messages::Page;
+use crate::tui::project::tests::resize;
 use crate::tui::projects::tests::{listed, shop};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::screen;
 use forge_proto::MessageInfo;
 use ratatui::crossterm::event::KeyModifiers;
@@ -78,10 +80,10 @@ fn step(app: &App) -> Step {
     app.launch.as_ref().expect("the form").step
 }
 
-/// The factory's bots, loaded: Travis, who leads, and nobody else.
-pub(crate) fn travis_alone() -> Msg {
+/// The factory's bots, loaded: the lead and nobody else.
+pub(crate) fn lead_alone() -> Msg {
     let mut lead = with_bots().bots.remove(0);
-    lead.name = "Travis".into();
+    lead.name = "Lead".into();
     Msg::Bots(vec![lead])
 }
 
@@ -93,7 +95,7 @@ pub(crate) fn chat(said: Vec<MessageInfo>) -> Msg {
     }
 }
 
-/// A factory where Travis is alone and nothing has been said, and what
+/// A factory where the lead is alone and nothing has been said, and what
 /// loading that asked for.
 fn new_factory() -> (App, Vec<StarterCall>) {
     let mut app = App::default();
@@ -101,13 +103,13 @@ fn new_factory() -> (App, Vec<StarterCall>) {
         width: 120,
         height: 40,
     });
-    app.update(travis_alone());
+    app.update(lead_alone());
     app.update(listed(vec![shop(&[])]));
     let opened = app.update(chat(Vec::new()));
     (app, calls(&opened))
 }
 
-/// A factory where Travis is alone, its form asking whether to read
+/// A factory where the lead is alone, its form asking whether to read
 /// `/code/shop`.
 pub(crate) fn asking() -> App {
     let (mut app, opened) = new_factory();
@@ -222,11 +224,7 @@ fn the_question_takes_no_key_until_seen() {
 /// It opens whichever of the three comes last, and never before all have.
 #[test]
 fn it_opens_once_the_lead_is_known_to_be_alone_and_unspoken_to() {
-    let load: [fn() -> Msg; 3] = [
-        travis_alone,
-        || listed(vec![shop(&[])]),
-        || chat(Vec::new()),
-    ];
+    let load: [fn() -> Msg; 3] = [lead_alone, || listed(vec![shop(&[])]), || chat(Vec::new())];
     for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
         let mut app = App::default();
         let opened = order.map(|at| calls(&app.update(load[at]())).len());
@@ -243,15 +241,15 @@ fn it_stays_away_where_somebody_has_spoken_or_another_bot_is() {
         calls(&app.update(bots)).len()
     };
     let said = |author, kind| vec![message(1, "all", author, kind, "hello")];
-    assert_eq!(opens(travis_alone(), said("forge", "forge")), 1);
-    assert_eq!(opens(travis_alone(), said("you", "you")), 0);
-    assert_eq!(opens(travis_alone(), said("lead", "bot")), 0);
+    assert_eq!(opens(lead_alone(), said("forge", "forge")), 1);
+    assert_eq!(opens(lead_alone(), said("you", "you")), 0);
+    assert_eq!(opens(lead_alone(), said("lead", "bot")), 0);
     assert_eq!(opens(Msg::Bots(with_bots().bots), Vec::new()), 0);
     let without_the_lead = with_bots().bots.split_off(1);
     assert_eq!(opens(Msg::Bots(without_the_lead), Vec::new()), 0);
 }
 
-/// Travis answers what you write to him, so the form is over then.
+/// The lead answers what you write to it, so the form is over then.
 #[test]
 fn a_message_to_the_lead_closes_it_but_not_while_bots_are_added() {
     let write = |app: &mut App| {
@@ -280,7 +278,7 @@ fn it_opens_by_itself_once() {
     let mut app = asking();
     press(&mut app, KeyCode::Esc);
     assert!(app.launch.is_none());
-    assert!(calls(&app.update(travis_alone())).is_empty());
+    assert!(calls(&app.update(lead_alone())).is_empty());
     // /starter brings it back.
     type_text(&mut app, "/starter");
     assert_eq!(
@@ -360,23 +358,12 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     let done = StarterAdded {
         bots: vec!["qa".into(), "architect".into()],
         files: Vec::new(),
-        setups: vec!["architect".into()],
     };
     let after = app.update(Msg::Starter(StarterMsg::Added(done)));
     assert!(app.launch.is_none());
     assert!(after.contains(&Effect::Request(Request::LoadBots)));
     let said = &app.entries().last().expect("a note").text;
     assert!(said.starts_with("Added qa, architect."), "{said}");
-    // A setup that waits is named, and how to start it, never started.
-    assert!(
-        said.ends_with("`/setup architect` starts it when you're ready."),
-        "{said}"
-    );
-    assert!(
-        !after
-            .iter()
-            .any(|e| matches!(e, Effect::Request(Request::Setup(_))))
-    );
 }
 
 /// A narrowing forged doesn't take holds the add, says why under the bot,
@@ -500,7 +487,7 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
         "May I read the repo in /code/shop?",
         "you: features",
         "I suggest 2 bots.",
-        "Travis leads it, and is here already",
+        "lead leads it, and is here already",
         "› [x] qa  qa's job · asks before commands",
         "  [x] developer  developer's job · asks before commands",
         "  [ ] architect  add later if the codebase grows",
@@ -518,7 +505,10 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
 /// line of its own.
 #[test]
 fn the_welcome_is_set_flush() {
-    let shown = screen(&asking(), 80, 24);
+    // Wide enough that no row of it wraps.
+    let mut app = asking();
+    resize(&mut app, (100, 30));
+    let shown = screen(&app, 100, 30);
     let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
     let at = rows
         .iter()
@@ -527,7 +517,7 @@ fn the_welcome_is_set_flush() {
     let edge = rows[at].strip_suffix("Welcome to Forge").expect("its edge");
     let welcome = [
         "A team of AI bots that builds, tests, reviews and repairs your software.",
-        "Travis leads it, and is here already.",
+        "lead leads it, and is here already.",
         "Answer two questions, and I suggest others.",
     ];
     let welcome = welcome.map(|row| format!("{edge}{row}"));
@@ -564,6 +554,29 @@ fn a_command_typed_over_the_form_is_the_composers() {
     assert!(app.launch.is_none());
     let said = &app.entries().last().expect("a note").text;
     assert!(said.contains("/starter"), "{said}");
+}
+
+/// An ask that comes while the form is on screen was never seen, so it takes
+/// no key until it has been on screen once the form is gone.
+#[test]
+fn an_ask_that_came_behind_the_form_waits_to_be_seen() {
+    use crate::tui::keys::asks::tests::ask;
+    use crate::tui::keys::tests::{in_shop, type_text};
+    let mut app = in_shop();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 40,
+    });
+    type_text(&mut app, "/starter");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.launch.is_some());
+    app.update(Msg::Asks(vec![ask(3, "shop", "cargo test", &["x"])]));
+    settle(&mut app);
+    assert!(app.card().is_none());
+    press(&mut app, KeyCode::Esc);
+    app.open("shop");
+    assert!(app.card().is_some());
+    assert_eq!(app.live_card(), None, "not seen yet");
 }
 
 /// In a terminal too short for a card the form never settles: keys are
@@ -605,26 +618,6 @@ fn a_paste_is_the_answers_and_never_keys() {
     app.launch.as_mut().unwrap().drawn = Some(Instant::now());
     app.paste("y");
     assert_eq!((step(&app), app.composer.text()), (Step::Asking, "y"));
-}
-
-/// The form is where a card goes: an ask behind it is never seen, so it
-/// takes no key until it has been on screen once the form is gone.
-#[test]
-fn an_ask_behind_the_form_waits_to_be_seen() {
-    let mut app = with_bots();
-    app.update(Msg::Resized {
-        width: 120,
-        height: 40,
-    });
-    type_text(&mut app, "/starter");
-    press(&mut app, KeyCode::Enter);
-    let ask = crate::tui::keys::asks::tests::ask(3, "all", "cargo test", &["cargo test"]);
-    app.update(Msg::Asks(vec![ask]));
-    settle(&mut app);
-    assert!(app.card().is_none());
-    press(&mut app, KeyCode::Esc);
-    assert!(app.card().is_some());
-    assert_eq!(app.live_card(), None, "not seen yet");
 }
 
 /// The starter's nine, listed in an 80x24 terminal, `at` selected.

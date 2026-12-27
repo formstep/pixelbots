@@ -78,6 +78,17 @@ pub enum Listed {
     Failed(String),
 }
 
+/// What became of the board shown since it was turned to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Since {
+    /// It hasn't been asked for.
+    #[default]
+    TurnedTo,
+    Asked,
+    /// It was loaded, so a card it hasn't isn't there any more.
+    Loaded,
+}
+
 /// The last thing a change said, shown on the board's title line, and on a
 /// card's page under its facts until the next key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,9 +123,8 @@ pub struct Board {
     /// The other boards as you left them, by their project: what shows until
     /// they're loaded again.
     kept: HashMap<String, Kept>,
-    /// Whether the board shown was loaded since it was turned to, so that a
-    /// card it hasn't isn't there any more.
-    fresh: bool,
+    /// How the board shown is, since it was turned to.
+    since: Since,
     /// Why it couldn't be loaded the last time.
     pub failed: Option<String>,
     /// Whose board is shown: a project's, or `all` for every project's cards.
@@ -169,7 +179,7 @@ impl Default for Board {
             detail: None,
             unopened: None,
             kept: HashMap::new(),
-            fresh: false,
+            since: Since::default(),
             failed: None,
             place: None,
             awaiting: false,
@@ -191,6 +201,9 @@ impl Board {
     }
 
     fn reload(&mut self) -> Vec<BoardCall> {
+        if self.since == Since::TurnedTo {
+            self.since = Since::Asked;
+        }
         self.listed = Listed::Loading;
         let mut calls = vec![BoardCall::Load(self.picked.clone()), BoardCall::Boards];
         calls.extend(self.open.map(BoardCall::Open));
@@ -228,7 +241,7 @@ impl Board {
         match msg {
             BoardMsg::Loaded(info) if self.wants(&info) => {
                 self.loaded(info);
-                (self.fresh, self.failed) = (true, None);
+                (self.since, self.failed) = (Since::Loaded, None);
             }
             BoardMsg::Boards(boards) => (self.boards, self.listed) = (boards, Listed::Here),
             BoardMsg::Unlisted(why) => self.listed = Listed::Failed(clean(&why)),

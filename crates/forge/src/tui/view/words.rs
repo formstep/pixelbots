@@ -16,10 +16,16 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// The columns a mark hangs in, left of the text: a bot's spark before its
-/// name, as `#` before a project's and the bar before what you write.
-/// Every line of text starts on the one edge after it.
-pub(super) const HANG: u16 = 2;
+/// The columns left of the text: a bot's face before its name, and under it
+/// the bar down the side of words. Every line of text starts on the one edge
+/// after them.
+pub(super) const HANG: u16 = 4;
+/// Where a notice of Forge's goes on under its first line.
+pub(super) const UNDER: u16 = HANG + 2;
+/// The blank columns before that bar.
+const BEFORE_BAR: &str = "  ";
+/// How much further in each level of a quote stands.
+const QUOTED: usize = 2;
 /// What starts every row of a bot's words, in the marks' column, with
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
@@ -98,9 +104,13 @@ impl Cell<'_> {
 }
 
 /// A bar down the side of words, `mark` its character on each row, and the
-/// blank column before them.
-pub(super) fn bar(mark: &'static str, style: Style) -> [Span<'static>; 2] {
-    [Span::styled(mark, Theme::solid(style)), Span::raw(" ")]
+/// blank columns before it and them.
+pub(super) fn bar(mark: &'static str, style: Style) -> [Span<'static>; 3] {
+    [
+        Span::raw(BEFORE_BAR),
+        Span::styled(mark, Theme::solid(style)),
+        Span::raw(" "),
+    ]
 }
 
 /// A row of what's yours: [`MINE`] at its left.
@@ -275,14 +285,15 @@ impl Words<'_> {
         let Some(quote) = &line.quote else {
             return self.words(line, self.width);
         };
-        let marks = quote.indent + quote.levels * usize::from(HANG);
+        let marks = quote.indent + quote.levels * QUOTED;
         if marks > self.width / 2 {
             let written = markup::written(quote.line.clone(), quote.indent);
             return self.words(&written, self.width);
         }
         let mut rows = self.words(line, self.width - marks);
         for row in &mut rows {
-            let levels = (0..quote.levels).flat_map(|_| bar(QUOTE, self.t.theirs));
+            let mark = Span::styled(QUOTE, Theme::solid(self.t.theirs));
+            let levels = (0..quote.levels).flat_map(|_| [mark.clone(), Span::raw(" ")]);
             let indent = Span::raw(" ".repeat(quote.indent));
             row.spans.splice(0..0, [indent].into_iter().chain(levels));
             row.edge += marks;
@@ -507,8 +518,14 @@ mod tests {
         }
     }
 
+    /// A message's rows from the bar on, which stands under the middle of
+    /// the face over them.
     fn shown(rows: &[Row]) -> Vec<String> {
-        let row = |row: &Row| row.line.to_string().trim_end().to_string();
+        let row = |row: &Row| {
+            let row = row.line.to_string();
+            let from_the_bar = row.strip_prefix(BEFORE_BAR).expect("set in");
+            from_the_bar.trim_end().to_string()
+        };
         rows.iter().map(row).collect()
     }
 
@@ -652,13 +669,14 @@ mod tests {
             .collect();
         assert_eq!(shown(&rows), written);
         for row in &rows {
-            let mut spans = row.line.spans.iter().filter(|s| !s.content.is_empty());
+            let spans = row.line.spans.iter();
+            let mut spans = spans.filter(|s| !s.content.trim().is_empty());
             assert_eq!(
                 spans.next().unwrap().style,
                 Theme::solid(t.accent),
                 "the bar"
             );
-            for span in spans.filter(|s| !s.content.trim().is_empty()) {
+            for span in spans {
                 assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
             }
         }

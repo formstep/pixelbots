@@ -65,7 +65,7 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
             Ask::Permission(_) => "asks to",
             _ => "asks",
         };
-        say(label, &forge::asks::what(ask, &app.leads_chat()));
+        say(label, &forge::asks::what(ask));
     }
     if let Some(routine) = &run.routine {
         say("routine", routine);

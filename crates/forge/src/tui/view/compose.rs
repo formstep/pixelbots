@@ -8,7 +8,7 @@
 
 use super::first_launch;
 use super::page_prompt;
-use crate::tui::app::{App, ComposerMode, Focus};
+use crate::tui::app::{App, ComposerMode, Focus, Screen};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint_targets};
@@ -42,16 +42,17 @@ pub(super) fn rows(app: &App, width: u16, height: u16) -> u16 {
 
 /// Whether it shows a draft's first row alone: the keys are elsewhere.
 fn folded(app: &App) -> bool {
-    app.focus != Focus::Typing
+    app.focus() != Focus::Typing
 }
 
 /// Draw it in `area`: your text's [`rows`], and `pad` blank ones over them
 /// and under them.
 pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
-    // Nothing written, the keys are a card's or a form's while one is open.
-    let form = app.card().is_some() || app.launch_form().is_some();
+    // Nothing written, the keys are an ask's or a form's while one is open.
+    let asks = app.card().is_some() && app.screen == Screen::Chat;
+    let form = asks || app.launch_form().is_some();
     let typing = app.dialog.is_none()
-        && app.focus == Focus::Typing
+        && app.focus() == Focus::Typing
         && (!form || app.composer_mode() != ComposerMode::Empty);
     let row = |written: Span<'static>| Row::new(0, vec![written]);
     let text_area = Rect {
@@ -73,7 +74,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let blank = || (0..pad).map(|_| Row::blank());
     let mut rows: Vec<Row> = blank().collect();
     if app.composer.is_empty() {
-        let says = whole_parts(&placeholder(app), width);
+        let says = whole_parts(&placeholder(app, width), width);
         rows.push(row(Span::styled(says, t.muted)));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
@@ -99,19 +100,24 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     }
 }
 
-/// Whether it names the commands while nothing is written in it, with
-/// `width` columns for its words.
-pub(super) fn names_commands(app: &App, width: usize) -> bool {
-    app.composer.is_empty() && whole_parts(&placeholder(app), width).contains("/ commands")
-}
-
-/// What you could write, or what the keys do instead, while it's empty.
-fn placeholder(app: &App) -> String {
+/// What you could write, or what the keys do instead, while it's empty, with
+/// `width` columns to say it in.
+fn placeholder(app: &App, width: usize) -> String {
     if let Some(form) = app.launch_form() {
         return first_launch::placeholder(form).to_string();
     }
-    // On a card it says what a message there does, whoever has the keys.
-    if let Some(ask) = app.card().filter(|_| app.card_page().is_none()) {
+    if app.no_to().is_some() {
+        // Gone, the ask takes no words any more, and the rule says so.
+        return app.saying_no_to().map_or_else(String::new, |ask| {
+            match ask.ask {
+                Ask::Done(_) => "What's missing?",
+                _ => "Say why, or what to do instead, if you like",
+            }
+            .into()
+        });
+    }
+    // On a page it says where a message there goes, whoever has the keys.
+    if let Some(ask) = app.card().filter(|_| app.screen == Screen::Chat) {
         let whose = clean(&ask.requested_by);
         let what = match &ask.ask {
             Ask::Mention(_) => "mention",
@@ -120,24 +126,10 @@ fn placeholder(app: &App) -> String {
         };
         return format!("Answer {whose}'s {what} above");
     }
-    if let Some(about) = app.page_about() {
-        return page_prompt::placeholder(app, about);
-    }
-    if app.in_project().is_some() {
-        return page_prompt::in_a_project(app);
-    }
-    // With one bot there's no other to ask.
-    let alone = || app.lead().filter(|_| app.bots.len() == 1);
-    match (app.chat_bot().or_else(alone), app.lead()) {
-        (Some(bot), _) => format!(
-            "Ask {} for something · / commands · ! shell",
-            app.shown_as(bot)
-        ),
-        (None, Some(bot)) => format!(
-            "Ask {} for something · @ another bot · / commands · ! shell",
-            app.shown_as(bot)
-        ),
-        (None, None) => "Ask for something · @ a bot · / commands · ! shell".to_string(),
+    match app.page_about() {
+        Some(about) => page_prompt::placeholder(app, about, width),
+        None if app.in_project().is_some() => page_prompt::in_a_project(app),
+        None => page_prompt::to_the_lead(app, "", " · / commands"),
     }
 }
 
@@ -145,7 +137,7 @@ fn placeholder(app: &App) -> String {
 mod tests {
     use crate::tui::app::{App, Focus, Msg};
     use crate::tui::keys::asks::tests::{ask, show};
-    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::keys::tests::{in_shop, press, type_text, with_bots};
     use crate::tui::mouse::tests::click;
     use crate::tui::projects::tests::{listed, shop};
     use crate::tui::theme::Theme;
@@ -179,45 +171,47 @@ mod tests {
     #[test]
     fn what_you_could_write_loses_whole_parts_in_a_narrow_terminal() {
         let app = with_bots();
-        let all = "Ask lead for something · @ another bot · / commands · ! shell";
+        let all = "Write to lead · @ another bot · / commands";
         assert_eq!(composer(&app, SIZE), [all]);
-        let some = "Ask lead for something · @ another bot · / commands";
-        assert_eq!(composer(&app, (60, 20)), [some]);
-        let some = "Ask lead for something · @ another bot";
-        assert_eq!(composer(&app, (50, 24)), [some]);
+        assert_eq!(composer(&app, (60, 20)), [all]);
+        let some = "Write to lead · @ another bot";
+        assert_eq!(composer(&app, (40, 24)), [some]);
+        assert_eq!(composer(&app, (30, 24)), ["Write to lead"]);
     }
 
-    /// The bot forged says answers, in the lead's chat and in a project, and
-    /// nobody by name where it says none.
+    /// The factory's chat names its lead, or nobody where there's none; a
+    /// project's chat the project, whoever answers there.
     #[test]
-    fn a_chat_says_who_answers_a_message_without_an_at() {
-        for (answers, asks) in [
-            (Some("lead"), "Ask lead for something · @ another bot"),
+    fn a_chat_says_where_a_message_without_an_at_goes() {
+        for (answers, factory, project) in [
             (
-                Some("developer"),
-                "Ask developer for something · @ another bot",
+                Some("lead"),
+                "Write to lead · @ another bot",
+                "Write to shop · @ a bot",
             ),
-            (None, "Ask for something · @ a bot"),
+            // With one bot there's no other to name.
+            (None, "@ a bot to ask it", "Write to shop"),
         ] {
             let mut app = with_bots();
+            app.bots.retain(|bot| answers.is_some() || bot.id != "lead");
             app.update(listed(vec![ProjectInfo {
                 answers: answers.map(Into::into),
                 ..shop(&["developer"])
             }]));
-            for (open, shell) in [("all", " · ! shell"), ("shop", "")] {
+            for (open, asks) in [("all", factory), ("shop", project)] {
                 app.open(open);
-                let all = format!("{asks} · / commands{shell}");
+                let all = format!("{asks} · / commands");
                 assert_eq!(composer(&app, SIZE), [all], "{open}");
             }
         }
     }
 
-    /// What you write in a bot's chat goes to it, whether its name is in it.
+    /// What you write on a bot's page goes to it, in the factory's chat.
     #[test]
-    fn a_bots_chat_says_whom_it_asks() {
+    fn a_bots_page_says_whom_it_asks_and_where() {
         let mut app = with_bots();
-        app.open("@developer");
-        let all = "Ask developer for something · / commands · ! shell";
+        app.go_to_bot("developer", crate::tui::places::View::Work);
+        let all = "Write to developer in the factory's chat · @ another bot";
         assert_eq!(composer(&app, SIZE), [all]);
     }
 
@@ -257,7 +251,7 @@ mod tests {
     #[test]
     fn your_text_has_a_blank_row_over_it_and_under_it_where_theres_room() {
         let mut app = with_bots();
-        let empty = "Ask lead for something · @ another bot · / commands · ! shell";
+        let empty = "Write to lead · @ another bot · / commands";
         assert_eq!(composer(&app, TALL), ["", empty, ""]);
         assert_eq!(composer(&app, (100, 38)), ["", empty, ""]);
         assert_eq!(composer(&app, (100, 37)), [empty], "a row fewer");
@@ -308,13 +302,13 @@ mod tests {
             assert!(its_own(&app), "empty, the keys its own");
             type_text(&mut app, "one");
             assert!(its_own(&app), "written in");
-            app.focus = Focus::Navigating;
+            app.put_keys(Focus::Navigating);
             assert!(!its_own(&app), "the keys move between screens");
 
-            let mut asked = with_bots();
+            let mut asked = in_shop();
             show(
                 &mut asked,
-                vec![ask(7, "all", "cargo test", &["cargo test"])],
+                vec![ask(7, "shop", "cargo test", &["cargo test"])],
             );
             assert!(!its_own(&asked), "the keys are the ask's");
             press(&mut asked, KeyCode::Char('e'));
@@ -329,16 +323,18 @@ mod tests {
         let app = with_bots();
         for size in [(60, 20), (80, 24), (108, 40), (164, 44)] {
             let area = area(&app, size);
+            // The sidebar and its edge have 30 columns from 110.
+            let page = if size.0 < 110 { 0 } else { 30 };
             let [color, plain] = [Theme::color(), Theme::plain()].map(|t| {
                 let drawn = buffer(&app, &t, size.0, size.1);
-                let text = |y| (0..size.0).map(|x| drawn[(x, y)].symbol()).collect();
+                let text = |y| (page..size.0).map(|x| drawn[(x, y)].symbol()).collect();
                 let rows: Vec<String> = (area.y - 1..size.1 - 1).map(text).collect();
                 let page = drawn[(size.0 - 1, 2)].bg;
                 let mut within = area.positions();
                 assert!(within.all(|at| drawn[at].bg == page), "{size:?}");
                 rows
             });
-            let rule = "─".repeat(usize::from(size.0));
+            let rule = "─".repeat(usize::from(size.0 - page));
             assert_eq!(color[0], rule, "{size:?}");
             assert_eq!(color.last(), Some(&rule), "flush on the footer's");
             assert_eq!(color.len(), usize::from(area.height) + 2);

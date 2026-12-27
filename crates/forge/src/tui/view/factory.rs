@@ -1,20 +1,20 @@
 //! The factory page (spec §10.4, §17.2): what goes on in the factory, and
-//! the lists of bots, routines and connections that opens, each with what's
-//! picked in full beside it, or in its place where the terminal is narrow.
+//! the lists of routines and connections that opens, each with what's picked
+//! in full beside it, or in its place where the terminal is narrow. What was
+//! used is a page to read.
 //! The lines are `overview`'s and `setup`'s, what's picked is drawn by
 //! `picked`; the runs and the log on their own pages by `runs` and `log`.
 
 use super::avatar;
-use super::chrome::place;
 use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::reading::Reading;
 use super::rows::{Row, paint_targets};
 use super::runs::place as place_of;
 use super::text::{cell, wrap};
 use super::{MARGIN, PICKED, Theme, inside};
-use crate::tui::app::{App, Connection, Part, Screen};
+use crate::tui::app::{App, Part, Screen};
 use crate::tui::factory::Item;
-use crate::tui::spots::{List, Listed, Target};
+use crate::tui::spots::{List, Listed, Pane, Target};
 use forge::columns::wide;
 use forge::text::{clean, flowing};
 use forge_proto::RunSummary;
@@ -31,14 +31,14 @@ mod run;
 mod setup;
 mod usage;
 
-/// The columns a line's name starts after: a bot's spark, or a mark.
+/// The columns a line's name starts after: its mark.
 const MARK: usize = avatar::WIDTH;
 /// The widest a list's names' column is, and the narrowest.
 const NAMES: Range<usize> = 14..24;
 
 pub(super) fn factory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     match app.factory.part {
-        Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
+        Part::Overview | Part::Used | Part::Routines | Part::Connections => {
             list_page(frame, app, t, area);
         }
         Part::Runs => super::runs::runs(frame, app, t, area),
@@ -55,13 +55,17 @@ pub(super) fn factory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 fn list_page(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let (head, panes) = panes(app, area);
     crumb(frame, app, t, head);
-    let list = |width| list_in(app, t, panes, area.width, width);
+    let list = |width| listing(app, t, app.factory.part, width, panes.pad > 0);
     let detail = |area: Rect, shown: &Shown| {
         let size = (usize::from(area.width), usize::from(area.height));
         let whole = picked::whole(app, t, area, shown);
         whole.map_or_else(Vec::new, |w| w.rows(app.read_from(), size, t))
     };
-    if panes.side_by_side() {
+    if is_text(app) {
+        let area = inside(panes.body);
+        app.spots.pane(panes.body, Pane::Text);
+        draw_detail(frame, app, area, &detail(area, &Shown::default()));
+    } else if panes.side_by_side() {
         panes.draw(frame, app, t, List::Factory, list, detail);
     } else if app.factory.open {
         let area = inside(panes.body);
@@ -82,19 +86,16 @@ fn panes(app: &App, area: Rect) -> (Rect, Panes) {
     } else {
         (area.width / 20 * 9).clamp(60, 76)
     };
-    // In a single row the picked line says more than where it is.
-    let head = u16::from(part != Part::Overview && area.height > 1);
+    // In a single row the picked line says more than where it is. The
+    // header names the views.
+    let named = matches!(part, Part::Overview | Part::Used);
+    let head = u16::from(!named && area.height > 1);
     Panes::new(app, area, head, list)
 }
 
-/// The list the page shows, `width` columns wide in a page of `page`.
-fn list_in(app: &App, t: &Theme, panes: Panes, page: u16, width: u16) -> Listing {
-    let gap = panes.pad > 0;
-    let mut list = listing(app, t, app.factory.part, width, gap);
-    if app.factory.part == Part::Overview {
-        list.held.splice(0..0, named(app, t, page, gap));
-    }
-    list
+/// Whether the page is all text to read, with no list.
+fn is_text(app: &App) -> bool {
+    app.factory.part == Part::Used
 }
 
 /// Which rows of what's picked the page shows in its `area`; none where the
@@ -105,10 +106,10 @@ pub(super) fn reading(app: &App, area: Rect) -> Option<Reading> {
     }
     let t = Theme::plain();
     let (_, panes) = panes(app, area);
-    let list = |width| list_in(app, &t, panes, area.width, width);
-    let (detail, shown) = if panes.side_by_side() {
+    let list = |width| listing(app, &t, app.factory.part, width, panes.pad > 0);
+    let (detail, shown) = if !is_text(app) && panes.side_by_side() {
         panes.detail(list)
-    } else if app.factory.open {
+    } else if is_text(app) || app.factory.open {
         (inside(panes.body), Shown::default())
     } else {
         return None;
@@ -117,28 +118,14 @@ pub(super) fn reading(app: &App, area: Rect) -> Option<Reading> {
     Some(whole.reading(usize::from(detail.height), app.read_from()))
 }
 
-/// The factory's name over its list, a blank row under it if there's a `gap`:
-/// where the header of a terminal `width` wide has no room for it.
-fn named(app: &App, t: &Theme, width: u16, gap: bool) -> Vec<Row> {
-    let Connection::Connected { factory, .. } = &app.connection else {
-        return Vec::new();
-    };
-    if place(app, width).is_some() {
-        return Vec::new();
-    }
-    let mut rows = vec![Row::text(MARGIN, clean(factory), t.strong)];
-    rows.extend(gap.then(Row::blank));
-    rows
-}
-
-/// `factory · runs` over a page the factory's list opens, a click on
-/// `factory` going back to it, and what the log is searched for.
+/// `activity · runs` over a page the factory's list opens, a click on
+/// `activity` going back to it, and what the log is searched for.
 pub(super) fn crumb(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let part = app.factory.part;
     let search = match part {
-        Part::Overview => return,
+        Part::Overview | Part::Used => return,
         Part::Log => log_search(app, t),
-        Part::Bots | Part::Routines | Part::Connections | Part::Runs => None,
+        Part::Routines | Part::Connections | Part::Runs => None,
     };
     let back = Part::Overview.name();
     let mut spans = vec![
@@ -170,8 +157,6 @@ struct Line {
     /// What stands before its name, up to [`MARK`] columns.
     mark: Vec<Span<'static>>,
     said: Vec<Span<'static>>,
-    /// The bot whose work it tells of, which the footer then doesn't count.
-    tells_of: Option<String>,
     /// The card its words begin with, whose number a click opens it from.
     card: Option<u64>,
     /// What stands under it, where its words start; on its own row if it
@@ -185,7 +170,6 @@ impl Line {
             item,
             mark: Vec::new(),
             said,
-            tells_of: None,
             card: None,
             more: None,
         }
@@ -267,7 +251,6 @@ impl<'a> Lines<'a> {
             item,
             mut mark,
             said,
-            tells_of,
             card,
             more,
         } = line;
@@ -286,25 +269,22 @@ impl<'a> Lines<'a> {
             spans.push(under.remove(0));
         }
         spans.extend(said);
-        let mut row = Row::new(self.margin, spans);
-        if let Some(bot) = tells_of {
-            row = row.saying_work_of(&bot);
-        }
+        let row = Row::new(self.margin, spans);
         let words_at = u16::try_from(MARK + self.names).unwrap_or(u16::MAX);
         let words_at = self.margin.saturating_add(words_at);
         let mut own = vec![row];
         own.extend(under.into_iter().map(|l| Row::new(words_at, vec![l])));
-        self.list.starts.push(self.list.rows.len());
+        let at = self.list.rows.len();
+        let rows = at..at + own.len();
+        self.list.lines.push(rows.clone());
         let on = Listed::Factory(item.clone());
         if self.picked.as_ref() == Some(&item) {
-            let at = self.list.rows.len();
-            self.list.picked = at..at + own.len();
+            self.list.picked = rows;
             own[0] = own[0].clone().marked(PICKED, t.accent);
             let fill = |row: Row| row.fill(0, self.width, t.picked);
             own = own.into_iter().map(fill).collect();
             self.list.cut = Some(fill(Row::text(words_at, "…", t.muted)).on(on.clone()));
         }
-        let at = self.list.rows.len();
         let own = own.into_iter().map(|row| row.on(on.clone()));
         self.list.rows.extend(own);
         if let Some(card) = card {
@@ -342,7 +322,7 @@ fn name(app: &App, item: &Item) -> String {
             let run = app.run_numbered(*run);
             run.map(|run| clean(&run.bot)).unwrap_or_default()
         }
-        Item::Bot(name) | Item::Routine(name) | Item::Connection(name) => clean(name),
+        Item::Routine(name) | Item::Connection(name) => clean(name),
         Item::Usage => "usage".into(),
         Item::Page(part) => part.name().into(),
     }
@@ -375,7 +355,7 @@ fn work(app: &App, run: &RunSummary) -> String {
     }
     let asked = asked_of(run);
     let first = asked.as_deref().and_then(|asked| asked.lines().next());
-    first.map_or_else(|| format!("from {}", place_of(app, &run.channel)), flowing)
+    first.map_or_else(|| format!("from {}", place_of(&run.channel)), flowing)
 }
 
 /// What a run was asked, without the name of the bot it was asked of.

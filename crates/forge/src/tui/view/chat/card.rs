@@ -1,14 +1,14 @@
 //! What a card's page has beside what a chat has (spec §17.2): its title
-//! and one line of facts, its project first, which stay at the top with
-//! another on where its work is, what the card asks for as its first message,
-//! and with details on who changed it. The messages themselves are
+//! and one line of facts, which stay at the top with another on where its
+//! work is, what the card asks for as its first message, and with details
+//! on who changed it. The messages themselves are
 //! [`talk`](super::talk)'s. Everything a card holds is cleaned before it's
 //! drawn (§16.8).
 
 use super::flow::Stack;
 use super::laid::Said;
 use super::message::{Block, Page};
-use super::{HANG, Theme};
+use super::{HANG, Theme, UNDER};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::markup::Reply;
@@ -115,11 +115,8 @@ fn labels_shown(app: &App, card: &CardInfo, t: &Theme, width: usize) -> usize {
 fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> Vec<Row> {
     let said = |text: String| vec![Span::styled(text, t.muted)];
     let with_links = |text: &str| linked_in(app, (text, t.muted), t, usize::MAX);
-    let mut facts = vec![
-        said(one_line(&card.project)),
-        said(column(&card.place().column)),
-        who(app, card, t),
-    ];
+    // Its project is the lit place.
+    let mut facts = vec![said(column(&card.place().column)), who(app, card, t)];
     if !card.waits_for.is_empty() {
         facts.push(with_links(&format!(
             "waits for {}",
@@ -165,7 +162,7 @@ fn who(app: &App, card: &CardInfo, t: &Theme) -> Fact {
     match &card.assignee {
         Some(Actor::Bot(id)) => vec![
             avatar::mark(app, t, id),
-            Span::styled(format!(" {}", app.shown_as(id)), avatar::hue(app, t, id)),
+            Span::styled(format!(" {}", clean(id)), avatar::hue(app, t, id)),
         ],
         Some(who) => vec![Span::styled(clean(who.name()), t.muted)],
         None => vec![Span::styled("no bot", t.muted)],
@@ -333,12 +330,12 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
     let (head, words) = match describer {
         Some((Actor::You, at)) => (mine(t, page.your_head(at)), page.said(&text, Said::ByYou)),
         Some((Actor::Bot(id), at)) => {
-            let head = Row::new(0, page.head(&clean(id), at).to_vec());
+            let head = Row::new(0, page.head(&clean(id), at));
             (head, page.said(&text, by_bot))
         }
         Some((Actor::Forge, at)) => {
             // Forge's own words, with no mark before them.
-            let unmarked = |row: Row| row.after([Span::raw(" "), Span::raw(" ")]);
+            let unmarked = |row: Row| row.after([Span::raw("  "), Span::raw("  ")]);
             let words = Words {
                 text: &text,
                 links: app.links(&text),
@@ -351,8 +348,9 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
             (Row::text(HANG, head, t.muted), words)
         }
         None => {
+            // The dot stands in the middle of a face's three cells.
             let head = vec![
-                Span::styled("·", t.muted),
+                Span::styled(" · ", t.muted),
                 Span::styled(" someone", t.muted),
             ];
             (Row::new(0, head), page.said(&text, by_bot))
@@ -381,10 +379,10 @@ pub(super) fn changes<'a>(app: &'a App, card: &CardInfo) -> Vec<&'a EventRecord>
 pub(super) fn changed(page: &Page<'_>, change: &EventRecord) -> Block {
     let Page { app, t, width, .. } = *page;
     let columns = app.board.detail.as_ref().map_or(&[][..], |d| &d.columns);
-    let words = activity(change, columns, &app.leads_chat());
+    let words = activity(change, columns);
     let mut rows = page.forge_says(change.ts_ms, &words);
     for (field, was) in replaced(change) {
-        rows.push(Row::text(HANG * 2, format!("its {field} was"), t.muted));
+        rows.push(Row::text(UNDER, format!("its {field} was"), t.muted));
         let room = width.saturating_sub(usize::from(HANG)).max(1);
         let text = was.replace('\t', "    ");
         let lines = text
@@ -402,7 +400,7 @@ pub(super) fn changed(page: &Page<'_>, change: &EventRecord) -> Block {
         if more > 0 {
             let whole = "`forge card show` prints it whole";
             let more = format!("⋯ {more} more lines · {whole}");
-            rows.push(Row::text(HANG * 2, more, t.muted));
+            rows.push(Row::text(UNDER, more, t.muted));
         }
     }
     rows.into()

@@ -1,6 +1,6 @@
-//! Your `!` shell (spec §6.5): what you run is recorded in the chat. In a
-//! bot's chat the bot sees it and reacts; anywhere else it's hidden from
-//! bots until you share it. Secrets are removed from it first (spec §16.2).
+//! Your `!` shell (spec §6.5): what you run is recorded in the chat, hidden
+//! from bots until you share it. Secrets are removed from it first (spec
+//! §16.2).
 
 use crate::harness::{Daemon, chat_seen, event, events, post, rpc, run_detail};
 use forge::Client;
@@ -55,10 +55,7 @@ async fn shell_output_is_hidden_from_bots_until_you_share_it() {
     let shot = record(&client, "all", "ls", "secret-plans.txt\n", Some(0))
         .await
         .expect("recorded");
-    assert!(
-        shot.runs.is_empty(),
-        "outside a bot's chat it starts nothing"
-    );
+    assert!(shot.runs.is_empty(), "it starts nothing");
     let m = &shot.message;
     assert!(m.hidden());
     assert_eq!(m.author_kind, "shell");
@@ -88,22 +85,18 @@ async fn shell_output_is_hidden_from_bots_until_you_share_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_a_bot_chat_the_bot_sees_what_you_ran_and_reacts() {
+async fn what_you_share_has_no_secrets_and_taints_who_reads_it() {
     let d = Daemon::start([FakeTurn::text("The test fails on line 3.")]).await;
     let (client, mut notes) = d.watcher().await;
     let output = format!("running 1 test\nauth with {TOKEN}\ntest failed\n");
-    let shot = record(&client, "@developer", "cargo test", &output, Some(101))
+    let shot = record(&client, "all", "cargo test", &output, Some(101))
         .await
         .expect("recorded");
-    assert!(!shot.message.hidden(), "the bot is meant to see it");
-    assert_eq!(shot.runs.len(), 1, "the bot reacts");
     assert!(!shot.message.text.contains(TOKEN), "{}", shot.message.text);
-    event(
-        &mut notes,
-        "run.completed",
-        &format!("run:{}", shot.runs[0].number),
-    )
-    .await;
+    share(&client, &shot.message.id).await.expect("shared");
+    let asked = post(&client, "all", "@developer what fails?").await;
+    let number = asked.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
 
     let seen = chat_seen(&d);
     assert!(
@@ -115,8 +108,8 @@ async fn in_a_bot_chat_the_bot_sees_what_you_ran_and_reacts() {
     let log = serde_json::to_string(&events(&client).await).unwrap();
     assert!(!log.contains(TOKEN), "the log has the token");
     // What a program printed is a log, whoever ran it (spec §16.1).
-    let run = run_detail(&client, shot.runs[0].number).await;
-    assert_eq!(run.run.taint_sources, ["shell output in developer chat"]);
+    let run = run_detail(&client, number).await.run;
+    assert_eq!(run.taint_sources, ["shell output in the factory's chat"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

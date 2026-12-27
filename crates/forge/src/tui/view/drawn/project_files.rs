@@ -1,6 +1,6 @@
 //! A project's files (docs/design/terminal-after-review-screens.md, "Files"):
-//! their row on its page, and their list with the text of the lit one, beside
-//! the sketch's rows. To print them:
+//! their list with the text of the lit one, beside the sketch's rows. To
+//! print them:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge a_projects_files_as_drawn -- --nocapture --test-threads 1
@@ -10,7 +10,6 @@ use super::project::said;
 use super::{assert_holds, buffer, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::keys::tests::{press, type_text};
-use crate::tui::project::At;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::tests::{NOW, four, listed, open, sends, unlisted, unread};
 use crate::tui::theme::Theme;
@@ -24,16 +23,6 @@ type State = (&'static str, fn() -> App);
 const READ_ON: &str = "The list, read on";
 
 const STATES: &[State] = &[
-    ("The project's page", || with(four())),
-    ("The project's page, the row lit", || {
-        let mut app = with(four());
-        app.go_at(At::Files);
-        app
-    }),
-    ("The project's page, two files with long names", || {
-        with(long_names())
-    }),
-    ("The project's page, files that can't be listed", unlistable),
     ("The list", websites),
     ("The list, with details", || {
         let mut app = websites();
@@ -223,15 +212,12 @@ fn a_file_is_drawn_without_escapes() {
         files[0].name = name.into();
         files[0].newest.by = Some("wri\u{1b}[2Jter".into());
         let mut app = with(files);
-        let on_its_row = rows(&buffer(&app, &Theme::color(), 80, 24)).join("\n");
         open(&mut app);
         sends(&mut app, "Nine \u{1b}[2Jsites");
-        let opened = rows(&buffer(&app, &Theme::color(), 80, 24)).join("\n");
-        assert!(opened.contains("Nine sites"), "{opened}");
-        for shown in [on_its_row, opened] {
-            assert!(shown.contains("! plan."), "{shown}");
-            assert!(!shown.contains("[2J"), "{shown}");
-        }
+        let shown = rows(&buffer(&app, &Theme::color(), 80, 24)).join("\n");
+        assert!(shown.contains("Nine sites"), "{shown}");
+        assert!(shown.contains("! plan."), "{shown}");
+        assert!(!shown.contains("[2J"), "{shown}");
     }
 }
 
@@ -248,28 +234,9 @@ fn every_sketch_is_of_a_state() {
 /// The sketch's rows of a state, in a terminal this wide.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
-        "The project's page",
-        80,
-        "   shop
- › chat     ✹ Travis · Semicolons are on #83 now, and #88 waits for it.
-   files    ! websites.md · plan.md · 2 more
-   about    What belongs to no feature: small fixes, and the upkeep of the s…",
-    ),
-    (
-        "The project's page",
-        60,
-        "   files    ! websites.md · plan.md · 2 more",
-    ),
-    (
-        "The project's page",
-        164,
-        "   files    ! websites.md · plan.md · 2 more",
-    ),
-    (
         "The list",
         80,
-        "   shop · files
- › ! websites.md                                           researcher · today
+        " › ! websites.md                                           researcher · today
    plan.md                                                     writer · today
    contacted.csv                                           writer · yesterday
    mail-texts.md                                              writer · dec 22
@@ -285,8 +252,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty files",
         60,
-        "   shop · files
- › draft-1.md                              writer · today
+        " › draft-1.md                              writer · today
    draft-2.md                              writer · today
    draft-3.md                              writer · today
    ↓ 37 more
@@ -295,8 +261,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   Ask Travis about this file · @ another bot
+        "   Write to shop about this file · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ file   pgup/pgdn read   tab ask   esc back               ● Forge is on",
+   ↑/↓ file   pgup/pgdn read   tab ask   esc back   v details   ● Forge is on",
     ),
 ];

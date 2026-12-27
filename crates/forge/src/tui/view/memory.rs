@@ -1,17 +1,15 @@
-//! A bot's Memory tab (spec §5.3, §17.2): the bot's page tabs
-//! `chat · memory`, then its memories, one line each, and what the selected
-//! one's line has no room for under them. `!` marks a memory saved after its
+//! A bot's memory (spec §5.3, §17.2): its memories, one line each, and what
+//! the selected one's line has no room for under them. `!` marks a memory saved after its
 //! run read untrusted content. A memory's id, run, tags and use show with the
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
-use super::chrome::{TAB_GAP, part, tabs};
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap};
-use super::{MARGIN, PICKED, ROOMY, Theme, inside};
+use super::{MARGIN, PICKED, Theme, airy, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
-use crate::tui::spots::{List, Listed, Pane, Target};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge::when::clock;
@@ -24,8 +22,7 @@ use ratatui::text::Span;
 const TEXT_ROWS: usize = 12;
 
 pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    // The page starts on the row the chat's does.
-    let top = u16::from(area.height >= ROOMY);
+    let top = u16::from(airy(app, area));
     let page = Rect {
         y: area.y + top,
         height: area.height.saturating_sub(top),
@@ -34,32 +31,14 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = usize::from(inside(page).width);
     app.spots.pane(area, Pane::List);
     let tab = &app.memory;
-    let bot = clean(&tab.bot);
-    let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
-    let chat = Target::BotChat(format!("@{}", tab.bot));
-    let tab_rows = Rect {
-        height: 2.min(page.height),
-        ..inside(page)
-    };
-    let own = part(tab_rows, 0, wide("chat") + TAB_GAP / 2);
-    app.spots.note(own, chat);
-    let mut rows = vec![
-        Row::new(MARGIN, spans),
-        Row::new(
-            MARGIN,
-            vec![
-                Span::raw(" ".repeat(from)),
-                Span::styled("━".repeat(usize::from(under)), t.accent),
-            ],
-        ),
-    ];
+    let mut rows = Vec::new();
     let Some(list) = &tab.list else {
-        let loading = format!("Loading {bot}'s memories…");
-        rows.push(Row::text(MARGIN, loading, t.muted));
+        rows.push(Row::text(MARGIN, "loading…", t.muted));
         paint(frame, page, &rows);
         return;
     };
     let Some(selected) = tab.current() else {
+        let bot = clean(&tab.bot);
         let empty =
             format!("{bot} saves what it learns as it works. `a` writes a memory for it yourself.");
         let lines = wrap(&empty, width).into_iter();
@@ -80,7 +59,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let listing = Listing {
         rows: lines.collect(),
         picked: at..at + 1,
-        starts: (0..all.len()).collect(),
+        lines: (0..all.len()).map(|at| at..at + 1).collect(),
         ..Listing::unpicked(Vec::new())
     };
     // The page always has a row for the picked line.
@@ -100,7 +79,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         }
         Level::Overview => None,
     };
-    let about = [bot.clone()].into_iter().chain(count).chain([order.into()]);
+    let about = count.into_iter().chain([order.into()]);
     let about = tail_cut(&about.collect::<Vec<_>>().join(" · "), width);
     rows.push(Row::text(MARGIN, about, t.muted));
     rows.push(Row::blank());
@@ -253,10 +232,9 @@ mod tests {
     #[test]
     fn a_bots_memory_lists_its_notes_and_shows_the_selected_one_in_full() {
         let mut app = with_bots();
-        app.open("@developer");
         app.open_memory("developer");
         let shot = screen(&app, 100, 24);
-        assert!(shot.contains("Loading developer's memories…"), "{shot}");
+        assert!(shot.contains("\n   loading…\n"), "{shot}");
         app.update(listed(Vec::new()));
         let shot = screen(&app, 100, 24);
         assert!(shot.contains("developer saves what it learns"), "{shot}");
@@ -266,15 +244,17 @@ mod tests {
             memory(2, "Port 8080 is the staging proxy."),
         ]));
         assert_eq!(app.screen, Screen::Memory);
-        // Whose it is stands over the list, however wide the screen.
-        for width in [100, 62] {
+        // Whose it is stands over the list once, however wide the screen.
+        for width in [164, 100, 62] {
             let shot = screen(&app, width, 24);
-            let over = "developer · newest first";
-            assert!(shot.contains(over), "{width}: {shot}");
+            let over = shot.lines().find(|row| row.ends_with("newest first"));
+            let over = over.expect("the order they stand in");
+            assert!(!over.contains("developer · "), "{width}: {shot}");
+            assert!(shot.contains("developer"), "{width}: {shot}");
         }
         let shot = screen(&app, 100, 24);
         for said in [
-            "chat  memory",
+            "developer   work  memory",
             "newest first",
             "› ",
             "Seed the test database first.",
@@ -312,13 +292,12 @@ mod tests {
     }
 
     /// The picked memory is lit across its pane with the mark in the margin,
-    /// as every list's row is, and its `chat` tab goes back to the chat.
+    /// as every list's row is, and a click on the header's other view goes there.
     #[test]
-    fn a_memory_is_picked_as_in_any_list_and_chat_is_a_click_away() {
+    fn a_memory_is_picked_as_in_any_list_and_its_work_is_a_click_away() {
         use crate::tui::app::Msg;
         use crate::tui::mouse::tests::click_on;
         let mut app = with_bots();
-        app.open("@developer");
         app.open_memory("developer");
         app.update(Msg::Resized {
             width: 100,
@@ -341,9 +320,8 @@ mod tests {
         assert_eq!(shown[(1, picked)].symbol(), "›");
         assert_eq!(shown[(3, picked)].symbol(), "S", "on the text's edge");
 
-        click_on(&mut app, "chat  memory");
-        let at = (app.screen, app.current.as_str());
-        assert_eq!(at, (Screen::Chat, "@developer"));
+        click_on(&mut app, "work  memory");
+        assert_eq!(app.screen, Screen::Work);
     }
 
     /// Without its details a memory still says whether you wrote or edited
@@ -406,7 +384,7 @@ mod tests {
         many[0].text = ["A line of it."; 12].join("\n");
         app.update(listed(many));
         let cut = screen(&app, 80, 24);
-        assert!(cut.contains("40 memories · newest first"), "{cut}");
+        assert!(cut.contains("\n   40 memories · newest first\n"), "{cut}");
         assert!(!cut.contains(" more"), "{cut}");
     }
 

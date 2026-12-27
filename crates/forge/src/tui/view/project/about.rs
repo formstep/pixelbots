@@ -6,9 +6,9 @@
 use super::super::chat::MEASURE;
 use super::super::reading::{Reading, Whole};
 use super::super::rows::{Row, paint_targets};
-use super::super::text::{short_count, tail_cut, wrap, wrap_styled};
+use super::super::text::{short_count, wrap, wrap_styled};
 use super::super::words::Words;
-use super::super::{Theme, avatar, inside, roomy};
+use super::super::{Theme, airy, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::Pane;
@@ -30,11 +30,9 @@ const BETWEEN: usize = 3;
 const SET_IN: usize = 2;
 
 pub(in crate::tui::view) fn about(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let pad = usize::from(roomy(app, area));
+    let pad = usize::from(airy(app, area));
     let text = inside(area);
     let mut rows = vec![Row::blank(); pad];
-    rows.push(title(app, t, "about", usize::from(text.width)));
-    rows.extend(vec![Row::blank(); pad]);
     let height = usize::from(area.height).saturating_sub(rows.len());
     let size = (usize::from(text.width), height);
     rows.extend(whole(app, t, text.width).rows(app.pages.about_from, size, t));
@@ -42,23 +40,15 @@ pub(in crate::tui::view) fn about(frame: &mut Frame<'_>, app: &App, t: &Theme, a
     paint_targets(frame, &app.spots, text, &rows);
 }
 
-/// `shop · about`: over what opens from a project's page, whose it is.
-pub(in crate::tui::view) fn title(app: &App, t: &Theme, of: &str, width: usize) -> Row {
-    let of = format!(" · {of}");
-    let name = tail_cut(&one_line(&app.current), width.saturating_sub(wide(&of)));
-    let spans = vec![Span::styled(name, t.strong), Span::styled(of, t.muted)];
-    Row::new(0, spans)
-}
-
 /// Which of its rows show in `area`.
 pub(in crate::tui::view) fn reading(app: &App, area: Rect) -> Reading {
-    let taken = 1 + 2 * u16::from(roomy(app, area));
+    let taken = u16::from(airy(app, area));
     let height = usize::from(area.height.saturating_sub(taken));
     let t = Theme::shown(app.settings.colored());
     whole(app, &t, inside(area).width).reading(height, app.pages.about_from)
 }
 
-/// All of it but its title, in rows `width` columns wide.
+/// All of it, in rows `width` columns wide.
 fn whole(app: &App, t: &Theme, width: u16) -> Whole {
     let Some(project) = app.projects.named(&app.current) else {
         let says = super::cut_off(app).unwrap_or_else(|| "loading…".into());
@@ -106,7 +96,7 @@ fn bots(app: &App, project: &ProjectInfo, t: &Theme, width: u16) -> Vec<Row> {
     let mut lines = vec![Vec::new()];
     let mut used = 0;
     for bot in lead.into_iter().chain(others) {
-        let name = format!(" {}", app.shown_as(bot));
+        let name = format!(" {}", clean(bot));
         let its = 1 + wide(&name);
         if used > 0 && used + BETWEEN + its > room {
             lines.push(Vec::new());
@@ -173,7 +163,7 @@ fn routine_facts(app: &App, routine: &RoutineInfo, t: &Theme) -> Vec<(String, St
         }
     };
     let starts = match &routine.action {
-        RoutineAction::Bot { bot } => app.shown_as(bot),
+        RoutineAction::Bot { bot } => clean(bot),
         RoutineAction::Workflow { .. } => starts(routine),
     };
     vec![name, when, (format!("starts {starts}"), t.text)]

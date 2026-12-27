@@ -6,7 +6,7 @@
 
 use super::flow::Stack;
 use super::laid::Said;
-use super::{HANG, Theme, arrival, shell, steps};
+use super::{HANG, Theme, UNDER, arrival, shell, steps};
 use crate::replies::Stream;
 use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
@@ -41,7 +41,7 @@ pub(in crate::tui::view) fn written(
         width,
         level: Level::Overview,
     };
-    let mut rows = vec![Row::new(0, page.head(bot, ts_ms).to_vec())];
+    let mut rows = vec![Row::new(0, page.head(bot, ts_ms))];
     rows.extend_from_slice(&page.said(text, Said::ByBot(Reply::Whole)));
     rows
 }
@@ -153,7 +153,7 @@ impl Page<'_> {
         // The rows after its first are set in, so two notices in a row are
         // told apart.
         let lines = wrap(&line, self.width.saturating_sub(usize::from(HANG)));
-        let indents = std::iter::once(HANG).chain(std::iter::repeat(HANG * 2));
+        let indents = std::iter::once(HANG).chain(std::iter::repeat(UNDER));
         let rows = indents.zip(lines);
         rows.map(|(indent, line)| Row::text(indent, line, self.t.muted))
             .collect()
@@ -162,10 +162,14 @@ impl Page<'_> {
     /// The head over what you wrote: `you` in the accent, on the edge bots'
     /// names are on.
     pub fn your_head(&self, ts_ms: i64) -> Vec<Span<'static>> {
-        vec![
-            Span::styled("you", self.t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {}", clock(ts_ms)), self.t.muted),
-        ]
+        let you = Span::styled("you", self.t.accent.add_modifier(Modifier::BOLD));
+        std::iter::once(you).chain(self.at(ts_ms)).collect()
+    }
+
+    /// When a message was written, after the name over it: a detail.
+    fn at(&self, ts_ms: i64) -> Option<Span<'static>> {
+        let at = || Span::styled(format!(" {}", clock(ts_ms)), self.t.muted);
+        self.details().then(at)
     }
 
     /// Your message, and in its head when a bot will read it, if it's
@@ -199,19 +203,18 @@ impl Page<'_> {
         shell::block(e, self.t, self.width, self.level)
     }
 
-    /// Who a bot's message is by, and when it wrote it.
-    pub fn head(&self, bot: &str, ts_ms: i64) -> [Span<'static>; 4] {
-        [
-            avatar::mark(self.app, self.t, bot),
-            Span::raw(" "),
-            Span::styled(self.app.shown_as(bot), self.name(bot)),
-            Span::styled(format!(" {}", clock(ts_ms)), self.t.muted),
-        ]
+    /// Who a bot's message is by, and with details when it wrote it.
+    pub fn head(&self, bot: &str, ts_ms: i64) -> Vec<Span<'static>> {
+        let mut head = avatar::face(self.app, self.t, bot);
+        head.push(Span::raw(" "));
+        head.push(Span::styled(clean(bot), self.name(bot)));
+        head.extend(self.at(ts_ms));
+        head
     }
 
     /// The head over what `bot` wrote or did in the run numbered `run`.
     fn head_of_run(&self, bot: &str, ts_ms: i64, run: Option<u64>) -> Row {
-        let mut head = self.head(bot, ts_ms).to_vec();
+        let mut head = self.head(bot, ts_ms);
         if let Some(n) = run.filter(|_| self.details()) {
             head.push(Span::styled(format!(" · run #{n}"), self.t.muted));
         }
@@ -278,8 +281,8 @@ impl Page<'_> {
     pub fn working(&self, run: &RunSummary, goes_on: bool) -> Block {
         let row = if goes_on {
             let spark = avatar::mark_writing(self.app, self.t, &run.bot);
-            let says = Span::styled(" working…", self.t.muted);
-            Row::new(0, vec![spark, says])
+            let says = Span::styled("  working…", self.t.muted);
+            Row::new(1, vec![spark, says])
         } else {
             self.busy(&run.bot, run.number, None)
         };
@@ -291,8 +294,8 @@ impl Page<'_> {
     fn busy(&self, bot: &str, run: u64, doing: Option<&str>) -> Row {
         let mut head = vec![
             avatar::mark_writing(self.app, self.t, bot),
-            Span::raw(" "),
-            Span::styled(self.app.shown_as(bot), self.name(bot)),
+            Span::raw("  "),
+            Span::styled(clean(bot), self.name(bot)),
         ];
         if let Some(doing) = doing {
             head.push(Span::styled(format!("  ● {doing}"), self.t.good));
@@ -300,7 +303,7 @@ impl Page<'_> {
         if self.details() {
             head.push(Span::styled(format!(" · run #{run}"), self.t.muted));
         }
-        Row::new(0, head)
+        Row::new(1, head)
     }
 
     /// Whether the chat shows its details: each call and run numbers.

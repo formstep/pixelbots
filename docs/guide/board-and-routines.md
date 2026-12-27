@@ -4,7 +4,7 @@
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
 in [columns of its own](#columns-of-your-own).
-In the TUI a project opens on them, in the `projects` tab: the arrows move from card to card, and `⏎`
+In the TUI a project opens on them, and `⏎` goes into them: the arrows move from card to card, and `⏎`
 opens one. To add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what
 you want done with the card you're on. Or from a shell:
 
@@ -18,15 +18,15 @@ forge card show 41
 **A card in Ready starts its bot.** When a card assigned to a bot comes into Ready and every
 card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it once and moves it
 to In progress. Its run is told the card's title and description, and what was said on the card.
-It talks on the card: what it says and asks you is there, not in the bot's chat. When the run
+It talks on the card: what it says and asks you is there, not in a chat. When the run
 ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
 bot's you ask.
 
 **Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
 the card and in Waiting, with what the bot said last, the files it changed and what your yes would
 do. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
-and the cards that waited for it start. `n` puts you in the card's
-prompt: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
+and the cards that waited for it start. `n` puts you in the
+prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
 
 ```sh
 forge approval show 31
@@ -115,7 +115,7 @@ own in the bot's `bot.toml`, and asks you where the rule is left out:
 # bots/lead/bot.toml
 [bot]
 id = "lead"
-name = "Travis"
+name = "Lead"
 description = "Turns requests into specs and cards"
 
 [permissions]

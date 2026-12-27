@@ -1,19 +1,13 @@
 //! The runs that ask whether they may go on, now that your Claude limit has
 //! reset (docs/design/terminal-after-review-screens.md, "The limit switch"):
-//! one question for them all, which of them there are, and its one key.
+//! one question for them all, and which of them there are.
 
-use super::super::Theme;
-use super::super::ask::{UNPICKED, WAITS};
-use super::super::rows::Row;
-use super::super::text::{tail_cut, wrap_styled};
-use super::PAD;
+use super::super::text::tail_cut;
 use crate::tui::app::App;
 use forge::columns::wide;
 use forge::runs::may_go_on;
-use forge::text::{at_place, one_line};
-use forge_proto::{LEAD_CHAT, RunSummary};
-use ratatui::style::Modifier;
-use ratatui::text::Span;
+use forge::text::{at_place, clean, one_line};
+use forge_proto::RunSummary;
 
 /// Between two of the runs.
 const SEP: &str = " · ";
@@ -23,56 +17,26 @@ pub(super) fn question(app: &App) -> String {
     match may_go_on(&app.runs)[..] {
         [run] => match run.card {
             Some(card) => format!("may #{card} go on?"),
-            None => format!("may {} go on?", app.shown_as(&run.bot)),
+            None => format!("may {} go on?", clean(&run.bot)),
         },
         ref runs => format!("may {} runs go on?", runs.len()),
     }
 }
 
-/// The whole of it, in rows `width` wide.
-pub(super) fn asked(app: &App, t: &Theme, width: u16) -> Vec<Row> {
-    let runs = may_go_on(&app.runs);
-    let room = usize::from(width.saturating_sub(PAD * 2)).max(10);
-    let beside = PAD + u16::try_from(wide(WAITS)).unwrap_or(0);
-    let asks = format!("Claude's limit has reset: {}", question(app));
-    let lines = wrap_styled(&[(&asks, t.strong)], room - wide(WAITS)).into_iter();
-    let mut rows: Vec<Row> = lines
-        .enumerate()
-        .map(|(i, line)| match i {
-            0 => {
-                let mut spans = vec![Span::styled(WAITS, t.accent)];
-                spans.extend(line.spans);
-                Row::new(PAD, spans)
-            }
-            _ => Row::new(beside, line.spans),
-        })
-        .collect();
-    let which: Vec<String> = runs.iter().map(|run| named(app, run)).collect();
-    rows.push(Row::text(PAD, on_one_row(&which, room), t.muted));
-    let key = t.muted.add_modifier(Modifier::BOLD);
-    let yes = [(UNPICKED, t.text), ("y", key), ("  go on", t.text)];
-    let yes = yes.map(|(text, style)| Span::styled(text, style));
-    rows.push(Row::new(PAD, yes.into()));
-    rows
+/// Which they are, in one row of `room` columns.
+pub(super) fn which(app: &App, room: usize) -> String {
+    let runs: Vec<String> = may_go_on(&app.runs).iter().map(|run| named(run)).collect();
+    on_one_row(&runs, room)
 }
 
 /// A run by its card, or by its bot and where it was asked.
-fn named(app: &App, run: &RunSummary) -> String {
+fn named(run: &RunSummary) -> String {
     if let Some(card) = run.card {
         let title = run.card_title.as_deref().map(one_line);
         let named = format!("#{card} {}", title.unwrap_or_default());
         return named.trim_end().to_string();
     }
-    let own = match run.channel.strip_prefix('@') {
-        Some(bot) => bot == run.bot,
-        None => run.channel == LEAD_CHAT && app.lead() == Some(&run.bot),
-    };
-    let place = if own {
-        "in its own chat".to_string()
-    } else {
-        at_place(&run.channel, &app.leads_chat())
-    };
-    format!("{} {place}", app.shown_as(&run.bot))
+    format!("{} {}", clean(&run.bot), at_place(&run.channel))
 }
 
 /// As many of the `runs` as fit whole in `room` columns, and how many more

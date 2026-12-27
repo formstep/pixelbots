@@ -127,7 +127,7 @@ pub(super) fn no(d: &DoneAsk) -> Option<String> {
     Some(if is_another_try(d) {
         format!("not yet · say what to do, and {bot} works on")
     } else {
-        format!("not done · say what's missing, and {bot} works on")
+        format!("not yet · say what's missing, and {bot} works on")
     })
 }
 

@@ -54,6 +54,66 @@ fn given() -> App {
     app
 }
 
+/// Card #196: what Forge says of a run that waits gives way, and never its
+/// keys. One waits before it, and one after.
+mod a_run_that_waits_in_a_short_terminal_as_drawn {
+    use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::keys::tests::{run, with_bots};
+    use crate::tui::waiting::Item;
+    use forge_proto::{RunStatus, RunSummary, WaitReason};
+
+    fn as_drawn(name: &str, waits: &RunSummary, item: Item, sketch: &str) {
+        let interrupted = |n| run(n, "all", RunStatus::Interrupted);
+        let size = (60, 14);
+        for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
+            let mut app = with_bots();
+            let around = [interrupted(4), waits.clone(), interrupted(6)];
+            app.update(Msg::Runs(around.into()));
+            resize(&mut app, size);
+            app.open_waiting();
+            app.pick_item(item);
+            let shown = rows(&buffer(&app, &t, size.0, size.1));
+            println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
+            println!("{}", shown.join("\n"));
+            if colors == "color" {
+                assert_holds(&shown, sketch, name);
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted() {
+        let waits = run(5, "all", RunStatus::Interrupted);
+        as_drawn(
+            "an interrupted run",
+            &waits,
+            Item::Run(5),
+            "       ◆ was interrupted
+       Run #5 stopped when Forge did. Resuming goes on
+       from its last finished step; a step that may have…
+       r  resume it
+       d  discard it",
+        );
+    }
+
+    #[test]
+    fn not_started() {
+        let mut waits = run(5, "all", RunStatus::Waiting);
+        waits.wait_reason = Some(WaitReason::Start);
+        as_drawn(
+            "a run that isn't started yet",
+            &waits,
+            Item::Starting(5),
+            "       ◆ isn't started yet
+       Run #5 has started Claude Code, which says
+       nothing.
+       macOS may be asking you about it, in a window of…
+       ^c stop it",
+        );
+    }
+}
+
 mod a_commands_ask_in_a_small_terminal_as_drawn {
     use super::*;
 
@@ -74,7 +134,7 @@ mod a_commands_ask_in_a_small_terminal_as_drawn {
           this Mac
        4  always allow, and share with the team ·
           proposes developer's bot.toml
-       n  deny
+       n  deny · say why if you like
        e  edit the command first
 ────────────────────────────────────────────────────────────",
         );

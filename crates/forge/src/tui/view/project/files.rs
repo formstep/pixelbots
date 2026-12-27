@@ -1,5 +1,5 @@
-//! A project's files (spec §17.2, ADR 55): what its page's row says of them,
-//! and their list with the lit one's text, beside it or under it. A file
+//! A project's files (spec §17.2, ADR 55): their list with the lit one's
+//! text, beside it or under it. A file
 //! written after its run read untrusted content has `!` before its name
 //! wherever that stands, which is never cut off, and its text says why.
 
@@ -10,11 +10,11 @@ use super::super::reading::{Reading, Whole};
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{tail_cut, whole_parts, wrap, wrap_under};
 use super::super::{MARGIN, Theme, inside, lit};
-use super::{Spans, about::title};
+use super::Spans;
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
 use forge::columns::wide;
-use forge::text::one_line;
+use forge::text::{clean, one_line};
 use forge::when::day;
 use forge_proto::{FileInfo, FileVersion};
 use ratatui::Frame;
@@ -24,42 +24,10 @@ use ratatui::text::Span;
 
 /// The list's width when the text stands beside it.
 const LIST: u16 = 64;
-/// The names the project's page has room to say.
-const NAMED: usize = 2;
 /// The rows what stands over a text leaves it, where it can say less.
 const TEXT: usize = 3;
 /// Before the name of a tainted file.
 const MARK: &str = "! ";
-
-/// The newest files by name, and how many more there are; none while none
-/// are known.
-pub(super) fn in_short(app: &App, t: &Theme, room: usize) -> Spans {
-    let files = app.files_of_project();
-    if files.is_empty() {
-        return vec![Span::styled(
-            tail_cut("× can't read the files", room),
-            t.bad,
-        )];
-    }
-    let more = |named: usize| match files.len().saturating_sub(named) {
-        0 => String::new(),
-        more => format!(" · {more} more"),
-    };
-    let width = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
-    let all = |named: usize, longest: usize| {
-        let mut spans = Vec::new();
-        for (at, file) in files.iter().take(named).enumerate() {
-            spans.extend((at > 0).then(|| Span::styled(" · ", t.text)));
-            spans.extend(name(file, longest, t.text, t));
-        }
-        spans.push(Span::styled(more(named), t.text));
-        spans
-    };
-    let whole = (1..=NAMED).rev().map(|named| all(named, usize::MAX));
-    let mut fits = whole.filter(|spans| width(spans) <= room);
-    fits.next()
-        .unwrap_or_else(|| all(1, room.saturating_sub(wide(&more(1)))))
-}
 
 /// A file's name in at most `room` columns, with its mark if it's tainted.
 pub(in crate::tui::view) fn name(file: &FileInfo, room: usize, style: Style, t: &Theme) -> Spans {
@@ -70,18 +38,7 @@ pub(in crate::tui::view) fn name(file: &FileInfo, room: usize, style: Style, t: 
 }
 
 pub(in crate::tui::view) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (head, panes) = Panes::new(app, area, 1, LIST);
-    let list = if panes.side_by_side() {
-        LIST
-    } else {
-        area.width
-    };
-    let head = inside(Rect {
-        width: list,
-        ..head
-    });
-    let title = title(app, t, "files", usize::from(head.width));
-    paint_targets(frame, &app.spots, head, &[title]);
+    let (_, panes) = Panes::new(app, area, 0, LIST);
     if let Some(why) = app.files_unread() {
         let area = inside(panes.body);
         let says = format!("can't read the files: {}", one_line(why));
@@ -107,7 +64,7 @@ pub(in crate::tui::view) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, a
 /// Which rows of the lit file's text show in the page's `area`.
 pub(in crate::tui::view) fn reading(app: &App, area: Rect) -> Reading {
     let t = Theme::shown(app.settings.colored());
-    let (_, panes) = Panes::new(app, area, 1, LIST);
+    let (_, panes) = Panes::new(app, area, 0, LIST);
     let (area, shown) = panes.detail(|width| listing(app, &t, width));
     let Some(file) = app.lit_file() else {
         return Whole::new(Vec::new(), Vec::new()).reading(0, 0);
@@ -135,7 +92,7 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     }
     Listing {
         picked,
-        starts: (0..rows.len()).collect(),
+        lines: (0..rows.len()).map(|at| at..at + 1).collect(),
         // Files out of view are counted on the shortest terminal too.
         spare: 1,
         ..Listing::unpicked(rows)
@@ -158,9 +115,9 @@ fn line(app: &App, file: &FileInfo, style: Style, t: &Theme, width: u16) -> Row 
     Row::new(MARGIN, spans)
 }
 
-fn who(app: &App, version: &FileVersion) -> String {
+fn who(version: &FileVersion) -> String {
     let by = version.by.as_deref();
-    by.map_or_else(|| "you".into(), |bot| app.shown_as(bot))
+    by.map_or_else(|| "you".into(), clean)
 }
 
 fn when(app: &App, version: &FileVersion) -> String {
@@ -169,7 +126,7 @@ fn when(app: &App, version: &FileVersion) -> String {
 
 /// `researcher · today`.
 fn made(app: &App, version: &FileVersion) -> String {
-    format!("{} · {}", who(app, version), when(app, version))
+    format!("{} · {}", who(version), when(app, version))
 }
 
 /// What stands over a file's text and stays there: what its line in the list
@@ -230,7 +187,7 @@ fn facts(
     if !shown.says(&made) {
         let day = when(app, &file.newest);
         facts.push(if shown.says(&day) {
-            who(app, &file.newest)
+            who(&file.newest)
         } else {
             made
         });

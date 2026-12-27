@@ -103,6 +103,11 @@ impl App {
         matches!(self.screen, Screen::Chat | Screen::Card)
     }
 
+    /// Whether the messages on screen are those of `place`, a chat or a card.
+    pub(super) fn shows(&self, place: &str) -> bool {
+        self.shows_a_place() && self.here() == place
+    }
+
     /// The place you're in: the card whose page is on screen, or else the
     /// open chat.
     pub fn here(&self) -> Cow<'_, str> {
@@ -249,9 +254,6 @@ impl App {
         let About::Card(card) = self.page_about()? else {
             return None;
         };
-        if self.saying_whats_missing().is_some() {
-            return self.works_on_with_it();
-        }
         let text = self.composer.text().trim();
         let message = self.composer_mode() == ComposerMode::Message && !text.starts_with('/');
         if !message || is_a_stop(text) {

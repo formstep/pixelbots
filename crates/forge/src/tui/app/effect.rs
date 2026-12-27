@@ -8,11 +8,10 @@ use crate::tui::install::TemplateCall;
 use crate::tui::knowledge::KnowledgeCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
-use crate::tui::not_done::WhatsMissing;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
+use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretCall;
-use crate::tui::setups::SetupCall;
 use forge_proto::{GrantScope, MacSettings};
 use std::path::PathBuf;
 
@@ -106,8 +105,11 @@ pub enum Request {
         answer: GrantScope,
         command: Option<String>,
     },
-    /// Answer the ask whether a card is done with what's missing.
-    WhatsMissing(WhatsMissing),
+    /// Say no to an ask and why, with the command as you edited it.
+    SayNo {
+        no: No,
+        command: Option<String>,
+    },
     /// Replace a skill change's text with yours.
     EditProposal {
         id: u64,
@@ -133,7 +135,7 @@ pub enum Request {
     Filled(Box<Request>),
     /// Load the newest page of the log for a search.
     LoadLog(String),
-    /// A bot's memories, for its Memory tab.
+    /// A bot's memories, for its page.
     Memory(MemoryCall),
     /// The secrets and servers Settings lists, a value set or deleted, or
     /// a server connected.
@@ -149,6 +151,4 @@ pub enum Request {
     Template(TemplateCall),
     /// First launch's form: starter bots suggested, checked or added.
     Starter(StarterCall),
-    /// `/setup`: bots' setups listed, or one started.
-    Setup(SetupCall),
 }

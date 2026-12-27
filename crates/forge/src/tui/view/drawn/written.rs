@@ -6,13 +6,12 @@
 //! ```
 
 use super::project::said;
-use super::{buffer, rows};
+use super::{assert_holds, buffer, rows};
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
-use crate::tui::project::At;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::project_files::tests::{NOW, four, listed};
@@ -96,17 +95,17 @@ fn states() -> Vec<(&'static str, Vec<Call>, &'static str)> {
         (
             "A refused write",
             vec![refused("websites.md")],
-            "· 1 step · 1 failed",
+            "· 1 step · × 1 failed",
         ),
         (
             "A refused write, after reading",
             with(&[refused("websites.md")], twelve_reads()),
-            "· 12 reads · 1 other step · 1 failed",
+            "· 12 reads · 1 other step · × 1 failed",
         ),
         (
             "A refused write, then one that worked",
             vec![refused("plan.md"), write("plan.md")],
-            "· wrote plan.md · 1 other step · 1 failed",
+            "· wrote plan.md · 1 other step · × 1 failed",
         ),
     ]
 }
@@ -121,8 +120,7 @@ fn what_a_bot_wrote_as_drawn() {
                 let shown = rows(&buffer(&app, &t, size.0, size.1));
                 println!("\n== {name}, {}×{}, {colors}\n", size.0, size.1);
                 println!("{}", shown.join("\n"));
-                let said = format!("     {says}");
-                assert!(shown.contains(&said), "{name}: {}", shown.join("\n"));
+                assert_holds(&shown, &format!("       {says}"), name);
             }
         }
     }
@@ -131,14 +129,15 @@ fn what_a_bot_wrote_as_drawn() {
     app.switch_details();
     for size in [SMALLEST, SMALL, BIG] {
         resize(&mut app, size);
-        let shown = rows(&buffer(&app, &Theme::color(), size.0, size.1)).join("\n");
-        println!("\n== The steps opened, {}×{}\n\n{shown}", size.0, size.1);
+        let shown = rows(&buffer(&app, &Theme::color(), size.0, size.1));
+        println!("\n== The steps opened, {}×{}\n", size.0, size.1);
+        println!("{}", shown.join("\n"));
         let steps = "
-     write    websites.md · failed
-     write    websites.md
-     write    project file 12
+       write    websites.md · failed
+       write    websites.md
+       write    project file 12
 ";
-        assert!(shown.contains(steps), "{shown}");
+        assert_holds(&shown, steps, "the steps opened");
     }
 }
 
@@ -205,23 +204,22 @@ fn a_click_on_what_it_wrote_opens_it_and_one_beside_it_the_steps() {
     assert!(shown.contains("write    notes.md"), "{shown}");
 }
 
-/// Runs in the lead's chat and a bot's write the main project's files.
+/// Runs in the factory's chat write the main project's files.
 #[test]
-fn what_was_written_from_the_leads_chat_opens_in_the_main_project() {
-    for from in [LEAD_CHAT, "@qa"] {
-        let mut app = chat(from, four(), &[write("plan.md")]);
-        resize(&mut app, SMALL);
-        let effects = click_on(&mut app, "plan.md");
-        let read = Request::ProjectFiles(ProjectFilesCall::Read {
-            project: "shop".into(),
-            number: 5,
-            name: "plan.md".into(),
-        });
-        assert!(effects.contains(&Effect::Request(read)), "{effects:?}");
-        assert_eq!(app.current, "shop");
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.at()), (Screen::Project, At::Files));
-    }
+fn what_was_written_from_the_factorys_chat_opens_in_the_main_project() {
+    let mut app = chat(LEAD_CHAT, four(), &[write("plan.md")]);
+    resize(&mut app, SMALL);
+    let effects = click_on(&mut app, "plan.md");
+    let read = Request::ProjectFiles(ProjectFilesCall::Read {
+        project: "shop".into(),
+        number: 5,
+        name: "plan.md".into(),
+    });
+    assert!(effects.contains(&Effect::Request(read)), "{effects:?}");
+    assert_eq!(app.current, "shop");
+    press(&mut app, KeyCode::Esc);
+    let on_its_views = (Screen::ProjectFiles, Focus::Navigating);
+    assert_eq!((app.screen, app.focus()), on_its_views);
 }
 
 /// Where it doesn't all fit, what else it did is counted in fewer words
@@ -229,19 +227,19 @@ fn what_was_written_from_the_leads_chat_opens_in_the_main_project() {
 #[test]
 fn a_long_name_is_whole_or_gone() {
     let mut files = four();
-    files[0].name = "websites-that-could-link-to-the-shop1.md".into();
+    files[0].name = "websites-that-could-link-to-shop1.md".into();
     let mut calls = with(&[write("7")], twelve_reads());
     let says = |calls: &[Call], width: u16| {
         let mut app = chat("shop", files.clone(), calls);
         resize(&mut app, (width, 24));
         let shown = rows(&buffer(&app, &Theme::color(), width, 24));
-        let row = shown.into_iter().find(|row| row.starts_with("     · "));
+        let row = shown.into_iter().find(|row| row.starts_with("       · "));
         row.expect("the line").trim().to_string()
     };
-    let name = "· wrote ! websites-that-could-link-to-the-shop1.md";
+    let name = "· wrote ! websites-that-could-link-to-shop1.md";
     assert_eq!(says(&calls, 80), format!("{name} · 12 reads"));
     calls.extend([("run_command", "ls", DONE), ("ask_bot", "qa", NO)]);
-    let shorter = format!("{name} · 14 steps · 1 failed");
+    let shorter = format!("{name} · 14 steps · × 1 failed");
     assert_eq!(says(&calls, 80), shorter);
-    assert_eq!(says(&calls, 60), "· 15 steps · 1 failed");
+    assert_eq!(says(&calls, 60), "· 15 steps · × 1 failed");
 }

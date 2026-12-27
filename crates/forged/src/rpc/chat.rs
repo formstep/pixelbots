@@ -1,10 +1,11 @@
 //! `channel.*` and `bot.list`: reading and writing in the lead's chat, in
-//! projects, in other bots' chats and on cards.
+//! projects and on cards. A chat with a single bot takes nothing any more
+//! (ADR 51), and what was said there is still read.
 //!
 //! Your message starts one run per @mentioned bot and a roll call of the
 //! chat's other bots for `@all`. When nobody is mentioned, the factory's
-//! lead answers, in a bot chat the bot itself, and on a card its bot, once
-//! its work has begun ([`answers_on_card`]; spec §6.2). A card's own bot asked works on the
+//! lead answers, and on a card its bot, once its work has begun
+//! ([`answers_on_card`]; spec §6.2). A card's own bot asked works on the
 //! card ([`to_card`]). Mentions written by bots never start runs. A message
 //! that's only a stop ends runs instead (`runs::stops`).
 
@@ -26,8 +27,8 @@ use forge_core::chat::{
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
-    BotInfo, BotStatus, FactoryParams, HistoryParams, MessageInfo, MessageShareParams, PlannedRun,
-    PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
+    BotInfo, BotStatus, Face, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
+    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
 };
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, NewMessage};
@@ -78,7 +79,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         from: Origin::You,
     };
     let you = |m: &str| daemon.me.is(m, |_| false);
-    if let Some(whom) = stop(&loaded.factory, &channel, &text, you) {
+    if let Some(whom) = stop(&loaded.factory, &text, you) {
         return Ok(PostResult {
             message: message_info(stop_runs(daemon, &host, new, whom).await?),
             runs: Vec::new(),
@@ -174,18 +175,19 @@ pub(super) async fn place<'a>(
     Ok(There::Card(Box::new(card)))
 }
 
-/// The chat `name` names, if there is one.
+/// The chat `name` names, if there is one; a bot's own isn't any more, and
+/// the refusal says where you reach the bot.
 fn chat<'a>(factory: &Factory, projects: &'a Projects, name: &'a str) -> Result<Chat<'a>, Failure> {
-    let there = |chat: &Chat<'_>| match chat {
-        Chat::Bot(bot) => factory.bots.contains_key(*bot),
-        Chat::Lead | Chat::Project(_) => true,
-    };
-    projects.chat(name).filter(there).ok_or_else(|| {
-        if let Some(Place::Project(project)) = Place::read(name) {
-            return super::projects::missing(project);
+    projects.chat(name).ok_or_else(|| match Place::read(name) {
+        Some(Place::Project(project)) => super::projects::missing(project),
+        Some(Place::Bot(bot)) if factory.bots.contains_key(bot) => Failure::invalid(format!(
+            "chats with single bots are over: write to `@{bot}` in the factory's chat, in a \
+             project or on a card"
+        )),
+        _ => {
+            let name = forge_core::launch::shown(name);
+            Failure::not_found(format!("there's no chat `{name}`"))
         }
-        let name = forge_core::launch::shown(name);
-        Failure::not_found(format!("there's no chat `{name}`"))
     })
 }
 
@@ -202,15 +204,14 @@ struct Posted<'a> {
 #[derive(Clone, Copy)]
 enum Origin {
     You,
-    /// Who sees it: bots only in a bot chat.
-    Shell(Visibility),
+    Shell,
 }
 
 impl Origin {
     fn author_kind(self) -> &'static str {
         match self {
             Self::You => "you",
-            Self::Shell(_) => "shell",
+            Self::Shell => "shell",
         }
     }
 
@@ -218,14 +219,15 @@ impl Origin {
     fn trust(self) -> &'static str {
         match self {
             Self::You => "you",
-            Self::Shell(_) => "external",
+            Self::Shell => "external",
         }
     }
 
+    /// Bots see shell output once you share it.
     fn visibility(self) -> Visibility {
         match self {
             Self::You => Visibility::All,
-            Self::Shell(visibility) => visibility,
+            Self::Shell => Visibility::Humans,
         }
     }
 }
@@ -343,10 +345,9 @@ impl Said {
 const SHELL_HEAD: usize = 48 * 1024;
 const SHELL_TAIL: usize = 16 * 1024;
 
-/// Record a command you ran with `!` (spec §6.5). In another bot's chat than
-/// the lead's the bot sees it and starts a run to react; anywhere else it's
-/// hidden from bots until you share it. A card takes none: what's on it is what somebody
-/// said of it. Secrets are removed from it first (spec §16.2).
+/// Record a command you ran with `!` (spec §6.5): it starts nothing, and is
+/// hidden from bots until you share it. A card takes none: what's on it is
+/// what somebody said of it. Secrets are removed from it first (spec §16.2).
 pub async fn shell_record(
     daemon: &Arc<Daemon>,
     p: ShellRecordParams,
@@ -360,10 +361,7 @@ pub async fn shell_record(
     }
     let projects = host.projects();
     let channel = as_kept(&loaded.factory, p.channel);
-    let (visibility, targets) = match chat(&loaded.factory, &projects, &channel)? {
-        Chat::Bot(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
-        Chat::Lead | Chat::Project(_) => (Visibility::Humans, Vec::new()),
-    };
+    chat(&loaded.factory, &projects, &channel)?;
     let ending = p
         .exit_code
         .map_or_else(|| "[killed]".to_string(), |c| format!("[exit code {c}]"));
@@ -378,9 +376,9 @@ pub async fn shell_record(
     let new = Posted {
         channel: &channel,
         text: &text,
-        from: Origin::Shell(visibility),
+        from: Origin::Shell,
     };
-    let said = Said::new(daemon, &host, new, &targets)?;
+    let said = Said::new(daemon, &host, new, &[])?;
     let (message, runs, note) = publish(daemon, &host, said).await?;
     Ok(PostResult {
         message: message_info(message),
@@ -434,7 +432,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let on = place(&host, f, &projects, &channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
-    if stop(f, &channel, &p.text, you).is_some() {
+    if stop(f, &p.text, you).is_some() {
         return Ok(PostPreview {
             mentioned: false,
             channel,
@@ -536,10 +534,15 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
                 (status, _) => status,
             });
+            let face = loaded.face(&b.config.bot.id);
             BotInfo {
                 id: id.to_string(),
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
+                face: Face {
+                    shape: face.shape,
+                    hue: face.hue,
+                },
                 status: bot_status(status),
                 run: current.map(|r| wire(r.number)),
                 card: current.and_then(|r| r.card).map(wire),
@@ -580,7 +583,7 @@ mod tests {
     /// A channel of before that has messages is no place to write in until
     /// a project is made under its name.
     #[tokio::test]
-    async fn a_place_is_the_leads_chat_a_project_a_card_or_a_bot_that_there_is() {
+    async fn a_place_is_the_leads_chat_a_project_or_a_card_that_there_is() {
         let (_home, _daemon, host) = forged_with_factory().await;
         let left = host.write(1, |tx| {
             forge_store::channels::ensure(tx, "retro", "factory")
@@ -592,7 +595,13 @@ mod tests {
         for (name, why) in [
             ("all", None),
             (main.as_str(), None),
-            ("@developer", None),
+            (
+                "@developer",
+                Some(
+                    "chats with single bots are over: write to `@developer` in the factory's \
+                     chat, in a project or on a card",
+                ),
+            ),
             ("@ghost", Some("there's no chat `@ghost`")),
             ("retro", Some("there's no project `retro`; ")),
             ("#7", Some("there's no card #7")),

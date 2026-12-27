@@ -1,7 +1,6 @@
-//! The screens for the lead's tab (docs/design/project-page-screens.md, parts
-//! 6 and 7): the lead's chat, what's said in a project, and a new factory,
-//! where the lead is alone. A project's page is `project`'s, and the page of
-//! all projects is `overview`'s.
+//! The factory's chat, what's said in a project, and a new factory, where the
+//! lead is alone. A project's page is `project`'s, and the drawings' own
+//! factory `sidebar`'s.
 
 use super::{assert_holds, buffer, in_80_columns, rows};
 use crate::tui::app::tests::{message, posted};
@@ -28,23 +27,23 @@ const SMALL: (u16, u16) = (80, 24);
 const BIG: (u16, u16) = (120, 40);
 
 const STATES: &[State] = &[
-    ("The lead's chat", one_project),
+    ("The factory's chat", one_project),
     ("The lead works", || {
         let mut app = three();
         app.update(Msg::Runs(vec![leads_run(RunStatus::Running)]));
         app
     }),
     (
-        "Something asks in the lead's chat, in a project",
+        "Something asks in the factory's chat, in a project",
         asks_there,
     ),
-    ("The same, in the lead's chat", || {
+    ("The same, in the factory's chat", || {
         let mut app = asks_there();
         app.open(LEAD_CHAT);
         settle(&mut app);
         app
     }),
-    ("An `@` in the lead's chat", || {
+    ("An `@` in the factory's chat", || {
         let mut app = one_project();
         type_text(&mut app, "@");
         app
@@ -75,7 +74,7 @@ const STATES: &[State] = &[
     ("The projects not loaded", || {
         let mut app = one_project();
         app.projects = crate::tui::projects::Projects::default();
-        app.open("@developer");
+        app.open(LEAD_CHAT);
         app
     }),
 ];
@@ -155,7 +154,7 @@ fn named(mut app: App) -> App {
     app
 }
 
-/// A run of Travis's in its own chat, and where it is.
+/// A run of the lead's in the factory's chat, and where it is.
 fn leads_run(status: RunStatus) -> RunSummary {
     RunSummary {
         bot: "lead".into(),
@@ -163,7 +162,7 @@ fn leads_run(status: RunStatus) -> RunSummary {
     }
 }
 
-/// `csv-export` is picked, and Travis asks you something in its own chat.
+/// `csv-export` is picked, and the lead asks you something in the factory's chat.
 fn asks_there() -> App {
     let mut app = three();
     app.open("csv-export");
@@ -174,7 +173,7 @@ fn asks_there() -> App {
     app
 }
 
-/// Three projects and twelve quiet ones, in the lead's chat.
+/// Three projects and twelve quiet ones, in the factory's chat.
 pub(super) fn three() -> App {
     let mut app = app();
     let csv = ProjectInfo {
@@ -202,7 +201,7 @@ pub(super) fn three() -> App {
     app
 }
 
-/// `csv-export`'s chat, with what you and Travis said there.
+/// `csv-export`'s chat, with what you and the lead said there.
 fn chat() -> App {
     let mut app = three();
     app.open("csv-export");
@@ -240,54 +239,13 @@ fn to_a_card() -> App {
     app
 }
 
-/// You stopped Travis in the chat while developer worked on #83.
+/// You stopped the lead in the chat while developer worked on #83.
 fn after_a_stop() -> App {
     let mut app = chat();
     app.update(Msg::Bots(bots(on("developer", BotStatus::Running, 83))));
     app.update(Msg::Runs(vec![run(9, "csv-export", RunStatus::Running)]));
     ctrl(&mut app, 'c');
     app.update(Msg::Runs(vec![run(9, "csv-export", RunStatus::Cancelled)]));
-    app
-}
-
-/// Fifteen projects, `picked` among them, twelve quiet ones and nine bots.
-pub(super) fn fifteen(picked: &str) -> App {
-    let mut app = app();
-    let ids = [
-        "developer",
-        "qa",
-        "reviewer",
-        "designer",
-        "ios-developer",
-        "ios-designer",
-        "domain-expert",
-        "retro-bot",
-    ];
-    let mut all: Vec<ProjectInfo> = quiet_ones().collect();
-    let older = (1..=8).map(|n| ProjectInfo {
-        waits: n == 2,
-        ..open(n, project(&format!("p-{n}"), &ids))
-    });
-    all.extend(older);
-    all.extend([
-        open(4, project("ios-pairing", &ids)),
-        project("tax-reports", &ids),
-        open(5, project("gift-cards", &ids)),
-        ProjectInfo {
-            waits: true,
-            ..project("accounting-export", &ids)
-        },
-        open(3, project("customer-portal", &ids)),
-        open(1, project("refunds", &ids)),
-        open(8, shop(&ids)),
-    ]);
-    app.update(listed(all));
-    let mut bots = bots(on("developer", BotStatus::Running, 61));
-    bots.insert(2, on("ios-developer", BotStatus::Running, 83));
-    let idle = ["ios-designer", "domain-expert", "retro-bot"];
-    bots.extend(idle.map(|id| bot(id, BotStatus::Idle, None)));
-    app.update(Msg::Bots(bots));
-    app.open(picked);
     app
 }
 
@@ -347,10 +305,10 @@ fn the_projects_screens_as_drawn() {
     }
 }
 
-/// The lead is Travis on its cards, on a card's page and on the rule; every
-/// other bot has its id.
+/// A bot has its id on its cards, on a card's page and on the rule, the lead
+/// too, whatever name it's given.
 #[test]
-fn the_lead_has_its_name_wherever_a_bot_is_named() {
+fn the_lead_goes_by_its_id_wherever_a_bot_is_named() {
     let holds = |app: &mut App, sketch: &str| {
         assert_holds(&in_80_columns(app, &Theme::color()), sketch, "the lead");
     };
@@ -362,15 +320,15 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
     shops.cards.push(led.clone());
     app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
     let shown = rows(&buffer(&app, &Theme::color(), 200, 24)).join("\n");
-    assert!(shown.contains(" ✹  Travis"), "{shown}");
+    assert!(shown.contains(" ✹  lead"), "{shown}");
     led = running(led, 98, RunStatus::Interrupted);
     led.run.as_mut().expect("its run").bot = "lead".into();
     *shops.cards.last_mut().expect("its card") = led;
     app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
     app.open_card(98);
-    let top = "   #98 Ask the shops\n   shop · review · ✹ Travis";
+    let top = "   #98 Ask the shops\n   review · ✹ lead";
     holds(&mut app, top);
-    // As its work comes in, while Travis is still in its copy.
+    // As its work comes in, while the lead is still in its copy.
     crate::tui::board::tests::written_on(&mut app, 98, &[("you", "you", "Is it right?")]);
     let led = shops.cards.last_mut().expect("its card");
     led.coming = Some(forge_proto::CardComing {
@@ -385,45 +343,24 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
     app.update(Msg::Board(BoardMsg::Loaded(shops)));
     holds(
         &mut app,
-        "     ● comes in once Travis and qa are through · they work in the card's",
+        "       ● comes in once lead and qa are through · they work in the card's",
     );
     holds(
         &mut app,
-        "   Leave a note: Travis reads it if it comes back · @ a bot to ask it",
+        "   Leave a note: lead reads it if it comes back · @ a bot to ask it",
     );
 
     let mut app = chat();
     type_text(&mut app, "@lead @qa how far is it?");
     confirm(&mut app, &["lead", "qa"]);
     let shown = rows(&buffer(&app, &Theme::color(), 80, 24)).join("\n");
-    assert!(shown.contains("── starts Travis, qa · ⏎ start"), "{shown}");
+    assert!(shown.contains("── starts lead, qa · ⏎ start"), "{shown}");
 }
 
 /// The sketch's rows of a state, as they are at 80×24.
 const SKETCHES: &[(&str, &str)] = &[
     (
-        "The lead's chat",
-        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 0 waiting   acme
-───━━━━━━━━─────────────────────────────────────────────────────────────────────
-     Nothing here yet.",
-    ),
-    (
-        "The lead works",
-        "   ✢ Travis  projects  knowledge  factory  settings        ◆ 0 waiting   acme",
-    ),
-    (
-        "Something asks in the lead's chat, in a project",
-        "   ✹ Travis  projects  knowledge  factory  settings     ◆ 1 waiting ^o   acme
-─────────────━━━━━━━━───────────────────────────────────────────────────────────",
-    ),
-    (
-        "The same, in the lead's chat",
-        "   ✹ Travis  projects  knowledge  factory  settings        ◆ 1 waiting   acme
-───━━━━━━━━─────────────────────────────────────────────────────────────────────
-     Nothing here yet.",
-    ),
-    (
-        "An `@` in the lead's chat",
+        "An `@` in the factory's chat",
         "     ✢ @developer   writes and fixes the code
      ❋ @qa          writes and fixes the code
      ✽ @reviewer    writes and fixes the code
@@ -433,23 +370,23 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "A new factory, its form closed",
-        "   Ask Travis for something · / commands · ! shell",
+        "   Write to lead · / commands",
     ),
     (
         "A project's chat, one of three",
-        "   csv-export · chat
+        "     ▌ you
+     ▌ semicolons, not commas: Excel needs them here
 
-   ▌ you 01:00
-   ▌ semicolons, not commas: Excel needs them here
-
-   ✹ Travis 01:00
-   │ I put it on #83. #80 isn't touched by it.",
+    ✹  lead
+     │ I put it on #83. #80 isn't touched by it.
+────────────────────────────────────────────────────────────────────────────────
+   Write to csv-export · @ a bot · / commands",
     ),
     (
         "A project's chat, nothing said yet",
-        "   ios-pairing · chat
-
-     Nothing here yet.",
+        "   ios-pairing   board  chat  about
+────────────────────────━━━━────────────────────────────────────────────────────
+",
     ),
     (
         "A message that names a card",

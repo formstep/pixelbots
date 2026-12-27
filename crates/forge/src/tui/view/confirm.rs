@@ -174,7 +174,7 @@ fn there(app: &App, plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
             let model = model.filter(|_| told == Told::Model);
             let mut spans = vec![
                 muted(", and starts ".into()),
-                Span::styled(app.shown_as(&bot), t.accent),
+                Span::styled(clean(&bot), t.accent),
             ];
             spans.extend(model.map(|model| muted(format!(" ({})", clean(model)))));
             spans
@@ -238,10 +238,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         .partition(|run| message.only_calls_the_roll_of(&run.bot, |name| app.called(name)));
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
-    let place = match app.current.strip_prefix('@') {
-        Some(bot) => format!("your chat with {}", clean(bot)),
-        None => format!("#{}", clean(&app.current)),
-    };
+    let project = clean(&app.current);
     let from_page = app.has_page_prompt();
     let who = |d: Detail| -> String {
         let named: Vec<String> = runs
@@ -256,12 +253,12 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                 }
                 if d <= Detail::Marked && outside(&r.bot) {
                     notes.push(if d == Detail::Full {
-                        format!("not in {place}: reads only your message")
+                        format!("not in {project}: reads only your message")
                     } else {
-                        format!("not in {place}")
+                        format!("not in {project}")
                     });
                 }
-                let mut who = app.shown_as(&r.bot);
+                let mut who = clean(&r.bot);
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
@@ -352,7 +349,7 @@ mod tests {
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
-                "starts developer (sonnet; not in #reviews: reads only your message) \
+                "starts developer (sonnet; not in reviews: reads only your message) \
                  · ⏎ start · esc edit"
             ),
             "{text}"
@@ -363,7 +360,7 @@ mod tests {
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
-                "starts developer (sonnet; not in #reviews: reads only your message), \
+                "starts developer (sonnet; not in reviews: reads only your message), \
                  qa (sonnet) · ⏎ start · esc edit"
             ),
             "{text}"
@@ -371,7 +368,7 @@ mod tests {
         let text = screen(&app, 100, 24);
         assert!(
             text.contains(
-                "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit"
+                "starts developer (sonnet; not in reviews), qa (sonnet) · ⏎ start · esc edit"
             ),
             "the why gives way first: {text}"
         );
@@ -476,12 +473,12 @@ mod tests {
         app.switch_details();
         let asked = ["developer", "qa", "lead"];
         let mut line = |width| line_for(&mut app, "@all @developer look", &asked, width);
-        let why = "starts developer (sonnet; not in #reviews: reads only your message)";
+        let why = "starts developer (sonnet; not in reviews: reads only your message)";
         let rest = "asks 2 more: they only read";
         assert_eq!(line(100), format!("{why} · {rest}"));
-        let marked = format!("starts developer (sonnet; not in #reviews) · {rest}");
+        let marked = format!("starts developer (sonnet; not in reviews) · {rest}");
         assert_eq!(line(80), marked);
-        let marked = "starts developer (not in #reviews)";
+        let marked = "starts developer (not in reviews)";
         assert_eq!(line(64), format!("{marked} · {rest}"));
         assert_eq!(line(50), format!("{marked} · asks 2 more"));
         assert_eq!(line(40), "starts developer · asks 2 more");
@@ -500,17 +497,12 @@ mod tests {
         assert_eq!(line, "starts developer · asks 1 more: it only reads");
     }
 
-    /// `@all` in a bot's own chat is an ordinary run, and so is one for
-    /// every bot you name.
+    /// Every bot you name beside `@all` has an ordinary run.
     #[test]
     fn with_no_roll_call_the_line_is_the_one_it_was() {
         let mut app = app();
-        let starts = "starts developer · ⏎ start · esc edit";
         let line = line_for(&mut app, "@all @developer go", &["developer"], 80);
-        assert_eq!(line, starts);
-        app.open("@developer");
-        let line = line_for(&mut app, "@all go", &["developer"], 80);
-        assert_eq!(line, starts);
+        assert_eq!(line, "starts developer · ⏎ start · esc edit");
     }
 
     #[test]
@@ -573,7 +565,7 @@ mod tests {
         confirm(&mut app, &["developer", "qa"]);
         let line = line_of(&app, 80);
         assert!(
-            line.contains("starts developer (not in #reviews), qa"),
+            line.contains("starts developer (not in reviews), qa"),
             "both ids and developer's mark show: {line}"
         );
         assert!(
@@ -600,7 +592,7 @@ mod tests {
         app.switch_details();
         assert_eq!(
             line_of(&app, 100),
-            "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit",
+            "starts developer (sonnet; not in reviews), qa (sonnet) · ⏎ start · esc edit",
             "/details shows them"
         );
     }

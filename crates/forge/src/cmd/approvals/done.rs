@@ -32,7 +32,7 @@ pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     out.extend(stays.map(|stays| format!("  frees:   {stays}")));
     out.extend(d.works_on.as_deref().map(|bot| {
         format!(
-            "  not done: forge card not-done {} \"what's missing\", and {} works on",
+            "  not yet: forge card not-done {} \"what's missing\", and {} works on",
             d.card,
             one_line(bot)
         )

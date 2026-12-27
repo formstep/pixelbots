@@ -124,6 +124,7 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         id: id.into(),
         name: name.into(),
         description: String::new(),
+        face: forge_proto::Face { shape: 0, hue: 0 },
         status: forge_proto::BotStatus::Idle,
         run: None,
         card: None,
@@ -350,7 +351,7 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
     let of = serde_json::json!({ "factory": "second" });
     let bots: Vec<forge_proto::BotInfo> = client.call(method::BOT_LIST, of).await.expect("listed");
     let bots: Vec<_> = bots.iter().map(|b| (&*b.id, &*b.name)).collect();
-    assert_eq!(bots, [("lead", "Travis")]);
+    assert_eq!(bots, [("lead", "Lead")]);
     d.restart().await;
     let client = d.client().await;
     assert_eq!(handle(&client).await.as_deref(), Some("onur"));

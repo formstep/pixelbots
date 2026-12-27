@@ -12,7 +12,7 @@ use crate::tui::keys::hints;
 use crate::tui::keys::tests::{press, run, with_bots};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::{knowledge, of_the_project};
-use crate::tui::overview::tests as overview;
+use crate::tui::places::View;
 use crate::tui::project::tests::forty;
 use crate::tui::settings::lines::tests::{on_factory, project};
 use crate::tui::settings::tests::on_settings;
@@ -111,7 +111,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open tab covers the mark of one that starts there:
+    // The line under the open view covers the mark of one that starts there:
     // it runs down to the mark at its end, as the edge of a message doesn't.
     let ends = |at: usize| {
         let mut down = rows[2..].iter().map(|row| row[at].as_str());
@@ -419,11 +419,11 @@ fn walking_settings_and_documents_either_way_shows_every_row_of_the_list() {
                     last = format!("{walked:?}");
                     // Up from the first line leaves the list.
                     walked.key(KeyEvent::from(code));
-                    if walked.focus != Focus::Within || format!("{walked:?}") == last {
+                    if walked.focus() != Focus::Within || format!("{walked:?}") == last {
                         break;
                     }
                 }
-                let ended = walked.focus != Focus::Within || format!("{walked:?}") == last;
+                let ended = walked.focus() != Focus::Within || format!("{walked:?}") == last;
                 assert!(ended, "{name}: more lines than {PRESSES}");
                 let missed: Vec<&String> = tall[0]
                     .iter()
@@ -454,7 +454,7 @@ const TALL_FIXTURES: &[Fixture] = &[
         crate::tui::project::tests::on(&mut app, 79);
         app
     }),
-    ("all of 14 projects", overview::many),
+    ("40 cards of a bot", much_work),
     ("a project of 40 long titles", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),
@@ -515,6 +515,17 @@ fn full_board() -> App {
         columns: crate::tui::board::tests::five(),
         cards: cards(40),
     })));
+    app
+}
+
+/// What a bot with all of those cards works on.
+fn much_work() -> App {
+    let mut app = full_board();
+    let mut board = app.board.info.clone().expect("a full one");
+    // Its page has the cards of every project.
+    board.project = forge_proto::ALL.into();
+    app.go_to_bot("developer", View::Work);
+    app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
     app
 }
 
@@ -676,9 +687,7 @@ fn many_project_files() -> App {
 fn many_memories() -> App {
     use crate::tui::memory::tests::{listed, memory};
     let mut app = with_bots();
-    app.current = "@developer".into();
-    app.focus = Focus::Navigating;
-    press(&mut app, KeyCode::Tab);
+    app.go_to_bot("developer", View::Memory);
     let all = (1..=40).map(|id| memory(id, &long(usize::try_from(id).unwrap())));
     app.update(listed(all.collect()));
     app
@@ -714,7 +723,7 @@ fn full_settings() -> App {
 fn many_asks() -> App {
     use crate::tui::keys::asks::tests::{ask, settle};
     let mut app = with_bots();
-    let asks = (1..=30).map(|id| ask(id, "all", &format!("cargo test --test t{id}"), &[]));
+    let asks = (1..=30).map(|id| ask(id, "shop", &format!("cargo test --test t{id}"), &[]));
     app.update(Msg::Asks(asks.collect()));
     app.open_waiting();
     settle(&mut app);
@@ -724,12 +733,13 @@ fn many_asks() -> App {
 fn long_command() -> App {
     use crate::tui::keys::asks::tests::{ask, show};
     let mut app = with_bots();
+    app.open("shop");
     let line: Vec<String> = (1..=40)
         .map(|n| format!("cargo test --test t{n}"))
         .collect();
     show(
         &mut app,
-        vec![ask(7, "all", &line.join(" && "), &["cargo test …"])],
+        vec![ask(7, "shop", &line.join(" && "), &["cargo test …"])],
     );
     app
 }

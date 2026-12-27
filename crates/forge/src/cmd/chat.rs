@@ -7,7 +7,6 @@ use crate::render::{Printer, Seen};
 use anyhow::Context;
 use forge::Client;
 use forge::runs::{MAY_GO_ON, asks_to_go_on};
-use forge::text::LEADS_CHAT;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
     RunStatus, SubscribeParams, SubscribeResult, method,
@@ -30,8 +29,7 @@ enum Forged {
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
-    // The lead's chat as `all`, a project, a bot's chat as `@qa`, or a card
-    // as `#80`.
+    // The lead's chat as `all`, a project, or a card as `#80`.
     place: String,
     text: String,
 ) -> anyhow::Result<()> {
@@ -195,7 +193,7 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
 /// Print what came of a message written in `place` besides its runs.
 fn report(result: &PostResult, place: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
     if result.message.channel != place {
-        let to = forge::text::place(&result.message.channel, LEADS_CHAT);
+        let to = forge::text::place(&result.message.channel);
         printer.note(&format!("forge: sent to {to}"))?;
     }
     // Only on a card is `@all` nobody's name.
@@ -376,7 +374,7 @@ mod tests {
         );
         assert_eq!(
             told("@lead", "all", Some("read")),
-            "forge: sent to the lead's chat\nforge: read\n"
+            "forge: sent to the factory's chat\nforge: read\n"
         );
     }
 

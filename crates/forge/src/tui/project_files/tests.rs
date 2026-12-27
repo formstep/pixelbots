@@ -6,7 +6,8 @@ use crate::tui::app::Msg;
 use crate::tui::composer::Outgoing;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
 use crate::tui::mouse::tests::click_on;
-use crate::tui::project::tests::{SMALL, cards_of, forty, on, resize};
+use crate::tui::places::Place as SidebarPlace;
+use crate::tui::project::tests::{SMALL, forty, resize};
 use crate::tui::view::tests::screen;
 use forge_proto::FileVersion;
 use ratatui::crossterm::event::KeyCode;
@@ -89,10 +90,18 @@ pub(crate) fn unread(app: &mut App, why: &str) {
     }));
 }
 
-/// `app` in the files of the project it's on, on the first.
+/// `app` in the files of the project it's on, on the first; what it asks for
+/// of them.
 pub(crate) fn open(app: &mut App) -> Vec<Effect> {
-    app.go_at(At::Files);
-    press(app, KeyCode::Enter)
+    let place = SidebarPlace::Project(app.current.clone());
+    of_files(app.go_to_view(&place, Some(View::Files), Focus::Within))
+}
+
+/// Those of `effects` that ask for files or their texts: a chat's messages
+/// are asked for beside them.
+fn of_files(mut effects: Vec<Effect>) -> Vec<Effect> {
+    effects.retain(|e| matches!(e, Effect::Request(Request::ProjectFiles(_))));
+    effects
 }
 
 /// `shop`'s files opened, with a text of `lines` in the first.
@@ -146,50 +155,49 @@ fn shows(app: &App, words: &str) -> bool {
 }
 
 #[test]
-fn the_row_is_there_once_a_project_has_files_and_the_keys_stop_on_it() {
+fn the_view_is_there_once_a_project_has_files_and_the_arrows_stop_on_it() {
     let mut app = forty();
-    app.now_ms = NOW;
-    assert_eq!(
-        app.rows_of_project().collect::<Vec<_>>(),
-        [At::Chat, At::About]
-    );
+    let without = "   shop   board  chat  about\n";
+    assert!(shows(&app, without));
     listed(&mut app, Vec::new());
-    assert!(!shows(&app, "\n   files "));
+    assert!(shows(&app, without));
 
     listed(&mut app, four());
-    assert!(shows(
-        &app,
-        "\n   files    ! websites.md · plan.md · 2 more\n"
-    ));
-    for at in [At::Files, At::About, At::Cards] {
-        press(&mut app, KeyCode::Down);
-        assert_eq!(app.at(), at);
+    assert!(shows(&app, "   shop   board  chat  files  about\n"));
+    app.put_keys(Focus::Navigating);
+    let screens = [Screen::Chat, Screen::ProjectFiles, Screen::About];
+    for screen in screens {
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.screen, screen);
     }
-    for at in [At::About, At::Files, At::Chat, At::Chat] {
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.at(), at);
-    }
-    app.go_at(At::Files);
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.screen, Screen::ProjectFiles);
     listed(&mut app, Vec::new());
-    assert_eq!(app.at(), At::Chat, "it's gone");
+    let on_its_board = (Screen::Project, Focus::Navigating);
+    assert_eq!((app.screen, app.focus()), on_its_board, "it's gone");
+    assert!(shows(&app, without));
 }
 
 #[test]
-fn enter_opens_the_list_and_reads_the_first_and_esc_leads_back_to_the_row() {
+fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were() {
     let mut app = forty();
     listed(&mut app, four());
     let effects = open(&mut app);
     assert_eq!(effects, [reads(&four()[0])]);
     assert_eq!(
-        (app.screen, app.focus),
+        (app.screen, app.focus()),
         (Screen::ProjectFiles, Focus::Within)
     );
     assert_eq!(press(&mut app, KeyCode::Enter), [], "nothing further in");
     assert_eq!(press(&mut app, KeyCode::Down), [reads(&four()[1])]);
     sends(&mut app, "The plan.");
     press(&mut app, KeyCode::Esc);
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::Files));
-    assert_eq!(press(&mut app, KeyCode::Enter), [], "it's here already");
+    let on_the_views = (Screen::ProjectFiles, Focus::Navigating);
+    assert_eq!((app.screen, app.focus()), on_the_views);
+    app.go_to_place(&SidebarPlace::Knowledge, Focus::Navigating);
+    let shop = SidebarPlace::Project("shop".into());
+    assert_eq!(of_files(app.go_to_place(&shop, Focus::Navigating)), []);
+    press(&mut app, KeyCode::Enter);
     assert_eq!(lit(&app), Some(5), "where you were");
 }
 
@@ -309,8 +317,8 @@ fn that_a_text_loads_is_said_once_it_takes_long() {
     unread(&mut app, "the database is busy");
     assert!(shows(&app, "   × can't read it: the database is busy\n"));
     let lit = app.lit_file().expect("a file").clone();
-    press(&mut app, KeyCode::Esc);
-    assert_eq!(press(&mut app, KeyCode::Enter), [reads(&lit)], "again");
+    app.show(Screen::Project, Focus::Within);
+    assert_eq!(open(&mut app), [reads(&lit)], "again");
 }
 
 /// Each project's are asked for when you turn to it, and again when one of
@@ -330,14 +338,12 @@ fn the_files_are_asked_for_when_theyre_needed() {
         "the other's stay its own"
     );
     assert!(app.open("shop").contains(&list_of("shop")), "old by now");
-    // What's written in the lead's chat and a bot's is the main project's.
+    // What's written in the factory's chat is the main project's.
     app.open("csv-export");
-    for chat in [LEAD_CHAT, "@qa"] {
-        assert!(app.open(chat).contains(&list_of("shop")), "{chat}");
-        assert_eq!(app.update(changed("shop")), [list_of("shop")], "{chat}");
-        assert_eq!(app.update(changed("csv-export")), [], "{chat}");
-        assert!(app.files_of_project().is_empty(), "{chat} is no project");
-    }
+    assert!(app.open(LEAD_CHAT).contains(&list_of("shop")));
+    assert_eq!(app.update(changed("shop")), [list_of("shop")]);
+    assert_eq!(app.update(changed("csv-export")), []);
+    assert!(app.files_of_project().is_empty(), "it's no project");
     app.open("shop");
     let back = app.update(Msg::Connected {
         daemon: "0.1.0".into(),
@@ -351,14 +357,14 @@ fn files_that_cant_be_listed_say_why_until_they_can() {
     let mut app = forty();
     app.now_ms = NOW;
     unlisted(&mut app, "the database is busy");
-    assert!(shows(&app, "\n   files    × can't read the files\n"));
+    assert!(shows(&app, "   shop   board  chat  files  about\n"));
     assert_eq!(open(&mut app), [list_of("shop")], "it tries again");
     assert!(shows(
         &app,
         "   × can't read the files: the database is busy\n"
     ));
     assert_eq!(app.page_about(), Some(About::Project(None)));
-    assert!(shows(&app, "   Ask Travis for something · @ another bot\n"));
+    assert!(shows(&app, "   Write to shop · @ a bot · / commands\n"));
     assert_eq!(listed(&mut app, four()), [reads(&four()[0])]);
     unlisted(&mut app, "the database is busy");
     assert!(shows(&app, "websites.md") && !shows(&app, "can't read"));
@@ -368,7 +374,7 @@ fn files_that_cant_be_listed_say_why_until_they_can() {
     unlisted(&mut app, "the database is busy");
     open(&mut app);
     listed(&mut app, Vec::new());
-    assert_eq!((app.screen, app.at()), (Screen::Project, At::Chat));
+    assert_eq!(app.screen, Screen::Project);
     assert_eq!(app.page_said(), None);
 }
 
@@ -420,7 +426,7 @@ fn a_draft_about_a_removed_file_is_about_no_file_until_you_light_one() {
     type_text(&mut app, "Drop the second");
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 7");
     listed(&mut app, four().split_off(1));
-    assert_eq!((lit(&app), app.focus), (Some(5), Focus::Typing));
+    assert_eq!((lit(&app), app.focus()), (Some(5), Focus::Typing));
     assert!(shows(&app, REMOVED));
     assert_eq!(posts(&app), "Drop the second\nfrom projects");
     press(&mut app, KeyCode::Esc);
@@ -449,7 +455,7 @@ fn a_draft_is_about_the_file_you_light_while_you_write() {
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, "Drop the second");
     assert_eq!(wheel(&mut app, 1), [reads(&four()[1])]);
-    assert_eq!((lit(&app), app.focus), (Some(5), Focus::Typing));
+    assert_eq!((lit(&app), app.focus()), (Some(5), Focus::Typing));
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 5");
     wheel(&mut app, 9);
     assert_eq!(posts(&app), "Drop the second\nfrom projects · file 3");
@@ -554,8 +560,8 @@ fn a_draft_you_begin_after_that_is_about_what_is_lit() {
 fn when_the_last_file_is_removed_youre_on_the_project_with_your_keys_and_draft() {
     let mut app = opened(3);
     listed(&mut app, Vec::new());
-    let on_chat = (Screen::Project, At::Chat, Focus::Within);
-    assert_eq!((app.screen, app.at(), app.focus), on_chat);
+    let on_the_board = (Screen::Project, Focus::Within);
+    assert_eq!((app.screen, app.focus()), on_the_board);
     assert!(shows(&app, REMOVED));
     press(&mut app, KeyCode::Down);
     assert_eq!(app.page_said(), None);
@@ -564,8 +570,8 @@ fn when_the_last_file_is_removed_youre_on_the_project_with_your_keys_and_draft()
     press(&mut app, KeyCode::Tab);
     type_text(&mut app, "Drop it");
     listed(&mut app, Vec::new());
-    let writing = (Screen::Project, At::Chat, Focus::Typing);
-    assert_eq!((app.screen, app.at(), app.focus), writing);
+    let writing = (Screen::Project, Focus::Typing);
+    assert_eq!((app.screen, app.focus()), writing);
     assert!(shows(&app, REMOVED));
     assert_eq!(posts(&app), "Drop it\nfrom projects");
 }
@@ -589,6 +595,7 @@ fn the_footer_names_only_the_keys_that_do_something() {
 fn a_message_from_a_file_names_no_card() {
     let from = |about| Outgoing {
         about: Some(about),
+        bot: None,
         ..Outgoing::in_chat("shop", "split it")
     };
     assert_eq!(from(About::Project(Some(7))).page_card(), Some(7));
@@ -600,16 +607,4 @@ fn a_message_from_a_file_names_no_card() {
     ] {
         assert_eq!(from(about).page_card(), None, "{about:?}");
     }
-}
-
-#[test]
-fn a_project_with_files_and_no_cards_has_only_the_rows() {
-    let mut app = forty();
-    listed(&mut app, four());
-    on(&mut app, 83);
-    cards_of(&mut app, "shop", Vec::new());
-    for _ in 0..3 {
-        press(&mut app, KeyCode::Down);
-    }
-    assert_eq!(app.at(), At::About);
 }

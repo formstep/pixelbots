@@ -1,13 +1,27 @@
 //! The cards as drawn: what each says, and what it says when it's cut.
 
-use super::{Room, Theme};
-use crate::tui::app::{App, CARD_HEIGHT, Msg, Screen};
+use super::{Room, Start, Theme, card_in_chat};
+use crate::tui::app::{App, Msg, Screen};
 use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::rows::Row;
 use crate::tui::view::tests::{app, flat, in_shop, screen};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, CardColumn, Keep, RunStatus};
 use ratatui::crossterm::event::KeyCode;
+
+/// The card of `asked` in a chat that its message, if it's about one, has
+/// scrolled out of.
+fn card(
+    app: &App,
+    asked: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+) -> Vec<Row> {
+    card_in_chat(app, asked, t, width, room, most, Start::OutOfView)
+}
 
 /// A new file of `lines`.
 fn write(lines: &[&str]) -> forge_proto::AskedWrite {
@@ -28,7 +42,7 @@ fn write(lines: &[&str]) -> forge_proto::AskedWrite {
 
 /// A board ask from qa's interactive run 1.
 fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
-    let mut asked = ask(9, "all", "", &["board.create_card"]);
+    let mut asked = ask(9, "shop", "", &["board.create_card"]);
     asked.requested_by = "qa".into();
     if let Ask::Permission(p) = &mut asked.ask {
         p.tool = "create_card".into();
@@ -92,13 +106,13 @@ fn editing() -> forge_proto::EditAsk {
 
 #[test]
 fn a_mention_shows_what_the_bot_said_without_escapes() {
-    let mut app = app();
+    let mut app = in_shop();
     show(
         &mut app,
         vec![crate::tui::keys::asks::tests::mention_ask(8)],
     );
     let card = [
-        "developer mentioned you in Travis's chat",
+        "mentioned you in shop's chat",
         "Its message of",
         "y seen",
         "n dismiss it",
@@ -110,9 +124,10 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
     // The chat has the message itself: its card doesn't say it again.
     assert!(!text.contains("which format"), "{text}");
 
+    // Waiting has the words themselves, under who asks.
     app.screen = Screen::Waiting;
     let text = screen(&app, 100, 30);
-    for said in card {
+    for said in ["developer · shop", "asks you", "y seen", "n dismiss it"] {
         assert!(flat(&text).contains(said), "{said}:\n{text}");
     }
     assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
@@ -125,13 +140,13 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
 /// Its answers are about what it asks: whether Forge starts the server.
 #[test]
 fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
-    let mut app = app();
+    let mut app = in_shop();
     let asked = forge_proto::ApprovalInfo {
         id: 12,
         status: forge_proto::ApprovalStatus::Pending,
         run: None,
         requested_by: "forge".into(),
-        channel: Some("all".into()),
+        channel: Some("shop".into()),
         ask: Ask::McpTools(forge_proto::McpToolsAsk {
             server: "reddit".into(),
             reach: "npx reddit-mcp".into(),
@@ -156,7 +171,7 @@ fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
 
 #[test]
 fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
-    let mut app = app();
+    let mut app = in_shop();
     let tool = |name: &str, says: &str, changed| forge_proto::McpToolAsked {
         name: name.into(),
         description: says.into(),
@@ -169,7 +184,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
         status: forge_proto::ApprovalStatus::Pending,
         run: None,
         requested_by: "forge".into(),
-        channel: Some("all".into()),
+        channel: Some("shop".into()),
         ask: Ask::McpTools(forge_proto::McpToolsAsk {
             server: "github".into(),
             reach: "gh-mcp".into(),
@@ -204,7 +219,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
 
 #[test]
 fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
-    let mut app = app();
+    let mut app = in_shop();
     show(
         &mut app,
         vec![crate::tui::keys::asks::tests::proposal_ask(4)],
@@ -225,7 +240,7 @@ fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
 
 #[test]
 fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
-    let mut app = app();
+    let mut app = in_shop();
     show(
         &mut app,
         vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
@@ -263,7 +278,7 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
         s.stale = true;
         s.more = 12;
     }
-    let mut app = super::super::tests::app();
+    let mut app = super::super::tests::in_shop();
     show(&mut app, vec![marked]);
     let text = screen(&app, 100, 40);
     let flat = super::super::tests::flat(&text);
@@ -314,7 +329,7 @@ fn a_long_skill_change_is_cut_to_keep_its_answers_on_screen() {
         s.more = 7;
     }
     for (width, height) in [(80, 24), (120, 40)] {
-        let mut app = app();
+        let mut app = in_shop();
         show(&mut app, vec![long.clone()]);
         let text = screen(&app, width, height);
         let flat = flat(&text);
@@ -391,7 +406,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             ],
         ),
     ] {
-        let mut app = app();
+        let mut app = in_shop();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
         show(&mut app, vec![asked]);
         let text = screen(&app, 100, 50);
@@ -411,7 +426,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
 
 /// What the ask about `target` says, in a chat with room for all of it.
 fn said_of(target: AskTarget) -> String {
-    let mut app = app();
+    let mut app = in_shop();
     show(&mut app, vec![board_ask(target)]);
     let text = screen(&app, 100, 60);
     assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
@@ -572,7 +587,7 @@ fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
         p.reason = None;
         p.keep = Keep::Rules(vec!["github.create_issue".into()]);
     }
-    let mut app = app();
+    let mut app = in_shop();
     let mut interactive = run(1, "all", RunStatus::Waiting);
     interactive.mode = "interactive".into();
     app.update(Msg::Runs(vec![interactive]));
@@ -603,7 +618,7 @@ fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
 #[test]
 fn an_ask_about_a_file_shows_what_would_be_in_it() {
     let writing = |write: Option<forge_proto::AskedWrite>| {
-        let mut app = super::super::tests::app();
+        let mut app = super::super::tests::in_shop();
         let asked = board_ask(AskTarget::File {
             op: forge_proto::FileOp::Write,
             path: "Makefile".into(),
@@ -650,7 +665,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
         if let Ask::Trust(t) = &mut asked.ask {
             change(t);
         }
-        let mut app = super::super::tests::app();
+        let mut app = super::super::tests::in_shop();
         show(&mut app, vec![asked]);
         flat(&screen(&app, 100, 30))
     };
@@ -677,14 +692,18 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
 }
 
 mod command;
+mod everywhere;
 mod fit;
 
 /// The answer you've picked is marked in the columns before its key, and
 /// so without color too; no other row is.
 #[test]
 fn the_picked_answer_is_marked_and_alone() {
-    let mut app = app();
-    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    let mut app = in_shop();
+    show(
+        &mut app,
+        vec![ask(7, "shop", "cargo test", &["cargo test"])],
+    );
     let marked = |app: &App| -> Vec<String> {
         let text = screen(app, 100, 40);
         let rows = text.lines().filter(|row| row.contains("› "));
@@ -712,8 +731,11 @@ fn the_picked_answer_is_marked_and_alone() {
 /// What waits on you has the same sign as in the header.
 #[test]
 fn an_asks_title_has_the_sign_of_what_waits() {
-    let mut app = app();
-    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    let mut app = in_shop();
+    show(
+        &mut app,
+        vec![ask(7, "shop", "cargo test", &["cargo test"])],
+    );
     let text = screen(&app, 100, 40);
     assert!(
         text.contains("◆ developer wants to run a command"),
@@ -726,10 +748,10 @@ fn an_asks_title_has_the_sign_of_what_waits() {
 /// the ask for later: the card has its answers.
 #[test]
 fn a_commands_ask_shows_whole_in_the_smallest_window() {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
     let command = "cargo test --workspace --locked";
-    show(&mut app, vec![ask(7, "all", command, &["cargo test …"])]);
+    show(&mut app, vec![ask(7, "shop", command, &["cargo test …"])]);
     for size in [(60, 20), (80, 24)] {
         let text = screen(&app, size.0, size.1);
         let words = flat(&text);
@@ -738,6 +760,6 @@ fn a_commands_ask_shows_whole_in_the_smallest_window() {
         assert!(words.contains(whole), "{size:?}:\n{text}");
         assert!(words.contains("e edit the command first"), "{text}");
         let footer = text.lines().last().expect("a footer");
-        assert!(footer.contains("esc later"), "{footer}");
+        assert!(footer.contains("esc back"), "{footer}");
     }
 }

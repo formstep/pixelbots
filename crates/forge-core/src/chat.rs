@@ -174,24 +174,22 @@ pub fn before_a_run_number(text: &str) -> bool {
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
-/// A place where bots are, with what says which ones: who's in it and who
-/// answers there is [`Team`](crate::config::Team)'s to say. On a card it
-/// depends on the card ([`answers_on_card`]).
+/// A place where bots are, with what says which ones: who's in it is
+/// [`Team`](crate::config::Team)'s to say. The lead answers there; on a card
+/// it depends on the card ([`answers_on_card`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chat<'a> {
     /// The lead's: every bot is in it.
     Lead,
     /// A project's, with the bots it lists.
     Project(&'a [Slug]),
-    /// The page of the bot with this id, another than the lead.
-    Bot(&'a str),
 }
 
 /// Who wrote words that may ask bots (spec §5.5, §6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Writer<'a> {
     /// You, in a chat: `@all` calls the roll of its bots, and with no
-    /// mention the lead answers, or on a bot's page its bot.
+    /// mention the lead answers.
     YouIn(Chat<'a>),
     /// You, on a card: `@all` asks nobody there, and with no mention the bot
     /// given answers, if one does ([`answers_on_card`]).
@@ -228,11 +226,8 @@ impl Asked {
     /// Whether they're for nobody by name: no bot, not you, and no slip
     /// that somebody was meant by.
     fn names_nobody(&self) -> bool {
-        self.asks_no_bot() && !self.you && self.unknown.is_empty()
-    }
-
-    fn asks_no_bot(&self) -> bool {
-        self.bots.is_empty() && self.roll_call.is_empty()
+        let no_bot = self.bots.is_empty() && self.roll_call.is_empty();
+        no_bot && !self.you && self.unknown.is_empty()
     }
 }
 
@@ -257,13 +252,8 @@ pub fn asked(
         } else if m == EVERYONE {
             match by {
                 Writer::YouIn(chat) => {
-                    // A bot's page has no roll to call: its bot answers.
-                    let asks = match chat {
-                        Chat::Bot(_) => &mut asked.bots,
-                        Chat::Lead | Chat::Project(_) => &mut asked.roll_call,
-                    };
                     for bot in factory.team().members(chat) {
-                        ask(bot.as_str(), asks);
+                        ask(bot.as_str(), &mut asked.roll_call);
                     }
                 }
                 Writer::YouOnCard(_) => asked.unknown.push(m),
@@ -280,21 +270,14 @@ pub fn asked(
         bots, roll_call, ..
     } = &mut asked;
     roll_call.retain(|bot| !bots.contains(bot));
-    // A bot's page is only its bot's to answer. Anywhere else a name nobody
-    // has is a slip and not for somebody else, and your own is a note to
-    // yourself.
-    let unnamed = match by {
-        Writer::YouIn(chat) => {
-            let for_its_bot = match chat {
-                Chat::Bot(_) => asked.asks_no_bot(),
-                Chat::Lead | Chat::Project(_) => asked.names_nobody(),
-            };
-            let answers = factory.team().answers_in(chat).map(Slug::as_str);
-            answers.filter(|_| for_its_bot)
-        }
-        Writer::YouOnCard(answers) => answers.filter(|_| asked.names_nobody()),
+    // A name nobody has is a slip and not for somebody else, and your own is
+    // a note to yourself.
+    let answers = match by {
+        Writer::YouIn(_) => Some(factory.team().lead.as_str()),
+        Writer::YouOnCard(answers) => answers,
         Writer::Bot(_) => None,
     };
+    let unnamed = answers.filter(|_| asked.names_nobody());
     asked.bots.extend(unnamed.map(ToString::to_string));
     asked
 }
@@ -358,13 +341,6 @@ mod tests {
                 "you start no run and aren't strangers"
             );
         }
-        let page = Chat::Bot("developer");
-        assert_eq!(
-            ask(page, "@ghost look"),
-            (names(&["developer"]), names(&["ghost"])),
-            "a bot's page has nobody else to answer"
-        );
-        assert_eq!(ask(page, "hi"), (names(&["developer"]), vec![]));
     }
 
     /// Who your `@all` calls, and who the message names by itself: such a
@@ -415,9 +391,6 @@ mod tests {
         let outside = ask(shop, "@all, and @qa too");
         assert_eq!(outside.bots, ["qa"], "named, though it isn't in it");
         assert_eq!(outside.roll_call, ["developer", "lead"]);
-        let page = ask(Chat::Bot("developer"), "@all hi");
-        assert_eq!(page.bots, ["developer"], "a bot's page has no roll to call");
-        assert_eq!(page.roll_call, [] as [&str; 0]);
     }
 
     #[test]

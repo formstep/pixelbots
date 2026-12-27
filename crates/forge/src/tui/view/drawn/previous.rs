@@ -80,7 +80,7 @@ const STATES: &[State] = &[
     }),
     ("The prompt hidden", |size| {
         let mut app = asked(LEAD_CHAT, size);
-        app.focus = Focus::Navigating;
+        app.put_keys(Focus::Navigating);
         press(&mut app, KeyCode::BackTab);
         ctrl(&mut app, 'p');
         app
@@ -280,63 +280,64 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The end of a long answer",
         80,
-        "   │ If you say so I move #88 to Ready now, and #89 follows by itself. #91
-   │ needs your answer first: I don't want developer to guess at the address.
-     · 14 reads
+        "     │ If you say so I move #88 to Ready now, and #89 follows by itself. #91
+     │ needs your answer first: I don't want developer to guess at the
+     │ address.
+       · 14 reads
 ────────────────────────────── ↑ previous message ^p ───────────────────────────
-   Ask Travis for something · @ another bot · / commands · ! shell
+   Write to lead · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens                        ● Forge is on · no bot working",
+   ⏎ send to lead   esc then ←/→ view                           ● Forge is on",
     ),
     (
         "After ^p, with a draft begun",
         80,
-        "   ▌ you 09:12
-   ▌ Which of the open cards can start today, and what does each need from
-   ▌ me? Leave out what can wait until January.
+        "     ▌ you
+     ▌ Which of the open cards can start today, and what does each need from
+     ▌ me? Leave out what can wait until January.
 
-   ✹ Travis 09:12
-   │ Four can start today, and two should wait.
-   │
-   │ Ready to go
-   │
-   │ #88 is the smallest: the total on the invoice is rounded twice. The plan
-   │ is on the card, and developer has read the code it touches.
-   │
-   │ #89 prints the same invoice as a PDF. It waits for #88, since both
-   │ change how a line is laid out.
-   │
-   │ #91 gives the export an address of its own. The work is small, but
-   │ whoever has the old address saved gets nothing there, so it's a choice
-   │ and not a fix.
+    ✹  lead
+     │ Four can start today, and two should wait.
+     │
+     │ Ready to go
+     │
+     │ #88 is the smallest: the total on the invoice is rounded twice. The
+     │ plan is on the card, and developer has read the code it touches.
+     │
+     │ #89 prints the same invoice as a PDF. It waits for #88, since both
+     │ change how a line is laid out.
+     │
+     │ #91 gives the export an address of its own. The work is small, but
+     │ whoever has the old address saved gets nothing there, so it's a choice
+     │ and not a fix.
 ────────────────────────────── ↑ previous message ^p ─ ↓ newer messages pgdn ───
    And could #91 wait until
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc screens   @ ask a bot          ● Forge is on · no bot working",
+   ⏎ send to lead   @ a bot   esc then ←/→ view                 ● Forge is on",
     ),
     (
         "After ^p",
         60,
-        "   ▌ you 09:12
-   ▌ Which of the open cards can start today, and what
-   ▌ does each need from me? Leave out what can wait
-   ▌ until January.
+        "     ▌ you
+     ▌ Which of the open cards can start today, and what
+     ▌ does each need from me? Leave out what can wait
+     ▌ until January.
 
-   ✹ Travis 09:12
-   │ Four can start today, and two should wait.
-   │
-   │ Ready to go
-   │
-   │ #88 is the smallest: the total on the invoice is
-   │ rounded twice. The plan is on the card, and
-   │ developer has read the code it touches.
-   │
+    ✹  lead
+     │ Four can start today, and two should wait.
+     │
+     │ Ready to go
+     │
+     │ #88 is the smallest: the total on the invoice is
+     │ rounded twice. The plan is on the card, and
+     │ developer has read the code it touches.
+     │
 ────────── ↑ previous message ^p ── ↓ newer messages end ───",
     ),
     (
         "A project's chat, after ^p",
         164,
-        "────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ↑ previous message ^p ── ↓ newer messages end ───",
+        "                             ├──────────────────────────────────────────────────────────────────────────────────── ↑ previous message ^p ── ↓ newer messages end ───",
     ),
     (
         "Nothing of yours above",
@@ -371,11 +372,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Looking for it",
         80,
-        "   looking for your previous message…          ● Forge is on · no bot working",
+        "   looking for your previous message…                           ● Forge is on",
     ),
     (
         "None at all",
         80,
-        "   no earlier message of yours here            ● Forge is on · no bot working",
+        "   no earlier message of yours here                             ● Forge is on",
     ),
 ];

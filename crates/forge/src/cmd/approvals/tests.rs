@@ -138,7 +138,7 @@ async fn interrupted_runs_are_listed_after_the_asks_with_what_answers_them() {
         run(12, "all", Interrupted),
         run(11, "all", Suspended),
     ];
-    let twelve = "      interrupted  developer (run #12) in the lead's chat: \
+    let twelve = "      interrupted  developer (run #12) in the factory's chat: \
                   forge run resume 12 · forge run discard 12";
     let thirteen = "      interrupted  developer (run #13) in @developer: \
                     forge run resume 13 · forge run discard 13";
@@ -190,6 +190,29 @@ async fn resolve_prints_the_run_it_let_go_on_until_it_ends() {
         ],
         "subscribed before answering"
     );
+}
+
+/// What's typed after `--say` goes with the no; without it, no words do.
+#[tokio::test]
+async fn a_no_goes_with_the_words_after_say() {
+    #[derive(clap::Parser)]
+    struct Line {
+        #[command(subcommand)]
+        command: ApprovalCommand,
+    }
+    for (typed, words) in [
+        (&["--say", "use edit_file"][..], json!("use edit_file")),
+        (&[], Value::Null),
+    ] {
+        let line = ["approval", "resolve", "7", "deny"].iter().chain(typed);
+        let line = <Line as clap::Parser>::try_parse_from(line).expect("a command");
+        let (client, forged) = fake_forged::start(answered).await;
+        approval(client, None, line.command).await.expect("taken");
+        let calls = forged.calls().await;
+        let no = calls.iter().find(|c| c.method == method::APPROVAL_RESOLVE);
+        let no = &no.expect("the answer").params;
+        assert_eq!((&no["answer"], &no["words"]), (&json!("deny"), &words));
+    }
 }
 
 /// A pending board ask from qa's run 3.
@@ -904,7 +927,7 @@ fn a_finished_card_is_shown_with_what_a_yes_starts() {
             "  ! src/csv.rs has changes of yours that aren't committed.",
             "    Until you commit or stash them, a yes brings nothing in.",
             "  frees:   #84 stays in Ready: it has no bot",
-            "  not done: forge card not-done 80 \"what's missing\", and developer works on",
+            "  not yet: forge card not-done 80 \"what's missing\", and developer works on",
             "  answers: once (try again · brings it into main if `cargo test` passes; your files \
              in /code/shop change with it; then starts developer on #83)",
         ]

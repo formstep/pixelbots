@@ -669,7 +669,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         assert!(never.contains(&skills), "{skills} isn't in {never:?}");
         // The others are any project's, such as `.github/**`.
         let ours = |path: &&String| {
-            ["crates/", "relay/", folder]
+            ["crates/", "relay/", "apps/", folder]
                 .iter()
                 .any(|ours| path.starts_with(ours))
         };

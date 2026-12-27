@@ -38,8 +38,7 @@ fit. `space` ticks one, `p` shows what it may do, and `⏎` adds the ones you ti
 
 ### 4. Ask for something
 
-Just write, and the lead answers: the bot that plans the work, called Travis. Or name the bot you
-want, and press `⏎` again when Forge asks if it should start:
+Just write, and `lead` answers, the bot that plans the work. Or name the bot you want, and press `⏎` again when Forge asks if it should start:
 
 ```text
 @developer how do I run the tests here? Run them and tell me what fails.

@@ -1,7 +1,6 @@
 //! A factory's bots and the one that leads them (spec §6.1): which bot that
-//! is, which chat is each one's own, who is in a chat, who answers there a
-//! message that names no bot, and which bot a word after `@` calls. What a
-//! message does with that is `chat`'s.
+//! is, who is in a chat, and which bot a word after `@` calls. What a message
+//! does with that is `chat`'s.
 
 use super::Bot;
 use super::schema::ForgeToml;
@@ -50,43 +49,24 @@ impl<'a> Team<'a> {
     /// own chat is the lead's chat (ADR 50).
     pub fn place(self, name: &str) -> Option<Place<'_>> {
         Some(match Place::read(name)? {
-            Place::Bot(bot) => self.own_chat(bot),
-            place @ (Place::Lead | Place::Project(_) | Place::Card(_)) => place,
+            Place::Bot(bot) if bot == self.lead.as_str() => Place::Lead,
+            place => place,
         })
     }
 
-    /// Where you and `bot` talk alone, or with the lead, where all are.
-    pub fn own_chat(self, bot: &str) -> Place<'_> {
-        if bot == self.lead.as_str() {
-            Place::Lead
-        } else {
-            Place::Bot(bot)
-        }
-    }
-
-    /// The bots in `chat`, which read it: every one in the lead's, a
-    /// project's own and the lead in its, and a bot's page its bot. One that
-    /// a project lists and the factory hasn't is none.
+    /// The bots in `chat`, which read it: every one in the lead's, and a
+    /// project's own and the lead in its. One that a project lists and the
+    /// factory hasn't is none.
     pub fn members(self, chat: Chat<'_>) -> impl Iterator<Item = &'a Slug> {
         self.bots.keys().filter(move |bot| match chat {
             Chat::Lead => true,
             Chat::Project(bots) => bots.contains(bot) || self.lead == *bot,
-            Chat::Bot(own) => own == bot.as_str(),
         })
     }
 
     /// Whether `bot` is among the [`Team::members`] of `chat`.
     pub fn is_in(self, chat: Chat<'_>, bot: &str) -> bool {
         self.members(chat).any(|member| member.as_str() == bot)
-    }
-
-    /// The bot a message of yours in `chat` that names none is for: the lead,
-    /// and on a bot's page its bot, if the factory has it.
-    pub fn answers_in(self, chat: Chat<'_>) -> Option<&'a Slug> {
-        match chat {
-            Chat::Lead | Chat::Project(_) => Some(self.lead),
-            Chat::Bot(own) => self.bots.get_key_value(own).map(|(id, _)| id),
-        }
     }
 
     /// The bot `word` calls, as written after an `@`: the one with that id,
@@ -178,7 +158,7 @@ mod tests {
     }
 
     /// Yours and the lead's chat is the one everybody is in, under either
-    /// name; any other bot's is its own.
+    /// name; any other bot's of before is its own.
     #[test]
     fn the_leads_own_chat_is_the_leads_chat() {
         let bots = bots(&[("lead", "Travis"), ("qa", "QA")]);
@@ -194,28 +174,22 @@ mod tests {
         ] {
             assert_eq!(team.place(name), place, "{name}");
         }
-        assert_eq!(team.own_chat("qa"), Place::Lead);
-        assert_eq!(team.own_chat("lead"), Place::Bot("lead"));
     }
 
-    /// Who is in each chat, and who answers there what names no bot.
     #[test]
-    fn a_projects_bots_and_the_lead_are_in_it_and_the_lead_answers() {
+    fn a_projects_bots_and_the_lead_are_in_its_chat_and_every_bot_in_the_leads() {
         let bots = bots(&[("lead", "Travis"), ("ops", "Ops"), ("qa", "QA")]);
         let slug = |id| Slug::new(id).unwrap();
         // It lists one that the factory lost since.
         let listed = [slug("qa"), slug("gone")];
         let team = led(&bots, "lead");
-        for (chat, members, answers) in [
-            (Chat::Lead, &["lead", "ops", "qa"][..], Some("lead")),
-            (Chat::Project(&listed), &["lead", "qa"], Some("lead")),
-            (Chat::Project(&[]), &["lead"], Some("lead")),
-            (Chat::Bot("qa"), &["qa"], Some("qa")),
-            (Chat::Bot("gone"), &[], None),
+        for (chat, members) in [
+            (Chat::Lead, &["lead", "ops", "qa"][..]),
+            (Chat::Project(&listed), &["lead", "qa"]),
+            (Chat::Project(&[]), &["lead"]),
         ] {
             let ids: Vec<&str> = team.members(chat).map(Slug::as_str).collect();
             assert_eq!(ids, members, "{chat:?}");
-            assert_eq!(team.answers_in(chat).map(Slug::as_str), answers, "{chat:?}");
             for bot in ["lead", "ops", "qa", "gone"] {
                 assert_eq!(team.is_in(chat, bot), members.contains(&bot), "{bot}");
             }

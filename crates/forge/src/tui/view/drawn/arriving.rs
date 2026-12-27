@@ -377,51 +377,52 @@ const SKETCHES: &[(&str, &str)] = &[
     ("Comes in", "   forge/card-80 · 3 files +156 -5"),
     (
         "Comes in",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
-     ● comes in… · `cargo test` runs on it and main together
-       main and your files in ~/git/shop are as they were",
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
+       ● comes in… · `cargo test` runs on it and main together
+         main and your files in ~/git/shop are as they were",
     ),
     (
         "Not committed, nobody has decided",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
-     ! not committed 14:12 · both sides changed logo.png, which Git can't
-       merge, and nobody has decided what becomes of it",
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
+       ! not committed 14:12 · both sides changed logo.png, which Git
+         can't merge, and nobody has decided what becomes of it",
     ),
     (
         "Not committed, off its branch",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
-     ! not committed 14:12 · its copy isn't on forge/card-80 any more",
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
+       ! not committed 14:12 · its copy isn't on forge/card-80 any more",
     ),
     (
         "Comes in after another",
-        "     ● comes in after #79
-       main and your files in ~/git/shop are as they were",
+        "       ● comes in after #79
+         main and your files in ~/git/shop are as they were",
     ),
     (
         "Comes in once a bot is through",
-        "     ● comes in once qa is through · it works in the card's copy",
+        "       ● comes in once qa is through · it works in the card's copy",
     ),
     ("In", "   merged into main as 3f6f845 · 3 files +156 -5"),
     (
         "In",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
-     ✓ done 14:12 · `cargo test` passed · your files in ~/git/shop have it",
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
+       ✓ done 14:12 · `cargo test` passed ·
+         your files in ~/git/shop have it",
     ),
     (
         "Conflicts, and its bot works on",
-        "     · 2 earlier messages · 2 edits · 2 commands · 8 reads
-     ! didn't come in 14:12 · conflicts with main ·
-       nothing of yours has changed
-   │ src/orders.rs",
+        "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
+       ! didn't come in 14:12 · conflicts with main ·
+         nothing of yours has changed
+     │ src/orders.rs",
     ),
     (
         "A check failed, and its bot works on",
-        "     ! didn't come in 14:12 · `cargo test` failed ·
-       nothing of yours has changed
-     ⋯ 12 lines before these · v
-   │ test filter::keeps_the_totals ... FAILED
-   │ assertion failed: left 3, right 4, at tests/filter.rs:41
-   │ test result: FAILED. 41 passed; 1 failed",
+        "       ! didn't come in 14:12 · `cargo test` failed ·
+         nothing of yours has changed
+       ⋯ 12 lines before these · v
+     │ test filter::keeps_the_totals ... FAILED
+     │ assertion failed: left 3, right 4, at tests/filter.rs:41
+     │ test result: FAILED. 41 passed; 1 failed",
     ),
     (
         "Twice in a row",
@@ -436,14 +437,14 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "Twice in a row, in Waiting",
-        "     ! didn't come in 14:12 · `cargo test` failed again ·
-       nothing of yours has changed
-     ⋯ 12 lines before these: o opens card #80
-   │ test filter::keeps_the_totals ... FAILED
-   │ assertion failed: left 3, right 4, at tests/filter.rs:41
-   │ test result: FAILED. 41 passed; 1 failed
-
-     ◆ #80 didn't come in, twice in a row: try again?",
+        "       ◆ #80 didn't come in, twice in a row: try again?
+         ! didn't come in 14:12 · `cargo test` failed again ·
+           nothing of yours has changed
+         ⋯ 12 lines before these: ⏎ opens card #80
+       │ test filter::keeps_the_totals ... FAILED
+       │ assertion failed: left 3, right 4, at tests/filter.rs:41
+       │ test result: FAILED. 41 passed; 1 failed
+       changed  crates/export/src/csv.rs  +84 -3",
     ),
     (
         "Not tested",
@@ -475,7 +476,7 @@ const SKETCHES: &[(&str, &str)] = &[
         "It changed nothing",
         "     changed  no files
        y  done
-       n  not done · say what's missing, and developer works on",
+       n  not yet · say what's missing, and developer works on",
     ),
     (
         "By a pull request",
@@ -497,13 +498,13 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "main is gone",
         "     ! The branch main is gone, so there's nowhere to bring it.
-       n  not done · say what's missing, and developer works on",
+       n  not yet · say what's missing, and developer works on",
     ),
     (
         "The folder isn't linked",
         "     ! The folder ~/git/shop isn't linked any more, so there's nowhere to
      bring it.
-       n  not done · say what's missing, and developer works on",
+       n  not yet · say what's missing, and developer works on",
     ),
     (
         "A check didn't start",
@@ -515,10 +516,10 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "Git refused",
         "     ! Git refused to merge it.
-     ⋯ 1 line before these · v
-   │ error: two
-   │ error: three
-   │ fatal: four
+       ⋯ 1 line before these · v
+     │ error: two
+     │ error: three
+     │ fatal: four
        y  done · brings it into main if `cargo test` passes",
     ),
     (

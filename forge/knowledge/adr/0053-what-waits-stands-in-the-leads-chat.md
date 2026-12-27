@@ -25,3 +25,5 @@ Onur said yes.
 - One place to look, and one screen less in each app.
 - Asks come at once and cost no tokens, also when the lead can't run.
 - Why point 4: a retold ask could leave something out, and your yes would be to the summary.
+- 2026-12-26, with card #197 (ADR 58): what waits is a place of its own, `◆ waiting`, with each ask whole and
+  the oldest first. Points 3 and 4 hold: an ask is still answered where it arose too, and is always Forge's.

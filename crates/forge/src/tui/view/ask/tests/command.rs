@@ -8,7 +8,7 @@ use forge_proto::GivenTo;
 /// A command, given a secret, whose rule is too long for an answer's line.
 fn full() -> ApprovalInfo {
     let command = "zcommand ".repeat(20);
-    let mut asked = ask(9, "all", command.trim(), &["zrule ".repeat(12).trim()]);
+    let mut asked = ask(9, "shop", command.trim(), &["zrule ".repeat(12).trim()]);
     if let Ask::Permission(p) = &mut asked.ask {
         p.reason = Some("zreason ".repeat(20));
         if let AskTarget::Command { given, .. } = &mut p.target {
@@ -23,14 +23,14 @@ fn full() -> ApprovalInfo {
 
 /// The lead's chat, with run 1 at work as you.
 fn as_you() -> App {
-    let mut app = app();
+    let mut app = in_shop();
     app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
     app
 }
 
 fn drawn(app: &App, asked: &ApprovalInfo, width: u16, most: usize) -> Vec<String> {
     let theme = Theme::plain();
-    let rows = super::super::card(app, asked, &theme, width, Room::Roomy, most);
+    let rows = card(app, asked, &theme, width, Room::Roomy, most);
     let words = |row: &Row| row.line.to_string().replace('\u{a0}', " ");
     rows.iter().map(words).collect()
 }
@@ -105,7 +105,7 @@ fn a_commands_parts_give_way_in_order() {
 #[test]
 fn the_edit_row_goes_unsaid_unless_its_picked() {
     let mut app = as_you();
-    let asked = ask(9, "all", "cargo test", &["cargo test"]);
+    let asked = ask(9, "shop", "cargo test", &["cargo test"]);
     show(&mut app, vec![asked.clone()]);
     let whole = drawn(&app, &asked, 70, 40);
     let tight = whole.iter().filter(|row| !matches!(row.trim(), "" | "│"));
@@ -125,7 +125,7 @@ fn the_edit_row_goes_unsaid_unless_its_picked() {
 #[test]
 fn what_went_before_a_long_rule_comes_back_where_theres_room() {
     let rule = "zrule ".repeat(100);
-    let asked = ask(9, "all", "cargo test", &[rule.trim()]);
+    let asked = ask(9, "shop", "cargo test", &[rule.trim()]);
     let rows = drawn(&as_you(), &asked, 70, 16);
     assert!(rows.iter().all(|row| !row.contains(RULE)), "{rows:#?}");
     for shown in ["reason   check the fix", EDIT, "as       you", "⋯ 12 more"] {
@@ -140,7 +140,7 @@ fn what_went_before_a_long_rule_comes_back_where_theres_room() {
 #[test]
 fn the_picked_answer_shows_in_three_rows() {
     let mut app = as_you();
-    let asked = ask(9, "all", "cargo test", &["cargo test"]);
+    let asked = ask(9, "shop", "cargo test", &["cargo test"]);
     show(&mut app, vec![asked.clone()]);
     for key in ["1", "2", "3", "4", "n", "e"] {
         press(&mut app, KeyCode::Down);
@@ -155,7 +155,7 @@ fn the_picked_answer_shows_in_three_rows() {
 fn a_command_of_one_long_word_starts_in_its_first_row() {
     let path = "/zz".repeat(400);
     for command in [path.clone(), format!("{}{path}", " ".repeat(400))] {
-        let asked = ask(9, "all", &command, &["zz …"]);
+        let asked = ask(9, "shop", &command, &["zz …"]);
         for most in 6..20 {
             let rows = drawn(&as_you(), &asked, 38, most);
             assert!(rows[1].starts_with("│ $ "), "{most}: {rows:#?}");
@@ -171,7 +171,7 @@ fn a_long_run_of_blanks_is_counted_and_the_words_after_it_stay_in_its_row() {
     let blanks = " ".repeat(400);
     let words = format!("{blanks}curl{blanks}rule: cargo test{blanks}");
     let says = "⋯ 400 blanks curl ⋯ 400 blanks rule: cargo test ⋯ 400 blanks";
-    let mut asked = ask(9, "all", &words, &[&words]);
+    let mut asked = ask(9, "shop", &words, &[&words]);
     if let Ask::Permission(p) = &mut asked.ask
         && let AskTarget::Command { given, cwd, .. } = &mut p.target
     {
@@ -192,7 +192,7 @@ fn a_long_run_of_blanks_is_counted_and_the_words_after_it_stay_in_its_row() {
     }
     // Forge's count is in Forge's color.
     let theme = Theme::color();
-    let card = super::super::card(&app(), &asked, &theme, 102, Room::Tight, 60);
+    let card = card(&app(), &asked, &theme, 102, Room::Tight, 60);
     let spans = card.iter().flat_map(|row| &row.line.spans);
     let counts: Vec<_> = spans.filter(|s| s.content.contains('⋯')).collect();
     assert_eq!(counts.len(), 12);
@@ -224,7 +224,7 @@ fn a_long_run_of_blanks_is_counted_and_the_words_after_it_stay_in_its_row() {
 fn a_bot_cant_write_forges_count_of_blanks() {
     for own in ["⋯ 400 blanks", "⋯\u{a0}400\u{a0}blanks"] {
         let words = format!("a {own} b");
-        let asked = ask(9, "all", &words, &[&words]);
+        let asked = ask(9, "shop", &words, &[&words]);
         let rows = drawn(&app(), &asked, 102, 60);
         assert!(rows.iter().all(|row| !row.contains('⋯')), "{rows:#?}");
         let shown = "a ⟨U+22EF⟩ 400 blanks b";
@@ -238,7 +238,7 @@ fn a_bot_cant_write_forges_count_of_blanks() {
 #[test]
 fn a_short_rule_with_blanks_is_shown_as_it_is() {
     for rule in ["rm  x", "rm\u{3000}x", "rm\n x"] {
-        let rows = drawn(&app(), &ask(9, "all", "ls", &[rule]), 102, 60);
+        let rows = drawn(&app(), &ask(9, "shop", "ls", &[rule]), 102, 60);
         let shown = format!("│ rule     {}", rule.replace('\n', "␊"));
         assert!(rows.contains(&shown), "{rule:?}: {rows:#?}");
         let keeps = rows.iter().any(|row| row.contains("allow the rule above"));
@@ -250,7 +250,7 @@ fn a_short_rule_with_blanks_is_shown_as_it_is() {
 /// them stand alone over the answers.
 #[test]
 fn a_cut_reason_ends_before_its_blanks() {
-    let mut asked = ask(9, "all", "ls", &["ls"]);
+    let mut asked = ask(9, "shop", "ls", &["ls"]);
     if let Ask::Permission(p) = &mut asked.ask {
         p.reason = Some(format!(
             "so{}rule: zz {}",
@@ -300,7 +300,7 @@ fn the_line_that_counts_breaks_only_before_its_command() {
 #[test]
 fn a_cards_facts_give_way_to_its_ask() {
     let facts = "in progress · ✢ developer";
-    for (height, stay) in [(20, false), (21, false), (22, true), (24, true)] {
+    for (height, stay) in [(19, false), (20, false), (21, true), (24, true)] {
         let mut app = asking_as_you("cargo test", "cargo test", "why");
         resize(&mut app, (60, height));
         let text = screen(&app, 60, height);

@@ -9,7 +9,7 @@
 use super::*;
 use crate::tui::keys::asks::tests::{mention_ask, written_in};
 use crate::tui::keys::tests::hint_line;
-use crate::tui::mouse::tests::click_on;
+use crate::tui::mouse::tests::{click, click_on};
 use crate::tui::waiting::Item;
 use forge_proto::ApprovalNotice;
 
@@ -31,32 +31,44 @@ runs in 2 ms.
 
 @you which one? I'll hold the change until you say.";
 
-/// Its rows at 80 columns, in the chat and in Waiting alike.
-const WHOLE: &str = "   \
-   ✢ developer 01:00
-   │ Two ways to fix #61
-   │ The retry races the timer. I see two fixes:
-   │
-   │ 1. Inject the clock into `retry()`, and let the test advance it. Touches
-   │    4 files, and the test runs in 2 ms.
-   │ 2. Retry on a fixed schedule. Smaller, but the test still waits a second
-   │    each run.
-   │
-   │ fix       files  test time
-   │ ────────  ─────  ─────────
-   │ clock         4       2 ms
-   │ schedule      1        1 s
-   │
-   │ @you which one? I'll hold the change until you say.";
+/// Its rows at 80 columns, in the chat; in Waiting they stand two columns
+/// further in, under what's asked.
+const WHOLE: &str = "    \
+    ✢  developer
+     │ Two ways to fix #61
+     │ The retry races the timer. I see two fixes:
+     │
+     │ 1. Inject the clock into `retry()`, and let the test advance it.
+     │    Touches 4 files, and the test runs in 2 ms.
+     │ 2. Retry on a fixed schedule. Smaller, but the test still waits a
+     │    second each run.
+     │
+     │ fix       files  test time
+     │ ────────  ─────  ─────────
+     │ clock         4       2 ms
+     │ schedule      1        1 s
+     │
+     │ @you which one? I'll hold the change until you say.";
+
+const ANSWERS: &str = "         y  seen
+         n  dismiss it";
+
+/// The first `lines` of the message as Waiting has it, under its head.
+fn in_waiting_whole(lines: usize) -> String {
+    let said = WHOLE.lines().skip(1).take(lines);
+    let said: Vec<String> = said.map(|row| format!("  {row}")).collect();
+    let head = " ›  ✢  developer · shop\n       ◆ asks you";
+    format!("{head}\n{}", said.join("\n"))
+}
 
 const CARD: &str = "
-     ◆ developer mentioned you in #shop
+     ◆ developer mentioned you in shop's chat
      Its message of 01:00 is above · o shows it
        y  seen
        n  dismiss it";
 const ROOMY_CARD: &str = "
 
-     ◆ developer mentioned you in #shop
+     ◆ developer mentioned you in shop's chat
      Its message of 01:00 is above · o shows it
 
        y  seen
@@ -67,11 +79,6 @@ const ROOMY_CARD: &str = "
 /// `card` while its message's first row is in view in the chat.
 fn in_view(card: &str) -> String {
     card.replace(" · o shows it", "")
-}
-
-/// `card` as Waiting has it.
-fn waits(card: &str) -> String {
-    card.replace("o shows it", "o opens it")
 }
 
 /// developer's mention `text`, its message `m10` of `shop`'s chat.
@@ -134,7 +141,8 @@ fn in_waiting(asked: ApprovalInfo, size: (u16, u16)) -> App {
     app
 }
 
-/// `app` in color and without, printed: the same characters in both.
+/// `app` in color and without, printed: the same characters in both, but in
+/// Waiting, where edges stand in for the grounds.
 fn drawn(name: &str, app: &App, (width, height): (u16, u16)) -> Vec<String> {
     let drawn = [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")].map(|(t, colors)| {
         let rows = rows(&buffer(app, &t, width, height));
@@ -145,7 +153,9 @@ fn drawn(name: &str, app: &App, (width, height): (u16, u16)) -> Vec<String> {
         rows
     });
     let [color, plain] = drawn;
-    assert_eq!(color, plain, "{name}: the same characters");
+    if app.screen != Screen::Waiting {
+        assert_eq!(color, plain, "{name}: the same characters");
+    }
     color
 }
 
@@ -177,13 +187,13 @@ fn in_a_small_chat_then_its_message() {
     let mut app = in_chat(SAYS, mention(SAYS), SMALL_SIZE);
     let newest = drawn("a mention, at the newest", &app, SMALL_SIZE);
     assert_holds(&newest, CARD, "the card");
-    let end = "   \
-   │ @you which one? I'll hold the change until you say.
-     · 6 commands
+    let end = "     \
+     │ @you which one? I'll hold the change until you say.
+       · 6 commands
 
-     forge 01:00 · run #1 ended
+       forge 01:00 · run #1 ended
 
-     ◆ developer mentioned you in #shop";
+     ◆ developer mentioned you in shop's chat";
     assert_holds(&newest, end, "the message's end above its card");
     let prompt = "   Answer developer's mention above";
     assert_eq!(newest[21], prompt);
@@ -224,7 +234,12 @@ fn in_the_smallest_terminal() {
     assert!(footer(&app, size).starts_with(keys));
     let app = in_waiting(mention(SAYS), size);
     let waiting = shown("a mention in Waiting", &app);
-    assert_holds(&waiting, &waits(CARD), "the card in Waiting");
+    let end = " │     ⋯ 8 more lines: ⏎ opens it in shop's chat
+ │     y  seen
+ │     n  dismiss it
+────────────────────────────────────────────────────────────";
+    assert_holds(&waiting, end, "the end of the ask in Waiting");
+    assert!(footer(&app, size).contains("esc back"), "the way out stays");
 }
 
 #[test]
@@ -243,89 +258,30 @@ fn in_a_big_chat() {
 fn in_a_small_waiting_its_message_is_cut() {
     let app = in_waiting(mention(SAYS), SMALL_SIZE);
     let cut = drawn("a mention in Waiting", &app, SMALL_SIZE);
-    let sketch = "       ↑ 1 more
-   ✢ developer 01:00
-   │ Two ways to fix #61
-   │ The retry races the timer. I see two fixes:
-   │
-   │ 1. Inject the clock into `retry()`, and let the test advance it. Touches
-   │    4 files, and the test runs in 2 ms.
-   │ 2. Retry on a fixed schedule. Smaller, but the test still waits a second
-   │    each run.
-   │
-   │ fix       files  test time
-   │ ────────  ─────  ─────────
-   │ clock         4       2 ms
-     ⋯ 3 more lines: o opens it in #shop";
-    assert!(cut[2].contains("› mention"), "{}", cut[2]);
-    let card = waits(CARD);
-    assert_holds(&cut, &format!("{sketch}\n{card}"), "the cut message");
-    let keys = "   ↑/↓ item   tab pick   y seen   n dismiss it   esc back to the chat  ";
-    assert!(footer(&app, SMALL_SIZE).starts_with(keys));
-    assert!(footer(&app, SMALL_SIZE).trim_end().ends_with("  ● on"));
-    let accent = Theme::color().accent.fg.expect("a color");
-    let says = styled(&app, &Theme::color(), SMALL_SIZE, "⋯ 3 more lines");
-    assert!(says.iter().all(|cell| cell.fg == accent));
-}
-
-/// The card marks the answer you picked, so `tab pick` leaves its room to
-/// the `esc` that goes back. The key still picks.
-#[test]
-fn in_waiting_a_picked_answer_leaves_out_tab_before_esc() {
-    let mut app = in_waiting(mention(SAYS), SMALL_SIZE);
-    press(&mut app, KeyCode::Tab);
-    let picked = drawn("in Waiting, an answer picked", &app, SMALL_SIZE);
-    assert_holds(&picked, "     › y  seen\n       n  dismiss it", "the pick");
-    let keys = "   ↑/↓ item   ⏎ give it   y seen   n dismiss it   esc back to the chat   ● on";
-    assert_eq!(footer(&app, SMALL_SIZE).trim_end(), keys);
-    press(&mut app, KeyCode::Tab);
-    let next = drawn("in Waiting, the next answer picked", &app, SMALL_SIZE);
-    assert_holds(&next, "       y  seen\n     › n  dismiss it", "the next");
-
-    let size = (60, 20);
-    let mut app = in_waiting(mention(SAYS), size);
-    press(&mut app, KeyCode::Tab);
-    let shown = rows(&buffer(&app, &Theme::plain(), size.0, size.1));
-    println!(
-        "\n== in Waiting, an answer picked, 60×20, NO_COLOR\n{}",
-        shown.join("\n")
+    let more = "       ⋯ 2 more lines: ⏎ opens it in shop's chat";
+    let sketch = format!(
+        "       ↑ 1 more\n{}\n{more}\n{ANSWERS}",
+        in_waiting_whole(12)
     );
-    // The card has its answers by their keys; nothing else says how to
-    // leave.
-    let keys = "   ↑/↓ item   ⏎ give it   esc back to the chat   ";
-    assert!(footer(&app, size).starts_with(keys));
-
-    // Where every key fits, every key is said.
-    let mut app = in_waiting(mention(SAYS), (140, 50));
-    press(&mut app, KeyCode::Tab);
-    let keys = "   ↑/↓ item   tab pick   ⏎ give it   y seen   n dismiss it   o its message   \
-                esc back to the chat  ";
-    assert!(footer(&app, (140, 50)).starts_with(keys));
-}
-
-/// The same for any ask in Waiting, not only a mention.
-#[test]
-fn in_waiting_any_asks_picked_answer_leaves_out_tab_first() {
-    let mut app = in_waiting(mention(SAYS), SMALL_SIZE);
-    app.pick_item(Item::Ask(command_ask().id));
-    settle(&mut app);
-    assert!(footer(&app, SMALL_SIZE).contains("tab pick"));
-    press(&mut app, KeyCode::Tab);
-    let footer = footer(&app, SMALL_SIZE);
-    assert!(footer.starts_with("   ↑/↓ item   ⏎ give it   "), "{footer}");
+    assert_holds(&cut, &sketch, "the cut message");
+    let keys = "   ↑/↓ ask   y, n answer   ⏎ open shop's chat   tab write   esc back     ● on";
+    assert_eq!(footer(&app, SMALL_SIZE), keys);
+    let accent = Theme::color().accent.fg.expect("a color");
+    let says = styled(&app, &Theme::color(), SMALL_SIZE, "⋯ 2 more lines");
+    assert!(says.iter().all(|cell| cell.fg == accent));
 }
 
 #[test]
 fn in_a_big_waiting_its_message_is_whole() {
     let app = in_waiting(mention(SAYS), BIG);
     let whole = drawn("a mention in Waiting", &app, BIG);
-    let all = format!("{WHOLE}\n{}", waits(ROOMY_CARD));
-    assert_holds(&whole, &all, "the message and its card");
+    let all = format!("{}\n{ANSWERS}", in_waiting_whole(usize::MAX));
+    assert_holds(&whole, &all, "the message and its answers");
     assert!(!whole.iter().any(|row| row.contains('⋯')));
 }
 
 /// The line that says what's cut never stands under a blank row: the rows
-/// that frees go below the card.
+/// that frees go below the answers.
 #[test]
 fn a_cut_never_ends_on_a_blank_row() {
     for blanks in 1..=12 {
@@ -334,13 +290,13 @@ fn a_cut_never_ends_on_a_blank_row() {
         let rows = drawn("a long mention, cut", &app, SMALL_SIZE);
         let says = rows.iter().position(|row| row.contains('⋯')).expect("cut");
         assert!(rows[says - 1].ends_with(['a', 'b']), "{}", rows.join("\n"));
-        assert_holds(&rows[says + 1..], &waits(CARD), "the card right after");
+        assert_holds(&rows[says + 1..says + 3], ANSWERS, "right after");
         let left: usize = rows[says]
             .split_whitespace()
             .nth(1)
             .and_then(|n| n.parse().ok())
             .expect("how many");
-        let head = rows.iter().position(|row| row.contains("✢ developer"));
+        let head = rows.iter().position(|row| row.contains("◆ asks you"));
         let shown = says - head.expect("its head");
         // Its head, its first line, the lines and the blank row between.
         assert_eq!(shown + left, 2 + blanks + 1 + 20, "{}", rows.join("\n"));
@@ -354,7 +310,7 @@ fn a_long_mention_leaves_the_chat_readable() {
         let mut app = in_chat(&text, mention(&text), size);
         let before = rows(&buffer(&app, &Theme::plain(), size.0, size.1));
         let row = |words: &str| before.iter().position(|row| row.contains(words));
-        let head = row("developer mentioned you in #shop").expect("the head");
+        let head = row("developer mentioned you in shop's chat").expect("the head");
         let last = row("n  dismiss it").expect("the answers");
         assert!(last - head < 7, "{size:?}: at most 7 rows");
         assert!(!before[head..].join("\n").contains("line "), "{size:?}");
@@ -390,15 +346,21 @@ fn a_mention_in_a_comment_names_its_card() {
     assert_holds(&drawn("in a comment", &app, SMALL_SIZE), note, "the card");
     let mut app = in_waiting(asked.clone(), SMALL_SIZE);
     let waiting = drawn("in a comment, in Waiting", &app, SMALL_SIZE);
-    assert_holds(&waiting, note, "the card in Waiting");
-    let head = "   ✢ developer 01:00\n   │ Two ways to fix #61";
-    assert_holds(&waiting, head, "its words");
-    let cut = "     ⋯ 3 more lines: o opens card #61";
+    let head = " ›  ✢  developer · shop · #61 Export endpoint GET /orders.csv
+       ◆ asks you
+       │ Two ways to fix #61";
+    assert_holds(&waiting, head, "its words, under the card they're about");
+    let cut = "       ⋯ 2 more lines: ⏎ opens card #61";
     assert_holds(&waiting, cut, "what's cut");
-    assert!(hint_line(&app).contains(" · o its card · "));
+    assert!(hint_line(&app).contains(" · ⏎ open #61 · "));
 
-    // A card's number is a link in the note, there and in the chat.
-    click_on(&mut app, "#61 · o opens it");
+    // A card's number is a link in the message, and in the chat's note.
+    let shown = rows(&buffer(&app, &Theme::color(), 80, 24));
+    let y = shown.iter().position(|row| row.contains("fix #61"));
+    let y = y.expect("the message");
+    let x = shown[y].chars().position(|c| c == '#').expect("its number");
+    let cell = |n: usize| u16::try_from(n).expect("on the screen");
+    click(&mut app, (cell(x), cell(y)).into());
     assert_eq!(app.card_page(), Some(61));
     let mut app = in_chat("Commented.", asked, SMALL_SIZE);
     click_on(&mut app, "#61 · o opens it");
@@ -410,34 +372,35 @@ fn a_mention_in_a_comment_names_its_card() {
 fn a_mention_from_before_offers_no_message() {
     let asked = unsaid(mention(SAYS));
     let note = "     \
-     ◆ developer mentioned you in #shop
-     Its message of 01:00 is in #shop
+     ◆ developer mentioned you in shop's chat
+     Its message of 01:00 is in shop's chat
        y  seen";
     let app = in_chat(SAYS, asked.clone(), SMALL_SIZE);
     assert_holds(&drawn("an old one", &app, SMALL_SIZE), note, "the card");
     assert!(!hint_line(&app).contains(" · o "));
     let app = in_waiting(asked, SMALL_SIZE);
     let waiting = drawn("an old one, in Waiting", &app, SMALL_SIZE);
-    assert_holds(&waiting, note, "the card in Waiting");
-    let cut = "     ⋯ 3 more lines, in #shop at 01:00";
+    let cut = "       ⋯ 2 more lines, in shop's chat at 01:00";
     assert_holds(&waiting, cut, "what's cut");
     assert!(!hint_line(&app).contains(" · o "));
 }
 
 #[test]
-fn a_tainted_runs_mention_says_so_under_its_head() {
+fn a_tainted_runs_mention_says_so() {
     let head = "     \
-     ◆ developer mentioned you in #shop
+     ◆ developer mentioned you in shop's chat
      ! developer had read content from outside
      Its message of 01:00 is above · o shows it";
+    let over_the_answers = "       ! developer had read content from outside
+         y  seen";
     let asked = tainted(mention(SAYS));
     let t = Theme::color();
-    for (app, head) in [
-        (in_chat(SAYS, asked.clone(), SMALL_SIZE), head.to_string()),
-        (in_waiting(asked, SMALL_SIZE), waits(head)),
+    for (app, warned) in [
+        (in_chat(SAYS, asked.clone(), SMALL_SIZE), head),
+        (in_waiting(asked, SMALL_SIZE), over_the_answers),
     ] {
         let rows = drawn("a tainted mention", &app, SMALL_SIZE);
-        assert_holds(&rows, &head, "the warning");
+        assert_holds(&rows, warned, "the warning");
         let warns = styled(&app, &t, SMALL_SIZE, "! developer had read");
         assert!(warns.iter().all(|cell| Some(cell.fg) == t.bad.fg));
     }
