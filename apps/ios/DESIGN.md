@@ -490,8 +490,8 @@ or a `Button` in a `LazyVStack`.
   while that page is open, it says "No project is quiet now." and stays.
 - **A project with nothing to say** (no card left, no instructions, nothing that asks) is one
   line, 46 high.
-- **Before the lead's name is known** the prompt says "Write to the lead". In a factory without a lead
-  it says "Name a bot with @".
+- **Before the lead's name is known** the prompt says "Write to the lead · @ another bot". In a
+  factory without a lead it says "Name a bot with @".
 - **Unread** is an 8 point dot in `text` at the trailing edge. It isn't amber: unread isn't "waits
   for you".
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
@@ -507,7 +507,8 @@ or a `Button` in a `LazyVStack`.
   it. A project, a card and a chat have theirs in the bar.
 - **A section label** names a part of a list: a column of a project's cards with its count, a group
   of Activity, a project on a bot's page. Body, regular, muted, sentence case, `space-2xl` above and
-  `space-xs` below; `space-m` above when it's the first thing under the page's name. It's as large as the
+  `space-xs` below; `space-m` above when it's the first thing on the page, or under the page's name or the
+  reach line, so it stands where a first row's words do. It's as large as the
   rows under it and starts at `margin`, left of their text. There's one level of label, never two.
 - **A column with no cards** isn't there. A project with no card at all has one sentence instead.
 - **Backlog and Done show five cards,** then "Show all 23", so that what's going on isn't under what isn't:
@@ -641,7 +642,9 @@ The first tab: every ask, whole, each on a panel of its own. Built from the [ask
   as after a change, so a second tap can't answer the next one.
 - **While you write** every answer is off, so none is hit by a slip.
 - **The prompt writes to the bot of the ask at the top of the screen,** about its card: "Write to qa
-  about #85". It's the first ask whose answers aren't past the bar yet. It stays that bot's from the
+  about #85". It's the first ask whose answers aren't past the bar yet. Once you've scrolled to the
+  list's end it's the last ask, which can't come up to the bar. A list that doesn't scroll keeps the first.
+  It stays that bot's from the
   tap on the prompt until you've sent or put the keyboard away without words. Where that ask is
   Forge's own, the prompt is the lead's.
 - **Empty:** "Nothing waits for you.", and the prompt is the lead's.
@@ -715,7 +718,8 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    Headline, and under it where the ask belongs (`.place`), in Subheadline, muted: "shop · #85 Check the
    file in Excel". Both wrap whole. An ask of Forge's own, or a workflow's, has `tray` in `accent-fill` in
    the face's place. The sentence is always Forge's: a bot's question stands in the box and never as the
-   head. On Waiting `caret-right` stands at the trailing edge.
+   head. On Waiting `caret-right` stands at the trailing edge, but not at the accessibility sizes, where the
+   words need its room and VoiceOver says it's a button.
 2. **Warning** (`.warning`), when there is one: `exclamation-mark` in `bad` and the sentence in
    Subheadline `text`.
 3. **Box** (`.box`): on `canvas`, `r-box`. Everything that isn't Forge's, and nothing that is but
