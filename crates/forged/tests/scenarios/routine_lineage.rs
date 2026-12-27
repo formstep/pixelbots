@@ -3,17 +3,32 @@
 use crate::harness::{self, Daemon, MAC, command, event, eventually, git, next_event, runs};
 use crate::routines::{MANY_LOOKS, commit, seen, seen_in, started, with};
 use forge_llm::FakeTurn;
-use forge_proto::{EventRecord, RunStatus};
+use forge_proto::EventRecord;
+use std::path::Path;
 
-/// A command that says it's under way, and stays so for a while.
-const LONG: &str = "touch begun && sleep 3";
+/// A command that says it's under way with the file `begun` where it runs,
+/// and stays so until that's gone: see [`repo`].
+const HELD: &str = "./held.sh";
 
-/// The rules that let a bot run it.
-const LONG_OK: &str = "[{ rule = \"touch …\", mode = \"always\" }, \
-                       { rule = \"sleep …\", mode = \"always\" }]";
+/// The rule that lets a bot run it.
+const HELD_OK: &str = "[{ rule = \"./held.sh\", mode = \"always\" }]";
+
+/// A project with one commit and the program [`HELD`] runs.
+fn repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    let holds = "touch begun\nwhile [ -e begun ]; do sleep 0.05; done";
+    crate::copies::program(dir.path(), "held.sh", holds);
+    dir
+}
+
+/// Let the [`HELD`] command that runs in `dir` end.
+fn release(dir: &Path) {
+    std::fs::remove_file(dir.join("begun")).expect("it was under way");
+}
 
 /// Two routines on commit, one for each of two bots, and a developer
-/// that may commit, and run `sleep`, whose first turn runs `line`.
+/// that may commit, and run [`HELD`], whose first turn runs `line`.
 async fn two_reviewers(line: &str) -> Daemon {
     let on_commit = |bot: &str| {
         format!(
@@ -24,7 +39,7 @@ async fn two_reviewers(line: &str) -> Daemon {
         ("dev-review", on_commit("developer")),
         ("po-review", on_commit("lead")),
     ];
-    let commits = format!("{}\ncommands = {LONG_OK}", crate::git::GIT_OPEN);
+    let commits = format!("{}\ncommands = {HELD_OK}", crate::git::GIT_OPEN);
     let turns = std::iter::once(command(line))
         .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(8));
     Daemon::start_with(turns, move |factory| {
@@ -125,10 +140,10 @@ async fn a_mark_ends_at_the_next_look_though_nothing_moved() {
 /// too: its move isn't written yet, but its command is under way.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_seen_while_its_command_runs_is_its_runs() {
-    let d = two_reviewers("git commit -q --allow-empty -m mine && sleep 2").await;
-    let dir = tempfile::tempdir().expect("a project");
-    crate::git::repo(dir.path());
-    d.link(dir.path()).await;
+    let line = format!("git commit -q --allow-empty -m mine && {HELD}");
+    let d = two_reviewers(&line).await;
+    let dir = repo();
+    let root = d.link(dir.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     harness::post(&client, "all", "@developer commit").await;
@@ -141,6 +156,12 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
     let (depth, parent) = lineage(&d, number).await;
     assert_eq!(depth, 1);
     assert!(parent.is_some());
+    // The commit may have been seen before the program began.
+    eventually("its command is under way", async || {
+        root.join("begun").exists().then_some(())
+    })
+    .await;
+    release(&root);
     event(&mut notes, "run.completed", "run:1").await;
     tokio::time::sleep(MANY_LOOKS).await;
     let reviews = runs(&client).await;
@@ -157,16 +178,15 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\ninstruction = \"Review it.\"\n";
-    let sleeps = format!("[permissions]\ncommands = {LONG_OK}");
-    let turns = std::iter::once(command(LONG))
+    let holds = format!("[permissions]\ncommands = {HELD_OK}");
+    let turns = std::iter::once(command(HELD))
         .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(4));
     let d = Daemon::start_with(turns, move |factory| {
         with(MAC, &[("dev-review", on_commit)])(factory);
-        harness::bot_toml(factory, "developer", &sleeps);
+        harness::bot_toml(factory, "developer", &holds);
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project");
-    crate::git::repo(dir.path());
+    let dir = repo();
     let root = d.link(dir.path()).await;
     seen(&d).await;
     let (_client, mut notes) = d.watcher().await;
@@ -177,9 +197,10 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     .await;
     let first = first.data["run"].as_u64();
     let worktrees = d.factory_data().join("worktrees");
-    eventually("its command is under way", async || {
-        let mut there = std::fs::read_dir(&worktrees).ok()?.flatten();
-        there.find(|at| at.path().join("begun").exists())
+    let held = eventually("its command is under way", async || {
+        let there = std::fs::read_dir(&worktrees).ok()?.flatten();
+        let mut there = there.map(|at| at.path());
+        there.find(|at| at.join("begun").exists())
     })
     .await;
     commit(&root, "b.txt", "second\n");
@@ -189,6 +210,7 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     .await;
     let number = queued.data["run"].as_u64().expect("its number");
     assert_eq!(lineage(&d, number).await, (0, None));
+    release(&held);
 }
 
 /// A commit of yours while an interactive run's command runs is taken for
@@ -196,9 +218,8 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
 /// own review skips it; another's leads on from the run.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_while_your_bots_command_runs_is_taken_for_its() {
-    let d = two_reviewers(LONG).await;
-    let dir = tempfile::tempdir().expect("a project");
-    crate::git::repo(dir.path());
+    let d = two_reviewers(HELD).await;
+    let dir = repo();
     let root = d.link(dir.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
@@ -213,12 +234,8 @@ async fn a_commit_while_your_bots_command_runs_is_taken_for_its() {
     let (depth, parent) = lineage(&d, review.number).await;
     assert_eq!(depth, 1);
     assert!(parent.is_some());
-    // Its end may have come before the review's: no waiting for the event.
-    eventually("its run completed", async || {
-        let run = harness::run_detail(&client, 1).await.run;
-        (run.status == RunStatus::Completed).then_some(())
-    })
-    .await;
+    release(&root);
+    event(&mut notes, "run.completed", "run:1").await;
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(
         runs(&client).await.len(),
