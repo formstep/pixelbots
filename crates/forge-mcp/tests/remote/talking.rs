@@ -23,15 +23,17 @@ async fn a_server_that_asks_without_end_is_hung_up_on() {
             tokio::spawn(asks(BufReader::new(stream), Arc::clone(&told)));
         }
     });
-    let supervisor = supervisor(LIMIT);
+    // It asks only once it's started: one that a busy Mac starts too late
+    // is given up, and never asks.
+    let supervisor = supervisor(LIMIT * 6);
     let transport = Transport::Http(Remote {
         url,
         auth: RemoteAuth::None,
     });
     // Whether it's hung up on first or answers first is up to it.
-    let _ = call(&supervisor, &docs(None), &transport, LIMIT).await;
+    let called = call(&supervisor, &docs(None), &transport, LIMIT).await;
     let hung_up = tokio::time::timeout(LIMIT * 2, hung_up.notified()).await;
-    hung_up.expect("it's hung up on");
+    assert!(hung_up.is_ok(), "never hung up on; the call: {called:?}");
     supervisor.stop_all().await;
 }
 
