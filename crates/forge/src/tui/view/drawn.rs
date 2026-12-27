@@ -22,6 +22,7 @@
 //! cargo test -p forge --locked --bin forge the_places_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge every_other_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_bots_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge drawn::faces -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
@@ -58,6 +59,7 @@ mod arriving;
 mod asks;
 mod card;
 mod done;
+mod faces;
 mod forms;
 mod header;
 mod knowledge;

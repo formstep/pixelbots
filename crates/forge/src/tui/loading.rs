@@ -37,7 +37,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use crate::tui::app::{App, Focus, Msg};
     use crate::tui::board::BoardMsg;
     use crate::tui::keys::tests::with_bots;
@@ -48,7 +48,7 @@ mod tests {
     use forge_proto::{BoardInfo, LEAD_CHAT, ProjectInfo};
 
     /// Forge is reached, lead leads and nobody works.
-    fn app() -> App {
+    pub fn app() -> App {
         let mut app = with_bots();
         app.update(Msg::Connected {
             daemon: "0.1.0".into(),
@@ -77,12 +77,17 @@ mod tests {
         app.board.failed = Some("no".into());
         assert_eq!(looks(&app), None);
         app.board.failed = None;
+        no_cards(&mut app);
+        assert_eq!(looks(&app), None);
+    }
+
+    /// The cards are read, and there are none.
+    pub fn no_cards(app: &mut App) {
         app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
             project: app.board.picked.clone(),
             columns: Vec::new(),
             cards: Vec::new(),
         })));
-        assert_eq!(looks(&app), None);
     }
 
     #[test]
