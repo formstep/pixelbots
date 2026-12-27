@@ -119,6 +119,13 @@ fn spans(text: &str) -> Vec<Range<usize>> {
     spans
 }
 
+/// Whether the first line of `text` opens a code block, which it does no
+/// longer once words stand before it.
+pub fn comes_first(text: &str) -> bool {
+    let first = text.split('\n').next().unwrap_or_default();
+    Marks::opening(unquoted(first).1).is_some()
+}
+
 /// How many quotes `line` is in, and its words right of their `>`s and the
 /// blanks after those.
 fn unquoted(line: &str) -> (usize, &str) {

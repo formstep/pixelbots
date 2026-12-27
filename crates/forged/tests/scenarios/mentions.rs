@@ -213,6 +213,24 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
     assert_eq!(runs(&client).await.len(), before, "no run started");
 }
 
+/// A drawing or a quoted message that shows a name isn't a request for work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_shows_names_in_code_puts_nothing_in_waiting() {
+    let shows = "In the chat with `ask @lead and @you`:\n```\n@lead @you\n```\nThat's it.";
+    let (d, _project) = daemon(vec![
+        FakeTurn::text(shows),
+        FakeTurn::text("**@you**, look."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    run(&client, &mut notes, "@developer how does it look?").await;
+    assert!(approvals(&client).await.is_empty());
+    assert_eq!(runs(&client).await.len(), 1);
+
+    run(&client, &mut notes, "@developer and now?").await;
+    assert_eq!(mentions(&client).await.len(), 1, "in bold it asks you");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mention_is_answered_seen_or_dismissed_and_nothing_else() {
     let (d, _project) = daemon(vec![

@@ -8,7 +8,7 @@
 //! factory's chat, once that is.
 
 use super::app::{App, Composer, Screen};
-use super::composer::draft_for;
+use super::composer::{draft_for, to_bot};
 use super::page_prompt::{About, Said, Written};
 use forge::text::card_of;
 use forge_proto::LEAD_CHAT;
@@ -98,7 +98,7 @@ impl App {
             // What's said of those names this one with them.
             self.words_went.draft_too(&on.place);
             let text = match &on.named {
-                Some(bot) => format!("@{bot} {text}"),
+                Some(bot) => to_bot(bot, &text),
                 None => text,
             };
             self.add_to_draft(&on.place, &text);

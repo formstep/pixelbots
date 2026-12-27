@@ -8,6 +8,7 @@ mod writing;
 use super::page_prompt::About;
 use super::saying_no::NoTo;
 use super::to_card::Plan;
+use forge::code;
 use forge::mentions::mentions;
 use forge_proto::ALL;
 use std::ops::Range;
@@ -91,7 +92,7 @@ impl Outgoing {
             .as_ref()
             .filter(|_| mentions(&self.text).is_empty());
         let said = match bot {
-            Some(bot) => format!("@{bot} {}", self.text),
+            Some(bot) => to_bot(bot, &self.text),
             None => self.text.clone(),
         };
         match self.about.and_then(About::line) {
@@ -99,6 +100,14 @@ impl Outgoing {
             None => said,
         }
     }
+}
+
+/// `text` after the name of the `bot` it's for. A code block that starts it
+/// keeps its own line: it would open none after the name, and the names in
+/// it would ask.
+pub fn to_bot(bot: &str, text: &str) -> String {
+    let apart = if code::comes_first(text) { '\n' } else { ' ' };
+    format!("@{bot}{apart}{text}")
 }
 
 /// The key a draft for `place` is kept by, or for `bot` there: nothing you
@@ -336,6 +345,27 @@ impl Composer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever code you begin with, only the bot it's for is asked.
+    #[test]
+    fn a_message_to_a_pages_bot_that_starts_with_code_asks_that_bot_alone() {
+        for (text, whole) in [
+            ("```\n@qa\n```", "@developer\n```\n@qa\n```"),
+            ("~~~ sh\n@qa", "@developer\n~~~ sh\n@qa"),
+            ("> ```\n> @qa\n> ```", "@developer\n> ```\n> @qa\n> ```"),
+            ("`ask @qa` why?", "@developer `ask @qa` why?"),
+            ("why?\n```\n@qa\n```", "@developer why?\n```\n@qa\n```"),
+        ] {
+            let message = Outgoing {
+                bot: Some("developer".into()),
+                ..Outgoing::in_chat("all", text)
+            };
+            let said = message.whole();
+            assert_eq!(said, whole);
+            let named: Vec<&str> = mentions(&said).into_iter().map(|(_, n)| n).collect();
+            assert_eq!(named, ["developer"], "{text:?}");
+        }
+    }
 
     #[test]
     fn the_composer_has_one_mode_and_reads_a_shell_command_as_enter_does() {
