@@ -7,7 +7,8 @@ import Testing
 let lead = bot("lead", "Travis")
 
 private func bot(_ id: String, _ name: String) -> BotInfo {
-    BotInfo(id: id, name: name, description: "", status: .known(.idle))
+    BotInfo(
+        id: id, name: name, description: "", face: Face(shape: 0, hue: 0), status: .known(.idle))
 }
 
 private func project(

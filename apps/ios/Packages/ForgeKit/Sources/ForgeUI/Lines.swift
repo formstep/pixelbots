@@ -168,6 +168,8 @@ enum Motion {
     /// The keyboard's own, for what changes with it. The system has no name
     /// for it: this is what a film of iOS 27.3 measures.
     static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
+    /// How long a looking face stays as it is, in seconds.
+    static let look: TimeInterval = 0.44
     /// How long a measured height must stand still before it counts.
     static let layout = Duration.milliseconds(100)
 }

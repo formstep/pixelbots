@@ -9,7 +9,7 @@ import SwiftUI
 @main
 struct ForgeApp: App {
     @State private var session = Session(
-        link: DemoLink(), clock: .demo(), hues: DemoLink.hues, limits: DemoLink.limits)
+        link: DemoLink(), clock: .demo(), limits: DemoLink.limits)
 
     var body: some Scene {
         WindowGroup {

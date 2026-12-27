@@ -43,6 +43,12 @@
   --bot-rose: #E59BC0;
   --bot-lime: #B5C86A;
   --bot-orchid: #D97FD9;
+  --bot-indigo: #8E8EBE;
+  --bot-ice: #A3EDF7;
+  --bot-straw: #F2F06E;
+  --bot-plum: #A882A6;
+  --bot-moss: #8D9607;
+  --bot-lilac: #C8C8F8;
   --mark-heading: #A4B4F4;    /* no rule uses these two any more; contrast.py still reads them */
   --mark-code: #8CCBDA;
   --mark-link: #7FB4E0;
@@ -132,6 +138,12 @@
   --bot-rose: #A83671;
   --bot-lime: #566810;
   --bot-orchid: #972F97;
+  --bot-indigo: #0B2285;
+  --bot-ice: #104A52;
+  --bot-straw: #563F07;
+  --bot-plum: #491B4C;
+  --bot-moss: #20340C;
+  --bot-lilac: #443E6B;
   --mark-heading: #3A4CB4;
   --mark-code: #156476;
   --mark-link: #1B659F;
@@ -191,6 +203,8 @@ b, strong { font-weight: 600; }
 .bad    { color: var(--bad); }
 .bot-sky { color: var(--bot-sky); } .bot-violet { color: var(--bot-violet); } .bot-teal { color: var(--bot-teal); }
 .bot-rose { color: var(--bot-rose); } .bot-lime { color: var(--bot-lime); } .bot-orchid { color: var(--bot-orchid); }
+.bot-indigo { color: var(--bot-indigo); } .bot-ice { color: var(--bot-ice); } .bot-straw { color: var(--bot-straw); }
+.bot-plum { color: var(--bot-plum); } .bot-moss { color: var(--bot-moss); } .bot-lilac { color: var(--bot-lilac); }
 
 /* ---------- the phone (stand-in): status bar, top bar, tab bar */
 
@@ -293,18 +307,18 @@ b, strong { font-weight: 600; }
 
 /* ---------- a bot's face: 8 by 7 square pixels in its hue. --px is one pixel, always a whole number of points, so
    the pixels stay sharp: 2 beside a name, 3 in the tabs, 4 in a row and an ask, 5 in the list of bots, 8 on its page.
-   The shapes are card #195's placeholders. */
+   The shapes are the terminal's; .f-… is a made-up bot's. */
 
 .face { --px: 2px; display: inline-block; flex: none; width: calc(8 * var(--px)); height: calc(7 * var(--px)); background: currentColor; -webkit-mask: var(--face) center/contain no-repeat; mask: var(--face) center/contain no-repeat; vertical-align: -0.12em; }
 .row-lead .face, .ask-head .face { --px: 4px; }
 .faces .row-lead .face { --px: 5px; }
 .tab .face { --px: 3px; }
 .page-head .face { --px: 8px; }
-.f-lead { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h2v1h-2zM3 1h2v1h-2zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h6v1h-6z'/%3E%3C/svg%3E"); }
+.f-lead { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM0 6h8v1h-8z'/%3E%3C/svg%3E"); }
 .f-developer { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM7 0h1v1h-1zM0 1h2v1h-2zM6 1h2v1h-2zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h6v1h-6z'/%3E%3C/svg%3E"); }
-.f-mobile { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h1v1h-1zM6 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM0 6h8v1h-8z'/%3E%3C/svg%3E"); }
-.f-qa { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM0 6h1v1h-1zM2 6h1v1h-1zM5 6h1v1h-1zM7 6h1v1h-1z'/%3E%3C/svg%3E"); }
-.f-reviewer { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v1h-2zM6 0h2v1h-2zM0 1h2v1h-2zM6 1h2v1h-2zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h6v1h-6z'/%3E%3C/svg%3E"); }
+.f-mobile { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h1v1h-1zM6 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h6v1h-6z'/%3E%3C/svg%3E"); }
+.f-qa { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM0 6h1v1h-1zM7 6h1v1h-1z'/%3E%3C/svg%3E"); }
+.f-reviewer { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v1h-2zM6 0h2v1h-2zM0 1h2v1h-2zM6 1h2v1h-2zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h1v1h-1zM6 6h1v1h-1z'/%3E%3C/svg%3E"); }
 .f-designer { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M0 1h8v1h-8zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h6v1h-6z'/%3E%3C/svg%3E"); }
 .f-writer { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM1 6h1v1h-1zM6 6h1v1h-1z'/%3E%3C/svg%3E"); }
 .f-support { --face: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h1v1h-1zM6 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h8v1h-8zM0 3h2v1h-2zM3 3h2v1h-2zM6 3h2v1h-2zM0 4h2v1h-2zM3 4h2v1h-2zM6 4h2v1h-2zM0 5h8v1h-8zM0 6h2v1h-2zM6 6h2v1h-2z'/%3E%3C/svg%3E"); }
@@ -616,7 +630,7 @@ b, strong { font-weight: 600; }
 .stage .whole svg { display: block; width: 100%; height: auto; }
 .stage .about { position: absolute; left: var(--margin); right: var(--margin); bottom: calc(var(--foot) + var(--space-2xl)); display: flex; flex-direction: column; gap: 6px; }
 .stage .about .who .muted, .stage .about .picture-note { color: #A9ADB6; }
-.stage .who .bot-violet { color: #B79BE8; }
+.stage .who .bot-rose { color: #E59BC0; }
 
 /* ---------- the lock screen: Apple's, drawn only to show the notifications' words */
 

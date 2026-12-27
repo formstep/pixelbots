@@ -94,7 +94,7 @@ struct ProjectScreen: View {
             place: .card(card.number), spoken: "#\(card.number) \(title), \(second.spoken)"
         ) {
             Row {
-                LeadView(lead: seen.lead(of: card))
+                LeadView(lead: seen.lead(of: card), beside: second)
             } main: {
                 RowText(title: .numbered(card.number, title), second: second)
             } tail: {

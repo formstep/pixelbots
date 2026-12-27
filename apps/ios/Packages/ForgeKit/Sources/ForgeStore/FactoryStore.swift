@@ -39,8 +39,6 @@ public enum Need: Hashable, Sendable {
 @MainActor @Observable
 public final class FactoryStore: Identifiable {
     public nonisolated let id: String
-    /// A made-up factory's own, by bot. A real one's are the Mac's.
-    private let hues: [String: Hue]
     private let readLimits: ReadLimits?
 
     public private(set) var bots = Loaded<[BotInfo]>()
@@ -93,11 +91,9 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var caughtUpAt = 0
 
     init(
-        id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:],
-        limits: ReadLimits? = nil
+        id: String, link: any Link, clock: WallClock, limits: ReadLimits? = nil
     ) {
         self.id = id
-        self.hues = hues
         readLimits = limits
         self.link = link
         self.clock = clock
@@ -179,7 +175,15 @@ public final class FactoryStore: Identifiable {
 
     /// What its bots look like.
     public var looks: Looks {
-        Looks(bots: (bots.value ?? []).map(\.id), hues: hues)
+        Looks(bots.value ?? [])
+    }
+
+    /// Whether any run of a bot's works. Before the runs are read its own
+    /// word says it.
+    public func works(_ bot: BotInfo) -> Bool {
+        let isListed = run(of: bot) != nil
+        return (runs.value ?? []).contains { $0.bot == bot.id && $0.standing == .working }
+            || !isListed && Standing.of(bot: bot.status) == .working
     }
 
     /// Whether a bot is at work on another run than this one.

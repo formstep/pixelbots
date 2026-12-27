@@ -1,0 +1,258 @@
+import ForgeWire
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeText
+@testable import ForgeUI
+
+/// All twelve shapes and hues, and when a face looks left and right
+/// (apps/ios/DESIGN.md, Faces).
+@MainActor
+@Suite(.serialized) struct LookingFaces {
+    // MARK: How they're drawn
+
+    /// Each shape in each hue, on both grounds a face stands on: every pixel
+    /// is its hue whole or the ground, so its edges are sharp.
+    @Test(arguments: [ColorScheme.dark, .light])
+    func eachShapeIsDrawnInEachHue(scheme: ColorScheme) throws {
+        let pixel = Pixel.row
+        for ground in [Paint.canvas, .panel] {
+            let grid = VStack(alignment: .leading, spacing: Space.s) {
+                ForEach(FaceShape.allCases, id: \.self) { shape in
+                    HStack(spacing: Space.s) {
+                        ForEach(Hue.allCases, id: \.self) { hue in
+                            FaceView(look: Look(shape: shape, hue: hue), pixel: pixel)
+                        }
+                    }
+                }
+            }
+            let drawn = try draw(grid, on: ground, scheme)
+            let step = CGSize(
+                width: CGFloat(Pixels.width) * pixel + Space.s,
+                height: CGFloat(Pixels.height) * pixel + Space.s)
+            for (down, shape) in FaceShape.allCases.enumerated() {
+                for (across, hue) in Hue.allCases.enumerated() {
+                    var wrong = 0
+                    for (y, row) in shape.pixels().rows.enumerated() {
+                        for (x, isDrawn) in row.enumerated() {
+                            let its = CGRect(
+                                x: Space.margin + CGFloat(across) * step.width + CGFloat(x) * pixel,
+                                y: Space.margin + CGFloat(down) * step.height + CGFloat(y) * pixel,
+                                width: pixel, height: pixel)
+                            let paint = isDrawn ? Paint(hue) : ground
+                            if !drawn.isOnly(paint, in: its, scheme) { wrong += 1 }
+                        }
+                    }
+                    #expect(wrong == 0, "\(shape) in \(hue) on \(ground), \(scheme)")
+                }
+            }
+        }
+    }
+
+    /// The twelve at each size they have, with their eyes as they move. Only
+    /// to look at.
+    @Test(arguments: [ColorScheme.dark, .light])
+    func theTwelveForLooking(scheme: ColorScheme) throws {
+        let all = Array(zip(FaceShape.allCases, Hue.allCases))
+        let sheet = VStack(alignment: .leading, spacing: Space.l) {
+            ForEach(all, id: \.0) { shape, hue in
+                HStack(spacing: Space.xxl) {
+                    ForEach([Pixel.page, Pixel.list, Pixel.row, Pixel.name], id: \.self) { pixel in
+                        FaceView(look: Look(shape: shape, hue: hue), pixel: pixel)
+                    }
+                    ForEach([Eyes.leftClosed, .rightClosed], id: \.self) { eyes in
+                        FacePixels(pixels: shape.pixels(eyes), pixel: Pixel.list)
+                            .fill(Paint(hue)).fixedSize()
+                    }
+                    Text(verbatim: "\(shape) \(hue)")
+                        .type(.subheadlineSemibold)
+                        .foregroundStyle(Paint(hue))
+                }
+            }
+        }
+        let drawn = try draw(sheet, on: .canvas, scheme)
+        #expect(Hue.allCases.allSatisfy { drawn.has(Paint($0), scheme) })
+        try drawn.keep("faces-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    private func draw(_ view: some View, on ground: Paint, _ scheme: ColorScheme) throws -> Drawn {
+        let renderer = ImageRenderer(
+            content: view.padding(Space.margin).background(ground)
+                .environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, .large))
+        renderer.scale = CGFloat(Drawn.scale)
+        return try Drawn(#require(renderer.cgImage))
+    }
+
+    // MARK: When they look
+
+    /// Every face changes at the same moments, whenever it came.
+    @Test func allLookInStep() {
+        let moments = { (start: Double, isLooking: Bool) in
+            let at = Date(timeIntervalSinceReferenceDate: start)
+            return Array(LookingTimes(isLooking: isLooking).entries(from: at, mode: .normal).prefix(9))
+        }
+        let begins = Double(Int(820_000_000 / (4 * Motion.look))) * 4 * Motion.look
+        let whole = moments(begins, true)
+        #expect(
+            whole.map(Eyes.init) == [
+                .open, .leftClosed, .open, .rightClosed, .open, .leftClosed, .open, .rightClosed, .open,
+            ])
+        let late = moments(begins + 0.3, true)
+        #expect(late.map(Eyes.init) == whole.map(Eyes.init))
+        #expect(late.dropFirst() == whole.dropFirst())
+        #expect(moments(begins, false).count == 1, "a still one is drawn once")
+    }
+
+    /// The three ways its eyes are, or one.
+    private let looks = 3
+    private let moving = Setting.dark.with { $0.isStill = false }
+
+    @Test func onItsPageABotsFaceLooksWhileItWorks() async throws {
+        let link = StagedLink()
+        let demo = try await Demo(link: link)
+        for (bot, count) in [("developer", looks), ("mobile", looks), ("qa", 1), ("lead", 1)] {
+            let ways = try await page(bot, demo.session, moving).ways
+            #expect(ways == count, "\(bot)")
+        }
+        #expect(try await page("developer", demo.session, .dark).ways == 1, "Reduce Motion")
+        link.lose(.macAway)
+        try await until { demo.session.reach != nil }
+        #expect(try await page("developer", demo.session, moving).ways == 1, "nobody knows now")
+    }
+
+    /// While its page is open.
+    @Test func aFaceBeginsAndStopsWithTheWork() async throws {
+        let link = StagedLink()
+        let demo = try await Demo(link: link)
+        let shown = try await page("lead", demo.session, moving)
+        #expect(shown.ways == 1)
+        for (status, count) in [("running", looks), ("waiting", 1), ("running", looks), ("completed", 1)] {
+            link.answer(.runList, """
+                [{"id": "r", "number": 900, "bot": "lead", "status": "\(status)", "channel": "all",
+                  "created_at_ms": 1798109000000, "updated_at_ms": 1798109000000}]
+                """)
+            demo.store.retry([.runs])
+            await demo.session.settled()
+            try await shown.stage.settle()
+            #expect(try await shown.stage.ways(in: [shown.face]) == [count], "\(status)")
+        }
+    }
+
+    /// With the skeleton, and not before it. A read that failed ends it.
+    @Test func aFaceLooksWhileItsPageLoads() async throws {
+        let link = StagedLink(held: [.runList])
+        let session = Session(link: link, clock: .demo(), grace: .zero)
+        session.start()
+        try await until { session.shown?.bots.value != nil && session.shown?.projects.value != nil }
+        for setting in [Setting.dark, .light] {
+            let still = try await page("lead", session, setting)
+            #expect(still.ways == 1, "Reduce Motion")
+            let drawn = try still.stage.picture()
+            try drawn.keep("bot-loading-still-\(setting.name)")
+            let gap = CGRect(x: Space.margin + Space.lead + 2, y: 200, width: 6, height: 300)
+            #expect(
+                drawn.has(.raised, in: gap, setting.scheme), "its rows have no lead, so nor has the skeleton")
+            let shown = try await page("lead", session, setting.with { $0.isStill = false })
+            #expect(shown.ways == looks, "\(setting.name)")
+        }
+        let early = moving.with { $0.pause = .seconds(3_600) }
+        #expect(try await page("lead", session, early).ways == 1)
+
+        let failing = StagedLink()
+        failing.refuse(.runList, "try in a moment")
+        let demo = try await Demo(link: failing)
+        try #require(demo.store.runs.value == nil && demo.store.runs.problem != nil)
+        #expect(try await page("lead", demo.session, moving).ways == 1)
+        #expect(try await page("developer", demo.session, moving).ways == looks, "it works all the same")
+    }
+
+    /// In a list only a face whose row says "working" does.
+    @Test(arguments: [Scene.bots, .shop, .activity])
+    func inAListAFaceLooksWhereItsRowSaysWorking(scene: Scene) async throws {
+        let demo = try await Demo()
+        let stage = try await stage(scene.place, scene.tab, demo.session, moving)
+        let rows = try await stage.heard().filter {
+            $0.role == "AXButton" && $0.frame.minX == Space.margin && $0.frame.maxY < 700
+        }
+        let working = rows.map { $0.label.contains(", working") }
+        #expect(working.contains(true) && working.contains(false))
+        let faces = rows.map { row in
+            CGRect(x: row.frame.minX, y: row.frame.minY, width: Fixed.botLead, height: row.frame.height)
+        }
+        #expect(try await stage.ways(in: faces) == working.map { $0 ? looks : 1 })
+    }
+
+    /// Over a reply being written it looks, and before its first word in the
+    /// run's own line. A message that's there is still.
+    @Test func inAChatTheRunsOneFaceLooks() async throws {
+        let demo = try await Demo()
+        let stage = try await stage(.card(86), .projects, demo.session, moving)
+        let heard = try await stage.heard()
+        let who = try #require(heard.last { $0.label.hasPrefix("mobile, ") }).frame
+        let earlier = try #require(heard.first { $0.label.hasPrefix("lead, ") }).frame
+        let line = try #require(heard.first { $0.label.hasPrefix("working, ") }).frame
+        #expect(try await stage.ways(in: [who, earlier, line].map(face)) == [looks, 1, 1])
+
+        let wordless = try await Demo(link: StagedLink(answers: [.channelHistory: "[]"], isWriting: false))
+        for (setting, count) in [(moving, looks), (.dark, 1)] {
+            let stage = try await self.stage(.card(86), .projects, wordless.session, setting)
+            let line = try #require(
+                try await stage.heard().first { $0.label.hasPrefix("mobile, working") })
+            #expect(try await stage.ways(in: [face(line.frame)]) == [count], "\(setting.isStill)")
+        }
+    }
+
+    // MARK: Looking at them
+
+    /// Where a face stands before the words of a line.
+    private func face(_ line: CGRect) -> CGRect {
+        CGRect(
+            x: line.minX, y: line.minY, width: CGFloat(Pixels.width) * Pixel.name, height: line.height)
+    }
+
+    private func page(
+        _ bot: String, _ session: Session, _ setting: Setting
+    ) async throws -> (stage: Stage, face: CGRect, ways: Int) {
+        let stage = try await stage(.bot(bot), .bots, session, setting)
+        let name = try #require(try await stage.heard().first { $0.label == bot }).frame
+        let side = CGFloat(Pixels.width) * Pixel.page
+        try #require(name.minX == Space.margin + side + Space.l)
+        let face = CGRect(x: Space.margin, y: Stage.bar, width: side, height: side)
+        let ways = try await stage.ways(in: [face])
+        return (stage, face, try #require(ways.first))
+    }
+
+    private func stage(
+        _ place: Place?, _ tab: Tabs, _ session: Session, _ setting: Setting
+    ) async throws -> Stage {
+        let whereabouts = Whereabouts()
+        whereabouts.tap(tab)
+        guard let place else {
+            return try await Stage(
+                FirstScreen(session: session, tab: tab), of: session, setting, whereabouts)
+        }
+        return try await Stage(
+            PushedScreen(session: session, place: place, tab: tab), of: session, setting,
+            whereabouts, at: place)
+    }
+}
+
+extension Stage {
+    /// In how many ways each area is drawn while a looking face goes round
+    /// once. A held-up main thread can miss a step, so it's the steps with
+    /// enough pictures that count, and not the time.
+    fileprivate func ways(in areas: [CGRect]) async throws -> [Int] {
+        var seen = areas.map { _ in Set<[UInt32]>() }
+        var pictures = [0, 0, 0, 0]
+        for _ in 0..<400 where pictures.contains(where: { $0 < 3 }) {
+            let step = LookingTimes.step(at: .now)
+            let drawn = try picture()
+            for (at, area) in areas.enumerated() { seen[at].insert(drawn.pixels(area)) }
+            if LookingTimes.step(at: .now) == step { pictures[step % 4] += 1 }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(pictures.allSatisfy { $0 >= 3 }, "too few pictures of a step: \(pictures)")
+        return seen.map(\.count)
+    }
+}

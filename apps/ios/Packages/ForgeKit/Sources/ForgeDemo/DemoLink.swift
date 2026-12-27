@@ -23,12 +23,6 @@ public final class DemoLink: Link {
     private let pace: Duration
     private let clock: WallClock
 
-    /// Its bots' hues in the mockups. A real factory's are the terminal's.
-    public static let hues: [String: Hue] = [
-        "lead": .orchid, "developer": .teal, "mobile": .lime, "qa": .violet, "reviewer": .rose,
-        "designer": .sky,
-    ]
-
     /// Its limits in the mockups. They aren't among a phone's methods.
     public static let limits: @Sendable () async throws -> KnownLimits = {
         struct File: Decodable {
