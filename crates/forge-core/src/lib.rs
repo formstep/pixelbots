@@ -49,6 +49,7 @@ pub mod conversation;
 pub mod descriptors;
 pub mod diff;
 pub mod digest;
+pub mod face;
 pub mod files;
 pub mod git;
 pub mod github;

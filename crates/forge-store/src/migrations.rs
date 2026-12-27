@@ -746,10 +746,10 @@ mod tests {
         use forge_core::approval::Ask;
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
-        for sql in &MIGRATIONS[..48] {
+        for sql in &MIGRATIONS[..49] {
             conn.execute_batch(sql).unwrap();
         }
-        conn.pragma_update(None, "user_version", 48).unwrap();
+        conn.pragma_update(None, "user_version", 49).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         conn.execute_batch(IN_BOTS_CHATS).unwrap();
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
@@ -874,6 +874,55 @@ mod tests {
             ('for you', '@qa', 'qa', 'bot', 'bot', '@you see', 'over', 1, NULL),
             ('yours to a project', 'app', 'you', 'you', 'you', 'x', NULL, 1, NULL);
     "#;
+
+    /// Each bot has the face it had, whose chat goes: also one that isn't
+    /// what a new bot of its name would get.
+    #[tokio::test]
+    async fn bots_keep_their_faces_as_their_chats_end() {
+        use forge_core::face::Face;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        let conn = Connection::open(&path).unwrap();
+        for sql in &MIGRATIONS[..49] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 49).unwrap();
+        conn.execute_batch(IN_BOTS_CHATS).unwrap();
+        conn.execute_batch("INSERT INTO bot_faces VALUES ('ops', 11, 2), ('qa', 7, 5)")
+            .unwrap();
+        drop(conn);
+        let store = crate::Store::open(&path).unwrap();
+        let bots = ["ops".to_string(), "qa".to_string()];
+        let settle = move |tx: &mut crate::Tx<'_>| crate::faces::settle(tx, &bots);
+        let (faces, _) = store.write(1, settle).await.unwrap();
+        assert_eq!(faces["ops"], Face { shape: 11, hue: 2 });
+        assert_eq!(faces["qa"], Face { shape: 7, hue: 5 });
+    }
+
+    /// The bots of a factory from before faces were kept get theirs the
+    /// first time it loads, and keep them.
+    #[tokio::test]
+    async fn bots_from_before_faces_were_kept_get_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        let conn = Connection::open(&path).unwrap();
+        for sql in &MIGRATIONS[..48] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 48).unwrap();
+        drop(conn);
+        let store = crate::Store::open(&path).unwrap();
+        assert!(dir.path().join("backups/before-schema-49.db").exists());
+        let settled = async |bots: &[&str]| {
+            let bots: Vec<String> = bots.iter().map(ToString::to_string).collect();
+            let settle = move |tx: &mut crate::Tx<'_>| crate::faces::settle(tx, &bots);
+            store.write(1, settle).await.unwrap().0
+        };
+        let first = settled(&["developer", "lead"]).await;
+        assert_eq!(first.len(), 2);
+        let later = settled(&["api", "developer", "lead"]).await;
+        assert!(first.iter().all(|(bot, face)| later[bot] == *face));
+    }
 
     #[test]
     fn refuses_a_newer_database() {

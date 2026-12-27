@@ -20,6 +20,7 @@ use forge_core::config::{
     Bot, Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
 };
 use forge_core::digest::sha256_hex;
+use forge_core::face::Face;
 use forge_core::project::first_name;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_core::text::in_a_line;
@@ -27,9 +28,9 @@ use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::projects::{self, Projects};
 use forge_store::runs::Run;
-use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
+use forge_store::{Store, StoreError, Tx, channels, events, faces, messages, snapshots};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -40,9 +41,17 @@ use tokio::sync::{broadcast, watch};
 pub struct Loaded {
     pub factory: Factory,
     pub snapshot: String,
+    /// Each of its bots' face.
+    faces: BTreeMap<String, Face>,
 }
 
 impl Loaded {
+    /// The face of `bot`, one of the factory's.
+    pub fn face(&self, bot: &Slug) -> Face {
+        let face = self.faces.get(bot.as_str());
+        *face.expect("each bot of a loaded factory has a face")
+    }
+
     /// The bot `id`, for a run of it to start; a conflict if it isn't in the
     /// factory.
     pub fn bot(&self, id: &str) -> Result<&Bot, StoreError> {
@@ -273,7 +282,7 @@ impl FactoryHost {
         let snapshot = sha256_hex(body.as_bytes());
         let lead = factory.team().lead.to_string();
         let snap = snapshot.clone();
-        let bots = factory.bots.len();
+        let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();
         let (ignored, main) = (factory.ignored(), self.main_chat());
         let stored = self
             .write(daemon.now_ms(), move |tx| {
@@ -288,21 +297,29 @@ impl FactoryHost {
                 channels::ensure_in(tx, LEAD_CHAT, "factory", loaded)?;
                 channels::join_leads(tx, &lead)?;
                 if new {
-                    let data = json!({ "snapshot": snap, "bots": bots });
+                    let data = json!({ "snapshot": snap, "bots": bots.len() });
                     tx.event("factory.loaded", "factory", data)?;
                 }
-                say_ignored(tx, &main, &ignored)
+                say_ignored(tx, &main, &ignored)?;
+                faces::settle(tx, &bots)
             })
             .await;
-        if let Err(e) = stored {
-            let issues = vec![issue("forge.db", e.to_string())];
-            self.set_degraded(&issues);
-            return Err(issues);
-        }
+        let faces = match stored {
+            Ok(faces) => faces,
+            Err(e) => {
+                let issues = vec![issue("forge.db", e.to_string())];
+                self.set_degraded(&issues);
+                return Err(issues);
+            }
+        };
 
         learn_secrets(daemon, &factory).await;
         self.slots.set_limit(run_limit(&factory.forge.budgets));
-        let loaded = Arc::new(Loaded { factory, snapshot });
+        let loaded = Arc::new(Loaded {
+            factory,
+            snapshot,
+            faces,
+        });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)
     }

@@ -115,7 +115,7 @@ const AS_BEFORE: &str = "
     UPDATE approvals SET channel = '@developer';
     UPDATE approvals SET payload = json_set(payload, '$.channel', '@developer')
         WHERE kind IN ('mention', 'run_start');
-    PRAGMA user_version = 48;
+    PRAGMA user_version = 49;
 ";
 
 /// Starts forged on the database [`AS_BEFORE`], which it brings along.

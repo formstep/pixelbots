@@ -98,6 +98,8 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   project's `PRODUCT.md` and `DESIGN.md`, the decisions and the specs. "Made by runs" and "Brought in" went
   with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
 - [ ] A project's files, the rest: what you send
+- [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
+  sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Cards #199 and #200 draw them.
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
@@ -1175,7 +1177,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (the wire for them is card #118's). Its words are in the spec's
     §6, §8.4, §10.1 and §17, the glossary, the guide and ADR 50, 51 and 53.
   - **Nothing is written in single bots' chats any more, and setup interviews go** (card #132, ADR 51 and 58;
-    database 49, no change to the protocol's number). It takes `finish_setup` and its permission out of the
+    database 50, no change to the protocol's number). It takes `finish_setup` and its permission out of the
     code that limits bots, and decides who gets a message. A message, a stop or a `!` line for `@qa`'s chat
     is refused, and the refusal says where to write; `!` output starts no run anywhere. What waited in such
     a chat moves to the factory's as the database is brought along. A setup's run that still waited only
