@@ -169,13 +169,13 @@ const PROMPTS: &[(&str, &str)] = &[
     (
         "a, while you write",
         "── a note: it starts nobody ────────────────────────────────────────────────────
-   And on the tablet it's an icon.
+ ❯ And on the tablet it's an icon.
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "e. A long text, after home",
         "─────────────────────────────────────────────────────── ↓ newer messages end ───
-   Write to developer: it reads it when its run ends · @ another bot",
+ ❯ Write to developer: it reads it when its run ends · @ another bot",
     ),
 ];
 

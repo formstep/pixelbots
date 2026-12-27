@@ -261,7 +261,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   Write to shop about this file · @ a bot
+        " ❯ Write to shop about this file · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ file   pgup/pgdn read   tab ask   esc back   v details   ● Forge is on",
     ),

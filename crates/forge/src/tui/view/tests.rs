@@ -57,10 +57,10 @@ pub(crate) fn cursor(app: &App, width: u16, height: u16) -> Option<Position> {
 }
 
 /// Where the composer is in `app` drawn `width` by `height`, if it has
-/// one: the cells a click on goes to it.
+/// one: the text and padding, excluding the clickable prompt mark.
 pub(crate) fn composer_area(app: &App, width: u16, height: u16) -> Option<Rect> {
     buffer(app, &Theme::color(), width, height);
-    let its = |at: &Position| matches!(app.spots.at(*at), Some(Target::Composer { .. }));
+    let its = |at: &Position| matches!(app.spots.at(*at), Some(Target::Composer { text, .. }) if at.x >= text.x);
     let cells: Vec<Position> = Rect::new(0, 0, width, height)
         .positions()
         .filter(its)
@@ -244,7 +244,7 @@ fn chat_fits_80_by_24_with_header_messages_and_footer() {
     assert!(text.contains("developer  ● writing\n"), "{text}");
     assert!(!text.contains("run #"), "run numbers are details: {text}");
     assert!(text.contains("On it, looking at▍"));
-    let asks = "\n   Write to shop · @ a bot · / commands\n";
+    let asks = "\n ❯ Write to shop · @ a bot · / commands\n";
     assert!(text.contains(asks), "{text}");
     let keys = "   ⏎ send to shop   ^c stop run   esc then ←/→ view  ";
     assert!(
@@ -410,7 +410,7 @@ fn an_empty_chat_says_who_reads_what_you_write() {
             let (width, height) = (120, 32);
             app.update(Msg::Resized { width, height });
             let text = flat(&screen(app, width, height));
-            let all = format!("{views} {says} {asks}").replace("  ", " ");
+            let all = format!("{views} {says} ❯ {asks}").replace("  ", " ");
             assert!(text.starts_with(&all), "{says:?}: {text}");
         };
         let row_of = |app: &mut App, says: &str| {

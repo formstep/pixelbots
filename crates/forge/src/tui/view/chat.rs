@@ -705,7 +705,7 @@ mod tests {
             }
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("   Write to shop"), "{text}");
+            assert!(text.contains(" ❯ Write to shop"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

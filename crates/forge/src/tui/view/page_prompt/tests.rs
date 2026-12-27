@@ -54,8 +54,8 @@ fn number(about: &str) -> Option<String> {
     Some(about[at - if run { 4 } else { 0 }..].to_string())
 }
 
-/// What a row of the prompt starts with: the margin, and no mark.
-const EDGE: &str = "   ";
+/// What a row of the prompt starts with: a chevron inside the margin.
+const EDGE: &str = " ❯ ";
 
 #[test]
 fn it_says_whom_you_would_ask_and_about_what() {

@@ -364,7 +364,7 @@ fn files_that_cant_be_listed_say_why_until_they_can() {
         "   × can't read the files: the database is busy\n"
     ));
     assert_eq!(app.page_about(), Some(About::Project(None)));
-    assert!(shows(&app, "   Write to shop · @ a bot · / commands\n"));
+    assert!(shows(&app, " ❯ Write to shop · @ a bot · / commands\n"));
     assert_eq!(listed(&mut app, four()), [reads(&four()[0])]);
     unlisted(&mut app, "the database is busy");
     assert!(shows(&app, "websites.md") && !shows(&app, "can't read"));

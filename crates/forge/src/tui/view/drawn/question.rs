@@ -85,7 +85,7 @@ const STATES: &[State] = &[
         || answering(on_waiting(|_| {}), ""),
         "\
 ── designer goes on with what you write ────────────────────────────────────────
-   Your answer to designer
+ ❯ Your answer to designer
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send answer   esc back",
     ),

@@ -1,7 +1,7 @@
 //! The composer: what you're writing, or what you could write, in the
 //! prompt at the foot of every screen (`page_prompt` lays it out, between
 //! its rule and the footer's), with a blank row over it and under it where
-//! there's room. Nothing stands beside it: the cursor is in it while the
+//! there's room. A chevron marks the input. The cursor is in it while the
 //! keys are its own. Your text has as many rows as it needs, up to a third
 //! of the body, and then shows those around the cursor; while the keys are
 //! elsewhere it has one, and so has a draft you left there.
@@ -75,7 +75,16 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let mut rows: Vec<Row> = blank().collect();
     if app.composer.is_empty() {
         let says = whole_parts(&placeholder(app, width), width);
-        rows.push(row(Span::styled(says, t.muted)));
+        // Keep the recipient legible and the optional shortcuts quieter.
+        let split = says.find(" · ").unwrap_or(says.len());
+        let (to, hints) = says.split_at(split);
+        rows.push(Row::new(
+            0,
+            vec![
+                Span::styled(to.to_owned(), if typing { t.strong } else { t.text }),
+                Span::styled(hints.to_owned(), t.muted),
+            ],
+        ));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
             let mut written = one_line(&text[bytes.clone()]);
@@ -91,6 +100,16 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
         text: text_area,
         first,
     };
+    // Use the existing margin so wrapping, cursor and selection stay put.
+    // A click on the mark lands before the first visible character.
+    if !text_area.is_empty() && (!form || app.no_to().is_some()) {
+        let mark = Rect::new(text_area.x.saturating_sub(2), text_area.y, 1, 1);
+        frame.render_widget(
+            Span::styled("❯", if typing { t.accent } else { t.muted }),
+            mark,
+        );
+        app.spots.note(Rect { width: 2, ..mark }, target.clone());
+    }
     app.spots.note(area, target);
 
     if typing {
@@ -166,6 +185,31 @@ mod tests {
             row.trim().to_string()
         })
         .collect()
+    }
+
+    #[test]
+    fn the_prompt_mark_takes_focus_without_moving_the_text() {
+        let mut app = with_bots();
+        let (width, height) = SIZE;
+        app.update(Msg::Resized { width, height });
+        app.put_keys(Focus::Navigating);
+        let text = area(&app, SIZE);
+        let mark = Position::new(text.x - 2, text.y);
+        for theme in [Theme::color(), Theme::plain()] {
+            let drawn = buffer(&app, &theme, width, height);
+            assert_eq!(drawn[mark].symbol(), "❯");
+            assert_eq!(drawn[(text.x, text.y)].symbol(), "W");
+        }
+        click(&mut app, mark);
+        assert_eq!(
+            cursor(&app, width, height),
+            Some(Position::new(text.x, text.y))
+        );
+        let theme = Theme::color();
+        assert_eq!(
+            buffer(&app, &theme, width, height)[mark].fg,
+            theme.accent.fg.unwrap()
+        );
     }
 
     #[test]

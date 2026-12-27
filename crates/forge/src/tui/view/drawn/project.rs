@@ -293,7 +293,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 
 
 ────────────────────────────────────────────────────────────────────────────────
-   Write to shop · @ a bot · / commands
+ ❯ Write to shop · @ a bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
    esc projects and bots   ←/→ view   ⏎ cards   tab ask         ● Forge is on",
     ),
@@ -317,7 +317,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
 
 
 ────────────────────────────────────────────────────────────
-   Write to shop about #85 · @ a bot
+ ❯ Write to shop about #85 · @ a bot
 ────────────────────────────────────────────────────────────
    ↑/↓ card   ←/→ column   ⏎ open   esc back         ● on",
     ),
@@ -351,7 +351,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
        n  deny · say why if you like
        e  edit the command first
 ────────────────────────────────────────────────────────────────────────────────
-   Write to qa: it reads it when its run ends · @ another bot
+ ❯ Write to qa: it reads it when its run ends · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ pick   1–4 allow   n deny   e edit   tab write   esc back         ● on",
     ),
@@ -364,7 +364,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    ▟█▙ lead
      │ Semicolons are on #83 now, and #88 waits for it.
 ────────────────────────────────────────────────────────────────────────────────
-   Write to shop · @ a bot · / commands",
+ ❯ Write to shop · @ a bot · / commands",
     ),
     (
         "What it's about",
@@ -385,38 +385,38 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "What it's about",
         80,
-        "   Write to shop to change this · @ a bot
+        " ❯ Write to shop to change this · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
    tab ask   esc back                                           ● Forge is on",
     ),
     (
         "No cards",
         80,
-        "   Write to csv-export for a first card",
+        " ❯ Write to csv-export for a first card",
     ),
     (
         "Not sent, from the knowledge",
         60,
         "── × not sent, it's in the factory's chat: can't reach f… ──
-   And the quotes",
+ ❯ And the quotes",
     ),
     (
         "Not sent, from the knowledge",
         80,
         "── × not sent, it's in the factory's chat: can't reach forged ──────────────────
-   And the quotes",
+ ❯ And the quotes",
     ),
     (
         "Not sent, from its page",
         60,
         "── × not sent, it's in shop's chat: can't reach fo… ─ #83 ──
-   And the quotes",
+ ❯ And the quotes",
     ),
     (
         "Not sent, from its page",
         80,
         "── × not sent, it's in shop's chat: can't reach forged ────────────────── #83 ──
-   And the quotes",
+ ❯ And the quotes",
     ),
     (
         "Not sent, on a card",

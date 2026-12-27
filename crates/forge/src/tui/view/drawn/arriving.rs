@@ -364,7 +364,7 @@ fn work_on_its_way_in_as_drawn() {
 
 /// Under the page of a card that comes in, at 80×24.
 const COMING_PROMPT: &str =
-    "   Leave a note: developer reads it if it comes back · @ a bot to ask it
+    " ❯ Leave a note: developer reads it if it comes back · @ a bot to ask it
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ scroll   tab write   ^c take back   v details   esc back          ● on";
 

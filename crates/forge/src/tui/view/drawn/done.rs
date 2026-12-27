@@ -382,10 +382,10 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
 /// 80×24.
 const WORKS_ON: &str = "\
 ────────────────────────────────────────────────────────────────────────────────
-   Write to developer, and it works on · @ another bot";
+ ❯ Write to developer, and it works on · @ another bot";
 const WHATS_MISSING: &str = "\
 ── not yet: developer works on with what you write ─────────────────────────────
-   What's missing?
+ ❯ What's missing?
 ────────────────────────────────────────────────────────────────────────────────";
 
 /// The sketch's rows of a state, in 80 columns.

@@ -13,7 +13,7 @@ fn after_a_message_the_rule_says_only_what_is_wrong() {
         let message = app.outgoing().expect("the card's");
         press(&mut app, KeyCode::Enter);
         app.update(Msg::Posted { message, answer });
-        let row = row_of(&app, SMALL, "Write to developer").or(row_of(&app, SMALL, "   look"));
+        let row = row_of(&app, SMALL, "Write to developer").or(row_of(&app, SMALL, " ❯ look"));
         let rule = &rows(&app, SMALL)[row.expect("the prompt") - 1];
         let said = rule.trim_matches('─').trim().to_string();
         (said, app.composer.text().to_string())
@@ -69,10 +69,10 @@ fn the_prompt_says_what_a_message_does_before_and_while_you_write_it() {
                 wait_reason: None,
             });
         });
-        assert_shows(&app, SMALL, &format!("\n   {says}\n"));
+        assert_shows(&app, SMALL, &format!("\n ❯ {says}\n"));
         // Where all of it doesn't fit, whom else to ask goes first.
         let (first, _) = says.split_once(" · @").expect("whom else");
-        assert_shows(&app, (60, 20), &format!("\n   {first}"));
+        assert_shows(&app, (60, 20), &format!("\n ❯ {first}"));
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "And?");
         assert_shows(&app, SMALL, &format!("\n── {rule} ──"));

@@ -113,7 +113,7 @@ fn an_ask_that_goes_as_you_write_about_it_keeps_the_prompt() {
     first_goes(&mut app);
     type_text(&mut app, " the tests");
     let shown = screen(&app, 80, 24);
-    assert!(shown.contains("   only in the tests"), "{shown}");
+    assert!(shown.contains(" ❯ only in the tests"), "{shown}");
     let message = app.outgoing().expect("a message");
     assert_eq!(message.channel, "#83");
     press(&mut app, KeyCode::Esc);

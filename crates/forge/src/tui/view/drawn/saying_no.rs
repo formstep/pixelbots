@@ -45,7 +45,7 @@ const STATES: &[State] = &[
         || written(on_waiting(), ""),
         "\
 ── deny: developer goes on with what you write ─────────────────────────────────
-   Say why, or what to do instead, if you like
+ ❯ Say why, or what to do instead, if you like
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ deny   esc back",
     ),
@@ -54,28 +54,28 @@ const STATES: &[State] = &[
         || written(on_waiting(), "@qa has the test keys"),
         "\
 ── deny: developer goes on, qa isn't started ───────────────────────────────────
-   @qa has the test keys",
+ ❯ @qa has the test keys",
     ),
     (
         "On its card, written",
         || written(on_a_card(), WHY),
         "\
 ── deny: developer goes on with what you write ─────────────────────────────────
-   the tests write to the real shop: use the test keys",
+ ❯ the tests write to the real shop: use the test keys",
     ),
     (
         "In a chat, written",
         || written(in_a_chat(), WHY),
         "\
 ── deny: developer goes on with what you write ─────────────────────────────────
-   the tests write to the real shop: use the test keys",
+ ❯ the tests write to the real shop: use the test keys",
     ),
     (
         "A finished card on Waiting, after n",
         || written(waiting(), ""),
         "\
 ── not yet: developer works on with what you write ─────────────────────────────
-   What's missing?
+ ❯ What's missing?
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send   esc back",
     ),
@@ -84,7 +84,7 @@ const STATES: &[State] = &[
         || gone(in_a_chat()),
         "\
 ── × that ask is gone, so nothing is sent ──────────────────────────────────────
-   the tests write to the real shop: use the test keys
+ ❯ the tests write to the real shop: use the test keys
 ────────────────────────────────────────────────────────────────────────────────
    esc back",
     ),
@@ -192,7 +192,7 @@ Your no to developer wasn't sent: its ask is gone.
         },
         "\
 ── × forged is stopping ────────────────────────────────────────────────────────
-   the tests write to the real shop: use the test keys",
+ ❯ the tests write to the real shop: use the test keys",
     ),
     (
         "Refused, and you had gone on",
@@ -206,7 +206,7 @@ Your no to developer wasn't sent: its ask is gone.
         },
         "\
 ── × your no to developer wasn't sent: forged is stopping ──────────────────────
-   one more thing",
+ ❯ one more thing",
     ),
 ];
 

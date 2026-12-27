@@ -347,7 +347,7 @@ fn the_lead_goes_by_its_id_wherever_a_bot_is_named() {
     );
     holds(
         &mut app,
-        "   Leave a note: lead reads it if it comes back · @ a bot to ask it",
+        " ❯ Leave a note: lead reads it if it comes back · @ a bot to ask it",
     );
 
     let mut app = chat();
@@ -370,7 +370,7 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "A new factory, its form closed",
-        "   Write to lead · / commands",
+        " ❯ Write to lead · / commands",
     ),
     (
         "A project's chat, one of three",
@@ -380,7 +380,7 @@ const SKETCHES: &[(&str, &str)] = &[
    ▟█▙ lead
      │ I put it on #83. #80 isn't touched by it.
 ────────────────────────────────────────────────────────────────────────────────
-   Write to csv-export · @ a bot · / commands",
+ ❯ Write to csv-export · @ a bot · / commands",
     ),
     (
         "A project's chat, nothing said yet",

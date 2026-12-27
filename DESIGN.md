@@ -225,7 +225,9 @@ column, so nothing a bot wrote starts a row where a name does.
   `· wrote ! websites.md · 12 reads`, or `· wrote 2 files · 12 reads`. One that's gone is muted.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
 - **Prompt:** one composer at the foot of every page, the chat's too, from edge to edge of the page. It stands between two rules, its own and the footer's, on the canvas:
-  no background, no box and no bar. Your text starts at the margin, where the header's and the
+  no background, no box and no bar. A clickable `❯` in the margin marks the input, muted away from
+  the prompt and amber while typing. The recipient is brighter than the shortcut hints.
+  Your text starts at the margin, where the header's and the
   footer's words do. The cursor is in it while the keys are the prompt's own, and only then. It grows with what you write, up to a third of the body and 12 rows at
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
   you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the

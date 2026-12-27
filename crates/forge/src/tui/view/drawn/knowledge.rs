@@ -256,7 +256,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         60,
-        "   Write to lead · @ another bot
+        " ❯ Write to lead · @ another bot
 ────────────────────────────────────────────────────────────
    ↑/↓ documents   tab ask   space pin   esc back    ● on",
     ),

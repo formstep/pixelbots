@@ -285,7 +285,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ address.
        · 14 reads
 ────────────────────────────── ↑ previous message ^p ───────────────────────────
-   Write to lead · @ another bot · / commands
+ ❯ Write to lead · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   esc then ←/→ view                           ● Forge is on",
     ),
@@ -311,7 +311,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ whoever has the old address saved gets nothing there, so it's a choice
      │ and not a fix.
 ────────────────────────────── ↑ previous message ^p ─ ↓ newer messages pgdn ───
-   And could #91 wait until
+ ❯ And could #91 wait until
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   @ a bot   esc then ←/→ view                 ● Forge is on",
     ),

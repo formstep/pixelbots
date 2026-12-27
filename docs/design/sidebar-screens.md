@@ -84,7 +84,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 
 
 ────────────────────────────────────────────────────────────
-   Write to shop · @ a bot · / commands
+ ❯ Write to shop · @ a bot · / commands
 ────────────────────────────────────────────────────────────
    esc projects and bots   ←/→ view   ⏎ cards        ● on
 ```
@@ -111,7 +111,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 
 
 ────────────────────────────────────────────────────────────────────────────────
-   Write to shop · @ a bot · / commands
+ ❯ Write to shop · @ a bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
    esc projects and bots   ←/→ view   ⏎ cards   tab ask         ● Forge is on
 ```
@@ -146,7 +146,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Write to shop · @ a bot · / commands
+                             │ ❯ Write to shop · @ a bot · / commands
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   ^o what waits                                    ● Forge is on
 ```
@@ -192,7 +192,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │   ↓ 2 more                                                                                                    ↓ 11 more
                              ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                              │
-                             │   Write to shop · @ a bot · / commands
+                             │ ❯ Write to shop · @ a bot · / commands
                              │
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   ^o what waits                                                                                ● Forge is on
@@ -230,7 +230,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
      │ for the import are next.
        · 3 edits · 14 reads · 2 commands
 ────────────────────────────────────────────────────────────
-   Then start #88 as soon as #83 is in▏
+ ❯ Then start #88 as soon as #83 is in▏
 ────────────────────────────────────────────────────────────
    ⏎ send to shop   esc then ←/→ view       ● Forge is on
 ```
@@ -257,7 +257,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
      │ next.
        · 3 edits · 14 reads · 2 commands
 ────────────────────────────────────────────────────────────────────────────────
-   Then start #88 as soon as #83 is in▏
+ ❯ Then start #88 as soon as #83 is in▏
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to shop   @ a bot   # a card   esc then ←/→ view      ● Forge is on
 ```
@@ -292,7 +292,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │       · 3 edits · 14 reads · 2 commands
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Then start #88 as soon as #83 is in▏
+                             │ ❯ Then start #88 as soon as #83 is in▏
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ⏎ send to shop   @ a bot   # a card   esc then ↑/↓ project or bot, ←/→ view                          ● Forge is on
 ```
@@ -325,7 +325,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
-│   Then start #88 as soon as #83 is in▏
+│ ❯ Then start #88 as soon as #83 is in▏
 │
 ```
 
@@ -363,7 +363,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 
    ↓ 13 more
 ────────────────────────────────────────────────────────────
-   Write to developer in the factory's chat
+ ❯ Write to developer in the factory's chat
 ────────────────────────────────────────────────────────────
    esc projects and bots   ←/→ view   ⏎ cards        ● on
 ```
@@ -390,7 +390,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
            #79 Paginate GET /orders                                      done
            ↓ 9 more
 ────────────────────────────────────────────────────────────────────────────────
-   Write to developer in the factory's chat · @ another bot
+ ❯ Write to developer in the factory's chat · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
    esc projects and bots   ←/→ view   ⏎ cards   tab ask         ● Forge is on
 ```
@@ -425,7 +425,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Write to developer in the factory's chat · @ another bot
+                             │ ❯ Write to developer in the factory's chat · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   v details                                        ● Forge is on
 ```
@@ -458,7 +458,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 [14 blank rows]
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
-│   Write to developer in the factory's chat · it reads it when its run ends · @ another bot
+│ ❯ Write to developer in the factory's chat · it reads it when its run ends · @ another bot
 │
 ```
 
@@ -509,7 +509,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
        e  edit the command first
        ↓ 2 more
 ────────────────────────────────────────────────────────────
-   Write to qa about #85 · @ another bot
+ ❯ Write to qa about #85 · @ another bot
 ────────────────────────────────────────────────────────────
    ↑/↓ ask   ⏎ open #85   tab write   esc back       ● on
 ```
@@ -536,7 +536,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 
 
 ────────────────────────────────────────────────────────────────────────────────
-   Write to qa about #85 · @ another bot
+ ❯ Write to qa about #85 · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ ask   1–4, n, e answer   ⏎ open #85   tab write   esc back        ● on
 ```
@@ -571,7 +571,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │         y  seen
                              │         n  dismiss it
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Write to qa about #85 · @ another bot
+                             │ ❯ Write to qa about #85 · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ ask   1–4, n, e answer   ⏎ open #85   tab write   esc projects and bots                          ● Forge is on
 ```
@@ -579,7 +579,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
-│   Write to qa about #85 · @ another bot
+│ ❯ Write to qa about #85 · @ another bot
 │
 ```
 
@@ -634,7 +634,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
      │ first, developer after. #97 would move there from
      │ shop's backlog. Shall I make it?
 ────────────────────────────────────────────────────────────
-   Yes, make it▏
+ ❯ Yes, make it▏
 ────────────────────────────────────────────────────────────
    ⏎ send to lead   esc then ←/→ view       ● Forge is on
 ```
@@ -661,7 +661,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
      │ its own, gift cards: designer first, developer after. #97 would move
      │ there from shop's backlog. Shall I make it?
 ────────────────────────────────────────────────────────────────────────────────
-   Yes, make it▏
+ ❯ Yes, make it▏
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   @ a bot   esc then ←/→ view                 ● Forge is on
 ```
@@ -696,7 +696,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │     │ backlog. Shall I make it?
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-                             │   Yes, make it▏
+                             │ ❯ Yes, make it▏
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   @ a bot   esc then ↑/↓ project or bot, ←/→ view                                     ● Forge is on
 ```
@@ -717,7 +717,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
-│   Yes, make it▏
+│ ❯ Yes, make it▏
 │
 ```
 
