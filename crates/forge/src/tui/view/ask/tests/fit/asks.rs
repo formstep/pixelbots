@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::tui::not_done::tests::{but, done_ask};
+use crate::tui::saying_no::tests::question::question_in;
 
 /// An ask of every kind and about every target, each with more to say
 /// than a screen holds.
@@ -10,6 +11,7 @@ pub(in crate::tui::view::ask) fn long_asks() -> Vec<(&'static str, ApprovalInfo)
     let long = format!("start {} END", "word ".repeat(1500));
     let mut asks = long_permissions(&long);
     asks.push(("done", finished(|d| d.edited[0].path.clone_from(&long))));
+    asks.push(("question", question(&long)));
     asks.extend(long_yes_nos(&long).into_iter().map(|(kind, ask)| {
         let nothing = AskTarget::Comment {
             card: 4,
@@ -24,6 +26,16 @@ pub(in crate::tui::view::ask) fn long_asks() -> Vec<(&'static str, ApprovalInfo)
         )
     }));
     asks
+}
+
+/// A question that says `text`, with a choice of a bot's words.
+pub(super) fn question(text: &str) -> ApprovalInfo {
+    let mut asked = question_in("shop", &["black", "white with an outline"]);
+    if let Ask::Question(q) = &mut asked.ask {
+        q.question = text.into();
+        q.tainted = true;
+    }
+    asked
 }
 
 /// Whether a card is done, changed as `how` says, and drawn where the other

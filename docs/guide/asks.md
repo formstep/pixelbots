@@ -64,6 +64,24 @@ With `--say`, or your words after `n`, the bot reads why you said no, or what to
 that nothing ran: `The person said no: use edit_file`. The chat's line about your answer says it
 too. It goes with a no only, and takes at most 4,000 characters; a secret in it is hidden.
 
+## Answer a bot's question
+
+A bot can ask you something it needs from you before it goes on, with up to four choices. Its run
+waits until you answer. Press a choice's number, or `e` to answer in your own words and `⏎` to send
+them; `y` and `n` do nothing there. If `!` says that the run read content from outside, the question
+may come from that content: don't answer with a secret. From a shell:
+
+```sh
+forge approval show 34
+forge approval answer 34 --choice 2
+forge approval answer 34 "white, but only on the cart"
+```
+
+Your answer is at most 4,000 characters, a secret in it is hidden, and it allows the bot nothing: what
+it may not do by its rules, it still asks for.
+
+## Also asked
+
 A card whose bot has finished asks too, whether it's done: see
 [board-and-routines.md](board-and-routines.md#cards).
 

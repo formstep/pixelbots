@@ -212,6 +212,7 @@ async fn an_answering_run_only_reads() {
                 &json!({ "file": "x.md", "text": "x" }),
             ),
             FakeTurn::call("", "remove_kept_file", &json!({ "file": "x.md" })),
+            FakeTurn::call("", "ask_you", &json!({ "about": "x", "question": "x" })),
             FakeTurn::text("I can only read; account means a paying customer."),
             FakeTurn::text("OK."),
         ],
@@ -221,8 +222,8 @@ async fn an_answering_run_only_reads() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer rename").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = tool_results(&d.fake.requests()[10].messages);
-    assert_eq!(said.len(), 9, "{said:?}");
+    let said = tool_results(&d.fake.requests()[11].messages);
+    assert_eq!(said.len(), 10, "{said:?}");
     for said in said {
         assert!(
             said.starts_with("Not run: you're answering another bot's question"),

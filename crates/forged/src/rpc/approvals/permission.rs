@@ -4,7 +4,7 @@
 //! and the Mac's once the answer is taken.
 
 use super::super::Failure;
-use super::{info, redactor_for};
+use super::{info, kept_words, redactor_for};
 use crate::asks::{self, Asking, Gives, Told, shown};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
@@ -21,9 +21,6 @@ use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{StoreError, run_grants, runs};
 use std::sync::Arc;
-
-/// The most words a no takes, in characters.
-const MAX_WORDS: usize = 4_000;
 
 pub(super) async fn answer(
     daemon: &Arc<Daemon>,
@@ -240,6 +237,7 @@ async fn check_answer(
             command: edited.map(String::from),
             rules: Vec::new(),
             words,
+            said: None,
         });
     }
     // A rule you keep is one you were shown: the card shows the rules of
@@ -280,6 +278,7 @@ async fn check_answer(
         command: edited.map(String::from),
         rules,
         words,
+        said: None,
     })
 }
 
@@ -321,12 +320,7 @@ fn why_not(
             "the words are empty; say why, or deny it without them",
         ));
     }
-    if words.chars().count() > MAX_WORDS {
-        return Err(Failure::invalid(format!(
-            "the words are too long; at most {MAX_WORDS} characters"
-        )));
-    }
-    Ok(Some(secrets.redact(words).into_owned()))
+    kept_words(words, secrets).map(Some)
 }
 
 /// A mark in `edited` that isn't in the command as `asked`: your edit starts

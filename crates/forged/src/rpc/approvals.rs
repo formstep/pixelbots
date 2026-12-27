@@ -21,6 +21,7 @@ mod mention;
 mod permission;
 mod proposal;
 pub(super) mod proposed;
+pub(super) mod question;
 mod request;
 mod skill;
 mod term;
@@ -123,6 +124,7 @@ async fn describe(
         | Ask::McpTools(_)
         | Ask::Mention(_)
         | Ask::Gate(_)
+        | Ask::Question(_)
         | Ask::Done(_) => {}
     }
 }
@@ -141,8 +143,13 @@ pub async fn resolve(
             format!("approval {} is already {}", p.id, approval.status),
         ));
     }
-    // Nobody would read them on another: you'd think its bot had.
-    if p.words.is_some() && !matches!(approval.ask, Ask::Permission(_) | Ask::Done(_)) {
+    // Nobody would read them on another: you'd think its bot had. A question
+    // is refused below, with the command that does take words.
+    let reads_words = matches!(
+        approval.ask,
+        Ask::Permission(_) | Ask::Done(_) | Ask::Question(_)
+    );
+    if p.words.is_some() && !reads_words {
         return Err(Failure::invalid(
             "only an ask for permission, or whether a card is done, takes words",
         ));
@@ -200,6 +207,7 @@ pub async fn resolve(
             gate::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Done(ask) => done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p).await,
+        Ask::Question(_) => Err(question::isnt_resolved(p.id)),
     }
 }
 
@@ -230,6 +238,19 @@ fn yes_no(p: &ApprovalResolveParams, kind: &str, yes: &str, no: &str) -> Result<
         ));
     }
     Ok(answer)
+}
+
+/// The most that an answer in your own words is, in characters.
+const MAX_WORDS: usize = 4_000;
+
+/// Your `words` to a bot, as they're kept with your answer: without secrets.
+fn kept_words(words: &str, secrets: &Redactor) -> Result<String, Failure> {
+    if words.chars().count() > MAX_WORDS {
+        return Err(Failure::invalid(format!(
+            "the words are too long; at most {MAX_WORDS} characters"
+        )));
+    }
+    Ok(secrets.redact(words).into_owned())
 }
 
 /// The redactor for what a run's ask shows: with the `.env` values of the
@@ -290,6 +311,7 @@ fn asked_write(w: &AskedWrite) -> forge_proto::AskedWrite {
 
 /// An approval as clients see it.
 fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalInfo {
+    let said = a.resolution.as_ref().and_then(|r| r.said.as_ref());
     ApprovalInfo {
         id: wire(a.id),
         status: super::approval_status(a.status),
@@ -300,7 +322,9 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
         answer: a
             .resolution
             .as_ref()
+            .filter(|r| r.said.is_none())
             .map(|r| super::grant_scope_info(r.answer)),
+        said: said.map(|said| question::said_info(said, secrets)),
         created_at_ms: a.created_at_ms,
     }
 }
@@ -393,6 +417,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             commit: g.commit.clone(),
         }),
         Ask::Done(d) => W::Done(Box::new(done::shown(d, secrets))),
+        Ask::Question(q) => W::Question(question::info(q, secrets)),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -522,8 +547,8 @@ mod tests {
     use super::*;
     use forge_core::approval::{
         AfterDone, ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile, GateAsk,
-        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk,
-        StaysAsk, TermAsk, TrustAsk, TrustChange,
+        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, QuestionAsk, RunStartAsk,
+        SkillChangeAsk, StaysAsk, TermAsk, TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -716,6 +741,12 @@ mod tests {
                 tainted: false,
             }),
             Ask::Done(Box::new(hiding_done())),
+            Ask::Question(QuestionAsk {
+                about: text(),
+                question: text(),
+                choices: texts(),
+                tainted: false,
+            }),
         ]);
         asks
     }
@@ -819,9 +850,10 @@ mod tests {
     /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
-        const PROSE: [&str; 6] = [
+        const PROSE: [&str; 7] = [
             "line",
             "text",
+            "question",
             "content",
             "description",
             "schema",

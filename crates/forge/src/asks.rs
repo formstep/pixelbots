@@ -3,6 +3,7 @@
 
 mod cards;
 mod done;
+mod question;
 
 pub use cards::{
     CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
@@ -12,6 +13,7 @@ pub use done::{
     ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
     stays_words,
 };
+pub use question::choice_words;
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
@@ -89,6 +91,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         ),
         Ask::Gate(g) => gate_words(g),
         Ask::Done(d) => finished(d),
+        Ask::Question(q) => format!("{}asks you: {}", mark(q.tainted), q.about),
     };
     clean(&text)
 }
@@ -330,12 +333,15 @@ fn mark(tainted: bool) -> &'static str {
 ///
 /// It answers the ask with a scope (`once` and `deny` are yes and no), edits
 /// what was asked before you answer, or has you say what's missing on a card
-/// that isn't done, which is the answer then.
+/// that isn't done, which is the answer then. A question is answered with
+/// the choice you pick, the first being 1, or in your own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Answer(GrantScope),
     Edit,
     SayWhatsMissing,
+    Pick(u32),
+    InWords,
 }
 
 /// One answer an ask takes, the same wherever it's offered: the TUI's
@@ -386,6 +392,7 @@ impl Answer {
 ///   be edited first.
 /// - Whether a card is done: yes, unless there's nowhere to bring its work,
 ///   or your words on what's missing, if there's a bot to work on with them.
+/// - A bot's question: one of its choices, or your own words.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
@@ -429,6 +436,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)
         }
+        Ask::Question(q) => question::answers(q),
     }
 }
 
@@ -534,6 +542,7 @@ mod tests {
                 keep: Keep::Rules(vec!["board.create_card".into()]),
             }),
             answer: None,
+            said: None,
             created_at_ms: 0,
         }
     }

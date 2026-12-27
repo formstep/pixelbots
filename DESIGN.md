@@ -230,7 +230,7 @@ column, so nothing a bot wrote starts a row where a name does.
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
   you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
   screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
-  a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
+  a finished card, or `e` on a bot's question, puts the keys in the prompt of the page you're on. The rule says who goes on with what you
   write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
   your words in a line where it stood. Wherever that line isn't in view, the rule says where:
   "your words are on #80". Where the words of two went, a no that may have arrived is told of first, and where
@@ -285,6 +285,10 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
+- **Question card:** `asks you`, the question behind `│`, then its choices, each by its key, and `e`. The
+  choices are the bot's words without a `│`: the key before them is Forge's, and picking one only sends those
+  words back. If its run read content from outside, a warning stands right above the answers. `e` takes your
+  words as `n` does (see Prompt), and an empty `⏎` sends nothing. `y` and `n` do nothing.
 - **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
   `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
   for each thing it does: the branch it comes into and the check it has to pass, what happens to your

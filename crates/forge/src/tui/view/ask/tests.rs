@@ -155,6 +155,7 @@ fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
             tools: Vec::new(),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     show(&mut app, vec![asked]);
@@ -196,6 +197,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
             ],
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     show(&mut app, vec![asked]);
@@ -694,6 +696,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
 mod command;
 mod everywhere;
 mod fit;
+mod question;
 
 /// The answer you've picked is marked in the columns before its key, and
 /// so without color too; no other row is.

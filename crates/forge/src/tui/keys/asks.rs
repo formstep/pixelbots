@@ -51,7 +51,7 @@ impl App {
         self.asks.pick(id, &shown, by);
     }
 
-    /// Give `answer` to ask `id`; a no that takes words once you've had a
+    /// Give `answer` to ask `id`; one that takes words once you've had a
     /// chance to write them (`saying_no`). One that keeps a rule takes no
     /// edited command.
     fn give(&mut self, id: u64, ask: &Ask, answer: &Answer) -> Vec<Effect> {
@@ -59,18 +59,23 @@ impl App {
             self.note(why);
             return Vec::new();
         }
-        let no = matches!(
+        let words = matches!(
             answer.act,
-            Act::Answer(GrantScope::Deny) | Act::SayWhatsMissing
+            Act::Answer(GrantScope::Deny) | Act::SayWhatsMissing | Act::InWords
         );
-        if no && self.say_no(id) {
+        if words && self.say_no(id) {
             return Vec::new();
         }
         let scope = match answer.act {
             Act::Answer(scope) => scope,
             Act::Edit => return self.edit_ask(id, ask),
             // It's nothing without words.
-            Act::SayWhatsMissing => return Vec::new(),
+            Act::SayWhatsMissing | Act::InWords => return Vec::new(),
+            Act::Pick(choice) => {
+                self.forget_mention();
+                self.asks.answer(id);
+                return vec![Effect::Request(Request::Pick { id, choice })];
+            }
         };
         let command = self.edit_for(id).map(String::from);
         if scope.keeps() && command.is_some() {
@@ -201,6 +206,7 @@ pub(crate) mod tests {
                 },
             }),
             answer: None,
+            said: None,
             created_at_ms: 0,
         }
     }

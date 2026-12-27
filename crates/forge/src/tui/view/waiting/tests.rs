@@ -37,6 +37,7 @@ fn request(id: u64) -> ApprovalInfo {
             }),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }

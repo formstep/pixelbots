@@ -157,6 +157,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
         method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
+        method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?).await?),
         method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
         method::MEMORY_LIST => ok(memory::list(daemon, params(p)?).await?),
         method::MEMORY_SEARCH => ok(memory::search(daemon, params(p)?).await?),
@@ -337,7 +338,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
 fn waits_for_you(reason: forge_core::run::WaitReason) -> bool {
     use forge_core::run::WaitReason as D;
     match reason {
-        D::Permission | D::Gate | D::Budget | D::GoOn => true,
+        D::Permission | D::Gate | D::Budget | D::GoOn | D::You => true,
         D::Question | D::Provider | D::Start => false,
     }
 }
@@ -383,6 +384,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::GoOn => W::GoOn,
         D::Question => W::Question,
         D::Start => W::Start,
+        D::You => W::You,
     }
 }
 

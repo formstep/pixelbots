@@ -12,6 +12,7 @@ mod fit;
 mod kinds;
 mod mention;
 mod permission;
+mod question;
 
 use super::Theme;
 use super::rows::Row;

@@ -3,7 +3,9 @@
 //! A skill change's text is printed by `text` and replaced by `edit`.
 
 mod done;
+mod question;
 
+use super::chat::Notes;
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
@@ -18,7 +20,8 @@ use forge::text::{Out, clean, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
     Ask, AskTarget, DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
-    ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
+    ProposalEditParams, ProposalText, QuestionAnswerParams, RunDetail, RunParams, RunStartAsk,
+    Said, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -48,6 +51,17 @@ pub enum ApprovalCommand {
         /// as your message, and its bot works on.
         #[arg(long, value_name = "WORDS")]
         say: Option<String>,
+    },
+    /// Answer a bot's question, with one of its choices or in your own
+    /// words, then print what its run does as `resolve` does.
+    Answer {
+        id: u64,
+        /// Your answer in your own words.
+        #[arg(required_unless_present = "choice", conflicts_with = "choice")]
+        words: Option<String>,
+        /// One of its choices, by the number `show` has before it.
+        #[arg(long, value_name = "NUMBER")]
+        choice: Option<u32>,
     },
     /// Print the text a skill change, or a file a bot asks to write, would
     /// have.
@@ -118,6 +132,13 @@ pub async fn approval(
                 words: say,
             };
             resolve(&mut client, answer, std::io::stdout()).await?;
+        }
+        ApprovalCommand::Answer { id, words, choice } => {
+            // clap takes one of the two.
+            let words = || Said::Text(words.unwrap_or_default());
+            let said = choice.map_or_else(words, Said::Choice);
+            let answer = QuestionAnswerParams::new(factory, id, said);
+            question::answer(&mut client, answer, std::io::stdout()).await?;
         }
         ApprovalCommand::Text { id } => {
             let text: ProposalText = client
@@ -222,13 +243,22 @@ async fn resolve(
     // The run a card's work ended with doesn't go on.
     let run = a.run.filter(|_| !matches!(a.ask, Ask::Done(_)));
     if let Some(run) = run {
-        let detail: RunDetail = client
-            .call(method::RUN_GET, RunParams { factory, run })
-            .await?;
-        let mut printer = Printer::to(out).only(&detail.run.channel);
-        super::chat::follow(&mut notes, &mut printer, detail.run.id).await?;
+        follow(client, &mut notes, RunParams { factory, run }, out).await?;
     }
     Ok(())
+}
+
+/// Print what the run you let go on does, until it ends or waits for you
+/// again.
+async fn follow(
+    client: &Client,
+    notes: &mut Notes,
+    run: RunParams,
+    out: impl Write,
+) -> anyhow::Result<()> {
+    let detail: RunDetail = client.call(method::RUN_GET, run).await?;
+    let mut printer = Printer::to(out).only(&detail.run.channel);
+    super::chat::follow(notes, &mut printer, detail.run.id).await
 }
 
 /// One line per approval: id, status, who asks, what. Bot-written text is
@@ -338,9 +368,10 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
         Ask::Done(d) => out.extend(done::finished(d)),
+        Ask::Question(q) => out.extend(question::asked(q, a.said.as_ref())),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
-    out.push(answers_line(&a.ask));
+    out.push(answers_line(a.id, &a.ask));
     if let Some(answer) = a.answer {
         out.push(format!("  answered: {answer}"));
     }
@@ -472,10 +503,13 @@ fn mcp_tools(m: &forge_proto::McpToolsAsk) -> Vec<String> {
     out
 }
 
-/// The answers `forge approvals answer` takes for an ask, by the scope
+/// The answers `forge approval resolve` takes for ask `id`, by the scope
 /// you name: a permission ask's as they are, anyone else's with what each
-/// does. One a rule can't keep says why.
-fn answers_line(ask: &Ask) -> String {
+/// does. One a rule can't keep says why. A question has a command of its own.
+fn answers_line(id: u64, ask: &Ask) -> String {
+    if let Ask::Question(q) = ask {
+        return question::answers_line(id, q);
+    }
     let permission = matches!(ask, Ask::Permission(_));
     let all = answers(ask);
     let offered: Vec<String> = all
@@ -489,7 +523,7 @@ fn answers_line(ask: &Ask) -> String {
                     .collect();
                 Some(format!("{} ({})", scope.as_str(), does.join("; ")))
             }
-            Act::Edit | Act::SayWhatsMissing => None,
+            Act::Edit | Act::SayWhatsMissing | Act::Pick(_) | Act::InWords => None,
         })
         .collect();
     let answers = offered.join(" · ");

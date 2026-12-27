@@ -3,7 +3,10 @@
 //! (it can read, not change anything or start work), started without an
 //! ask, and the asking run waits for it and goes on with its answer.
 //! Questions nest at most [`MAX_DEPTH`] deep, and what the asked runs use
-//! counts against the asking run's budget too.
+//! counts against the asking run's budget too. A question to you is
+//! [`you`]'s.
+
+pub mod you;
 
 use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
@@ -141,23 +144,18 @@ pub fn answered(child: &Run, reply: Option<&str>, secrets: &Redactor) -> Outcome
 }
 
 /// The journal's line for an answered question, shown under the asking
-/// bot's message: the question, then the first line of the answer.
+/// bot's message: the question, then the first line of the answer, the
+/// choice you picked, or that there's none.
 pub fn summary(call: &str, outcome: &Outcome) -> String {
-    let answer = outcome
-        .text
+    let text = outcome.text.as_str();
+    let words = text
         .split_once("<answer>\n")
-        .and_then(|(_, a)| a.lines().find(|l| !l.trim().is_empty()))
-        .map_or_else(
-            || {
-                outcome
-                    .text
-                    .split(':')
-                    .next()
-                    .unwrap_or_default()
-                    .to_string()
-            },
-            |line| line.chars().take(120).collect(),
-        );
+        .and_then(|(_, a)| a.lines().find(|l| !l.trim().is_empty()));
+    let answer: String = match words {
+        Some(line) => line.chars().take(120).collect(),
+        None if outcome.ok => text.into(),
+        None => text.split(':').next().unwrap_or_default().into(),
+    };
     format!("{call} → {answer}")
 }
 

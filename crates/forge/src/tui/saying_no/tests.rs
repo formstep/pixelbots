@@ -1,8 +1,10 @@
 //! `n`, what you write then, and what comes of it: on a permission ask and
 //! on whether a card is done, wherever the ask is. A no that forged refuses,
-//! or that's cut off, is `came_back`'s.
+//! or that's cut off, is `came_back`'s, and an answer to a bot's question
+//! `question`'s.
 
 mod came_back;
+pub(crate) mod question;
 
 use super::*;
 use crate::tui::app::{CARD_SETTLE, Msg};
@@ -83,6 +85,7 @@ fn answers_or_posts(effect: &Effect) -> bool {
             | Effect::Request(
                 Request::SayNo { .. }
                     | Request::Resolve { .. }
+                    | Request::Pick { .. }
                     | Request::Post(_)
                     | Request::Preview(_)
             )

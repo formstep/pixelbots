@@ -247,6 +247,7 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 - **Question:** a bot may ask another bot a question during a run (`bot.ask`). The asked bot gets an answer-only run (it can read, it cannot change anything or start work), no approval needed. The exchange is shown as a thread inside the asker's message. Questions can nest at most 3 deep and count against both bots' budgets. Typical use: any bot asking domain-expert what a term means.
 - **Note:** a bot may leave a note for another bot (`bot.note`), e.g. domain-expert telling qa that test names use an outdated term. The note is delivered into that bot's next run. The trail shows *sent → delivered to run N → applied*.
+- **Asking you:** a bot may ask you a question during a run (`ask_you`): what it's about, the question, up to four choices. It goes to Waiting and the run waits until you answer, with a choice or in your own words, on the Mac or on a paired phone (which waits for pairing, `docs/spec-relay.md` §12). At most 10 in a run, one at a time. A roll call and an answer to another bot ask you nothing. A question is no permission: `y` and `n` do nothing on it, only you answer it and only once, and your answer allows nothing. It holds no secret and neither does your answer, which is cleared of them first. A question from a run that read content from outside may be asked too, and says so where you answer.
 - **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow. A bot is told its teammates by name, without the `@`, and that writing `@name` asks for that bot's work and puts a request in front of you, so a plain name is how it only talks about one. Written on a card, the request is asked there and, once you approve it, answered there; it never makes the run the card's own. In a roll call (§6.2) a mention is text and asks for nothing.
 
 ---
@@ -390,7 +391,7 @@ There is one rule for workspaces:
 ### 7.2 States
 
 ```text
-proposed → queued → running ⇄ waiting (permission · gate · budget · provider · go_on)
+proposed → queued → running ⇄ waiting (permission · gate · budget · provider · go_on · you)
                        → completed | failed | cancelled
 proposed → rejected                  (can't be resumed; it takes a new request)
 running  → suspended                 (daemon shutting down cleanly; resumes by itself)
@@ -403,6 +404,8 @@ running  → interrupted               (daemon died; you resume or discard)
 - **Off:** it asks you first (`waiting: go_on`). All that ask are one item in Waiting, where `y` lets them go on; for one on a card `y` does on the opened card, and `forge run resume` does for any. Switching it on lets them go on too.
 
 The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in a factory. A bot's session and a paired phone can neither read nor change it. A file that doesn't read counts as off. Routines that come due meanwhile keep their own rules.
+
+`waiting: you` is a question of the bot's own to you (§5.5).
 
 A run waiting for you holds no slot.
 
@@ -747,6 +750,7 @@ Method groups (`group.verb`, paginated lists):
 | shell | record (your `!` command and output, run by the client) |
 | run | propose, start, list, get, steps, cancel, resume, discard |
 | approval | list, get, resolve (with scope and an edited command, or words with a no) |
+| question | answer (a bot's question to you, with one of its choices or your words, §5.5) |
 | bot | list, get, create, update, permissions.get, permissions.set |
 | memory | list, search, create, update, delete |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |
@@ -773,7 +777,7 @@ Nine crates, not sixteen:
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, schema hashing | core |
-| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
+| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions to bots and to you (`ask_you`), proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
 | `forge-phone` | the connection between a phone and a Mac: TLS 1.3 with both keys pinned, the pairing code, the relay's frames, the bytes an answer signs; the same code in the app | rustls; nothing in Forge |
 | `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
@@ -1110,7 +1114,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `file_changes(id, run_id, project, path, op, before_hash, after_hash, at)`
 - `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
 - `run_grants(run_id, rule_json)`
-- `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention|done, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
+- `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention|done|question, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`

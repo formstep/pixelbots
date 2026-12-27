@@ -82,6 +82,7 @@ mod tests {
                 missed: None,
             })),
             answer: None,
+            said: None,
             created_at_ms: 0,
         }
     }

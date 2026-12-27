@@ -9,6 +9,7 @@
 //! step (it never started). The next drive runs the last kind, and tells the
 //! session about the second instead of running it again.
 
+mod asks_you;
 mod board;
 mod gate;
 mod mcp;
@@ -625,7 +626,7 @@ impl Agent {
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
-                Access::Own | Access::ProjectFiles => true,
+                Access::Own | Access::ProjectFiles | Access::You => true,
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
             })

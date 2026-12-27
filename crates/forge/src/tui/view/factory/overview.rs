@@ -148,7 +148,11 @@ fn waits(why: Option<WaitReason>) -> &'static str {
         Some(WaitReason::GoOn) => CAN_GO_ON,
         Some(WaitReason::Start) => "Claude Code doesn't start",
         Some(
-            WaitReason::Permission | WaitReason::Gate | WaitReason::Budget | WaitReason::Question,
+            WaitReason::Permission
+            | WaitReason::Gate
+            | WaitReason::Budget
+            | WaitReason::Question
+            | WaitReason::You,
         )
         | None => "asks you",
     }

@@ -93,6 +93,7 @@ fn a_run_that_waits_says_what_for() {
         (Some(WaitReason::Permission), "asks you"),
         (Some(WaitReason::Gate), "asks you"),
         (Some(WaitReason::Budget), "asks you"),
+        (Some(WaitReason::You), "asks you"),
         // Another bot's answer: it's at work, as everywhere.
         (Some(WaitReason::Question), "12 min"),
         (Some(WaitReason::Provider), "waits for Claude"),

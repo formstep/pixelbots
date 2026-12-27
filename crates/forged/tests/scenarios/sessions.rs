@@ -4,10 +4,11 @@
 //! while a call waits for you goes on in a new one once you answer.
 
 use crate::harness::{
-    Daemon, MAIN, event, events, next_ask, post, resolve, resume_note, run_detail,
+    Daemon, MAIN, approvals, event, events, next_ask, next_ask_id, post, resolve, resume_note,
+    run_detail,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, RunStatus, StepKind, code, method};
+use forge_proto::{ApprovalKind, GrantScope, RunStatus, StepKind, code, method};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -127,6 +128,8 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::APPROVAL_RESOLVE,
             json!({ "id": ask, "answer": "deny", "words": "push to main" }),
         ),
+        // Nor does it answer what it asked you itself.
+        (method::QUESTION_ANSWER, json!({ "id": ask, "choice": 1 })),
         (method::PROPOSAL_GET, json!({ "id": ask })),
         (
             method::PROPOSAL_EDIT,
@@ -387,6 +390,47 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
         .filter(|s| s.kind == StepKind::ToolCall)
         .count();
     assert_eq!(commands, 1);
+}
+
+/// One question at a time: a second asks nothing while the first waits, and
+/// is told to wait. Any other call waits its turn, as beside a permission.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_question_waits_asks_no_second() {
+    let question = json!({ "about": "the day", "question": "Ship on friday?" });
+    let d = Daemon::start([
+        FakeTurn::call("", "ask_you", &question),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer ship it").await;
+    let ask = next_ask_id(&mut notes, ApprovalKind::Question).await;
+    let run_id = run_detail(&client, 1).await.run.id;
+    let config = d.session_dir(&run_id).join("mcp.json");
+    let config = std::fs::read_to_string(config).expect("its config");
+    let config: Value = serde_json::from_str(&config).expect("JSON");
+    let token = &config["mcpServers"]["forge"]["env"]["FORGE_SESSION_TOKEN"];
+    let mut session = Raw::connect(d.socket()).await;
+    session.hello(token.as_str()).await;
+    for (tool, arguments, told) in [
+        (
+            "ask_you",
+            question,
+            "Nothing was asked: you already asked; wait for the answer.",
+        ),
+        (
+            "save_memory",
+            json!({ "text": "Fridays." }),
+            "Not run: another call of yours waits for an answer; make this one after it.",
+        ),
+    ] {
+        let call = json!({ "name": tool, "arguments": arguments });
+        let reply = session.call(method::TOOL_CALL, call).await;
+        assert_eq!(reply["result"]["text"], told, "{tool}");
+        assert_eq!(reply["result"]["is_error"], true, "{tool}");
+    }
+    let open: Vec<u64> = approvals(&client).await.iter().map(|a| a.id).collect();
+    assert_eq!(open, [ask]);
 }
 
 /// `forged mcp` speaks MCP's tool methods and nothing else: what isn't
