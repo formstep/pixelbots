@@ -51,7 +51,7 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 | Moving, making or editing a card | Ask a bot. A phone may write on a card |
 | Switching a routine, starting one now, resuming or discarding a run | The Mac. A phone may stop a run (`run.cancel`) |
 | Files, git, memory, the event log, connections, slash commands, the `!` shell | The Mac |
-| Searching cards (`card.search`) and Knowledge (`artifact.list`, `artifact.get`) | Not used yet, though a phone may call them. A project's cards are one short list |
+| Searching cards (`card.search`) and Knowledge (`artifact.list`, `artifact.get`) | The Mac. A phone may not call them: each joins its list with the card that shows it (R§5.4). A project's cards are one short list |
 | An iPad layout, landscape, widgets, a share extension, a watch | Later. The app is for iPhone, upright |
 | Other languages than English | Every word the app says is in a string catalog, so it can be translated later |
 
@@ -118,15 +118,15 @@ rules to hold (R§14, point 9). Where each is used here:
 | `image.put`, `image.get`, `pictures` on a message (R§8) | [§5.4](#54-the-message-field), [§5.5](#55-a-picture) |
 | `phone.push`, what a notification holds and when one is sent (R§9) | [§11](#11-notifications) |
 
-**The methods the app calls,** all on ADR 42's list as ADR 46 changed it: `session.hello`,
+**The methods the app calls** are the phone's list, `forge_proto::phone` (R§5.4): `session.hello`,
 `session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
 `channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
-`routine.history`, `usage.summary`, `approval.list`, `approval.get`, `image.get`; and the writes
-`channel.post`, `image.put`, `question.answer`, `run.cancel`, `approval.resolve`, `phone.push`.
+`routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`; and
+the writes `channel.post`, `run.cancel`, `approval.resolve`. `image.get`, `image.put`,
+`question.answer` and `phone.push` join it with the step that builds each.
 `channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
 name, a card as `#62`, `all` for the factory's chat. A test reads every method name out of the app's sources and
-fails on one that isn't on the list ([§12.1](#121-what-runs-where)). R§5.4 still has the list of
-before ADR 46.
+fails on one that isn't on the list ([§12.1](#121-what-runs-where)).
 
 ---
 
@@ -680,8 +680,8 @@ lines about a broken connection aren't here ([§16](#16-what-was-asked-of-adr-42
 | `needed you`: how often today, and how fast you answered | `asks`, `answered_in_ms` |
 | `went wrong`: how many of today's runs failed | `failed` |
 
-- **`usage.limits` and `settings.get` aren't on a phone's list yet** (R§5.4). Until they are, the first part
-  shows on the made-up factory only and is left out on a real Mac.
+- **`usage.limits` and `settings.get` are on the phone's list for this page** (R§5.4). `settings.get` gives
+  `go_on_after_limit` and nothing else; a phone can't set it.
 - **The limits are the whole Mac's,** not the factory's. The account, its address and its plan never show.
 - **They have a time** in their label ("as of 10:02") once they're over 10 minutes old, when the last try to
   read them failed, and while the Mac is away. A limit whose reset has gone by since has no percent.
@@ -1212,8 +1212,8 @@ public protocol Link: Sendable {
   | Event's kind starts with | The store asks again for |
   |---|---|
   | `message.` | the newest page of that chat (`channel.history`), if it's open; else it marks the chat as having something new. `project.list`, if it's a quiet project's: it's one no more |
-  | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)) |
-  | `approval.` | `approval.list` and `project.list`, whose `waits` it changes |
+  | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)); `board.show` of each board and `card.show` of the card on screen, which may stand otherwise |
+  | `approval.` | `approval.list` and `project.list`, whose `waits` it changes; `board.show` and `card.show` as for `run.`: "didn't come in" ends with such an event alone |
   | `card.` | `board.show` of that card's project; `project.list`, whose `open` it changes; `card.show` if that card is on screen |
   | `project.` | `project.list` and `board.list`. R§5.6 doesn't send a phone these yet: until it does, a new project shows with the next of the others |
   | `routine.` | `routine.list` |
@@ -1599,7 +1599,7 @@ unlocked, connected and loaded:
 
 | Where | What | How |
 |---|---|---|
-| **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on ADR 42's list, as ADR 46 changed it; the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
+| **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on the phone's list (R§5.4); the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: the test starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude`, and a relay from `forge_testkit` | `apps/ios/scripts/test.sh live` |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
