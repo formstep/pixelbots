@@ -1,6 +1,5 @@
 //! What a run is asked, in Forge's words: a routine's instruction, a
-//! workflow's step, a bot's setup, another bot's question or request, a
-//! roll call. What
+//! workflow's step, another bot's question or request, a roll call. What
 //! others wrote is fenced in it as data (spec §16.1).
 
 use super::{fenced, untrusted, whereabouts};
@@ -26,29 +25,6 @@ pub fn automated(routine: &Routine, told: &str, given: Option<&str>, place: &str
     text.push_str("\n\nWhat to do, as the routine says:\n");
     text.push_str(&routine.instruction);
     text
-}
-
-/// What a bot's setup run is asked (spec §6.3, ADR 23): to follow its
-/// setup skill and interview you, one question at a time, and to say with
-/// `finish_setup` when it's done.
-pub fn setup(skill: &forge_core::Slug) -> String {
-    format!(
-        "forge: Your setup starts now: you were added to this factory, and the person who added \
-         you started your setup. Read your `{skill}` skill with read_skill and follow it. Ask \
-         them one question at a time, here in your chat, and end your reply with the question; \
-         each answer starts your next run here. When you've learned what the skill asks, call \
-         finish_setup and tell them what you learned."
-    )
-}
-
-/// What a run your answer started in a bot's chat is told while its setup
-/// is open: it's still interviewing you.
-pub fn setup_again(skill: &forge_core::Slug) -> String {
-    format!(
-        "forge: Your setup is still open, and this is their answer. Go on as your `{skill}` \
-         skill says (read_skill reads it again): ask your next question, one at a time, or, \
-         once you've learned what it asks, call finish_setup and tell them what you learned."
-    )
 }
 
 /// What a workflow step's run is asked (spec §9.2): which step of which

@@ -610,7 +610,7 @@ pub(crate) mod tests {
     fn resume_without_a_run_resumes_the_interrupted_run_in_this_chat() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![
-            run(3, "@developer", RunStatus::Interrupted),
+            run(3, "shop", RunStatus::Interrupted),
             run(2, "all", RunStatus::Interrupted),
         ]));
         type_text(&mut app, "/resume");

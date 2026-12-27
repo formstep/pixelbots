@@ -329,7 +329,7 @@ mod tests {
             ("y", Box::new(key(KeyCode::Char('y')))),
             ("n", Box::new(key(KeyCode::Char('n')))),
             ("esc", Box::new(key(KeyCode::Esc))),
-            ("another chat", Box::new(|app| drop(app.open("@qa")))),
+            ("another chat", Box::new(|app| drop(app.open("all")))),
             (
                 "another screen",
                 Box::new(|app| drop(app.show(Screen::Factory, Focus::Navigating))),

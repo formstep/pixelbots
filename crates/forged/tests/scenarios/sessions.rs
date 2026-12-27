@@ -258,9 +258,6 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::TEMPLATE_UPDATE, json!({ "name": "retro" })),
         (method::STARTER_SUGGEST, json!({ "folder": "/" })),
         (method::STARTER_ADD, json!({ "bots": ["developer"] })),
-        (method::SETUP_LIST, Value::Null),
-        (method::SETUP_START, json!({ "bot": "developer" })),
-        (method::SETUP_LATER, json!({ "bot": "developer" })),
         // Its pages are read under its rules, not as you.
         (
             method::READER_READ,

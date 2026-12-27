@@ -62,7 +62,7 @@ pub(super) mod tests {
         assert_eq!(app.readers_here(), 3, "docs, lead and qa");
         app.open("ops");
         assert_eq!(app.readers_here(), 1, "lead");
-        app.open("@lead");
+        app.open("shop");
         assert_eq!(app.readers_here(), 0);
     }
 }

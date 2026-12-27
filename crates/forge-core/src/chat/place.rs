@@ -7,7 +7,8 @@ use super::LEAD_CHAT;
 use crate::Slug;
 use std::fmt;
 
-/// A place to write in, by its name: `all`, `csv-export`, `#80` or `@qa`.
+/// A place where something is written, by its name: `all`, `csv-export`,
+/// `#80` or, of before, `@qa`.
 ///
 /// The four can't be taken for each other: a project's name is a [`Slug`],
 /// which starts with a letter, and none is called `all`
@@ -21,8 +22,10 @@ pub enum Place<'a> {
     Project(&'a str),
     /// A card, by its number.
     Card(i64),
-    /// Another bot's own chat. The lead's id here names [`Place::Lead`],
-    /// which is [`Team::place`](crate::config::Team::place)'s to say.
+    /// The chat you had with this bot alone, from before such chats were
+    /// over (ADR 51): what was said there is kept, and nothing new is
+    /// written in one. The lead's id here names [`Place::Lead`], which is
+    /// [`Team::place`](crate::config::Team::place)'s to say.
     Bot(&'a str),
 }
 

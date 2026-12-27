@@ -70,6 +70,8 @@ mod github;
 mod harness;
 #[path = "scenarios/held.rs"]
 mod held;
+#[path = "scenarios/ignored_setup.rs"]
+mod ignored_setup;
 #[path = "scenarios/installing.rs"]
 mod installing;
 #[path = "scenarios/knowledge.rs"]
@@ -110,6 +112,8 @@ mod move_cards;
 mod move_sets_off;
 #[path = "scenarios/moved_routines.rs"]
 mod moved_routines;
+#[path = "scenarios/no_bot_chats.rs"]
+mod no_bot_chats;
 #[path = "scenarios/no_with_words.rs"]
 mod no_with_words;
 #[path = "scenarios/not_arriving.rs"]
@@ -188,8 +192,6 @@ mod secret_asks;
 mod secrets;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
-#[path = "scenarios/setups.rs"]
-mod setups;
 #[path = "scenarios/shared_folder.rs"]
 mod shared_folder;
 #[path = "scenarios/shell.rs"]

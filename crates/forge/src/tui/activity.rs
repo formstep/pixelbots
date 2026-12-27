@@ -160,6 +160,7 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
             };
             ("read", part.to_string())
         }
+        // Of a run from when bots had setups (ADR 23): no bot has it now.
         "finish_setup" => ("finish", "setup".to_string()),
         other => match other.split_once("__") {
             Some((server, tool)) => ("call", format!("{server} {tool} {on}")),

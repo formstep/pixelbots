@@ -20,7 +20,6 @@ use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
 use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
-use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
 use crate::cmd::{admin, mcp};
 use crate::launch;
@@ -33,9 +32,8 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
-    SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
-    SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
-    TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
+    SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams, StarterSuggestParams,
+    TemplateInstallParams, TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -109,7 +107,6 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
-        Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadUsageOf(project) => Msg::UsageOf {
@@ -236,7 +233,6 @@ async fn call(
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
-        Request::Setup(call) => Msg::Setup(setup(client, factory, call).await),
     }))
 }
 
@@ -405,25 +401,6 @@ async fn knowledge(
             Ok(KnowledgeMsg::Shown { id, text })
         }
     }
-}
-
-/// A call for `/setup`; what forged refused is said as it said it.
-async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
-    let reply = match call {
-        SetupCall::List => client
-            .call(method::SETUP_LIST, SetupListParams { factory })
-            .await
-            .map(SetupMsg::Listed),
-        SetupCall::Start(bot) => client
-            .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
-            .await
-            .map(|_| SetupMsg::Started),
-        SetupCall::Later(bot) => client
-            .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
-            .await
-            .map(SetupMsg::Listed),
-    };
-    reply.unwrap_or_else(|e| SetupMsg::Failed(forge::text::clean(&e.to_string())))
 }
 
 /// A call for first launch's form. The folder you're in goes with each
@@ -779,7 +756,7 @@ mod tests {
             Msg::NoRefused { no: kept, .. } if kept == no
         ));
         let from_a_page = Outgoing {
-            channel: "@lead".into(),
+            channel: "all".into(),
             text: "split it".into(),
             about: Some(About::Knowledge),
             bot: None,

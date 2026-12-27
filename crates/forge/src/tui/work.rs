@@ -280,12 +280,6 @@ impl App {
         (!items.is_empty()).then(|| items.swap_remove(at.unwrap_or(0)))
     }
 
-    /// Light the row `run` is on, if it has one.
-    pub(super) fn light_run(&mut self, run: u64) {
-        let card = self.run_numbered(run).and_then(|run| run.card);
-        self.work.selected = Some(card.map_or(Item::Run(run), Item::Card));
-    }
-
     /// Go `by` rows down the list, or up.
     pub(super) fn step_work(&mut self, by: isize) {
         let mut items = self.work_items();
@@ -322,29 +316,13 @@ impl App {
         Vec::new()
     }
 
-    /// The chat `run` is in; none if it's the one you had with a bot alone,
-    /// which has no page any more.
-    fn chat_of_run(&self, run: u64) -> Option<&str> {
-        let chat = self.run_numbered(run)?.channel.as_str();
-        (!chat.starts_with('@')).then_some(chat)
-    }
-
-    /// Whether `⏎` opens anything on what the keys are on.
-    pub fn work_opens(&self) -> bool {
-        match self.work_lit() {
-            Some(Item::Card(_) | Item::Done(_)) => true,
-            Some(Item::Run(run)) => self.chat_of_run(run).is_some(),
-            None => false,
-        }
-    }
-
     /// `⏎`: the card, the chat a run without one is in, or the rest of what's
     /// done, with the keys on the first of those.
     fn open_work(&mut self) -> Vec<Effect> {
         match self.work_lit() {
             Some(Item::Card(card)) => self.open_card(card),
             Some(Item::Run(run)) => {
-                let chat = self.chat_of_run(run).map(String::from);
+                let chat = self.run_numbered(run).map(|run| run.channel.clone());
                 chat.map_or_else(Vec::new, |chat| self.go_to_chat(&chat, Focus::Navigating))
             }
             Some(item @ Item::Done(_)) => {

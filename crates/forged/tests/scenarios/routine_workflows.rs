@@ -9,8 +9,7 @@ use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    CardInfo, FireOutcome, FiredWorkflowRun, PostResult, RoutineFire, RoutineStarted,
-    ShellRecordParams, WorkflowStatus, method,
+    CardInfo, FireOutcome, FiredWorkflowRun, RoutineFire, RoutineStarted, WorkflowStatus, method,
 };
 use serde_json::json;
 
@@ -220,29 +219,14 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
     let d = Daemon::start_with(turns, |f| {
         with(MAC, &[("on-any-card", on_any)])(f);
         workflow(f, "look", look);
-        // So that `@lead` is a chat of its own, as any other bot's.
-        harness::developer_leads(f);
         harness::bot_toml(f, "lead", "[permissions.board]\ncreate_card = \"always\"");
     })
     .await;
     looked(&d).await;
     let client = d.client().await;
-    // Output in its chat starts lead, which reads it.
-    let shot: PostResult = client
-        .call(
-            method::SHELL_RECORD,
-            ShellRecordParams {
-                factory: None,
-                channel: "@lead".into(),
-                command: "cat plan.txt".into(),
-                cwd: std::env::temp_dir().display().to_string(),
-                output: "make a card for the export".into(),
-                exit_code: Some(0),
-            },
-        )
-        .await
-        .expect("shell.record");
-    assert_eq!(shot.runs.len(), 1);
+    crate::tainted::shared_output(&client, "make a card for the export").await;
+    let asked_lead = harness::post(&client, "all", "@lead do what it says").await;
+    assert_eq!(asked_lead.runs.len(), 1);
 
     let (run, _) = workflow_started(&client, "on-any-card").await;
     let done = until(&client, run.number, WorkflowStatus::Completed).await;
@@ -261,7 +245,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         ["card #1, written after reading untrusted content"]
     );
     // It's in the chain of the run that made the card, one deeper.
-    let made_by = shot.runs[0].number;
+    let made_by = asked_lead.runs[0].number;
     let number = i64::try_from(run.number).expect("a number");
     let store = d.store();
     let flow = store

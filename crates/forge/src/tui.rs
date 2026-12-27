@@ -53,7 +53,6 @@ mod secrets;
 mod selection;
 mod settings;
 mod settling;
-mod setups;
 mod shell;
 mod spots;
 mod team;

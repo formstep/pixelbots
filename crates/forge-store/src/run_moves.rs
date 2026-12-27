@@ -146,7 +146,7 @@ mod tests {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: WorkspaceKind::None,
-            started_by: StartedBy::Setup,
+            started_by: StartedBy::Message("asked"),
             config_snapshot: "snap",
             budget_tokens: 1000,
             project: "shop",

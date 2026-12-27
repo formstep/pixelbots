@@ -29,11 +29,12 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
-use super::page_prompt::{About, PagePrompt, Said};
+use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
 use super::project_files::ProjectFiles;
 use super::projects::Projects;
 use super::routines::RoutinesTab;
+use super::saying_no::WordsWent;
 pub use super::screens::{Part, Screen};
 use super::secrets::SecretsPage;
 use super::selection::Selection;
@@ -130,10 +131,9 @@ pub struct App {
     pub(super) drafts: Drafts,
     /// What the prompt under a page keeps besides what you write.
     pub(super) page_prompt: PagePrompt,
-    /// Where the words of a no went that has no ask any more, and what the
-    /// prompt's rule says of it, unless that place is in view: kept until
-    /// it's said.
-    pub(super) words_went: Option<(String, Said)>,
+    /// What the prompt's rule has yet to say of the words of nos that have no
+    /// ask any more.
+    pub(super) words_went: WordsWent,
     /// Whether you've hidden the prompt: then it's drawn only while you
     /// write in it or it has something to say.
     pub prompt_off: bool,
@@ -235,7 +235,7 @@ impl Default for App {
             composer: Composer::default(),
             drafts: Drafts::default(),
             page_prompt: PagePrompt::default(),
-            words_went: None,
+            words_went: WordsWent::default(),
             prompt_off: false,
             recalled: None,
             place: Place::default(),
@@ -373,7 +373,6 @@ impl App {
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
-            Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { message, answer } => self.previewed(message, answer),
             Msg::Posted { message, answer } => self.posted(message, answer),
@@ -563,6 +562,7 @@ impl App {
     /// keys are the page's again.
     pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
         self.keep_plan(&message);
+        self.words_went.posted();
         self.composer.take();
         if message.about.is_some() {
             self.put_keys(Focus::Within);
@@ -586,6 +586,8 @@ impl App {
             (None, Ok(posted)) => self.posted_from_chat(&message, &posted),
             (None, Err(why)) => self.not_posted(message, why),
         }
+        let says = self.page_said().cloned();
+        self.words_went.replied(says);
         Vec::new()
     }
 

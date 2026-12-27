@@ -20,7 +20,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use forge_core::authz::Authorization;
 use forge_core::chat::{Place, Visibility, card_refs};
-use forge_core::config::{Bot, Factory};
+use forge_core::config::Factory;
 use forge_core::conversation::{ChatMessage, Role};
 use forge_core::run::{RunMode, RunStatus};
 use forge_store::cards::{Authors, Card};
@@ -69,10 +69,10 @@ pub async fn start(
         return Ok(conversation);
     }
     let (asked, projects) = (run.clone(), host.projects());
-    let reader = Reader {
-        member: reads(factory, &projects, &run.bot, &run.channel),
-        may_be_setup: run.authorization == Authorization::YouConfirmed
-            && crate::setups::may_be_part(factory.team(), run),
+    let reader = if reads(factory, &projects, &run.bot, &run.channel) {
+        Reader::Member
+    } else {
+        Reader::OnlyAsked
     };
     let read = host
         .store
@@ -80,9 +80,9 @@ pub async fn start(
         .await?;
     let secrets = redaction::for_factory(daemon, host).await;
     let overview = overview::opening(daemon, host, factory, run, &secrets).await?;
-    let bot = loaded.bot(&run.bot)?;
-    let mut first = read.first(run, &projects, bot, overview);
+    let mut first = read.first(run, &projects, overview);
     if run.mode == RunMode::RollCall {
+        let bot = loaded.bot(&run.bot)?;
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
         let known = context::at_work(host, factory, id, now_ms, &secrets).await?;
         let asked = context::roll_call(&run.channel, &known.text);
@@ -124,23 +124,20 @@ struct Read {
     /// The card it's asked on and those the message that started it names,
     /// each with who wrote its title and description.
     cards: Vec<(Card, Authors)>,
-    /// Whether it goes on with its bot's open setup (ADR 23).
-    in_setup: bool,
 }
 
-/// What the factory says of a run where it's asked.
-#[derive(Clone, Copy)]
-struct Reader {
-    /// Whether its bot [`reads`] what's said there.
-    member: bool,
-    /// Whether it's your answer to its bot, which goes on with a setup of
-    /// the bot's that's open.
-    may_be_setup: bool,
+/// What a run's bot reads where it's asked, as [`reads`] says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// What's said there.
+    Member,
+    /// Only the message that asked it.
+    OnlyAsked,
 }
 
 impl Read {
     fn of(conn: &Connection, run: &Run, reader: Reader) -> Result<Self, StoreError> {
-        let member = reader.member;
+        let member = reader == Reader::Member;
         let trigger = run
             .trigger_message
             .as_deref()
@@ -160,29 +157,20 @@ impl Read {
             _ => Vec::new(),
         };
         let history = with_asking(asking(&run.channel, trigger.as_ref()), recent);
-        let in_setup = reader.may_be_setup && crate::setups::open_for(conn, &run.bot)?;
         Ok(Self {
             cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,
             history,
-            in_setup,
         })
     }
 
-    /// What `run` of `bot` starts from besides what's in every opening: what
-    /// it reads, what it's asked and, for the factory's lead, its `overview`.
-    fn first(
-        self,
-        run: &Run,
-        projects: &Projects,
-        bot: &Bot,
-        overview: Option<ChatMessage>,
-    ) -> First {
+    /// What `run` starts from besides what's in every opening: what it
+    /// reads, what it's asked and, for the factory's lead, its `overview`.
+    fn first(self, run: &Run, projects: &Projects, overview: Option<ChatMessage>) -> First {
         let Self {
             trigger,
             mut history,
             cards,
-            in_setup,
         } = self;
         // A bot's request you approved is given fenced (below), and only
         // so: in the history too, it would read as the bot's plain words.
@@ -209,17 +197,11 @@ impl Read {
             after.push(ChatMessage::user(context::requested(&m.author, &m.text)));
             sources.extend(trust::of_messages([m]));
         }
-        // Told again that its setup is open (ADR 23).
-        let setup = bot.config.setup.as_ref().filter(|_| in_setup);
-        if let Some(setup) = setup {
-            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
-        }
         First {
             overview,
             history,
             after,
             sources,
-            told_setup: setup.is_some(),
             request: trigger.map(|m| m.text).unwrap_or_default(),
         }
     }
@@ -236,8 +218,6 @@ struct First {
     after: Vec<ChatMessage>,
     /// What in `after` taints the run.
     sources: Vec<String>,
-    /// Whether it was told its setup is still open.
-    told_setup: bool,
     /// The text of the message that started it, if one did: what its
     /// memories are searched by.
     request: String,
@@ -260,9 +240,6 @@ impl First {
         }
         opening.read(self.sources);
         let conversation = opening.begin(tx, run)?;
-        if self.told_setup {
-            forge_store::setups::told(tx, &run.bot, &run.id)?;
-        }
         runs::set_status(tx, &run.id, RunStatus::Running, None, None)?;
         Ok(conversation)
     }
@@ -359,7 +336,7 @@ mod tests {
             ("export", &["developer", "lead"]),
             ("shop", &["lead"]),
             ("#1", &["developer", "lead", "qa"]),
-            ("@qa", &["qa"]),
+            ("@qa", &[]),
             // A channel of before, which is no project.
             ("retro", &[]),
         ] {
@@ -421,11 +398,7 @@ mod tests {
                     ..new_run(id, "developer", "all")
                 };
                 let run = runs::insert(tx, new)?;
-                let reader = Reader {
-                    member: true,
-                    may_be_setup: false,
-                };
-                let read = Read::of(tx.conn(), &run, reader)?;
+                let read = Read::of(tx.conn(), &run, Reader::Member)?;
                 Ok::<_, StoreError>(read.history.into_iter().map(|m| m.id).collect::<Vec<_>>())
             };
             Ok([read_by("a", "hidden")?, read_by("b", "shared")?])

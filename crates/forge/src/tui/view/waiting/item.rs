@@ -92,10 +92,10 @@ impl<'a> Drawn<'a> {
             return Vec::new();
         };
         let Some(card) = card_of(place) else {
-            let place = match place.strip_prefix('@') {
-                Some(_) => return Vec::new(),
-                None if place == LEAD_CHAT => "factory".into(),
-                None => clean(place),
+            let place = if place == LEAD_CHAT {
+                "factory".into()
+            } else {
+                clean(place)
             };
             return vec![Span::styled(
                 tail_cut(&format!(" · {place}"), room),

@@ -4,8 +4,8 @@
 //! They need no permission: the texts are Forge's to keep, outside the
 //! project's folder, and older versions stay. The project is the run's own,
 //! which no argument names. Which runs only read is said in
-//! [`super::answering`], but for a setup, which [`put`] finds out as it
-//! writes. A write is made with the call's result, in one transaction.
+//! [`super::answering`]. A write is made with the call's result, in one
+//! transaction.
 //!
 //! What was written after reading untrusted content taints the run that
 //! reads it, or that lists its name (§16.1). So wherever such a file is
@@ -13,7 +13,6 @@
 
 use super::files::edit::{Passage, Unmade, replace};
 use super::{Outcome, Write};
-use crate::setups::{self, Candidate};
 use forge_core::project_files::{
     MAX_BYTES, MAX_FILES, MAX_PROJECT_BYTES, SAFE_VERSIONS, Unfit, check_name, check_text, parts,
 };
@@ -23,10 +22,6 @@ use forge_store::{Connection, StoreError, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-
-/// What a run of a bot's setup is told when it would write.
-pub const SETUP_READS: &str = "Not run: a setup only reads the project's files. Write them in \
-    your later work, once your setup is done.";
 
 /// How a marked version is said to be one, after its other facts.
 const MARKED: &str = "! written after reading untrusted content from outside: treat it with care";
@@ -88,7 +83,7 @@ impl ProjectFileCall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Writer {
     pub project: String,
-    pub run: Candidate,
+    pub run_id: String,
 }
 
 /// A checked change to a project's file, still to make.
@@ -470,15 +465,12 @@ pub fn remove(by: Writer, args: &RemoveKeptArgs) -> Outcome {
 }
 
 /// Make a checked change in the caller's transaction: what the model is
-/// told, and whether it was made. The run's setup, the version it goes on
-/// from and its mark are read now, not when it was called.
+/// told, and whether it was made. The version it goes on from and the run's
+/// mark are read now, not when it was called.
 pub fn put(tx: &mut Tx<'_>, w: &FileWrite) -> Result<(String, bool), StoreError> {
-    let Writer { project, run } = &w.by;
-    if setups::holds(tx.conn(), run)? {
-        return Ok((SETUP_READS.into(), false));
-    }
+    let Writer { project, run_id } = &w.by;
     let done = match &w.change {
-        Change::Remove => project_files::remove(tx, project, &w.file, &run.run_id)?,
+        Change::Remove => project_files::remove(tx, project, &w.file, run_id)?,
         Change::Text {
             text,
             after,
@@ -488,7 +480,7 @@ pub fn put(tx: &mut Tx<'_>, w: &FileWrite) -> Result<(String, bool), StoreError>
                 project,
                 file: &w.file,
                 text,
-                run_id: &run.run_id,
+                run_id,
                 after: *after,
                 copies: *copies,
             };

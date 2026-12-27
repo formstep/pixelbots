@@ -40,8 +40,8 @@ use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
-/// A request to start a bot where it's asked: in the lead's chat, in a project, in
-/// its own chat or on a card, which says which project the run is for
+/// A request to start a bot where it's asked: in the lead's chat, in a
+/// project or on a card, which says which project the run is for
 /// ([`Workplaces::asked_in`]). A card's own run starts as [`crate::board`]
 /// says instead.
 #[derive(Debug, Clone, Copy)]
@@ -301,12 +301,6 @@ pub async fn run_ended(
     let goes_on = |run: &Run| run.workflow_run.is_some() || run.workspace == WorkspaceKind::Branch;
     if run.as_ref().is_some_and(goes_on) {
         daemon.workflows.notify_one();
-    }
-    if let Some(run) = &run
-        && let Err(e) = crate::setups::run_ended(daemon, host, run).await
-    {
-        tracing::error!(run = run.number, error = %e, "its setup's chat isn't told it ended");
-        failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
     if let Some(run) = &run
@@ -600,13 +594,12 @@ fn stopped_status(kind: StopKind, mode: RunMode) -> (RunStatus, Option<&'static 
 mod tests {
     use super::*;
     use crate::testing::{forged_with_factory, new_run};
-    use forge_store::{questions, setups};
+    use forge_store::questions;
 
-    /// The run of a setup ended, with two runs its questions started, the
-    /// second of which asked too. The store won't change the first nor the
-    /// one the second asked; the second is cancelled all the same and the
-    /// setup's chat is told. The first failure is said, and each is logged
-    /// once.
+    /// A run ended, with two runs its questions started, the second of which
+    /// asked too. The store won't change the first nor the one the second
+    /// asked; the second is cancelled all the same. The first failure is
+    /// said, and each is logged once.
     #[tokio::test]
     async fn what_fails_as_a_run_ends_doesnt_keep_the_rest_from_happening() {
         let (_home, daemon, host) = forged_with_factory().await;
@@ -614,13 +607,10 @@ mod tests {
         let to = log.clone();
         let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
         let _logging = tracing::subscriber::set_default(subscriber);
-        let chat = "@developer".to_string();
         let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
-            for channel in ["all", &chat] {
-                forge_store::channels::ensure(tx, channel, "factory")?;
-            }
-            let asker = runs::insert(tx, new_run("asker", "developer", &chat))?;
+            forge_store::channels::ensure(tx, "all", "factory")?;
+            let asker = runs::insert(tx, new_run("asker", "developer", "all"))?;
             let mut answer = |id, by: &Run, call| {
                 let new = NewRun {
                     started_by: StartedBy::Question(by),
@@ -633,7 +623,6 @@ mod tests {
             answer("first", &asker, "asker/1/0")?;
             let second = answer("second", &asker, "asker/1/1")?;
             answer("deep", &second, "second/1/0")?;
-            setups::started(tx, "developer", "asker")?;
             runs::set_status(tx, "asker", RunStatus::Cancelled, None, None)?;
             tx.conn().execute_batch(
                 "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id IN ('first', 'deep')
@@ -649,23 +638,16 @@ mod tests {
         assert!(stuck.contains("stuck"), "{stuck}");
         let logged = log.text();
         assert_eq!(logged.matches("stuck").count(), 2, "{logged}");
-        let (first, second, told) = host
+        let (first, second) = host
             .store
             .read(|c| {
                 let first = runs::get(c, "first")?.map(|run| run.status);
                 let second = runs::get(c, "second")?.map(|run| run.status);
-                let chat = messages::history(c, "@developer", None, 10)?;
-                Ok((first, second, chat))
+                Ok((first, second))
             })
             .await
             .expect("read");
         assert_eq!(first, Some(RunStatus::Queued), "the store kept it");
         assert_eq!(second, Some(RunStatus::Cancelled));
-        let told: Vec<&str> = told.iter().map(|m| m.text.as_str()).collect();
-        assert!(
-            told.iter()
-                .any(|text| text.contains("Its setup is still open")),
-            "{told:?}"
-        );
     }
 }
