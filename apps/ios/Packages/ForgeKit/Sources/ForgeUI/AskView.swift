@@ -309,6 +309,7 @@ private struct AnswerButton: View {
             .background(Paint.raised, in: .rect(cornerRadius: Space.control / 2))
             .contentShape(.rect(cornerRadius: Space.control / 2))
         }
+        .accessibilityLabel(Text(verbatim: isSigned ? "\(words), asks for Face ID" : words))
     }
 }
 

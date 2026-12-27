@@ -57,7 +57,7 @@ import Testing
                 "qa wants to run a command, shop · #85 Check the file in Excel",
                 "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
                 "as, you, on your Mac", "covers, this one call", "asked, 10:31",
-                "Allow once", "Deny", AskPage.cantYet,
+                "Allow once, asks for Face ID", "Deny, asks for Face ID", AskPage.cantYet,
                 "reviewer finished #80. Is it done?, shop · Refund a part of an order",
                 "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
                 "changed, src/refund.rs +84 −3\ntests/refund.rs +41 −2",
@@ -71,10 +71,10 @@ import Testing
             ])
         // An answer of this version isn't sent, and never looks as if it were.
         let on = heard.filter { $0.role == "AXButton" && $0.isOn }.map(\.label)
-        #expect(!on.contains("Allow once") && !on.contains("Deny") && !on.contains("Answer in words"))
+        #expect(!on.contains { $0.hasSuffix("asks for Face ID") } && !on.contains("Answer in words"))
         #expect(on.contains("Not yet"))
         // Each is as high as a finger wants it.
-        for one in heard where ["Allow once", "Deny", "Not yet"].contains(one.label) {
+        for one in heard where ["Allow once, asks for Face ID", "Deny, asks for Face ID", "Not yet"].contains(one.label) {
             #expect(one.frame.height == Space.control && one.frame.minX == Space.margin)
         }
     }
@@ -84,7 +84,7 @@ import Testing
     @Test func noAnswerIsPushed() async throws {
         let stage = try await stage(Demo().session)
         let (drawn, heard) = (try stage.picture(), try await stage.heard())
-        for label in ["Allow once", "Deny"] {
+        for label in ["Allow once, asks for Face ID", "Deny, asks for Face ID"] {
             let answer = try #require(heard.first { $0.label == label }).frame
             #expect(!drawn.has(.accentFill, in: answer) && !drawn.has(.bad, in: answer), "\(label)")
             #expect(!drawn.has(.text, in: answer), "off, so fainter than one that's on")
