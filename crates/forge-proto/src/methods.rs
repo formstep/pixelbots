@@ -347,9 +347,11 @@ pub struct ValidateResult {
     pub ok: bool,
     #[serde(default)]
     pub factory: Option<String>,
-    /// Why it doesn't load; of one that does, what its files say that Forge
-    /// ignores.
+    /// Why it doesn't load.
     pub issues: Vec<Issue>,
+    /// What the files of one that loads say that Forge ignores.
+    #[serde(default)]
+    pub ignored: Vec<Issue>,
 }
 
 // -------------------------------------------------------- you, bots, messages

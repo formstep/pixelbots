@@ -444,7 +444,7 @@ fn validated(r: &ValidateResult) -> Vec<String> {
     }
     let valid = format!("✓ {} is valid", clean(r.factory.as_deref().unwrap_or("")));
     let ignored = r
-        .issues
+        .ignored
         .iter()
         .map(|i| format!("! {}: {}", clean(&i.file), clean(&i.message)));
     std::iter::once(valid).chain(ignored).collect()
@@ -554,21 +554,30 @@ mod tests {
     /// What Forge ignores in a factory that loads isn't a problem of it.
     #[test]
     fn a_valid_factory_says_what_forge_ignores_in_it() {
-        let mut r = ValidateResult {
+        let issue = |message: &str| forge_proto::Issue {
+            file: "bots/qa/bot.toml".into(),
+            message: message.into(),
+        };
+        let valid = ValidateResult {
             ok: true,
             factory: Some("acme".into()),
-            issues: vec![forge_proto::Issue {
-                file: "bots/qa/bot.toml".into(),
-                message: "`[setup]` is ignored".into(),
-            }],
+            issues: Vec::new(),
+            ignored: vec![issue("`[setup]` is ignored")],
         };
-        let ignored = "bots/qa/bot.toml: `[setup]` is ignored";
         assert_eq!(
-            validated(&r),
-            ["✓ acme is valid".to_string(), format!("! {ignored}")]
+            validated(&valid),
+            [
+                "✓ acme is valid",
+                "! bots/qa/bot.toml: `[setup]` is ignored"
+            ]
         );
-        (r.ok, r.factory) = (false, None);
-        assert_eq!(validated(&r), [format!("× {ignored}")]);
+        let broken = ValidateResult {
+            ok: false,
+            factory: None,
+            issues: vec![issue("no name")],
+            ignored: Vec::new(),
+        };
+        assert_eq!(validated(&broken), ["× bots/qa/bot.toml: no name"]);
     }
 
     #[test]

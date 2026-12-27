@@ -38,7 +38,8 @@ async fn a_setup_in_a_bots_file_is_ignored_and_said_to_be() {
     let folder = json!({ "path": d.factory_path().display().to_string() });
     let checked: ValidateResult = call(&client, method::FACTORY_VALIDATE, folder).await;
     assert!(checked.ok, "{checked:?}");
-    let [ignored] = checked.issues.as_slice() else {
+    assert_eq!(checked.issues, [], "it's no problem");
+    let [ignored] = checked.ignored.as_slice() else {
         panic!("{checked:?}");
     };
     assert!(format!("{}: {}", ignored.file, ignored.message).starts_with(IGNORED));
