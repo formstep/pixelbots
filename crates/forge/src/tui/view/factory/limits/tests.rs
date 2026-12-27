@@ -3,8 +3,9 @@
 use super::*;
 use crate::tui::after_limit::tests::{asks_you, goes_on};
 use crate::tui::app::Msg;
+use crate::tui::stands;
 use crate::tui::view::factory::tests::{acme, limits, local};
-use forge_proto::{LimitsRead, UsageLimits};
+use forge_proto::{LimitsRead, RunStatus, UsageLimits, WaitReason};
 use jiff::civil::{Date, date};
 
 /// As wide as the part is at 80 columns and at 60.
@@ -43,8 +44,7 @@ fn told(limits: Result<UsageLimits, String>) -> App {
 /// Makes this many of the runs wait for Claude.
 fn waits(app: &mut App, runs: usize) {
     for run in app.runs.iter_mut().skip(1).take(runs) {
-        run.status = RunStatus::Waiting;
-        run.wait_reason = Some(WaitReason::Provider);
+        stands::now(run, RunStatus::Waiting, Some(WaitReason::Provider));
     }
 }
 

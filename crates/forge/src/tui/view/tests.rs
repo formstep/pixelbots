@@ -96,6 +96,7 @@ pub(crate) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         description: "writes and fixes the code".into(),
         face: Face { shape: 0, hue: 0 },
         status,
+        standing: crate::tui::stands::bot(status),
         run,
         card: None,
         notes: 0,

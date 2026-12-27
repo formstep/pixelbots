@@ -11,7 +11,7 @@
 mod to_card;
 
 use super::board::missing;
-use super::{Failure, admitting, host, message_info, run_summary, wire};
+use super::{Failure, admitting, host, message_info, run_standing, run_summary, standing, wire};
 use crate::board::{self, Held, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -24,7 +24,8 @@ use forge_core::chat::{
     Chat, LEAD_CHAT, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
 };
 use forge_core::config::Factory;
-use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus};
+use forge_core::standing::Standing;
 use forge_proto::{
     BotInfo, BotStatus, Face, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
     PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
@@ -531,11 +532,7 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
             // call's: that would hide the bot's own work (spec §17.2).
             let mut newest = open.iter().rev();
             let current = newest.find(|r| r.bot == id && r.mode != RunMode::RollCall);
-            // A run waiting for another bot's answer is still at work.
-            let status = current.map(|r| match (r.status, r.wait_reason) {
-                (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
-                (status, _) => status,
-            });
+            let stands = current.map(run_standing);
             let face = loaded.face(&b.config.bot.id);
             BotInfo {
                 id: id.to_string(),
@@ -545,7 +542,8 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                     shape: face.shape,
                     hue: face.hue,
                 },
-                status: bot_status(status),
+                status: bot_status(stands),
+                standing: stands.map(standing),
                 run: current.map(|r| wire(r.number)),
                 card: current.and_then(|r| r.card).map(wire),
                 notes: notes
@@ -557,23 +555,15 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
         .collect())
 }
 
-/// What a bot shows, from the status of its newest open run.
-/// Ended, suspended and not-yet-confirmed runs leave the bot idle.
-fn bot_status(run: Option<RunStatus>) -> BotStatus {
-    match run {
-        Some(RunStatus::Queued) => BotStatus::Queued,
-        Some(RunStatus::Running) => BotStatus::Running,
-        Some(RunStatus::Waiting) => BotStatus::Waiting,
-        Some(RunStatus::Interrupted) => BotStatus::Interrupted,
-        None
-        | Some(
-            RunStatus::Proposed
-            | RunStatus::Completed
-            | RunStatus::Failed
-            | RunStatus::Cancelled
-            | RunStatus::Rejected
-            | RunStatus::Suspended,
-        ) => BotStatus::Idle,
+/// The status of a bot whose newest open run stands so, for the iPhone app
+/// until it reads that itself.
+fn bot_status(stands: Option<Standing>) -> BotStatus {
+    match stands {
+        None => BotStatus::Idle,
+        Some(Standing::Queued) => BotStatus::Queued,
+        Some(Standing::Working) => BotStatus::Running,
+        Some(Standing::Interrupted) => BotStatus::Interrupted,
+        Some(_) => BotStatus::Waiting,
     }
 }
 

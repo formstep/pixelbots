@@ -3,7 +3,8 @@
 use crate::arrivals::CardNews;
 use crate::notices::ApprovalNotice;
 use crate::status::{
-    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, Visibility, WaitReason,
+    BotStatus, CheckStatus, FactoryState, RunStatus, Standing, StepKind, StepStatus, Visibility,
+    WaitReason,
 };
 use serde::{Deserialize, Serialize};
 
@@ -404,7 +405,11 @@ pub struct BotInfo {
     pub name: String,
     pub description: String,
     pub face: Face,
+    /// The iPhone app's until it reads `standing`.
     pub status: BotStatus,
+    /// How its newest open run stands; `None` for a bot with none.
+    #[serde(default)]
+    pub standing: Option<Standing>,
     #[serde(default)]
     pub run: Option<u64>,
     /// The card that run works on, if it's one's.
@@ -578,6 +583,8 @@ pub struct RunSummary {
     pub status: RunStatus,
     #[serde(default)]
     pub wait_reason: Option<WaitReason>,
+    /// How it stands, of both.
+    pub standing: Standing,
     pub authorization: String,
     pub mode: String,
     pub created_at_ms: i64,

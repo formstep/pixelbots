@@ -16,10 +16,13 @@ use crate::tui::project::tests::{cards_of, forty, forty_cards};
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::settings::Setting;
 use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{noon, on};
 use crate::tui::view::tests::flat;
-use forge_proto::{BotStatus, CardWorkflowRun, RunStatus, RunSummary, WaitReason, WorkflowStatus};
+use forge_proto::{
+    BotStatus, CardWorkflowRun, RunStatus, RunSummary, Standing, WaitReason, WorkflowStatus,
+};
 use ratatui::crossterm::event::KeyCode;
 
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
@@ -75,6 +78,7 @@ fn stopped(why: WaitReason) -> App {
             workflow: "build-feature".into(),
             status: WorkflowStatus::Running,
             you_paused: false,
+            standing: Standing::Working,
         });
     }
     cards_of(&mut app, "shop", cards);
@@ -88,6 +92,7 @@ fn at_the_limit(resets_in: Option<i64>) -> App {
     app.now_ms = noon();
     let limited = RunSummary {
         wait_reason: Some(WaitReason::Provider),
+        standing: Standing::WaitsForClaude,
         limit_resets_at_ms: resets_in.map(|minutes| noon() + minutes * 60_000),
         ..run(83, "#83", RunStatus::Waiting)
     };
@@ -102,6 +107,7 @@ fn at_the_limit(resets_in: Option<i64>) -> App {
             "qa" => BotStatus::Running,
             _ => BotStatus::Idle,
         };
+        bot.standing = stands::bot(bot.status);
     }
     app.update(Msg::Bots(bots));
     app
@@ -113,7 +119,7 @@ fn factory() -> App {
     let mut app = on(&crate::tui::factory::Item::Usage, SIZES[2]);
     let mut runs = app.runs.clone();
     for run in runs.iter_mut().filter(|r| [151, 152].contains(&r.number)) {
-        (run.status, run.wait_reason) = (RunStatus::Waiting, Some(WaitReason::Provider));
+        stands::now(run, RunStatus::Waiting, Some(WaitReason::Provider));
     }
     runs.push(RunSummary {
         bot: "designer".into(),
@@ -125,7 +131,8 @@ fn factory() -> App {
     let mut bots = app.bots.clone();
     for bot in &mut bots {
         if bot.id == "developer" {
-            bot.status = forge_proto::BotStatus::Waiting;
+            bot.status = BotStatus::Waiting;
+            bot.standing = Some(Standing::WaitsForClaude);
         }
     }
     app.update(Msg::Bots(bots));
@@ -239,6 +246,18 @@ mod after_the_review_as_drawn {
                 assert_eq!(footer.contains("● "), table, "{width}: {footer}");
             }
         }
+    }
+
+    /// Held, a run says so as a workflow run does.
+    #[test]
+    fn a_paused_run() {
+        let mut app = factory();
+        let mut runs = app.runs.clone();
+        let run = runs.iter_mut().find(|run| run.number == 152);
+        stands::now(run.expect("listed"), RunStatus::Suspended, None);
+        app.update(Msg::Runs(runs));
+        app.open_part(Part::Overview);
+        says("a paused run", &mut app, &[" · paused"]);
     }
 
     #[test]

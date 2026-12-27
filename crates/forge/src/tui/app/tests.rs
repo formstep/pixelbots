@@ -384,6 +384,7 @@ fn frames_pass_only_while_something_moves() {
         description: String::new(),
         face: forge_proto::Face { shape: 0, hue: 0 },
         status,
+        standing: crate::tui::stands::bot(status),
         run: None,
         card: None,
         notes: 0,

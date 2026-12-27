@@ -15,7 +15,8 @@ use crate::routines::{commit, project};
 use crate::workflows::workflow;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, Ask, CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy, method,
+    ApprovalInfo, Ask, CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy,
+    Standing, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -348,6 +349,8 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
     let asked = shop.asks().await;
     let missed = done_ask(&asked).missed.as_ref().expect("why you're asked");
     assert!(missed.again);
+    let stands = async || card(&shop.client, 1).await.standing;
+    assert_eq!(stands().await, Some(Standing::DidntComeIn));
     assert_eq!(runs(&shop.client).await.len(), 2, "no third try");
     // A yes you take back leaves it at twice in a row.
     shop.checks(&["sleep 600"]).await;
@@ -363,6 +366,8 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
     no.expect("taken");
     let asked = shop.asks().await;
     assert_eq!(done_ask(&asked).missed, None);
+    let stands = card(&shop.client, 1).await.standing;
+    assert_eq!(stands, Some(Standing::Finished));
     shop.yes(&asked).await;
     let not = shop.not_in(1, 2).await;
     assert!(!not.again, "your words begin it anew");

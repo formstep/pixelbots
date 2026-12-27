@@ -15,10 +15,9 @@ use crate::tui::factory::has_ended;
 use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
-use forge::runs::waits_for_claude;
 use forge::text::{clean, tilde_home};
 use forge::when::{clock, date, day, lasted, near};
-use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
+use forge_proto::{RunDetail, RunStatus, RunSummary, Standing, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -116,8 +115,8 @@ fn time(app: &App, r: &RunSummary) -> String {
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
-    let look = forge::cards::look(r.status, r.wait_reason);
-    let status = if waits_for_claude(r.status, r.wait_reason) {
+    let look = forge::glyphs::standing(r.standing);
+    let status = if r.standing == Standing::WaitsForClaude {
         t.muted
     } else {
         t.text

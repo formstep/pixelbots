@@ -525,6 +525,7 @@ async fn waiting_pair(client: &Client) -> (u64, u64) {
     )
     .await;
     assert_eq!(ready.waits_for, [first.number]);
+    assert_eq!(ready.standing, Some(forge_proto::Standing::WaitsForCards));
     (waits.number, first.number)
 }
 

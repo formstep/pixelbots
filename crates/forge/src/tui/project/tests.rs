@@ -11,6 +11,7 @@ use crate::tui::messages::Place;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::places::Place as SidebarPlace;
 use crate::tui::projects::tests::{listed, project, shop};
+use crate::tui::stands;
 use crate::tui::view::tests::{bot, screen};
 use forge_proto::{Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::crossterm::event::KeyCode;
@@ -116,7 +117,7 @@ pub(crate) fn cards_of(app: &mut App, name: &str, cards: Vec<CardInfo>) {
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: name.into(),
         columns: five(),
-        cards: cards.into_iter().map(its).collect(),
+        cards: stands::cards(cards.into_iter().map(its).collect()),
     })));
 }
 

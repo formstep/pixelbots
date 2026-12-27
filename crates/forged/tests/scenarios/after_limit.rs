@@ -9,8 +9,8 @@ use forge::Client;
 use forge_core::conversation::ChatMessage;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    MacSettings, MessageInfo, Notification, RpcError, RunParams, RunStatus, RunSummary, WaitReason,
-    code, method,
+    MacSettings, MessageInfo, Notification, RpcError, RunParams, RunStatus, RunSummary, Standing,
+    WaitReason, code, method,
 };
 use serde_json::Value;
 use std::time::Duration;
@@ -48,14 +48,24 @@ async fn cancel(client: &Client, run: u64) {
     cancelled.expect("run.cancel");
 }
 
-/// How run `run` stands, and why if it waits.
-async fn stands(client: &Client, run: u64) -> (RunStatus, Option<WaitReason>) {
+/// How a run stands, of its status and why if it waits.
+type Stands = (RunStatus, Option<WaitReason>, Standing);
+
+async fn stands(client: &Client, run: u64) -> Stands {
     let run = run_detail(client, run).await.run;
-    (run.status, run.wait_reason)
+    (run.status, run.wait_reason, run.standing)
 }
 
-const WAITS: (RunStatus, Option<WaitReason>) = (RunStatus::Waiting, Some(WaitReason::Provider));
-const ASKS: (RunStatus, Option<WaitReason>) = (RunStatus::Waiting, Some(WaitReason::GoOn));
+const WAITS: Stands = (
+    RunStatus::Waiting,
+    Some(WaitReason::Provider),
+    Standing::WaitsForClaude,
+);
+const ASKS: Stands = (
+    RunStatus::Waiting,
+    Some(WaitReason::GoOn),
+    Standing::CanGoOn,
+);
 
 /// Start `runs` runs that each reach the limit.
 async fn reach_it(client: &Client, notes: &mut UnboundedReceiver<Notification>, runs: u64) {
@@ -117,7 +127,8 @@ async fn a_run_at_your_limit_goes_on_once_the_clock_says_it_reset() {
     reach_it(&client, &mut notes, 1).await;
     d.clock.sleep(PAST_THE_RESET);
     event(&mut notes, "run.completed", "run:1").await;
-    assert_eq!(stands(&client, 1).await, (RunStatus::Completed, None));
+    let ended = (RunStatus::Completed, None, Standing::Finished);
+    assert_eq!(stands(&client, 1).await, ended);
 }
 
 /// forged stops before the reset, and is there again before it or after it.

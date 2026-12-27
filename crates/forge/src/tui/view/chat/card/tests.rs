@@ -8,7 +8,8 @@ use crate::tui::card_page::tests::{
     BIG, SMALL, asks_for, at, at_work, change, detailed, in_backlog, resize, row_of, rows,
 };
 use crate::tui::keys::tests::{hint_line, press};
-use forge_proto::{CardRun, CardWorkflowRun, WaitReason};
+use crate::tui::stands;
+use forge_proto::{CardRun, CardWorkflowRun, RunStatus, WaitReason, WorkflowStatus};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
@@ -113,6 +114,7 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 workflow: "feature".into(),
                 status,
                 you_paused,
+                standing: stands::workflow(status, you_paused),
             });
         });
         assert_eq!(line, format!("✢ developer · {says}"));
@@ -131,12 +133,14 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 bot: "developer".into(),
                 status: RunStatus::Waiting,
                 wait_reason: Some(why),
+                standing: stands::run(RunStatus::Waiting, Some(why)),
             });
             card.workflow_run = Some(CardWorkflowRun {
                 number: 3,
                 workflow: "feature".into(),
                 status,
                 you_paused: false,
+                standing: stands::workflow(status, false),
             });
         });
         assert_eq!(line, format!("✢ developer · workflow feature{says}"));

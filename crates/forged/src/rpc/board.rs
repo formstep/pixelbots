@@ -12,27 +12,31 @@ pub(super) mod columns;
 mod works;
 
 use super::projects::missing as no_project;
-use super::{Failure, admitting, arrivals, host, run_status};
+use super::{Failure, admitting, arrivals, host, run_standing, run_status};
 use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use columns::Boards;
+use forge_core::approval::{ApprovalKind, ApprovalStatus, Ask};
+use forge_core::arrival::Missed;
 use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
+use forge_core::standing::{CardNow, Coming, Standing};
+use forge_core::workflow::WorkflowStatus;
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
     ALL, Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
     CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
-    CardSearchParams, CardWorkflowRun, FactoryParams, Set,
+    CardSearchParams, CardWorkflowRun, ComingNow, FactoryParams, Set, Starts,
 };
 use forge_store::card_arrivals::{self, Arrival};
 use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
 use forge_store::projects::Project;
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
-use forge_store::{Connection, StoreError, Tx, events, runs};
+use forge_store::{Connection, StoreError, Tx, approvals, events, runs};
 use std::sync::Arc;
 
 const MAX_BLOCKERS: usize = 50;
@@ -295,8 +299,9 @@ fn info(c: &Connection, boards: &Boards, n: i64) -> Result<Option<CardInfo>, Sto
     let newest = runs::of_card(c, n)?.pop();
     let workflow = workflow_runs::of_card(c, n)?.pop();
     let place = boards.place(c, &card)?;
-    let info = card_info(&card, place, newest.as_ref(), workflow.as_ref());
-    Under::read(c, boards)?.way(c, &card, info).map(Some)
+    let under = Under::read(c, boards)?;
+    let info = under.info(c, (&card, place), newest.as_ref(), workflow.as_ref())?;
+    Ok(Some(info))
 }
 
 /// What's under way for cards beside their runs, read once for all that
@@ -307,29 +312,74 @@ struct Under<'a> {
     coming: Vec<Arrival>,
     /// Those in Ready that wait for a branch.
     held: Vec<i64>,
+    /// Those you're asked about as their work didn't come in twice.
+    missed: Vec<i64>,
+    /// The runs that haven't ended.
+    going: Vec<Run>,
 }
 
 impl<'a> Under<'a> {
     fn read(c: &Connection, boards: &'a Boards) -> Result<Self, StoreError> {
+        let asked = approvals::of_kind(c, ApprovalKind::Done, ApprovalStatus::Pending)?;
+        let missed = asked.into_iter().filter_map(|asked| match asked.ask {
+            Ask::Done(done) => {
+                let twice = done.missed.as_ref().is_some_and(Missed::is_twice);
+                twice.then_some(done.card)
+            }
+            _ => None,
+        });
         Ok(Self {
             boards,
             coming: card_arrivals::coming(c)?,
             held: cards::held(c)?,
+            missed: missed.collect(),
+            going: runs::unfinished(c)?,
         })
     }
 
-    /// `info` of `card`, with what it waits for and how far its work is on
-    /// its way in.
-    fn way(&self, c: &Connection, card: &Card, info: CardInfo) -> Result<CardInfo, StoreError> {
+    /// `card` as it's shown in `place`, with its newest run and workflow
+    /// run, what it waits for, how far its work is on its way in, and how
+    /// it stands for all that.
+    fn info(
+        &self,
+        c: &Connection,
+        (card, place): (&Card, BoardColumn),
+        run: Option<&Run>,
+        workflow_run: Option<&WorkflowRun>,
+    ) -> Result<CardInfo, StoreError> {
         let mut coming = self.coming.iter();
         let coming = coming.find(|arrival| arrival.card == card.number);
         let coming = coming.map(|it| arrivals::coming_info(c, &self.coming, it));
+        let coming = coming.transpose()?.flatten();
         let held = self.held.contains(&card.number);
+        let on_no_branch = held.then(|| self.boards.folder(&card.project)).flatten();
+        let waits_for = cards::waiting_for(c, card)?;
+        let newest = run.map(|run| run.number);
+        let older = self.going.iter();
+        let older = older.filter(|r| r.card == Some(card.number) && Some(r.number) != newest);
+        let older: Vec<_> = older.map(run_standing).collect();
+        let now = CardNow {
+            column: card.column,
+            assignee: card.assignee.as_ref(),
+            starts_only_its_bot: place.starts == [Starts::ItsBot],
+            run: run.map(run_standing),
+            older: &older,
+            workflow_run: workflow_run.map(workflow_standing),
+            coming: coming.as_ref().map(|coming| match coming.now {
+                ComingNow::Once { asks: true, .. } => Coming::AsksYou,
+                _ => Coming::In,
+            }),
+            didnt_come_in: self.missed.contains(&card.number),
+            waits_for: &waits_for,
+            on_no_branch: on_no_branch.is_some(),
+        };
+        let standing = now.standing().map(super::standing);
         Ok(CardInfo {
-            waits_for: cards::waiting_for(c, card)?.into_iter().map(wire).collect(),
-            coming: coming.transpose()?.flatten(),
-            on_no_branch: held.then(|| self.boards.folder(&card.project)).flatten(),
-            ..info
+            standing,
+            waits_for: waits_for.into_iter().map(wire).collect(),
+            coming,
+            on_no_branch,
+            ..card_info(card, place, run, workflow_run)
         })
     }
 }
@@ -342,7 +392,7 @@ fn infos(c: &Connection, boards: &Boards, found: &[Card]) -> Result<Vec<CardInfo
     let under = Under::read(c, boards)?;
     let info = |(card, place): (&Card, BoardColumn)| {
         let (run, workflow) = (newest.get(&card.number), workflows.get(&card.number));
-        under.way(c, card, card_info(card, place, run, workflow))
+        under.info(c, (card, place), run, workflow)
     };
     found.iter().zip(places).map(info).collect()
 }
@@ -526,8 +576,10 @@ fn card_info(
             bot: r.bot.clone(),
             status: run_status(r.status),
             wait_reason: r.wait_reason.map(super::wait_reason),
+            standing: super::standing(run_standing(r)),
         }),
-        // These are [`Under::way`]'s.
+        // These are [`Under::info`]'s.
+        standing: None,
         waits_for: Vec::new(),
         coming: None,
         on_no_branch: None,
@@ -536,8 +588,16 @@ fn card_info(
             number: wire(w.number),
             workflow: w.workflow.clone(),
             status: super::workflows::status(w.status),
-            you_paused: w.status == forge_core::workflow::WorkflowStatus::Paused
-                && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED),
+            you_paused: you_paused(w),
+            standing: super::standing(workflow_standing(w)),
         }),
     }
+}
+
+fn you_paused(w: &WorkflowRun) -> bool {
+    w.status == WorkflowStatus::Paused && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED)
+}
+
+fn workflow_standing(w: &WorkflowRun) -> Standing {
+    Standing::of_workflow_run(w.status, you_paused(w))
 }

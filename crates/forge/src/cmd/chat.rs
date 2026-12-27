@@ -6,10 +6,10 @@
 use crate::render::{Printer, Seen};
 use anyhow::Context;
 use forge::Client;
-use forge::runs::{MAY_GO_ON, asks_to_go_on};
+use forge::runs::MAY_GO_ON;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
-    RunStatus, SubscribeParams, SubscribeResult, method,
+    RunStatus, SubscribeParams, SubscribeResult, WaitReason, method,
 };
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -136,7 +136,8 @@ impl Following {
                 self.open.remove(&run);
             }
         } else if let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone()) {
-            let asks = asks_to_go_on(run.status, run.wait_reason);
+            let asks =
+                run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::GoOn);
             let stops = asks || stops_writing(run.status);
             if stops && self.open.remove(&run.id) && asks {
                 return Some(run.run);

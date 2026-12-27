@@ -305,7 +305,8 @@ fn a_routine_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
         flow
     );
     let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa", "project": "shop",
-        "status": "queued", "authorization": "standing_policy", "mode": "automated",
+        "status": "queued", "standing": "queued",
+        "authorization": "standing_policy", "mode": "automated",
         "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
     let started = json!({ "kind": "run", "run": run });
     let read: RoutineStarted = serde_json::from_value(started).unwrap();
@@ -326,14 +327,15 @@ fn a_routine_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
 
 #[test]
 fn a_cards_workflow_run_says_whether_you_paused_it() {
-    let wire =
-        json!({ "number": 3, "workflow": "feature", "status": "paused", "you_paused": true });
+    let wire = json!({ "number": 3, "workflow": "feature", "status": "paused",
+        "you_paused": true, "standing": "paused" });
     let read: CardWorkflowRun = serde_json::from_value(wire.clone()).unwrap();
     assert!(read.you_paused);
     assert_eq!(serde_json::to_value(&read).unwrap(), wire);
-    // From forged before protocol 16: a paused one asks you.
-    let old = json!({ "number": 3, "workflow": "feature", "status": "paused" });
-    let read: CardWorkflowRun = serde_json::from_value(old).unwrap();
+    // One that doesn't say so asks you.
+    let asks = json!({ "number": 3, "workflow": "feature", "status": "paused",
+        "standing": "asks_you" });
+    let read: CardWorkflowRun = serde_json::from_value(asks).unwrap();
     assert!(!read.you_paused);
 }
 
@@ -520,6 +522,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         channel: "all".into(),
         status: RunStatus::Waiting,
         wait_reason: Some(WaitReason::Permission),
+        standing: Standing::AsksYou,
         authorization: "you_confirmed".into(),
         mode: "interactive".into(),
         created_at_ms: 1,
@@ -539,7 +542,8 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
     };
     let wire = json!({
         "limit_resets_at_ms": 9, "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
-        "wait_reason": "permission", "authorization": "you_confirmed", "mode": "interactive",
+        "wait_reason": "permission", "standing": "asks_you",
+        "authorization": "you_confirmed", "mode": "interactive",
         "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 10,
         "tokens_out": 20, "project": "shop", "card": 62, "card_title": "Export button",
         "tainted": true, "taint_sources": ["a web page"], "routine": "nightly-e2e",
@@ -549,6 +553,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
     // The least forged says of a run: the rest is none of it.
     let least: RunSummary = read(json!({
         "number": 1, "id": "r", "bot": "qa", "channel": "all", "status": "queued",
+        "standing": "queued",
         "authorization": "you_confirmed", "mode": "interactive", "created_at_ms": 0,
         "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0, "project": "shop",
     }));
@@ -692,13 +697,14 @@ fn a_bot_is_listed_with_its_face_and_what_it_does() {
             description: "Tests.".into(),
             face: Face { shape: 5, hue: 2 },
             status: BotStatus::Waiting,
+            standing: Some(Standing::AsksYou),
             run: Some(4),
             card: Some(83),
             notes: 2,
         },
         &json!({
             "id": "qa", "name": "QA", "description": "Tests.", "face": { "shape": 5, "hue": 2 },
-            "status": "waiting", "run": 4, "card": 83, "notes": 2,
+            "status": "waiting", "standing": "asks_you", "run": 4, "card": 83, "notes": 2,
         }),
     );
     let idle: BotInfo = read(json!({
@@ -706,6 +712,7 @@ fn a_bot_is_listed_with_its_face_and_what_it_does() {
         "status": "idle",
     }));
     assert_eq!((idle.run, idle.card, idle.notes), (None, None, 0));
+    assert_eq!(idle.standing, None);
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
     refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
 }

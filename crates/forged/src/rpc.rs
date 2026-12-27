@@ -337,12 +337,32 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
     }
 }
 
-/// Whether a run that waits because of `reason` waits for you.
-fn waits_for_you(reason: forge_core::run::WaitReason) -> bool {
-    use forge_core::run::WaitReason as D;
-    match reason {
-        D::Permission | D::Gate | D::Budget | D::GoOn => true,
-        D::Question | D::Provider | D::Start => false,
+/// How a run stands (spec §17.2).
+fn run_standing(run: &forge_store::runs::Run) -> forge_core::standing::Standing {
+    forge_core::standing::Standing::of_run(run.status, run.wait_reason)
+}
+
+fn standing(s: forge_core::standing::Standing) -> forge_proto::Standing {
+    use forge_core::standing::Standing as D;
+    use forge_proto::Standing as W;
+    match s {
+        D::Queued => W::Queued,
+        D::Working => W::Working,
+        D::AsksYou => W::AsksYou,
+        D::CanGoOn => W::CanGoOn,
+        D::WaitsForClaude => W::WaitsForClaude,
+        D::NotStarting => W::NotStarting,
+        D::Finished => W::Finished,
+        D::Failed => W::Failed,
+        D::Stopped => W::Stopped,
+        D::NotStarted => W::NotStarted,
+        D::Paused => W::Paused,
+        D::Interrupted => W::Interrupted,
+        D::WaitsForCards => W::WaitsForCards,
+        D::NeedsABot => W::NeedsABot,
+        D::OnNoBranch => W::OnNoBranch,
+        D::ComingIn => W::ComingIn,
+        D::DidntComeIn => W::DidntComeIn,
     }
 }
 
@@ -513,6 +533,7 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         channel: r.channel.clone(),
         status: run_status(r.status),
         wait_reason: r.wait_reason.map(wait_reason),
+        standing: standing(run_standing(r)),
         authorization: r.authorization.as_str().into(),
         mode: r.mode.as_str().into(),
         created_at_ms: r.created_at_ms,
@@ -529,5 +550,19 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         asked: None,
         said: None,
         limit_resets_at_ms: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_standing_has_the_same_word_on_the_wire() {
+        let ours = forge_core::standing::Standing::ALL;
+        for &ours in ours {
+            assert_eq!(standing(ours).as_str(), ours.as_str());
+        }
+        assert_eq!(ours.len(), forge_proto::Standing::ALL.len());
     }
 }

@@ -4,10 +4,9 @@
 //! too, as they go by the switch.
 
 use super::app::{App, Effect, Request};
-use forge::runs::asks_to_go_on;
 use forge::text::clean;
 use forge::when::{date, near};
-use forge_proto::MacSettings;
+use forge_proto::{MacSettings, Standing};
 
 /// The switch, as far as this TUI knows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,7 +71,7 @@ impl App {
     pub(super) fn may_go_on_here(&self) -> Option<u64> {
         let card = self.board.card(self.card_page()?)?;
         let run = card.run.as_ref()?;
-        asks_to_go_on(run.status, run.wait_reason).then_some(run.number)
+        (run.standing == Standing::CanGoOn).then_some(run.number)
     }
 
     /// What follows on Forge's line in the chat that your limit is reached,

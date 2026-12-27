@@ -54,6 +54,7 @@ mod tests {
     use crate::tui::app::{Effect, Focus, Msg, Request};
     use crate::tui::keys::asks::tests::{ask, settle};
     use crate::tui::keys::tests::{ctrl, hint_line, press, run, with_bots};
+    use crate::tui::stands;
     use crate::tui::view::tests::screen;
     use crate::tui::wheel::Turn;
     use forge_proto::{ApprovalInfo, GrantScope, RunStatus, WaitReason};
@@ -244,8 +245,7 @@ mod tests {
             (RunStatus::Waiting, Some(WaitReason::Start), 'c'),
         ] {
             let mut app = waiting(asks(1..=3));
-            waits.status = status;
-            waits.wait_reason = reason;
+            stands::now(&mut waits, status, reason);
             app.update(Msg::Runs(vec![waits.clone()]));
             app.pick_item(app.waiting_items()[0]);
             drawn(&mut app);

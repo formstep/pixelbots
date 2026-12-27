@@ -9,14 +9,12 @@ use super::super::rows::{Row, paint_targets};
 use super::super::text::{left_out, tail_cut, tail_cut_whole, wrap};
 use super::super::{MARGIN, Theme, avatar, inside, lit};
 use crate::tui::app::App;
-use crate::tui::not_done::whether_done;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
-use forge::runs::{asks_to_go_on, waits_for_you};
 use forge::text::{clean, one_line};
-use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunSummary};
+use forge_proto::{Actor, BotInfo, CardColumn, CardInfo, RunSummary, Standing};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -287,7 +285,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
 /// done doesn't twinkle for its bot's work on another.
 fn is_at_work_on(app: &App, bot: &str, card: &CardInfo) -> bool {
     let run = card.run.as_ref().map(|run| run.number);
-    let on_it = |b: &&forge_proto::BotInfo| b.id == bot && b.status == BotStatus::Running;
+    let on_it = |b: &&BotInfo| b.id == bot && b.standing == Some(Standing::Working);
     run.is_some() && app.bots.iter().filter(on_it).any(|b| b.run == run)
 }
 
@@ -295,42 +293,33 @@ fn is_at_work_on(app: &App, bot: &str, card: &CardInfo) -> bool {
 /// waits for you, as an ask does.
 pub(in crate::tui::view) fn style_of(state: &State, t: &Theme) -> Style {
     match state {
-        State::Run { status, .. } | State::Workflow { status, .. } => {
-            match forge::glyphs::run(*status).tone {
+        State::Run { standing, .. } | State::Workflow { standing, .. } => {
+            match forge::glyphs::standing(*standing).tone {
                 StatusTone::Done => t.accent,
                 tone => t.tone(tone),
             }
         }
-        State::WaitsFor(_) | State::WaitsForClaude(_) => t.muted,
-        State::CanGoOn(_) | State::NoBot | State::DidntComeIn => t.accent,
+        State::WaitsFor(_) => t.muted,
+        State::NoBot | State::DidntComeIn => t.accent,
         State::NoBranch(_) => t.bad,
         State::ComesIn { .. } => t.good,
     }
 }
 
-/// What shows under a card: that its work didn't come in, once that asks
-/// you what to do, else its [`state`].
+/// What shows under a card: its [`state`], with the number of the older run
+/// that's of, if it is, which the card doesn't name.
 pub(in crate::tui::view) fn state_now(app: &App, card: &CardInfo) -> Option<State> {
-    let ask = app.asks.whether_done(card.number).and_then(whether_done);
-    let missed = ask.and_then(|done| done.missed.as_ref());
-    if missed.is_some_and(|missed| missed.again) {
-        return Some(State::DidntComeIn);
-    }
-    let state = state(card);
-    // The card names only its newest run: an older one may ask you.
-    let older = |run: &&RunSummary| {
-        let asks = waits_for_you(run.status, run.wait_reason);
-        run.card == Some(card.number) && asks && !asks_to_go_on(run.status, run.wait_reason)
+    let state = state(card)?;
+    let State::Run {
+        number: None,
+        standing,
+    } = state
+    else {
+        return Some(state);
     };
-    if let Some(State::WaitsForClaude(_)) = state
-        && let Some(asking) = app.runs.iter().find(older)
-    {
-        return Some(State::Run {
-            number: asking.number,
-            status: asking.status,
-        });
-    }
-    state
+    let its = |run: &&RunSummary| run.card == Some(card.number) && run.standing == standing;
+    let number = app.runs.iter().find(its).map(|run| run.number);
+    Some(State::Run { number, standing })
 }
 
 #[cfg(test)]

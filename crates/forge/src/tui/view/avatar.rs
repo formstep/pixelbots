@@ -13,7 +13,7 @@ use super::Theme;
 use crate::tui::app::App;
 use forge_proto::BotInfo;
 #[cfg(test)]
-use forge_proto::BotStatus;
+use forge_proto::Standing;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
@@ -98,14 +98,14 @@ pub(super) fn line(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
         return vec![Span::styled(" · ", t.muted)];
     };
     let lit = t.bots[look.hue];
-    if bot.status == BotStatus::Running {
+    if bot.standing == Some(Standing::Working) {
         return vec![
             Span::styled("·", lit),
             Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
             Span::styled("·", lit),
         ];
     }
-    let shown = forge::glyphs::bot(bot.status);
+    let shown = forge::glyphs::bot(bot.standing);
     let badge = match shown.badge {
         Some(badge) => Span::styled(badge.to_string(), t.tone(shown.tone)),
         None => Span::styled(" ", lit),
@@ -143,6 +143,7 @@ fn lit(t: &Theme, look: Look) -> Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_proto::BotStatus;
     use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
     fn bot(id: &str, status: BotStatus) -> BotInfo {
@@ -152,6 +153,7 @@ mod tests {
             description: String::new(),
             face: forge_proto::Face { shape: 0, hue: 0 },
             status,
+            standing: crate::tui::stands::bot(status),
             run: None,
             card: None,
             notes: 0,

@@ -7,15 +7,16 @@ use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{card, shop_board as board};
+use crate::tui::board::tests::{card, running, shop_board as board};
 use crate::tui::card_page::tests::{BIG, SMALL, at, change, ended_twice, resize, worked};
 use crate::tui::keys::tests::press;
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use forge_proto::{
     CameIn, CardColumn, CardComing, CardNews, CardWorks, ComesIn, ComingNow, CopyToCome,
     DidntComeIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, LineCount, NotInWhy, RunStatus,
-    Trouble, YourFiles,
+    Standing, Trouble, YourFiles,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -325,12 +326,18 @@ fn on_the_board() -> App {
     held.on_no_branch = Some("~/git/shop".into());
     let mut shown = board();
     shown.project = app.current.clone();
-    shown.cards = vec![
+    shown.cards = stands::cards(vec![
         held,
-        card(80, CardColumn::InProgress, "Export endpoint"),
+        // Its bot is at work on it meanwhile.
+        running(
+            card(80, CardColumn::InProgress, "Export endpoint"),
+            3,
+            RunStatus::Running,
+        ),
         coming(81, "Semicolons", checking()),
         coming(82, "Filter the export", ComingNow::After(81)),
-    ];
+    ]);
+    shown.cards[1].standing = Some(Standing::DidntComeIn);
     app.update(Msg::Board(BoardMsg::Loaded(shown)));
     app.board.pick(84);
     app

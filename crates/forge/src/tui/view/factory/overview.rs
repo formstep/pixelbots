@@ -7,12 +7,12 @@ use super::{Line, Lines, limits, setup, usage, work};
 use crate::tui::factory::{Group, Grouped, Item};
 use crate::tui::markup::gist;
 use crate::tui::view::text::{cell, tail_cut};
-use forge::cards::{CAN_GO_ON, WAITS_FOR_CLAUDE};
+use forge::cards::word;
 use forge::columns::wide;
 use forge::routines::starts;
 use forge::text::{clean, flowing};
 use forge::when::{lasted, near};
-use forge_proto::{RunStatus, RunSummary, WaitReason};
+use forge_proto::{RunStatus, RunSummary, Standing};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -103,12 +103,11 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
     };
     let (app, t) = (lines.app, lines.t);
     let run = app.run_numbered(*run)?;
-    let status = forge::cards::shown(run.status, run.wait_reason);
-    let look = forge::cards::look(run.status, run.wait_reason);
-    let (stands, style) = match status {
-        RunStatus::Running => (lasted(app.now_ms - run.created_at_ms), t.muted),
-        RunStatus::Waiting => (waits(run.wait_reason).into(), t.tone(look.tone)),
-        other => (other.to_string(), t.tone(look.tone)),
+    let look = forge::glyphs::standing(run.standing);
+    let (stands, style) = match run.standing {
+        Standing::Working => (lasted(app.now_ms - run.created_at_ms), t.muted),
+        Standing::NotStarting => ("Claude Code doesn't start".into(), t.tone(look.tone)),
+        other => (word(other).into(), t.tone(look.tone)),
     };
     // What it read from outside holds it back while it works: said whole,
     // then how it stands, and what it's for in the columns those leave.
@@ -139,19 +138,6 @@ fn going_on(lines: &Lines<'_>, item: Item) -> Option<Line> {
         ..Line::new(item, said)
     };
     Some(line.marked(look.glyph, t.tone(look.tone)))
-}
-
-/// What a run waits for, in a few words.
-fn waits(why: Option<WaitReason>) -> &'static str {
-    match why {
-        Some(WaitReason::Provider) => WAITS_FOR_CLAUDE,
-        Some(WaitReason::GoOn) => CAN_GO_ON,
-        Some(WaitReason::Start) => "Claude Code doesn't start",
-        Some(
-            WaitReason::Permission | WaitReason::Gate | WaitReason::Budget | WaitReason::Question,
-        )
-        | None => "asks you",
-    }
 }
 
 /// A routine that's due, and which bot it starts. One that isn't is there
@@ -194,7 +180,7 @@ fn done(lines: &Lines<'_>, item: Item, at: Span<'static>, items: &[Item]) -> Opt
     };
     let (app, t) = (lines.app, lines.t);
     let run = app.run_numbered(*run)?;
-    let look = forge::glyphs::run(run.status);
+    let look = forge::glyphs::standing(run.standing);
     let (words, style) = outcome(lines, run);
     let twin = has_twin(lines, run, items);
     let number = twin.then(|| format!("run #{}{SEP}", run.number));

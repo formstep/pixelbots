@@ -767,7 +767,7 @@ impl App {
     /// settling, whose keys the footer names once it has, or a file's text
     /// that takes long enough to say so soon. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
-        let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
+        let working = |b: &BotInfo| b.standing == Some(forge_proto::Standing::Working);
         // The factory page says how long each run has gone on, a roll call's
         // too, which no bot's status tells of.
         let timed = self.screen == Screen::Factory && self.running() > 0;

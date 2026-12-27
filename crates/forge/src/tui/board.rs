@@ -486,6 +486,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{App, Msg};
     use crate::tui::messages::Page;
+    use crate::tui::stands;
     use forge_proto::{Actor, CardPriority, CardRun, RunStatus};
 
     /// Where the five stand on a board that doesn't name its own.
@@ -510,6 +511,7 @@ pub(crate) mod tests {
             number,
             project: "shop".into(),
             column,
+            standing: None,
             place: None,
             title: title.into(),
             description: String::new(),
@@ -537,8 +539,9 @@ pub(crate) mod tests {
             bot: "developer".into(),
             status,
             wait_reason: None,
+            standing: stands::run(status, None),
         });
-        card
+        stands::card(card)
     }
 
     /// What's written on card `number` came: by whom, of what kind, and
@@ -553,7 +556,8 @@ pub(crate) mod tests {
     }
 
     /// forged sends the board `info`, and which cards each project has.
-    pub fn arrives(app: &mut App, info: BoardInfo) {
+    pub fn arrives(app: &mut App, mut info: BoardInfo) {
+        info.cards = stands::cards(info.cards);
         let mut boards: Vec<BoardSummary> = Vec::new();
         for card in &info.cards {
             match boards.iter_mut().find(|b| b.project == card.project) {
@@ -598,7 +602,7 @@ pub(crate) mod tests {
             cards: vec![
                 yours,
                 nobodys,
-                waiting,
+                stands::card(waiting),
                 running(
                     card(
                         61,

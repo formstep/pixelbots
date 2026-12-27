@@ -100,8 +100,8 @@ pub use setups::{
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
     CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,
-    RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
-    WaitReason, WorkflowStatus,
+    RunStatus, SnapshotKind, Standing, StepKind, StepStatus, TriggerKind, Trust, TrustChange,
+    Visibility, WaitReason, WorkflowStatus,
 };
 pub use templates::{
     ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
@@ -119,9 +119,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 32;
+pub const PROTOCOL_VERSION: u32 = 33;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 33 says how each run, bot and card stands in one word (`standing`), which
+/// an older forged doesn't send; an older client doesn't heed it.
 /// 32 has each bot's `face` in `bot.list`, which an older forged doesn't
 /// send; an older client doesn't heed it.
 /// 31: `artifact.list` lists Knowledge alone, the main project's product
