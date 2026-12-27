@@ -14,8 +14,15 @@ use std::process::Stdio;
 use std::time::Duration;
 
 /// Your account, and what a session cost and extra credits, as the fake
-/// `claude` says them beside the limits.
-const NOT_OURS: [&str; 5] = ["example.com", "Acme GmbH", "1.2345", "6789", "98765"];
+/// `claude` says them beside the limits: nothing a time, a pid or a port in
+/// the log can hold.
+const NOT_OURS: [&str; 5] = [
+    "example.com",
+    "Acme GmbH",
+    "4321.87654321",
+    "6789678967896789",
+    "8765876587658765",
+];
 
 /// A daemon whose Claude Code answers `/usage` by `script`, a line at a
 /// time, within `within`; and the script, which can be written again.
@@ -258,7 +265,7 @@ async fn a_forged_that_stops_ends_the_session_under_way() {
 async fn only_the_limits_are_kept_of_an_answer() {
     let odd = r#"!init
 {"type":"assistant","usage_report":{"account":"me@example.com","rate_limits":{"limits":"Acme GmbH"}}}"#;
-    let garbled = "me@example.com has used 1.2345";
+    let garbled = "me@example.com has used 4321.87654321";
     for (answer, is_read) in [
         ("!init\n!report\n!result", true),
         (odd, false),
