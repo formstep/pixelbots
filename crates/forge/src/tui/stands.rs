@@ -3,7 +3,7 @@
 //! that the drawn pages have, and a test of another sets its standing itself.
 
 use forge_proto::{
-    Actor, BotStatus, CardColumn, CardInfo, RunStatus, RunSummary, Standing, WaitReason,
+    Actor, BotStatus, CardColumn, CardInfo, ComingNow, RunStatus, RunSummary, Standing, WaitReason,
     WorkflowStatus,
 };
 
@@ -54,8 +54,10 @@ pub(crate) fn workflow(status: WorkflowStatus, you_paused: bool) -> Standing {
 }
 
 /// `card` as forged sends it, by what else it holds, in forge-core's order.
-/// What the card doesn't hold, an older run that asks you or work that
-/// didn't come in twice, a test sets itself.
+///
+/// What the card doesn't hold, a test sets itself: an older run that asks
+/// you, work that didn't come in twice, and a card without a bot in a Ready
+/// column that starts something else too, which needs none.
 pub(crate) fn card(mut card: CardInfo) -> CardInfo {
     if let Some(run) = &mut card.run {
         run.standing = self::run(run.status, run.wait_reason);
@@ -65,13 +67,20 @@ pub(crate) fn card(mut card: CardInfo) -> CardInfo {
     }
     let its_run = card.run.as_ref().map(|run| run.standing);
     let its_flow = card.workflow_run.as_ref().map(|flow| flow.standing);
-    let limit = its_run.filter(|it| matches!(it, Standing::WaitsForClaude | Standing::CanGoOn));
+    let limit = match its_run {
+        Some(Standing::WaitsForClaude) if its_flow == Some(Standing::AsksYou) => its_flow,
+        Some(Standing::WaitsForClaude | Standing::CanGoOn) => its_run,
+        _ => None,
+    };
+    let coming = card.coming.as_ref().map(|coming| &coming.now);
+    let comes_by_itself =
+        coming.is_some_and(|now| !matches!(now, ComingNow::Once { asks: true, .. }));
     let own = its_run.filter(|_| goes(its_run) && !goes(its_flow));
     let work = own.or(its_flow).or(its_run);
     let waits = !card.waits_for.is_empty();
     let has_a_bot = matches!(card.assignee, Some(Actor::Bot(_)));
     card.standing = match card.column {
-        _ if card.coming.is_some() => Some(Standing::ComingIn),
+        _ if comes_by_itself => Some(Standing::ComingIn),
         _ if limit.is_some() => limit,
         CardColumn::Ready if goes(work) => work,
         CardColumn::Ready | CardColumn::Backlog if waits => Some(Standing::WaitsForCards),

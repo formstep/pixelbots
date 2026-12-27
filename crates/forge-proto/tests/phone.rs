@@ -240,7 +240,8 @@ fn event(kind: &str, json: &Value) -> Result<Value, String> {
 }
 
 /// Fails if a `T` loses a field of an event's `data`, but for those that
-/// are `untyped`: forged sends them, and no client on the Mac reads them.
+/// are `untyped`: forged sends them, and a `T` doesn't have them. That they
+/// are sent is checked in forged's scenarios.
 fn typed<T: Serialize + DeserializeOwned>(data: &Value, untyped: &[&str]) -> Result<(), String> {
     let mut kept = data.clone();
     let fields = kept.as_object_mut().ok_or("an event's data is an object")?;
