@@ -2,8 +2,10 @@
 //! its answer, so that it may have arrived.
 
 use super::*;
+use crate::tui::composer::Posted;
 use crate::tui::messages::Place as Scrolled;
 use crate::tui::new_factory::tests::in_shop as no_factory_in_shop;
+use crate::tui::page_prompt::tests::started;
 
 /// It changed as your no was on its way, and another ask is lit by then.
 #[test]
@@ -369,6 +371,150 @@ fn cut_off_with_no_factory_its_said_wherever_you_are_once_there_is_one() {
     });
     assert_eq!(app.screen, Screen::Settings);
     assert_shows(&app, "your words are in the factory's chat");
+}
+
+/// Waiting after a no to ask 7, on #80, was cut off, with the word `one` left
+/// for ask 8 in `place`.
+fn cut_off_beside_words_left_in(place: &str) -> App {
+    let mut app = on_a_card();
+    show(&mut app, vec![asks_in("#80"), ask(8, place, "ls", &["ls"])]);
+    app.open_waiting();
+    light(&mut app, 8);
+    let mut app = written(app, "one");
+    press(&mut app, KeyCode::Esc);
+    light(&mut app, 7);
+    cut_off(app)
+}
+
+const MAY_HAVE_ARRIVED: &str = "! may have arrived, your words are on #80: its ask is gone";
+
+/// One list says that both asks are gone: the no that may have reached a bot
+/// is told of first, and where the other's words are after it.
+#[test]
+fn where_the_words_of_two_asks_went_is_said_one_after_the_other() {
+    let mut app = cut_off_beside_words_left_in("shop");
+    app.update(Msg::Asks(Vec::new()));
+    assert_rule(&app, MAY_HAVE_ARRIVED);
+    app.update(Msg::Tick);
+    assert_rule(&app, MAY_HAVE_ARRIVED);
+    app.go_to_view(&Place::Knowledge, None, Focus::Within);
+    app.update(Msg::Tick);
+    assert_shows(&app, "your words are in shop's chat");
+
+    // Your next letter would wipe it: it waits until you've written.
+    let mut app = cut_off_beside_words_left_in("shop");
+    app.update(Msg::Asks(Vec::new()));
+    press(&mut app, KeyCode::Tab);
+    assert!(!shown(&app).contains("your words"), "{}", shown(&app));
+    type_text(&mut app, "x");
+    assert!(!shown(&app).contains("your words"), "{}", shown(&app));
+    press(&mut app, KeyCode::Esc);
+    assert_shows(&app, "your words are in shop's chat");
+
+    // The page you go to has the line.
+    let mut app = cut_off_beside_words_left_in("shop");
+    app.update(Msg::Asks(Vec::new()));
+    app.go_to_chat("shop", Focus::Typing);
+    app.update(Msg::Tick);
+    assert_eq!(app.page_said(), None);
+}
+
+/// `⏎` takes the keys from the prompt, and forged's reply is for the same
+/// rule: where the words are waits until you've seen that, wherever you wrote.
+#[test]
+fn where_the_words_of_the_second_ask_went_is_said_after_the_reply_to_a_message() {
+    const THERE: &str = "your words are in shop's chat";
+    let from: [Done; 2] = [
+        ("under Waiting", |app| {
+            app.update(Msg::Asks(Vec::new()));
+            press(app, KeyCode::Tab);
+            type_text(app, "split it");
+        }),
+        ("in the factory's chat", |app| {
+            app.go_to_chat(LEAD_CHAT, Focus::Typing);
+            type_text(app, "split");
+            app.update(Msg::Asks(Vec::new()));
+            type_text(app, " it");
+        }),
+    ];
+    for (at, write) in from {
+        for (answer, reply) in [
+            (
+                Ok(Posted {
+                    channel: "#83".into(),
+                    ..started(&["developer"])
+                }),
+                "#83",
+            ),
+            (Err("forged is busy".to_string()), "× forged is busy"),
+        ] {
+            let mut app = cut_off_beside_words_left_in("shop");
+            write(&mut app);
+            let message = app.outgoing().expect("a message");
+            app.post(message.clone());
+            app.update(Msg::Tick);
+            assert!(!shown(&app).contains(THERE), "{at}: the reply is to come");
+            app.update(Msg::Posted { message, answer });
+            app.update(Msg::Tick);
+            assert_shows(&app, reply);
+            assert!(!shown(&app).contains(THERE), "{at}: {}", shown(&app));
+            app.go_to_view(&Place::Knowledge, None, Focus::Within);
+            app.update(Msg::Tick);
+            assert_shows(&app, THERE);
+        }
+    }
+}
+
+#[test]
+fn where_the_words_of_two_asks_went_is_said_once_if_its_one_place() {
+    let mut app = cut_off_beside_words_left_in("#80");
+    app.update(Msg::Asks(Vec::new()));
+    assert_rule(&app, MAY_HAVE_ARRIVED);
+    app.go_to_view(&Place::Knowledge, None, Focus::Within);
+    app.update(Msg::Tick);
+    assert_eq!(app.page_said(), None);
+}
+
+/// The rule is the no's that you're writing: what's known of the one before
+/// is said once you've left it.
+#[test]
+fn whats_known_of_a_no_waits_while_you_write_another() {
+    let mut app = cut_off(in_two_places());
+    light(&mut app, 8);
+    let mut app = written(app, "two");
+    let left = vec![ask(8, "shop", "ls", &["ls"])];
+    show(&mut app, left);
+    assert_shows(&app, "deny: developer goes on with what you write");
+    press(&mut app, KeyCode::Esc);
+    assert_rule(&app, MAY_HAVE_ARRIVED);
+}
+
+/// No reply will come, and no list: the ask is drawn as before you answered,
+/// and the words are only in their line, so they can't be sent twice.
+#[test]
+fn cut_off_with_no_list_to_come_the_ask_doesnt_go_on_saying_answering() {
+    let unlisted: [fn() -> Msg; 2] = [
+        || Msg::AnotherVersion,
+        || Msg::Refused("no factory `acme`".into()),
+    ];
+    for hears in unlisted {
+        for cut_first in [true, false] {
+            let (mut app, cut) = unanswered(on_waiting());
+            assert_shows(&app, "answering…");
+            let msgs = if cut_first {
+                [cut, hears()]
+            } else {
+                [hears(), cut]
+            };
+            for msg in msgs {
+                app.update(msg);
+            }
+            assert!(!shown(&app).contains("answering…"), "{}", shown(&app));
+            assert_shows(&app, "cargo test");
+            settle(&mut app);
+            assert_eq!(written(app, "").composer.text(), "");
+        }
+    }
 }
 
 /// One list says that an ask you left words with is gone, and that the one of

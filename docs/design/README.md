@@ -7,6 +7,10 @@ The spec (§17) decides behavior where a mockup differs; screens arrive with the
 What they call an automation is a routine now
 ([ADR 40](../../forge/knowledge/adr/0040-automations-are-called-routines.md)).
 
+[QaChat.html](QaChat.html) and [Setup.html](Setup.html) are records: chats with single bots and
+setup interviews are over
+([ADR 51](../../forge/knowledge/adr/0051-travis-proposes-bots-and-chats-with-single-bots-go.md)).
+
 | Group | Screen | File |
 |---|---|---|
 | Core screens | Board | [Board.html](Board.html) |

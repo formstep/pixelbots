@@ -18,7 +18,7 @@ forge card show 41
 **A card in Ready starts its bot.** When a card assigned to a bot comes into Ready and every
 card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it once and moves it
 to In progress. Its run is told the card's title and description, and what was said on the card.
-It talks on the card: what it says and asks you is there, not in the bot's chat. When the run
+It talks on the card: what it says and asks you is there, not in a chat. When the run
 ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
 bot's you ask.
 

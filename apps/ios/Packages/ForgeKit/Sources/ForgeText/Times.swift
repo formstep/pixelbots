@@ -38,10 +38,21 @@ public struct Moment: Sendable {
         case 0: time
         case -1: "yesterday \(time)"
         case 1: "tomorrow \(time)"
-        case -6...6: "\(Self.weekdays[calendar.component(.weekday, from: at) - 1]) \(time)"
+        case -6...6: "\(weekday(atMs)) \(time)"
         case ..<0: day(at)
         default: "\(day(at)) \(time)"
         }
+    }
+
+    /// `at 10:46`, `yesterday 15:20`, `on Tuesday 11:05`: in a sentence.
+    func said(_ atMs: Int) -> String {
+        let when = when(atMs)
+        return isSameDay(atMs, ms) ? "at \(when)" : isYesterday(atMs) ? when : "on \(when)"
+    }
+
+    /// `Tuesday`
+    func weekday(_ atMs: Int) -> String {
+        Self.weekdays[calendar.component(.weekday, from: date(atMs)) - 1]
     }
 
     /// `12 December`

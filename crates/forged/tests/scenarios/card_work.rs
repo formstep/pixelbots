@@ -40,12 +40,10 @@ pub enum Way {
     Says(&'static str, &'static str),
 }
 
-pub const WAYS: [Way; 4] = [
+pub const WAYS: [Way; 3] = [
     Way::Board,
     Way::Says("#1", "@developer please begin"),
     Way::Says("all", "@developer please begin with #1"),
-    // In its own chat it's named by standing there.
-    Way::Says("@developer", "please begin with #1"),
 ];
 
 /// Card #1 for developer on `app`'s board, with a description.
@@ -130,9 +128,7 @@ async fn however_a_card_starts_its_bots_run_is_the_same_and_on_the_card() {
 
         let said = texts(&client, "#1").await;
         assert_eq!(said.last().map(String::as_str), Some("Exported."));
-        for chat in ["all", "@developer"] {
-            assert_eq!(history(&client, chat).await, [], "{way:?}: {chat}");
-        }
+        assert_eq!(history(&client, "all").await, [], "{way:?}");
     }
 }
 
@@ -160,9 +156,7 @@ async fn however_a_card_starts_its_workflow_runs_if_it_has_one() {
         let flows: Vec<WorkflowRunInfo> =
             call(&client, method::WORKFLOW_RUNS, json!({ "limit": 10 })).await;
         assert_eq!(flows.len(), 1, "{way:?}");
-        for chat in ["all", "@developer"] {
-            assert_eq!(history(&client, chat).await, [], "{way:?}: {chat}");
-        }
+        assert_eq!(history(&client, "all").await, [], "{way:?}");
     }
 }
 
@@ -242,7 +236,7 @@ async fn a_message_with_another_bot_or_card_in_it_stays_in_its_chat() {
 }
 
 /// Its replies, the run its question starts and what it asks you are on the
-/// card, and in nobody's chat.
+/// card, and in no chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cards_run_asks_and_answers_on_the_card_alone() {
     let question = json!({ "bot": "qa", "question": "Which columns?" });
@@ -270,9 +264,7 @@ async fn a_cards_run_asks_and_answers_on_the_card_alone() {
     for said in ["I ask qa.", "Exported."] {
         assert!(on.contains(&said), "{said}: {on:?}");
     }
-    for chat in ["all", "@developer", "@qa"] {
-        assert_eq!(history(&client, chat).await, [], "{chat}");
-    }
+    assert_eq!(history(&client, "all").await, []);
 }
 
 /// lead's words on card #1, as `tainted` as its run was.

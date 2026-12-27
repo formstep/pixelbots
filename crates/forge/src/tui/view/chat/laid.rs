@@ -170,7 +170,7 @@ mod tests {
         let mut app = drawn(40);
         let (_, kept) = app.laid.counts();
         assert!(kept >= 40, "{kept}");
-        app.open("@qa");
+        app.open("shop");
         for _ in 0..=KEPT_FOR {
             buffer(&app, &Theme::color(), 120, 32);
         }

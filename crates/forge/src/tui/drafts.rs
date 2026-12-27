@@ -96,11 +96,7 @@ impl App {
         for (of, on, text) in moves {
             self.drafts.kept.remove(&of);
             // What's said of those names this one with them.
-            if let Some((_, Said::Moved { what, place })) = &mut self.words_went
-                && *place == on.place
-            {
-                *what = Written::WordsAndDraft;
-            }
+            self.words_went.draft_too(&on.place);
             let text = match &on.named {
                 Some(bot) => format!("@{bot} {text}"),
                 None => text,

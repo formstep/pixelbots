@@ -160,7 +160,7 @@ async fn your_at_qa(client: &Client, notes: &mut UnboundedReceiver<Notification>
             line("qa", "Tested; proposed a skill change.", "bot")
         ]
     );
-    assert_eq!(said_in(client, "@qa").await, [], "nothing in qa's chat");
+    assert_eq!(said_in(client, "all").await, [], "nothing in a chat");
 }
 
 /// The one skill change waiting: its id, whose, and the lines it adds.

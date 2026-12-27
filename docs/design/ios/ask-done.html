@@ -3,40 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: #61 is finished: done?</title>
+<title>Forge for iPhone: a finished card: is it done?</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
-  <div class="statusbar"><span class="time">11:20</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title">#61</span><span class="bar-button waiting-mark" role="button" aria-label="3 wait for you"><i class="sym sym-diamond-fill"></i>3</span></div>
+  <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span><span class="bar-title">#80</span><span class="bar-gap"></span></div>
   <div class="edge-top"></div>
   <div class="content newest under-bar above-dock">
-    <div class="place-head card" role="button"><h1 class="headline">Export endpoint GET /orders.csv</h1><p class="meta">In progress · <span class="spark bot-lime" aria-hidden="true">✢</span>developer · then #63 starts</p></div>
+    <div class="place-head card" role="button"><h1 class="headline">Refund a part of an order</h1><p class="meta">Review · <span class="face f-reviewer bot-rose" aria-hidden="true"></span>reviewer</p></div>
     <div class="chat">
-      <div class="mine"><div class="bubble">Semicolons, not commas: Excel needs them here.</div></div>
-      <div class="says"><div class="who"><span class="spark bot-lime" aria-hidden="true">✢</span><span class="bot-lime">developer</span> <span class="muted">11:16</span></div><div class="fold" role="button"><i class="sym sym-chevron-right"></i><span>3 earlier messages, read 31 files, edited 3, ran 5 commands</span></div><p>The export streams: 200,000 orders take 3 s and 40 MB. The header row is there, and <code>cargo test --workspace</code> passes.</p></div>
-      <div class="ask-notice" role="button"><i class="sym sym-diamond-fill"></i><span class="words">#61 is finished: done?</span><i class="sym sym-chevron-right"></i></div>
+      <div class="mine"><div class="bubble">A refund is never more than what was paid.</div></div>
+      <div class="says"><div class="who"><span class="face f-reviewer bot-rose" aria-hidden="true"></span><span class="bot-rose">reviewer</span> <span class="muted">10:36</span></div><div class="fold" role="button"><i class="sym ph-caret-right"></i><span>read 14 files, ran 1 command</span></div><p>It reads well and its tests pass. One note on rounding is on the card.</p></div>
+      <div class="ask-notice" role="button"><i class="sym ph-tray"></i><span class="words">reviewer finished #80. Is it done?</span><i class="sym ph-caret-right"></i></div>
     </div>
   </div>
   <div class="dock">
-    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Say what's missing">Say what's missing</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
-    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Travis"><span class="spark" aria-hidden="true">✹</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Say what's missing">Say what's missing</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym ph-kanban-fill"></i></span><span class="tab" role="button" aria-label="Bots"><span class="face f-developer" aria-hidden="true"></span></span></nav>
   </div>
   <div class="scrim"></div>
   <div class="sheet" role="dialog">
     <div class="grabber"></div>
-    <div class="sheet-bar"><span class="bar-button round" role="button" aria-label="Close"><i class="sym sym-xmark"></i></span><span class="bar-gap"></span></div>
+    <div class="sheet-bar"><span class="bar-button round" role="button" aria-label="Close"><i class="sym sf-xmark"></i></span><span class="bar-gap"></span></div>
     <div class="ask">
-      <div class="ask-head"><i class="sym sym-diamond-fill"></i><span>#61 is finished: done?</span></div>
+      <div class="ask-head"><span class="face f-reviewer bot-rose" aria-hidden="true"></span><span class="words">reviewer finished #80. Is it done?<span class="place">shop · Refund a part of an order</span></span></div>
       <div class="box">
-        <div class="who"><span class="spark bot-lime" aria-hidden="true">✢</span><span class="bot-lime">developer</span> <span class="muted">11:16</span></div>
-        <p class="bot-words">The export streams: 200,000 orders take 3 s and 40 MB. The header row is there, and `cargo test --workspace` passes.</p>
-        <dl class="facts"><dt>changed</dt><dd class="mono">src/export.rs +84 −3</dd><dt></dt><dd class="mono">src/orders/query.rs +31 −0</dd><dt></dt><dd class="mono">tests/export.rs +41 −2</dd></dl>
+        <p class="bot-words">It reads well and its tests pass. One note on rounding is on the card.</p>
       </div>
-      <dl class="facts"><dt>done</dt><dd>brings it into main if <span class="mono">cargo test</span> passes</dd><dt></dt><dd>your files in <span class="mono">~/code/shop</span> change with it</dd><dt></dt><dd>then starts developer on #63</dd></dl>
-      <div class="on-mac"><i class="sym sym-laptopcomputer"></i><span><b>Answer this on your Mac</b>If it isn't done, write on the card what's missing.</span></div>
+      <dl class="facts"><dt>changed</dt><dd><span class="mono">src/refund.rs</span> +84 −3<br><span class="mono">tests/refund.rs</span> +41 −2</dd><dt>done</dt><dd>brings it into main if <span class="mono">cargo test</span> passes; your files in <span class="mono">~/code/shop</span> change with it</dd><dt>asked</dt><dd>10:36</dd></dl>
+      <div class="answers"><div class="button" role="button">Not yet</div></div>
+      <div class="on-mac"><i class="sym ph-laptop"></i><span><b>Say it's done on your Mac</b>That brings its changes into your files.</span></div>
     </div>
   </div>
   <div class="home"></div>

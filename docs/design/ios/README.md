@@ -6,18 +6,18 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
 
 - **The HTML is the source.** No generator stands behind a page: change the page.
 - **A page is a drawing in a browser,** not the app. The status bar, the top bar's glass, sheets,
-  menus, the keyboard and the lock screen are stand-ins for Apple's own parts, and the symbols are
-  masks drawn for these pages, each named after the SF Symbol it stands for. The prompt and the
-  tabs under it are the app's own.
-- **Every page shows the same made-up factory:** acme, its project shop, six bots, at 10:44.
+  menus, the keyboard and the lock screen are stand-ins for Apple's own parts, and so are the masks
+  whose class starts with `sf-`. The icons (`ph-`) and the sans are the app's own font files, loaded
+  from `apps/ios`. The prompt and the tabs under it are the app's own.
+- **Every page shows the same made-up factory:** acme, at 10:44 on Thursday 24 December, with six bots:
+  lead, developer, mobile, qa, reviewer and designer. `bots-states` alone has nine.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.
-- **Still in the old look, in the new colors, until their milestone:** every page under First run and
-  Outside the app; every ask but `ask-done`, whose sheets still stand over the old first tab;
-  `project-pictures`, `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
-- **The factory is for one product, the shop, and each project is a feature of it:** csv-export,
-  order-search, refunds. The project shop is the main one, for what belongs to no feature.
+- **The faces are placeholders** until card #195 has its yes. Only `.f-lead` and the like in `ios.css`
+  change then, and no page.
+- **It has three projects at work,** shop, checkout and mobile till, and four quiet ones. Three things
+  wait: qa's command on #85, the finished #80, and designer's question on #40.
 - **Something waits in another factory too** (notes-app), so acme's name has the grey tray wherever it
-  stands, but on the pages of a new or empty factory and on the ones still in the old look.
+  stands, but on a first load.
 
 | File | What it is |
 |---|---|
@@ -70,20 +70,18 @@ How to write a page is in the designer's skill,
 | [not-let-in](not-let-in.html) | The Mac no longer lets this phone in |
 | [not-your-mac](not-your-mac.html) | The Mac that answered isn't the paired one |
 
-### Travis, the first tab
+### Waiting, the first tab
 
 | Page | Shows |
 |---|---|
-| [travis](travis.html) | Four things wait: the newest open, the rest a row each |
-| [travis-one](travis-one.html) | One thing waits, under the conversation |
-| [travis-long](travis-long.html), [travis-long-end](travis-long-end.html) | A long command, from its start and at its end, with fourteen more |
-| [travis-scrolled](travis-scrolled.html) | Scrolled up from what waits: the mark is back in the bar |
-| [travis-writing](travis-writing.html) | Writing to him: what waits is one row |
-| [chat](chat.html) | A reply being written, by a bot you named |
-| [travis-mac-away](travis-mac-away.html) | The Mac is away: answers off |
-| [travis-loading](travis-loading.html) | First load, before the lead's name is known |
-| [travis-failed](travis-failed.html) | The chat couldn't be read again |
-| [travis-empty](travis-empty.html) | A chat with nothing in it |
+| [waiting](waiting.html), [waiting-end](waiting-end.html) | Three things wait, each whole: top and end |
+| [waiting-long](waiting-long.html) | A long command, with thirteen more under it |
+| [waiting-mac-only](waiting-mac-only.html) | One that's answered on the Mac |
+| [waiting-writing](waiting-writing.html) | Writing to the bot that asks |
+| [waiting-mac-away](waiting-mac-away.html) | The Mac is away: answers off |
+| [waiting-loading](waiting-loading.html) | First load |
+| [waiting-failed](waiting-failed.html) | It couldn't be read again |
+| [waiting-empty](waiting-empty.html) | Nothing waits |
 
 ### Projects, the second tab
 
@@ -91,19 +89,18 @@ How to write a page is in the designer's skill,
 |---|---|
 | [projects](projects.html) | The projects |
 | [projects-quiet](projects-quiet.html) | The quiet projects, opened |
-| [projects-new](projects-new.html) | Travis wrote something new: the dot on his tab |
-| [projects-writing](projects-writing.html) | Writing to Travis from the tab, with the keyboard up |
+| [projects-new](projects-new.html) | Something new in the factory's chat: the dot on the Bots tab |
+| [projects-writing](projects-writing.html) | Writing to the lead from the tab, with the keyboard up |
 | [projects-mac-away](projects-mac-away.html) | The reach line over a list: the Mac isn't connected |
 | [projects-loading](projects-loading.html) | First load |
 | [projects-failed](projects-failed.html) | The list couldn't be read again |
-| [factories](factories.html) | The factory menu, with Settings |
 
 ### A project
 
 | Page | Shows |
 |---|---|
 | [project](project.html) | A project: its chat, then its cards |
-| [project-long](project-long.html), [project-long-end](project-long-end.html) | A long one, top and end: long titles, an empty column, Backlog and Done cut to five |
+| [project-long](project-long.html), [project-end](project-end.html) | A long one with long titles, and a project's end: Backlog and Done cut to five, and About |
 | [project-empty](project-empty.html) | No cards, and nothing said yet |
 | [project-loading](project-loading.html) | Loading its cards |
 | [project-failed](project-failed.html) | Its cards couldn't be read again |
@@ -126,7 +123,8 @@ How to write a page is in the designer's skill,
 
 | Page | Shows |
 |---|---|
-| [chat-held](chat-held.html) | Travis's chat: a run you stopped, and a message held while the Mac is away |
+| [chat](chat.html) | The factory's chat: a reply being written, by a bot you named |
+| [chat-held](chat-held.html) | The factory's chat: a run you stopped, and a message held while the Mac is away |
 | [chat-ask](chat-ask.html) | On a card: an open fold with a step that failed, and an ask's notice |
 | [chat-long](chat-long.html) | Scrolled up in a project's chat: Markdown, a table, a long block (drawn with 5 of its 40 lines) and a long message |
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
@@ -171,19 +169,33 @@ How to write a page is in the designer's skill,
 | [card-loading](card-loading.html) | Loading what was said |
 | [card-gone](card-gone.html) | A card that isn't there any more |
 
-### Factory
+### Bots, the third tab
 
 | Page | Shows |
 |---|---|
-| [factory](factory.html), [factory-end](factory-end.html) | The Factory tab, top and end |
-| [factory-middle](factory-middle.html) | The middle of the page |
-| [factory-bots](factory-bots.html) | Nine bots, in every state |
-| [factory-empty](factory-empty.html) | Nothing going on |
-| [bot](bot.html), [bot-writing](bot-writing.html) | A bot, and writing to Travis about it |
-| [routines](routines.html) | The routines |
-| [routine](routine.html) | A routine |
-| [runs](runs.html) | The runs |
-| [run](run.html) | A run |
-| [run-failed](run-failed.html) | A run that failed |
-| [settings](settings.html) | Settings |
-| [settings-forget](settings-forget.html) | Forgetting this Mac |
+| [bots](bots.html) | The factory's chat, then the team, each bot with its card |
+| [bots-new](bots-new.html) | Something new in the factory's chat |
+| [bots-states](bots-states.html) | Nine bots, in every state, and a chat with nothing in it |
+| [bots-mac-away](bots-mac-away.html) | The Mac isn't connected |
+| [bots-loading](bots-loading.html), [bots-failed](bots-failed.html) | First load, and a list that couldn't be read again |
+| [bot](bot.html), [bot-end](bot-end.html) | A bot and what it works on, top and end |
+| [bot-empty](bot-empty.html) | A bot without work |
+| [bot-writing](bot-writing.html), [bot-sent](bot-sent.html) | Writing to a bot from its page, and after sending |
+| [factory-chat](factory-chat.html) | The factory's chat |
+| [factory-chat-empty](factory-chat-empty.html) | With nothing in it |
+| [factory-chat-loading](factory-chat-loading.html), [factory-chat-failed](factory-chat-failed.html) | First load, and a chat that couldn't be read again |
+
+### Behind the factory's name
+
+| Page | Shows |
+|---|---|
+| [factories](factories.html) | The menu: Activity, Used, the factories, Settings |
+| [activity](activity.html), [activity-end](activity-end.html) | What goes on in the factory, top and end |
+| [activity-empty](activity-empty.html) | Nothing going on |
+| [used](used.html) | What was used: the limits of the Claude subscription, all well, and the factory's tokens |
+| [used-near](used-near.html), [used-reached](used-reached.html) | A limit nearly used, and one reached |
+| [used-unread](used-unread.html), [used-old](used-old.html) | The limits can't be read, and older numbers when they can't be read now |
+| [used-loading](used-loading.html), [used-mac-away](used-mac-away.html) | Loading, and the last numbers while the Mac is away |
+| [routines](routines.html), [routine](routine.html) | The routines, and one |
+| [runs](runs.html), [run](run.html), [run-failed](run-failed.html) | The runs, one at work, and one that failed |
+| [settings](settings.html), [settings-forget](settings-forget.html) | Settings, and forgetting this Mac |

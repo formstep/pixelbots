@@ -148,7 +148,7 @@ mod tests {
                         commit: None,
                         by: None,
                     },
-                    (None, None) => StartedBy::Setup,
+                    (None, None) => StartedBy::Message("asked"),
                 },
                 channel: of.channel,
                 ..new_run(id)

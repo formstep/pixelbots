@@ -14,7 +14,6 @@ pub mod glyphs;
 pub mod mentions;
 pub mod routines;
 pub mod runs;
-pub mod setups;
 pub mod templates;
 pub mod text;
 pub mod web;

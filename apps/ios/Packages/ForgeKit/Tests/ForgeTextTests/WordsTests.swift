@@ -54,7 +54,7 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
             (.permission, asks), (.gate, asks), (.budget, asks), (.you, asks),
             // Another bot's answer: it's at work, as everywhere on the Mac.
             (.question, ("working", .goes, .good)),
-            (.provider, ("waits for Claude", .asks, .accent)),
+            (.provider, ("waits for Claude", nil, .muted)),
             (.start, ("Claude Code doesn't start", .failed, .bad)),
         ]
         #expect(rows.count == WaitReason.allCases.count)
@@ -129,74 +129,10 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
 @Test func countsAreShortAndReadAloudWhole() {
     let short = [0, 96, 2_449, 31_900, 1_250_000, 3_000, 2_000_000].map(shortCount)
     #expect(short == ["0", "96", "2.4k", "31k", "1.2M", "3k", "2M"])
-    let used = { (tokens: Int, daily: Int) in
-        TokensToday(
-            UsageSummary(dailyTokens: daily, today: .init(tokens: tokens), week: []))
-    }
-    let day = used(412_300, 2_000_000)
-    #expect(day.words == "412k of 2M")
-    #expect(day.aloud == "412 thousand of 2 million")
-    #expect(abs(day.share - 0.206) < 0.001)
-    #expect(used(0, 2_000_000).aloud == "None of 2 million")
-    #expect(used(9, 3).share == 1)
-    #expect(used(0, 0).share == 1)
+    #expect([96, 412_300, 1_250_000].map(countAloud) == ["96", "412 thousand", "1.2 million"])
 }
 
-@Test(
-    arguments: [
-        (Ask.permission(.command), "to run a command"),
-        (.permission(.file(.known(.read))), "to read a file"),
-        (.permission(.file(.known(.write))), "to write a file"),
-        (.permission(.file(.known(.delete))), "to delete a file"),
-        (.permission(.card), "to change a card"),
-        (.permission(.tool), "to call a tool"),
-        (.budget, "to go on"),
-        (.runStart(bot: "reviewer"), "to start reviewer"),
-        (.runStart(bot: "q\u{202E}a"), "to start q⟨U+202E⟩a"),
-        (.gate, "at a gate"),
-        (.question(about: "which\u{200B} mock"), "which⟨U+200B⟩ mock"),
-        (.permission(.file(.other("rename"))), nil),
-        (.permission(.other("robot")), nil),
-        (.other("oracle"), nil),
-    ] as [(Ask, String?)])
-func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
-    #expect(ask.inAFewWords(card: nil, .unknown) == said)
-}
-
-@Test func aNoticeSaysWhoAsks() {
-    let notice = { (by: String, ask: Ask) in
-        ApprovalInfo(id: 1, requestedBy: by, ask: ask, createdAtMs: 0).notice(.bot(travis))
-    }
-    #expect(notice("developer", .permission(.command)) == "developer asks to run a command")
-    #expect(notice("lead", .budget) == "Travis asks to go on")
-    #expect(notice("forge", .other("oracle")) == "Forge asks you something")
-}
-
-/// Letter for letter as crates/forge/src/asks/done.rs.
-@Test func whetherACardIsDoneIsAskedAsOnTheMac() {
-    let asked = { (done: Ask.Done) in
-        ApprovalInfo(id: 1, requestedBy: "developer", ask: .done(done), createdAtMs: 0)
-            .notice(.bot(travis))
-    }
-    #expect(asked(.init(card: 80)) == "#80 is finished: done?")
-    #expect(asked(.init(card: 80, workflow: "feature")) == "#80 has gone through feature: done?")
-    #expect(asked(.init(card: 80, workflow: "a\u{202E}b")) == "#80 has gone through a⟨U+202E⟩b: done?")
-    #expect(asked(.init(card: 80, missed: .init(again: false))) == "#80 is finished: done?")
-    #expect(
-        asked(.init(card: 80, workflow: "feature", missed: .init(again: true)))
-            == "#80 didn't come in, twice in a row: try again?")
-}
-
-@Test func whatABotUsedIsSaidShort() {
-    let used = { UsageSummary.BotUse(name: "qa", tokens: $0, runs: $1).words }
-    #expect(used(164_200, 3) == "164k tokens in 3 runs")
-    #expect(used(96, 1) == "96 tokens in 1 run")
-}
-
-@Test func aQuestionNamesItsCard() {
-    let ask = Ask.question(about: "which mock to build")
-    #expect(ask.inAFewWords(card: 62, .unknown) == "which mock to build for #62")
-    #expect(Ask.runStart(bot: "lead").inAFewWords(card: nil, .bot(travis)) == "to start Travis")
+@Test func howManyWaitElsewhereIsSaidByNumber() {
     #expect(waitForYou(1) == "1 waits for you")
     #expect(waitForYou(4) == "4 wait for you")
 }

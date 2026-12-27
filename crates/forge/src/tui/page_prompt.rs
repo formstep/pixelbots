@@ -126,6 +126,13 @@ pub enum Said {
     DraftKept(Option<String>),
 }
 
+impl Said {
+    /// Whether it only says where words of yours are that nobody got.
+    pub fn is_moved(&self) -> bool {
+        matches!(self, Self::Moved { .. })
+    }
+}
+
 /// What you wrote about an ask that went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {
@@ -286,6 +293,7 @@ impl App {
     pub(super) fn left_page(&mut self) {
         self.leave_no();
         self.page_prompt = PagePrompt::default();
+        self.words_went.left_page();
         self.composer.unconfirm();
     }
 
@@ -308,15 +316,7 @@ impl App {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
         }
-        // While you write another no the rule is that one's, and without a
-        // factory no page has one.
-        if self.no_to().is_some() || self.connection == Connection::NoFactory {
-            return;
-        }
-        let went = self.words_went.take();
-        if let Some((_, says)) = went.filter(|(place, _)| !self.shows(place)) {
-            self.say_on_page(says);
-        }
+        self.settle_words_went();
     }
 
     /// Say nothing more of the last `⏎`.
@@ -372,8 +372,6 @@ impl App {
             About::Project(_) | About::ProjectFile(_) => self.current.clone(),
             About::Waiting(item) => {
                 let place = item.and_then(|item| self.arose_in(item));
-                // What was said to a bot alone has no page any more.
-                let place = place.filter(|place| !place.starts_with('@'));
                 place.unwrap_or(LEAD_CHAT).into()
             }
             About::Bot

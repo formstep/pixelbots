@@ -433,13 +433,11 @@ async fn a_stop_on_a_card_ends_its_workflow_run_and_one_in_a_chat_names_the_card
     let (client, mut notes) = d.watcher().await;
     at_work(&client, &mut notes).await;
     post(&client, "#1", "@developer use tabs").await;
-    for chat in ["all", "@developer"] {
-        post(&client, chat, "stop").await;
-        assert_eq!(
-            texts(&client, chat).await[1..],
-            ["Nothing is running here. developer is still at work on #1."]
-        );
-    }
+    post(&client, "all", "stop").await;
+    assert_eq!(
+        texts(&client, "all").await[1..],
+        ["Nothing is running here. developer is still at work on #1."]
+    );
     assert_eq!(get(&client, 1).await.status, WorkflowStatus::Running);
 
     post(&client, "#1", "stop").await;

@@ -128,7 +128,7 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     let code: [String: CGFloat] = [
         "space-xs": Space.xs, "space-s": Space.s, "space-m": Space.m, "space-l": Space.l,
         "space-xl": Space.xl, "space-2xl": Space.xxl, "space-3xl": Space.xxxl,
-        "margin": Space.margin, "lead": Measures(.large).lead, "line": Measures(.large).line,
+        "margin": Space.margin, "lead": Space.lead, "hang": Space.hang, "line": Measures(.large).line,
         "tap": Space.tap, "control": Space.control, "r-box": Corner.box,
         "r-picture": Corner.picture, "r-bubble": Corner.bubble, "r-field": Corner.field,
         "hair": Space.hair,
@@ -150,19 +150,20 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         return rest[..<(try #require(rest.range(of: "\n}")).lowerBound)]
             .matches(of: /static let/).count
     }
-    // `lead` and `line` grow, so they're in `Measures`.
-    #expect(try numbers("Space") + numbers("Corner") + 2 == design.count)
+    // `line` grows, so it's in `Measures`.
+    #expect(try numbers("Space") + numbers("Corner") + 1 == design.count)
 }
 
-/// The numbers of a rule of the mockups' stylesheet.
+/// The numbers of a selector in the mockups' stylesheet, which may have it
+/// more than once.
 private struct Rule {
-    let text: Substring
+    let text: String
 
     init(_ selector: String) throws {
         let css = try Repository.text("docs/design/ios/ios.css")
-        let start = try #require(css.range(of: "\n\(selector) {"), "\(selector)")
-        let rest = css[start.upperBound...]
-        text = rest[..<(try #require(rest.firstIndex(of: "}")))]
+        let rules = css.ranges(of: "\n\(selector) {")
+        try #require(!rules.isEmpty, "\(selector)")
+        text = rules.map { css[$0.upperBound...].prefix { $0 != "}" } }.joined()
     }
 
     /// The first number after `name:`; of `17px/22px` both.
@@ -181,19 +182,19 @@ private struct Rule {
     for (size, selector) in sizes {
         let rule = try Rule(selector)
         let measures = Measures(size)
-        #expect(try [measures.lead] == rule.points("--lead"), "\(size)")
         #expect(try [measures.leadSize] == rule.points("--lead-size"), "\(size)")
         #expect(try [measures.line] == rule.points("--line"), "\(size)")
         for (scale, name) in [
             (measures.title2, "title2"), (measures.body, "body"),
-            (measures.subheadline, "subheadline"), (measures.footnote, "footnote"),
+            (measures.callout, "callout"), (measures.subheadline, "subheadline"),
+            (measures.footnote, "footnote"), (measures.caption, "caption"),
             (measures.scale(.reading), "reading"),
         ] {
             #expect(try [scale.size, scale.line] == rule.points("--\(name)"), "\(name), \(size)")
         }
     }
-    #expect(Measures(.xSmall).lead == 20)
-    #expect(Measures(.accessibility1).lead == 27)
+    #expect(Measures(.xSmall).leadSize == 30)
+    #expect(Measures(.accessibility1).leadSize == 40)
 }
 
 @Test func whatDoesntGrowIsTheStylesheets() throws {
@@ -201,14 +202,25 @@ private struct Rule {
     let elsewhere = try Rule(".elsewhere")
     #expect(try elsewhere.points("width") == [Fixed.elsewhere])
     #expect(try elsewhere.points("height") == [Fixed.elsewhere])
-    #expect(try Rule(".meter").points("height") == [Fixed.meter])
     #expect(try Rule(".field-button .disc").points("width") == [Fixed.disc])
     #expect(try Rule(".tabs .tab").points("width") == [Fixed.tab])
-    let spark = try Rule(".tabs .tab .spark")
-    #expect(try spark.points("font-size") == [Fixed.tabSpark])
-    #expect(try spark.points("translate") == [Fixed.tabSparkRise])
+    let count = try Rule(".tab .count")
+    #expect(try count.points("left") + count.points("top") == [Fixed.tabCount.width, Fixed.tabCount.height])
+    #expect(try count.points("min-width") + count.points("height") == [Fixed.count, Fixed.count])
+    #expect(try count.points("padding") == [Fixed.countSides])
+    #expect(try Rule(":root").points("--lead") == [Space.lead])
+    #expect(try Rule(".faces").points("--lead") == [Fixed.botLead])
     let dot = try Rule(".tabs .tab .unread")
     #expect(try dot.points("left") + dot.points("top") == [Fixed.tabDot.width, Fixed.tabDot.height])
+    // A face stands still as the text grows, but beside a name.
+    for (selector, pixel) in [
+        (".face", Pixel.name), (".tab .face", Pixel.tab),
+        (".row-lead .face, .ask-head .face", Pixel.row), (".faces .row-lead .face", Pixel.list),
+        (".page-head .face", Pixel.page),
+    ] {
+        #expect(try Rule(selector).points("--px") == [pixel], "\(selector)")
+        #expect(pixel == pixel.rounded())
+    }
     #expect(try Rule(".facts").text.contains("grid-template-columns: \(Fixed.factName)em 1fr"))
 }
 

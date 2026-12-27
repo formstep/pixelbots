@@ -140,22 +140,19 @@ struct Who: View {
     let name: String
     let look: Look?
     let time: String?
-    /// Over a reply being written its spark turns.
-    var isWriting = false
 
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let spark = Spark(look: look)
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            InlineSpark(look: look, face: .subheadline, works: isWriting)
+            InlineFace(look: look, face: .subheadline)
             let side = size.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.s))
             side {
                 Text(verbatim: name)
                     .type(.subheadlineSemibold)
-                    .foregroundStyle(spark.paint)
+                    .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
                 if let time {
                     Text(verbatim: time)
                         .type(.subheadline)
@@ -244,7 +241,7 @@ private struct StepLine: View {
                     Text(verbatim: " ")
                 }
             }
-            .frame(width: measures.lead, alignment: .leading)
+            .frame(width: Space.hang, alignment: .leading)
             let on = Text(verbatim: held(step.on)).font(measures.mono(.subheadline, share: Fixed.stepShare))
             Text("\(Text(verbatim: step.verb)) \(on)")
                 .type(.subheadline)
@@ -257,7 +254,7 @@ private struct StepLine: View {
 }
 
 /// `code` whose words aren't broken at their dashes and slashes.
-private func unbroken(_ code: String) -> String {
+func unbroken(_ code: String) -> String {
     code.split(separator: " ", omittingEmptySubsequences: false)
         .map { $0.map(String.init).joined(separator: "\u{2060}") }
         .joined(separator: " ")
@@ -298,7 +295,7 @@ struct AskNotice: View {
             Symbol.asks.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
                 .accessibilityHidden(true)
-            words
+            Text.coded(what, measures, in: .body)
                 .type(.body)
                 .foregroundStyle(Paint.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -308,24 +305,31 @@ struct AskNotice: View {
         .frame(minHeight: Space.control)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: what.replacing("`", with: "")))
+        .accessibilityLabel(Text(verbatim: what.spoken))
     }
+}
 
-    /// forged writes a command, a path and a tool between backticks, and
-    /// spells one that's in them out.
-    private var words: Text {
-        let parts = what.split(separator: "`", omittingEmptySubsequences: false)
-        guard parts.count.isMultiple(of: 2) == false else { return Text(verbatim: held(what)) }
+extension Text {
+    /// Words of Forge's with what a machine reads in them, as a command, a
+    /// path or a tool. forged writes it between backticks, and spells one
+    /// that's in it out.
+    static func coded(_ words: String, _ measures: Measures, in face: Typeface) -> Text {
+        let parts = words.split(separator: "`", omittingEmptySubsequences: false)
+        guard !parts.count.isMultiple(of: 2) else { return Text(verbatim: held(words)) }
         return parts.enumerated().reduce(Text(verbatim: "")) { line, part in
-            let (at, words) = (part.offset, String(part.element))
-            let isCode = !at.isMultiple(of: 2)
-            let said = isCode
-                ? Text(verbatim: unbroken(words)).font(
-                    measures.mono(.body, share: Fixed.codeShare))
-                : Text(verbatim: held(words))
+            let words = String(part.element)
+            let said = part.offset.isMultiple(of: 2)
+                ? Text(verbatim: held(words))
+                : Text(verbatim: unbroken(words)).font(
+                    measures.mono(face, share: Fixed.codeShare))
             return Text("\(line)\(said)")
         }
     }
+}
+
+extension String {
+    /// The same, read aloud.
+    var spoken: String { replacing("`", with: "") }
 }
 
 /// How a run goes that hasn't ended, and its Stop.
@@ -393,38 +397,15 @@ struct LiveLine: View {
         let status = Text.status(standing, measures)
         let line = time.map { Text("\(status) · \(Text(verbatim: $0))") } ?? status
         guard isNamed else { return line }
-        let spark = Text.spark(look, measures, in: .subheadline)
+        let face = Text.face(look, measures, in: .subheadline)
         let name = Text(verbatim: bot)
             .font(measures.font(.subheadlineSemibold))
-            .foregroundStyle(Spark(look: look).paint)
-        return Text("\(spark)\u{A0}\(name) · \(line)")
+            .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
+        return Text("\(face)\u{A0}\(name) · \(line)")
     }
 
     private var spoken: String {
         [isNamed ? bot : nil, standing?.word, time.map(aloud(lasted:))]
             .compactMap(\.self).joined(separator: ", ")
-    }
-}
-
-/// Everything that waits for you, at the end of the lead's chat, in one row.
-/// The asks themselves come into it with milestone I3 (card #139): until
-/// then it opens nothing.
-struct WaitingRow: View {
-    let count: Int
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Symbol.asks.drawn(beside: .body, measures)
-                .foregroundStyle(Paint.accentFill)
-            Text(verbatim: "\(count) waiting")
-                .type(.body)
-                .foregroundStyle(Paint.text)
-        }
-        .padding(.vertical, Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: waitForYou(count)))
     }
 }

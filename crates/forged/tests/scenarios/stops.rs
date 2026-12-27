@@ -7,7 +7,7 @@ use crate::harness::{
     next_ask, post, run_detail, runs,
 };
 use crate::roll_call_ends::held;
-use crate::roll_calls::{SILENT, bot};
+use crate::roll_calls::bot;
 use crate::routines::{MANY_LOOKS, project};
 use crate::workflows::{TWO, begin, get, start, workflow};
 use forge::Client;
@@ -94,25 +94,27 @@ async fn stop_guys_ends_every_run_in_the_chat_and_starts_none() {
 async fn a_stop_is_sent_at_once_and_a_request_that_begins_with_it_isnt_one() {
     let d = Daemon::start([]).await;
     let client = d.client().await;
-    let preview = async |channel: &str, text: &str| -> PostPreview {
-        let params = json!({ "channel": channel, "text": text });
+    let preview = async |text: &str| -> PostPreview {
+        let params = json!({ "channel": "all", "text": text });
         call(&client, method::CHANNEL_PREVIEW, params).await
     };
-    for (channel, text) in [
-        ("all", "@all stop"),
-        ("all", "@developer stop"),
-        ("@developer", "stop"),
-        ("all", "@all stop\nfrom board · #61"),
+    for text in [
+        "stop",
+        "@all stop",
+        "@developer stop",
+        "@all stop\nfrom board · #61",
     ] {
-        let stop = preview(channel, text).await;
+        let stop = preview(text).await;
         assert!(!stop.mentioned && stop.runs.is_empty(), "{text}: {stop:?}");
-        assert_eq!(post(&client, channel, text).await.runs, [], "{text}");
+        assert_eq!(post(&client, "all", text).await.runs, [], "{text}");
     }
-    let asks = "@developer stop using unwrap";
-    assert_eq!(preview("all", asks).await.runs.len(), 1);
-    assert_eq!(post(&client, "all", asks).await.runs.len(), 1);
-    let chat = "stop the login form from flashing";
-    assert_eq!(post(&client, "@developer", chat).await.runs.len(), 1);
+    for asks in [
+        "@developer stop using unwrap",
+        "stop the login form from flashing",
+    ] {
+        assert_eq!(preview(asks).await.runs.len(), 1);
+        assert_eq!(post(&client, "all", asks).await.runs.len(), 1);
+    }
 }
 
 /// Each stop ends the runs it names, where it's written, and what they
@@ -125,8 +127,8 @@ async fn a_stop_ends_the_named_bots_runs_there_and_no_others() {
     let card: CardInfo = call(&client, method::CARD_CREATE, made).await;
     let lead = number(&post(&client, "all", "@lead look").await);
     let here = number(&post(&client, "all", "@developer look").await);
-    let take = format!("take #{}", card.number);
-    let of_card = number(&post(&client, "@developer", &take).await);
+    let take = format!("@developer take #{}", card.number);
+    let of_card = number(&post(&client, "all", &take).await);
     let at_work = "developer is still at work on #1.";
     for _ in 0..3 {
         next_ask(&mut notes).await;
@@ -152,7 +154,7 @@ async fn a_stop_ends_the_named_bots_runs_there_and_no_others() {
 
     post(&client, "all", "@developer stop").await;
     post(&client, "all", "stop, everyone").await;
-    post(&client, "@developer", "Stop").await;
+    post(&client, MAIN, "@developer Stop").await;
     assert_eq!(status(&client, lead).await, RunStatus::Cancelled);
     assert_eq!(status(&client, of_card).await, RunStatus::Waiting);
     assert_eq!(
@@ -164,7 +166,7 @@ async fn a_stop_ends_the_named_bots_runs_there_and_no_others() {
         ]
     );
     assert_eq!(
-        forge_said(&client, "@developer").await,
+        forge_said(&client, MAIN).await,
         [format!("Nothing is running here. {at_work}")]
     );
 
@@ -303,22 +305,15 @@ async fn only_your_message_stops_runs() {
     let writes = number(&post(&client, "all", "@qa what do you say?").await);
     event(&mut notes, "run.completed", &format!("run:{writes}")).await;
 
-    // `!` prints it: in the lead's chat for you alone, in another bot's
-    // for it.
-    d.fake.push_for("qa", [FakeTurn::text(SILENT)]);
-    for channel in ["all", "@qa"] {
-        let ran = json!({ "channel": channel, "command": "stop", "cwd": "/", "output": "stop",
-            "exit_code": 0 });
-        let recorded: PostResult = call(&client, method::SHELL_RECORD, ran).await;
-        assert_eq!(recorded.runs.len(), usize::from(channel == "@qa"));
-    }
+    // `!` prints it.
+    let ran = json!({ "channel": "all", "command": "stop", "cwd": "/", "output": "stop",
+        "exit_code": 0 });
+    let recorded: PostResult = call(&client, method::SHELL_RECORD, ran).await;
+    assert_eq!(recorded.runs, []);
 
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(status(&client, going).await, RunStatus::Waiting);
-    for channel in ["all", "@qa"] {
-        let said = forge_said(&client, channel).await;
-        assert_eq!(said, [] as [String; 0], "{channel}");
-    }
+    assert_eq!(forge_said(&client, "all").await, [] as [String; 0]);
     let cancelled = |run: &forge_proto::RunSummary| run.status == RunStatus::Cancelled;
     assert!(!runs(&client).await.iter().any(cancelled));
 }

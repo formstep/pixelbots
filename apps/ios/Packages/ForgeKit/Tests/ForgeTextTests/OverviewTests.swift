@@ -30,7 +30,7 @@ private func list(_ routines: [RoutineInfo], here: Bool = true, paused: Int? = n
 private func usage(_ tokens: Int, of daily: Int, day: Int = 0) -> UsageSummary {
     UsageSummary(
         dailyTokens: daily, today: .init(tokens: tokens),
-        week: [.init(fromMs: thursday.ms + day * 24 * hour)])
+        week: [.init(fromMs: thursday.ms + day * 24 * hour, tokens: tokens)], failed: 0, asks: 0)
 }
 
 private func overview(
@@ -149,6 +149,12 @@ func aRunIsListedOnceByHowItStands(status: RunStatus, kind: Overview.Kind) {
     #expect(overview([], nil, usage(0, of: 0)).names(.look) == ["spent"])
 }
 
+@Test func theMenuCountsWhatNeedsALook() {
+    let failed = (1...30).reversed().map { run($0, .failed, card: $0) }
+    #expect(overview(failed, list([routine("heal", .tripped)])).lookingFor == 31)
+    #expect(overview([run(1, .running)]).lookingFor == 0)
+}
+
 @Test func whatARunIsFor() {
     let titles = { (number: Int) in number == 62 ? "Export\u{202E} button" : nil }
     let work = { (run: RunSummary) in Work(run, .nobody, title: titles) }
@@ -159,21 +165,17 @@ func aRunIsListedOnceByHowItStands(status: RunStatus, kind: Overview.Kind) {
     #expect(work(asked) == .words("fix it"))
     #expect(work(run(1, .running, asked: "@developers fix it")) == .words("@developers fix it"))
     #expect(work(run(1, .running, asked: "@developer")) == .words("@developer"))
-    #expect(work(run(1, .running)) == .words("from #all"))
+    #expect(work(run(1, .running)) == .words("from the factory's chat"))
     #expect(work(run(1, .running, channel: "@qa")) == .words("from @qa"))
-    #expect(work(run(1, .running, channel: "csv-export")) == .words("from #csv-export"))
-    let led = { (channel: String) in
-        Work(run(1, .running, channel: channel), .bot(travis), title: titles)
-    }
-    #expect(led("all") == .words("from Travis's chat"))
+    #expect(work(run(1, .running, channel: "csv-export")) == .words("from csv-export"))
 }
 
 @Test func whatCameOfARun() {
-    #expect(run(1, .failed, error: "exited\n 1").failure(.nobody) == "developer failed: exited 1")
-    #expect(run(1, .failed).failure(.nobody) == "developer failed")
-    #expect(run(1, .failed, bot: "lead").failure(.bot(travis)) == "Travis failed")
+    #expect(run(1, .failed, error: "exited\n 1").failure == "developer failed: exited 1")
+    #expect(run(1, .failed).failure == "developer failed")
+    #expect(run(1, .failed, bot: "lead").failure == "lead failed")
     #expect(run(1, .completed, said: "\n \nDone  it.\nMore").outcome == "Done it.")
     #expect(run(1, .completed, said: " \n").outcome == nil)
     #expect(run(1, .cancelled, said: "I'm on it").outcome == nil, "it isn't what came of it")
-    #expect(routine("a", .on).starts(.bot(travis)) == "qa")
+    #expect(routine("a", .on).starts == "qa")
 }

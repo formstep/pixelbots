@@ -114,8 +114,8 @@ fn day_of_runs() -> App {
     app.update(Msg::Runs(vec![
         tainted.clone(),
         of(40, "qa", "all", RunStatus::Running, None),
-        of(39, "reviewer", "@reviewer", RunStatus::Interrupted, None),
-        of(38, "developer", "@developer", RunStatus::Waiting, None),
+        of(39, "reviewer", "all", RunStatus::Interrupted, None),
+        of(38, "developer", "shop", RunStatus::Waiting, None),
         of(37, "developer", "all", RunStatus::Completed, None),
         of(36, "lead", "all", RunStatus::Cancelled, None),
     ]));

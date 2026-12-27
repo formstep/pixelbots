@@ -82,21 +82,20 @@ public struct UsageSummary: Decodable, Hashable, Sendable {
         public var tokens: Int
     }
 
-    public struct BotUse: Decodable, Hashable, Sendable {
-        public var name: String
-        public var tokens: Int
-        public var runs: Int
-    }
-
     public struct Day: Decodable, Hashable, Sendable {
         public var fromMs: Int
+        public var tokens: Int
     }
 
     /// The tokens a day that routines start nothing over.
     public var dailyTokens: Int
     public var today: Used
-    /// What each bot used today, by its id.
-    public var byBot: [BotUse]?
     /// This week by day, from Monday to today.
     public var week: [Day]
+    /// How many of today's runs failed.
+    public var failed: Int
+    /// How many times bots asked for you today.
+    public var asks: Int
+    /// How long you took to answer those you did, on average.
+    public var answeredInMs: Int?
 }

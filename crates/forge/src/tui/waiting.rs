@@ -175,34 +175,19 @@ impl App {
     }
 
     /// `⏎`: a mention's message, or where anything else arose: its card on
-    /// its project's page, its chat, or the page of a bot you wrote to alone,
-    /// with the run it's of lit.
+    /// its project's page, or its chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
-        let alone = |place: &str| place.starts_with('@');
         let mention = |id| self.mention_in(self.asks.get(id)?);
         if let Item::Ask(id) = item
             && matches!(mention(id), Some((_, Stands::Message(_))))
-            && !self.arose_in(item).is_some_and(alone)
         {
             return self.show_mention(id);
         }
-        let run = match item {
-            Item::Ask(id) => self.asks.get(id).and_then(|ask| ask.run),
-            Item::Run(run) | Item::Starting(run) => Some(run),
-            Item::GoOn => None,
-        };
-        let place = self.arose_in(item).map(String::from);
-        if let Some(card) = place.as_deref().and_then(card_of) {
-            return self.open_card(card);
+        let place = self.arose_in(item).unwrap_or(LEAD_CHAT).to_string();
+        match card_of(&place) {
+            Some(card) => self.open_card(card),
+            None => self.go_to_chat(&place, Focus::Navigating),
         }
-        let Some(place) = place else {
-            return self.go_to_chat(LEAD_CHAT, Focus::Navigating);
-        };
-        let effects = self.go_to_chat(&place, Focus::Navigating);
-        if let Some(run) = run.filter(|_| alone(&place)) {
-            self.light_run(run);
-        }
-        effects
     }
 
     /// Whom `item` is from: who asks, or whose run it is.
@@ -516,21 +501,6 @@ mod tests {
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.screen, app.current.as_str()), (Screen::Chat, "shop"));
-    }
-
-    /// A bot you wrote to alone has no chat: what it asked there opens its
-    /// page, with the run lit.
-    #[test]
-    fn enter_opens_the_page_of_a_bot_you_wrote_to_alone() {
-        let mut app = waiting_on(Vec::new(), &[]);
-        let runs = [8, 9].map(|n| run(n, "@developer", RunStatus::Interrupted));
-        app.update(Msg::Runs(runs.to_vec()));
-        app.pick_item(Item::Run(8));
-        assert!(hint_line(&app).contains("⏎ open developer"));
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(app.place_lit(), Place::Bot("developer".into()));
-        app.put_keys(Focus::Within);
-        assert_eq!(app.work_at(), Some(crate::tui::work::Item::Run(8)));
     }
 
     /// What arose on a card is seen on the card: a card has no chat.

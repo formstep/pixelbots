@@ -19,7 +19,8 @@ pub enum Authorization {
     Workflow,
     /// Another bot's question; the run may only read and answer.
     Question,
-    /// The daemon itself: bots' setups, merge and revert steps.
+    /// The daemon itself: merge and revert steps, and the setups bots had
+    /// once.
     System,
 }
 

@@ -287,7 +287,7 @@ pub struct ProposalEditParams {
 #[serde(deny_unknown_fields)]
 pub struct MentionAsk {
     pub bot: String,
-    /// Where it said it: `all`, a project, a bot's chat, or a card as `#62`.
+    /// Where it said it: `all`, a project, or a card as `#62`.
     pub channel: String,
     /// The message it said it in, by id; `None` for a mention stored before
     /// this was kept.

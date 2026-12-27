@@ -99,25 +99,11 @@ fn what_installing_wrote_is_named() {
         commit: "c".repeat(40),
         files: vec!["templates/retro/template.toml".into(), "forge.lock".into()],
         switched_off: vec!["look-back".into()],
-        setups: Vec::new(),
     };
     assert_eq!(
-        installed(&done, "/setup"),
+        installed(&done),
         "Installed template retro at cccccccccccc, writing templates/retro/template.toml, \
          forge.lock. Its routines are off on this Mac until you switch them on: look-back."
-    );
-    // Its bots' setups wait, and it says how to start the first.
-    let done = TemplateInstalled {
-        setups: vec!["retro-bot".into()],
-        ..done
-    };
-    assert!(
-        installed(&done, "forge setup").ends_with(
-            "look-back. retro-bot has a setup that interviews you: `forge setup retro-bot` \
-             starts it when you're ready."
-        ),
-        "{}",
-        installed(&done, "forge setup")
     );
 }
 
@@ -234,7 +220,6 @@ fn update() -> TemplateUpdate {
             after: "commands = [\"cargo test\"]\n".into(),
         }],
         switched_off: vec!["look-back".into()],
-        setups: Vec::new(),
         base_unread: None,
         refused: Vec::new(),
         applied: false,

@@ -6,7 +6,8 @@ import json, pathlib, re, shutil, subprocess, sys, tempfile
 src, width = pathlib.Path(sys.argv[1]), sys.argv[2]
 size = sys.argv[3] if len(sys.argv) > 3 else 'large'
 tmp = pathlib.Path(tempfile.mkdtemp())
-work = tmp / 'pages'; shutil.copytree(src, work)
+work = tmp / 'docs/design/ios'; shutil.copytree(src, work)
+(tmp / 'apps').symlink_to(src.resolve().parents[2] / 'apps')  # the app's fonts, which ios.css loads from there
 (work / 'ios.js').write_text((work / 'ios.js').read_text() + r'''
 addEventListener("load", function () {
   var out = [], S = document.querySelector(".screen").getBoundingClientRect();
@@ -41,7 +42,7 @@ addEventListener("load", function () {
   });
   document.querySelectorAll(".row, .item").forEach(function (e) {
     var l = e.querySelector(".row-lead"), t = e.querySelector(".row-title"); if (!l || !t || !seen(e)) return;
-    var g = l.querySelector(".avatar, .spark, .sym"); if (!g) return; var lh = parseFloat(getComputedStyle(t).lineHeight);
+    var g = l.querySelector(".sym"); if (!g) return; var lh = parseFloat(getComputedStyle(t).lineHeight);
     var d = (r(g).top + r(g).height / 2) - (r(t).top + lh / 2);
     if (Math.abs(d) > 1.5) say("lead", e, "its lead sits " + d.toFixed(1) + " off the first line's middle");
   });

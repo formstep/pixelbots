@@ -187,7 +187,6 @@ impl Starter {
         ended: Ended<'_>,
     ) -> Result<Option<Message>, StoreError> {
         let factory = &self.loaded.factory;
-        let place = place_of(card.number);
         let is_you = |name: &str| {
             name == YOU
                 || self
@@ -201,7 +200,7 @@ impl Starter {
         let ours = |bots: &[String]| bots.iter().any(|b| b == bot.as_str());
         let mut unread = None;
         for message in messages::yours_since(conn, card.number, &read_from(conn, bot, ended)?)? {
-            let stopped = match stop(factory, &place, &message.text, is_you) {
+            let stopped = match stop(factory, &message.text, is_you) {
                 Some(Stop::Everyone) => true,
                 Some(Stop::Bots(bots)) => ours(&bots),
                 None => false,

@@ -3,34 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: a bot</title>
+<title>Forge for iPhone: a bot and what it works on</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span><span class="bar-gap"></span></div>
   <div class="content above-dock">
-    <div class="page-head">
-      <span class="spark bot-lime big" aria-hidden="true">✢</span>
-      <h1 class="title2">developer</h1>
-      <p class="meta"><span>Writes the code and its tests</span></p>
-    </div>
-    <div class="block"><dl class="facts"><dt>may</dt><dd>read and change your files, commit, comment on cards</dd><dt>asks</dt><dd>before it deletes a file, pushes, runs a command or does anything else</dd><dt>today</dt><dd>164k tokens in 3 runs</dd></dl></div>
-    <p class="section-label">Instructions</p>
-    <p class="body">You build what a card asks for, and nothing beside it. Every change comes with a test. If a card can be read two ways, ask before you build.</p>
-    <p class="section-label">Runs</p>
-    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#61</span> Export endpoint GET /orders.csv</span><span class="row-sub wrap"><span class="status asks"><i class="sym sym-diamond-fill"></i>asks you</span> · 13 min</span></span></div>
-    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap">Paginated GET /orders, with 3 tests.</span><span class="row-sub wrap"><span class="status done"><i class="sym sym-checkmark"></i>done</span> · yesterday 15:20</span></span></div>
-    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap">cargo test exited 101</span><span class="row-sub wrap"><span class="status failed"><i class="sym sym-xmark"></i>failed</span> · yesterday 14:48</span></span></div>
-    <div class="group">
-    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title">Its old chat</span></span><span class="row-tail">212 messages</span></div>
-    </div>
+    <div class="page-head who-is"><span class="face f-developer bot-teal" aria-hidden="true"></span><div><h1 class="title2">developer</h1><p class="meta">Writes the code and its tests</p></div></div>
+    <p class="section-label">shop</p>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#83</span> Semicolons, not commas</span><span class="row-sub wrap"><span class="status works"><i class="sym ph-circle-fill"></i>working</span> · 5 min</span><span class="row-sub two">The export writes semicolons now. The tests for the import are next.</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#84</span> Retry a failed payment</span><span class="row-sub wrap"><span class="status failed"><i class="sym ph-warning-circle"></i>failed</span> · 09:58</span><span class="row-sub two">The payment sandbox answered 503 three times. I stopped there, and nothing was charged.</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#88</span> Tax rates for 2026</span><span class="row-sub wrap">waits for #83</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#91</span> Faster search</span><span class="row-sub wrap">waits for #83</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#101</span> Sort customers by name</span><span class="row-sub wrap">backlog</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#79</span> Paginate GET /orders</span><span class="row-sub wrap"><span class="status done"><i class="sym ph-check"></i>done</span> · yesterday 15:20</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#78</span> Export endpoint</span><span class="row-sub wrap"><span class="status done"><i class="sym ph-check"></i>done</span> · yesterday 11:02</span></span></div>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#75</span> A receipt by mail</span><span class="row-sub wrap"><span class="status done"><i class="sym ph-check"></i>done</span> · Tuesday 16:40</span></span></div>
+    <div class="show-more" role="button">Show all 12</div>
+    <p class="section-label">checkout</p>
+    <div class="row no-lead" role="button"><span class="row-main"><span class="row-title wrap"><span class="num">#41</span> A second address</span><span class="row-sub wrap">waits for #40</span></span></div>
   </div>
   <div class="dock">
-    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask Travis about developer, or to change it">Ask Travis<span class="more"> about developer</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
-    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Travis"><span class="spark" aria-hidden="true">✹</span></span><span class="tab" role="button" aria-label="Projects"><i class="sym sym-rectangle-split-3x1"></i></span><span class="tab on" role="button" aria-label="Factory" aria-current="page"><i class="sym sym-building-2-fill"></i></span></nav>
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to developer">Write to developer</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab" role="button" aria-label="Projects"><i class="sym ph-kanban"></i></span><span class="tab on" role="button" aria-label="Bots" aria-current="page"><span class="face f-developer" aria-hidden="true"></span></span></nav>
   </div>
   <div class="home"></div>
 </div>

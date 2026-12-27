@@ -218,22 +218,6 @@ pub fn tainted(conn: &Connection, id: &str) -> Result<bool> {
         .unwrap_or(true))
 }
 
-/// Whether a run is part of a setup of its bot (ADR 23), which it stays once
-/// that's over; or can't be found, so none passes for another by mistake.
-pub fn of_setup(conn: &Connection, id: &str) -> Result<bool> {
-    Ok(conn
-        .query_row("SELECT setup FROM runs WHERE id = ?1", [id], |r| r.get(0))
-        .optional()?
-        .unwrap_or(true))
-}
-
-/// The run is part of its bot's setup from now on: never taken back.
-pub(crate) fn joins_setup(tx: &Tx<'_>, id: &str) -> Result<()> {
-    tx.conn()
-        .execute("UPDATE runs SET setup = 1 WHERE id = ?1", [id])?;
-    Ok(())
-}
-
 pub fn get(conn: &Connection, id: &str) -> Result<Option<Run>> {
     Ok(conn
         .query_row(
@@ -476,7 +460,7 @@ mod tests {
             authorization: Authorization::YouConfirmed,
             mode: RunMode::Interactive,
             workspace: WorkspaceKind::None,
-            started_by: StartedBy::Setup,
+            started_by: StartedBy::Message("asked"),
             config_snapshot: "snap",
             budget_tokens: 1000,
             project: "shop",

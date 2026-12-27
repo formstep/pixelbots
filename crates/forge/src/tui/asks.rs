@@ -243,7 +243,7 @@ mod tests {
         asks.answer(1);
         assert_eq!(card(&asks), Some(2), "answered, 1 waits for forged");
         assert!(asks.unanswered(1).is_none() && asks.unanswered(2).is_some());
-        assert_eq!(asks.card_in("@developer").map(|a| a.id), None);
+        assert_eq!(asks.card_in("shop").map(|a| a.id), None);
 
         asks.refused(1);
         assert_eq!(card(&asks), Some(1), "refused, 1 is yours again");

@@ -28,7 +28,6 @@ private struct SparksFixture: Decodable {
         var hue: Int
     }
     var teams: [[Bot]]
-    var spin: [String]
 
     static func read() throws -> SparksFixture {
         try Repository.json(SparksFixture.self, "crates/forge/tests/phone/sparks.json")
@@ -47,5 +46,4 @@ private struct SparksFixture: Decodable {
         }
         #expect(sparks["ghost"] == nil)
     }
-    #expect(Sparks.spin.map { String($0) } == fixture.spin)
 }

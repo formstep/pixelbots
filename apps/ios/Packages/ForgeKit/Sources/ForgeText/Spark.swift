@@ -7,25 +7,24 @@ public enum Hue: Int, CaseIterable, Sendable {
     case sky, violet, teal, rose, lime, orchid
 }
 
-/// What a bot's spark looks like.
-public struct Look: Hashable, Sendable {
-    public var center: Character
-    public var hue: Hue
-}
+/// The sparks of a factory's bots. The phone draws a face and not a spark:
+/// what it takes from here is each bot's hue, which is free only where the
+/// Mac's rule finds it free.
+struct Sparks: Hashable, Sendable {
+    struct Spark: Hashable, Sendable {
+        var center: Character
+        var hue: Hue
+    }
 
-/// The looks of a factory's bots.
-public struct Sparks: Hashable, Sendable {
     private static let centers: [Character] = [
         "✻", "✶", "✽", "✢", "❋", "✺", "✷", "❉", "✦", "✹", "✤", "❊",
     ]
-    /// A working spark's frames.
-    public static let spin: [Character] = ["✢", "✶", "✻", "✽", "✻", "✶", "✢", "·"]
 
-    private var looks: [String: Look] = [:]
+    private var sparks: [String: Spark] = [:]
 
-    /// Each bot's look is from its id, moved on to the next free center and
+    /// Each bot's spark is from its id, moved on to the next free center and
     /// hue when an earlier bot has them.
-    public init(bots: [String]) {
+    init(bots: [String]) {
         var centers: [Int] = []
         var hues: [Int] = []
         for bot in bots {
@@ -36,13 +35,14 @@ public struct Sparks: Hashable, Sendable {
                 from: hash / count % Hue.allCases.count, of: Hue.allCases.count, taken: hues)
             centers.append(center)
             hues.append(hue)
-            looks[bot] = looks[bot] ?? Look(center: Self.centers[center], hue: Hue.allCases[hue])
+            sparks[bot] =
+                sparks[bot] ?? Spark(center: Self.centers[center], hue: Hue.allCases[hue])
         }
     }
 
     /// None for a bot the factory no longer has.
-    public subscript(bot: String) -> Look? {
-        looks[bot]
+    subscript(bot: String) -> Spark? {
+        sparks[bot]
     }
 
     /// FNV-1a: the same number for an id on every Mac and phone.

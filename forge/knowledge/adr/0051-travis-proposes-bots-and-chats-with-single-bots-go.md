@@ -33,3 +33,5 @@ set up projects and bots." Shown the design with both changes below, Onur chose 
 - 2026-12-26, with card #197 (ADR 58): the lead's chat is called the factory's, and the lead `lead`. A message
   under a bot's page goes there with that bot addressed, and it answers itself. Old bot chats are kept, and no
   page shows them.
+- 2026-12-27, with card #132: nothing new is written in a bot's chat (point 1), and the setup interviews of
+  point 6 are gone. What waited in such a chat is answered in the factory's.

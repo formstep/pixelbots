@@ -1,4 +1,5 @@
 import ForgeLink
+import ForgeText
 import ForgeWire
 import Foundation
 import Observation
@@ -19,6 +20,9 @@ public final class Session {
     /// How long forged is asked for what was missed.
     private static let replays: TimeInterval = 7 * 24 * 60 * 60
 
+    /// A made-up factory's own, by bot.
+    @ObservationIgnored private let hues: [String: Hue]
+    @ObservationIgnored private let limits: ReadLimits?
     @ObservationIgnored private let link: any Link
     @ObservationIgnored private let grace: Duration
     @ObservationIgnored private var listening: [Task<Void, Never>] = []
@@ -32,11 +36,18 @@ public final class Session {
     /// What the reach line says, or is about to.
     @ObservationIgnored private var lost: Reach?
 
-    public convenience init(link: any Link, clock: WallClock) {
-        self.init(link: link, clock: clock, grace: Self.grace)
+    /// `hues` and `limits` are the made-up factory's.
+    public convenience init(
+        link: any Link, clock: WallClock, hues: [String: Hue] = [:], limits: ReadLimits? = nil
+    ) {
+        self.init(link: link, clock: clock, hues: hues, limits: limits, grace: Self.grace)
     }
 
-    init(link: any Link, clock: WallClock, grace: Duration) {
+    init(
+        link: any Link, clock: WallClock, hues: [String: Hue] = [:], limits: ReadLimits? = nil,
+        grace: Duration
+    ) {
+        (self.hues, self.limits) = (hues, limits)
         self.link = link
         self.clock = clock
         self.grace = grace
@@ -170,7 +181,8 @@ public final class Session {
             let list: [FactorySummary] = try await link.call(.factoryList, NoParams())
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
-                stores[factory.id] = FactoryStore(id: factory.id, link: link, clock: clock)
+                stores[factory.id] = FactoryStore(
+                    id: factory.id, link: link, clock: clock, hues: hues, limits: limits)
             }
             stores = stores.filter { id, _ in list.contains { $0.id == id } }
             if shownFactory == nil {

@@ -178,7 +178,7 @@ async fn a_roll_call_gives_a_bot_no_status_and_hides_none() {
     d.session_env = vec![("FORGE_FAKE_HOLD".into(), "unsaved".into())];
     d.restart().await;
     let client = d.client().await;
-    let own = post(&client, "@developer", "fix the build").await;
+    let own = post(&client, "all", "@developer fix the build").await;
     held(&d, &own).await;
     let shown = async || -> Vec<(String, BotStatus, Option<u64>)> {
         let factory = FactoryParams { factory: None };

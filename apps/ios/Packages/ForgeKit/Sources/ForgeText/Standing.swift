@@ -32,23 +32,35 @@ public struct Standing: Hashable, Sendable {
         self.tone = tone
     }
 
-    /// Whether its bot is at work, and its spark turns.
-    public var isWorking: Bool { self == .working }
-
     /// A word a newer Forge sent, as it is.
     static func unknown(_ word: String) -> Standing {
         Standing(nil, inALine(word), .muted)
     }
 
-    private static let queued = Standing(.goes, "queued", .muted)
-    private static let working = Standing(.goes, "working", .good)
+    public static let queued = Standing(.goes, "queued", .muted)
+    public static let working = Standing(.goes, "working", .good)
     public static let asksYou = Standing(.asks, "asks you", .accent)
     /// A card whose work ended by itself: it waits for your word that it's
     /// done.
     public static let finished = Standing(.asks, "finished", .accent)
     /// And one whose work didn't come in on it, twice in a row.
     public static let didntComeIn = Standing(.asks, "didn't come in", .accent)
-    private static let interrupted = Standing(.stopped, "interrupted", .bad)
+    public static let interrupted = Standing(.stopped, "interrupted", .bad)
+
+    public static let failed = Standing(.failed, "failed", .bad)
+    /// A limit of Claude's is reached: nothing you could do about it.
+    public static let waitsForClaude = Standing(nil, "waits for Claude", .muted)
+
+    /// A limit of Claude's from 90% on, and at 100%.
+    public static let nearlyUsed = Standing(.warns, "nearly used", .bad)
+    public static let reached = Standing(.warns, "reached", .bad)
+
+    /// Whether nothing more comes of it.
+    public var isOver: Bool { [Self.done, .stopped, .notStarted].contains(self) }
+
+    public static let done = Standing(.done, "done", .muted)
+    private static let stopped = Standing(.stopped, "stopped", .bad)
+    private static let notStarted = Standing(.stopped, "not started", .bad)
 
     /// How a bot stands. None when it's idle: its description stands there.
     public static func of(bot status: Word<BotStatus>) -> Standing? {
@@ -69,10 +81,10 @@ public struct Standing: Hashable, Sendable {
         case .known(.running): working
         case .known(.waiting): of(waits: reason)
         case .known(.proposed): asksYou
-        case .known(.completed): Standing(.done, "done", .muted)
-        case .known(.failed): Standing(.failed, "failed", .bad)
-        case .known(.cancelled): Standing(.stopped, "stopped", .bad)
-        case .known(.rejected): Standing(.stopped, "not started", .bad)
+        case .known(.completed): done
+        case .known(.failed): failed
+        case .known(.cancelled): stopped
+        case .known(.rejected): notStarted
         case .known(.suspended): Standing(.stopped, "paused", .bad)
         case .known(.interrupted): interrupted
         case .other(let word): unknown(word)
@@ -84,7 +96,7 @@ public struct Standing: Hashable, Sendable {
         case nil, .known(.permission), .known(.gate), .known(.budget), .known(.you): asksYou
         // Another bot's answer, not yours.
         case .known(.question): working
-        case .known(.provider): Standing(.asks, "waits for Claude", .accent)
+        case .known(.provider): waitsForClaude
         case .known(.start): Standing(.failed, "Claude Code doesn't start", .bad)
         case .other(let word): unknown(word)
         }

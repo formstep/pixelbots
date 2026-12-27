@@ -3,44 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: forgetting the Mac asks first</title>
+<title>Forge for iPhone: forgetting this Mac</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button factory-button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
-  <div class="content">
-    <div class="row"><span class="row-lead"><span class="avatar bot-sky" aria-hidden="true"><i></i><b>✹</b><i></i></span></span><span class="row-main"><span class="row-title"><span class="headline">Travis</span></span><span class="row-sub">Plans the work and writes the cards</span></span></div>
-    <div class="row"><span class="row-lead"><span class="avatar bot-lime" aria-hidden="true"><i></i><b>✢</b><i></i></span></span><span class="row-main"><span class="row-title"><span class="headline">developer</span></span><span class="row-sub"><span class="status asks"><i class="sym sym-diamond-fill"></i>asks you</span> · to run a command</span></span></div>
-    <div class="row"><span class="row-lead"><span class="avatar bot-violet" aria-hidden="true"><i></i><b>❋</b><i></i></span></span><span class="row-main"><span class="row-title"><span class="headline">designer</span></span><span class="row-sub"><span class="status asks"><i class="sym sym-diamond-fill"></i>asks you</span> · which mock to build for #62</span></span></div>
-    <div class="row"><span class="row-lead"><span class="avatar bot-orchid" aria-hidden="true"><i></i><b>✽</b><i></i></span></span><span class="row-main"><span class="row-title"><span class="headline">reviewer</span></span><span class="row-sub">Reads every change before it lands</span></span></div>
-    <div class="row"><span class="row-lead"><span class="avatar bot-teal" aria-hidden="true"><i></i><b>✺</b><i></i></span></span><span class="row-main"><span class="row-title"><span class="headline">qa</span></span><span class="row-sub">Tests what the others built</span></span></div>
-    <div class="row last"><span class="row-lead"><span class="avatar bot-rose" aria-hidden="true"><i>·</i><b>✶</b><i>·</i></span></span><span class="row-main"><span class="row-title"><span class="headline">ops</span></span><span class="row-sub"><span class="status works"><i class="sym sym-circle-fill"></i>working</span> · 2 min</span></span><span class="row-tail"><span class="unread" role="img" aria-label="New messages"></span></span></div>
-    <p class="section-label">Projects</p>
-    <div class="row"><span class="row-lead"><i class="sym sym-number"></i></span><span class="row-main"><span class="row-title"><span class="headline">all</span></span><span class="row-sub">every bot</span></span></div>
-    <div class="row last"><span class="row-lead"><i class="sym sym-number"></i></span><span class="row-main"><span class="row-title"><span class="headline">csv-export</span></span><span class="row-sub">3 cards left</span></span><span class="row-tail"><span class="unread" role="img" aria-label="New messages"></span></span></div>
+  <div class="bar"><span class="bar-button factory-button" role="button" aria-label="Factory acme, asks wait in another factory. Its activity, what was used, factories and settings"><span class="name">acme</span><i class="elsewhere"></i><i class="sym ph-caret-down"></i></span><span class="bar-gap"></span></div>
+  <div class="content above-dock">
+    <h1 class="page-name">Bots</h1>
+    <div class="faces">
+      <div class="row" role="button"><span class="row-lead"><i class="sym ph-chats"></i></span><span class="row-main"><span class="row-title">Chat</span><span class="row-sub begins">lead: Yes. It touches the till and the checkout, so I'd make it a project of its own.</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-lead bot-orchid" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">lead</span><span class="row-sub">Plans the work and writes the cards</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-developer bot-teal" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">developer</span><span class="row-sub stands"><span class="what">#84 Retry a failed payment</span><span class="dot"> · </span><span class="status failed"><i class="sym ph-warning-circle"></i>failed</span></span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-mobile bot-lime" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">mobile</span><span class="row-sub stands"><span class="what">#86 Pair on the same network</span><span class="dot"> · </span><span class="status works"><i class="sym ph-circle-fill"></i>working</span></span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-qa bot-violet" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">qa</span><span class="row-sub stands"><span class="what">#85 Check the file in Excel</span><span class="dot"> · </span><span class="status asks"><i class="sym ph-tray"></i>asks you</span></span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-reviewer bot-rose" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">reviewer</span><span class="row-sub stands"><span class="what">#80 Refund a part of an order</span><span class="dot"> · </span><span class="status asks"><i class="sym ph-tray"></i>finished</span></span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="face f-designer bot-sky" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">designer</span><span class="row-sub stands"><span class="what">#40 Apple Pay on the web</span><span class="dot"> · </span><span class="status asks"><i class="sym ph-tray"></i>asks you</span></span></span></div>
+    </div>
   </div>
-  <div class="edge-bottom"></div>
-  <nav class="tabbar" aria-label="Tabs"><span class="tab on" aria-current="page"><i class="sym sym-bubble-left-and-bubble-right-fill"></i>Bots</span><span class="tab"><i class="sym sym-rectangle-split-3x1-fill"></i>Board</span><span class="tab"><i class="sym sym-gearshape-2-fill"></i>Factory</span></nav>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to lead, or to another bot with @">Write to lead<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab" role="button" aria-label="Projects"><i class="sym ph-kanban"></i></span><span class="tab on" role="button" aria-label="Bots" aria-current="page"><span class="face f-developer" aria-hidden="true"></span></span></nav>
+  </div>
   <div class="scrim"></div>
   <div class="sheet" role="dialog">
     <div class="grabber"></div>
-    <div class="sheet-bar"><span class="bar-button round" aria-label="Close"><i class="sym sym-xmark"></i></span><span class="bar-title">Settings</span><span class="bar-gap"></span></div>
-
+    <div class="sheet-bar"><span class="bar-button round" role="button" aria-label="Close"><i class="sym sf-xmark"></i></span><span class="bar-title">Settings</span><span class="bar-gap"></span></div>
     <p class="section-label">Your Mac</p>
-    <div class="row"><span class="row-lead"><i class="sym sym-laptopcomputer"></i></span><span class="row-main"><span class="row-title">studio-mac</span><span class="row-sub">paired 12 December</span></span></div>
-    <div class="row no-lead one-line last"><span class="row-main"><span class="row-title">Relay</span></span><span class="row-tail"><span class="mono">relay.example.org</span></span></div>
+    <div class="row"><span class="row-lead"><i class="sym ph-laptop"></i></span><span class="row-main"><span class="row-title">studio-mac</span><span class="row-sub">paired 12 December</span></span></div>
+    <div class="row no-lead"><span class="row-main"><span class="row-title">Relay</span></span><span class="row-tail"><span class="mono">relay.example.org</span></span></div>
     <p class="section-label">This phone</p>
-    <div class="row no-lead one-line"><span class="row-main"><span class="row-title">Called on your Mac</span></span><span class="row-tail">phone 1 · iPhone 15 Pro</span></div>
-    <div class="row no-lead one-line"><span class="row-main"><span class="row-title">Allowing from here</span></span><span class="row-tail">on, with Face ID</span></div>
-    <div class="row no-lead one-line last"><span class="row-main"><span class="row-title">Face ID to open Forge</span></span><span class="row-tail"><span class="toggle on" role="switch" aria-checked="true"></span></span></div>
+    <div class="row no-lead"><span class="row-main"><span class="row-title">Called on your Mac</span></span><span class="row-tail">phone 1 · iPhone 15 Pro</span></div>
+    <div class="row no-lead"><span class="row-main"><span class="row-title">Allowing from here</span></span><span class="row-tail">on, with Face ID</span></div>
+    <div class="row no-lead"><span class="row-main"><span class="row-title">Face ID to open Forge</span></span><span class="row-tail"><span class="toggle on" role="switch" aria-checked="true"></span></span></div>
     <p class="section-label">Notifications</p>
-    <div class="row no-lead one-line last"><span class="row-main"><span class="row-title">When a bot needs you or answers</span></span><span class="row-tail"><span class="toggle on" role="switch" aria-checked="true"></span></span></div>
+    <div class="row no-lead"><span class="row-main"><span class="row-title">When a bot needs you or answers</span></span><span class="row-tail"><span class="toggle on" role="switch" aria-checked="true"></span></span></div>
     <div class="block far"><div class="button destructive" role="button">Forget this Mac</div></div>
     <p class="footnote muted block">Forge 0.1 (14)</p>
   </div>
+  <div class="scrim"></div>
   <div class="dialog" role="alertdialog">
     <p class="words">Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you run <span class="mono">forge phone remove 1</span> there.</p>
     <div class="button destructive" role="button">Forget</div><div class="button" role="button">Cancel</div>

@@ -36,12 +36,7 @@ fn named(run: &RunSummary) -> String {
         let named = format!("#{card} {}", title.unwrap_or_default());
         return named.trim_end().to_string();
     }
-    let place = if run.channel.strip_prefix('@') == Some(run.bot.as_str()) {
-        "in its own chat".to_string()
-    } else {
-        at_place(&run.channel)
-    };
-    format!("{} {place}", clean(&run.bot))
+    format!("{} {}", clean(&run.bot), at_place(&run.channel))
 }
 
 /// As many of the `runs` as fit whole in `room` columns, and how many more

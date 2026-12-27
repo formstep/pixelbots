@@ -14,7 +14,6 @@ use crate::tui::project_files::ProjectFilesMsg;
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretsMsg;
-use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, Check, EventRecord, MacSettings, MemoryList, PostPreview, ProjectInfo,
@@ -157,6 +156,4 @@ pub enum Msg {
     Template(TemplateMsg),
     /// What forged said for first launch's form.
     Starter(StarterMsg),
-    /// What forged said for `/setup`.
-    Setup(SetupMsg),
 }

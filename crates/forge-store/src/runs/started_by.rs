@@ -10,8 +10,6 @@ pub enum StartedBy<'a> {
     /// This message, which asks its bot where it's posted: yours, or a
     /// bot's you approved.
     Message(&'a str),
-    /// Its bot's setup, which you started.
-    Setup,
     /// The card it works on.
     Card {
         number: i64,
@@ -71,7 +69,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Question(asker) => Some(asker),
             Self::Card { by, .. } | Self::Routine { by, .. } => by,
-            Self::Message(_) | Self::Setup | Self::Step(_) => None,
+            Self::Message(_) | Self::Step(_) => None,
         }
     }
 
@@ -79,7 +77,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Message(message) => Some(message),
             Self::Card { message, .. } => message,
-            Self::Setup | Self::Question(_) | Self::Routine { .. } | Self::Step(_) => None,
+            Self::Question(_) | Self::Routine { .. } | Self::Step(_) => None,
         }
     }
 
@@ -88,7 +86,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Card { number, .. } => Some(number),
             Self::Step(workflow) => workflow.card,
-            Self::Message(_) | Self::Setup | Self::Question(_) | Self::Routine { .. } => None,
+            Self::Message(_) | Self::Question(_) | Self::Routine { .. } => None,
         }
     }
 

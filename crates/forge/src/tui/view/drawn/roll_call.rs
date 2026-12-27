@@ -329,12 +329,12 @@ fn footer(app: &App, size: (u16, u16)) -> String {
 /// Wide enough for the footer to say all it has.
 const WIDE: (u16, u16) = (164, 25);
 
-/// developer was on a card in its own chat as you asked everyone.
+/// developer was on a card as you asked everyone.
 #[test]
 fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     let mut app = just_sent();
     let mut runs = app.runs.clone();
-    let mut cards = run(150, "@developer", RunStatus::Running);
+    let mut cards = run(150, "#61", RunStatus::Running);
     cards.card = Some(61);
     runs.push(cards);
     app.update(Msg::Runs(runs));

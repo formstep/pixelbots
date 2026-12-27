@@ -137,10 +137,11 @@ private func width(_ text: String, _ font: CTFont) -> CGFloat {
 /// Where a hint wraps, its `@` goes with the words beside it.
 @Test func aHintsAtNeverStandsAlone() {
     let space = "\u{A0}"
-    #expect(Hint.ask("Travis").drawn(isLarge: false) == "Ask Travis · @\(space)another\(space)bot")
-    #expect(Hint.ask("Travis").drawn(isLarge: true) == "Ask Travis")
+    #expect(
+        Hint.lead("lead").drawn(isLarge: false) == "Write to lead · @\(space)another\(space)bot")
+    #expect(Hint.lead("lead").drawn(isLarge: true) == "Write to lead")
     #expect(Hint.nameABot.drawn(isLarge: true) == "Name a bot with\(space)@")
-    for hint in [Hint.ask("Travis"), .nameABot] {
+    for hint in [Hint.lead("lead"), .project("shop"), .nameABot] {
         let drawn = hint.drawn(isLarge: false).replacing(space, with: " ")
         #expect(drawn == hint.shown(isLarge: false))
     }

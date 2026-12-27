@@ -227,7 +227,8 @@ column, so nothing a bot wrote starts a row where a name does.
   a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
   write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
   your words in a line where it stood. Wherever that line isn't in view, the rule says where:
-  "your words are on #80".
+  "your words are on #80". Where the words of two went, a no that may have arrived is told of first, and where
+  the other's words are once that's gone, never while you write.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why

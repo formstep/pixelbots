@@ -24,19 +24,25 @@ they installed nothing but the app.
 
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
-2. **Talk.** They write to Travis, who leads the work, in a project or on a card, with pictures, and
-   read the reply as it's written.
-3. **See.** How each project's cards stand, and what goes on in the factory.
+2. **Talk.** They write to the lead, or to any other bot, in the factory's chat, in a project or on a
+   card, with pictures, and read the reply as it's written.
+3. **See.** What each bot is on, how each project's cards stand, what goes on in the factory, and how
+   much of their Claude limits is used.
 
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
 answer in a moment, and let me put the phone away."
 
 ## What the app must do
 
-- Have three tabs at the bottom: **Travis**, **Projects**, **Factory**. The first is his chat, under his
-  own name. A project is one page, its chat and then its cards, as in the terminal (ADR 54).
-- Show everything that waits for the person at the end of Travis's chat, in Forge's words, one tap
-  away from every screen. Travis never puts an ask in his own words.
+- Have three tabs at the bottom: **Waiting**, **Projects**, **Bots** (ADR 58). Waiting has how many wait,
+  on every screen. A project is one page, its chat and then its cards. The factory's activity, what was
+  used and the settings stand behind the factory's name.
+- Show everything that waits for the person whole on a page of its own, in Forge's words, one tap away
+  from every screen. A bot never puts an ask in its own words.
+- Show the bots as they are in the terminal, each with its pixel face, and send what's written on a
+  bot's page to the factory's chat with that bot addressed. There's no chat with a single bot.
+- Show the limits of the person's Claude subscription by name, percent and reset time, and never whose
+  account it is.
 - Be simple and polished, and at home on an iPhone. Onur named the Claude app as the example:
   quiet screens, your own words in a bubble, a bot's words as plain text, few controls.
 - Show an ask as carefully as the terminal does: the exact command, where it runs, what the answer

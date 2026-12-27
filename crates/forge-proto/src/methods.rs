@@ -38,8 +38,9 @@ pub mod method {
 
         /// What's written in a place, by the name `channel` gives it.
         ///
-        /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project, a
-        /// card or another bot's chat. This and the two under it kept their
+        /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project or a
+        /// card; and for the history alone, the chat a bot had of its own,
+        /// which takes nothing any more. This and the two under it kept their
         /// names from when a project's chat was a channel.
         pub const CHANNEL_HISTORY: &str = "channel.history";
         pub const CHANNEL_POST: &str = "channel.post";
@@ -201,13 +202,6 @@ pub mod method {
         /// Write bots of the built-in `starter` template into the factory as
         /// its own.
         pub const STARTER_ADD: &str = "starter.add";
-        /// Setup runs (spec §6.3, ADR 23), yours alone: every bot with a setup
-        /// and where it is.
-        pub const SETUP_LIST: &str = "setup.list";
-        /// Start a bot's setup run; nothing else starts one.
-        pub const SETUP_START: &str = "setup.start";
-        /// Put a bot's open setup off: it waits until you start it again.
-        pub const SETUP_LATER: &str = "setup.later";
 
         /// Connect a folder to its repository on GitHub with your token, kept
         /// on this Mac, and forget it again. Yours alone; a bot's session can't
@@ -367,7 +361,11 @@ pub struct ValidateResult {
     pub ok: bool,
     #[serde(default)]
     pub factory: Option<String>,
+    /// Why it doesn't load.
     pub issues: Vec<Issue>,
+    /// What the files of one that loads say that Forge ignores.
+    #[serde(default)]
+    pub ignored: Vec<Issue>,
 }
 
 // -------------------------------------------------------- you, bots, messages
@@ -424,8 +422,8 @@ pub struct BotInfo {
 pub struct HistoryParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
-    /// as `#62`.
+    /// The place: `all`, a project's name, a card as `#62`, or the chat a bot
+    /// had of its own as `@qa`.
     pub channel: String,
     /// Messages with a sequence number below this one; omit for the newest.
     #[serde(default)]
@@ -442,8 +440,7 @@ pub(crate) fn default_limit() -> u32 {
 pub struct PostParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
-    /// as `#62`.
+    /// The place: `all`, a project's name, or a card as `#62`.
     pub channel: String,
     pub text: String,
 }
@@ -562,7 +559,8 @@ pub struct PlannedRun {
 pub struct PostResult {
     /// It, in the place it went to.
     pub message: MessageInfo,
-    /// Runs started by this message: its @mentions, or a bot chat's bot.
+    /// Runs started by this message: its @mentions, or whoever answers what
+    /// names nobody.
     pub runs: Vec<RunSummary>,
     /// What came of it that no run says, as in [`PostPreview`].
     #[serde(default)]
