@@ -1,0 +1,15 @@
+{
+  "seq": 4240,
+  "factory": "acme",
+  "ts_ms": 1798376970000,
+  "kind": "card.moved",
+  "subject": "card:81",
+  "data": {
+    "number": 81,
+    "from": "backlog",
+    "from_id": "found",
+    "to": "review",
+    "to_id": "sent",
+    "by": "you"
+  }
+}

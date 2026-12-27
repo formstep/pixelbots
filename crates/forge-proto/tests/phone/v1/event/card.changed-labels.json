@@ -1,0 +1,14 @@
+{
+  "seq": 4239,
+  "factory": "acme",
+  "ts_ms": 1798376960000,
+  "kind": "card.changed",
+  "subject": "card:84",
+  "data": {
+    "number": 84,
+    "changed": ["labels"],
+    "assignee": null,
+    "by": "bot:lead",
+    "run": "0193e0c2-1150-7a10-9c3e-5b1f0a6d2e50"
+  }
+}

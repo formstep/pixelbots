@@ -230,11 +230,26 @@ fn event(kind: &str, json: &Value) -> Result<Value, String> {
     }
     match kind {
         "run.granted" => {}
-        _ if kind.starts_with("run.") => drop(again::<RunChanged>(&read.data)?),
-        _ if kind.starts_with("message.") => drop(again::<MessageInfo>(&read.data)?),
+        _ if kind.starts_with("run.") => typed::<RunChanged>(&read.data, &["routine", "source"])?,
+        _ if kind.starts_with("message.") => {
+            typed::<MessageInfo>(&read.data, &["trust", "tainted"])?;
+        }
         _ => {}
     }
     serde_json::to_value(read).map_err(|e| e.to_string())
+}
+
+/// Fails if a `T` loses a field of an event's `data`, but for those that
+/// are `untyped`: forged sends them, and no client on the Mac reads them.
+fn typed<T: Serialize + DeserializeOwned>(data: &Value, untyped: &[&str]) -> Result<(), String> {
+    let mut kept = data.clone();
+    let fields = kept.as_object_mut().ok_or("an event's data is an object")?;
+    // A message without a limit says null here, and nothing as a `T`.
+    fields.retain(|field, value| {
+        let no_limit = field == "limit_resets_at_ms" && value.is_null();
+        !no_limit && !untyped.contains(&field.as_str())
+    });
+    lost(&kept, &again::<T>(&kept)?, "data").map_or(Ok(()), Err)
 }
 
 /// The word `target` has as a file's name.
@@ -382,6 +397,24 @@ fn a_field_that_is_lost_is_seen() {
         ),
     ] {
         assert_eq!(lost(&kept, &now, "it").as_deref(), Some(why));
+    }
+}
+
+/// An event's data is read by a client's type, and a field that type has no
+/// more is seen in it.
+#[test]
+fn a_field_of_an_event_that_its_type_loses_is_seen() {
+    let all = fixtures();
+    for (name, gone) in [("run.waiting", "card"), ("message.posted-ask", "approval")] {
+        let fixture = &all[&format!("event/{name}")];
+        assert_eq!(event(&fixture.of, &fixture.json).err(), None, "{name}");
+        // As if the type now called it something else.
+        let mut json = fixture.json.clone();
+        let data = json["data"].as_object_mut().expect("an object");
+        let value = data.remove(gone).expect("it's there");
+        data.insert(format!("{gone}_before"), value);
+        let why = event(&fixture.of, &json).expect_err(name);
+        assert_eq!(why, format!("data.{gone}_before is gone"));
     }
 }
 

@@ -1054,8 +1054,9 @@ app doesn't, so:
    kind, and each error. A test (`tests/phone.rs`) reads every fixture with today's types, writes it
    again, and fails unless each field of the fixture is there again with the same value. It fails
    too on a file it has no type for, and on a method, a kind or an error without a file. An event's
-   data has no type for most kinds, so forged's scenarios hold each event they're sent against its
-   fixture. What the relay's later steps add to a line (`signed`, `shown`) gets its fixtures with
+   data has no type for most kinds, so forged's scenarios hold each event they're sent against the
+   fixtures of its kind: one has the same fields, no more and no fewer, and what each field holds,
+   null too, is in one of them. What the relay's later steps add to a line (`signed`, `shown`) gets its fixtures with
    them. Fixtures are added and never edited.
 3. **A change that can't be added** makes `PHONE_VERSION` one more. forged goes on serving the
    earlier ones: `phone/compat.rs` rewrites what leaves forged for a phone of an older version, and
@@ -1119,7 +1120,7 @@ yours: the bot then does what it may do when you ask.
 
 ### 5.5 A write is done once
 
-Each of the seven writes carries `request_id` in its params: a UUID as 36 lowercase characters. The
+Each of the six writes carries `request_id` in its params: a UUID as 36 lowercase characters. The
 app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a

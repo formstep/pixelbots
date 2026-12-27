@@ -1,0 +1,15 @@
+{
+  "seq": 4236,
+  "factory": "acme",
+  "ts_ms": 1798376930000,
+  "kind": "approval.expired",
+  "subject": "approval:816",
+  "data": {
+    "id": 816,
+    "kind": "gate",
+    "status": "expired",
+    "run_id": null,
+    "requested_by": "forge",
+    "channel": "#81"
+  }
+}

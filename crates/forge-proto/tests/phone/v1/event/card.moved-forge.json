@@ -1,0 +1,8 @@
+{
+  "seq": 4242,
+  "factory": "acme",
+  "ts_ms": 1798376990000,
+  "kind": "card.moved",
+  "subject": "card:83",
+  "data": { "number": 83, "from": "ready", "to": "in_progress", "by": "forge" }
+}

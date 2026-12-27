@@ -4,7 +4,7 @@
 //! that a fixture is right.
 
 use forge_proto::EventRecord;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::mem::discriminant;
@@ -38,8 +38,8 @@ static FIXTURES: LazyLock<BTreeMap<String, Vec<Map<String, Value>>>> = LazyLock:
     by_kind
 });
 
-/// Fails if a phone is sent `event` and no fixture of its kind says so, or
-/// one of its fields: a phone would read past it.
+/// Fails if a phone is sent `event` and the fixtures of its kind don't say
+/// so: a phone would read past a field, or wait for one that never comes.
 pub fn is_as_recorded(event: &EventRecord) {
     if !GROUPS.iter().any(|group| event.kind.starts_with(group)) {
         return;
@@ -47,15 +47,64 @@ pub fn is_as_recorded(event: &EventRecord) {
     let kind = &event.kind;
     let recorded = FIXTURES.get(kind);
     let recorded = recorded.unwrap_or_else(|| panic!("no fixture for a phone of {kind}"));
-    let fields = event.data.as_object().expect("an object");
-    for (field, value) in fields {
+    let data = event.data.as_object().expect("an object");
+    if let Some(why) = unlike(data, recorded) {
+        panic!("{kind} {why}: {}", event.data);
+    }
+}
+
+/// What of `data` isn't as `recorded`, if anything is. One fixture has to
+/// have the same fields, no more and no fewer. What a field holds, null
+/// too, has to be in some fixture of the kind: which fields are null
+/// together says nothing to a phone, so not each such set has its own.
+fn unlike(data: &Map<String, Value>, recorded: &[Map<String, Value>]) -> Option<String> {
+    let same_fields = |kept: &Map<String, Value>| {
+        kept.len() == data.len() && data.keys().all(|field| kept.contains_key(field))
+    };
+    if !recorded.iter().any(same_fields) {
+        return Some("has the fields of no fixture for a phone".into());
+    }
+    data.iter().find_map(|(field, value)| {
         let mut kept = recorded.iter().filter_map(|data| data.get(field));
-        let alike = |kept: &Value| {
-            kept.is_null() || value.is_null() || discriminant(kept) == discriminant(value)
-        };
-        assert!(
-            kept.any(alike),
-            "{kind} says {field}: {value}, which no fixture for a phone does"
-        );
+        let known = kept.any(|kept| discriminant(kept) == discriminant(value));
+        (!known).then(|| format!("has a {field} like that in no fixture for a phone"))
+    })
+}
+
+/// The check itself, on an event of a card or a routine, one of which says
+/// why.
+#[test]
+fn an_event_unlike_every_fixture_is_seen() {
+    let data = |json: &Value| json.as_object().expect("an object").clone();
+    let recorded = [
+        data(&json!({ "run": 1, "card": 80, "routine": null })),
+        data(&json!({ "run": 1, "card": null, "routine": "nightly", "why": "x" })),
+    ];
+    for same in [
+        json!({ "run": 2, "card": 81, "routine": null }),
+        json!({ "run": 2, "card": null, "routine": null }),
+        json!({ "run": 2, "card": 81, "routine": "nightly", "why": "y" }),
+    ] {
+        assert_eq!(unlike(&data(&same), &recorded), None, "{same}");
+    }
+    let fields = "has the fields of no fixture for a phone";
+    for (other, why) in [
+        (json!({ "run": 2, "routine": null }), fields),
+        (json!({ "run": 2, "card": 81, "why": "y" }), fields),
+        (
+            json!({ "run": 2, "card": 81, "routine": null, "bot": "qa" }),
+            fields,
+        ),
+        (
+            json!({ "run": 2, "card": "81", "routine": null }),
+            "has a card like that in no fixture for a phone",
+        ),
+        (
+            json!({ "run": null, "card": 81, "routine": null }),
+            "has a run like that in no fixture for a phone",
+        ),
+    ] {
+        let seen = unlike(&data(&other), &recorded);
+        assert_eq!(seen.as_deref(), Some(why), "{other}");
     }
 }
