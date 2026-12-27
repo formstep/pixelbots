@@ -850,8 +850,8 @@ of a port and a dot at the end of the name are refused too.
    ```json
    {"jsonrpc":"2.0","id":1,"result":{
      "daemon_version":"0.1.0","phone":1,"min_phone":1,
-     "mac":"studio","relay":"forge-relay.example.workers.dev","signed_answers":true,"push":false,
-     "paired":{"number":1,"door":"<32 hex>"}}}
+     "mac":"studio","relay":"forge-relay.example.workers.dev","signed_answers":true,"number":1,
+     "push":false,"paired":{"number":1,"door":"<32 hex>"}}}
    ```
 
    Then it ends the channel's TLS and closes the pairing door once the relay says the channel is
@@ -1023,8 +1023,7 @@ refused with `FORBIDDEN`, "a phone can't be a bot's session". The answer:
 | `push` | whether forged holds a device token for this phone ([§9.4](#94-phonepush)) |
 | `paired` | only at pairing: `{ number, door }` |
 
-`forge-proto` gets `phone.rs` with these types, `PHONE_VERSION: u32 = 1` and
-`MIN_PHONE_VERSION: u32 = 1`.
+`forge_proto::phone` has these types, `PHONE_VERSION: u32 = 1` and `MIN_PHONE_VERSION: u32 = 1`.
 
 **When they can't speak** the answer is `VERSION_MISMATCH` and says which of the two to update, in
 `data` and in words the app shows:
@@ -1052,9 +1051,12 @@ app doesn't, so:
    `PROTOCOL_VERSION` rises for the Mac's clients.
 2. **Fixtures prove it.** `crates/forge-proto/tests/phone/v1/` holds one recorded params and one
    result for each method of the list, one of each event kind a phone is sent, one ask of each
-   kind, and each error. A test reads every fixture with today's types, writes it again, and fails
-   unless each field of the fixture is there again with the same value. Fixtures are added and
-   never edited.
+   kind, and each error. A test (`tests/phone.rs`) reads every fixture with today's types, writes it
+   again, and fails unless each field of the fixture is there again with the same value. It fails
+   too on a file it has no type for, and on a method, a kind or an error without a file. An event's
+   data has no type for most kinds, so forged's scenarios hold each event they're sent against its
+   fixture. What the relay's later steps add to a line (`signed`, `shown`) gets its fixtures with
+   them. Fixtures are added and never edited.
 3. **A change that can't be added** makes `PHONE_VERSION` one more. forged goes on serving the
    earlier ones: `phone/compat.rs` rewrites what leaves forged for a phone of an older version, and
    what comes from one, and that version's fixtures are run through it.
@@ -1159,7 +1161,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | Connections | one; the newer wins | the older channel is closed |
 | Requests not yet answered | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |
-| Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 8): "too many requests; wait a minute" |
+| Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 9): "too many requests; wait a minute" |
 | `image.get` of a `whole` picture | 60 a minute | `TOO_MANY` |
 | Subscriptions | one for each factory, and as far behind as a client on the Mac may be | as on the Mac's socket |
 | Silence | 60 seconds without a line | the channel is closed (4408). The app sends `session.ping` every 20 seconds while it's in front, and forged answers each at once |
@@ -2132,7 +2134,7 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
    [§3.6](#36-what-it-answers-when-somethings-wrong), of which only 4403 stops it from trying
    again; drop its keys when a pairing's hello gets no answer.
 10. **New words:** place, door, relay pass, pairing code, phone surface, signed answer.
-11. **A new error code,** `TOO_MANY` (8), and forged holding the Mac awake on mains power while an
+11. **A new error code,** `TOO_MANY` (9), and forged holding the Mac awake on mains power while an
     ask a phone may answer waits ([§16](#16-settled-questions)).
 
 ---

@@ -1,0 +1,20 @@
+{
+  "id": 816,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "brief",
+    "bot": "lead",
+    "name": "export",
+    "file": "knowledge/briefs/export.md",
+    "reason": "three cards come from it",
+    "tainted": false,
+    "diff": [{ "kind": "added", "line": 1, "text": "# Export" }],
+    "more": 12,
+    "stale": false
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

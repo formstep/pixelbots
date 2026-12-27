@@ -1,0 +1,22 @@
+{
+  "id": 801,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "run_command",
+    "target": {
+      "kind": "command",
+      "line": "npm ci && npx playwright test",
+      "asking": ["npx playwright test"],
+      "cwd": "/Users/ada/forge/worktrees/card-80",
+      "given": [{ "command": "npx playwright test", "secrets": ["STRIPE_TEST_KEY"] }]
+    },
+    "reason": "to see that the export downloads",
+    "keep": { "rules": ["npx playwright test …"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

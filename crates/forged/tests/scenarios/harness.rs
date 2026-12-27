@@ -9,6 +9,8 @@ mod awaited;
 mod calls;
 #[path = "harness/model.rs"]
 mod model;
+#[path = "harness/phone.rs"]
+mod phone;
 
 pub use awaited::{
     event, eventually, held, next_ask, next_ask_id, next_ask_of, next_event, run_answering,

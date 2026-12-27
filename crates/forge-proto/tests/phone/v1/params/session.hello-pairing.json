@@ -1,0 +1,9 @@
+{
+  "client": "forge-ios/1.0.0",
+  "phone": 1,
+  "pair": {
+    "secret": "000102030405060708090a0b0c0d0e0f",
+    "name": "iPhone 15",
+    "answer_key": "bWFkZSB1cDogbm8gcGhvbmUncyBrZXk="
+  }
+}

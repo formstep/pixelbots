@@ -1,0 +1,16 @@
+{
+  "seq": 4195,
+  "factory": "acme",
+  "ts_ms": 1798376530000,
+  "kind": "card.created",
+  "subject": "card:81",
+  "data": {
+    "number": 81,
+    "title": "Dates in the export",
+    "assignee": "bot:developer",
+    "by": "bot:lead",
+    "run": "0193e0c2-1150-7a10-9c3e-5b1f0a6d2e50",
+    "column": "ready",
+    "column_id": "draft-it"
+  }
+}

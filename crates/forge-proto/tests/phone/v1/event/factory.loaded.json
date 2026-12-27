@@ -1,0 +1,8 @@
+{
+  "seq": 4206,
+  "factory": "acme",
+  "ts_ms": 1798376630000,
+  "kind": "factory.loaded",
+  "subject": "factory",
+  "data": { "snapshot": "9f2c4e1ab07d", "bots": 4 }
+}

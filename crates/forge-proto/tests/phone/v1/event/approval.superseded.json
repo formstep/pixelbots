@@ -1,0 +1,15 @@
+{
+  "seq": 4193,
+  "factory": "acme",
+  "ts_ms": 1798376510000,
+  "kind": "approval.superseded",
+  "subject": "approval:809",
+  "data": {
+    "id": 809,
+    "kind": "trust",
+    "status": "superseded",
+    "run_id": null,
+    "requested_by": "forge",
+    "channel": null
+  }
+}

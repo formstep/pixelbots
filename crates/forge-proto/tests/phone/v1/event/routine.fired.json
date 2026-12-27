@@ -1,0 +1,14 @@
+{
+  "seq": 4210,
+  "factory": "acme",
+  "ts_ms": 1798376670000,
+  "kind": "routine.fired",
+  "subject": "routine:nightly",
+  "data": {
+    "routine": "nightly",
+    "event_key": "schedule:1798333200",
+    "outcome": "started",
+    "run_id": "0193e0c2-1151-7a10-9c3e-5b1f0a6d2e51",
+    "workflow_run_id": null
+  }
+}

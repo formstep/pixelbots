@@ -1,0 +1,38 @@
+{
+  "host": "studio",
+  "here": true,
+  "this_mac": "studio",
+  "paused_at_ms": 1798376000000,
+  "routines": [
+    {
+      "name": "nightly",
+      "on": "schedule",
+      "when": "every day at 02:00",
+      "project": "shop",
+      "action": { "kind": "bot", "bot": "qa" },
+      "instruction": "Run the tests.",
+      "guards": ["3 runs a day"],
+      "switch": "on",
+      "last": {
+        "event": "02:00",
+        "outcome": "started",
+        "run": { "number": 151, "status": "failed" },
+        "workflow_run": null,
+        "fired_at_ms": 1798333200000
+      },
+      "next_ms": 1798419600000
+    },
+    {
+      "name": "heal",
+      "on": "run_finished",
+      "when": "a run of qa failed",
+      "project": null,
+      "action": { "kind": "workflow", "workflow": "heal" },
+      "instruction": "",
+      "guards": [],
+      "switch": "tripped",
+      "last": null,
+      "next_ms": null
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": 807,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "mcp__github__create_issue",
+    "target": {
+      "kind": "tool",
+      "server": "github",
+      "tool": "create_issue",
+      "arguments": "{\"title\":\"The export has no header\"}"
+    },
+    "reason": "so it isn't forgotten",
+    "keep": { "rules": ["mcp.github.create_issue"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

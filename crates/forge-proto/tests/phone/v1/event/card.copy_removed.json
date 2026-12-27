@@ -1,0 +1,8 @@
+{
+  "seq": 4203,
+  "factory": "acme",
+  "ts_ms": 1798376610000,
+  "kind": "card.copy_removed",
+  "subject": "card:80",
+  "data": { "number": 80, "branch": "forge/card-80", "by": "forge" }
+}

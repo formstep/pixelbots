@@ -1,0 +1,21 @@
+{
+  "id": 809,
+  "status": "pending",
+  "run": null,
+  "requested_by": "forge",
+  "channel": null,
+  "ask": {
+    "kind": "trust",
+    "path": "bots/developer/bot.toml",
+    "change": "changed",
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "diff": [
+      { "kind": "removed", "line": 4, "text": "model = \"sonnet\"" },
+      { "kind": "added", "line": 4, "text": "model = \"opus\"" }
+    ],
+    "more": 3,
+    "stale": false
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

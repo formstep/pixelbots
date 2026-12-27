@@ -233,28 +233,41 @@ pub const MIN_PROTOCOL_VERSION: u32 = 31;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {
-    pub const PARSE_ERROR: i64 = -32700;
-    pub const INVALID_REQUEST: i64 = -32600;
-    pub const METHOD_NOT_FOUND: i64 = -32601;
-    pub const INVALID_PARAMS: i64 = -32602;
-    pub const INTERNAL: i64 = -32603;
+    /// The constants it's given, and `ALL` of them by name, so that none is
+    /// added without a fixture for the phone (`tests/phone.rs`).
+    macro_rules! codes {
+        ($($(#[$meta:meta])* pub const $name:ident: i64 = $code:literal;)+) => {
+            $($(#[$meta])* pub const $name: i64 = $code;)+
 
-    /// The client must say hello first, or its protocol version isn't supported.
-    pub const VERSION_MISMATCH: i64 = 1;
-    pub const NOT_FOUND: i64 = 2;
-    /// The factory didn't pass validation; `data` holds the issues.
-    pub const INVALID_FACTORY: i64 = 3;
-    /// The request conflicts with the current state, e.g. resuming a finished run.
-    pub const CONFLICT: i64 = 4;
-    pub const HELLO_REQUIRED: i64 = 5;
-    /// The daemon is shutting down and not admitting new work.
-    pub const SHUTTING_DOWN: i64 = 6;
-    /// Not allowed on this connection: a bot's session calls tools and
-    /// nothing else, and only a bot's session calls tools.
-    pub const FORBIDDEN: i64 = 7;
-    /// The folder with your code that `factory.init` was given won't do;
-    /// nothing was made.
-    pub const INVALID_FOLDER: i64 = 8;
+            /// Every code there is, by its name.
+            pub const ALL: &[(&str, i64)] = &[$((stringify!($name), $name)),+];
+        };
+    }
+
+    codes! {
+        pub const PARSE_ERROR: i64 = -32700;
+        pub const INVALID_REQUEST: i64 = -32600;
+        pub const METHOD_NOT_FOUND: i64 = -32601;
+        pub const INVALID_PARAMS: i64 = -32602;
+        pub const INTERNAL: i64 = -32603;
+
+        /// The client must say hello first, or its protocol version isn't supported.
+        pub const VERSION_MISMATCH: i64 = 1;
+        pub const NOT_FOUND: i64 = 2;
+        /// The factory didn't pass validation; `data` holds the issues.
+        pub const INVALID_FACTORY: i64 = 3;
+        /// The request conflicts with the current state, e.g. resuming a finished run.
+        pub const CONFLICT: i64 = 4;
+        pub const HELLO_REQUIRED: i64 = 5;
+        /// The daemon is shutting down and not admitting new work.
+        pub const SHUTTING_DOWN: i64 = 6;
+        /// Not allowed on this connection: a bot's session calls tools and
+        /// nothing else, and only a bot's session calls tools.
+        pub const FORBIDDEN: i64 = 7;
+        /// The folder with your code that `factory.init` was given won't do;
+        /// nothing was made.
+        pub const INVALID_FOLDER: i64 = 8;
+    }
 }
 
 /// What the tests of the wire's shapes ask of a type.

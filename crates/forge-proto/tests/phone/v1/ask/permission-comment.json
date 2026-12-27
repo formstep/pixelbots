@@ -1,0 +1,16 @@
+{
+  "id": 804,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "comment_on_card",
+    "target": { "kind": "comment", "card": 81, "text": "The export has the dates now." },
+    "reason": null,
+    "keep": { "rules": ["board.comment"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

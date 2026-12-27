@@ -1,0 +1,36 @@
+{
+  "card": {
+    "number": 90,
+    "project": "prospects",
+    "column": "backlog",
+    "place": {
+      "column": { "id": "found", "name": "Found", "as": "backlog" },
+      "starts": []
+    },
+    "title": "Import",
+    "description": "The other way round.",
+    "priority": "low",
+    "labels": [],
+    "assignee": null,
+    "due": null,
+    "blocked_by": [],
+    "version": 1,
+    "created_by": { "bot": "lead" },
+    "created_at_ms": 1798370000000,
+    "updated_at_ms": 1798370000000,
+    "standing": null,
+    "run": null,
+    "waits_for": [],
+    "workflow": null,
+    "workflow_run": null,
+    "coming": null,
+    "on_no_branch": null
+  },
+  "description_by": "you",
+  "columns": [
+    { "id": "found", "name": "Found", "as": "backlog" },
+    { "id": "sent", "name": "Sent", "as": "done" }
+  ],
+  "activity": [],
+  "works": { "gets_copy": { "onto": "main", "left_out": 2, "brings": [".env"] } }
+}

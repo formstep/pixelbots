@@ -1,0 +1,23 @@
+{
+  "id": 813,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "skill_change",
+    "bot": "developer",
+    "skill": "test-design",
+    "file": "skills/test-design/SKILL.md",
+    "reason": "a step was missing",
+    "tainted": false,
+    "diff": [
+      { "kind": "kept", "line": 8, "text": "2. Make it pass." },
+      { "kind": "added", "line": 9, "text": "3. Break it once." }
+    ],
+    "more": 0,
+    "stale": true
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

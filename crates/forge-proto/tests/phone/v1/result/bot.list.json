@@ -1,0 +1,33 @@
+[
+  {
+    "id": "lead",
+    "name": "Lead",
+    "description": "Turns requests into briefs and cards.",
+    "face": { "shape": 0, "hue": 0 },
+    "status": "idle",
+    "standing": null,
+    "run": null,
+    "notes": 0
+  },
+  {
+    "id": "developer",
+    "name": "Developer",
+    "description": "Implements cards.",
+    "face": { "shape": 7, "hue": 3 },
+    "status": "running",
+    "standing": "working",
+    "run": 152,
+    "card": 80,
+    "notes": 2
+  },
+  {
+    "id": "qa",
+    "name": "QA",
+    "description": "Runs and writes tests.",
+    "face": { "shape": 11, "hue": 11 },
+    "status": "waiting",
+    "standing": "asks_you",
+    "run": 151,
+    "notes": 0
+  }
+]

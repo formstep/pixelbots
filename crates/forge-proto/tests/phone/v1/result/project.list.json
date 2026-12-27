@@ -1,0 +1,30 @@
+[
+  {
+    "name": "shop",
+    "about": "The web shop.",
+    "bots": ["developer", "qa"],
+    "answers": "lead",
+    "open": 8,
+    "waits": true,
+    "last_at_ms": 1798379400000,
+    "quiet": false,
+    "folder": "shop",
+    "path": "/Users/ada/git/shop",
+    "columns": null,
+    "main": true
+  },
+  {
+    "name": "prospects",
+    "about": "Who we write to.",
+    "bots": [],
+    "answers": null,
+    "open": 0,
+    "waits": false,
+    "last_at_ms": 1797000000000,
+    "quiet": true,
+    "folder": null,
+    "path": null,
+    "columns": "Found=backlog,Draft it=ready,Writing=in_progress,Sent=done",
+    "main": false
+  }
+]

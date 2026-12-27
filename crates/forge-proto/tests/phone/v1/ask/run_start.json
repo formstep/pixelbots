@@ -1,0 +1,22 @@
+{
+  "id": 812,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "run_start",
+    "bot": "qa",
+    "by": "developer",
+    "channel": "#80",
+    "run": 152,
+    "text": "@qa test the export, please",
+    "trust": "bot",
+    "model": "sonnet",
+    "project": "shop",
+    "folder": { "name": "shop", "linked": true },
+    "tainted": false
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

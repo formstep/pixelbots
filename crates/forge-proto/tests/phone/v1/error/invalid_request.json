@@ -1,0 +1,4 @@
+{
+  "code": -32600,
+  "message": "id must be a non-negative integer"
+}

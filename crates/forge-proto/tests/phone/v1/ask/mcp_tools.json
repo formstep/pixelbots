@@ -1,0 +1,25 @@
+{
+  "id": 814,
+  "status": "pending",
+  "run": null,
+  "requested_by": "forge",
+  "channel": null,
+  "ask": {
+    "kind": "mcp_tools",
+    "server": "github",
+    "reach": "npx -y github-mcp",
+    "settings": ["env = [\"GITHUB_TOKEN\"]"],
+    "known": false,
+    "tools": [
+      {
+        "name": "create_issue",
+        "description": "Open an issue.",
+        "arguments": ["title", "body"],
+        "schema": "{\"type\":\"object\"}",
+        "changed": true
+      }
+    ]
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

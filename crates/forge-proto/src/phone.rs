@@ -3,6 +3,15 @@
 //! It limits who reaches bots: a method that isn't listed is refused, also one
 //! that's added later. A method joins with the card that shows it on the
 //! phone. Who's paired, and the limits on what a call holds, are forged's.
+//!
+//! What each call and answer looks like is kept in `tests/phone/v1/`, which
+//! the app's tests read too.
+
+mod hello;
+
+pub use hello::{
+    HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, PHONE_VERSION, Pair, Paired, Update,
+};
 
 use crate::method;
 

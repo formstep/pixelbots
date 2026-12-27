@@ -1,0 +1,5 @@
+{
+  "factory": "acme",
+  "all": false,
+  "limit": 100
+}

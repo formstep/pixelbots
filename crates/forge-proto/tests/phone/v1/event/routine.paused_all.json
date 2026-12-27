@@ -1,0 +1,8 @@
+{
+  "seq": 4212,
+  "factory": "acme",
+  "ts_ms": 1798376690000,
+  "kind": "routine.paused_all",
+  "subject": "routines",
+  "data": {}
+}
