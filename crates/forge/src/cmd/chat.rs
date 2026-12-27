@@ -29,8 +29,7 @@ enum Forged {
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
-    // The lead's chat as `all`, a project, a bot's chat as `@qa`, or a card
-    // as `#80`.
+    // The lead's chat as `all`, a project, or a card as `#80`.
     place: String,
     text: String,
 ) -> anyhow::Result<()> {

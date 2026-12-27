@@ -2,7 +2,7 @@
 //! something by a fixed list of words: nothing guesses what you meant. What
 //! a stop ends is the daemon's.
 
-use super::{EVERYONE, Place, mention_spans};
+use super::{EVERYONE, mention_spans};
 use crate::config::Factory;
 
 /// The words that may stand beside `stop` without asking for anything.
@@ -24,18 +24,13 @@ pub enum Stop {
     Bots(Vec<String>),
 }
 
-/// Whom `text`, written by you in `place`, tells to stop; `None` for a
-/// message that says anything else.
+/// Whom `text`, written by you, tells to stop where it's written; `None` for
+/// a message that says anything else.
 ///
 /// It's a stop if `stop` is in it, and nothing but [`BESIDE`], mentions of
 /// `factory`'s bots or of everyone, and punctuation. `is_you` says whether a
 /// name is yours, and so no bot's.
-pub fn stop(
-    factory: &Factory,
-    place: &str,
-    text: &str,
-    is_you: impl Fn(&str) -> bool,
-) -> Option<Stop> {
+pub fn stop(factory: &Factory, text: &str, is_you: impl Fn(&str) -> bool) -> Option<Stop> {
     let text = without_page_line(text);
     let (mut everyone, mut bots) = (false, Vec::new());
     let mut words = Vec::new();
@@ -59,16 +54,10 @@ pub fn stop(
     {
         return None;
     }
-    Some(match Place::read(place) {
-        _ if !bots.is_empty() && !everyone => Stop::Bots(bots),
-        // Everyone in a bot's chat is its bot, and those you name there.
-        Some(Place::Bot(own)) => {
-            if !bots.iter().any(|bot| bot == own) {
-                bots.push(own.to_string());
-            }
-            Stop::Bots(bots)
-        }
-        Some(Place::Lead | Place::Project(_) | Place::Card(_)) | None => Stop::Everyone,
+    Some(if everyone || bots.is_empty() {
+        Stop::Everyone
+    } else {
+        Stop::Bots(bots)
     })
 }
 
@@ -123,14 +112,10 @@ fn is_page_line(line: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn told(place: &str, text: &str) -> Option<Stop> {
+    fn told(text: &str) -> Option<Stop> {
         let dir = forge_testkit::temp_factory();
         let factory = crate::config::load_factory(dir.path()).unwrap();
-        stop(&factory, place, text, |name| name == "you")
-    }
-
-    fn bots(names: &[&str]) -> Stop {
-        Stop::Bots(names.iter().map(ToString::to_string).collect())
+        stop(&factory, text, |name| name == "you")
     }
 
     #[test]
@@ -154,9 +139,7 @@ mod tests {
             "@all: stop, please",
             "@all @developer stop",
         ] {
-            assert_eq!(told("all", text), Some(Stop::Everyone), "{text:?}");
-            assert_eq!(told("#80", text), Some(Stop::Everyone), "{text:?} on #80");
-            assert_eq!(told("shop", text), Some(Stop::Everyone), "{text:?} in shop");
+            assert_eq!(told(text), Some(Stop::Everyone), "{text:?}");
         }
     }
 
@@ -191,34 +174,21 @@ mod tests {
             "On card #62: stop",
             "$ stop\n[exit code 0]",
         ] {
-            assert_eq!(told("all", text), None, "{text:?}");
+            assert_eq!(told(text), None, "{text:?}");
         }
     }
 
     #[test]
-    fn it_ends_the_named_bots_runs_and_in_a_bots_chat_its_bots() {
-        for (place, text, whose) in [
-            ("all", "@developer stop", bots(&["developer"])),
+    fn it_ends_the_named_bots_runs() {
+        for (text, whose) in [
+            ("@developer stop", &["developer"][..]),
             // By its name, `Developer`.
-            ("all", "@Developer stop", bots(&["developer"])),
-            ("all", "please stop, @lead", bots(&["lead"])),
-            (
-                "all",
-                "@lead @developer @lead: stop all",
-                bots(&["lead", "developer"]),
-            ),
-            ("@developer", "stop", bots(&["developer"])),
-            ("@developer", "@all stop", bots(&["developer"])),
-            ("@developer", "stop everyone", bots(&["developer"])),
-            ("@developer", "@developer stop", bots(&["developer"])),
-            ("@developer", "@lead stop", bots(&["lead"])),
-            (
-                "@developer",
-                "@all @lead stop",
-                bots(&["lead", "developer"]),
-            ),
+            ("@Developer stop", &["developer"]),
+            ("please stop, @lead", &["lead"]),
+            ("@lead @developer @lead: stop all", &["lead", "developer"]),
         ] {
-            assert_eq!(told(place, text), Some(whose), "{place}: {text}");
+            let whose = Stop::Bots(whose.iter().map(ToString::to_string).collect());
+            assert_eq!(told(text), Some(whose), "{text}");
         }
     }
 
@@ -228,16 +198,16 @@ mod tests {
     fn a_stop_written_under_a_page_is_one() {
         for line in forge_testkit::PAGE_LINES {
             let stop = format!("@all stop\n{line}");
-            assert_eq!(told("all", &stop), Some(Stop::Everyone), "{line}");
+            assert_eq!(told(&stop), Some(Stop::Everyone), "{line}");
             let asks = format!("@all stop the deploy\n{line}");
-            assert_eq!(told("all", &asks), None, "{line}");
-            assert_eq!(told("all", line), None, "{line}");
+            assert_eq!(told(&asks), None, "{line}");
+            assert_eq!(told(line), None, "{line}");
         }
         // A TUI from before a project was one page (ADR 54) writes these, and
         // one from before the tab was `knowledge` (ADR 55) the last.
         for line in ["from board", "from board · #61", "from files"] {
             let stop = format!("@all stop\n{line}");
-            assert_eq!(told("all", &stop), Some(Stop::Everyone), "{line}");
+            assert_eq!(told(&stop), Some(Stop::Everyone), "{line}");
         }
         for text in [
             "@all stop\nfrom projects · #",
@@ -264,7 +234,7 @@ mod tests {
             "@all stop\nfrom the board",
             "@all stop\nfrom board\nfrom board",
         ] {
-            assert_eq!(told("all", text), None, "{text:?}");
+            assert_eq!(told(text), None, "{text:?}");
         }
     }
 }

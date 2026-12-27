@@ -40,8 +40,8 @@ use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
-/// A request to start a bot where it's asked: in the lead's chat, in a project, in
-/// its own chat or on a card, which says which project the run is for
+/// A request to start a bot where it's asked: in the lead's chat, in a
+/// project or on a card, which says which project the run is for
 /// ([`Workplaces::asked_in`]). A card's own run starts as [`crate::board`]
 /// says instead.
 #[derive(Debug, Clone, Copy)]

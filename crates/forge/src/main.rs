@@ -44,11 +44,10 @@ enum Command {
         #[arg(long, conflicts_with = "handle")]
         clear: bool,
     },
-    /// Post one message, in the factory's chat, a project's, a bot's or on a
-    /// card, and print the replies.
+    /// Post one message, in the factory's chat, a project's or on a card, and
+    /// print the replies.
     Say {
-        /// Where: a project's name, or `@bot` for a bot's chat. Without it,
-        /// the factory's chat.
+        /// Where: a project's name. Without it, the factory's chat.
         // `--channel` was its name while there were channels.
         #[arg(
             short = 'c',

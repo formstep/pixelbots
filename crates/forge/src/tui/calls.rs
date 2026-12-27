@@ -756,7 +756,7 @@ mod tests {
             Msg::NoRefused { no: kept, .. } if kept == no
         ));
         let from_a_page = Outgoing {
-            channel: "@lead".into(),
+            channel: "all".into(),
             text: "split it".into(),
             about: Some(About::Knowledge),
             bot: None,

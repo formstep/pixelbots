@@ -336,7 +336,7 @@ mod tests {
             ("export", &["developer", "lead"]),
             ("shop", &["lead"]),
             ("#1", &["developer", "lead", "qa"]),
-            ("@qa", &["qa"]),
+            ("@qa", &[]),
             // A channel of before, which is no project.
             ("retro", &[]),
         ] {

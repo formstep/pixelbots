@@ -63,14 +63,14 @@ impl Projects {
     }
 
     /// The chat `place` names, with the bots a project's has. `None` for a
-    /// card, for what names no place, and for a project there isn't: a
-    /// channel of before is none until a project is made under its name.
+    /// card, for what names no place, and for a chat there isn't: one with a
+    /// single bot is over (ADR 51), and a channel of before is none until a
+    /// project is made under its name.
     pub fn chat<'a>(&'a self, place: &'a str) -> Option<Chat<'a>> {
         match Place::read(place)? {
             Place::Lead => Some(Chat::Lead),
             Place::Project(name) => self.get(name).map(|p| Chat::Project(&p.bots)),
-            Place::Bot(bot) => Some(Chat::Bot(bot)),
-            Place::Card(_) => None,
+            Place::Bot(_) | Place::Card(_) => None,
         }
     }
 

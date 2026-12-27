@@ -85,11 +85,11 @@ pub fn in_a_copy(branch: &str) -> String {
 }
 
 /// Where `place` is, as a person reads it: `in the factory's chat`, `in
-/// shop's chat`, `in developer chat` or `on card #80`.
+/// shop's chat` or `on card #80`; and of before, `in developer's old chat`.
 pub fn whereabouts(place: &str) -> String {
     match Place::read(place) {
         Some(Place::Project(name)) => format!("in {name}'s chat"),
-        Some(Place::Bot(bot)) => format!("in {bot} chat"),
+        Some(Place::Bot(bot)) => format!("in {bot}'s old chat"),
         Some(Place::Card(card)) => format!("on card #{card}"),
         Some(Place::Lead) => "in the factory's chat".into(),
         None => format!("in #{place}"),

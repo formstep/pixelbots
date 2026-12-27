@@ -400,14 +400,9 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app
     }),
     ("in what a bot works on", at_work),
-    ("in a bot's work, on a run without a chat", || {
+    ("in a bot's work, on a run without a card", || {
         let mut app = at_work();
-        app.update(Msg::Runs(vec![run(
-            20,
-            "@developer",
-            RunStatus::Interrupted,
-        )]));
-        app.light_run(20);
+        app.update(Msg::Runs(vec![run(20, "all", RunStatus::Interrupted)]));
         app
     }),
     ("under a bot's work, a message", || {
@@ -612,7 +607,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         let mut app = with_bots();
         app.update(Msg::Asks(vec![ask(
             3,
-            "@developer",
+            "shop",
             "cargo test",
             &["cargo test"],
         )]));

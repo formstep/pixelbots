@@ -74,7 +74,7 @@ const STATES: &[State] = &[
     ("The projects not loaded", || {
         let mut app = one_project();
         app.projects = crate::tui::projects::Projects::default();
-        app.open("@developer");
+        app.open(LEAD_CHAT);
         app
     }),
 ];

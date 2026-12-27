@@ -105,12 +105,10 @@ impl NoTo {
             Ask::Done(done) => Whose::Card(done.card),
             _ => return None,
         };
-        // What was said to a bot alone has no page any more.
-        let place = ask.channel.as_deref().filter(|at| !at.starts_with('@'));
         Some(Self {
             id: ask.id,
             whose,
-            place: place.unwrap_or(LEAD_CHAT).into(),
+            place: ask.channel.as_deref().unwrap_or(LEAD_CHAT).into(),
         })
     }
 

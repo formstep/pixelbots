@@ -271,27 +271,21 @@ impl FactoryHost {
 
         let body = serde_json::to_string(&factory).unwrap_or_default();
         let snapshot = sha256_hex(body.as_bytes());
-        // The lead's chat, where all are, and each other bot's own.
-        let team = factory.team();
-        let lead = team.lead.to_string();
-        let others = team.bots.keys().filter(|bot| *bot != team.lead);
-        let mut names = vec![(LEAD_CHAT.to_string(), "factory")];
-        names.extend(others.map(|b| (team.own_chat(b.as_str()).to_string(), "bot")));
+        let lead = factory.team().lead.to_string();
         let snap = snapshot.clone();
         let bots = factory.bots.len();
         let (ignored, main) = (factory.ignored(), self.main_chat());
         let stored = self
             .write(daemon.now_ms(), move |tx| {
-                // A new load's `factory.loaded` announces the chats it
-                // makes too: each one's `channel.created` says so. Going
-                // back to files it had before is a new load too, also after
-                // some that couldn't be loaded.
+                // The first load makes the lead's chat, where all are, and
+                // its `factory.loaded` announces that too: the
+                // `channel.created` says so. Going back to files it had
+                // before is a new load too, also after some that couldn't
+                // be loaded.
                 snapshots::put(tx, &snap, &body)?;
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
                 let loaded = new.then_some(snap.as_str());
-                for (name, source) in &names {
-                    channels::ensure_in(tx, name, source, loaded)?;
-                }
+                channels::ensure_in(tx, LEAD_CHAT, "factory", loaded)?;
                 channels::join_leads(tx, &lead)?;
                 if new {
                     let data = json!({ "snapshot": snap, "bots": bots });

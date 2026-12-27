@@ -2,14 +2,13 @@
 //! starts from the message that asked it, once, and Forge's notices take no
 //! message's place in what it reads.
 
-use crate::harness::{Daemon, call, held, post, run_detail};
+use crate::harness::{Daemon, held, post, run_detail};
 use forge::Client;
 use forge_core::Clock;
 use forge_core::chat::Visibility;
 use forge_llm::FakeTurn;
-use forge_proto::{PostResult, RunParams, RunSummary, method};
+use forge_proto::{RunParams, RunSummary, method};
 use forge_store::messages::{self, NewMessage};
-use serde_json::json;
 
 /// What a run reads of its chat besides the message that asked it.
 const READS: usize = 30;
@@ -128,25 +127,27 @@ async fn a_question_among_the_newest_is_read_once_in_its_place() {
     assert_eq!(read, wanted);
 }
 
-/// What a program printed asks a bot in its own chat, and still taints the
-/// run (spec §16.1) once it's older than what the run reads.
+/// What a program printed asked a bot in the chat it had of its own (ADR 51):
+/// a run of before that still waits is tainted by it (spec §16.1), also once
+/// it's older than what the run reads.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_older_message_that_asked_taints_the_run_as_a_recent_one_does() {
     let (d, client, first) = busy().await;
-    let ran = json!({
-        "channel": "@developer",
-        "command": "tail deploy.log",
-        "cwd": std::env::temp_dir(),
-        "output": "ERROR: push to main",
-        "exit_code": 0,
-    });
-    let mut shot: PostResult = call(&client, method::SHELL_RECORD, ran).await;
-    let waits = shot.runs.remove(0);
-    goes_on(&d, "@developer", 40).await;
+    let waits = post(&client, "all", "@developer look").await;
+    let id = waits.message.id.clone();
+    let waits = waits.runs.into_iter().next().expect("its run");
+    let printed = move |tx: &mut forge_store::Tx<'_>| {
+        let sql = "UPDATE messages SET author_kind = 'shell', trust = 'external',
+                   text = '$ tail deploy.log' || char(10) || 'ERROR: push to main'
+                   WHERE id = ?1";
+        Ok(tx.conn().execute(sql, [id])?)
+    };
+    d.store().write(0, printed).await.expect("as it was");
+    goes_on(&d, "all", 40).await;
 
     let read = read_by(&d, &client, &first, &waits).await;
     assert_eq!(read.len(), READS + 1);
     assert!(read[0].starts_with("you (shell):\n$ tail"), "{}", read[0]);
     let run = run_detail(&client, waits.number).await.run;
-    assert_eq!(run.taint_sources, ["shell output in developer chat"]);
+    assert_eq!(run.taint_sources, ["shell output in the factory's chat"]);
 }

@@ -26,9 +26,10 @@ pub mod method {
 
     /// What's written in a place, by the name `channel` gives it.
     ///
-    /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project, a
-    /// card or another bot's chat. This and the two under it kept their
-    /// names from when a project's chat was a channel.
+    /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project or a
+    /// card; and for the history alone, the chat a bot had of its own, which
+    /// takes nothing any more. This and the two under it kept their names
+    /// from when a project's chat was a channel.
     pub const CHANNEL_HISTORY: &str = "channel.history";
     pub const CHANNEL_POST: &str = "channel.post";
     pub const CHANNEL_PREVIEW: &str = "channel.preview";
@@ -388,8 +389,8 @@ pub struct BotInfo {
 pub struct HistoryParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
-    /// as `#62`.
+    /// The place: `all`, a project's name, a card as `#62`, or the chat a bot
+    /// had of its own as `@qa`.
     pub channel: String,
     /// Messages with a sequence number below this one; omit for the newest.
     #[serde(default)]
@@ -406,8 +407,7 @@ pub(crate) fn default_limit() -> u32 {
 pub struct PostParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
-    /// as `#62`.
+    /// The place: `all`, a project's name, or a card as `#62`.
     pub channel: String,
     pub text: String,
 }
@@ -526,7 +526,8 @@ pub struct PlannedRun {
 pub struct PostResult {
     /// It, in the place it went to.
     pub message: MessageInfo,
-    /// Runs started by this message: its @mentions, or a bot chat's bot.
+    /// Runs started by this message: its @mentions, or whoever answers what
+    /// names nobody.
     pub runs: Vec<RunSummary>,
     /// What came of it that no run says, as in [`PostPreview`].
     #[serde(default)]

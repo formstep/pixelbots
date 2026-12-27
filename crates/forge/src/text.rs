@@ -7,9 +7,10 @@
 /// What the chat outside the projects is called, where the lead answers.
 pub const LEADS_CHAT: &str = "the factory's chat";
 
-/// Where something is written, by the one name Forge has for it, cleaned: a
-/// project's chat as `shop's chat`, a bot's as `@developer`, a card as `#61`,
-/// and the factory's as [`LEADS_CHAT`].
+/// Where something is written, by the one name Forge has for it, cleaned.
+///
+/// A project's chat is `shop's chat`, a card `#61`, the factory's chat
+/// [`LEADS_CHAT`], and the one a bot had before `@developer`.
 pub fn place(name: &str) -> String {
     let name = clean(name);
     if name == forge_proto::LEAD_CHAT {

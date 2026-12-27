@@ -365,8 +365,6 @@ impl App {
             About::Project(_) | About::ProjectFile(_) => self.current.clone(),
             About::Waiting(item) => {
                 let place = item.and_then(|item| self.arose_in(item));
-                // What was said to a bot alone has no page any more.
-                let place = place.filter(|place| !place.starts_with('@'));
                 place.unwrap_or(LEAD_CHAT).into()
             }
             About::Bot

@@ -188,7 +188,7 @@ async fn a_marked_file_is_named_by_its_number_and_taints_who_reads_it() {
 
     // Where nothing else a run reads is marked.
     d.fake.push([done()]);
-    crate::harness::post(&client, "@developer", "Hi.").await;
+    crate::harness::post(&client, MAIN, "@developer Hi.").await;
     crate::move_cards::completed(&client, 3).await;
     let told = asked(&d, 4);
     let names = "<project-files>\nplan.md\n</project-files>";
@@ -207,7 +207,7 @@ async fn a_marked_file_is_named_by_its_number_and_taints_who_reads_it() {
         write("found.md", "x"),
         done(),
     ]);
-    crate::harness::post(&client, "@developer", "What's in it?").await;
+    crate::harness::post(&client, MAIN, "@developer What's in it?").await;
     crate::move_cards::completed(&client, 4).await;
     let run = run_detail(&client, 4).await.run;
     let why = "project file 2, written after reading untrusted content";

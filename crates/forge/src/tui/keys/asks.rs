@@ -454,10 +454,7 @@ pub(crate) mod tests {
     #[test]
     fn asks_elsewhere_dont_take_the_keys() {
         let mut app = in_shop();
-        show(
-            &mut app,
-            vec![ask(7, "@developer", "cargo test", &["cargo test"])],
-        );
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         type_text(&mut app, "y");
         assert_eq!(app.composer.text(), "y");
         assert_eq!(app.waiting(), 1, "it still counts as waiting");

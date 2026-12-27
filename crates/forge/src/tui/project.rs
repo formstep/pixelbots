@@ -78,12 +78,7 @@ impl App {
     }
 
     /// Show the chat `name`, with the keys on `focus` or the nearest it has.
-    /// What was said to a bot alone has no page any more, so there it's the
-    /// bot's.
     pub(super) fn go_to_chat(&mut self, name: &str, focus: Focus) -> Vec<Effect> {
-        if let Some(bot) = name.strip_prefix('@') {
-            return self.go_to_bot(bot, View::Work);
-        }
         let place = match name {
             LEAD_CHAT => Place::Factory,
             project => Place::Project(project.into()),
