@@ -11,24 +11,25 @@ use crate::tui::page_prompt::{Said, Written};
 pub struct WordsWent {
     /// Where the words are and what's said of it, the next one first.
     left: Vec<(String, Said)>,
-    /// What the rule said of a no last on this page.
+    /// What the rule said last on this page that the next one waits for.
     said: Option<Said>,
+    /// How many messages of yours forged hasn't replied to yet.
+    replies_due: usize,
 }
 
 impl WordsWent {
     /// Say `says` of the words in `place`, once the rule is free.
     pub fn push(&mut self, place: String, says: Said) {
-        let moved = |says: &Said| matches!(says, Said::Moved { .. });
-        if moved(&says) {
+        if says.is_moved() {
             if self.left.iter().any(|(named, _)| *named == place) {
                 return;
             }
         } else {
             // It names the place too.
             self.left
-                .retain(|(named, s)| !(moved(s) && *named == place));
+                .retain(|(named, s)| !(s.is_moved() && *named == place));
         }
-        let at = self.left.iter().position(|(_, s)| moved(s));
+        let at = self.left.iter().position(|(_, s)| s.is_moved());
         self.left
             .insert(at.unwrap_or(self.left.len()), (place, says));
     }
@@ -54,15 +55,31 @@ impl WordsWent {
         self.said = None;
     }
 
+    /// You sent a message, and forged's reply to it will be on the rule.
+    pub fn posted(&mut self) {
+        self.replies_due += 1;
+    }
+
+    /// The reply came, and the rule `says` this now: what waited for the
+    /// reply also waits for you to have seen it.
+    pub fn replied(&mut self, says: Option<Said>) {
+        self.replies_due = self.replies_due.saturating_sub(1);
+        if says.is_some() && !self.left.is_empty() {
+            self.said = says;
+        }
+    }
+
     /// What to say now, where the rule `says` this and you may be `writing`.
-    /// The next one waits for the one before it to go, and while you write,
-    /// as your next letter would take it away.
+    /// The next one waits for the one before it to go, while you write, as
+    /// your next letter would take it away, and for a reply, which would too.
     fn next(&mut self, says: Option<&Said>, writing: bool) -> Option<Said> {
+        if self.replies_due > 0 {
+            return None;
+        }
         let (_, next) = self.left.first()?;
         if let Some(said) = &self.said {
             let still = says == Some(said);
-            let moved = |says: &Said| matches!(says, Said::Moved { .. });
-            let more_urgent = moved(said) && !moved(next);
+            let more_urgent = said.is_moved() && !next.is_moved();
             if (still || writing) && !more_urgent {
                 return None;
             }

@@ -2,8 +2,10 @@
 //! its answer, so that it may have arrived.
 
 use super::*;
+use crate::tui::composer::Posted;
 use crate::tui::messages::Place as Scrolled;
 use crate::tui::new_factory::tests::in_shop as no_factory_in_shop;
+use crate::tui::page_prompt::tests::started;
 
 /// It changed as your no was on its way, and another ask is lit by then.
 #[test]
@@ -415,6 +417,52 @@ fn where_the_words_of_two_asks_went_is_said_one_after_the_other() {
     app.go_to_chat("shop", Focus::Typing);
     app.update(Msg::Tick);
     assert_eq!(app.page_said(), None);
+}
+
+/// `⏎` takes the keys from the prompt, and forged's reply is for the same
+/// rule: where the words are waits until you've seen that, wherever you wrote.
+#[test]
+fn where_the_words_of_the_second_ask_went_is_said_after_the_reply_to_a_message() {
+    const THERE: &str = "your words are in shop's chat";
+    let from: [Done; 2] = [
+        ("under Waiting", |app| {
+            app.update(Msg::Asks(Vec::new()));
+            press(app, KeyCode::Tab);
+            type_text(app, "split it");
+        }),
+        ("in the factory's chat", |app| {
+            app.go_to_chat(LEAD_CHAT, Focus::Typing);
+            type_text(app, "split");
+            app.update(Msg::Asks(Vec::new()));
+            type_text(app, " it");
+        }),
+    ];
+    for (at, write) in from {
+        for (answer, reply) in [
+            (
+                Ok(Posted {
+                    channel: "#83".into(),
+                    ..started(&["developer"])
+                }),
+                "#83",
+            ),
+            (Err("forged is busy".to_string()), "× forged is busy"),
+        ] {
+            let mut app = cut_off_beside_words_left_in("shop");
+            write(&mut app);
+            let message = app.outgoing().expect("a message");
+            app.post(message.clone());
+            app.update(Msg::Tick);
+            assert!(!shown(&app).contains(THERE), "{at}: the reply is to come");
+            app.update(Msg::Posted { message, answer });
+            app.update(Msg::Tick);
+            assert_shows(&app, reply);
+            assert!(!shown(&app).contains(THERE), "{at}: {}", shown(&app));
+            app.go_to_view(&Place::Knowledge, None, Focus::Within);
+            app.update(Msg::Tick);
+            assert_shows(&app, THERE);
+        }
+    }
 }
 
 #[test]

@@ -126,6 +126,13 @@ pub enum Said {
     DraftKept(Option<String>),
 }
 
+impl Said {
+    /// Whether it only says where words of yours are that nobody got.
+    pub fn is_moved(&self) -> bool {
+        matches!(self, Self::Moved { .. })
+    }
+}
+
 /// What you wrote about an ask that went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Written {

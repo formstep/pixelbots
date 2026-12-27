@@ -562,6 +562,7 @@ impl App {
     /// keys are the page's again.
     pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
         self.keep_plan(&message);
+        self.words_went.posted();
         self.composer.take();
         if message.about.is_some() {
             self.put_keys(Focus::Within);
@@ -585,6 +586,8 @@ impl App {
             (None, Ok(posted)) => self.posted_from_chat(&message, &posted),
             (None, Err(why)) => self.not_posted(message, why),
         }
+        let says = self.page_said().cloned();
+        self.words_went.replied(says);
         Vec::new()
     }
 
