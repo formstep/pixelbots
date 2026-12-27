@@ -7,7 +7,7 @@
 //! cargo test -p forge --locked --bin forge every_other_page_as_drawn -- --nocapture --test-threads 1
 //! ```
 
-mod acme;
+pub(super) mod acme;
 mod sketches;
 
 use super::pages::screens;
@@ -98,7 +98,7 @@ fn in_factory(part: Part) -> App {
 }
 
 /// `app` at `size` in color and without, printed.
-fn print(name: &str, app: &mut App, (width, height): (u16, u16)) -> [Vec<String>; 2] {
+pub(super) fn print(name: &str, app: &mut App, (width, height): (u16, u16)) -> [Vec<String>; 2] {
     app.update(Msg::Resized { width, height });
     [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")].map(|(t, colors)| {
         let shown = rows(&buffer(app, &t, width, height));

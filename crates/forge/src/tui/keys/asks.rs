@@ -59,17 +59,18 @@ impl App {
             self.note(why);
             return Vec::new();
         }
+        let no = matches!(
+            answer.act,
+            Act::Answer(GrantScope::Deny) | Act::SayWhatsMissing
+        );
+        if no && self.say_no(id) {
+            return Vec::new();
+        }
         let scope = match answer.act {
-            Act::Answer(GrantScope::Deny) if matches!(ask, Ask::Permission(_)) => {
-                self.say_no(id);
-                return Vec::new();
-            }
-            Act::SayWhatsMissing => {
-                self.say_no(id);
-                return Vec::new();
-            }
             Act::Answer(scope) => scope,
             Act::Edit => return self.edit_ask(id, ask),
+            // It's nothing without words.
+            Act::SayWhatsMissing => return Vec::new(),
         };
         let command = self.edit_for(id).map(String::from);
         if scope.keeps() && command.is_some() {

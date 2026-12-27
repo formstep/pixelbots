@@ -51,7 +51,7 @@ fn cut_off(app: &App) -> Option<String> {
 }
 
 /// What stands for the cards while there are none to show.
-fn unread(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+pub(super) fn unread(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let (mark, says, style) = match (cut_off(app), &app.board.failed) {
         (Some(why), _) => ("", why, t.muted),
         (None, Some(why)) => ("× ", format!("can't be read: {}", one_line(why)), t.bad),

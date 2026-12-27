@@ -1,8 +1,9 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
 //! every page, so that you can ask a bot from wherever you are; on a card
-//! (`card_page`) it writes there, and on a bot's page or an ask to that bot. Here is where such a message goes, what it says it's
-//! about, and what came of it. Its keys are the composer's (`keys`), and it's
-//! drawn by `view::page_prompt`.
+//! (`card_page`) it writes there, and on a bot's page or an ask to that bot.
+//! Here is where such a message goes, what it says it's about, and what came
+//! of it. Its keys are the composer's (`keys`), and it's drawn by
+//! `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
@@ -115,9 +116,8 @@ pub enum Said {
     FileRemoved,
     /// The place you were in, by its name, isn't there any more.
     PlaceGone(String),
-    /// Why your no wasn't: its ask is gone, and your words stand in `place`,
-    /// which isn't on screen.
-    NoNotSent { place: String, why: String },
+    /// Your no may have arrived or not, and what's known of it.
+    InDoubt(String),
     /// The ask you had begun to write about went, and what you wrote is in
     /// `place` now.
     Moved { what: Written, place: String },
@@ -150,9 +150,6 @@ pub struct PagePrompt {
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
-    /// Where the words of a no went just now, its ask being gone, until the
-    /// drafts have moved on too and the rule says where it all is.
-    pub(super) words_went: Option<String>,
     /// The message you confirmed last and what it was to do, until forged
     /// says what it did.
     confirmed: Option<(Outgoing, Plan)>,
@@ -306,10 +303,19 @@ impl App {
     }
 
     /// A message that wasn't sent speaks for itself once the place it stands
-    /// in is on screen.
+    /// in is on screen, and so do the words of a no whose ask is gone.
     pub(super) fn settle_said(&mut self) {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
+        }
+        // While you write another no the rule is that one's, and without a
+        // factory no page has one.
+        if self.no_to().is_some() || self.connection == Connection::NoFactory {
+            return;
+        }
+        let went = self.words_went.take();
+        if let Some((_, says)) = went.filter(|(place, _)| !self.shows(place)) {
+            self.say_on_page(says);
         }
     }
 

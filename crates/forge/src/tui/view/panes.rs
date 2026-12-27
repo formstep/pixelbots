@@ -27,9 +27,9 @@ pub(super) struct Listing {
     /// What the pane ends in where the picked line alone is taller than it;
     /// none if that needs no saying.
     pub cut: Option<Row>,
-    /// The row each line starts at, where those out of view are counted in
-    /// the pane's last row; none in a list that only goes back in time.
-    pub starts: Vec<usize>,
+    /// The rows of each line, where those out of view are counted in the
+    /// pane's last row; none in a list that only goes back in time.
+    pub lines: Vec<Range<usize>>,
     /// The fewest rows beside the picked line's that spare one for that
     /// count.
     pub spare: usize,
@@ -67,7 +67,7 @@ impl Listing {
             rows,
             picked: 0..0,
             cut: None,
-            starts: Vec::new(),
+            lines: Vec::new(),
             spare: SPARE,
         }
     }
@@ -95,9 +95,13 @@ impl Listing {
 
     /// The rows to keep in view in `room` rows: the picked line's, with
     /// the one under a line of one row, and the heading or the line above
-    /// it if that still fits.
+    /// it if that still fits. What stands under the last line comes with it
+    /// if it all fits, since nothing counts it.
     fn keep(&self, room: usize) -> Range<usize> {
         let Range { start, end } = self.picked;
+        let last = self.lines.last().is_some_and(|line| line.end == end);
+        let to_the_end = last && self.rows.len() - start <= room;
+        let end = if to_the_end { self.rows.len() } else { end };
         let end = end.max(start + 2);
         start.saturating_sub(usize::from(room > end - start))..end
     }
@@ -115,27 +119,26 @@ impl Listing {
         rows
     }
 
-    /// `↑ 2 more · ↓ 3 more`: the lines not whole in the rows `shown`. A
-    /// click on it goes on to them.
-    fn rest(&self, shown: Range<usize>, t: &Theme) -> Row {
-        let ends = self.starts.iter().skip(1).copied();
-        let lines = self.starts.iter().zip(ends.chain([self.rows.len()]));
-        let above = lines.clone().filter(|(from, _)| **from < shown.start);
+    /// `↑ 2 more · ↓ 3 more`: the lines not whole in the rows `shown`, if
+    /// there are any. A click on it goes on to them.
+    fn rest(&self, shown: Range<usize>, t: &Theme) -> Option<Row> {
         // Several can stand in one row, which then says how many.
-        let below = lines.filter(|(from, to)| *to > shown.end || **from >= shown.end);
+        let above = self.lines.iter().filter(|line| line.start < shown.start);
+        let below = self.lines.iter().filter(|line| line.end > shown.end);
         let counts = [("↑", above.count()), ("↓", below.count())];
         let said = counts.iter().filter(|(_, n)| *n > 0);
         let said: Vec<String> = said.map(|(way, n)| format!("{way} {n} more")).collect();
         let page = wheel::page(shown.len());
         let page = if counts[1].1 > 0 { page } else { -page };
-        Row::text(MARGIN, said.join(" · "), t.muted).on(Target::More(page))
+        let row = Row::text(MARGIN, said.join(" · "), t.muted).on(Target::More(page));
+        (!said.is_empty()).then_some(row)
     }
 
     /// Whether what's out of view is counted in a pane with `room` rows for
     /// the list. The picked line's own rows go first.
     pub fn counts(&self, room: usize) -> bool {
         let spare = room.saturating_sub(self.picked.len());
-        !self.starts.is_empty() && self.rows.len() > room && spare >= self.spare
+        !self.lines.is_empty() && self.rows.len() > room && spare >= self.spare
     }
 
     /// Draw it in `area`, its picked line in view under what's held.
@@ -143,13 +146,16 @@ impl Listing {
         let height = usize::from(area.height);
         let mut rows = self.held_in(height, t);
         let room = height.saturating_sub(rows.len());
-        let counted = self.counts(room);
-        let room = room - usize::from(counted);
-        let start = app.spots.top(kind, self.keep(room), self.rows.len(), room);
+        let listed = room - usize::from(self.counts(room));
+        let start = app
+            .spots
+            .top(kind, self.keep(listed), self.rows.len(), listed);
+        let rest = self.rest(start..start + listed, t);
+        let rest = rest.filter(|_| listed < room);
+        // With no line to count, the list has that row too.
+        let room = room - usize::from(rest.is_some());
         rows.extend(self.rows_in(start, room).into_iter().take(room));
-        if counted {
-            rows.push(self.rest(start..start + room, t));
-        }
+        rows.extend(rest);
         paint_targets(frame, &app.spots, area, &rows);
         app.spots.pane(area, Pane::List);
     }
@@ -257,6 +263,41 @@ pub(super) fn draw_detail(frame: &mut Frame<'_>, app: &App, area: Rect, rows: &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Three lines, a blank row and a heading before the last, and two rows
+    /// under it that are no line's.
+    fn list() -> Listing {
+        Listing {
+            lines: vec![0..2, 2..3, 5..6],
+            ..Listing::unpicked(vec![Row::blank(); 8])
+        }
+    }
+
+    #[test]
+    fn a_line_thats_whole_isnt_counted_whatever_stands_under_it() {
+        let says = |shown| {
+            let row = list().rest(shown, &Theme::plain());
+            row.map(|row| row.line.to_string().trim().to_string())
+        };
+        for (shown, count) in [
+            (0..1, "↓ 3 more"),
+            (0..2, "↓ 2 more"),
+            (0..3, "↓ 1 more"),
+            (0..5, "↓ 1 more"),
+            (1..3, "↑ 1 more · ↓ 1 more"),
+        ] {
+            assert_eq!(says(shown).as_deref(), Some(count));
+        }
+        assert_eq!(says(0..6), None);
+    }
+
+    #[test]
+    fn what_stands_under_the_last_line_comes_into_view_with_it() {
+        let picked = |picked| Listing { picked, ..list() };
+        assert_eq!(picked(5..6).keep(4), 4..8);
+        assert_eq!(picked(5..6).keep(2), 5..7, "it doesn't all fit");
+        assert_eq!(picked(2..3).keep(6), 1..4, "not the last");
+    }
 
     /// A name that's a part of another word isn't said by it.
     #[test]

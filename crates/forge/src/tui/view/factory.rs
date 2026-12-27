@@ -274,17 +274,17 @@ impl<'a> Lines<'a> {
         let words_at = self.margin.saturating_add(words_at);
         let mut own = vec![row];
         own.extend(under.into_iter().map(|l| Row::new(words_at, vec![l])));
-        self.list.starts.push(self.list.rows.len());
+        let at = self.list.rows.len();
+        let rows = at..at + own.len();
+        self.list.lines.push(rows.clone());
         let on = Listed::Factory(item.clone());
         if self.picked.as_ref() == Some(&item) {
-            let at = self.list.rows.len();
-            self.list.picked = at..at + own.len();
+            self.list.picked = rows;
             own[0] = own[0].clone().marked(PICKED, t.accent);
             let fill = |row: Row| row.fill(0, self.width, t.picked);
             own = own.into_iter().map(fill).collect();
             self.list.cut = Some(fill(Row::text(words_at, "…", t.muted)).on(on.clone()));
         }
-        let at = self.list.rows.len();
         let own = own.into_iter().map(|row| row.on(on.clone()));
         self.list.rows.extend(own);
         if let Some(card) = card {

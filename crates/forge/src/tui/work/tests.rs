@@ -68,6 +68,76 @@ fn a_card_that_somebody_elses_run_is_on_is_that_bots_too() {
     assert_eq!(shown(&app)[0], (Some("checkout"), vec![Item::Card(41)]));
 }
 
+/// developer's run `number`, asked for in a comment on `card`.
+pub(crate) fn answers(number: u64, card: u64, status: RunStatus) -> RunSummary {
+    RunSummary {
+        bot: "developer".into(),
+        ..run(number, &format!("#{card}"), status)
+    }
+}
+
+/// Asked in a comment, it's at work on a card that's qa's: that's its card,
+/// and no chat.
+#[test]
+fn a_card_it_only_answers_on_is_a_row_while_it_does() {
+    let mut app = at_work();
+    let before = shown(&app);
+    let before: Vec<_> = before.into_iter().map(|(_, items)| items).collect();
+    app.update(Msg::Runs(vec![answers(20, 85, RunStatus::Running)]));
+    let (project, items) = shown(&app).remove(0);
+    assert_eq!(project, Some("shop"), "work under way is first");
+    assert_eq!(items[..2], [85, 84].map(Item::Card));
+    assert_eq!(items.len(), before[1].len() + 1);
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.card_page(), Some(85));
+    app.go_to_bot("developer", View::Work);
+
+    app.update(Msg::Runs(vec![answers(20, 85, RunStatus::Completed)]));
+    let after: Vec<_> = shown(&app).into_iter().map(|(_, items)| items).collect();
+    assert_eq!(after, before);
+}
+
+/// Its own card has one row, which says what the answer comes to while it's
+/// written, and how the card stands after that.
+#[test]
+fn an_answer_on_a_card_of_its_own_adds_no_row() {
+    let standing = |app: &App| {
+        let places = app.work_of_bot();
+        let tasks: Vec<_> = places.iter().flat_map(|place| &place.tasks).collect();
+        let its = tasks.iter().filter(|task| task.item() == Item::Card(88));
+        its.map(|task| task.standing()).collect::<Vec<_>>()
+    };
+    let mut app = at_work();
+    assert_eq!(standing(&app), [Standing::Ready]);
+    let two = [21, 20].map(|n| answers(n, 88, RunStatus::Running));
+    app.update(Msg::Runs(two.into()));
+    assert_eq!(standing(&app), [Standing::AtWork], "one row");
+    app.update(Msg::Runs(vec![answers(20, 88, RunStatus::Interrupted)]));
+    assert_eq!(standing(&app), [Standing::Stopped]);
+    app.update(Msg::Runs(vec![answers(20, 88, RunStatus::Failed)]));
+    assert_eq!(standing(&app), [Standing::Ready], "it's over");
+
+    // While it works on the card itself that's what the row says.
+    app.update(Msg::Runs(vec![answers(20, 41, RunStatus::Interrupted)]));
+    let first = app.work_of_bot()[0].tasks[0];
+    let expected = (Item::Card(41), Standing::AtWork);
+    assert_eq!((first.item(), first.standing()), expected);
+}
+
+/// The board may be on its way still, or not have the card yet.
+#[test]
+fn a_card_that_isnt_loaded_has_one_row_by_its_number() {
+    let mut app = at_work();
+    let two = [21, 20].map(|n| RunSummary {
+        project: "checkout".into(),
+        ..answers(n, 300, RunStatus::Running)
+    });
+    app.update(Msg::Runs(two.into()));
+    let checkout = vec![Item::Card(41), Item::Card(300)];
+    assert_eq!(shown(&app)[0], (Some("checkout"), checkout));
+}
+
 /// It stands under the project whose chat it's in, or under the factory.
 #[test]
 fn work_without_a_card_has_a_row_until_it_ends() {

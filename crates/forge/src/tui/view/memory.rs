@@ -59,7 +59,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let listing = Listing {
         rows: lines.collect(),
         picked: at..at + 1,
-        starts: (0..all.len()).collect(),
+        lines: (0..all.len()).map(|at| at..at + 1).collect(),
         ..Listing::unpicked(Vec::new())
     };
     // The page always has a row for the picked line.

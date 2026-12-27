@@ -5,9 +5,9 @@
 
 use super::chat::told;
 use super::panes::Listing;
-use super::project::{state_now, style_of};
+use super::project::{state_now, style_of, unread};
 use super::rows::{Row, paint};
-use super::text::{tail_cut, wrap, wrap_under};
+use super::text::{tail_cut, wrap};
 use super::words::{EDGE, HANG};
 use super::{MARGIN, Theme, airy, avatar, lit};
 use crate::tui::app::App;
@@ -81,7 +81,8 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
     listing.spare = 1;
     let put = |listing: &mut Listing, item: Item, times: usize, rows: Vec<Row>| {
         let from = listing.rows.len();
-        listing.starts.extend(vec![from; times]);
+        let own = from..from + rows.len();
+        listing.lines.extend(vec![own; times]);
         let is_lit = at.as_ref() == Some(&item);
         let rows = if is_lit {
             lit(app, t, rows, width)
@@ -112,21 +113,22 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
             put(listing, place.of_the_rest(), place.more, vec![rest]);
         }
     }
+    // Its runs are known without the cards, and aren't all it works on.
+    if app.board.info.is_none() {
+        listing.rows.push(Row::blank());
+        listing.rows.extend(unread(app, t, text.into()));
+    }
 }
 
-/// What stands for a list that's empty: that it isn't loaded, that it can't
-/// be, or what will be there.
+/// What stands for a list that's empty: why it isn't loaded, or what will be
+/// there.
 fn nothing(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let (mark, says, style) = match (&app.board.info, &app.board.failed) {
-        (None, Some(why)) => ("× ", format!("can't be read: {}", one_line(why)), t.bad),
-        (None, None) => ("", "loading…".into(), t.muted),
-        (Some(_), _) => {
-            let says = format!("What {} works on stands here.", clean(&app.work.bot));
-            ("", says, t.muted)
-        }
-    };
-    let lines = wrap_under(mark, &says, width).into_iter();
-    lines.map(|line| Row::text(MARGIN, line, style)).collect()
+    if app.board.info.is_none() {
+        return unread(app, t, width);
+    }
+    let says = format!("What {} works on stands here.", clean(&app.work.bot));
+    let lines = wrap(&says, width).into_iter();
+    lines.map(|line| Row::text(MARGIN, line, t.muted)).collect()
 }
 
 /// The parts of a project's list that a blank row stands between.
@@ -172,24 +174,31 @@ impl Drawn<'_> {
     fn first(&self, task: Task<'_>) -> Row {
         let (app, t) = (self.app, self.t);
         let (number, title, state) = match task {
-            Task::Card(card) => {
-                let number = format!("#{}", card.number);
-                (number, one_line(&card.title), state_now(app, card))
+            Task::Card(card) => (
+                Some(card.number),
+                one_line(&card.title),
+                state_now(app, card),
+            ),
+            Task::Answer { number, card, run } => {
+                let title = card.map(|card| one_line(&card.title));
+                (Some(number), title.unwrap_or_default(), Some(of_run(run)))
             }
             Task::Run(run) => {
                 let name = run
                     .routine
                     .as_deref()
                     .map_or_else(|| "chat".into(), one_line);
-                (String::new(), name, Some(of_run(run)))
+                (None, name, Some(of_run(run)))
             }
         };
+        let number = number.map(|number| format!("#{number}"));
+        let number = number.unwrap_or_default();
         let done = task.standing() == Standing::Done;
         let words = if done { t.muted } else { t.text };
         let (says, style) = match (&state, task) {
             (Some(state), _) => (self.says(state), style_of(state, t)),
             (None, Task::Card(card)) => (column(&card.place().column), t.muted),
-            (None, Task::Run(_)) => (String::new(), t.muted),
+            (None, Task::Answer { .. } | Task::Run(_)) => (String::new(), t.muted),
         };
         let title = if number.is_empty() {
             title

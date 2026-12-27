@@ -200,10 +200,10 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let says = whole.filter(|whole| wide(whole) <= width).unwrap_or(kept);
             return Line::styled(tail_cut(&says, width), t.muted);
         }
-        Said::NoNotSent { place, why } => {
-            let says = format!("not sent, your words are {}: {why}", at_place(place));
-            let (says, style) = failure(&says, t);
-            return Line::styled(tail_cut(&says, width), style);
+        // No `×`: it may not have failed.
+        Said::InDoubt(what) => {
+            let says = format!("! {}", clean(what));
+            return Line::styled(tail_cut(&says, width), t.bad);
         }
         Said::Moved { what, place } => {
             let what = match what {

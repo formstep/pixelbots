@@ -207,18 +207,12 @@ pub(in crate::tui) fn acme() -> App {
     let now = noon();
     let mut app = crate::tui::view::tests::app();
     app.now_ms = now;
-    let mut lead = bot("lead", BotStatus::Idle, None);
-    lead.description = "Plans the work and hands it on.".into();
-    let mut developer = bot("developer", BotStatus::Running, Some(152));
-    developer.description = "Writes the code and its tests, in a branch of its own.".into();
-    let mut qa = bot("qa", BotStatus::Idle, None);
-    qa.notes = 2;
     app.update(Msg::Bots(vec![
-        lead,
-        developer,
+        bot("lead", BotStatus::Idle, None),
+        bot("developer", BotStatus::Running, Some(152)),
         bot("designer", BotStatus::Waiting, Some(151)),
         bot("reviewer", BotStatus::Idle, None),
-        qa,
+        bot("qa", BotStatus::Idle, None),
         bot("ops", BotStatus::Idle, None),
     ]));
     app.update(Msg::Runs(day_of_work(now)));
