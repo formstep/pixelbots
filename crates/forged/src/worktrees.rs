@@ -17,8 +17,11 @@ use crate::platform::login_env;
 use crate::platform::sandbox::{Plants, planted, walled};
 use forge_core::permissions::Hooks;
 use forge_store::{StoreError, runs, workflow_runs};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
+use tokio::sync::OwnedMutexGuard;
 
 /// How long a worktree stays that no run works in: one that couldn't be
 /// removed as its run ended, or whose run nobody knows of.
@@ -70,18 +73,35 @@ pub async fn snapshot(
         return Ok(());
     }
     clear(daemon, host, at).await;
-    let worktrees = at.parent().ok_or("a worktree has a folder")?;
-    create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
-    let env = git_env(daemon, project).await;
     let commit = Checkout::Commit(commit.unwrap_or("HEAD"));
-    git::worktree::add(project, &env, at, commit).await?;
-    made(daemon, at).await;
-    Ok(())
+    copy(daemon, project, at, commit).await.map(drop)
 }
 
-/// Make a copy of `project` at `at` on a branch of its own, for a card or a
-/// workflow run without one, whose runs share it (spec §7.1); the sha of
-/// the commit it's at.
+/// Whose turn it is to make a worktree, by the real path of the repository.
+///
+/// As git makes one it reads what the repository keeps of each other one,
+/// and fails at one another git is just writing down. So a repository's are
+/// made one at a time, whichever factory, card or run they're for. Nothing
+/// else is waited for in a turn, so one may be taken while
+/// [`FactoryHost::copies`] is held.
+#[derive(Debug, Default)]
+pub struct Turns(Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Turns {
+    /// Wait for a turn in `repository`, which lasts until it's dropped.
+    async fn take(&self, repository: PathBuf) -> OwnedMutexGuard<()> {
+        let turn = {
+            // Nothing is left half-changed.
+            let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(all.entry(repository).or_default())
+        };
+        turn.lock_owned().await
+    }
+}
+
+/// Make a copy of `project` at `at`, with `checkout`: on a branch of its
+/// own for a card or a workflow run without one, whose runs share it (spec
+/// §7.1); the sha of the commit it's at.
 pub async fn copy(
     daemon: &Daemon,
     project: &Path,
@@ -91,7 +111,13 @@ pub async fn copy(
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
-    let sha = git::worktree::add(project, &env, at, checkout).await?;
+    let repository = git::common_dir(project, &env).await;
+    // Without one, git says what's wrong.
+    let repository = repository.unwrap_or_else(|| project.to_path_buf());
+    let turn = daemon.worktree_turns.take(repository).await;
+    let added = git::worktree::add(project, &env, at, checkout).await;
+    drop(turn);
+    let sha = added?;
     made(daemon, at).await;
     Ok(sha)
 }
@@ -198,4 +224,58 @@ fn changed_at(entry: &std::fs::DirEntry) -> Option<i64> {
     let changed = entry.metadata().ok()?.modified().ok()?;
     let since = changed.duration_since(UNIX_EPOCH).ok()?;
     i64::try_from(since.as_millis()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{FACTORY, config};
+    use forge_testkit::git::{Racing, run};
+
+    /// As it makes a worktree, git reads what the repository keeps of each
+    /// other one, and fails at one another git is just writing down: here
+    /// the first, which takes its time over it. Your own worktree of the
+    /// repository, as a project's folder, is the same repository.
+    #[tokio::test]
+    async fn worktrees_made_at_once_in_one_repository_are_all_made() {
+        let home = tempfile::tempdir().expect("a home");
+        let (project, yours) = (home.path().join("app"), home.path().join("yours"));
+        forge_testkit::write(&project, "a.txt", "one\n");
+        run(&project, &["init", "-q", "-b", "main"]);
+        run(&project, &["add", "."]);
+        run(&project, &["commit", "-q", "-m", "one"]);
+        run(&project, &["worktree", "add", "-q", "--detach", "../yours"]);
+
+        let half = project.join(".git/worktrees/half").display().to_string();
+        let writes = format!(
+            "mkdir '{half}'; echo /nowhere/.git > '{half}/gitdir'; : > '{half}/commondir'; \
+             sleep 1; rm -r '{half}'"
+        );
+        let slow = Racing::new("worktree add", &writes);
+        let mut cfg = config(home.path());
+        cfg.login_env = Some(slow.env(Vec::new()).into_iter().collect());
+        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let factory = home.path().join(FACTORY);
+        forge_testkit::write_factory(&factory);
+        let host = daemon.register(FACTORY, &factory).await;
+        let host = host.expect("registered");
+
+        let at = |id: &str| of_run(&daemon, &host, id);
+        let (one, two, three) = (at("one"), at("two"), at("three"));
+        let new = Checkout::NewBranch {
+            name: "forge/w-1",
+            from: "HEAD",
+        };
+        let (first, second, third) = tokio::join!(
+            snapshot(&daemon, &host, &project, None, &one),
+            snapshot(&daemon, &host, &yours, None, &two),
+            copy(&daemon, &project, &three, new),
+        );
+        assert!(slow.happened(), "one was slow");
+        assert_eq!((first, second), (Ok(()), Ok(())));
+        third.expect("the copy is made");
+        for made in [one, two, three] {
+            assert!(made.join("a.txt").exists(), "{}", made.display());
+        }
+    }
 }

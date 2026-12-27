@@ -158,43 +158,57 @@ async fn no_new_test_is_no_proof() {
     );
 }
 
+/// Why a proof with `check`, `budgets` and the new test `test` asks you:
+/// it's not tried again, and leaves the worktree as the head has it.
+async fn asks_you(check: &str, budgets: &str, test: &str) -> String {
+    let turns: Vec<FakeTurn> = [fixes(FIXED), writes("tests/regress/bug.sh", test)].concat();
+    let d = Daemon::start_with(turns, |f| {
+        heal(f, check);
+        let toml = std::fs::read_to_string(f.join("forge.toml")).expect("the factory's file");
+        forge_testkit::write(f, "forge.toml", &format!("{toml}{budgets}"));
+    })
+    .await;
+    let dir = project();
+    let paused = run_it(&d, dir.path(), WorkflowStatus::Paused).await;
+    let why = paused.error.clone().unwrap_or_default();
+    assert!(why.contains("step `prove` couldn't be checked:"), "{why}");
+    assert_eq!(tried(&paused).len(), 3, "not tried again: {why}");
+    let at = worktree(dir.path());
+    assert_eq!(git(&at, &["status", "--porcelain"]), "", "{why}");
+    why
+}
+
 /// A proof forged can't do asks you, and no attempt mends it: commands
-/// that fail on the base without the new test, a step with no commands,
-/// and a command that runs longer than the factory allows.
+/// that fail on the base without the new test, and a step with no
+/// commands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_proof_that_can_t_be_done_asks_you() {
-    for (check, budgets, test, said) in [
-        (proving(r#"["test -f base-ok"]"#), "", TEST, "on the base"),
-        (
-            "on_fail = \"pause\"\n".to_string(),
-            "",
-            TEST,
-            "it names no `commands`",
-        ),
-        (
-            proving(RUNS),
-            "\n[budgets]\ntool_timeout = \"1s\"\n",
-            // On the head it passes: a timeout on the base isn't a fail.
-            "grep -q fixed src/lib.rs || sleep 30\n",
-            "ran longer than the factory's `tool_timeout`",
-        ),
+    for (check, said) in [
+        (proving(r#"["test -f base-ok"]"#), "on the base"),
+        ("on_fail = \"pause\"\n".into(), "it names no `commands`"),
     ] {
-        let turns: Vec<FakeTurn> = [fixes(FIXED), writes("tests/regress/bug.sh", test)].concat();
-        let d = Daemon::start_with(turns, |f| {
-            heal(f, &check);
-            let toml = std::fs::read_to_string(f.join("forge.toml")).unwrap();
-            std::fs::write(f.join("forge.toml"), format!("{toml}{budgets}")).unwrap();
-        })
-        .await;
-        let dir = project();
-        let paused = run_it(&d, dir.path(), WorkflowStatus::Paused).await;
-        let why = paused.error.clone().unwrap_or_default();
-        assert!(why.contains("step `prove` couldn't be checked:"), "{why}");
+        let why = asks_you(&check, "", TEST).await;
         assert!(why.contains(said), "{said}: {why}");
-        assert_eq!(tried(&paused).len(), 3, "not tried again: {said}");
-        let at = worktree(dir.path());
-        assert_eq!(git(&at, &["status", "--porcelain"]), "", "{said}");
     }
+}
+
+/// A new test that runs longer than the factory allows on the base, though
+/// it passes on the head, didn't fail there: that's no proof, and asks you.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_test_that_never_ends_on_the_base_asks_you() {
+    let test = "grep -q fixed src/lib.rs || sleep 60\n";
+    // The limit also holds for the commands without the new test, which a
+    // busy Mac may need longer for: then it's tried with more.
+    for limit in ["1s", "4s", "16s"] {
+        let budgets = format!("\n[budgets]\ntool_timeout = \"{limit}\"\n");
+        let why = asks_you(&proving(RUNS), &budgets, test).await;
+        let late = "a command ran longer than the factory's `tool_timeout`";
+        if !why.contains(&format!("without the new test, {late}")) {
+            assert!(why.contains(&format!("with the new test, {late}")), "{why}");
+            return;
+        }
+    }
+    panic!("the commands never ended without the new test");
 }
 
 /// A file the head deleted is deleted from the base with the new test: a

@@ -268,19 +268,7 @@ async fn a_command_that_runs_too_long_is_stopped_with_its_children() {
 
 #[tokio::test]
 async fn what_a_stopped_command_left_running_is_stopped_too() {
-    let f = fixture();
-    let done = run_in(
-        &f,
-        "sh -c 'sleep 30 & echo $! > bg.pid; wait'",
-        Duration::from_millis(500),
-    )
-    .await;
-    assert_eq!(done.ending, Ending::TimedOut(Duration::from_millis(500)));
-    let pid: i32 = std::fs::read_to_string(f.root.join("bg.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let pid = left_running("sh -c 'sleep 30 & echo $! > bg.pid; wait'").await;
     assert!(gone(pid).await, "the background sleep is gone");
 }
 
@@ -288,13 +276,30 @@ async fn what_a_stopped_command_left_running_is_stopped_too() {
 /// nothing else tells that a process it started goes on.
 #[tokio::test]
 async fn what_a_stopped_command_left_running_is_killed_if_it_ignores_sigterm() {
-    let f = fixture();
-    let line = "sh -c '(trap \"\" TERM; while :; do sleep 1; done) > /dev/null 2>&1 & \
-                echo $! > bg.pid; wait'";
-    let done = run_in(&f, line, Duration::from_secs(1)).await;
-    assert_eq!(done.ending, Ending::TimedOut(Duration::from_secs(1)));
-    let pid = std::fs::read_to_string(f.root.join("bg.pid")).unwrap();
-    assert!(gone(pid.trim().parse().unwrap()).await, "it was killed");
+    // Its number is told once it ignores the signal.
+    let line = "sh -c '(trap \"\" TERM; : > deaf; while :; do sleep 1; done) > /dev/null 2>&1 & \
+                while [ ! -e deaf ]; do sleep 0.01; done; echo $! > bg.pid; wait'";
+    let pid = left_running(line).await;
+    assert!(gone(pid).await, "it was killed");
+}
+
+/// Have `line`, which never ends, stopped at its time limit; the pid it had
+/// written to `bg.pid` by then, of a process it started.
+///
+/// The limit also counts the time the command takes to start, which is long
+/// on a busy Mac: one that got nowhere is given more.
+async fn left_running(line: &str) -> i32 {
+    for limit in [500, 4_000, 16_000].map(Duration::from_millis) {
+        let f = fixture();
+        let done = run_in(&f, line, limit).await;
+        assert_eq!(done.ending, Ending::TimedOut(limit));
+        // Made before the number is in it.
+        let pid = std::fs::read_to_string(f.root.join("bg.pid")).unwrap_or_default();
+        if let Some(pid) = pid.strip_suffix('\n') {
+            return pid.parse().unwrap();
+        }
+    }
+    panic!("the command never got to start anything");
 }
 
 /// Whether process `pid` is gone, or is once it's reaped, which isn't
