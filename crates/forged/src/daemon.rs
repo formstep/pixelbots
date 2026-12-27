@@ -125,6 +125,8 @@ pub struct Daemon {
     pub reader: crate::reader::Reader,
     /// The runs with a command under way (ADR 13).
     pub moving: Arc<crate::moving::Moving>,
+    /// A repository's worktrees are made one at a time.
+    pub worktree_turns: crate::worktrees::Turns,
     /// The factories' MCP servers that are running (spec §11).
     pub mcp: forge_mcp::Supervisor,
     /// MCP sign-ins under way (`/connect`).
@@ -185,6 +187,7 @@ impl Daemon {
             browsers: crate::browser::Browsers::default(),
             reader: crate::reader::Reader::default(),
             moving: Arc::default(),
+            worktree_turns: crate::worktrees::Turns::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
