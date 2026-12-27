@@ -85,6 +85,7 @@ fn answers_or_posts(effect: &Effect) -> bool {
             | Effect::Request(
                 Request::SayNo { .. }
                     | Request::Resolve { .. }
+                    | Request::Pick { .. }
                     | Request::Post(_)
                     | Request::Preview(_)
             )

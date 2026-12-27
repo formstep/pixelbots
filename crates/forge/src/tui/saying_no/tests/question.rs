@@ -82,6 +82,41 @@ fn a_choice_is_picked_by_its_number_and_no_other_key_answers() {
     assert_eq!(press(&mut open, KeyCode::Char('1')), []);
 }
 
+/// The next question stands where the answered one did: the key that answered
+/// that, pressed twice, isn't its answer until it has been seen.
+#[test]
+fn a_key_pressed_twice_doesnt_answer_the_next_question() {
+    for (there, place) in THERE {
+        let next = || ApprovalInfo {
+            id: 10,
+            ..question_in(place, &CHOICES)
+        };
+        let answered_the_first = || {
+            let mut app = there(&CHOICES);
+            show(&mut app, vec![question_in(place, &CHOICES), next()]);
+            let sent = press(&mut app, KeyCode::Char('2'));
+            assert_eq!(sent, [Effect::Request(Request::Pick { id: 9, choice: 2 })]);
+            app.update(Msg::Asks(vec![next()]));
+            assert_eq!(app.card().map(|ask| ask.id), Some(10), "{place}");
+            app
+        };
+        for drawn in [false, true] {
+            let mut app = answered_the_first();
+            if drawn {
+                app.drawn(Instant::now());
+            }
+            let sent = press(&mut app, KeyCode::Char('2'));
+            assert!(!sent.iter().any(answers_or_posts), "{place}: {sent:?}");
+            assert!(!app.asks.answering(10), "{place}, drawn: {drawn}");
+        }
+        let mut app = answered_the_first();
+        settle(&mut app);
+        let sent = press(&mut app, KeyCode::Char('2'));
+        let second = Effect::Request(Request::Pick { id: 10, choice: 2 });
+        assert_eq!(sent, [second], "{place}: seen, it's answered");
+    }
+}
+
 #[test]
 fn in_a_chat_the_arrows_pick_a_choice_and_enter_gives_it() {
     let mut app = asked_in_a_chat(&CHOICES);
