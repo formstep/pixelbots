@@ -8,12 +8,10 @@ import SwiftUI
 /// `-fill` where it's the filled cut.
 enum Symbol: String, CaseIterable {
     case chat = "chats"
-    case chatChosen = "chats-fill"
     case projects = "kanban"
     case projectsChosen = "kanban-fill"
-    case factory = "factory"
-    case factoryChosen = "factory-fill"
     case asks = "tray"
+    case asksChosen = "tray-fill"
     case goes = "circle-fill"
     case done = "check"
     case failed = "warning-circle"
@@ -30,6 +28,7 @@ enum Symbol: String, CaseIterable {
     case add = "plus"
     case send = "arrow-up"
     case newest = "arrow-down"
+    case onMac = "laptop"
 
     init(_ mark: Standing.Mark) {
         self =
@@ -65,10 +64,9 @@ enum Symbol: String, CaseIterable {
     /// 2.1.2 has them.
     var glyph: Unicode.Scalar {
         switch self {
-        case .chat, .chatChosen: "\u{E17C}"
+        case .chat: "\u{E17C}"
         case .projects, .projectsChosen: "\u{EB54}"
-        case .factory, .factoryChosen: "\u{E760}"
-        case .asks: "\u{E4AA}"
+        case .asks, .asksChosen: "\u{E4AA}"
         case .goes: "\u{E18A}"
         case .done: "\u{E182}"
         case .failed: "\u{E4E2}"
@@ -85,6 +83,7 @@ enum Symbol: String, CaseIterable {
         case .add: "\u{E3D4}"
         case .send: "\u{E08E}"
         case .newest: "\u{E03E}"
+        case .onMac: "\u{E586}"
         }
     }
 
@@ -126,7 +125,8 @@ enum Symbol: String, CaseIterable {
     /// room than a filled one.
     var share: CGFloat {
         switch self {
-        case .asks: 1
+        case .asks, .asksChosen: 1
+        case .onMac: 1.3
         case .failed: 0.86
         case .done: 0.8
         case .opens: 0.78
@@ -136,8 +136,8 @@ enum Symbol: String, CaseIterable {
         }
     }
 
-    /// How large its square is in a row's lead, against a spark's
-    /// character: a picture fills the column, a mark is as heavy as a spark.
+    /// How large its square is in a row's lead, against `leadSize`: a
+    /// picture fills the column, a mark is lighter.
     var leadShare: CGFloat {
         switch self {
         case .done, .warns: 0.56
@@ -161,12 +161,16 @@ enum Symbol: String, CaseIterable {
     private static let squareMiddle: CGFloat = 0.4375
 }
 
-/// The symbols of what the system draws itself: a menu's rows and a sheet's
-/// button. They're SF Symbols, as everything else in those is the system's.
+/// The symbols of what the system draws itself: a menu's rows, a sheet's
+/// button, and Face ID. They're SF Symbols, as everything else in those is
+/// the system's.
 enum SystemSymbol: String, CaseIterable {
+    case activity = "list.bullet"
+    case used = "chart.bar"
     case settings = "gearshape"
     case warns = "exclamationmark"
     case close = "xmark"
+    case faceId = "faceid"
 
     var image: Image {
         Image(systemName: rawValue)

@@ -9,7 +9,7 @@ use super::places::{Place, View};
 use super::roll_call;
 use forge::cards::{State, ended, shown, state};
 use forge::text::card_of;
-use forge_proto::{Actor, BotInfo, BotStatus, CardColumn, CardInfo, RunStatus, RunSummary};
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::HashSet;
 
@@ -142,11 +142,13 @@ impl App {
         }
     }
 
-    /// Whether `bot` has a run at work now.
+    /// Whether `bot` has a run at work now, but for one that only reads for
+    /// your `@all`. The bot's own status won't do: it's that of its newest
+    /// run, which may be queued behind the one at work.
     pub fn works(&self, bot: &str) -> bool {
-        let of_it = |known: &&BotInfo| known.id == bot;
-        let bot = self.bots.iter().find(of_it);
-        bot.is_some_and(|bot| bot.status == BotStatus::Running)
+        let its = self.runs.iter().filter(|run| run.bot == bot);
+        its.filter(|run| !roll_call::is_of_one(run))
+            .any(|run| shown(run.status, run.wait_reason) == RunStatus::Running)
     }
 
     /// Show `view` of `bot`'s page, the keys in it.

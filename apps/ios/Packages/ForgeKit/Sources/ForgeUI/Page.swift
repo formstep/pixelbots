@@ -17,19 +17,27 @@ struct Page<Name: View, Content: View>: View {
     /// Whether the list can be drawn. Until then rows without words stand
     /// for it, unless something says why there's none.
     let isRead: Bool
+    /// Set while the prompt stands on the keyboard.
+    @Binding var isWriting: Bool
+    /// Set while the list is scrolled to its end, where a screen asks for it.
+    let isAtEnd: Binding<Bool>?
     /// What stands over a failure: the page's name, or a project's head.
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
-        writer: Writer? = nil, problems: [String?], isRead: Bool, @ViewBuilder name: @escaping (Seen) -> Name,
+        writer: Writer? = nil, problems: [String?], isRead: Bool,
+        isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool>? = nil,
+        @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
         (self.session, self.store, self.tab, self.needs) = (session, store, tab, needs)
-        self.writer = writer ?? Writer(store, on: tab)
+        self.writer = writer ?? Writer(store)
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
+        _isWriting = isWriting
+        self.isAtEnd = isAtEnd
         self.name = name
         self.content = content
     }
@@ -37,7 +45,10 @@ struct Page<Name: View, Content: View>: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
-            Scrolling(session: session, tab: tab, hint: hint, writer: writer) {
+            Scrolling(
+                session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
+                isAtEnd: isAtEnd
+            ) {
                 name(seen)
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
@@ -56,9 +67,10 @@ struct Page<Name: View, Content: View>: View {
 
     private var hint: Hint? {
         let hint = Hint(store.leader, bots: store.bots.value)
-        if case .aboutBot(let bot) = writer.place, case .ask(let lead)? = hint {
-            return .about(lead, store.leader.shown(bot))
+        if hint != nil, let bot = writer.bot.map(inALine) {
+            return writer.about.map { .about(bot, card: $0) } ?? .bot(bot)
         }
+        if hint != nil, case .project(let name) = writer.talk { return .project(inALine(name)) }
         return hint
     }
 
@@ -99,11 +111,15 @@ struct Scrolling<Content: View>: View {
     /// None where there's no prompt.
     let hint: Hint?
     var writer: Writer?
+    var isWriting: Binding<Bool> = .constant(false)
+    var isAtEnd: Binding<Bool>?
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
     /// How much of the list's top the reach line takes.
     @State private var head: CGFloat = 0
+    /// Where the list comes out from under the bar, on the screen.
+    @State private var top: CGFloat = 0
     /// How much of the fade under the bar there is.
     @State private var faded: CGFloat = 0
 
@@ -126,14 +142,23 @@ struct Scrolling<Content: View>: View {
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
-        .onScrollGeometryChange(for: CGFloat.self) { $0.faded } action: { faded = $1 }
+        // Told only of what this screen uses: with each more it's told of, a
+        // draft in the prompt keeps the height of another text size more often.
+        .onScrollGeometryChange(for: Stands.self) { [asks = isAtEnd != nil] in
+            Stands(faded: $0.faded, isAtEnd: asks && $0.isScrolledToEnd)
+        } action: { _, now in
+            faded = now.faded
+            if let isAtEnd, isAtEnd.wrappedValue != now.isAtEnd { isAtEnd.wrappedValue = now.isAtEnd }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             TopEdge(faded: faded) {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { top = $0 }
         }
-        .docked(hint, writer, under: head)
+        .environment(\.listTop, top)
+        .docked(hint, writer, under: head, isWriting: isWriting)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {
@@ -141,11 +166,22 @@ struct Scrolling<Content: View>: View {
         }
     }
 
+    /// Where the list stands, as far as anything is drawn by it.
+    private struct Stands: Equatable {
+        let faded: CGFloat
+        let isAtEnd: Bool
+    }
+
     @ViewBuilder private var reach: some View {
         if let reach = session.reach {
             ReachLine(reach: reach, calendar: session.clock.calendar)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Where a list comes out from under the bar, on the screen.
+    @Entry var listTop: CGFloat = 0
 }
 
 /// A row that opens a screen: one button, whole.

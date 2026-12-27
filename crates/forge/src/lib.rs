@@ -9,6 +9,7 @@ pub mod builds;
 pub mod cards;
 pub mod client;
 pub mod columns;
+pub mod faces;
 pub mod folders;
 pub mod glyphs;
 pub mod mentions;

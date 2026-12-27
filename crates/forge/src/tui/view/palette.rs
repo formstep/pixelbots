@@ -100,8 +100,8 @@ pub(super) fn palette(
 fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
     let inner = usize::from(width.saturating_sub(PAD * 2));
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
-    // A mark and the space after it.
-    let inner = inner.saturating_sub(if marks { 2 } else { 0 });
+    // A face and the space after it.
+    let inner = inner.saturating_sub(if marks { 4 } else { 0 });
     // A label may be a bot's, a workflow's or a file's name, from outside.
     let widest = list.items.iter().map(|i| wide(&clean(&i.label))).max();
     // Labels share a column, at most three fifths of the line.
@@ -149,11 +149,11 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
     rows
 }
 
-/// What stands before an item's label: a bot's spark, or nothing.
+/// What stands before an item's label: a bot's face, or nothing.
 fn mark(app: &App, item: &Item, t: &Theme) -> Span<'static> {
     match item.kind {
-        Kind::Bot => avatar::mark(app, t, item.label.trim_start_matches('@')),
-        _ => Span::raw(" "),
+        Kind::Bot => avatar::still(app, t, item.label.trim_start_matches('@')),
+        _ => Span::raw("   "),
     }
 }
 
@@ -539,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn an_at_lists_bots_with_their_sparks_above_the_composer() {
+    fn an_at_lists_bots_with_their_faces_above_the_composer() {
         let mut app = app();
         type_text(&mut app, "ask @");
         for (width, height) in [(60, 20), (80, 24), (164, 40)] {
@@ -549,8 +549,8 @@ mod tests {
                 let found = rows.iter().position(|r| r.contains(needle));
                 found.unwrap_or_else(|| panic!("no {needle:?} at {width}x{height}:\n{text}"))
             };
-            assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
-            assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
+            assert!(rows[at("▚▄▞ @developer")].contains("writes and fixes the code"));
+            assert_eq!(at("▞▀▚ @qa"), at("▚▄▞ @developer") + 1, "a line each");
             assert_eq!(at("@you"), at("every bot in the factory") + 1);
             assert!(at("@you") < at("\u{20}ask @"), "over the composer: {text}");
             assert!(text.contains("tab fill in"), "{text}");

@@ -20,7 +20,7 @@ import Testing
                 "session.subscribe acme deltas", "session.subscribe notes-app",
             ])
         #expect(world.session.shownFactory?.name == "acme")
-        #expect(world.session.shown?.waiting == 4)
+        #expect(world.session.shown?.waiting == 3)
         #expect(world.session.waitsElsewhere)
     }
 
@@ -28,7 +28,7 @@ import Testing
         let world = try await World.open()
         try world.acme.show([.runs, .usage])
         await world.session.settled()
-        try await world.happen("message.posted", "channel:@ops")
+        try await world.happen("message.posted", "channel:@mobile")
         world.link.lose(.macAway)
         try await world.until { !world.session.isOpen }
         world.pass(60)
@@ -47,7 +47,7 @@ import Testing
 
     @Test func afterALongTimeAwayItGoesOnFromTheNewestEvent() async throws {
         let world = try await World.open()
-        try await world.happen("message.posted", "channel:@ops")
+        try await world.happen("message.posted", "channel:@mobile")
         world.link.lose(.macAway)
         try await world.until { !world.session.isOpen }
         world.pass(7 * 24 * 60 * 60)
@@ -99,7 +99,7 @@ import Testing
 
     @Test func aReplayCutShortIsAskedForAgain() async throws {
         let world = try await World.open()
-        try await world.happen("message.posted", "channel:@ops")
+        try await world.happen("message.posted", "channel:@mobile")
         world.link.lose(.macAway)
         try await world.until { !world.session.isOpen }
         world.link.newest(905)
@@ -185,16 +185,16 @@ import Testing
     @Test(arguments: [
         ("message.posted", "channel:all", []),
         ("run.started", "run:152", ["bot.list acme", "run.list acme"]),
-        ("message.posted", "channel:csv-export", ["channel.history acme csv-export"]),
-        ("message.posted", "channel:order-search", []),
-        ("message.posted", "channel:csv-import", ["project.list acme"]),
+        ("message.posted", "channel:checkout", ["channel.history acme checkout"]),
+        ("message.posted", "channel:mobile till", []),
+        ("message.posted", "channel:csv import", ["project.list acme"]),
         ("approval.requested", "approval:45", ["approval.list acme", "project.list acme"]),
-        ("card.moved", "card:62", ["board.show acme csv-export", "project.list acme"]),
-        ("card.moved", "card:59", ["board.show acme shop", "project.list acme"]),
+        ("card.moved", "card:40", ["board.show acme checkout", "project.list acme"]),
+        ("card.moved", "card:83", ["board.show acme shop", "project.list acme"]),
         (
-            "card.created", "card:67",
+            "card.created", "card:120",
             [
-                "board.list acme", "board.show acme csv-export", "board.show acme shop",
+                "board.list acme", "board.show acme checkout", "board.show acme shop",
                 "project.list acme",
             ]
         ),
@@ -211,7 +211,7 @@ import Testing
         store.show([.runs, .routines, .usage, .boards, .board(project: "shop")])
         await world.session.settled()
         // Another project was open for a while.
-        store.show([.runs, .board(project: "csv-export"), .newest(in: "csv-export")])
+        store.show([.runs, .board(project: "checkout"), .newest(in: "checkout")])
         await world.session.settled()
         #expect(try await world.happen(kind, subject) == asks)
     }
@@ -228,7 +228,7 @@ import Testing
     @Test func whatNoScreenHasShownIsntAskedFor() async throws {
         let world = try await World.open()
         #expect(try await world.happen("routine.fired", "routine:x") == [])
-        #expect(try await world.happen("card.moved", "card:62") == ["project.list acme"])
+        #expect(try await world.happen("card.moved", "card:40") == ["project.list acme"])
     }
 
     @Test func aFactoryThatIsntShownOnlyKeepsItsAsks() async throws {
@@ -258,26 +258,26 @@ import Testing
     @Test func aChatHasNewsUntilItsOpened() async throws {
         let world = try await World.open()
         let store = try world.acme
-        #expect(!store.hasNews(in: "@ops"))
-        try await world.happen("message.posted", "channel:@ops")
-        #expect(store.hasNews(in: "@ops"))
+        #expect(!store.hasNews(in: "@mobile"))
+        try await world.happen("message.posted", "channel:@mobile")
+        #expect(store.hasNews(in: "@mobile"))
         #expect(!store.hasNews(in: "all"))
-        store.opened(.bot("ops"))
-        #expect(!store.hasNews(in: "@ops"))
-        try await world.happen("message.posted", "channel:@ops")
-        #expect(store.hasNews(in: "@ops"))
-        #expect(!store.hasNewsInLeadsChat)
+        store.opened(.bot("mobile"))
+        #expect(!store.hasNews(in: "@mobile"))
+        try await world.happen("message.posted", "channel:@mobile")
+        #expect(store.hasNews(in: "@mobile"))
+        #expect(!store.hasNewsInFactorysChat)
     }
 
-    /// What names the lead by its id is its chat's too.
+    /// What names the lead by its id is the factory's chat's too.
     @Test(arguments: ["all", "@lead"])
-    func theLeadsChatHasNewsHoweverItsNamed(place: String) async throws {
+    func theFactorysChatHasNewsHoweverItsNamed(place: String) async throws {
         let world = try await World.open()
         let store = try world.acme
         try await world.happen("message.posted", "channel:\(place)")
-        #expect(store.hasNewsInLeadsChat)
+        #expect(store.hasNewsInFactorysChat)
         store.opened(.lead)
-        #expect(!store.hasNewsInLeadsChat)
+        #expect(!store.hasNewsInFactorysChat)
     }
 }
 
@@ -337,44 +337,44 @@ import Testing
         store.show(shop)
         await store.settled()
         #expect(world.link.asked().sorted() == ["board.list acme", "board.show acme shop"])
-        #expect(store[board: "shop"].value?.cards.count == 4)
+        #expect(store[board: "shop"].value?.cards.count == 40)
         store.show(shop)
         await store.settled()
         #expect(world.link.asked() == [], "it has them")
-        #expect(store.title(ofCard: 59) == "Retry a failed payment")
-        #expect(store.boardsOfRuns == [.board(project: "csv-export")])
-        #expect(store.title(ofCard: 62) == nil, "until that board is read")
+        #expect(store.title(ofCard: 84) == "Retry a failed payment")
+        #expect(store.boardsOfRuns == shop.subtracting([.boards]).union([.board(project: "checkout")]))
+        #expect(store.title(ofCard: 40) == nil, "until that board is read")
         store.show(store.boardsOfRuns)
         await store.settled()
-        #expect(store.title(ofCard: 62) == "Export button")
+        #expect(store.title(ofCard: 40) == "Apple Pay on the web")
     }
 
     @Test func aProjectsNewestMessagesAreItsOwn() async throws {
         let world = try await World.open()
         let store = try world.acme
-        store.show([.newest(in: "csv-export"), .newest(in: "order-search")])
+        store.show([.newest(in: "shop"), .newest(in: "mobile till")])
         await store.settled()
         #expect(
             world.link.asked().sorted()
-                == ["channel.history acme csv-export", "channel.history acme order-search"])
-        #expect(store[newest: "csv-export"].value?.count == 5)
-        #expect(store[newest: "order-search"].value == [], "nothing was said there")
-        #expect(store[newest: "shop"].value == nil, "nobody asked")
+                == ["channel.history acme mobile till", "channel.history acme shop"])
+        #expect(store[newest: "shop"].value?.count == 5)
+        #expect(store[newest: "mobile till"].value == [], "nothing was said there")
+        #expect(store[newest: "checkout"].value == nil, "nobody asked")
         world.link.fail(.channelHistory, .refused(RpcError(code: 3, message: "not now")))
-        store.retry([.newest(in: "csv-export")])
+        store.retry([.newest(in: "shop")])
         await store.settled()
-        #expect(store[newest: "csv-export"].problem == "not now")
-        #expect(store[newest: "csv-export"].value?.count == 5, "what was there stays")
+        #expect(store[newest: "shop"].problem == "not now")
+        #expect(store[newest: "shop"].value?.count == 5, "what was there stays")
     }
 
     @Test func projectsStandAsTheMacHasThem() async throws {
         let store = try await World.open().acme
         #expect(
-            store.busyProjects.map(\.name) == ["shop", "csv-export", "order-search"],
+            store.busyProjects.map(\.name) == ["shop", "checkout", "mobile till"],
             "the main one, then the newest")
         #expect(
             store.quietProjects.map(\.name)
-                == ["csv-import", "checkout-retry", "new-shop-page", "invoice-pdf"],
+                == ["csv import", "checkout retry", "new shop page", "invoice pdf"],
             "the last used first")
     }
 
@@ -394,14 +394,32 @@ import Testing
             #expect(cards.map(\.number).sorted() == listed?.numbers, "\(project.name)")
             all += cards.count
         }
-        #expect(all == 8)
+        #expect(all == 44)
     }
 
     @Test func aBotsRunAndItsAskAreFound() async throws {
         let store = try await World.open().acme
         let bots = try #require(store.bots.value)
-        #expect(bots.map { store.run(of: $0)?.number } == [nil, 151, 150, nil, nil, 152])
-        #expect(bots.map { store.ask(of: $0)?.id } == [nil, 42, 41, nil, nil, nil])
+        #expect(bots.map { store.run(of: $0)?.number } == [nil, 151, 152, 149, nil, 150])
+        #expect(bots.map { store.ask(of: $0)?.id } == [nil, nil, nil, 41, nil, 43])
+    }
+
+    /// Whether what you write is read at once or once its run ends. The run
+    /// you just started isn't another one.
+    @Test func aBotIsBusyWithAnotherRun() async throws {
+        let store = try await World.open().acme
+        let its = try #require(store.runs.value?.first { $0.number == 151 })
+        #expect(store.isBusy("developer", but: "new"))
+        #expect(!store.isBusy("developer", but: its.id))
+        #expect(!store.isBusy("reviewer", but: "new"))
+    }
+
+    @Test func aBotsCardsAreThoseOfTheProjectsAtWork() async throws {
+        let store = try await World.open().acme
+        store.show(store.busyBoards)
+        await store.settled()
+        #expect(store.cards(for: "mobile").map(\.number).sorted() == [44, 45, 58, 72, 86, 90])
+        #expect(store.cards(for: "lead") == [])
     }
 }
 
@@ -413,7 +431,7 @@ import Testing
         world.session.choose("notes-app")
         await world.session.settled()
         #expect(world.session.shown?.bots.value?.map(\.id) == ["writer"])
-        #expect(world.session.waitsElsewhere, "acme's four")
+        #expect(world.session.waitsElsewhere, "acme's three")
         // Its asks were kept; the pieces of its replies come from now on.
         #expect(
             world.link.asked().sorted() == [

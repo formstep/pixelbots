@@ -61,6 +61,30 @@ public func flowing(_ text: String) -> String {
     return inALine(words.map { String($0) }.joined(separator: " "))
 }
 
+/// A command as it's drawn whole: its words, and apart from them each mark
+/// for something hidden, so that none passes for what the bot wrote. A new
+/// line begins after the mark of one.
+public func markedApart(_ text: String) -> [(text: String, isMark: Bool)] {
+    var parts: [(text: String, isMark: Bool)] = []
+    // What's drawn before it: an emoji's style belongs to the emoji.
+    var before = String.UnicodeScalarView()
+    for scalar in text.unicodeScalars {
+        let shown = marked(String(before) + String(scalar), .one).unicodeScalars
+            .dropFirst(before.count)
+        let isMark = Array(shown) != [scalar]
+        var said = String(String.UnicodeScalarView(shown))
+        if scalar == "\n" { said += "\n" }
+        if !isMark, let last = parts.last, !last.isMark {
+            parts[parts.count - 1].text += said
+        } else {
+            parts.append((said, isMark))
+        }
+        if isMark || scalar != "\u{FE0F}" { before.removeAll() }
+        if !isMark { before.append(scalar) }
+    }
+    return parts
+}
+
 private func isSeen(
     _ scalar: Unicode.Scalar, before next: Unicode.Scalar?, _ lines: Lines
 ) -> Bool {

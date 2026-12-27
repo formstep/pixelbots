@@ -414,7 +414,7 @@ extension Paint {
 }
 
 /// Sets the lines a line of code wraps to in, after its first.
-private struct Hanging: TextRenderer {
+struct Hanging: TextRenderer {
     let by: CGFloat
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {

@@ -17,7 +17,7 @@ let package = Package(
         .target(name: "ForgeLink", dependencies: ["ForgeWire"]),
         .target(name: "ForgeStore", dependencies: ["ForgeLink", "ForgeText"]),
         .target(
-            name: "ForgeDemo", dependencies: ["ForgeLink"],
+            name: "ForgeDemo", dependencies: ["ForgeLink", "ForgeText"],
             resources: [.process("Factories")]),
         .target(
             name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"],
@@ -25,11 +25,17 @@ let package = Package(
             resources: [.copy("Fonts")]),
         // The repository's own files, which the tests hold the code against.
         .target(name: "Repository", path: "Tests/Repository"),
-        .testTarget(name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository"]),
-        .testTarget(name: "ForgeTextTests", dependencies: ["ForgeText", "Repository"]),
+        // Every kind of ask with every field, which its reader and its screen
+        // are both held to.
+        .target(name: "AskSamples", dependencies: ["ForgeWire"], path: "Tests/AskSamples"),
+        .testTarget(
+            name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository", "AskSamples"]),
+        .testTarget(
+            name: "ForgeTextTests", dependencies: ["ForgeText", "Repository", "AskSamples"]),
         .testTarget(name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo"]),
         .testTarget(
-            name: "ForgeUITests", dependencies: ["ForgeUI", "ForgeDemo", "Repository"]),
+            name: "ForgeUITests",
+            dependencies: ["ForgeUI", "ForgeDemo", "Repository", "AskSamples"]),
     ],
     swiftLanguageModes: [.v6]
 )

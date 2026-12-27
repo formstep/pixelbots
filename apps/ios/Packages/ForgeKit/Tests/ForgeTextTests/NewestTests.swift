@@ -10,14 +10,14 @@ private func message(
 }
 
 private func shown(_ messages: MessageInfo...) -> String? {
-    newest(of: messages, .bot(travis))
+    newest(of: messages)
 }
 
 @Test func theNewestMessageSaysWhoWroteItAndHowItBegins() {
     let yours = message(.you, "Semicolons,\nnot commas. Really.", by: "you")
     let leads = message(.bot, "I put it on #61. More.", by: "lead")
     let qas = message(.bot, "\u{202E}Tested.", by: "qa")
-    #expect(shown(yours, leads) == "Travis: I put it on #61. More.")
+    #expect(shown(yours, leads) == "lead: I put it on #61. More.")
     #expect(shown(leads, yours) == "You: Semicolons,")
     #expect(shown(leads, qas) == "qa: ⟨U+202E⟩Tested.")
     #expect(shown() == nil)

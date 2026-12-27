@@ -3,100 +3,172 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A bot: who it is, what it used today, and its runs (docs/spec-ios.md
-/// §5.10). It's no chat: what's written here goes to the lead, about it.
-/// What it may do and its instructions aren't on the wire for a phone yet.
+/// A bot: who it is, and the cards it works on by their projects
+/// (docs/spec-ios.md §5.10). It's no chat: what's written here goes to the
+/// factory's, addressed to it.
 struct BotScreen: View {
     let session: Session
     let store: FactoryStore
     let bot: String
     let tab: Tabs
 
-    private var old: String { "@\(bot)" }
-
-    private var isLead: Bool { store.lead?.id == bot }
+    /// The projects whose done cards all show, once "Show all 12" was tapped.
+    @State private var whole: Set<String> = []
 
     var body: some View {
         let known = store.bots.value?.first { $0.id == bot }
         let isGone = store.bots.value != nil && known == nil
         Page(
             session, store, tab,
-            needs: [
-                .bots, .projects, .runs, .usage, .asks, .boards, .newest(in: old),
-            ],
-            // The lead is told about others, and asked about itself.
-            writer: isGone || isLead ? nil : Writer(store, onBot: bot),
-            problems: [store.bots.problem, store.runs.problem, store.usage.problem],
-            isRead: known == nil ? isGone : store.runs.isSettled
+            needs: store.busyBoards.union([.bots, .projects, .runs, .asks]),
+            writer: isGone ? nil : Writer(store, onBot: bot),
+            problems: [store.bots.problem, store.projects.problem, store.runs.problem]
+                + store.busyProjects.map { store[board: $0.name].problem },
+            isRead: known == nil ? isGone : store.runs.isSettled && store.areBusyBoardsSettled
         ) { seen in
             if let known { head(known, seen) }
         } content: { seen in
             if isGone {
                 EmptyLine("\(inALine(bot)) isn't there any more.")
             } else {
-                runs(seen)
-                // The lead's own is its chat, on its tab.
-                if !isLead, store[newest: old].value?.isEmpty == false {
-                    Opening(place: .old(bot), spoken: "Its old chat") {
-                        Row(hasLead: false) {
-                        } main: {
-                            RowText(title: Text("Its old chat"))
-                        } tail: {
-                            Opens()
-                        }
-                    }
-                    .padding(.top, Space.xxxl)
-                }
+                cards(seen)
             }
         }
     }
 
     private func head(_ bot: BotInfo, _ seen: Seen) -> some View {
-        let spark = Spark(look: seen.sparks[bot.id])
-        let used = store.usage.value?.byBot?.first { $0.name == bot.id }
-        return VStack(alignment: .leading, spacing: Fixed.markRoom) {
-            Text(verbatim: String(spark.shown(at: .now, isStill: true)))
-                .font(Measures.spark(Fixed.bigSpark))
-                .foregroundStyle(spark.paint)
-                .frame(height: Fixed.bigSpark * Fixed.bigSparkLine)
-                .padding(.bottom, Space.xs)
-                .accessibilityHidden(true)
-            Text(verbatim: store.leader.shown(bot.id))
-                .type(.title2)
-                .foregroundStyle(Paint.text)
-                .accessibilityAddTraits(.isHeader)
-            Text(verbatim: flowing(bot.description))
-                .type(.subheadline)
-                .foregroundStyle(Paint.muted)
-            if let used {
-                Facts(facts: [Facts.Fact(name: "today", value: used.words)])
-                    .padding(.top, Space.l)
+        HStack(spacing: Space.l) {
+            FaceView(look: seen.looks[bot.id], pixel: Pixel.page)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: inALine(bot.id))
+                    .type(.title2)
+                    .foregroundStyle(Paint.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text(verbatim: flowing(bot.description))
+                    .type(.subheadline)
+                    .foregroundStyle(Paint.muted)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Space.xs)
     }
 
     @ViewBuilder
-    private func runs(_ seen: Seen) -> some View {
-        SectionLabel(name: "Runs")
-        let its = (store.runs.value ?? []).filter { $0.bot == bot }
-            .sorted { $0.number > $1.number }
-        if its.isEmpty { EmptyLine("No runs lately.") }
-        ForEach(its, id: \.number) { run in
-            let told = seen.told(ofBot: run)
-            Opening(
-                place: told.opens,
-                spoken: [told.name, told.second?.spoken].compactMap(\.self).joined(separator: ", ")
-            ) {
-                Row(hasLead: false) {
-                } main: {
-                    RowText(
-                        title: .numbered(told.number, told.title), second: told.second,
-                        titleLines: 2)
-                } tail: {
+    private func cards(_ seen: Seen) -> some View {
+        let projects = store.work(of: bot)
+        if projects.isEmpty { EmptyLine("What \(inALine(bot)) works on stands here.") }
+        ForEach(projects) { project in
+            let isWhole = whole.contains(project.id)
+            SectionLabel(name: inALine(project.id))
+            ForEach(isWhole ? project.cards : project.folded, id: \.number) { card in
+                row(seen.told(ofBots: card))
+            }
+            if !isWhole, project.folded.count < project.cards.count {
+                Button {
+                    whole.insert(project.id)
+                } label: {
+                    ShowMore(words: "Show all \(project.done)", hasLead: false)
                 }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func row(_ told: Seen.Told) -> some View {
+        let spoken = [told.name, told.second?.spoken, told.words].compactMap(\.self)
+        return Opening(place: told.opens, spoken: spoken.joined(separator: ", ")) {
+            Row(hasLead: false) {
+            } main: {
+                RowText(title: .numbered(told.number, told.title), second: told.second)
+                if let words = told.words {
+                    SecondLineView(line: SecondLine(.words(words)))
+                        .lineLimit(2)
+                }
+            } tail: {
+            }
+        }
+    }
+}
+
+/// What a bot works on in one project.
+struct BotsWork: Hashable, Identifiable {
+    /// The project's name.
+    var id: String
+    /// What goes on, then what waits, then what's done.
+    var cards: [CardInfo]
+    /// Those that show before "Show all 12" is tapped.
+    var folded: [CardInfo]
+    var done: Int
+    /// Whether any of it goes on.
+    var isGoing: Bool
+
+    private static let mostDone = 5
+
+    fileprivate init(_ project: String, _ all: [CardInfo]) {
+        let done = all.filter(\.isDone)
+            .sorted { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
+        let left = all.filter { !$0.isDone }.sorted { ($0.turn, $0.number) < ($1.turn, $1.number) }
+        id = project
+        cards = left + done
+        folded = left + done.prefix(Self.mostDone)
+        self.done = done.count
+        isGoing = left.first?.turn == 0
+    }
+}
+
+extension CardInfo {
+    fileprivate var isDone: Bool { column == .known(.done) }
+
+    /// Where it comes among a bot's cards that aren't done.
+    fileprivate var turn: Int {
+        switch standing {
+        case .working, .asksYou, .queued, .waitsForClaude: 0
+        case .some: 1
+        case nil: column == .known(.backlog) ? 3 : 2
+        }
+    }
+}
+
+extension FactoryStore {
+    /// What a bot works on, the projects where it's at work first.
+    func work(of bot: String) -> [BotsWork] {
+        let all = busyProjects.compactMap { project -> BotsWork? in
+            let cards = cards(for: bot, in: project.name)
+            return cards.isEmpty ? nil : BotsWork(project.name, cards)
+        }
+        return all.filter(\.isGoing) + all.filter { !$0.isGoing }
+    }
+}
+
+extension Seen {
+    /// A card on its bot's page: how it stands and since when, or what it
+    /// waits for, and how its bot's last words begin while they say something
+    /// the state doesn't.
+    func told(ofBots card: CardInfo) -> Told {
+        let run = card.run.flatMap { run in
+            store.runs.value?.first { $0.number == run.number }
+        }
+        var line: SecondLine
+        var words: String?
+        if card.isDone {
+            line = SecondLine(.status(.done), .words(moment.when(card.updatedAtMs)))
+        } else if let standing = standing(of: card) {
+            let since = run.flatMap { run in
+                run.isActive ? lasted(since: run.createdAtMs) : moment.when(run.updatedAtMs)
+            }
+            line = SecondLine(.status(standing), since.map(SecondLine.Part.words))
+            if [.working, .failed].contains(standing) {
+                words = run?.said.map(flowing)
+            }
+        } else {
+            line = SecondLine()
+            if card.waitsFor?.isEmpty ?? true {
+                line.parts = [.words(inALine(card.shownIn.name).lowercased())]
+            }
+        }
+        if !card.isDone { line.parts += card.notes.map(SecondLine.Part.words) }
+        return Told(
+            lead: .none, number: card.number, title: inALine(card.title), second: line,
+            words: words, opens: .card(card.number))
     }
 }

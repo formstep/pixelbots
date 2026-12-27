@@ -42,13 +42,13 @@ its `<html>` and exists only because the spec links it.
 <div class="screen">
   <!-- the status bar, copied from any page -->
   <div class="bar">
-    <span class="bar-button round"><i class="sym sym-chevron-left"></i></span>
+    <span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span>
     <span class="bar-title">Routines</span>
-    <span class="bar-button waiting-mark"><i class="sym sym-diamond-fill"></i>4</span>
+    <span class="bar-gap"></span>
   </div>
   <div class="content above-dock">
-    <div class="row">
-      <span class="row-lead"><span class="spark bot-sky" aria-hidden="true">✹</span></span>
+    <div class="row" role="button">
+      <span class="row-lead"><span class="face f-lead bot-orchid" aria-hidden="true"></span></span>
       <span class="row-main">
         <span class="row-title">board-summary</span>
         <span class="row-sub">on · lead · today 17:45</span>
@@ -68,17 +68,16 @@ Copy the nearest page and change its content. The parts of a screen, outside in:
 |---|---|
 | `.screen` | The phone's screen. One per page |
 | `.statusbar`, `.home` | Stand-ins for the system's status bar and home indicator |
-| `.bar` with `.bar-button`, `.bar-title`, `.factory-button`, `.waiting-mark`, `.bar-gap` | The top bar |
-| `.content` | What scrolls. `.above-dock` over the dock, `.no-bar` without a top bar, `.newest` for a chat, anchored at the bottom, with `.under-bar` when it runs on under the bar, `.scrolled` with a `.list` for a list drawn at its end, `.wide` for first run |
+| `.bar` with `.bar-button`, `.bar-title`, `.factory-button` with `.elsewhere`, `.bar-gap` | The top bar. Nothing stands at its trailing side: `.bar-gap` keeps the title centered |
+| `.content` | What scrolls. `.above-dock` over the dock, `.no-bar` without a top bar, `.newest` for a chat, anchored at the bottom, with `.under-bar` when it runs on under the bar, `.with-line` for a chat under a reach line or a failure, `.scrolled` with a `.list` for a list drawn at its end, `.wide` for first run |
 | `.edge-top` | The fade under the top bar, for a page that runs on under it |
-| `.dock` with `.field` and `.tabs` | The prompt and the three tabs, with their own fade. `.writing` with the keyboard up, then without `.tabs` and with `.keyboard` after it. `.starts` over the field says what sending does |
+| `.dock` with `.field` and `.tabs` | The prompt and the three tabs, with their own fade: `ph-tray` with `.count`, `ph-kanban`, a `.face`, with `.unread` for something new. The chosen one is `.on`, with the `-fill` icon. `.writing` with the keyboard up, then without `.tabs` and with `.keyboard` after it. `.starts` over the field says what sending does, `.starts.sent` what it did |
 | `.scrim` and `.sheet` with `.grabber`, `.sheet-bar` | A sheet, as tall as what it holds, over the screen it came from, which the page draws first |
 
 Inside `.content` and `.sheet` use the components DESIGN.md names: `.page-name`,
 `.section-label`, `.row`, `.status`, `.reach`, `.empty`, `.failure`, `.skeleton`, `.chat` and its
-parts, `.ask` and its parts, `.button`, `.choice`, `.facts`, `.page-head`, `.block`, `.group`.
-`.tabbar`, `.composer`, `.edge-bottom`, `.edge-field` and `.avatar` are the old look: only pages
-that haven't followed yet use them.
+parts, `.ask` and its parts, `.ask-list` for the asks on Waiting, `.button`, `.choice`, `.facts`,
+`.page-head`, `.block`, `.group`, `.faces` around the list of bots.
 
 ## Rules
 
@@ -86,14 +85,18 @@ that haven't followed yet use them.
 - Text gets its style from a component, or from a text-style class (`.body`, `.subheadline`,
   `.footnote`, `.mono`, `.strong`) and a color class (`.muted`, `.accent`, `.good`, `.bad`,
   `.bot-violet`).
-- A symbol: `<i class="sym sym-chevron-right"></i>`. It takes the color and size of the text
-  around it. Adding one means adding a mask to `ios.css` in a class named after the SF Symbol,
-  dots written as dashes. Draw the mask yourself, simply; never copy Apple's artwork.
-- A spark: `<span class="spark bot-lime">✢</span>`, beside a name or in a row's `.row-lead`. The
-  character and hue are the terminal's for that bot (DESIGN.md, Sparks). A working bot's in a list
-  is the frame `✶`. A channel's lead is `<span class="spark channel">#</span>`.
+- An icon of the app: `<i class="sym ph-caret-right"></i>`, a character of Phosphor's own font, in a
+  class with Phosphor's name; the filled cut ends in `-fill`. It takes the color and size of the text
+  around it. Adding one means a line in `ios.css` with its character from Phosphor's `style.css`, a
+  line in DESIGN.md's table of symbols, and the same character in `Symbol.swift`.
+- A symbol the system draws (back, close, Face ID, a menu's rows): `<i class="sym sf-faceid"></i>`, a
+  mask in a class named after the SF Symbol, dots written as dashes. Draw the mask yourself, simply;
+  never copy Apple's artwork.
+- A face: `<span class="face f-developer bot-teal" aria-hidden="true"></span>`, beside a name, in a row's
+  `.row-lead` or first in an `.ask-head`. Where it stands decides its size; never set one. The shape
+  and the hue are always the same bot's (DESIGN.md, Faces). A project's lead is `ph-hash`.
 - In a `.row-tail`, a number stands in its own `<span>`, or it's lost at the largest sizes.
-- A status: `<span class="status asks"><i class="sym sym-diamond-fill"></i>asks you</span>`.
+- A status: `<span class="status asks"><i class="sym ph-tray"></i>asks you</span>`.
 - A command: each word in `<span class="w">`, so a line wraps between words only.
 - When the stylesheet lacks something, add it there under DESIGN.md's name, with a comment that
   says what it's for, and add it to DESIGN.md.
@@ -133,7 +136,7 @@ in that column alone is allowed for the other roles.
 
 `python3 references/measure.py docs/design/ios 402 large` opens every page in headless Chrome
 and lists what breaks a rule: a tap target under 44 points, something left of the margin, a
-hairline that doesn't start at the row's text, a symbol off the center of a round button, a row's
-lead off its first line, and text cut by its box. It works on a copy in a temporary folder. Run
-it at 375, 402 and 440, and at `ax5`. It measures boxes, not the ink of a glyph, so look at the
-picture too.
+hairline that doesn't start at the row's text, a symbol off the center of a round button, an icon in a
+row's lead off its first line, and text cut by its box. It works on a copy in a temporary folder, with
+the app's own fonts. Run it at 375, 402 and 440, and at `ax5`. It measures boxes, not the ink of a
+glyph, so look at the picture too.

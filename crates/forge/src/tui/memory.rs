@@ -20,6 +20,8 @@ pub struct MemoryTab {
     pub bot: String,
     /// What forged listed, once it has.
     pub list: Option<MemoryList>,
+    /// Why there's no list, if forged couldn't give one.
+    pub failed: Option<String>,
     /// The memory selected, by id.
     pub selected: Option<i64>,
     /// Whether the least used are listed first, to prune.
@@ -89,10 +91,26 @@ impl App {
         self.go_to_bot(bot, View::Memory)
     }
 
-    /// forged listed `bot`'s memories.
-    pub(crate) fn memories_listed(&mut self, bot: &str, list: MemoryList) -> Vec<Effect> {
-        if bot == self.memory.bot {
-            self.memory.list = Some(list);
+    /// forged listed `bot`'s memories, or said why it can't.
+    pub(crate) fn memories_listed(
+        &mut self,
+        bot: &str,
+        answer: Result<MemoryList, String>,
+    ) -> Vec<Effect> {
+        if bot != self.memory.bot {
+            return Vec::new();
+        }
+        match answer {
+            Ok(list) => {
+                self.memory.list = Some(list);
+                self.memory.failed = None;
+            }
+            // The list you see stays, so why there's no newer one is a note.
+            Err(why) if self.memory.list.is_some() => self.note(&why),
+            Err(why) if self.is_connected() => self.memory.failed = Some(why),
+            // The footer says that Forge is off, and once it's back they're
+            // asked for again.
+            Err(_) => {}
         }
         Vec::new()
     }
@@ -173,11 +191,11 @@ pub(crate) mod tests {
     pub(crate) fn listed(memories: Vec<MemoryInfo>) -> Msg {
         Msg::Memories {
             bot: "developer".into(),
-            list: MemoryList {
+            answer: Ok(MemoryList {
                 count: u32::try_from(memories.len()).unwrap(),
                 max: 500,
                 memories,
-            },
+            }),
         }
     }
 
@@ -259,12 +277,36 @@ pub(crate) mod tests {
         // Another bot's list doesn't land here.
         app.update(Msg::Memories {
             bot: "qa".into(),
-            list: MemoryList {
+            answer: Ok(MemoryList {
                 memories: vec![memory(9, "nine")],
                 count: 1,
                 max: 500,
-            },
+            }),
         });
         assert_eq!(app.memory.current().map(|m| m.id), Some(1));
+    }
+
+    #[test]
+    fn a_memory_that_cant_be_read_says_why_until_its_there() {
+        let unread = || Msg::Memories {
+            bot: "developer".into(),
+            answer: Err("the database is locked".into()),
+        };
+        let connected = || Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        };
+        let mut app = with_bots();
+        app.open_memory("developer");
+        app.update(unread());
+        assert_eq!(app.memory.failed, None, "the footer says Forge is off");
+        let asked = app.update(connected());
+        assert!(asked.contains(&loads(false)), "asked for again: {asked:?}");
+        app.update(unread());
+        assert!(app.memory.failed.is_some());
+        app.update(listed(vec![memory(1, "one")]));
+        assert_eq!(app.memory.failed, None);
+        app.update(unread());
+        assert!(app.memory.list.is_some() && app.memory.failed.is_none());
     }
 }

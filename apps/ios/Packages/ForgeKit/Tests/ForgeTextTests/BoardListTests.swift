@@ -18,12 +18,18 @@ private func columns(_ words: CardColumn...) -> [BoardColumn] {
     words.map { BoardColumn(column: ColumnInfo(.known($0))) }
 }
 
-@Test func aBoardIsItsColumnsInItsOwnOrder() {
-    let cards = [card(64, .backlog), card(65, .backlog), card(58, .done)]
+/// What goes on first, then the backlog, and what's done last. A column with
+/// no card in it isn't there.
+@Test func aBoardIsItsColumnsWithWhatGoesOnFirst() {
+    let cards = [
+        card(64, .backlog), card(65, .backlog), card(58, .done), card(61, .inProgress),
+        card(63, .ready),
+    ]
     let list = BoardList(
-        BoardInfo(columns: columns(.backlog, .review, .done), cards: cards))
-    #expect(list.columns.map(\.name) == ["Backlog", "Review", "Done"])
-    #expect(list.columns.map { $0.cards.map(\.number) } == [[64, 65], [], [58]])
+        BoardInfo(columns: columns(.backlog, .done, .ready, .inProgress, .review), cards: cards))
+    #expect(list.columns.map(\.name) == ["Ready", "In progress", "Backlog", "Done"])
+    #expect(list.columns.map { $0.cards.map(\.number) } == [[63], [61], [64, 65], [58]])
+    #expect(BoardList(BoardInfo(columns: columns(.ready), cards: [])).columns.isEmpty)
 }
 
 @Test func aColumnThatActsAsDoneShowsItsNewestFive() {
@@ -72,7 +78,7 @@ func aCardThatAsksYouIsNeverFoldedAway(column: CardColumn) {
 @Test func noCardIsLostWithItsColumn() {
     let list = BoardList(
         BoardInfo(columns: columns(.ready), cards: [card(1, .review)]))
-    #expect(list.columns.map(\.name) == ["Ready", "Review"])
+    #expect(list.columns.map(\.name) == ["Review"])
 }
 
 @Test func aCardSaysHowItStandsAndWhatHoldsIt() {
@@ -83,7 +89,7 @@ func aCardThatAsksYouIsNeverFoldedAway(column: CardColumn) {
         // What it waits for says more, until it's at work again.
         let held = [CardColumn.backlog, .ready].contains(column)
         #expect((card(1, column, waitsFor: [2], run: .completed).standing == nil) == held)
-        #expect(card(1, column, waitsFor: [2], run: .running).standing?.isWorking == true)
+        #expect(card(1, column, waitsFor: [2], run: .running).standing == .working)
     }
     #expect(card(1, .review, run: .failed).standing?.word == "failed")
     #expect(card(1, .ready).standing == nil)

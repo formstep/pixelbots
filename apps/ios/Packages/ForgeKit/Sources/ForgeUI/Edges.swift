@@ -35,6 +35,14 @@ extension ScrollGeometry {
     var faded: CGFloat {
         min(max(0, (contentOffset.y + contentInsets.top) / Space.l), 1)
     }
+
+    /// Whether somebody scrolled to the last line. Never where all of it
+    /// fits: its end is on the screen, and nobody went there.
+    var isScrolledToEnd: Bool {
+        let end = contentSize.height + contentInsets.bottom - visibleRect.height
+        guard end + contentInsets.top > Space.xs else { return false }
+        return contentOffset.y >= end - Space.xs
+    }
 }
 
 /// The canvas under the dock and `space-s` over it, and a fade above that,

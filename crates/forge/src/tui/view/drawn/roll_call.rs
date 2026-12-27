@@ -170,12 +170,12 @@ const ASKED: &str = "     ▌ you
      ▌ @all anything new?
 ";
 const TWO_ANSWERED: &str = "
-    ❋  qa
+   ▞▀▚ qa
      │ The export test fails on main since 13:40: the file has no header row.
      │ It's #58.
        · 5 reads
 
-    ✺  designer
+   ▜█▛ designer
      │ The settings sketch is ready to read on #61.
        · 3 reads
 ";
@@ -206,7 +206,7 @@ fn a_roll_call_as_drawn() {
     let named = "     ▌ you
      ▌ @all @developer fix the export test
 
-    ✶  developer
+   ▚▄▞ developer  ● working
 
        8 bots haven't finished reading";
     let states = vec![
@@ -338,10 +338,7 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     cards.card = Some(61);
     runs.push(cards);
     app.update(Msg::Runs(runs));
-    let mut bots = app.bots.clone();
-    bots[1] = bot("developer", BotStatus::Running, Some(150));
-    app.update(Msg::Bots(bots));
-    assert!(app.animating(), "its spark spins");
+    assert!(app.works("developer") && !app.works("lead"));
     assert_eq!(last_row(&app), "9 bots haven't finished reading");
     let said = footer(&app, WIDE);
     assert!(

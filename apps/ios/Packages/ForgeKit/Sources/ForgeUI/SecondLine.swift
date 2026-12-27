@@ -3,26 +3,36 @@ import SwiftUI
 
 /// A row's second line: parts joined with ` · `.
 struct SecondLine: Hashable {
+    /// What a bot works on, first on the line and before its state. It gives
+    /// way with "…": the state never does.
+    struct What: Hashable {
+        var card: Int?
+        var title: String?
+    }
+
     enum Part: Hashable {
         case words(String)
         case status(Standing)
     }
 
+    var what: What?
     var parts: [Part]
 
-    init(_ parts: Part?...) {
+    init(_ parts: Part?..., what: What? = nil) {
         self.parts = parts.compactMap(\.self)
+        self.what = what
     }
 
     /// As it's read aloud: a status by its word.
     var spoken: String {
-        parts.map { part in
+        let parts = parts.map { part in
             switch part {
             case .words(let words): words
             case .status(let standing): standing.word
             }
         }
-        .joined(separator: ", ")
+        return ([what?.card.map { "card \($0)" }, what?.title].compactMap(\.self) + parts)
+            .joined(separator: ", ")
     }
 }
 
@@ -30,14 +40,34 @@ struct SecondLineView: View {
     let line: SecondLine
 
     @Environment(\.measures) private var measures
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        text
-            .type(.subheadline)
-            .foregroundStyle(Paint.muted)
-            // A mark is a character of the icons' font, which has no name
-            // to read: the line is read by its words.
-            .accessibilityLabel(Text(verbatim: line.spoken))
+        Group {
+            if let what = line.what, !size.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    self.what(what)
+                        .lineLimit(1)
+                    Text(" · \(text)")
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .ignore)
+            } else if let what = line.what {
+                Text("\(self.what(what)) · \(text)")
+            } else {
+                text
+            }
+        }
+        .type(.subheadline)
+        .foregroundStyle(Paint.muted)
+        // A mark is a character of the icons' font, which has no name to
+        // read: the line is read by its words.
+        .accessibilityLabel(Text(verbatim: line.spoken))
+    }
+
+    private func what(_ what: SecondLine.What) -> Text {
+        let words = [what.card.map { "#\($0)" }, what.title].compactMap(\.self)
+        return Text(verbatim: held(words.joined(separator: " ")))
     }
 
     private var text: Text {

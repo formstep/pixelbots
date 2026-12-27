@@ -10,11 +10,15 @@
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title">Routines</span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
-  <div class="content">
-    <div class="row no-lead"><span class="row-main"><span class="row-title">board-summary</span><span class="row-sub">on · Travis · today 17:45</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead"><span class="row-main"><span class="row-title">nightly-e2e</span><span class="row-sub">on · qa · tomorrow 02:00</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead last"><span class="row-main"><span class="row-title">heal-incident</span><span class="row-sub"><span class="status failed"><i class="sym sym-xmark"></i>off after failing</span> · ops</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span><span class="bar-title">Routines</span><span class="bar-gap"></span></div>
+  <div class="content above-dock">
+    <div class="row" role="button"><span class="row-lead"><span class="face f-lead bot-orchid" aria-hidden="true"></span></span><span class="row-main"><span class="row-title two">board-summary</span><span class="row-sub wrap">on · lead · today 17:45</span></span></div>
+    <div class="row" role="button"><span class="row-lead"><span class="face f-qa bot-violet" aria-hidden="true"></span></span><span class="row-main"><span class="row-title two">nightly-e2e</span><span class="row-sub wrap">on · qa · tomorrow 02:00</span></span></div>
+    <div class="row" role="button"><span class="row-lead"><span class="face f-mobile bot-lime" aria-hidden="true"></span></span><span class="row-main"><span class="row-title two">heal-incident</span><span class="row-sub wrap"><span class="status failed"><i class="sym ph-warning-circle"></i>off after failing</span> · mobile</span></span></div>
+  </div>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to lead, or to another bot with @">Write to lead<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab" role="button" aria-label="Projects"><i class="sym ph-kanban"></i></span><span class="tab on" role="button" aria-label="Bots" aria-current="page"><span class="face f-developer" aria-hidden="true"></span></span></nav>
   </div>
   <div class="home"></div>
 </div>

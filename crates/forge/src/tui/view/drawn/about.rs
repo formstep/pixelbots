@@ -184,7 +184,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Routines and use",
         80,
-        "            ✶ ios-developer
+        "            ▙█▟ ios-developer
    routines review · on a commit to main · starts reviewer
             heal · on a Sentry error · starts workflow heal
             nightly-e2e · next mon 09:00 · starts qa
@@ -238,13 +238,13 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Loading",
         80,
-        "            ✶ ios-developer
+        "            ▙█▟ ios-developer
    used     loading…",
     ),
     (
         "No routines",
         80,
-        "            ✶ ios-developer
+        "            ▙█▟ ios-developer
    used     84k tokens today · 410k this week",
     ),
     (
@@ -258,7 +258,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forge off, nothing read before",
         80,
-        "            ✶ ios-developer
+        "            ▙█▟ ios-developer
 
    What belongs to no feature: small fixes, and the upkeep of the shop",
     ),

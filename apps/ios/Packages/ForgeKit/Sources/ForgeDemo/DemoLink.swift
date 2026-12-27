@@ -1,4 +1,5 @@
 import ForgeLink
+import ForgeText
 import ForgeWire
 import Foundation
 import Synchronization
@@ -21,6 +22,24 @@ public final class DemoLink: Link {
     /// Between two pieces of a reply.
     private let pace: Duration
     private let clock: WallClock
+
+    /// Its bots' hues in the mockups. A real factory's are the terminal's.
+    public static let hues: [String: Hue] = [
+        "lead": .orchid, "developer": .teal, "mobile": .lime, "qa": .violet, "reviewer": .rose,
+        "designer": .sky,
+    ]
+
+    /// Its limits in the mockups. They aren't among a phone's methods.
+    public static let limits: @Sendable () async throws -> KnownLimits = {
+        struct File: Decodable {
+            var limits: UsageLimits
+            var settings: MacSettings
+        }
+        guard let data = file("limits"), let its = try? Wire.decode(File.self, from: data) else {
+            throw LinkError.unreadable
+        }
+        return KnownLimits(its.limits, goesOn: its.settings.goOnAfterLimit)
+    }
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
@@ -141,7 +160,7 @@ public final class DemoLink: Link {
         guard factory == "acme" else { return seq }
         let new = EventRecord(
             seq: Self.before + 1, factory: factory, kind: "message.posted",
-            subject: "channel:csv-export")
+            subject: "channel:shop")
         if new.seq > seq {
             note.yield(.event(new))
         }
@@ -170,25 +189,24 @@ public final class DemoLink: Link {
         note.yield(.event(EventRecord(seq: seq, factory: factory, kind: kind, subject: subject)))
     }
 
-    /// The reply ops was writing when the phone came, up to where it was.
+    /// The reply mobile was writing when the phone came, up to where it was.
     private func goOn(in factory: String) {
         guard factory == "acme",
             let run = its(factory, { $0.runs.first { $0.number == 152 && $0.isActive } })
         else { return }
         let words = """
-            The page is built as `export/index.html`, but the menu links to `/export.html`, which \
-            isn't there.
+            The phone finds the till by its name, but many a shop's router keeps the two apart.
 
-            **A redirect** keeps the links that are already out there:
+            **A fixed port** is one thing to open there, once:
 
             ```toml
-            [[redirects]]
-            from   = "/export.html"
-            to     = "/export/"
-            status = 301
+            [pairing]
+            name    = "till"
+            port    = 47100
+            timeout = 30
             ```
 
-            I'm building the site again to check both
+            I'm running the tests for pairing again to check both
             """
         let isFirst = its(factory) { $0.begun.insert(run.number).inserted }
         if isFirst { write(words, run, reply: 0, in: factory) }

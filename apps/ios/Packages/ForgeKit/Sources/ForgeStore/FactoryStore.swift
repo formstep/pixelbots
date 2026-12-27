@@ -4,9 +4,15 @@ import ForgeWire
 import Foundation
 import Observation
 
+/// Reads the limits. They're no `Method`: a phone may not ask a real Mac for
+/// them yet (docs/spec-relay.md §5.4), so only the made-up one gives them.
+public typealias ReadLimits = @Sendable () async throws -> KnownLimits
+
 /// Something a screen shows, and one request to forged.
 public enum Need: Hashable, Sendable {
     case bots, projects, runs, asks, boards, routines, usage
+    /// How much of your subscriptions' limits is used.
+    case limits
     case board(project: String)
     /// The newest messages of a chat, for how the newest begins.
     case newest(in: String)
@@ -16,12 +22,12 @@ public enum Need: Hashable, Sendable {
     /// What a run did.
     case run(Int)
 
-    /// Whether it changes without an event that says so: what the day used,
+    /// Whether it changes without an event that says so: what's used,
     /// and how a card's run stands (docs/spec-ios.md §8.4 has none for
     /// them). It's asked for again after a minute on screen.
     var goesStale: Bool {
         switch self {
-        case .usage, .board, .card: true
+        case .usage, .limits, .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .newest, .chat, .run: false
         }
     }
@@ -33,6 +39,9 @@ public enum Need: Hashable, Sendable {
 @MainActor @Observable
 public final class FactoryStore: Identifiable {
     public nonisolated let id: String
+    /// A made-up factory's own, by bot. A real one's are the Mac's.
+    private let hues: [String: Hue]
+    private let readLimits: ReadLimits?
 
     public private(set) var bots = Loaded<[BotInfo]>()
     /// The oldest first, as forged lists them.
@@ -43,6 +52,8 @@ public final class FactoryStore: Identifiable {
     public private(set) var boards = Loaded<[BoardSummary]>()
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
+    /// The whole Mac's, and not this factory's.
+    public private(set) var limits = Loaded<KnownLimits>()
     /// By project.
     private var shownBoards: [String: Loaded<BoardInfo>] = [:]
     /// By chat, the oldest first.
@@ -81,8 +92,13 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock) {
+    init(
+        id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:],
+        limits: ReadLimits? = nil
+    ) {
         self.id = id
+        self.hues = hues
+        readLimits = limits
         self.link = link
         self.clock = clock
     }
@@ -152,16 +168,43 @@ public final class FactoryStore: Identifiable {
         if case .bot(let bot) = leader { bot } else { nil }
     }
 
+    /// Whether this phone can ask for the limits.
+    public var hasLimits: Bool { readLimits != nil }
+
     /// Whether something that arose in a chat itself waits for you, and not
     /// on a card of its project.
     public func asks(in channel: String) -> Bool {
         (asks.value ?? []).contains { $0.channel == channel }
     }
 
-    /// Whether the lead's chat has something new since it was last open.
-    public var hasNewsInLeadsChat: Bool {
+    /// What its bots look like.
+    public var looks: Looks {
+        Looks(bots: (bots.value ?? []).map(\.id), hues: hues)
+    }
+
+    /// Whether a bot is at work on another run than this one.
+    public func isBusy(_ bot: String, but run: String) -> Bool {
+        (runs.value ?? []).contains { $0.bot == bot && $0.id != run && $0.isActive }
+    }
+
+    /// Whether the factory's chat has something new since it was last open.
+    public var hasNewsInFactorysChat: Bool {
         let leader = leader
         return news.keys.contains { leader.isChat($0) && hasNews(in: $0) }
+    }
+
+    /// The boards of the projects where something goes on.
+    public var busyBoards: Set<Need> {
+        Set(busyProjects.map { Need.board(project: $0.name) })
+    }
+
+    /// The cards on them that are for a bot, by project as the tab has them.
+    public func cards(for bot: String) -> [CardInfo] {
+        busyProjects.flatMap { cards(for: bot, in: $0.name) }
+    }
+
+    public func cards(for bot: String, in project: String) -> [CardInfo] {
+        (shownBoards[project]?.value?.cards ?? []).filter { $0.assignee == .bot(bot) }
     }
 
     /// The boards that hold the cards the runs are for, for their titles.
@@ -333,6 +376,8 @@ public final class FactoryStore: Identifiable {
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
+        case .limits:
+            if let readLimits { await load(need, \.limits) { _ in try await readLimits() } }
         case .board(let project):
             let board = BoardParams(factory: id, project: project)
             await load(need, \.[board: project]) {

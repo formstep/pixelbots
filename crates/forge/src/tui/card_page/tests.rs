@@ -18,8 +18,7 @@ use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::view::tests::{beside, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, Face, GrantScope, MessageInfo,
-    StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -83,7 +82,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         id: id.into(),
         name: id.into(),
         description: String::new(),
-        face: Face { shape: 0, hue: 0 },
+        face: crate::tui::view::tests::face_of(id),
         status,
         run: None,
         card: None,
@@ -545,7 +544,7 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     asks_for(&mut app, &format!("The first line.\n\n{long}"));
     reopen(&mut app);
     let before = rows(&app, SMALL);
-    assert_shows(&app, SMALL, "✹  lead");
+    assert_shows(&app, SMALL, "▟█▙ lead");
     assert_shows(&app, SMALL, "The first line.");
     assert_shows(&app, SMALL, "↓ newer messages end");
 
@@ -571,7 +570,7 @@ fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
     let mut app = in_backlog();
     resize(&mut app, (60, 20));
     reopen(&mut app);
-    assert_shows(&app, (60, 20), "✹  lead");
+    assert_shows(&app, (60, 20), "▟█▙ lead");
     assert_shows(&app, (60, 20), "↓ newer messages end");
 }
 
@@ -595,13 +594,13 @@ fn home_and_end_go_to_what_it_asks_for_and_to_the_newest() {
     let mut app = long_text();
     assert_shows(&app, SMALL, ABOVE);
     press(&mut app, KeyCode::Home);
-    assert_shows(&app, SMALL, "✹  lead");
+    assert_shows(&app, SMALL, "▟█▙ lead");
     assert_eq!(row_of(&app, SMALL, ABOVE), None, "it's in view");
     assert_shows(&app, SMALL, "↓ newer messages end");
     press(&mut app, KeyCode::End);
     assert_eq!(app.place_here(), &Place::Newest);
     click_on(&mut app, ABOVE);
-    assert_shows(&app, SMALL, "✹  lead");
+    assert_shows(&app, SMALL, "▟█▙ lead");
     // Over a draft `home` is the start of what you wrote.
     press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Tab);

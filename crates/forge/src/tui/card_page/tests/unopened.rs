@@ -66,7 +66,7 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
 
         let card = app.board.current().expect("the card").clone();
         detailed(&mut app, &card, Vec::new());
-        assert_shows(&app, size, "✹  lead");
+        assert_shows(&app, size, "▟█▙ lead");
         assert_eq!(row_of(&app, size, "didn't load"), None);
         assert_eq!(row_of(&app, size, "someone"), None);
         assert_eq!(app.board.unopened, None);
@@ -167,7 +167,7 @@ fn it_isnt_said_where_no_author_is_missing() {
     resize(&mut known, WIDE);
     change(&mut known, |_| ());
     fails(&mut known, 83, WHY);
-    assert_shows(&known, WIDE, "✹  lead");
+    assert_shows(&known, WIDE, "▟█▙ lead");
     assert_eq!(row_of(&known, WIDE, "didn't load"), None, "its author");
 
     let mut empty = in_backlog();
