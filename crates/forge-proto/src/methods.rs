@@ -407,7 +407,8 @@ pub struct BotInfo {
     pub name: String,
     pub description: String,
     pub face: Face,
-    /// The iPhone app's until it reads `standing`.
+    /// For a client at protocol 33, which knows no `standing`; nothing else
+    /// reads it.
     pub status: BotStatus,
     /// How its newest open run stands; `None` for a bot with none.
     #[serde(default)]

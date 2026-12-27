@@ -1039,9 +1039,9 @@ words above. A change that can't be added makes both one more, with fixtures of 
 the version's before. `phone/compat.rs` doesn't exist yet. Points 1, 2 and 5 below hold from the
 first step that serves a phone, 3 and 4 from I12 on.
 
-**How 12 months are kept,** from I12 on. Today a forged serves one protocol version
-(`MIN_PROTOCOL_VERSION == PROTOCOL_VERSION == 21`), which works because the TUI ships with it. An
-app doesn't, so:
+**How 12 months are kept,** from I12 on. Today a forged serves the last few protocol versions at most
+(`MIN_PROTOCOL_VERSION` to `PROTOCOL_VERSION`), which works because the TUI ships with it. An app
+doesn't, so:
 
 1. **The phone surface is frozen within a version:** the params and results of the methods of
    [§5.4](#54-what-a-phone-may-call), the `event` and `run.delta` notifications, every shape inside
@@ -1068,8 +1068,9 @@ app doesn't, so:
    on the Mac.
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
-and `MIN_PROTOCOL_VERSION` go to 22 with this work, as an older TUI can't read an ask of kind
-`question` ([§7](#7-ask_you)).
+and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
+older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34; a
+client at 33 is still served.
 
 ### 5.4 What a phone may call
 

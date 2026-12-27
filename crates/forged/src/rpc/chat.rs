@@ -553,8 +553,8 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
         .collect())
 }
 
-/// The status of a bot whose newest open run stands so, for the iPhone app
-/// until it reads that itself.
+/// The status of a bot whose newest open run stands so, for a client at
+/// protocol 33, which can't read how it stands.
 fn bot_status(stands: Option<Standing>) -> BotStatus {
     match stands {
         None => BotStatus::Idle,
