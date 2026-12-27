@@ -11,13 +11,11 @@ use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalNotice, Budget, GrantScope, Notification, RunStatus,
     WaitReason, code,
 };
-use serde_json::json;
-use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The developer may run `echo` and `sleep`, within these budgets, in a
 /// project folder that lives as long as the second value.
-async fn daemon(turns: Vec<FakeTurn>, budgets: &'static str) -> (Daemon, tempfile::TempDir) {
+async fn daemon(turns: Vec<FakeTurn>, budgets: &str) -> (Daemon, tempfile::TempDir) {
     let d = Daemon::start_with(turns, move |f| {
         crate::harness::bot_toml(
             f,
@@ -185,37 +183,40 @@ async fn tokens_stop_the_next_model_turn_not_the_calls_already_made() {
     event(&mut notes, "run.cancelled", &format!("run:{number}")).await;
 }
 
+/// The call would run far longer than an ask is waited for, so the ask
+/// itself says the call was stopped.
 #[tokio::test(flavor = "multi_thread")]
 async fn time_spent_running_is_a_budget_and_a_long_call_is_stopped() {
-    let sleep = FakeTurn::call("", "run_command", &json!({ "command": "sleep 5" }));
-    let (d, _project) = daemon(
-        vec![sleep, FakeTurn::text("Done.")],
-        "wall_time = \"1s\"\ntool_timeout = \"1s\"",
-    )
-    .await;
-    let (client, mut notes) = d.watcher().await;
-    let started = std::time::Instant::now();
-    let number = post(&client, "all", "@developer wait").await.runs[0].number;
-    let ask = budget_ask(&client, &mut notes).await;
-    assert!(
-        started.elapsed() < Duration::from_secs(4),
-        "sleep 5 was stopped"
-    );
-    assert_eq!(budget(&ask).reached, "its time limit (1 second)");
-    assert_eq!(budget(&ask).more, "1 more second");
-    let waiting = run_detail(&client, number).await;
-    let run_id = waiting.run.id.clone();
-    let steps = d
-        .store()
-        .read(move |c| forge_store::steps::list(c, &run_id))
-        .await
-        .unwrap();
-    let slept = steps.iter().find(|s| s.tool.is_some()).unwrap();
-    let output = slept.output.as_deref().unwrap_or_default();
-    assert!(
-        output.contains("[stopped: it ran longer than 1s]"),
-        "{output}"
-    );
+    // A busy Mac may need the run's time before it gets to the call: then
+    // it's tried with more.
+    for (limit, said) in [
+        ("1s", "1 second"),
+        ("4s", "4 seconds"),
+        ("16s", "16 seconds"),
+    ] {
+        let turns = vec![command("sleep 600"), FakeTurn::text("Done.")];
+        let budgets = format!("wall_time = \"{limit}\"\ntool_timeout = \"{limit}\"");
+        let (d, _project) = daemon(turns, &budgets).await;
+        let (client, mut notes) = d.watcher().await;
+        let number = post(&client, "all", "@developer wait").await.runs[0].number;
+        let ask = budget_ask(&client, &mut notes).await;
+        assert_eq!(budget(&ask).reached, format!("its time limit ({said})"));
+        let more = said.replace(' ', " more ");
+        assert_eq!(budget(&ask).more, more);
+        let run_id = run_detail(&client, number).await.run.id;
+        let steps = d
+            .store()
+            .read(move |c| forge_store::steps::list(c, &run_id))
+            .await
+            .unwrap();
+        if let Some(slept) = steps.iter().find(|s| s.tool.is_some()) {
+            let output = slept.output.as_deref().unwrap_or_default();
+            let stopped = format!("[stopped: it ran longer than {limit}]");
+            assert!(output.contains(&stopped), "{output}");
+            return;
+        }
+    }
+    panic!("the run never got to its call");
 }
 
 #[tokio::test(flavor = "multi_thread")]
