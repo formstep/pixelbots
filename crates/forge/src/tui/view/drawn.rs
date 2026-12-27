@@ -22,6 +22,7 @@
 //! cargo test -p forge --locked --bin forge the_places_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge every_other_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_bots_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge drawn::faces -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_limits_as_drawn -- --nocapture --test-threads 1
@@ -58,6 +59,7 @@ mod arriving;
 mod asks;
 mod card;
 mod done;
+mod faces;
 mod forms;
 mod header;
 mod knowledge;
@@ -294,7 +296,7 @@ const COLOR_ASK: &str = r"       forge 01:00 · run #1 ended
 const FOLDED: &str = r"     ▌ you
      ▌ Fix the flaky checkout test, see #61
 
-    ✢  developer
+   ▚▄▞ developer
      │ I found the cause. Checks:";
 const FOLD: &str = r"     │ │ }
        · 4 reads · 1 command · 2 other steps
@@ -322,7 +324,7 @@ const SMALL: &str = r"       forge 01:00 · run #1 ended
 
 const SMALL_FOLDED: &str = r"     ▌ Fix the flaky checkout test, see #61
 
-    ✢  developer
+   ▚▄▞ developer
      │ I found the cause. Checks:
      │ • `cargo test` fails in `checkout::retry` one run in five, because the
      │   retry races the timer and the test reads the clock twice
@@ -742,7 +744,7 @@ mod the_chat_screens_as_drawn {
         let fence = "```rust\nfn main() {}\n```";
         let app = detailed(chat(fence, &[("run_command", "cargo run")]));
         let [_, plain] = print("a fence as the whole message", &app, SMALL_SIZE);
-        let alone = "    ✢  developer 01:00 · run #1\n     │ │ rust\n     │ │ fn main() {}\n\n       \
+        let alone = "   ▚▄▞ developer 01:00 · run #1\n     │ │ rust\n     │ │ fn main() {}\n\n       \
                      run      cargo run";
         assert_holds(&plain, alone, "a fence as the whole message");
 
@@ -785,7 +787,7 @@ Read [the retry guide](https://docs.example.com/checkout/retry) first.
 ---
 <think> stays, and so does &amp;.";
 
-const MARKED_BIG: &str = "    ✢  developer
+const MARKED_BIG: &str = "   ▚▄▞ developer
      │ Retry fix, ready for review
      │ ───────────────────────────
      │ It read the clock twice; ~~sleep longer~~ one clock fixes it. See #61.
@@ -812,7 +814,7 @@ const MARKED_BIG: &str = "    ✢  developer
      │ ──────────────────────────────────────────────────────────────────────
      │ <think> stays, and so does &amp;.";
 
-const MARKED_SMALL: &str = "    ✢  developer
+const MARKED_SMALL: &str = "   ▚▄▞ developer
      │ Retry fix, ready for review
      │ ───────────────────────────
      │ It read the clock twice; ~~sleep longer~~ one

@@ -153,9 +153,8 @@ fn line(app: &App, t: &Theme, place: Place) -> Line {
             fitted(words, asks)
         }
         Place::Bot(bot) => {
-            let mut words = avatar::face(app, t, bot);
-            words.push(Span::raw(" "));
-            words.push(Span::styled(clean(bot), name));
+            let face = avatar::still(app, t, bot);
+            let words = vec![face, Span::raw(" "), Span::styled(clean(bot), name)];
             fitted(words, None)
         }
         Place::Knowledge => vec![Span::styled("knowledge", name)],

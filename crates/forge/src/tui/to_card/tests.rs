@@ -182,7 +182,7 @@ fn once_sent_the_rule_says_where_it_is_and_the_number_opens_the_card() {
         for (name, app, card) in from_everywhere() {
             let mut app = sized(sent(app, comes, card), (100, 30));
             let says = match comes {
-                Comes::Run => format!("✢ developer is on it · its answer is on #{card}"),
+                Comes::Run => format!("▚▄▞ developer is on it · its answer is on #{card}"),
                 Comes::Workflow => format!("workflow `feature` works on #{card}"),
                 Comes::Waits => format!("It waits on #{card} until its work ends"),
             };
@@ -208,7 +208,7 @@ fn once_sent_the_rule_says_where_it_is_and_the_number_opens_the_card() {
 #[test]
 fn a_narrow_rule_says_less_of_what_came_of_it_and_the_number_whole() {
     for (comes, short) in [
-        (Comes::Run, "✢ developer is on #61"),
+        (Comes::Run, "▚▄▞ developer is on #61"),
         (Comes::Workflow, "a workflow works on #61"),
         (Comes::Waits, "It waits on #61"),
     ] {
@@ -334,7 +334,7 @@ fn a_card_that_cant_be_opened_is_no_link() {
     app = sized(app, (80, 24));
     assert_eq!(
         rule(&app, (80, 24)),
-        "✢ developer is on it · its answer is on #777"
+        "▚▄▞ developer is on it · its answer is on #777"
     );
     click_on(&mut app, "its answer is on #777");
     assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Typing));

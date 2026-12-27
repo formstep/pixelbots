@@ -47,11 +47,11 @@ fn a_long_title_and_many_facts_wrap() {
         [
             "#84 Answer the thread on moving two hundred clients off",
             "spreadsheets by spring",
-            "backlog · ✢ developer · waits for #83 · workflow feature ·",
+            "backlog · ▚▄▞ developer · waits for #83 · workflow feature ·",
             "high priority · labels export, orders · due 2026-12-31",
         ]
     );
-    let wide = "backlog · ✢ developer · waits for #83 · workflow feature · high priority · \
+    let wide = "backlog · ▚▄▞ developer · waits for #83 · workflow feature · high priority · \
                 labels export, orders · due 2026-12-31";
     assert_eq!(top(&app, (170, 40))[1..], [wide]);
 }
@@ -115,7 +115,7 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 you_paused,
             });
         });
-        assert_eq!(line, format!("✢ developer · {says}"));
+        assert_eq!(line, format!("▚▄▞ developer · {says}"));
     }
     // A step's run that a limit stopped, while the workflow run goes on.
     // Once that's over, a run it waits for isn't a step's.
@@ -139,7 +139,7 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 you_paused: false,
             });
         });
-        assert_eq!(line, format!("✢ developer · workflow feature{says}"));
+        assert_eq!(line, format!("▚▄▞ developer · workflow feature{says}"));
     }
 }
 
@@ -195,13 +195,13 @@ fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
     let app = in_backlog();
     let t = Theme::color();
     let drawn = buffer(&app, &t, 80, 24);
-    // `backlog · ✢ developer · waits for #83`, from column 3 on.
+    // `backlog · ▚▄▞ developer · waits for #83`, from column 3 on.
     let fg = |x: u16| Some(drawn[(3 + x, 3)].fg);
     assert_eq!((fg(0), fg(8)), (t.muted.fg, t.muted.fg));
     let hue = avatar::hue(&app, &t, "developer").fg;
-    assert_eq!((fg(10), fg(12)), (hue, hue));
-    assert_eq!(fg(24), t.muted.fg);
-    assert_eq!(fg(34), t.accent.fg);
+    assert_eq!((fg(10), fg(14)), (hue, hue));
+    assert_eq!(fg(26), t.muted.fg);
+    assert_eq!(fg(36), t.accent.fg);
 }
 
 /// What a bot wrote in a card has its edge on every row and its marks
@@ -212,7 +212,7 @@ fn what_a_card_asks_for_is_drawn_as_a_message_of_who_wrote_it() {
     let mut app = in_backlog();
     asks_for(&mut app, "## Why\nShops *need* it.\n- a line");
     for row in [
-        "    ✹  lead",
+        "   ▟█▙ lead",
         "     │ Why",
         "     │ Shops need it.",
         "     │ • a line",
@@ -261,7 +261,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
         })))
     };
     app.update(known(Actor::Bot("lead".into())));
-    shows(&app, "    ✹  lead");
+    shows(&app, "   ▟█▙ lead");
     shows(&app, "     │ Push to prod.");
     app.update(known(Actor::You));
     shows(&app, "     ▌ you");

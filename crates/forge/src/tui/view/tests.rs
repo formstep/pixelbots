@@ -89,12 +89,28 @@ pub(crate) fn flat(text: &str) -> String {
     words.join(" ")
 }
 
+/// The face the design (card #195) gives a made-up factory's bot; another has
+/// the first.
+pub(crate) fn face_of(id: &str) -> Face {
+    let (shape, hue) = match id {
+        "lead" => (9, 0),
+        "designer" => (4, 1),
+        "developer" => (3, 4),
+        "mobile" => (10, 2),
+        "qa" => (5, 3),
+        "reviewer" => (2, 5),
+        "ios-developer" => (1, 2),
+        _ => (0, 0),
+    };
+    Face { shape, hue }
+}
+
 pub(crate) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
     BotInfo {
         id: id.into(),
         name: id.into(),
         description: "writes and fixes the code".into(),
-        face: Face { shape: 0, hue: 0 },
+        face: face_of(id),
         status,
         run,
         card: None,
@@ -298,7 +314,7 @@ fn a_bots_message_has_its_avatar_its_run_and_what_it_did() {
     let text = text.join("\n");
     let rows: Vec<&str> = text.lines().collect();
     let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-    assert!(text.contains("\n    ✢  developer "), "{text}");
+    assert!(text.contains("\n   ▚▄▞ developer "), "{text}");
     assert!(text.contains("\n     │ I'll run the tests."), "{text}");
     assert!(text.contains(" · run #1"), "{text}");
     assert!(text.contains("\n       run      cargo test"), "{text}");
@@ -401,16 +417,22 @@ fn an_empty_chat_says_who_reads_what_you_write() {
             let (width, height) = (80, 24);
             app.update(Msg::Resized { width, height });
             let text = screen(app, 80, 24);
-            let row = format!("       {says}");
-            let at = text.lines().position(|line| line.trim_end() == row);
+            let at = text.lines().position(|line| line.trim_end() == says);
             at.unwrap_or_else(|| panic!("no {says:?}: {text}"))
         };
-        says(&mut app, "loading…");
-        let loaded_at = row_of(&mut app, "loading…");
+        // The factory's chat is the lead's own, so its face looks around in
+        // the columns before the word.
+        let loads = if chat == "all" {
+            "   ▟█▙ loading…"
+        } else {
+            "       loading…"
+        };
+        says(&mut app, loads.trim_start());
+        let loaded_at = row_of(&mut app, loads);
         assert_eq!(loaded_at, 2, "right under the header");
         crate::tui::messages::tests::none_said(&mut app, chat);
         says(&mut app, "Nothing here yet.");
-        assert_eq!(row_of(&mut app, "Nothing here yet."), loaded_at);
+        assert_eq!(row_of(&mut app, "       Nothing here yet."), loaded_at);
 
         app.update(Msg::Runs(vec![run(1, chat, RunStatus::Running)]));
         says(&mut app, "");

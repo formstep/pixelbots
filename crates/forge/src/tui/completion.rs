@@ -19,7 +19,7 @@ use forge_proto::{BotInfo, LEAD_CHAT};
 pub enum Kind {
     /// A word: a command, a run's number, `@all`, a program, a path.
     Word,
-    /// A bot, drawn with its spark before it.
+    /// A bot, drawn with its face before it.
     Bot,
     /// A whole command from your shell's history: tab doesn't fill it in
     /// unless you picked it.

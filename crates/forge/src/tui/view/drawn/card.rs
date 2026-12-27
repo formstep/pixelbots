@@ -184,9 +184,9 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "a. In Backlog, with a note of yours",
         "   #84 Export button on the orders page
-   backlog · ✢ developer · waits for #83
+   backlog · ▚▄▞ developer · waits for #83
 
-    ✹  lead
+   ▟█▙ lead
      │ A button over the list of orders that downloads what the list shows,
      │ with its filters.
      │
@@ -201,19 +201,19 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "b. At work",
         "   #83 Semicolons, not commas
-   in progress · ✢ developer · then #84 starts
+   in progress · ▚▄▞ developer · then #84 starts
 
-    ✹  lead
+   ▟█▙ lead
      │ Excel in German and Norwegian opens a CSV with commas as one column.
      │ Shops there need semicolons; the others keep their commas.
 
-    ✢  developer
+   ▚▄▞ developer
      │ I'll start with how the writer quotes a field today.
 
      │ The separator is an argument of the writer, so that's one line. The
      │ quotes are the real work: an address has commas in it.
        · 2 edits · 9 reads · 3 commands
-    ✢  working…
+   ▚▄▞ working…
 
      ▌ you · developer reads it when its run ends
      ▌ Keep the comma for the API: only the download changes.",
@@ -221,12 +221,12 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "c. A run ended, and one before it",
         "   #80 Export endpoint GET /orders.csv
-   in progress · ✢ developer · then #83 starts
+   in progress · ▚▄▞ developer · then #83 starts
    … what it asks for is above · home
      │ • It streams: a shop may have 200,000 orders
      │ • Only the shop's owner may call it
 
-    ✢  developer
+   ▚▄▞ developer
      │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates
      │ are written as 2026-12-25.
        · 6 earlier messages · 4 edits · 31 reads · 5 commands · × 1 failed
@@ -234,7 +234,7 @@ const SKETCHES: &[(&str, &str)] = &[
      ▌ you
      ▌ Dates as the shop writes them, please: 25.12.2026.
 
-    ✢  developer
+   ▚▄▞ developer
      │ Dates follow the shop's country now, and so do decimal commas. The
      │ tests cover four countries. `cargo test -p export` passes.
        · 2 earlier messages · 2 edits · 8 reads · 2 commands",
@@ -254,14 +254,14 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "d. Failed",
-        "    ✢  developer
+        "   ▚▄▞ developer
      │ I'll run the whole suite once more before I write it up.
        · 3 earlier messages · 1 edit · 4 commands
        × failed 14:52 · its budget of 2 hours is used up",
     ),
     (
         "d. Stopped",
-        "    ✢  developer
+        "   ▚▄▞ developer
      │ I'll run the whole suite once more before I write it up.
        · 3 earlier messages · 1 edit · 4 commands
        ■ stopped 14:40",
@@ -269,18 +269,18 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "e. A long text, after home",
         "   #83 Semicolons, not commas
-   in progress · ✢ developer · then #84 starts
+   in progress · ▚▄▞ developer · then #84 starts
 ",
     ),
     (
         "Failed before it wrote anything",
-        "    ✢  developer
+        "   ▚▄▞ developer
        · 3 reads
        × failed 14:40 · claude exited with 1",
     ),
     (
         "Stopped before it did anything",
-        "    ✢  developer
+        "   ▚▄▞ developer
        ■ stopped 14:40",
     ),
 ];

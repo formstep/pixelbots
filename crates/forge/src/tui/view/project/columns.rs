@@ -5,18 +5,19 @@
 //! with it. The card the keys are on is lit across its column and stays in
 //! view; its mark hangs left of the text, so choosing a card moves no word.
 
+use super::super::avatar::Look;
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{left_out, tail_cut, tail_cut_whole, wrap};
 use super::super::{MARGIN, Theme, avatar, inside, lit};
 use crate::tui::app::App;
 use crate::tui::not_done::whether_done;
 use crate::tui::spots::{List, Listed, Pane};
-use forge::cards::{State, column as column_name, state};
+use forge::cards::{State, column as column_name, shown, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::runs::{asks_to_go_on, waits_for_you};
 use forge::text::{clean, one_line};
-use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunSummary};
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -258,17 +259,14 @@ fn cut(mut rows: Vec<String>, most: usize, width: usize) -> Vec<String> {
     rows
 }
 
-/// ` ✢  ● working`: the spark of the card's bot, and what goes on with the
+/// `▚▄▞ ● working`: the face of the card's bot, and what goes on with the
 /// card, or where nothing does who it's for.
 fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Span<'static>> {
     let (mut spans, name) = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            let spark = if is_at_work_on(app, id, card) {
-                avatar::mark_writing(app, t, id)
-            } else {
-                avatar::mark(app, t, id)
-            };
-            (vec![Span::raw(" "), spark, Span::raw("  ")], clean(id))
+            let look = Look::around_if(is_at_work_on(id, card));
+            let face = avatar::small(app, t, id, look);
+            (vec![face, Span::raw(" ")], clean(id))
         }
         Some(who) => (Vec::new(), one_line(who.name())),
         None => (Vec::new(), "unassigned".into()),
@@ -283,12 +281,11 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
     spans
 }
 
-/// Whether `bot` is at work on `card` now. Its spark turns only then, so one
-/// done doesn't twinkle for its bot's work on another.
-fn is_at_work_on(app: &App, bot: &str, card: &CardInfo) -> bool {
-    let run = card.run.as_ref().map(|run| run.number);
-    let on_it = |b: &&forge_proto::BotInfo| b.id == bot && b.status == BotStatus::Running;
-    run.is_some() && app.bots.iter().filter(on_it).any(|b| b.run == run)
+/// Whether `bot` is at work on `card` now. Its face looks around only then,
+/// so on one that's done it's still while its bot works on another.
+fn is_at_work_on(bot: &str, card: &CardInfo) -> bool {
+    let its = card.run.as_ref().filter(|run| run.bot == bot);
+    its.is_some_and(|run| shown(run.status, run.wait_reason) == RunStatus::Running)
 }
 
 /// A card's state in its run's tone, except that one whose run is over

@@ -3,6 +3,7 @@
 //! wrote last there and what it did, and what failed the same; anything else
 //! is one row.
 
+use super::avatar::Look;
 use super::chat::told;
 use super::panes::Listing;
 use super::project::{state_now, style_of, unread};
@@ -24,10 +25,9 @@ use ratatui::text::Span;
 
 /// The width of the page from which the face stands beside the list.
 const WITH_FACE: u16 = 80;
-/// The face's columns and the blank ones before the list.
+/// Where the list starts beside the face. It has a margin of its own, so its
+/// words stand two columns after the face.
 const FACE: u16 = 8;
-/// The cell of those the spark is in.
-const SPARK: u16 = 2;
 /// The widest a row is.
 const WIDEST: u16 = 100;
 /// The most rows of what the bot wrote last.
@@ -43,25 +43,28 @@ pub(super) fn work(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..area
     };
     let bot = &app.work.bot;
+    let loads = app.board.info.is_none() && app.board.failed.is_none();
+    let look = Look::around_if(loads || app.works(bot));
     let beside = area.width >= WITH_FACE;
     let mut listing = Listing::unpicked(Vec::new());
     let place = if beside {
-        let face = Row::new(MARGIN + SPARK, vec![avatar::mark(app, t, bot)]);
-        paint(frame, area, &[face]);
         Rect {
             x: area.x + FACE,
             width: area.width - FACE,
             ..area
         }
     } else {
-        let mut name = avatar::face(app, t, bot);
-        let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
-        name.push(Span::styled(format!(" {}", clean(bot)), bold));
-        listing.held.push(Row::new(MARGIN, name));
+        let name = avatar::named(app, t, bot, look);
+        listing.held.push(Row::new(MARGIN, name.into()));
         area
     };
     fill(&mut listing, app, t, place.width);
     listing.draw(frame, app, t, List::Work, place);
+    if beside {
+        // Over the list, whose first column is the face's last.
+        let face = avatar::big(app, t, bot, look);
+        paint(frame, area, &face.map(|row| Row::new(MARGIN, vec![row])));
+    }
 }
 
 /// Put what the bot works on in `listing`, in a pane `width` wide.

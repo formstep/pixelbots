@@ -350,7 +350,7 @@ default_bot = "lead"
 [bot]
 id = "lead"
 name = "Lead"
-# Ignored now (bots get a spark), but a bot.toml that still says one loads.
+# Ignored now (bots get a face), but a bot.toml that still says one loads.
 avatar = "(•_•)"
 
 [context]

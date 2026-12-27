@@ -29,7 +29,7 @@ use forge_proto::{
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
     FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MacSettings,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
-    MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
+    MemoryInfo, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
     SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams, StarterSuggestParams,
@@ -103,6 +103,10 @@ fn unsent(request: &Request, why: String) -> Msg {
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
+        Request::Memory(MemoryCall::Load { bot, .. }) => Msg::Memories {
+            bot: bot.clone(),
+            answer: Err(why),
+        },
         Request::ProjectFiles(call) => project_files::refused(call, why),
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
@@ -251,8 +255,9 @@ async fn memory(
                 least_used,
                 limit: None,
             };
-            let list: MemoryList = client.call(method::MEMORY_LIST, params).await?;
-            return Ok(Msg::Memories { bot, list });
+            let list = client.call(method::MEMORY_LIST, params).await;
+            let answer = list.map_err(|e| e.to_string());
+            return Ok(Msg::Memories { bot, answer });
         }
         MemoryCall::Save(MemoryEdit {
             id: Some(id), text, ..

@@ -440,7 +440,7 @@ mod tests {
         let head = text
             .lines()
             .map(beside)
-            .find(|l| l.contains("✢  developer"))
+            .find(|l| l.contains("▚▄▞ developer"))
             .unwrap();
         assert!(!head.contains("run #1"), "{head}");
         app.switch_details();
@@ -448,7 +448,7 @@ mod tests {
         let head = text
             .lines()
             .map(beside)
-            .find(|l| l.contains("✢  developer"))
+            .find(|l| l.contains("▚▄▞ developer"))
             .unwrap();
         assert!(head.contains(" · run #1"), "{head}");
     }

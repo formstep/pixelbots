@@ -340,7 +340,7 @@ fn said_of(answer: Result<Posted, String>, size: (u16, u16)) -> String {
 #[test]
 fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
     let one = Ok(started(&["lead"]));
-    let says = "✹ lead is on it · its answer is in shop's chat";
+    let says = "▟█▙ lead is on it · its answer is in shop's chat";
     assert_eq!(said_of(one, SMALL), says);
 
     let mut several = written(on_board(), "@lead @developer split it");
@@ -356,7 +356,9 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
     let [rule, _] = prompt(&sized(several, BIG), &Theme::color(), BIG);
     assert_eq!(
         words(&rule),
-        ["✹ lead, ✢ developer are on it · their answers are in shop's chat · no bot called @ghost"]
+        [
+            "▟█▙ lead, ▚▄▞ developer are on it · their answers are in shop's chat · no bot called @ghost"
+        ]
     );
 
     let nobody = said_of(Ok(started(&[])), SMALL);
@@ -393,11 +395,11 @@ fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
     assert_eq!(said(&[], &["qa"]), one);
     assert_eq!(
         said(&["developer"], &more),
-        format!("✢ developer is on it · asked 3 more · {there}")
+        format!("▚▄▞ developer is on it · asked 3 more · {there}")
     );
     assert_eq!(
         said(&["lead", "developer"], &["qa"]),
-        format!("✹ lead, ✢ developer are on it · asked 1 more · {there}")
+        format!("▟█▙ lead, ▚▄▞ developer are on it · asked 1 more · {there}")
     );
 }
 

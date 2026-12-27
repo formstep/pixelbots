@@ -176,13 +176,14 @@ fn memories() -> App {
 pub(crate) fn worked() -> App {
     use crate::tui::activity::tests::{call, event};
     use crate::tui::app::tests::{message, posted};
-    use forge_proto::{BotInfo, BotStatus, Face, StepStatus};
+    use crate::tui::view::tests::face_of;
+    use forge_proto::{BotInfo, BotStatus, StepStatus};
     let mut app = with_bots();
     let bot = |id: &str, status, run| BotInfo {
         id: id.into(),
         name: id.into(),
         description: String::new(),
-        face: Face { shape: 0, hue: 0 },
+        face: face_of(id),
         status,
         run: Some(run),
         card: None,

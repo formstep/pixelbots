@@ -3,15 +3,16 @@
 //! run read untrusted content. A memory's id, run, tags and use show with the
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
+use super::avatar::Look;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{tail_cut, wrap};
-use super::{MARGIN, PICKED, Theme, airy, inside};
+use super::text::{tail_cut, wrap, wrap_under};
+use super::{MARGIN, PICKED, Theme, airy, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
-use forge::text::clean;
+use forge::text::{clean, one_line};
 use forge::when::clock;
 use forge_proto::MemoryInfo;
 use ratatui::Frame;
@@ -33,7 +34,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.memory;
     let mut rows = Vec::new();
     let Some(list) = &tab.list else {
-        rows.push(Row::text(MARGIN, "loading…", t.muted));
+        rows.extend(unlisted(app, t, width));
         paint(frame, page, &rows);
         return;
     };
@@ -94,6 +95,19 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     paint_targets(frame, &app.spots, head, &rows);
     listing.draw(frame, app, t, List::Memories, lines);
     paint(frame, under, &full);
+}
+
+/// What stands for the memories while there are none to show: that they load,
+/// beside their bot's face, or why they can't be read.
+fn unlisted(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+    let Some(why) = &app.memory.failed else {
+        let face = avatar::small(app, t, &app.memory.bot, Look::Around);
+        let says = Span::styled(" loading…", t.muted);
+        return vec![Row::new(MARGIN, vec![face, says])];
+    };
+    let says = format!("can't be read: {}", one_line(why));
+    let lines = wrap_under("× ", &says, width).into_iter();
+    lines.map(|line| Row::text(MARGIN, line, t.bad)).collect()
 }
 
 /// Where a memory came from, for the right edge of its line: whether it's
@@ -234,7 +248,11 @@ mod tests {
         let mut app = with_bots();
         app.open_memory("developer");
         let shot = screen(&app, 100, 24);
-        assert!(shot.contains("\n   loading…\n"), "{shot}");
+        assert!(shot.contains("\n   ▚▄▞ loading…\n"), "{shot}");
+        app.memory.failed = Some("the database is locked".into());
+        let shot = screen(&app, 100, 24);
+        let why = "\n   × can't be read: the database is locked\n";
+        assert!(shot.contains(why) && !shot.contains("loading"), "{shot}");
         app.update(listed(Vec::new()));
         let shot = screen(&app, 100, 24);
         assert!(shot.contains("developer saves what it learns"), "{shot}");

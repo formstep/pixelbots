@@ -8,19 +8,21 @@ use crate::tui::board::tests::{card, five, running, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::press;
+use forge::faces::{Characters, Eyes, Shape};
 use forge_proto::{
     Actor, BoardColumn, BoardInfo, CardColumn, CardInfo, CardWorkflowRun, ColumnInfo, RunStatus,
     WorkflowStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 
-/// [`on_board`], where developer is at work on #61's run 152.
+/// [`on_board`], where developer is at work on #61's run 152, and its status
+/// is that of a newer run, queued behind it.
 fn at_work() -> App {
     let mut app = on_board();
     for bot in &mut app.bots {
         if bot.id == "developer" {
-            bot.status = forge_proto::BotStatus::Running;
-            bot.run = Some(152);
+            bot.status = forge_proto::BotStatus::Queued;
+            bot.run = Some(153);
         }
     }
     app
@@ -148,23 +150,29 @@ fn a_column_without_cards_isnt_shown() {
     assert!(!shown.contains("review"), "{shown}");
 }
 
-/// A bot's spark turns on the card it's at work on, and only there.
+/// A bot's face looks around on the card it's at work on, and only there.
 #[test]
 fn a_card_says_its_state_in_words_and_with_details_its_run() {
+    let cat = |eyes| Shape::numbered(3).small(Characters::Sextants, eyes);
+    let (open, looks) = (cat(Eyes::Open), cat(Eyes::LeftClosed));
     let mut app = at_work();
+    app.settings.characters = Characters::Sextants;
+    app.update(Msg::Connected {
+        daemon: "0.1.0".into(),
+        factory: "acme".into(),
+    });
     let shown = screen(&app, 164, 44);
     assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
-    assert!(shown.contains(" ✢  ● working"), "{shown}");
-    assert!(shown.contains(" ✢  waits for #61"), "{shown}");
+    assert!(shown.contains(&format!("{open} ● working")), "{shown}");
+    assert!(shown.contains(&format!("{open} waits for #61")), "{shown}");
     assert!(!shown.contains("run #"), "{shown}");
-    app.frame += 1;
+    app.frame = 2;
     let later = screen(&app, 164, 44);
-    assert!(later.contains(" ✶  ● working"), "{later}");
-    assert!(later.contains(" ✢  waits for #61"), "{later}");
-    app.frame -= 1;
+    assert!(later.contains(&format!("{looks} ● working")), "{later}");
+    assert!(later.contains(&format!("{open} waits for #61")), "{later}");
     app.switch_details();
     let shown = screen(&app, 164, 44);
-    assert!(shown.contains(" ✢  ● run #152"), "{shown}");
+    assert!(shown.contains(&format!("{looks} ● run #152")), "{shown}");
 }
 
 /// By its words and its colour.
@@ -194,7 +202,7 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
     limited.run.as_mut().expect("a run").wait_reason = Some(forge_proto::WaitReason::Provider);
     let mut app = on_board();
     for (card, says, style) in [
-        (limited, "✢  waits for Claude", t.muted),
+        (limited, "▚▄▞ waits for Claude", t.muted),
         (works(1, RunStatus::Running), "● working", t.good),
         (works(2, RunStatus::Waiting), "◆ asks you", t.accent),
         (works(3, RunStatus::Failed), "× failed", t.bad),

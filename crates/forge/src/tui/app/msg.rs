@@ -100,10 +100,10 @@ pub enum Msg {
         search: String,
         events: Vec<EventRecord>,
     },
-    /// A bot's memories, for its page.
+    /// A bot's memories, for its page, or why they can't be read.
     Memories {
         bot: String,
-        list: MemoryList,
+        answer: Result<MemoryList, String>,
     },
     /// What forged said of the secrets and servers.
     Secrets(SecretsMsg),
