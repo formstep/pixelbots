@@ -1028,6 +1028,14 @@ what it `starts`. Its yes is the Mac's alone, as it brings the card's changes in
 on your Mac", "That brings its changes into your files." Its no isn't: **Not yet** opens the card with the
 cursor in its prompt. It sends nothing itself; what you write there does ([§5.8](#58-a-card)).
 
+Two cases say less:
+
+- **A yes that changes none of your files** (the card changed nothing, it takes a pull request, your folder is
+  on another branch or on none or stays behind, or files of yours are in the way): only "Say it's done on your
+  Mac".
+- **Nowhere to bring it** (the branch is gone, or the folder isn't linked any more): no yes, on the Mac either.
+  Only **Not yet** is offered, with "It takes no yes until there's a place to bring it."
+
 ### 6.7 An ask the app doesn't know
 
 - **A kind it doesn't know:** the head "Something new waits for you", and "Answer this on your
