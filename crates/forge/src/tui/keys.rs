@@ -391,7 +391,7 @@ pub(crate) mod tests {
     use crate::tui::factory::Item;
     use crate::tui::projects::tests::{listed, shop};
     use crate::tui::to_card::Plan;
-    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{BotInfo, BotStatus, Face, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
     pub(crate) fn hint_line(app: &App) -> String {
@@ -424,6 +424,7 @@ pub(crate) mod tests {
                 id: (*id).into(),
                 name: (*id).into(),
                 description: String::new(),
+                face: Face { shape: 0, hue: 0 },
                 status: BotStatus::Idle,
                 run: None,
                 card: None,

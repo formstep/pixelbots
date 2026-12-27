@@ -18,7 +18,8 @@ use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::view::tests::{beside, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, Face, GrantScope, MessageInfo,
+    StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -82,6 +83,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         id: id.into(),
         name: id.into(),
         description: String::new(),
+        face: Face { shape: 0, hue: 0 },
         status,
         run: None,
         card: None,

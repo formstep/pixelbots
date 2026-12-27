@@ -684,24 +684,26 @@ fn a_post_says_the_place_and_the_text_and_answers_with_what_it_started() {
 }
 
 #[test]
-fn bots_are_listed_as_they_always_were() {
+fn a_bot_is_listed_with_its_face_and_what_it_does() {
     on_the_wire(
         &BotInfo {
             id: "qa".into(),
             name: "QA".into(),
             description: "Tests.".into(),
+            face: Face { shape: 5, hue: 2 },
             status: BotStatus::Waiting,
             run: Some(4),
             card: Some(83),
             notes: 2,
         },
         &json!({
-            "id": "qa", "name": "QA", "description": "Tests.", "status": "waiting", "run": 4,
-            "card": 83, "notes": 2,
+            "id": "qa", "name": "QA", "description": "Tests.", "face": { "shape": 5, "hue": 2 },
+            "status": "waiting", "run": 4, "card": 83, "notes": 2,
         }),
     );
     let idle: BotInfo = read(json!({
-        "id": "qa", "name": "QA", "description": "Tests.", "status": "idle",
+        "id": "qa", "name": "QA", "description": "Tests.", "face": { "shape": 5, "hue": 2 },
+        "status": "idle",
     }));
     assert_eq!((idle.run, idle.card, idle.notes), (None, None, 0));
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));

@@ -124,6 +124,7 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         id: id.into(),
         name: name.into(),
         description: String::new(),
+        face: forge_proto::Face { shape: 0, hue: 0 },
         status: forge_proto::BotStatus::Idle,
         run: None,
         card: None,

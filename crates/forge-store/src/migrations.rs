@@ -734,6 +734,31 @@ mod tests {
         assert_eq!(part, ["started", "answer", "replaced"]);
     }
 
+    /// The bots of a factory from before faces were kept get theirs the
+    /// first time it loads, and keep them.
+    #[tokio::test]
+    async fn bots_from_before_faces_were_kept_get_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        let conn = Connection::open(&path).unwrap();
+        for sql in &MIGRATIONS[..48] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 48).unwrap();
+        drop(conn);
+        let store = crate::Store::open(&path).unwrap();
+        assert!(dir.path().join("backups/before-schema-49.db").exists());
+        let settled = async |bots: &[&str]| {
+            let bots: Vec<String> = bots.iter().map(ToString::to_string).collect();
+            let settle = move |tx: &mut crate::Tx<'_>| crate::faces::settle(tx, &bots);
+            store.write(1, settle).await.unwrap().0
+        };
+        let first = settled(&["developer", "lead"]).await;
+        assert_eq!(first.len(), 2);
+        let later = settled(&["api", "developer", "lead"]).await;
+        assert!(first.iter().all(|(bot, face)| later[bot] == *face));
+    }
+
     #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();

@@ -11,7 +11,8 @@ use crate::tui::keys::tests::run;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::spots::Target;
 use forge_proto::{
-    Ask, BotInfo, BotStatus, Keep, RunDelta, RunDetail, RunStatus, StepInfo, StepKind, StepStatus,
+    Ask, BotInfo, BotStatus, Face, Keep, RunDelta, RunDetail, RunStatus, StepInfo, StepKind,
+    StepStatus,
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -93,6 +94,7 @@ pub(crate) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         id: id.into(),
         name: id.into(),
         description: "writes and fixes the code".into(),
+        face: Face { shape: 0, hue: 0 },
         status,
         run,
         card: None,

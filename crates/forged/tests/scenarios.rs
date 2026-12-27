@@ -54,6 +54,8 @@ mod done_asks;
 mod early_clients;
 #[path = "scenarios/env_commands.rs"]
 mod env_commands;
+#[path = "scenarios/faces.rs"]
+mod faces;
 #[path = "scenarios/gates.rs"]
 mod gates;
 #[path = "scenarios/git.rs"]

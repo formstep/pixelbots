@@ -825,8 +825,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN limit_over_at INTEGER;       -- NULL unless it waits for that
     ALTER TABLE messages ADD COLUMN limit_resets_at INTEGER; -- for that notice
     ",
+    // 49: a bot keeps its face (spec §17.4). The bots there are get theirs
+    // as the factory loads, which knows them.
+    r"
+    CREATE TABLE bot_faces (
+        bot   TEXT PRIMARY KEY,
+        shape INTEGER NOT NULL, -- 0 to 11
+        hue   INTEGER NOT NULL  -- 0 to 11
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 48;
+pub const SCHEMA_VERSION: u32 = 49;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
