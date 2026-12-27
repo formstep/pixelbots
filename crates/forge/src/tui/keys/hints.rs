@@ -39,12 +39,18 @@ pub fn hints(app: &App) -> Vec<Hint> {
             {
                 fixed(&[("", "Saving changes…")])
             } else {
-                fixed(&[
-                    ("↑/↓", "choice"),
-                    ("tab, ⇧tab", "group"),
-                    ("⏎, space", "select"),
-                    ("esc", "cancel"),
-                ])
+                use crate::tui::settings::models::Control;
+                let select = match app.settings.models.form.as_ref().map(|form| &form.at) {
+                    Some(Control::Defaults) => "restore defaults",
+                    Some(Control::Save) => "save changes",
+                    Some(Control::Cancel) => "cancel",
+                    _ => "select",
+                };
+                let mut keys = fixed(&[("↑/↓", "choose"), ("⏎", select), ("esc", "cancel")]);
+                if app.panes.width >= 80 && crate::tui::view::model_error_overflows(app) {
+                    keys.push(Hint::new("pgup/pgdn", "error"));
+                }
+                keys
             }
         }
         KeyMode::AskEdit(_) => vec![Hint::new("⏎", "keep edit"), hint::way_out("drop edit")],

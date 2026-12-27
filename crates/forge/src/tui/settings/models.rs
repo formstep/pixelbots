@@ -82,14 +82,27 @@ pub enum Status {
     Unsupported(String),
 }
 
+/// Focus identifies the control, never a row that may change with the draft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Control {
+    Codex,
+    Claude,
+    Model(String),
+    Defaults,
+    Save,
+    Cancel,
+}
+
 #[derive(Debug, Clone)]
 pub struct Form {
     pub draft: Choice,
     pub codex: String,
     pub claude: String,
-    pub at: usize,
+    pub at: Control,
     pub saving: bool,
     pub error: Option<String>,
+    pub choices_top: usize,
+    pub error_top: usize,
 }
 
 impl Form {
@@ -98,9 +111,11 @@ impl Form {
             draft: choice.clone(),
             codex: "gpt-6.1-sol".into(),
             claude: "opus".into(),
-            at: 0,
+            at: Control::Codex,
             saving: false,
             error: None,
+            choices_top: 0,
+            error_top: 0,
         };
         match choice {
             Choice::Codex(model) => form.codex = model,
@@ -125,14 +140,48 @@ impl Form {
         models
     }
 
-    pub fn save_at(&self) -> usize {
-        3 + self.models().len()
+    pub fn controls(&self) -> Vec<Control> {
+        let mut controls = vec![Control::Codex, Control::Claude];
+        if self.draft != Choice::Defaults {
+            controls.extend(self.models().into_iter().map(Control::Model));
+        }
+        controls.extend([Control::Defaults, Control::Save, Control::Cancel]);
+        controls
     }
-    pub fn cancel_at(&self) -> usize {
-        self.save_at() + 1
+
+    fn step(&mut self, down: bool) {
+        let controls = self.controls();
+        let at = controls
+            .iter()
+            .position(|control| *control == self.at)
+            .unwrap_or(0);
+        let next = if down {
+            (at + 1).min(controls.len() - 1)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.at = controls[next].clone();
     }
-    pub fn defaults_at(&self) -> usize {
-        self.save_at() - 1
+
+    fn group(&mut self, forward: bool) {
+        let first_model = || {
+            if self.draft == Choice::Defaults {
+                Control::Defaults
+            } else {
+                Control::Model(self.models()[0].clone())
+            }
+        };
+        self.at = match (&self.at, forward) {
+            (Control::Codex | Control::Claude, true) => first_model(),
+            (Control::Codex | Control::Claude, false) | (Control::Save, true) => Control::Cancel,
+            (Control::Model(_), true) | (Control::Save, false) => Control::Defaults,
+            (Control::Model(_), false) | (Control::Cancel, true) => Control::Codex,
+            (Control::Defaults, true) | (Control::Cancel, false) => Control::Save,
+            (Control::Defaults, false) => match first_model() {
+                Control::Defaults => Control::Codex,
+                control => control,
+            },
+        };
     }
 }
 
@@ -199,6 +248,7 @@ impl App {
                 if let Some(form) = &mut models.form {
                     form.saving = false;
                     form.error = Some(forge::text::clean(&why));
+                    form.error_top = 0;
                 }
             }
             _ => {}
@@ -218,6 +268,13 @@ impl App {
     }
 
     pub(in crate::tui) fn models_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if crate::tui::keys::held(key) {
+            return Vec::new();
+        }
+        if matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
+            crate::tui::view::scroll_model_error(self, key.code == KeyCode::PageDown);
+            return Vec::new();
+        }
         let models = &mut self.settings.models;
         let Some(form) = &mut models.form else {
             return Vec::new();
@@ -225,35 +282,15 @@ impl App {
         if form.saving {
             return Vec::new();
         }
-        let last = form.cancel_at();
         match key.code {
             KeyCode::Esc => models.form = None,
-            KeyCode::Up => form.at = form.at.saturating_sub(1),
-            KeyCode::Down => form.at = (form.at + 1).min(last),
-            KeyCode::Tab => {
-                form.at = match form.at {
-                    0..=1 => 2,
-                    n if n < form.defaults_at() => form.defaults_at(),
-                    n if n == form.defaults_at() => form.save_at(),
-                    n if n == form.save_at() => last,
-                    _ => 0,
-                }
-            }
-            KeyCode::BackTab => {
-                form.at = match form.at {
-                    0..=1 => last,
-                    n if n < form.defaults_at() => 0,
-                    n if n == form.defaults_at() => 2,
-                    n if n == form.save_at() => form.defaults_at(),
-                    _ => form.save_at(),
-                }
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if form.at == last {
-                    models.form = None;
-                    return Vec::new();
-                }
-                if form.at == form.save_at() {
+            KeyCode::Up => form.step(false),
+            KeyCode::Down => form.step(true),
+            KeyCode::Tab => form.group(true),
+            KeyCode::BackTab => form.group(false),
+            KeyCode::Enter | KeyCode::Char(' ') => match form.at.clone() {
+                Control::Cancel => models.form = None,
+                Control::Save => {
                     if key.code != KeyCode::Enter
                         || !matches!(&models.status, Status::Ready(current) if *current != form.draft)
                     {
@@ -261,6 +298,7 @@ impl App {
                     }
                     form.saving = true;
                     form.error = None;
+                    form.error_top = 0;
                     models.generation += 1;
                     let call = Call {
                         generation: models.generation,
@@ -269,23 +307,19 @@ impl App {
                     models.pending = Some(call.clone());
                     return vec![Effect::Request(Request::Models(call))];
                 }
-                form.error = None;
-                if form.at == 0 {
-                    form.draft = Choice::Codex(form.codex.clone());
-                } else if form.at == 1 {
-                    form.draft = Choice::Claude(form.claude.clone());
-                } else if form.at == form.defaults_at() {
-                    form.draft = Choice::Defaults;
-                } else if let Some(model) = form.models().get(form.at - 2) {
+                Control::Codex => form.draft = Choice::Codex(form.codex.clone()),
+                Control::Claude => form.draft = Choice::Claude(form.claude.clone()),
+                Control::Defaults => form.draft = Choice::Defaults,
+                Control::Model(model) => {
                     if matches!(form.draft, Choice::Claude(_)) {
-                        form.claude.clone_from(model);
-                        form.draft = Choice::Claude(model.clone());
+                        form.claude.clone_from(&model);
+                        form.draft = Choice::Claude(model);
                     } else {
-                        form.codex.clone_from(model);
-                        form.draft = Choice::Codex(model.clone());
+                        form.codex.clone_from(&model);
+                        form.draft = Choice::Codex(model);
                     }
                 }
-            }
+            },
             _ => {}
         }
         Vec::new()

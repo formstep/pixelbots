@@ -104,6 +104,98 @@ fn keyboard_groups_restore_and_cancel_do_not_write_until_save() {
 }
 
 #[test]
+fn restoring_custom_claude_defaults_keeps_focus_and_never_posts() {
+    let mut app = ready(":model claude private-model");
+    app.open_models();
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(
+        app.settings.models.form.as_ref().unwrap().draft,
+        Choice::Defaults
+    );
+    assert!(
+        press(&mut app, KeyCode::Enter).is_empty(),
+        "restore must not become save"
+    );
+    let form = app.settings.models.form.as_ref().unwrap();
+    assert_eq!(form.at, Control::Defaults);
+    assert!(!form.saving);
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(
+        app.settings.models.form.as_ref().unwrap().at,
+        Control::Codex
+    );
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(
+        app.settings.models.form.as_ref().unwrap().at,
+        Control::Defaults
+    );
+    press(&mut app, KeyCode::Tab);
+    let effects = press(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Request(Request::Models(Call {
+            action: Action::Save(Choice::Defaults),
+            ..
+        }))]
+    ));
+}
+
+#[test]
+fn modified_activation_keys_never_select_or_save() {
+    use ratatui::crossterm::event::KeyModifiers;
+
+    for modifiers in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+        for code in [KeyCode::Enter, KeyCode::Char(' ')] {
+            let mut app = ready(":model default");
+            app.open_models();
+            assert!(app.key(KeyEvent::new(code, modifiers)).is_empty());
+            assert_eq!(
+                app.settings.models.form.as_ref().unwrap().draft,
+                Choice::Defaults
+            );
+            press(&mut app, KeyCode::Enter);
+            let form = app.settings.models.form.as_mut().unwrap();
+            form.at = Control::Save;
+            assert!(app.key(KeyEvent::new(code, modifiers)).is_empty());
+            assert!(!app.settings.models.form.as_ref().unwrap().saving);
+        }
+    }
+}
+
+#[test]
+fn reconnect_in_settings_reloads_and_rejects_pre_disconnect_preview() {
+    use crate::tui::app::Screen;
+
+    let mut app = ready(":model default");
+    app.screen = Screen::Settings;
+    let Effect::Request(Request::Models(old)) = app.load_models() else {
+        panic!()
+    };
+    app.update(Msg::Disconnected);
+    let effects = app.update(Msg::Connected {
+        daemon: "test".into(),
+        factory: "factory".into(),
+    });
+    let new = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Request(Request::Models(call)) => Some(call.clone()),
+            _ => None,
+        })
+        .expect("reconnect must request a preview when Settings is open");
+    app.update(Msg::Models(old, preview(Some(":model default"))));
+    assert!(matches!(app.settings.models.status, Status::Loading));
+    app.update(Msg::Models(new, preview(Some(":model claude sonnet"))));
+    app.open_models();
+    assert_eq!(
+        app.settings.models.form.as_ref().unwrap().draft,
+        Choice::Claude("sonnet".into())
+    );
+}
+
+#[test]
 fn opening_cancelling_and_radio_selection_never_post() {
     let mut app = ready(":model codex custom-42");
     assert!(app.open_models().is_empty());
@@ -143,7 +235,7 @@ fn saves_both_directions_and_defaults_only_once_then_reloads() {
         app.open_models();
         let form = app.settings.models.form.as_mut().unwrap();
         form.draft = target.clone();
-        form.at = form.save_at();
+        form.at = Control::Save;
         let effects = press(&mut app, KeyCode::Enter);
         let [Effect::Request(Request::Models(call))] = effects.as_slice() else {
             panic!("{effects:?}")
@@ -170,7 +262,7 @@ fn failed_saves_keep_the_draft_and_stale_answers_are_ignored() {
     app.open_models();
     press(&mut app, KeyCode::Enter);
     let form = app.settings.models.form.as_mut().unwrap();
-    form.at = form.save_at();
+    form.at = Control::Save;
     let effects = press(&mut app, KeyCode::Enter);
     let [Effect::Request(Request::Models(call))] = effects.as_slice() else {
         panic!()

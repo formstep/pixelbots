@@ -289,6 +289,7 @@ impl App {
         self.hold_the_lit();
         self.settle_project();
         self.settle_page();
+        super::view::settle_models(self);
         self.settle_said();
         effects
     }
@@ -507,6 +508,7 @@ impl App {
         effects.extend(self.load_files_written_here());
         effects.extend(self.load_about());
         effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
+        effects.extend((self.screen == Screen::Settings).then(|| self.load_models()));
         effects.extend(self.factory_reconnected());
         effects
     }
