@@ -344,8 +344,9 @@ column, so nothing a bot wrote starts a row where a name does.
   letting them go on, why none starts) stands above the list in `activity` and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
-- **Face:** 6×3 pixels in 3 cells on one row, then 1 blank cell and the name; 6 cells on two rows on the bot's own
-  page. forged picks its outline and hue once, twelve of each, and it's never bold. It looks left and right while its
+- **Face:** 6×3 pixels in 3 cells on one row, then 1 blank cell and the name; 6 cells on two rows beside the list on a bot's
+  `work` page, from 80 columns. Small faces on rows under each other touch, as in the sidebar: no blank row parts them.
+  forged picks its outline and hue once, twelve of each, and it's never bold. It looks left and right while its
   bot works, and while its bot's own page or the lead's chat loads, with the word beside it and no other spinner. It's
   still otherwise, and still while all its bot does is read for your `@all`. The outline never says a
   state: where one is shown, a word beside it does. Without color a lit row's face isn't reversed.
