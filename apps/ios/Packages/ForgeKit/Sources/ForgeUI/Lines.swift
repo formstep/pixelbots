@@ -125,10 +125,14 @@ private struct Lateness: ViewModifier {
 
     func body(content: Content) -> some View {
         content.task(id: isLoading) {
-            isLate = false
-            guard isLoading else { return }
+            // This also runs when a page comes back: one that still loads
+            // stays late.
+            guard isLoading else {
+                isLate = false
+                return
+            }
             try? await Task.sleep(for: pause)
-            isLate = !Task.isCancelled
+            if !Task.isCancelled { isLate = true }
         }
     }
 }

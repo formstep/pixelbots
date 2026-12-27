@@ -184,8 +184,32 @@ import Testing
         link.release(.botList)
         try await until { session.shown?.bots.value != nil }
         let face = try await self.face(of: "lead", on: stage)
-        #expect(try await stage.ways(in: [face], wanted: [looks]) == [looks])
+        // Its first movement ends the time: to count the ways takes longer
+        // the busier the Mac is.
+        let first = try stage.picture().pixels(face)
+        try await until { try stage.picture().pixels(face) != first }
         #expect(ContinuousClock.now - came < setting.pause, "it waited again")
+        #expect(try await stage.ways(in: [face], wanted: [looks]) == [looks])
+    }
+
+    /// Whoever comes back to a page that still loads finds its skeleton
+    /// there: it doesn't wait a second time.
+    @Test func aSkeletonIsStillThereWhenItsPageComesBack() async throws {
+        let demo = try await Demo()
+        let turns = Turns()
+        let stage = try await Stage(TurnedPages(turns: turns), of: demo.session)
+        // Under the tabs' own switch, which has the skeleton's color.
+        let rows = CGRect(x: Space.margin, y: 200, width: 200, height: 500)
+        try await until { try stage.picture().has(.raised, in: rows) }
+
+        turns.isAway = true
+        try await until { try !turns.isShown && !stage.picture().has(.raised, in: rows) }
+        // A second wait would never end.
+        turns.pause = .seconds(3_600)
+        turns.isAway = false
+        try await until { turns.isShown }
+        try await stage.settle()
+        #expect(try stage.picture().has(.raised, in: rows))
     }
 
     /// In a list only a face whose row says "working" does.
@@ -265,6 +289,33 @@ import Testing
         return try await Stage(
             PushedScreen(session: session, place: place, tab: tab), of: session, setting,
             whereabouts, at: place)
+    }
+}
+
+/// What a test changes of `TurnedPages`.
+@MainActor @Observable
+private final class Turns {
+    var isAway = false
+    var pause = Duration.zero
+    /// Whether the page that loads is on the screen.
+    var isShown = false
+}
+
+/// A page that loads, and another to go to and come back from. The first
+/// keeps its state meanwhile, as a page under a pushed one does.
+private struct TurnedPages: View {
+    @Bindable var turns: Turns
+
+    var body: some View {
+        TabView(selection: $turns.isAway) {
+            Tab(value: false) {
+                Skeleton()
+                    .environment(\.skeletonPause, turns.pause)
+                    .onAppear { turns.isShown = true }
+                    .onDisappear { turns.isShown = false }
+            }
+            Tab(value: true) { Color.clear }
+        }
     }
 }
 
