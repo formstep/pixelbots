@@ -110,6 +110,29 @@ fn the_tui_links_the_cards_forged_reads() {
 }
 
 #[test]
+fn comment_covered_lines_update_list_position_without_opening_items() {
+    for covered in ["-->", "ordinary\n  -->", "\n  -->", "- item\n  -->"] {
+        let text = format!("1. item\n  <!--\n{covered}\n    > ```\n    > @qa #62\n@after");
+        assert_eq!(
+            forge_core::chat::mentions(&text),
+            ["qa", "after"],
+            "{text:?}"
+        );
+        let names: Vec<_> = forge::mentions::mentions(&text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names, ["qa", "after"], "{text:?}");
+        assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
+        let cards: Vec<_> = forge::cards::card_spans(&text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        assert_eq!(cards, [62], "{text:?}");
+    }
+}
+
+#[test]
 fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
     // Without a space after the backtick, @qa isn't a mention even in
     // literal text. The card still counts when this comment closes.

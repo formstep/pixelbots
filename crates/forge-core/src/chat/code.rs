@@ -53,6 +53,9 @@ pub(super) fn spans(text: &str) -> Vec<Range<usize>> {
             }
         }
         if start < comment_to {
+            // The drawing still places comment-covered lines, even blank
+            // ones, but reads no list markers in their literal prefix.
+            lists.place(indentation(line).1);
             if comment_to < start + line.len() {
                 let mut codes = inline(&text[comment_to..start + line.len()])
                     .map(|at| comment_to + at.start..comment_to + at.end)
@@ -273,15 +276,19 @@ impl Lists {
             .map_or(SET_IN, |(_, hang)| hang + SET_IN)
     }
 
+    fn place(&mut self, indent: usize) {
+        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
+            self.0.pop();
+        }
+    }
+
     fn line(&mut self, line: &str) {
         let (bytes, indent) = indentation(line);
         let words = &line[bytes..];
         if words.is_empty() {
             return;
         }
-        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
-            self.0.pop();
-        }
+        self.place(indent);
         let digits = words.bytes().take_while(u8::is_ascii_digit).count();
         let end = match digits {
             0 if words.starts_with(['-', '*', '+']) => 1,
