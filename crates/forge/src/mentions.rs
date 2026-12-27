@@ -1,5 +1,6 @@
 //! Who a message mentions (spec §6.2), as the TUI marks it.
 
+use crate::code::outside;
 use forge_proto::BotInfo;
 use std::ops::Range;
 
@@ -22,7 +23,7 @@ pub(crate) fn may_start(before: &str) -> bool {
 /// people and bots by, so your name is marked where it reached you: the
 /// client depends on forge-proto only. A test in forged checks the two
 /// agree. A mention starts where [`may_start`] says, and its name is letters,
-/// digits and `-`, from a letter to no `-`.
+/// digits and `-`, from a letter to no `-`. In code none does.
 pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut found = Vec::new();
     // From one `@` to the next, not character by character: the chat reads
@@ -39,7 +40,7 @@ pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
             found.push((at..at + 1 + name.len(), name));
         }
     }
-    found
+    outside(text, found)
 }
 
 /// The one of `bots` that `word` calls after an `@`, by its id or, in upper
@@ -67,7 +68,7 @@ pub fn called<'a>(word: &str, bots: &'a [BotInfo], handle: Option<&str>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::mentions;
+    use super::{mentions, outside};
     use std::ops::Range;
 
     /// [`mentions`] read character by character, as forge-core reads a
@@ -91,7 +92,7 @@ mod tests {
                 found.push((at..at + 1 + name.len(), name));
             }
         }
-        found
+        outside(text, found)
     }
 
     /// Texts of the pieces that start, end or break a name, in a fixed
@@ -123,5 +124,7 @@ mod tests {
             assert_eq!(&text[at], format!("@{name}"));
         }
         assert_eq!(mentions("me@you @1st @éric @ you"), []);
+        let text = "`ask @qa` **@you**\n~~~\n@lead\n~~~\n@one";
+        assert_eq!(mentions(text), [(12..16, "you"), (33..37, "one")]);
     }
 }

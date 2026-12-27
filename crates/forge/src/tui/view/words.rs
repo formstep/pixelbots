@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cards_number_is_a_link_in_bold_in_code_and_in_a_fence_but_not_split() {
+    fn a_cards_number_is_a_link_in_bold_but_not_in_code_nor_split() {
         let t = Theme::color();
         let links = |text: &str, width: usize| -> Vec<String> {
             let rows = words(text, &t, width).bots(Reply::Whole);
@@ -633,10 +633,11 @@ mod tests {
         };
         assert_eq!(links("**see #61 now** and #62", 40), ["#61", "#62"]);
         assert_eq!(links("- **#61, r/x, `ask`**: *#62*", 40), ["#61", "#62"]);
-        assert_eq!(links("- `see #61`\n  (#62)", 40), ["#61", "#62"]);
-        assert_eq!(links("```\n\tx #61\n```", 40), ["#61"]);
+        assert_eq!(links("- `see #61`\n  (#62)", 40), ["#62"]);
+        assert_eq!(links("```\n\tx #61\n```\n#62", 40), ["#62"]);
         assert_eq!(links("one two three #61", 14), ["#61"], "after a wrap");
-        assert_eq!(links("```\nxxxxxxxx #6123\n```", 16), [] as [&str; 0]);
+        assert_eq!(links("#612345678901", 40), ["#612345678901"]);
+        assert_eq!(links("#612345678901", 10), [] as [&str; 0], "split");
     }
 
     /// Nothing but spaces between words is dropped, at any width, and no

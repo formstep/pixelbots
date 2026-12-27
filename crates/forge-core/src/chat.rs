@@ -1,5 +1,6 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+mod code;
 mod place;
 mod stop;
 
@@ -67,7 +68,7 @@ const EMPHASIS: [char; 3] = ['*', '_', '~'];
 /// marks of [`EMPHASIS`] that start there, as in `**@qa**`. It's made of
 /// letters, digits and `-`, from a letter on. Trailing `-` and punctuation
 /// are not part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses
-/// don't count.
+/// don't count, nor does anything in code.
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, name) in mention_spans(text) {
@@ -98,7 +99,7 @@ fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
             out.push((at..at + 1 + name.len(), name));
         }
     }
-    out
+    code::outside(text, out)
 }
 
 /// The most cards one message refers to that count (spec §6.2): more is
@@ -128,8 +129,8 @@ pub fn card_refs(text: &str) -> Vec<i64> {
 /// digits only, ending where a word would: so `page#62`, `#62abc`, `#62-x`,
 /// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62. A project is never digits only (its name starts with a
 /// letter), so `#shop` is a project and `#62` a card. A run is written the
-/// same way, so a number after the word `run` or `runs` is a run's. Zero
-/// and numbers too long to be a card are text.
+/// same way, so a number after the word `run` or `runs` is a run's. Zero,
+/// numbers too long to be a card and what's in code are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
     let mut out = Vec::new();
     let mut before: Option<char> = None;
@@ -165,7 +166,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
             out.push((at..end, n));
         }
     }
-    out
+    code::outside(text, out)
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
@@ -557,6 +558,93 @@ mod tests {
             mentions("@domain-expert- what's an order?"),
             ["domain-expert"]
         );
+    }
+
+    /// Messages that show `@developer`, `@all`, `@you` or `#7` in code, and
+    /// outside it name lead and card 62 alone.
+    const SHOWN_IN_CODE: [&str; 14] = [
+        "@lead `ask @developer` #62",
+        "`see @all and @you, #7` @lead #62",
+        "@lead ``a ` @developer #7`` #62",
+        "@lead **`ask @developer #7`** **#62**",
+        "@lead #62\n```\n@developer #7\n```",
+        "```\n@developer #7\n```\n@lead #62",
+        "````\n```\n@all #7\n```\n@developer\n````\n@lead #62",
+        "~~~\n@developer\n```\n#7\n~~~\n@lead #62",
+        "```\n@you\n~~~\n@all #7\n```\n**@lead** #62",
+        "```sh @developer\n#7\n`````\n@lead #62",
+        "@lead #62\n```\n@developer\n\n@all #7",
+        "@lead #62\n````\n@developer\n```\n@all #7",
+        "> ```\n> @developer #7\n\n@lead #62",
+        "- @lead #62\n  ```\n  @developer #7\n  ```",
+    ];
+
+    /// Whoever writes it: you in a chat or on a card, or a bot, there or in
+    /// its comment on a card.
+    #[test]
+    fn in_code_a_name_asks_nobody_and_a_number_is_no_card() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let named = Asked {
+            bots: vec!["lead".into()],
+            ..Asked::default()
+        };
+        for text in SHOWN_IN_CODE {
+            assert_eq!(mentions(text), ["lead"], "{text:?}");
+            assert_eq!(card_refs(text), [62], "{text:?}");
+            for by in [
+                Writer::YouIn(Chat::Lead),
+                Writer::YouIn(Chat::Project(&[])),
+                Writer::YouOnCard(Some("developer")),
+                Writer::Bot("qa"),
+            ] {
+                let asked = asked(&f, text, by, |m| m == "you");
+                assert_eq!(asked, named, "{by:?}: {text:?}");
+            }
+        }
+    }
+
+    /// With every name in code, a message is one that names nobody: it calls
+    /// no roll, and whoever answers there does. A bot's asks nobody.
+    #[test]
+    fn a_message_with_names_only_in_code_names_nobody() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        for text in [
+            "In #reviews with `see @developer @all`:",
+            "```\n@all @developer @you @ghost\n```",
+            "~~~\n@all",
+        ] {
+            let ask = |by| asked(&f, text, by, |m| m == "you");
+            let answers = |bot: &str| Asked {
+                bots: vec![bot.into()],
+                ..Asked::default()
+            };
+            assert_eq!(ask(Writer::YouIn(Chat::Lead)), answers("lead"), "{text:?}");
+            let on_card = ask(Writer::YouOnCard(Some("developer")));
+            assert_eq!(on_card, answers("developer"), "{text:?}");
+            assert_eq!(ask(Writer::YouOnCard(None)), Asked::default(), "{text:?}");
+            assert_eq!(ask(Writer::Bot("lead")), Asked::default(), "{text:?}");
+        }
+    }
+
+    /// Marks that open no code hide no name after them.
+    #[test]
+    fn what_only_looks_like_code_hides_no_name() {
+        for text in [
+            "it's a ` and @qa #62",
+            "\\`see @qa #62`",
+            "`` see @qa #62`",
+            "`a\n@qa #62 b`",
+            "``\n@qa #62\n``",
+            "a ```\n@qa #62",
+            "~~\n@qa #62\n~~",
+            "    @qa #62",
+            "> ```\n@qa #62",
+        ] {
+            assert_eq!(mentions(text), ["qa"], "{text:?}");
+            assert_eq!(card_refs(text), [62], "{text:?}");
+        }
     }
 
     /// A mark hides no name that could stand where it starts, and makes none

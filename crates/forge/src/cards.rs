@@ -6,6 +6,7 @@
 //! returns is made from numbers, names and statuses only, cleaned too.
 
 use crate::arrivals::{CANT_START, your_folder};
+use crate::code::outside;
 use crate::glyphs::{self, Look, StatusTone};
 use crate::mentions::{EMPHASIS, may_start};
 use crate::runs::{asks_to_go_on, waits_for_claude};
@@ -359,7 +360,8 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
 /// A test in forged checks the two agree. A reference starts where a mention
 /// may, is digits only, ends where a word would (not before a letter, digit,
 /// `-` or `#`, whatever `_`s are between), and isn't a run's number (after
-/// the word `run` or `runs`). Zero and more than 12 digits are text.
+/// the word `run` or `runs`). Zero, more than 12 digits and what's in code
+/// are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
     let mut out = Vec::new();
     // From one `#` to the next, not character by character: the chat reads
@@ -388,7 +390,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
             out.push((at..at + 1 + digits.len(), n));
         }
     }
-    out
+    outside(text, out)
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with

@@ -70,6 +70,77 @@ impl Marks {
     }
 }
 
+/// A code block that hasn't ended.
+struct Block {
+    from: usize,
+    /// How many quotes it's in.
+    levels: usize,
+    marks: Marks,
+}
+
+/// Where code is in `text`, in order: each code block with the lines that
+/// open and close it, and what's between backticks in any other line, with
+/// them.
+///
+/// The client's copy of forge-core's `chat::code::spans`: in code no name
+/// and no card's number counts (spec §6.2). A test in forged checks that
+/// the two agree on those.
+fn spans(text: &str) -> Vec<Range<usize>> {
+    let mut spans = Vec::new();
+    let mut block: Option<Block> = None;
+    let mut next = 0;
+    for line in text.split('\n') {
+        let at = next..next + line.len();
+        next = at.end + 1;
+        let (levels, words) = unquoted(line);
+        if let Some(open) = &block {
+            // Outside a quote, a `>` is code like the rest.
+            let its = if open.levels == 0 { line } else { words };
+            if open.levels == 0 || open.levels == levels {
+                if open.marks.closed_by(its) {
+                    spans.push(open.from..at.end);
+                    block = None;
+                }
+                continue;
+            }
+            spans.push(open.from..at.start);
+        }
+        block = Marks::opening(words).map(|marks| Block {
+            from: at.start,
+            levels,
+            marks,
+        });
+        if block.is_none() {
+            let codes = inline(text, &at, End::Ended).into_iter();
+            spans.extend(codes.map(|code| code.at));
+        }
+    }
+    spans.extend(block.map(|open| open.from..text.len()));
+    spans
+}
+
+/// How many quotes `line` is in, and its words right of their `>`s and the
+/// blanks after those.
+fn unquoted(line: &str) -> (usize, &str) {
+    let words = &line[indentation(line).0..];
+    let (levels, marks) = quotes(words).unwrap_or_default();
+    let words = &words[marks..];
+    (levels, &words[indentation(words).0..])
+}
+
+/// Those of `found`, each with where it is in `text`, that no code has.
+pub(crate) fn outside<T>(text: &str, mut found: Vec<(Range<usize>, T)>) -> Vec<(Range<usize>, T)> {
+    // Most messages name nothing, and each is read again as it's drawn.
+    if !found.is_empty() {
+        let code = spans(text);
+        found.retain(|(at, _)| {
+            let next = code.partition_point(|code| code.end <= at.start);
+            code.get(next).is_none_or(|code| !code.contains(&at.start))
+        });
+    }
+    found
+}
+
 /// How many of the one-byte `mark` `words` starts with.
 fn leading(words: &str, mark: char) -> usize {
     words.len() - words.trim_start_matches(mark).len()

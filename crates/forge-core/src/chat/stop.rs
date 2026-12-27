@@ -2,7 +2,7 @@
 //! something by a fixed list of words: nothing guesses what you meant. What
 //! a stop ends is the daemon's.
 
-use super::{EVERYONE, mention_spans};
+use super::{EVERYONE, code, mention_spans};
 use crate::config::Factory;
 
 /// The words that may stand beside `stop` without asking for anything.
@@ -28,10 +28,15 @@ pub enum Stop {
 /// a message that says anything else.
 ///
 /// It's a stop if `stop` is in it, and nothing but [`BESIDE`], mentions of
-/// `factory`'s bots or of everyone, and punctuation. `is_you` says whether a
+/// `factory`'s bots or of everyone, and punctuation. One with code in it
+/// shows something, so it's none. `is_you` says whether a
 /// name is yours, and so no bot's.
 pub fn stop(factory: &Factory, text: &str, is_you: impl Fn(&str) -> bool) -> Option<Stop> {
     let text = without_page_line(text);
+    // A backtick is punctuation, but what's in code is only shown.
+    if !code::spans(text).is_empty() {
+        return None;
+    }
     let (mut everyone, mut bots) = (false, Vec::new());
     let mut words = Vec::new();
     let mut from = 0;
@@ -138,6 +143,9 @@ mod tests {
             "@all stop",
             "@all: stop, please",
             "@all @developer stop",
+            "**stop**",
+            "**@all** stop",
+            "`stop",
         ] {
             assert_eq!(told(text), Some(Stop::Everyone), "{text:?}");
         }
@@ -173,6 +181,14 @@ mod tests {
             "mail@developer stop",
             "On card #62: stop",
             "$ stop\n[exit code 0]",
+            "`stop`",
+            "``stop``",
+            "`@all stop`",
+            "`@all` stop",
+            "stop `@developer`",
+            "```\nstop\n```",
+            "~~~\n@all stop",
+            "```\n@all stop\n```\nfrom board",
         ] {
             assert_eq!(told(text), None, "{text:?}");
         }

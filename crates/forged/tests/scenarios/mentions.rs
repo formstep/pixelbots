@@ -80,6 +80,8 @@ fn the_tui_marks_the_mentions_forged_reads() {
         "é @you ünï\t@you\n@you! (@you",
         "\"@you\" [@you] x.@you `@you` \u{3000}@you",
         "**@you**, _@onur_ (~~@qa~~) a**@lead** \"*@one*\" **@**two",
+        "`a @you` @onur ``b ` @qa`` ` @lead\n````\n```\n@one\n````\n@two\n~~~\n@three",
+        "> ```\n> @you\n@onur\n```\n@qa",
         "@Travis, @QA and @qaTwo- @Éric @TRAVIS",
         "",
     ];
