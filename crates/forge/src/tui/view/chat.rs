@@ -513,8 +513,8 @@ mod tests {
         earlier.run_id = Some("run-0".into());
         app.update(posted(1, &earlier));
         app.update(delta("On it"));
-        assert!(app.animating());
         let first = screen(&app, 120, 32);
+        assert!(app.animating());
         app.update(crate::tui::app::Msg::Tick);
         app.update(crate::tui::app::Msg::Tick);
         let later = screen(&app, 120, 32);

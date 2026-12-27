@@ -14,12 +14,11 @@ use crate::tui::card_page::Unread;
 use crate::tui::details::Level;
 use crate::tui::markup::Reply;
 use crate::tui::messages::Entry;
-use crate::tui::view::avatar;
+use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{wrap, wrap_under};
 use crate::tui::view::words::{Words, mine};
 use forge::columns::wide;
-use forge::faces::Eyes;
 use forge::text::{clean, one_line};
 use forge::when::clock;
 use forge_proto::{RunStatus, RunSummary};
@@ -50,7 +49,7 @@ pub(in crate::tui::view) fn written(
 /// `bot`'s face, looking around, and what goes on: a row in the place of a
 /// message's head that doesn't name the bot.
 pub(super) fn busy_with(app: &App, t: &Theme, bot: &str, what: &'static str) -> Row {
-    let face = avatar::small(app, t, bot, avatar::looking(app));
+    let face = avatar::small(app, t, bot, Look::Around);
     Row::new(0, vec![face, Span::raw(" "), Span::styled(what, t.muted)])
 }
 
@@ -211,19 +210,9 @@ impl Page<'_> {
         shell::block(e, self.t, self.width, self.level)
     }
 
-    /// A bot's face and its name.
-    fn who(&self, bot: &str, eyes: Eyes) -> Vec<Span<'static>> {
-        let name = avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD);
-        vec![
-            avatar::small(self.app, self.t, bot, eyes),
-            Span::raw(" "),
-            Span::styled(clean(bot), name),
-        ]
-    }
-
     /// Who a bot's message is by, and with details when it wrote it.
     pub fn head(&self, bot: &str, ts_ms: i64) -> Vec<Span<'static>> {
-        let mut head = self.who(bot, Eyes::Open);
+        let mut head = Vec::from(avatar::named(self.app, self.t, bot, Look::Still));
         head.extend(self.at(ts_ms));
         head
     }
@@ -305,7 +294,7 @@ impl Page<'_> {
     /// The head over what a bot does now. Its face looks around, and the word
     /// says it to who sees one still frame.
     fn busy(&self, bot: &str, run: u64, doing: &str) -> Row {
-        let mut head = self.who(bot, avatar::looking(self.app));
+        let mut head = Vec::from(avatar::named(self.app, self.t, bot, Look::Around));
         head.push(Span::styled(format!("  ● {doing}"), self.t.good));
         if self.details() {
             head.push(Span::styled(format!(" · run #{run}"), self.t.muted));

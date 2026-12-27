@@ -338,10 +338,7 @@ fn a_bot_at_work_on_a_card_is_said_to_work_though_it_reads_too() {
     cards.card = Some(61);
     runs.push(cards);
     app.update(Msg::Runs(runs));
-    let mut bots = app.bots.clone();
-    bots[1] = bot("developer", BotStatus::Running, Some(150));
-    app.update(Msg::Bots(bots));
-    assert!(app.animating(), "its face moves");
+    assert!(app.works("developer") && !app.works("lead"));
     assert_eq!(last_row(&app), "9 bots haven't finished reading");
     let said = footer(&app, WIDE);
     assert!(

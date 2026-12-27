@@ -27,7 +27,6 @@ mod folds;
 mod install;
 mod keys;
 mod knowledge;
-mod loading;
 mod log;
 mod looking;
 mod markup;

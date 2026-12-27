@@ -8,20 +8,21 @@
 
 use super::{assert_holds, buffer, rows};
 use crate::tui::app::tests::{message, posted};
-use crate::tui::app::{App, Focus, Msg};
+use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::keys::tests::type_text;
-use crate::tui::loading::tests::{app, no_cards};
-use crate::tui::messages::tests::unread;
+use crate::tui::keys::tests::{run, type_text, with_bots};
+use crate::tui::memory::tests::listed;
+use crate::tui::messages::tests::{none_said, unread};
 use crate::tui::mouse::tests::at;
 use crate::tui::places::View;
 use crate::tui::project::tests::{SMALL, SMALLEST};
+use crate::tui::projects::tests::{listed as projects, shop};
 use crate::tui::theme::Theme;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::tests::bot;
 use crate::tui::view::{MARGIN, avatar, draw, lit};
 use forge::faces::Characters;
-use forge_proto::{BotStatus, Face, LEAD_CHAT};
+use forge_proto::{BoardInfo, BotStatus, Face, LEAD_CHAT, ProjectInfo, RunStatus, WaitReason};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::{Buffer, Cell};
@@ -99,6 +100,29 @@ const STATES: &[State] = &[
         "       × what was said didn't load: the database is busy",
     ),
 ];
+
+/// Forge is reached, lead leads and nobody works.
+fn app() -> App {
+    let mut app = with_bots();
+    app.update(Msg::Connected {
+        daemon: "0.1.0".into(),
+        factory: "acme".into(),
+    });
+    app.update(projects(vec![ProjectInfo {
+        answers: Some("lead".into()),
+        ..shop(&["developer"])
+    }]));
+    app
+}
+
+/// The cards are read, and there are none.
+fn no_cards(app: &mut App) {
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: app.board.picked.clone(),
+        columns: Vec::new(),
+        cards: Vec::new(),
+    })));
+}
 
 fn on_page(view: View) -> App {
     let mut app = app();
@@ -339,11 +363,105 @@ fn a_bots_own_page_looks_around_while_it_works() {
     };
     let (still, looks) = ("   █ ▄▄ █  ", "   █▄▄▄ █  ");
     holds(&app, still, "idle");
-    let mut bots = app.bots.clone();
-    let developer = bots.iter_mut().find(|bot| bot.id == "developer");
-    developer.expect("developer").status = BotStatus::Running;
-    app.update(Msg::Bots(bots));
+    works(&mut app);
     holds(&app, looks, "at work");
     app.update(Msg::Disconnected);
     holds(&app, still, "Forge isn't reached");
+}
+
+/// developer works in shop's chat on run 150, and 151 is queued behind it,
+/// which is the one its status is of.
+fn works(app: &mut App) {
+    app.update(Msg::Runs(vec![
+        run(151, "shop", RunStatus::Queued),
+        run(150, "shop", RunStatus::Running),
+    ]));
+    let mut bots = app.bots.clone();
+    let developer = bots.iter_mut().find(|bot| bot.id == "developer");
+    let developer = developer.expect("developer");
+    (developer.status, developer.run) = (BotStatus::Queued, Some(151));
+    app.update(Msg::Bots(bots));
+}
+
+/// Whether `app`, drawn with these characters, is drawn again by itself.
+fn moves(app: &mut App, characters: Characters) -> bool {
+    app.settings.characters = characters;
+    buffer(app, &Theme::color(), SMALL.0, SMALL.1);
+    app.animating()
+}
+
+#[test]
+fn a_page_without_a_face_that_moves_is_still_while_a_bot_works() {
+    for screen in [Screen::Settings, Screen::Knowledge, Screen::Waiting] {
+        let mut app = app();
+        works(&mut app);
+        app.show(screen, Focus::Within);
+        assert!(!moves(&mut app, Characters::Sextants), "{screen:?}");
+    }
+}
+
+/// Also where a newer run of the bot is queued behind the one at work.
+#[test]
+fn a_chat_moves_while_a_bot_works_there_but_not_in_quadrants() {
+    let mut app = app();
+    works(&mut app);
+    app.go_to_chat("shop", Focus::Navigating);
+    let asked = message(1, "shop", "you", "you", "Fix the export.");
+    app.update(posted(1, &asked));
+    assert!(!moves(&mut app, Characters::Quadrants));
+    assert!(moves(&mut app, Characters::Sextants));
+    app.go_to_chat(LEAD_CHAT, Focus::Navigating);
+    none_said(&mut app, LEAD_CHAT);
+    assert!(!moves(&mut app, Characters::Sextants), "it's elsewhere");
+    app.go_to_chat("shop", Focus::Navigating);
+    app.update(Msg::Disconnected);
+    assert!(!moves(&mut app, Characters::Sextants), "nobody knows");
+}
+
+#[test]
+fn the_big_face_moves_in_quadrants_too() {
+    let mut app = on_page(View::Work);
+    no_cards(&mut app);
+    for characters in [Characters::Quadrants, Characters::Sextants] {
+        app.update(Msg::Runs(Vec::new()));
+        assert!(!moves(&mut app, characters), "{characters:?}, idle");
+        works(&mut app);
+        assert!(moves(&mut app, characters), "{characters:?}, at work");
+        let mut asks_a_bot = run(150, "shop", RunStatus::Waiting);
+        asks_a_bot.wait_reason = Some(WaitReason::Question);
+        app.update(Msg::Runs(vec![asks_a_bot]));
+        assert!(moves(&mut app, characters), "{characters:?}, still at work");
+    }
+}
+
+#[test]
+fn a_page_is_still_once_what_it_loaded_is_there() {
+    let loads = |mut app: App, there: &dyn Fn(&mut App)| {
+        assert!(moves(&mut app, Characters::Sextants), "{:?}", app.screen);
+        there(&mut app);
+        assert!(!moves(&mut app, Characters::Sextants), "{:?}", app.screen);
+    };
+    loads(work(), &no_cards);
+    loads(factorys_chat(), &|app| none_said(app, LEAD_CHAT));
+    loads(on_page(View::Memory), &|app| {
+        app.update(listed(Vec::new()));
+    });
+}
+
+#[test]
+fn what_loads_moves_no_face_that_isnt_drawn() {
+    let mut chat = app();
+    chat.go_to_chat("shop", Focus::Navigating);
+    let shown = rows(&buffer(&chat, &Theme::color(), SMALL.0, SMALL.1));
+    assert!(shown.iter().any(|row| row.trim() == "loading…"));
+    assert!(!moves(&mut chat, Characters::Sextants), "it's no one bot's");
+
+    let mut memory = on_page(View::Memory);
+    let (width, height) = SMALL;
+    memory.update(Msg::Resized { width, height });
+    memory.put_keys(Focus::Places);
+    let over_it = moves(&mut memory, Characters::Sextants);
+    assert!(!over_it, "the places stand over it");
+    memory.put_keys(Focus::Navigating);
+    assert!(moves(&mut memory, Characters::Sextants));
 }

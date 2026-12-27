@@ -125,7 +125,9 @@ fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
     if form || (loaded && (asked() || at_work())) {
         return Flow::of(Vec::new());
     }
-    if let Some(bot) = app.bot_that_loads() {
+    // The factory's chat is its lead's; another is no one bot's.
+    let lead = || app.lead().filter(|_| app.current == LEAD_CHAT);
+    if let Some(bot) = (!loaded).then(lead).flatten() {
         return Flow::of(vec![busy_with(app, t, bot, LOADING)]);
     }
     let says = if loaded { NOTHING_YET } else { LOADING };

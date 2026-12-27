@@ -765,19 +765,14 @@ impl App {
         }
     }
 
-    /// Whether anything on screen moves: the face of a bot at work, writing or
-    /// loading, how long a run has gone on, a card or a form in the chat
-    /// settling, whose keys the footer names once it has, or a file's text
-    /// that takes long enough to say so soon. Only then does the runtime tick.
+    /// Whether anything on the screen as last drawn moves: a bot's face, how
+    /// long a run has gone on, a card or a form in the chat settling, whose
+    /// keys the footer names once it has, or a file's text that takes long
+    /// enough to say so soon. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
-        let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
-        // With Forge out of reach every face is still.
-        let looks = self.is_connected()
-            && (self.bots.iter().any(working)
-                || self.replies.writing().next().is_some()
-                || self.bot_that_loads().is_some());
+        let looks = self.spots.has_moving_face();
         // The factory page says how long each run has gone on, a roll call's
-        // too, which no bot's status tells of.
+        // too.
         let timed = self.screen == Screen::Factory && self.running() > 0;
         looks || self.moves.held.is_some() || self.settles() || timed || self.will_say_file_loads()
     }

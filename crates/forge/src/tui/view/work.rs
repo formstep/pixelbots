@@ -3,6 +3,7 @@
 //! wrote last there and what it did, and what failed the same; anything else
 //! is one row.
 
+use super::avatar::Look;
 use super::chat::told;
 use super::panes::Listing;
 use super::project::{state_now, style_of, unread};
@@ -15,7 +16,6 @@ use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Standing, Task, of_run};
 use forge::cards::{State, column};
 use forge::columns::wide;
-use forge::faces::Eyes;
 use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
@@ -43,11 +43,8 @@ pub(super) fn work(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..area
     };
     let bot = &app.work.bot;
-    let eyes = if app.works(bot) || app.bot_that_loads().is_some() {
-        avatar::looking(app)
-    } else {
-        Eyes::Open
-    };
+    let loads = app.board.info.is_none() && app.board.failed.is_none();
+    let look = Look::around_if(loads || app.works(bot));
     let beside = area.width >= WITH_FACE;
     let mut listing = Listing::unpicked(Vec::new());
     let place = if beside {
@@ -57,17 +54,15 @@ pub(super) fn work(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             ..area
         }
     } else {
-        let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
-        let name = Span::styled(format!(" {}", clean(bot)), bold);
-        let face = avatar::small(app, t, bot, eyes);
-        listing.held.push(Row::new(MARGIN, vec![face, name]));
+        let name = avatar::named(app, t, bot, look);
+        listing.held.push(Row::new(MARGIN, name.into()));
         area
     };
     fill(&mut listing, app, t, place.width);
     listing.draw(frame, app, t, List::Work, place);
     if beside {
         // Over the list, whose first column is the face's last.
-        let face = avatar::big(app, t, bot, eyes);
+        let face = avatar::big(app, t, bot, look);
         paint(frame, area, &face.map(|row| Row::new(MARGIN, vec![row])));
     }
 }

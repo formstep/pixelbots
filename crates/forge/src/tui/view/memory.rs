@@ -3,6 +3,7 @@
 //! run read untrusted content. A memory's id, run, tags and use show with the
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
+use super::avatar::Look;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap, wrap_under};
@@ -100,7 +101,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// beside their bot's face, or why they can't be read.
 fn unlisted(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let Some(why) = &app.memory.failed else {
-        let face = avatar::small(app, t, &app.memory.bot, avatar::looking(app));
+        let face = avatar::small(app, t, &app.memory.bot, Look::Around);
         let says = Span::styled(" loading…", t.muted);
         return vec![Row::new(MARGIN, vec![face, says])];
     };

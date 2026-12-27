@@ -15,13 +15,14 @@ use forge_proto::{
 };
 use ratatui::crossterm::event::KeyCode;
 
-/// [`on_board`], where developer is at work on #61's run 152.
+/// [`on_board`], where developer is at work on #61's run 152, and its status
+/// is that of a newer run, queued behind it.
 fn at_work() -> App {
     let mut app = on_board();
     for bot in &mut app.bots {
         if bot.id == "developer" {
-            bot.status = forge_proto::BotStatus::Running;
-            bot.run = Some(152);
+            bot.status = forge_proto::BotStatus::Queued;
+            bot.run = Some(153);
         }
     }
     app

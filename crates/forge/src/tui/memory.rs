@@ -72,11 +72,6 @@ impl MemoryTab {
             .unwrap_or(0)
     }
 
-    /// Whether they're still on their way.
-    pub fn loads(&self) -> bool {
-        self.list.is_none() && self.failed.is_none()
-    }
-
     /// Load the memories as they are now.
     pub(crate) fn load(&self) -> Effect {
         Effect::Request(Request::Memory(MemoryCall::Load {

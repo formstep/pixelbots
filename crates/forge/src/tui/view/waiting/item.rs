@@ -7,10 +7,11 @@ use super::quoted::with_its_message;
 use super::{PAD, SET_IN};
 use crate::tui::app::{App, Focus};
 use crate::tui::spots::Listed;
+use crate::tui::view::Theme;
 use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS};
+use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled};
-use crate::tui::view::{Theme, avatar};
 use crate::tui::waiting::Item;
 use forge::columns::wide;
 use forge::text::{card_of, clean, one_line};
@@ -69,15 +70,12 @@ impl<'a> Drawn<'a> {
         let who = app.who_waits(self.item).unwrap_or(FORGE);
         let mark = if self.lit { PICKED } else { UNPICKED };
         let mut spans = vec![Span::styled(mark, t.accent)];
-        let bold = if app.bots.iter().any(|bot| bot.id == who) {
-            spans.push(avatar::still(app, t, who));
-            avatar::hue(app, t, who)
+        if app.bots.iter().any(|bot| bot.id == who) {
+            spans.extend(avatar::named(app, t, who, Look::Still));
         } else {
-            spans.push(Span::raw("   "));
-            t.text
-        };
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(clean(who), bold.add_modifier(Modifier::BOLD)));
+            let bold = t.text.add_modifier(Modifier::BOLD);
+            spans.push(Span::styled(format!("    {}", clean(who)), bold));
+        }
         let used: usize = spans.iter().map(Span::width).sum();
         let room = usize::from(self.width.saturating_sub(PAD)).saturating_sub(used);
         spans.extend(self.stands(room));
