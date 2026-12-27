@@ -100,8 +100,6 @@ async fn your_limit_makes_the_run_wait_and_forge_says_when_it_resets() {
     let posted = log.rfind(|e| e.kind == "message.posted").expect("told");
     let posted: MessageInfo = serde_json::from_value(posted.data).expect("a message");
     assert_eq!(posted, said, "history and the event say the same");
-    let early = resume(&client, 1).await.expect_err("it hasn't reset");
-    assert_refused(&early, code::CONFLICT, "run #1 is waiting");
     cancel(&client, 1).await;
     assert_eq!(listed().await, None, "it waits for no reset anymore");
 }
@@ -189,7 +187,7 @@ async fn switched_off_a_run_asks_you_once_the_limit_resets() {
     let resumed = resume(&client, 1).await.expect("your word");
     assert_eq!(resumed.status, RunStatus::Queued);
     let again = resume(&client, 1).await.expect_err("it goes on already");
-    assert_eq!(again.code, code::CONFLICT);
+    assert_refused(&again, code::CONFLICT, "run #1 is ");
     event(&mut notes, "run.completed", "run:1").await;
     assert_eq!(queued(&client).await, 2);
 }
@@ -267,6 +265,52 @@ async fn a_run_you_stopped_as_it_waited_never_goes_on() {
     let statuses = runs(&client).await.into_iter().map(|run| run.status);
     assert!(statuses.into_iter().all(|s| s == RunStatus::Cancelled));
     assert_eq!(d.fake.requests().len(), 2, "nothing went on");
+}
+
+/// How often Forge said in the factory's chat that the limit is reached.
+async fn told(client: &Client) -> usize {
+    let said = history(client, "all").await;
+    said.iter()
+        .filter(|m| m.limit_resets_at_ms.is_some())
+        .count()
+}
+
+/// Claude Code has another account now, say: the run goes on at once, and
+/// the reset it waited for starts it no second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_you_resume_before_the_reset_goes_on_at_once_and_only_once() {
+    let d = Daemon::start([at_the_limit(), FakeTurn::text("Done.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    reach_it(&client, &mut notes, 1).await;
+    let resumed = resume(&client, 1).await.expect("your word");
+    assert_eq!(resumed.status, RunStatus::Queued);
+    event(&mut notes, "run.completed", "run:1").await;
+
+    // Another run's reset, after the first's: that has been looked at too.
+    d.fake.push([at_the_limit(), FakeTurn::text("Done too.")]);
+    post(&client, "all", "@developer hi").await;
+    event(&mut notes, "run.waiting", "run:2").await;
+    d.clock.sleep(PAST_THE_RESET);
+    event(&mut notes, "run.completed", "run:2").await;
+    assert_eq!(stands(&client, 1).await, (RunStatus::Completed, None));
+    assert_eq!(queued(&client).await, 2, "as it was asked, and once more");
+    assert_eq!(d.fake.requests().len(), 4);
+}
+
+/// The other account is at its limit too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_you_resume_early_that_meets_the_limit_again_waits_again() {
+    let d = Daemon::start([at_the_limit(), at_the_limit(), FakeTurn::text("Done.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    reach_it(&client, &mut notes, 1).await;
+    resume(&client, 1).await.expect("your word");
+    event(&mut notes, "run.waiting", "run:1").await;
+    assert_eq!(stands(&client, 1).await, WAITS);
+    assert_eq!(told(&client).await, 2, "a notice of its own");
+    d.clock.sleep(PAST_THE_RESET);
+    event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(queued(&client).await, 3, "once for both resets");
+    assert_eq!(d.fake.requests().len(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
