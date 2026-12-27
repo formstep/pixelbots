@@ -77,6 +77,9 @@ pub mod method {
     pub const APPROVAL_LIST: &str = "approval.list";
     pub const APPROVAL_GET: &str = "approval.get";
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
+    /// Answer a bot's question to you, with one of its choices or your own
+    /// words. Yours alone; a bot's session can't call it.
+    pub const QUESTION_ANSWER: &str = "question.answer";
     /// The text a skill change would write, to edit it, or the one of a
     /// file a bot asks to write, to read it whole.
     pub const PROPOSAL_GET: &str = "proposal.get";

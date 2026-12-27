@@ -39,6 +39,7 @@ pub(super) fn other(by: &str, ask: Ask) -> ApprovalInfo {
         channel: Some("shop".into()),
         ask,
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }

@@ -3,12 +3,14 @@
 
 mod cards;
 mod done;
+mod question;
 
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
     BranchFile, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid,
     LineCount, StaysAsk,
 };
+pub use question::{Answered, QuestionAnswerParams, QuestionAsk, Said};
 
 use crate::methods::default_limit;
 use crate::status::{
@@ -31,9 +33,12 @@ pub struct ApprovalInfo {
     pub channel: Option<String>,
     /// What is asked.
     pub ask: Ask,
-    /// The answer given, once answered.
+    /// The answer given, once answered; a question's is in `said`.
     #[serde(default)]
     pub answer: Option<GrantScope>,
+    /// What you answered a question, once you did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Said>,
     pub created_at_ms: i64,
 }
 
@@ -76,6 +81,9 @@ pub enum Ask {
     /// Whether a card whose work ended is done: `once` puts it in Done,
     /// `deny` with your words has its bot work on.
     Done(Box<DoneAsk>),
+    /// A bot's question: `question.answer` answers it, with a choice or
+    /// your own words.
+    Question(QuestionAsk),
 }
 
 impl Ask {
@@ -94,6 +102,7 @@ impl Ask {
             Self::Term(_) => ApprovalKind::Term,
             Self::Decision(_) => ApprovalKind::Decision,
             Self::Done(_) => ApprovalKind::Done,
+            Self::Question(_) => ApprovalKind::Question,
         }
     }
 }

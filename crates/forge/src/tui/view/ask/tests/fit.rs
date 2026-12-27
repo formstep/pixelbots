@@ -83,6 +83,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::RunStart(_) => "n start nothing",
                     Ask::Gate(_) => "n stop it there",
                     Ask::Done(_) => "n not yet",
+                    Ask::Question(_) => "e answer in words",
                 };
                 assert!(
                     flat.contains(last) || height == CARD_HEIGHT,

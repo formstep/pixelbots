@@ -155,6 +155,7 @@ fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
             tools: Vec::new(),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     show(&mut app, vec![asked]);
@@ -196,6 +197,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
             ],
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     show(&mut app, vec![asked]);

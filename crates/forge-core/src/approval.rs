@@ -7,12 +7,14 @@
 mod cards;
 mod done;
 mod permission;
+mod question;
 
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk,
 };
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
+pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
 
 use crate::budget::Exhausted;
 use crate::chat::Trust;
@@ -58,6 +60,9 @@ str_enum!(
         Decision => "decision",
         /// A card whose work ended by itself: whether it's done (ADR 46).
         Done => "done",
+        /// A bot's question to you (spec §5.5): it's answered, never
+        /// allowed or denied.
+        Question => "question",
     }
 );
 
@@ -124,6 +129,8 @@ pub enum Ask {
     Decision(DecisionAsk),
     /// Whether a card whose work ended is done.
     Done(Box<DoneAsk>),
+    /// A bot's question, which its run waits for your answer to.
+    Question(QuestionAsk),
 }
 
 impl Ask {
@@ -142,6 +149,7 @@ impl Ask {
             Self::Term(_) => ApprovalKind::Term,
             Self::Decision(_) => ApprovalKind::Decision,
             Self::Done(_) => ApprovalKind::Done,
+            Self::Question(_) => ApprovalKind::Question,
         }
     }
 }
@@ -516,9 +524,21 @@ pub struct Resolution {
     /// Why you said no, without secrets, if you said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// What you answered, if it's a question's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Said>,
 }
 
 impl Resolution {
+    /// The answer to a question: it allows nothing, and nothing reads its
+    /// `answer` but [`Resolution::status`].
+    pub fn said(said: Said) -> Self {
+        Self {
+            said: Some(said),
+            ..Self::yes_no(YesNo::Yes)
+        }
+    }
+
     /// The answer to a yes-or-no ask: nothing edited, no rules, no words.
     pub fn yes_no(answer: YesNo) -> Self {
         Self {
@@ -529,6 +549,7 @@ impl Resolution {
             command: None,
             rules: Vec::new(),
             words: None,
+            said: None,
         }
     }
 

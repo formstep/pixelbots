@@ -34,6 +34,8 @@ str_enum!(
         Question => "question",
         /// For Claude Code to start: it was started, and says nothing.
         Start => "start",
+        /// For your answer to its question.
+        You => "you",
     }
 );
 
@@ -113,7 +115,7 @@ impl WaitReason {
     pub fn outlives_forged(self) -> bool {
         matches!(
             self,
-            Self::Permission | Self::Budget | Self::Gate | Self::Question | Self::GoOn
+            Self::Permission | Self::Budget | Self::Gate | Self::Question | Self::GoOn | Self::You
         )
     }
 }

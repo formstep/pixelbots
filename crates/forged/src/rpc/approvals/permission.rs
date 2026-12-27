@@ -240,6 +240,7 @@ async fn check_answer(
             command: edited.map(String::from),
             rules: Vec::new(),
             words,
+            said: None,
         });
     }
     // A rule you keep is one you were shown: the card shows the rules of
@@ -280,6 +281,7 @@ async fn check_answer(
         command: edited.map(String::from),
         rules,
         words,
+        said: None,
     })
 }
 

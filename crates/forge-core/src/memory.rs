@@ -18,12 +18,26 @@ pub const MAX_TAGS: usize = 8;
 pub const MAX_TAG: usize = 32;
 
 /// What a bot keeps for bots to read later, checked the same way: a
-/// memory (spec §5.3), a note to another bot, or a question to one (§5.5).
+/// memory (spec §5.3), a note to another bot, or a question to one or to
+/// you (§5.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
     Memory,
     Note,
     Question,
+    /// A question to you.
+    ToYou,
+}
+
+impl Kept {
+    /// Where a secret in it would go.
+    fn place(self) -> &'static str {
+        match self {
+            Self::Memory => "in memory",
+            Self::Note | Self::Question => "to another bot",
+            Self::ToYou => "in a question",
+        }
+    }
 }
 
 impl std::fmt::Display for Kept {
@@ -31,7 +45,7 @@ impl std::fmt::Display for Kept {
         f.write_str(match self {
             Self::Memory => "memory",
             Self::Note => "note",
-            Self::Question => "question",
+            Self::Question | Self::ToYou => "question",
         })
     }
 }
@@ -49,7 +63,7 @@ pub enum Unkept {
     Tag(String),
     #[error("a memory has at most {MAX_TAGS} tags")]
     Tags,
-    #[error("the {0} holds what looks like a secret, and secrets never go {where_}", where_ = if *.0 == Kept::Memory { "in memory" } else { "to another bot" })]
+    #[error("the {0} holds what looks like a secret, and secrets never go {place}", place = .0.place())]
     Secret(Kept),
 }
 

@@ -318,6 +318,7 @@ mod tests {
             command: None,
             rules: Vec::new(),
             words: None,
+            said: None,
         };
         assert_eq!(
             answered("qa", &comment, &deny, &none()),
@@ -424,6 +425,7 @@ mod tests {
             command: None,
             rules: Vec::new(),
             words: None,
+            said: None,
         };
         let answered = |target| answered("lead", &ask(target), &once, &secrets);
         assert_eq!(
@@ -520,6 +522,7 @@ mod tests {
             command: Some("cargo test -p a".into()),
             rules: Vec::new(),
             words: None,
+            said: None,
         };
         assert_eq!(
             answered("developer", &ask(), &once, &none()),
@@ -530,6 +533,7 @@ mod tests {
             command: None,
             rules: vec!["cargo test".into()],
             words: None,
+            said: None,
         };
         assert_eq!(
             answered("developer", &ask(), &mac, &none()),
@@ -620,6 +624,7 @@ mod tests {
             command: None,
             rules: Vec::new(),
             words: None,
+            said: None,
         };
         assert_eq!(
             answered("qa", &secret, &once, &secrets),

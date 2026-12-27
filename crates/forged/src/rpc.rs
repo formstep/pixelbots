@@ -337,7 +337,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
 fn waits_for_you(reason: forge_core::run::WaitReason) -> bool {
     use forge_core::run::WaitReason as D;
     match reason {
-        D::Permission | D::Gate | D::Budget | D::GoOn => true,
+        D::Permission | D::Gate | D::Budget | D::GoOn | D::You => true,
         D::Question | D::Provider | D::Start => false,
     }
 }
@@ -383,6 +383,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::GoOn => W::GoOn,
         D::Question => W::Question,
         D::Start => W::Start,
+        D::You => W::You,
     }
 }
 

@@ -201,6 +201,7 @@ pub(crate) mod tests {
                 },
             }),
             answer: None,
+            said: None,
             created_at_ms: 0,
         }
     }

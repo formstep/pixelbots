@@ -21,6 +21,7 @@ mod mention;
 mod permission;
 mod proposal;
 pub(super) mod proposed;
+pub(super) mod question;
 mod request;
 mod skill;
 mod term;
@@ -123,6 +124,7 @@ async fn describe(
         | Ask::McpTools(_)
         | Ask::Mention(_)
         | Ask::Gate(_)
+        | Ask::Question(_)
         | Ask::Done(_) => {}
     }
 }
@@ -135,6 +137,10 @@ pub async fn resolve(
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
+    // Nothing is allowed or denied by it, answered or not.
+    if let Ask::Question(_) = approval.ask {
+        return Err(question::isnt_resolved(p.id));
+    }
     if approval.status != ApprovalStatus::Pending {
         return Err(Failure::new(
             code::CONFLICT,
@@ -200,6 +206,7 @@ pub async fn resolve(
             gate::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Done(ask) => done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p).await,
+        Ask::Question(_) => Err(question::isnt_resolved(p.id)),
     }
 }
 
@@ -290,6 +297,7 @@ fn asked_write(w: &AskedWrite) -> forge_proto::AskedWrite {
 
 /// An approval as clients see it.
 fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalInfo {
+    let said = a.resolution.as_ref().and_then(|r| r.said.as_ref());
     ApprovalInfo {
         id: wire(a.id),
         status: super::approval_status(a.status),
@@ -300,7 +308,9 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
         answer: a
             .resolution
             .as_ref()
+            .filter(|r| r.said.is_none())
             .map(|r| super::grant_scope_info(r.answer)),
+        said: said.map(|said| question::said_info(said, secrets)),
         created_at_ms: a.created_at_ms,
     }
 }
@@ -393,6 +403,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             commit: g.commit.clone(),
         }),
         Ask::Done(d) => W::Done(Box::new(done::shown(d, secrets))),
+        Ask::Question(q) => W::Question(question::info(q, secrets)),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -522,8 +533,8 @@ mod tests {
     use super::*;
     use forge_core::approval::{
         AfterDone, ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile, GateAsk,
-        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk,
-        StaysAsk, TermAsk, TrustAsk, TrustChange,
+        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, QuestionAsk, RunStartAsk,
+        SkillChangeAsk, StaysAsk, TermAsk, TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -716,6 +727,12 @@ mod tests {
                 tainted: false,
             }),
             Ask::Done(Box::new(hiding_done())),
+            Ask::Question(QuestionAsk {
+                about: text(),
+                question: text(),
+                choices: texts(),
+                tainted: false,
+            }),
         ]);
         asks
     }
@@ -819,9 +836,10 @@ mod tests {
     /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
-        const PROSE: [&str; 6] = [
+        const PROSE: [&str; 7] = [
             "line",
             "text",
+            "question",
             "content",
             "description",
             "schema",

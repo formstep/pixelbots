@@ -3,6 +3,7 @@
 //! A skill change's text is printed by `text` and replaced by `edit`.
 
 mod done;
+mod question;
 
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
@@ -338,6 +339,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
         Ask::Done(d) => out.extend(done::finished(d)),
+        Ask::Question(q) => out.extend(question::asked(q, a.said.as_ref())),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(&a.ask));

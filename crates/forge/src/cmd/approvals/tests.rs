@@ -66,6 +66,7 @@ fn answer(method: &str) -> Value {
                 more: "150 more tool calls".into(),
             }),
             answer: Some(GrantScope::Once),
+            said: None,
             created_at_ms: 0,
         })
         .expect("json"),
@@ -230,6 +231,7 @@ fn board_ask(target: AskTarget) -> ApprovalInfo {
             keep: Keep::Rules(vec!["board.create_card".into()]),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }
@@ -612,6 +614,7 @@ fn an_mcp_tools_ask_is_shown_with_all_the_model_would_be_given() {
             }],
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     let shown = show(&ask);
@@ -656,6 +659,7 @@ fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -700,6 +704,7 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -750,6 +755,7 @@ fn a_term_is_shown_as_its_row_in_the_glossary() {
             stale: false,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -792,6 +798,7 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -897,6 +904,7 @@ fn finished_card() -> ApprovalInfo {
         channel: Some("#80".into()),
         ask: Ask::Done(Box::new(done)),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }
@@ -951,6 +959,7 @@ fn trust_ask() -> ApprovalInfo {
             stale: false,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }

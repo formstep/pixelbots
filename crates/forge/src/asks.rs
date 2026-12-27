@@ -89,6 +89,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         ),
         Ask::Gate(g) => gate_words(g),
         Ask::Done(d) => finished(d),
+        Ask::Question(q) => format!("{}asks you: {}", mark(q.tainted), q.about),
     };
     clean(&text)
 }
@@ -429,6 +430,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)
         }
+        Ask::Question(_) => Vec::new(),
     }
 }
 
@@ -534,6 +536,7 @@ mod tests {
                 keep: Keep::Rules(vec!["board.create_card".into()]),
             }),
             answer: None,
+            said: None,
             created_at_ms: 0,
         }
     }
