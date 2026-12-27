@@ -189,13 +189,6 @@ pub mod method {
     /// Write bots of the built-in `starter` template into the factory as
     /// its own.
     pub const STARTER_ADD: &str = "starter.add";
-    /// Setup runs (spec §6.3, ADR 23), yours alone: every bot with a setup
-    /// and where it is.
-    pub const SETUP_LIST: &str = "setup.list";
-    /// Start a bot's setup run; nothing else starts one.
-    pub const SETUP_START: &str = "setup.start";
-    /// Put a bot's open setup off: it waits until you start it again.
-    pub const SETUP_LATER: &str = "setup.later";
 
     /// Connect a folder to its repository on GitHub with your token, kept
     /// on this Mac, and forget it again. Yours alone; a bot's session can't
@@ -353,6 +346,8 @@ pub struct ValidateResult {
     pub ok: bool,
     #[serde(default)]
     pub factory: Option<String>,
+    /// Why it doesn't load; of one that does, what its files say that Forge
+    /// ignores.
     pub issues: Vec<Issue>,
 }
 

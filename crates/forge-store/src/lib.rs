@@ -39,7 +39,6 @@ pub mod run_grants;
 pub mod run_messages;
 pub mod run_moves;
 pub mod runs;
-pub mod setups;
 pub mod snapshots;
 pub mod steps;
 pub mod usage;
@@ -309,7 +308,7 @@ pub(crate) mod testing {
                 authorization: Authorization::YouConfirmed,
                 mode: RunMode::Interactive,
                 workspace: WorkspaceKind::Checkout,
-                started_by: runs::StartedBy::Setup,
+                started_by: runs::StartedBy::Message("asked"),
                 config_snapshot: "snap",
                 budget_tokens: 1000,
                 project: "shop",

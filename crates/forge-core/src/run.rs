@@ -77,6 +77,8 @@ str_enum!(
         /// By your `@all` in a chat (spec §6.2): it only reads, asks you
         /// for nothing, and says one thing or nothing.
         RollCall => "roll_call",
+        /// Of a bot's setup interview, which none has any more (ADR 51): one
+        /// that waited as they went goes on, and starts no other.
         Setup => "setup",
         Onboarding => "onboarding",
     }

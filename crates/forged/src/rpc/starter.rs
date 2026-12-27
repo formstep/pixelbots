@@ -13,7 +13,6 @@ use super::factory_edit::{blocking, load, made, trust_yours};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
 use crate::inside::folder::Folder;
-use crate::setups;
 use forge_core::config::{BotToml, Factory, narrowing_taken};
 use forge_core::launch;
 use forge_core::starter;
@@ -177,7 +176,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
 
     let adding = chosen(&p, &loaded.factory)?;
     let files: Vec<(String, String)> = adding.iter().flat_map(Adding::files).collect();
-    let (refused, tried) = trial::tried(daemon, &host, files.clone()).await?;
+    let (refused, _) = trial::tried(daemon, &host, files.clone()).await?;
     if !refused.is_empty() {
         return Err(Failure::conflict(format!(
             "the factory wouldn't load with them; nothing was written:\n{}",
@@ -188,18 +187,9 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
     blocking("bots", move || write(&root, &adding)).await?;
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
-    let waiting = tried
-        .map(|after| setups::added(&loaded.factory, &after))
-        .unwrap_or_default();
-    let (wrote, wait) = (files.clone(), waiting.clone());
-    host.write(daemon.now_ms(), move |tx| {
-        trust_yours(tx, &wrote, &[])?;
-        for bot in &wait {
-            crate::setups::added_waits(tx, bot)?;
-        }
-        Ok(())
-    })
-    .await?;
+    let wrote = files.clone();
+    host.write(daemon.now_ms(), move |tx| trust_yours(tx, &wrote, &[]))
+        .await?;
     load(daemon, &host, |why| {
         format!("the bots are written, but the factory doesn't load now: {why}")
     })
@@ -207,7 +197,6 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
     Ok(StarterAdded {
         bots: p.bots,
         files: files.into_iter().map(|(rel, _)| rel).collect(),
-        setups: waiting,
     })
 }
 

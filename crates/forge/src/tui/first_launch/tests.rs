@@ -358,23 +358,12 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     let done = StarterAdded {
         bots: vec!["qa".into(), "architect".into()],
         files: Vec::new(),
-        setups: vec!["architect".into()],
     };
     let after = app.update(Msg::Starter(StarterMsg::Added(done)));
     assert!(app.launch.is_none());
     assert!(after.contains(&Effect::Request(Request::LoadBots)));
     let said = &app.entries().last().expect("a note").text;
     assert!(said.starts_with("Added qa, architect."), "{said}");
-    // A setup that waits is named, and how to start it, never started.
-    assert!(
-        said.ends_with("`/setup architect` starts it when you're ready."),
-        "{said}"
-    );
-    assert!(
-        !after
-            .iter()
-            .any(|e| matches!(e, Effect::Request(Request::Setup(_))))
-    );
 }
 
 /// A narrowing forged doesn't take holds the add, says why under the bot,

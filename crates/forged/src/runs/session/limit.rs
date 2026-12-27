@@ -87,7 +87,7 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::agent::tests::without_a_setup;
+    use crate::runs::agent::tests::driven;
     use forge_core::run::RunStatus;
     use forge_store::runs;
 
@@ -129,7 +129,7 @@ mod tests {
     /// pass here.
     #[tokio::test]
     async fn a_reset_is_known_only_if_claude_code_said_it() {
-        let (_home, agent) = without_a_setup().await;
+        let (_home, agent) = driven().await;
         let in_ten_minutes = agent.daemon.now_ms() / 1000 + 600;
         for (resets_at, waits_ms) in [
             (Some(in_ten_minutes), 660_000),

@@ -373,7 +373,6 @@ impl App {
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
-            Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { message, answer } => self.previewed(message, answer),
             Msg::Posted { message, answer } => self.posted(message, answer),

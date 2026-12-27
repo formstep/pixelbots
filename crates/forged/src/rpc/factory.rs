@@ -14,7 +14,7 @@ pub async fn validate(p: PathParams) -> ValidateResult {
         Ok(Ok(f)) => ValidateResult {
             ok: true,
             factory: Some(f.id().to_string()),
-            issues: Vec::new(),
+            issues: f.ignored().into_iter().map(to_proto).collect(),
         },
         Ok(Err(issues)) => ValidateResult {
             ok: false,

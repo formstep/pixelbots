@@ -687,11 +687,11 @@ mod tests {
             ('r', 8, 'tool_call', 'unknown', 'r/4/5', NULL, 1);
     ";
 
-    /// A setup's run may wait for you across the upgrade, and stays part of
-    /// its setup: the one forged started, the latest your answer did, and one
-    /// of an earlier answer, which only its bot tells from others.
+    /// A setup's run may wait for you across the upgrade, and still only
+    /// reads its project's files: the one forged started, and one of an
+    /// earlier answer, which only its bot tells from others.
     #[test]
-    fn a_setups_runs_from_before_are_still_part_of_it() {
+    fn a_setups_runs_from_before_still_only_read() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
         for sql in &MIGRATIONS[..46] {
@@ -726,13 +726,144 @@ mod tests {
         )
         .unwrap();
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
-        let part: Vec<_> = before
-            .map(|(id, ..)| id)
-            .into_iter()
-            .filter(|id| crate::runs::of_setup(&conn, id).unwrap())
-            .collect();
-        assert_eq!(part, ["started", "answer", "replaced"]);
+        assert_eq!(of_setups(&conn), ["started", "replaced"]);
     }
+
+    /// The runs that go on as a setup's do.
+    fn of_setups(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT id FROM runs WHERE mode = 'setup' ORDER BY number")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// What's open in a bot's chat as such chats end goes to the factory's,
+    /// whole, and what's over stays where it was written.
+    #[test]
+    fn what_waits_in_a_bots_chat_goes_to_the_factorys() {
+        use forge_core::approval::Ask;
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..48] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 48).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        conn.execute_batch(IN_BOTS_CHATS).unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+
+        // Each that was marked, and in the open setup's chat what you talk to.
+        assert_eq!(of_setups(&conn), ["marked", "queued"]);
+        let places = |table: &str| -> Vec<(String, String)> {
+            conn.prepare(&format!("SELECT id, channel FROM {table} ORDER BY rowid"))
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        let is = |id: &str, place: &str| (id.to_string(), place.to_string());
+        assert_eq!(
+            places("runs"),
+            [
+                is("over", "@qa"),
+                is("marked", "all"),
+                is("queued", "all"),
+                is("approved", "all"),
+                is("elsewhere", "app"),
+                is("ops", "all"),
+            ]
+        );
+        assert_eq!(
+            places("workflow_runs"),
+            [is("paused", "all"), is("done", "@qa")]
+        );
+        assert_eq!(
+            places("messages"),
+            [
+                is("old question", "@qa"),
+                is("old answer", "@qa"),
+                is("asked", "all"),
+                is("its ask", "all"),
+                is("the brief", "all"),
+                is("an answered ask", "@qa"),
+                is("the request", "all"),
+                is("yours to a project", "app"),
+            ]
+        );
+        let waits: Vec<_> = crate::approvals::recent(&conn, 10)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .map(|a| {
+                let named = match a.ask {
+                    Ask::RunStart(ask) => Some(ask.channel),
+                    _ => None,
+                };
+                (a.channel.unwrap(), named)
+            })
+            .collect();
+        assert_eq!(
+            waits,
+            [
+                ("all".to_string(), None),
+                ("all".to_string(), None),
+                ("@qa".to_string(), None),
+                ("all".to_string(), Some("all".to_string())),
+            ]
+        );
+        assert!(crate::channels::exists(&conn, "@qa").unwrap(), "it's kept");
+    }
+
+    const IN_BOTS_CHATS: &str = r#"
+        INSERT INTO config_snapshots VALUES ('s', 1, '{}');
+        INSERT INTO channels (name, source, created_at) VALUES
+            ('@qa', 'bot', 1), ('@ops', 'bot', 1), ('app', 'project', 1);
+        INSERT INTO runs (id, number, bot, channel, status, authorization, mode, workspace,
+                root_id, config_snapshot, budget_tokens, created_at, updated_at, project,
+                trigger_message, setup) VALUES
+            ('over', 1, 'qa', '@qa', 'completed', 'you_confirmed', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', 'old question', 1),
+            ('marked', 2, 'qa', '@qa', 'waiting', 'system', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', NULL, 1),
+            ('queued', 3, 'qa', '@qa', 'queued', 'you_confirmed', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', 'asked', 0),
+            ('approved', 4, 'qa', '@qa', 'suspended', 'you_approved', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', NULL, 0),
+            ('elsewhere', 5, 'qa', 'app', 'waiting', 'you_confirmed', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', NULL, 0),
+            ('ops', 6, 'ops', '@ops', 'interrupted', 'you_confirmed', 'interactive', 'none', 'r',
+                's', 1, 1, 1, 'app', NULL, 0);
+        INSERT INTO setups VALUES ('qa', 'started', 'marked', 1, 1), ('ops', 'done', NULL, 1, 1);
+        INSERT INTO workflow_runs (id, number, workflow, version, status, config_snapshot, inputs,
+                channel, authorization, root_id, depth, budget_tokens, started_at, updated_at)
+            VALUES ('paused', 1, 'w', 1, 'paused', 's', '{}', '@qa', 'you_confirmed', 'w', 0, 1, 1, 1),
+                ('done', 2, 'w', 1, 'completed', 's', '{}', '@qa', 'you_confirmed', 'w', 0, 1, 1, 1);
+        INSERT INTO approvals (id, kind, status, run_id, requested_by, channel, payload, created_at)
+            VALUES (1, 'permission', 'pending', 'marked', 'qa', '@qa',
+                    '{"tool":"write_file","file_op":"write","path":"a","rules":["files.write"]}', 1),
+                (2, 'brief', 'pending', 'over', 'qa', '@qa',
+                    '{"bot":"qa","name":"csv","reason":"r","tainted":false}', 1),
+                (3, 'permission', 'approved', 'over', 'qa', '@qa',
+                    '{"tool":"write_file","file_op":"write","path":"a","rules":["files.write"]}', 1),
+                (4, 'run_start', 'pending', NULL, 'qa', '@qa',
+                    '{"bot":"ops","by":"qa","channel":"@qa","run":1,"message":"the request","text":"@ops look","trust":"bot","tainted":false}', 1);
+        INSERT INTO messages (id, channel, author, author_kind, trust, text, run_id, created_at,
+                approval) VALUES
+            ('old question', '@qa', 'you', 'you', 'you', 'x', NULL, 1, NULL),
+            ('old answer', '@qa', 'qa', 'bot', 'bot', 'x', 'over', 1, NULL),
+            ('asked', '@qa', 'you', 'you', 'you', 'x', NULL, 1, NULL),
+            ('its ask', '@qa', 'forge', 'forge', 'bot', 'x', 'marked', 1,
+                '{"asks":{"id":1,"what":"x"}}'),
+            ('the brief', '@qa', 'forge', 'forge', 'bot', 'x', 'over', 1,
+                '{"asks":{"id":2,"what":"x"}}'),
+            ('an answered ask', '@qa', 'forge', 'forge', 'bot', 'x', 'over', 1,
+                '{"asks":{"id":3,"what":"x"}}'),
+            ('the request', '@qa', 'qa', 'bot', 'bot', '@ops look', 'over', 1, NULL),
+            ('yours to a project', 'app', 'you', 'you', 'you', 'x', NULL, 1, NULL);
+    "#;
 
     #[test]
     fn refuses_a_newer_database() {

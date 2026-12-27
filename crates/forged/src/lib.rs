@@ -36,7 +36,6 @@ mod runner;
 mod runs;
 mod server;
 mod sessions;
-mod setups;
 mod starter;
 #[cfg(test)]
 mod testing;

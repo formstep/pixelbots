@@ -825,8 +825,54 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN limit_over_at INTEGER;       -- NULL unless it waits for that
     ALTER TABLE messages ADD COLUMN limit_resets_at INTEGER; -- for that notice
     ",
+    // 49: chats with single bots are over, and setups with them (ADR 51). A
+    // run of a setup that isn't over goes on, and still only reads its
+    // project's files (ADR 55): its mode says so now. It's each that was part
+    // of one, and each that may be while its bot's is open: one you talk to
+    // where the setup is.
+    //
+    // What's still open in a bot's chat goes to the factory's, where it can
+    // be answered and is answered: each run that isn't over, with what it
+    // said and the message that asked it; each ask that waits, with the
+    // message that shows it and the one it names; and each workflow run. The
+    // rest of a chat stays where it was written.
+    r"
+    UPDATE runs SET mode = 'setup'
+        WHERE status NOT IN ('completed', 'failed', 'cancelled', 'rejected')
+            AND mode NOT IN ('question', 'roll_call')
+            AND (setup = 1 OR (card IS NULL AND routine IS NULL
+                AND authorization IN ('system', 'you_confirmed')
+                AND EXISTS (SELECT 1 FROM setups JOIN runs AS latest ON latest.id = setups.run_id
+                    WHERE setups.state = 'started' AND setups.bot = runs.bot
+                        AND latest.channel = runs.channel)));
+    ALTER TABLE runs DROP COLUMN setup;
+    DROP TABLE setups;
+
+    INSERT OR IGNORE INTO channels (name, source, created_at)
+        SELECT 'all', 'factory', created_at FROM channels
+        WHERE name GLOB '@*' ORDER BY created_at LIMIT 1;
+    UPDATE messages SET channel = 'all'
+        WHERE channel GLOB '@*' AND (
+            run_id IN (SELECT id FROM runs WHERE channel GLOB '@*'
+                AND status NOT IN ('completed', 'failed', 'cancelled', 'rejected'))
+            OR id IN (SELECT trigger_message FROM runs WHERE channel GLOB '@*'
+                AND status NOT IN ('completed', 'failed', 'cancelled', 'rejected'))
+            OR id IN (SELECT json_extract(payload, '$.message') FROM approvals
+                WHERE status = 'pending' AND channel GLOB '@*'
+                    AND kind IN ('mention', 'run_start'))
+            OR json_extract(approval, '$.asks.id') IN (SELECT id FROM approvals
+                WHERE status = 'pending' AND channel GLOB '@*'));
+    UPDATE approvals SET payload = json_set(payload, '$.channel', 'all')
+        WHERE status = 'pending' AND kind IN ('mention', 'run_start')
+            AND json_extract(payload, '$.channel') GLOB '@*';
+    UPDATE approvals SET channel = 'all' WHERE status = 'pending' AND channel GLOB '@*';
+    UPDATE runs SET channel = 'all' WHERE channel GLOB '@*'
+        AND status NOT IN ('completed', 'failed', 'cancelled', 'rejected');
+    UPDATE workflow_runs SET channel = 'all' WHERE channel GLOB '@*'
+        AND status NOT IN ('completed', 'failed', 'cancelled');
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 48;
+pub const SCHEMA_VERSION: u32 = 49;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

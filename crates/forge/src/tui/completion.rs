@@ -384,8 +384,7 @@ pub fn routine_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
-/// The bot whose memory `/memory` opens, or that `/setup` starts: one of
-/// them.
+/// The bot whose memory `/memory` opens: one of them.
 pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
     if !before.is_empty() {
         return Vec::new();

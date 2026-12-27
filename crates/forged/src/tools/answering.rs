@@ -2,15 +2,19 @@
 //! question (spec §5.5), and a roll call (§6.2). Such a run is offered no
 //! other tool, and a call of one is refused at the gate. So is a write of
 //! the project's files in a run of the mode `setup` or `onboarding`: forged
-//! starts none today, so a setup is found by its bot's being open
-//! ([`super::project_files::put`]).
+//! starts none, but one of a setup may still wait from when bots had them
+//! (ADR 51).
 
-use super::{Tool, project_files, questions};
+use super::{Tool, questions};
 use forge_core::run::RunMode;
 
 /// What a roll call is told when it calls a tool that does more than read.
 const ROLL_CALL: &str = "Not run: this is a roll call, which only reads. It changes nothing, runs \
     nothing, asks no other bot and starts no work. Answer with what you know or can read.";
+
+/// What a run of a setup is told when it would write a project's file.
+const SETUP_READS: &str = "Not run: this run began as a setup, which only reads the project's \
+    files. Write them in your later work.";
 
 /// What a roll call is told when its bot's rules ask you about a call.
 pub const ASKS_NOTHING: &str = "Not run: your rules have the person asked about this, and a roll \
@@ -40,7 +44,7 @@ pub fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
         RunMode::Setup | RunMode::Onboarding
             if matches!(tool, Some(Tool::WriteKeptFile | Tool::RemoveKeptFile)) =>
         {
-            Some(project_files::SETUP_READS)
+            Some(SETUP_READS)
         }
         RunMode::Interactive
         | RunMode::Automated

@@ -24,7 +24,6 @@ mod reader;
 mod routines;
 mod secrets;
 mod settings;
-mod setups;
 mod status;
 mod templates;
 mod tools;
@@ -92,10 +91,6 @@ pub use routines::{
 };
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use settings::MacSettings;
-pub use setups::{
-    SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
-    SetupState,
-};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
     CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,

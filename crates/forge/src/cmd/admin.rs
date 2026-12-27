@@ -202,12 +202,10 @@ pub async fn factory(
             let r: ValidateResult = client
                 .call(method::FACTORY_VALIDATE, PathParams { path })
                 .await?;
-            if r.ok {
-                println!("✓ {} is valid", clean(&r.factory.unwrap_or_default()));
-            } else {
-                for i in &r.issues {
-                    println!("{}", issue_line(i));
-                }
+            for line in validated(&r) {
+                println!("{line}");
+            }
+            if !r.ok {
                 anyhow::bail!("{} problem(s)", r.issues.len());
             }
         }
@@ -266,8 +264,7 @@ fn next(main: Option<&str>, picked: bool) -> String {
 const LEAD: &str = "lead";
 
 /// Add the starter bots named to the new factory, every one of them for
-/// `all`, beside the lead, which is there: which were added, and whose
-/// setups wait for you.
+/// `all`, beside the lead, which is there: which were added.
 async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
     let mut bots: Vec<String> = if bots.iter().any(|b| b == "all") {
         let ask = forge_proto::StarterSuggestParams {
@@ -291,11 +288,7 @@ async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyh
         narrowed: std::collections::BTreeMap::new(),
     };
     let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
-    Ok(format!(
-        "added {}. {leads}{}",
-        clean(&added.bots.join(", ")),
-        forge::setups::waiting(&added.setups, "forge setup")
-    ))
+    Ok(format!("added {}. {leads}", clean(&added.bots.join(", "))))
 }
 
 /// Load the factory's files again, and say which changes to them wait for
@@ -443,6 +436,20 @@ fn factory_line(f: &FactorySummary) -> String {
     }
 }
 
+/// What a check of a factory's folder found: that it's valid and what of its
+/// files Forge ignores, or every problem.
+fn validated(r: &ValidateResult) -> Vec<String> {
+    if !r.ok {
+        return r.issues.iter().map(issue_line).collect();
+    }
+    let valid = format!("✓ {} is valid", clean(r.factory.as_deref().unwrap_or("")));
+    let ignored = r
+        .issues
+        .iter()
+        .map(|i| format!("! {}: {}", clean(&i.file), clean(&i.message)));
+    std::iter::once(valid).chain(ignored).collect()
+}
+
 /// A problem in one of a factory's files.
 fn issue_line(i: &forge_proto::Issue) -> String {
     format!("× {}: {}", clean(&i.file), clean(&i.message))
@@ -544,6 +551,26 @@ mod tests {
         assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
     }
 
+    /// What Forge ignores in a factory that loads isn't a problem of it.
+    #[test]
+    fn a_valid_factory_says_what_forge_ignores_in_it() {
+        let mut r = ValidateResult {
+            ok: true,
+            factory: Some("acme".into()),
+            issues: vec![forge_proto::Issue {
+                file: "bots/qa/bot.toml".into(),
+                message: "`[setup]` is ignored".into(),
+            }],
+        };
+        let ignored = "bots/qa/bot.toml: `[setup]` is ignored";
+        assert_eq!(
+            validated(&r),
+            ["✓ acme is valid".to_string(), format!("! {ignored}")]
+        );
+        (r.ok, r.factory) = (false, None);
+        assert_eq!(validated(&r), [format!("× {ignored}")]);
+    }
+
     #[test]
     fn the_code_is_linked_under_its_folders_name_or_said_how_after() {
         let code = code_folder("/code/Web App").expect("a name");
@@ -590,7 +617,6 @@ mod tests {
                 let answer = forge_proto::StarterAdded {
                     bots,
                     files: Vec::new(),
-                    setups: Vec::new(),
                 };
                 fake_forged::ok(call, answer)
             })

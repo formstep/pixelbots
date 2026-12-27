@@ -9,8 +9,8 @@ use crate::templates::{RETRO, switched};
 use forge::Client;
 use forge_core::template::ForgeLock;
 use forge_proto::{
-    Ask, ChangedBy, RoutineInfo, RoutineSwitch, SetupList, SetupListParams, SetupState,
-    TemplateInstalled, TemplateUpdate, TemplateUpdateParams, code, method,
+    Ask, ChangedBy, RoutineInfo, RoutineSwitch, TemplateInstalled, TemplateUpdate,
+    TemplateUpdateParams, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -560,38 +560,6 @@ async fn a_routine_whose_bot_the_update_changes_is_switched_off() {
     apply(&client, &u, &[]).await.expect("applied");
     assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
     assert_eq!(switched(&client, "mine").await, RoutineSwitch::Off);
-}
-
-/// A bot the update adds with a setup waits for it, as one installed does.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_bot_the_update_adds_with_a_setup_waits_for_it() {
-    let repo = tempfile::tempdir().unwrap();
-    let (_d, client) = installed(repo.path(), &[]).await;
-    let bot = "[bot]\nid = \"scribe\"\nname = \"Scribe\"\n[context]\nskills = [\"scribe-setup\"]\n\
-               [setup]\nskill = \"scribe-setup\"\n";
-    let skill = "---\nname: scribe-setup\ndescription: How scribe learns.\n---\n# Setup\n";
-    commit(
-        repo.path(),
-        &[
-            ("bots/scribe/bot.toml", bot),
-            ("bots/scribe/system.md", "Take notes."),
-            ("skills/scribe-setup/SKILL.md", skill),
-        ],
-        &[],
-    );
-    let u = shown(&client, &[]).await;
-    assert_eq!(u.setups, ["scribe"]);
-    apply(&client, &u, &[]).await.expect("applied");
-    let list: SetupList = client
-        .call(method::SETUP_LIST, SetupListParams::default())
-        .await
-        .expect("setup.list");
-    assert!(
-        list.setups
-            .iter()
-            .any(|s| s.bot == "scribe" && s.state == SetupState::Waiting),
-        "{list:?}"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

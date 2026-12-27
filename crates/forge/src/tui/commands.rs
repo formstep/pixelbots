@@ -304,15 +304,6 @@ pub const COMMANDS: &[Command] = &[
         },
     },
     Command {
-        name: "setup",
-        also: &[],
-        args: Args::May("bot [later]"),
-        about: "start a bot's setup interview, or put it off",
-        group: Group::Forge,
-        offers: Some(completion::a_bot),
-        run: super::setups::command,
-    },
-    Command {
         name: "install",
         also: &[],
         args: Args::Needs(
@@ -542,7 +533,6 @@ mod tests {
             let mut app = App::default();
             let args: &[&str] = match command.name {
                 "resume" | "cancel" | "discard" => &["7"],
-                "setup" => &["qa"],
                 "connect" => &["github"],
                 "install" => &["/repo"],
                 "git" => &["restore", "4"],
@@ -605,6 +595,10 @@ mod tests {
         }
         // Projects took the place of channels (ADR 46).
         for typed in ["new-channel ops qa", "add-bot qa", "instructions x"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+        }
+        // Bots have no setup interview any more (ADR 51).
+        for typed in ["setup", "setup qa"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
         for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {

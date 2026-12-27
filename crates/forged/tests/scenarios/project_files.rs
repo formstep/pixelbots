@@ -115,143 +115,33 @@ async fn every_run_that_does_work_writes() {
     );
 }
 
-/// A setup you start reads the files and writes none, not even in what's
-/// left of the run that said it's done. The bot's next run writes.
+/// A setup's run that waited for you as setups went (ADR 51) goes on once
+/// you answer, and still reads the files and writes none. The bot's next run
+/// writes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_setup_only_reads() {
-    let d = Daemon::start_with([write("plan.md", "Seed the db."), done()], |f| {
-        crate::setups::by_hand(f, "developer");
-    })
-    .await;
+async fn a_setups_run_from_before_only_reads() {
+    let mut d = Daemon::start([write("plan.md", "Seed the db."), done()]).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer note it", "completed").await;
+    d.fake.push([command("echo hi")]);
+    crate::harness::post(&client, "all", "@developer look").await;
+    let asked = next_ask(&mut notes).await;
+    drop((client, notes));
 
+    d.stop().await;
+    let of_a_setup = |tx: &mut forge_store::Tx<'_>| {
+        let marks = "UPDATE runs SET mode = 'setup' WHERE number = 2";
+        Ok(tx.conn().execute(marks, [])?)
+    };
+    d.store().write(0, of_a_setup).await.expect("as brought");
+    d.boot().await;
+    let client = d.client().await;
     d.fake.push([
         write("more.md", "x"),
         write_over("plan.md", 1, "x"),
         remove("plan.md"),
         read("plan.md"),
-        FakeTurn::call("", "finish_setup", &json!({})),
-        write("more.md", "x"),
-        done(),
-    ]);
-    let begun = crate::setups::start(&client, "developer").await;
-    assert_eq!(begun.expect("it starts").number, 2);
-    crate::move_cards::completed(&client, 2).await;
-    assert!(!offered_write(&d, 2), "it isn't offered to write");
-    let said = last_results(&d);
-    let why = "Not run: a setup only reads the project's files.";
-    for n in [0, 1, 2, 5] {
-        assert!(said[n].starts_with(why), "{n}: {said:?}");
-    }
-    assert!(said[3].ends_with("\nSeed the db."), "{said:?}");
-    assert!(said[4].starts_with("Your setup is done"), "{said:?}");
-    let kept = files(&client, MAIN).await;
-    assert_eq!((kept.len(), kept[0].newest.version), (1, 1), "{kept:?}");
-
-    d.fake.push([write("more.md", "x"), done()]);
-    crate::harness::post(&client, "@developer", "Note it.").await;
-    crate::move_cards::completed(&client, 3).await;
-    assert_eq!(files(&client, MAIN).await.len(), 2);
-}
-
-/// How a setup ends while one of its runs waits for you.
-enum Ends {
-    /// Your answer starts another run, which says the setup is done.
-    Finished,
-    PutOff,
-}
-
-/// A setup's run asks you about a command and waits. The setup `ends`, and
-/// then you answer: what's left of the run still only reads.
-async fn a_setups_waiting_run_only_reads_once_it(ends: Ends) {
-    let mut d = Daemon::start_with([write("plan.md", "Seed the db."), done()], |f| {
-        crate::setups::by_hand(f, "developer");
-    })
-    .await;
-    let _dir = d.new_project(&[]).await;
-    let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@developer note it", "completed").await;
-
-    d.fake.push([command("echo hi")]);
-    let begun = crate::setups::start(&client, "developer").await;
-    assert_eq!(begun.expect("it starts").number, 2);
-    let asked = next_ask(&mut notes).await;
-    match ends {
-        Ends::Finished => {
-            let finish = FakeTurn::call("", "finish_setup", &json!({}));
-            d.fake.push([finish, done()]);
-            crate::harness::post(&client, "@developer", "The export.").await;
-            crate::move_cards::completed(&client, 3).await;
-        }
-        Ends::PutOff => {
-            let put_off = crate::setups::later(&client, "developer").await;
-            put_off.expect("put off");
-        }
-    }
-
-    // After a restart its session begins anew, and is offered its tools again.
-    drop((client, notes));
-    d.restart().await;
-    let client = d.client().await;
-    d.fake
-        .push([write("more.md", "x"), remove("plan.md"), done()]);
-    let answered = resolve(&client, asked, GrantScope::Once, None).await;
-    answered.expect("the answer is taken");
-    crate::move_cards::completed(&client, 2).await;
-    let said = last_results(&d);
-    let why = "Not run: a setup only reads the project's files.";
-    let refused = said.iter().filter(|text| text.starts_with(why)).count();
-    assert_eq!(refused, 2, "{said:?}");
-    assert!(!offered_write(&d, d.fake.requests().len() - 1));
-    let kept = files(&client, MAIN).await;
-    assert_eq!((kept.len(), kept[0].newest.version), (1, 1), "{kept:?}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_setups_run_only_reads_after_a_later_one_finished_it() {
-    a_setups_waiting_run_only_reads_once_it(Ends::Finished).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_setups_run_only_reads_after_you_put_it_off() {
-    a_setups_waiting_run_only_reads_once_it(Ends::PutOff).await;
-}
-
-/// Run 2, which your message in the bot's chat started, asks you about a
-/// command and waits; then you start the bot's setup, as run 3, which asks
-/// its question. Gives run 2's ask.
-async fn a_run_waits_as_a_setup_starts(d: &Daemon) -> u64 {
-    let (client, mut notes) = d.watcher().await;
-    d.fake.push([write("plan.md", "Seed the db."), done()]);
-    run_to_end(&client, &mut notes, "@developer note it", "completed").await;
-    d.fake.push([command("echo hi")]);
-    crate::harness::post(&client, "@developer", "Look.").await;
-    let asked = next_ask(&mut notes).await;
-    d.fake.push([FakeTurn::text("What do you build?")]);
-    let begun = crate::setups::start(&client, "developer").await;
-    assert_eq!(begun.expect("it starts").number, 3);
-    crate::move_cards::completed(&client, 3).await;
-    asked
-}
-
-/// A run from before the setup may be part of it while it's open, so it only
-/// reads; and once it has said the setup is done, it was part of it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_from_before_a_setup_only_reads_in_it_and_after_finishing_it() {
-    let mut d = Daemon::start_with([], |f| crate::setups::by_hand(f, "developer")).await;
-    let _dir = d.new_project(&[]).await;
-    let asked = a_run_waits_as_a_setup_starts(&d).await;
-
-    // After a restart its session begins anew, and is offered its tools again.
-    d.restart().await;
-    let client = d.client().await;
-    d.fake.push([
-        write("more.md", "x"),
-        remove("plan.md"),
-        FakeTurn::call("", "finish_setup", &json!({})),
-        write("more.md", "x"),
-        remove("plan.md"),
         done(),
     ]);
     let before = d.fake.requests().len();
@@ -260,42 +150,21 @@ async fn a_run_from_before_a_setup_only_reads_in_it_and_after_finishing_it() {
     crate::move_cards::completed(&client, 2).await;
     assert!(!offered_write(&d, before), "it isn't offered to write");
     let said = last_results(&d);
-    let [.., write_in, remove_in, finished, write_after, remove_after] = said.as_slice() else {
+    let [.., new, over, removed, whole] = said.as_slice() else {
         panic!("{said:?}");
     };
-    assert!(finished.starts_with("Your setup is done"), "{said:?}");
-    let why = "Not run: a setup only reads the project's files.";
-    for text in [write_in, remove_in, write_after, remove_after] {
+    for text in [new, over, removed] {
+        let why = "Not run: this run began as a setup, which only reads";
         assert!(text.starts_with(why), "{said:?}");
     }
+    assert!(whole.ends_with("\nSeed the db."), "{said:?}");
     let kept = files(&client, MAIN).await;
     assert_eq!((kept.len(), kept[0].newest.version), (1, 1), "{kept:?}");
-}
 
-/// A run from before the setup that another run finished was never part of
-/// it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_from_before_a_setup_writes_once_another_finished_it() {
-    let d = Daemon::start_with([], |f| crate::setups::by_hand(f, "developer")).await;
-    let _dir = d.new_project(&[]).await;
-    let asked = a_run_waits_as_a_setup_starts(&d).await;
-    let client = d.client().await;
-    let finish = FakeTurn::call("", "finish_setup", &json!({}));
-    d.fake.push([finish, done()]);
-    crate::harness::post(&client, "@developer", "The export.").await;
-    crate::move_cards::completed(&client, 4).await;
-
-    d.fake
-        .push([write("more.md", "x"), remove("plan.md"), done()]);
-    let answered = resolve(&client, asked, GrantScope::Once, None).await;
-    answered.expect("the answer is taken");
-    crate::move_cards::completed(&client, 2).await;
-    let kept = files(&client, MAIN).await;
-    let kept: Vec<_> = kept
-        .iter()
-        .map(|f| (f.name.as_str(), f.newest.run))
-        .collect();
-    assert_eq!(kept, [("more.md", Some(2))], "{:?}", last_results(&d));
+    d.fake.push([write("more.md", "x"), done()]);
+    crate::harness::post(&client, "all", "@developer note it").await;
+    crate::move_cards::completed(&client, 3).await;
+    assert_eq!(files(&client, MAIN).await.len(), 2);
 }
 
 /// A run that read untrusted content writes a file by a name that's an

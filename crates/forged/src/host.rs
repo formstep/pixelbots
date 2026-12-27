@@ -279,6 +279,7 @@ impl FactoryHost {
         names.extend(others.map(|b| (team.own_chat(b.as_str()).to_string(), "bot")));
         let snap = snapshot.clone();
         let bots = factory.bots.len();
+        let (ignored, main) = (factory.ignored(), self.main_chat());
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // A new load's `factory.loaded` announces the chats it
@@ -296,7 +297,7 @@ impl FactoryHost {
                     let data = json!({ "snapshot": snap, "bots": bots });
                     tx.event("factory.loaded", "factory", data)?;
                 }
-                Ok(())
+                say_ignored(tx, &main, &ignored)
             })
             .await;
         if let Err(e) = stored {
@@ -498,6 +499,18 @@ async fn main_name(id: &str, path: &Path, folder: Option<&Slug>) -> anyhow::Resu
         first_name(folder.as_ref(), &id, loaded.as_ref())
     };
     Ok(tokio::task::spawn_blocking(named).await?)
+}
+
+/// Say in `chat` what Forge ignores in the factory's files: once of each
+/// file, however often it's loaded.
+fn say_ignored(tx: &mut Tx<'_>, chat: &str, ignored: &[Issue]) -> Result<(), StoreError> {
+    for issue in ignored {
+        let id = format!("ignored:{}", issue.file);
+        if messages::get(tx.conn(), &id)?.is_none() {
+            post_notice(tx, &id, chat, &issue.to_string(), None)?;
+        }
+    }
+    Ok(())
 }
 
 /// A message from forge itself, posted in `channel`.

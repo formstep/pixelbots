@@ -122,13 +122,22 @@ pub struct BotToml {
     pub model: ModelSection,
     #[serde(default)]
     pub context: ContextSection,
-    #[serde(default)]
-    pub setup: Option<SetupSection>,
+    /// Ignored: bots have no setup interview any more (ADR 51). A `bot.toml`
+    /// from before that loads, and [`super::Factory::ignored`] says so.
+    #[serde(default, rename = "setup", skip_serializing)]
+    pub(super) legacy_setup: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     pub permissions: PermissionsSection,
     /// This bot's own run budgets, in place of `forge.toml`'s (spec §7.3).
     #[serde(default)]
     pub budgets: BotBudgets,
+}
+
+impl BotToml {
+    /// Whether it still has the `[setup]` that's ignored.
+    pub(super) fn has_setup(&self) -> bool {
+        self.legacy_setup.is_some()
+    }
 }
 
 /// A bot's run budgets; what's left out comes from `forge.toml`.
@@ -179,12 +188,6 @@ impl Default for ContextSection {
             knowledge: Vec::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SetupSection {
-    pub skill: Slug,
 }
 
 /// Which of a bot's runs have their commands in the macOS sandbox (spec
