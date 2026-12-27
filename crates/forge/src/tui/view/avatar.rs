@@ -21,6 +21,10 @@ use ratatui::text::Span;
 /// has an emoji form), and told apart without color.
 const CENTERS: [char; 12] = ['✻', '✶', '✽', '✢', '❋', '✺', '✷', '❉', '✦', '✹', '✤', '❊'];
 
+/// How many of the theme's hues sparks have, as on the iPhone. The rest are
+/// for the faces that take their place.
+const SPARK_HUES: usize = 6;
+
 /// A working spark's frames, one a tick: it grows and shrinks as if it
 /// spun. One cell wide each, none with an emoji form.
 const SPIN: [char; 8] = ['✢', '✶', '✻', '✽', '✻', '✶', '✢', '·'];
@@ -64,7 +68,7 @@ fn free(start: usize, count: usize, taken: &[usize]) -> usize {
 /// The look of the bot `id` among `bots`: from its id, moved on to the
 /// next free center and hue when an earlier bot of the team has them.
 pub(super) fn look(bots: &[BotInfo], id: &str) -> Option<Look> {
-    let hues = Theme::BOT_HUES;
+    let hues = SPARK_HUES;
     let (mut centers, mut tints) = (Vec::new(), Vec::new());
     for bot in bots {
         let h = hash(&bot.id);
@@ -191,7 +195,7 @@ mod tests {
         centers.sort_unstable();
         centers.dedup();
         assert_eq!(centers.len(), ids.len(), "no two bots share a center");
-        let six: Vec<usize> = ids[..Theme::BOT_HUES]
+        let six: Vec<usize> = ids[..SPARK_HUES]
             .iter()
             .map(|id| look(&bots, id).unwrap().hue)
             .collect();

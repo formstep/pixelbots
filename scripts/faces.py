@@ -24,7 +24,9 @@ CANVAS, PANEL = (0x10, 0x11, 0x14), (0x1B, 0x1D, 0x22)
 TEXT, MUTED, ACCENT = (0xD9, 0xDB, 0xE0), (0x8E, 0x92, 0x9B), (0xD9, 0xA5, 0x5B)
 GOOD, BAD = (0x86, 0xC7, 0x9A), (0xE3, 0x91, 0x87)
 HUES = [(0x7F, 0xB4, 0xE0), (0xB7, 0x9B, 0xE8), (0x6F, 0xC7, 0xC1),
-        (0xE5, 0x9B, 0xC0), (0xB5, 0xC8, 0x6A), (0xD9, 0x7F, 0xD9)]
+        (0xE5, 0x9B, 0xC0), (0xB5, 0xC8, 0x6A), (0xD9, 0x7F, 0xD9),
+        (0x8E, 0x8E, 0xBE), (0xA3, 0xED, 0xF7), (0xF2, 0xF0, 0x6E),
+        (0xA8, 0x82, 0xA6), (0x8D, 0x96, 0x07), (0xC8, 0xC8, 0xF8)]
 
 # The order is part of the design: a bot's id picks by number.
 Face = namedtuple("Face", "name top feet sextants quadrants")
@@ -72,9 +74,12 @@ def big(face):
 
 
 def looks_of(bots):
-    """Each bot's face and hue, picked as avatar.rs picks a spark: from its id, or the next free one."""
-    def free(start, count, taken):
-        return next((n % count for n in range(start, start + count) if n % count not in taken), start % count)
+    """Each bot's face and hue, picked as forge-core/src/face.rs does: from its id, or the next free one."""
+    def around(start, count):
+        return [(start + n) % count for n in range(count)]
+
+    def free(numbers, taken):
+        return next((n for n in numbers if n not in taken), numbers[0])
 
     faces, hues = [], []
     for bot in sorted(bots):
@@ -82,8 +87,9 @@ def looks_of(bots):
         for byte in bot.encode():
             h = (h ^ byte) * 0x100000001B3 % 2**64
         h %= 1_000_003
-        faces.append(free(h % 12, 12, faces))
-        hues.append(free(h // 12 % 6, 6, hues))
+        faces.append(free(around(h, 12), faces))
+        six = around(h // 12, 6)
+        hues.append(free(six + [n + 6 for n in six], hues))
     return {bot: (FACES[face], HUES[hue]) for bot, face, hue in zip(sorted(bots), faces, hues)}
 
 
@@ -107,13 +113,13 @@ def the_twelve():
     for n, face in enumerate(FACES):
         row = [Cells(f"   {face.name:<11}")]
         for text in (face.sextants, *(small(face, eyes) for eyes in LOOKS), face.quadrants):
-            row += [bar, Cells(text, HUES[n % 6]), bar, Cells("   ")]
+            row += [bar, Cells(text, HUES[n]), bar, Cells("   ")]
         rows.append(row)
     large = [said("big, in half blocks")]
     for first in range(0, 12, 4):
         four = list(enumerate(FACES))[first:first + 4]
         large.append([Cells(f"{face.name:<11}", MUTED) for _, face in four])
-        large += [[Cells(f"{big(face)[row]:<11}", HUES[n % 6]) for n, face in four] for row in (0, 1)]
+        large += [[Cells(f"{big(face)[row]:<11}", HUES[n]) for n, face in four] for row in (0, 1)]
         large.append([])
     return beside((rows, 54), (large[:-1], WIDTH - 54))
 

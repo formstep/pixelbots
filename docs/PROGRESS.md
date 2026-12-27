@@ -99,7 +99,7 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
-  sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Cards #199 and #200 draw them.
+  sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Cards #199 and #214 draw them.
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
