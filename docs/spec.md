@@ -403,6 +403,10 @@ running  → interrupted               (daemon died; you resume or discard)
 - **On, as it starts:** the run goes on by itself, once, taking its place among the runs as any does. One that reaches the limit again waits again.
 - **Off:** it asks you first (`waiting: go_on`). All that ask are one item in Waiting, where `y` lets them go on; for one on a card `y` does on the opened card, and `forge run resume` does for any. Switching it on lets them go on too.
 
+With the switch off, a macOS notification tells you when runs come to ask after the reset, never while they wait for it. One notification counts all runs of the same reset, across factories; a later run or a restart gives no second. Its title is `Claude's limit has reset`, its subtitle names the factories (`acme, shop`), and its body is `May 3 runs go on? Open Forge to answer.`, or `May #83 go on? Open Forge to answer.` for one on a card, or `May developer go on? Open Forge to answer.` for one without. No card title or bot-written words are included. When you were told is kept in `limit_told.toml` in forged's own folder.
+
+`forge run resume` also starts a run still waiting for the reset, as after signing Claude Code in to another account. Its old timer then does nothing; if it meets the limit again it waits again with a new notice.
+
 The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in a factory. A bot's session and a paired phone can neither read nor change it. A file that doesn't read counts as off. Routines that come due meanwhile keep their own rules.
 
 `waiting: you` is a question of the bot's own to you (§5.5).
@@ -647,7 +651,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 
   A picked run says what it was asked (how that begins, if it's long), why it failed or what its bot wrote last, and its newest steps until it's done. A run has one time wherever it's listed: when it ended, or when it was asked for until then. The page changes nothing: what's yours by key there are stopping a run, a routine's switch, starting one now, and pausing them all.
 - **`used`,** another view, is what the work used each day this week against the daily budget (with how many asks waited for you today and how long, and what failed), under how much of your subscription's limits is used (§12). A budget that's used up has a line under *needs a look* that opens it.
-- **Runs** and **log** are pages it opens: today's runs, a run's steps, what changed since an interruption, resume or discard; and one searchable timeline of every event (runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts).
+- **Runs** and **log** are pages it opens: today's runs, a run's steps, what changed since an interruption, resume or discard; and one searchable timeline of every event (runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts). On Runs, `r go on now` starts a run still waiting for Claude's limit to reset; after the reset, `r go on` lets one that asks go on. Both stand before `^c stop`; interrupted runs keep `r resume` and `d discard`. Opened cards keep `y` after the reset and gain no key before it.
 - **Waiting** has everything that needs you, oldest first, each whole with its source, context and exactly what would be allowed.
 
 ---

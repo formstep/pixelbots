@@ -83,9 +83,9 @@ fn asks_you(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
     Ok(run)
 }
 
-/// Queue a run that goes on by your word: an interrupted or suspended one,
-/// or one your limit stopped, whether it asks you since the reset or still
-/// waits for it, as when Claude Code has another account now.
+/// Queue an interrupted, suspended or limit-stopped run by your word.
+///
+/// It needn't wait for the reset, as when Claude Code has another account now.
 pub fn resume(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
     let run = must_get(tx.conn(), id)?;
     let resumes = match run.status {

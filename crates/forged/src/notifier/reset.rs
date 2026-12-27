@@ -247,12 +247,12 @@ mod tests {
         }
     }
 
-    fn says(subtitle: &str, body: &str) -> Option<Notice> {
-        Some(Notice {
+    fn says(subtitle: &str, body: &str) -> Notice {
+        Notice {
             title: "Claude's limit has reset".into(),
             subtitle: subtitle.into(),
             body: body.into(),
-        })
+        }
     }
 
     #[test]
@@ -267,15 +267,18 @@ mod tests {
             (vec![], None),
             (
                 vec![on_a_card()],
-                says("acme", "May #83 go on? Open Forge to answer."),
+                Some(says("acme", "May #83 go on? Open Forge to answer.")),
             ),
             (
                 vec![without()],
-                says("acme", "May developer go on? Open Forge to answer."),
+                Some(says("acme", "May developer go on? Open Forge to answer.")),
             ),
             (
                 vec![on_a_card(), without(), asks("shop", None)],
-                says("acme, shop", "May 3 runs go on? Open Forge to answer."),
+                Some(says(
+                    "acme, shop",
+                    "May 3 runs go on? Open Forge to answer.",
+                )),
             ),
         ] {
             assert_eq!(notice(&runs), told);
@@ -299,7 +302,7 @@ mod tests {
             "test-factory, zeta",
             "May 2 runs go on? Open Forge to answer.",
         );
-        assert_eq!(mac.told().await, both);
+        assert_eq!(mac.told().await, Some(both));
         assert_eq!(mac.told().await, None, "once");
 
         mac.is_at(RESET + 2 * MINUTE);
