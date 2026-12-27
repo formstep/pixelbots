@@ -111,18 +111,6 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     if config.bot.name.trim().is_empty() {
         issues.push(rel, "bot.name can't be empty");
     }
-    // Its setup run reads the skill as it reads any of its skills (ADR 23).
-    if let Some(setup) = &config.setup
-        && !config.context.skills.contains(&setup.skill)
-    {
-        issues.push(
-            rel,
-            format!(
-                "setup.skill `{}` must be one of its context.skills",
-                setup.skill
-            ),
-        );
-    }
     for (n, r) in config.permissions.commands.iter().enumerate() {
         if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::Bot) {
             issues.push(rel, format!("permissions.commands[{n}]: {e}"));
@@ -410,36 +398,28 @@ mod tests {
         );
     }
 
-    /// The factory whose bots develop Forge (spec §22) loads, its skills
-    /// with their descriptions.
-    /// A setup's skill is one of the bot's own skills, read as they are.
+    /// A bot from when bots had setup interviews loads, whatever its
+    /// `[setup]` says, and it's said to be ignored; nothing is of one that
+    /// has none.
     #[test]
-    fn a_setup_skill_is_one_of_the_bots_skills() {
-        let skill = "---\nname: qa-setup\ndescription: Interview them.\n---\n# Setup\n";
-        let without = || {
-            let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[setup]\nskill = \"qa-setup\"\n";
+    fn a_setup_is_ignored_and_said_to_be() {
+        let loaded = |setup: &str| {
+            let toml = format!("[bot]\nid = \"lead\"\nname = \"PO\"\n{setup}");
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/lead/bot.toml", toml),
+                ("bots/lead/bot.toml", &toml),
                 ("bots/lead/system.md", "You turn requests into cards."),
-                ("skills/qa-setup/SKILL.md", skill),
             ]);
-            messages(&dir).join("\n")
+            load_factory(dir.path()).expect("it loads")
         };
-        let msgs = without();
-        assert!(
-            msgs.contains("setup.skill `qa-setup` must be one of its context.skills"),
-            "{msgs}"
-        );
-        let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[context]\n\
-                    skills = [\"qa-setup\"]\n[setup]\nskill = \"qa-setup\"\n";
-        let ok = factory(&[
-            ("forge.toml", FORGE),
-            ("bots/lead/bot.toml", toml),
-            ("bots/lead/system.md", "You turn requests into cards."),
-            ("skills/qa-setup/SKILL.md", skill),
-        ]);
-        load_factory(ok.path()).expect("it loads");
+        assert_eq!(loaded("").ignored(), []);
+        for setup in ["[setup]\nskill = \"gone\"\n", "[setup]\nother = 1\n"] {
+            let said = loaded(setup).ignored();
+            let said: Vec<_> = said.iter().map(ToString::to_string).collect();
+            let one = "bots/lead/bot.toml: `[setup]` is ignored: bots have no setup interview \
+                       any more, so you can remove it";
+            assert_eq!(said, [one]);
+        }
     }
 
     #[test]

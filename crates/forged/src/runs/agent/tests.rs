@@ -6,19 +6,11 @@ use crate::runs::slots::{self, Line};
 use crate::testing::{FACTORY, config, new_run};
 use crate::tools::FileChange;
 use forge_core::run::{FileOp, RunStatus};
-use forge_store::{channels, events, setups, snapshots};
+use forge_store::{channels, events, snapshots};
 use serde_json::{Value, json};
 
-/// A run of the developer in its own chat, being driven, with its setup open.
-async fn driven() -> (tempfile::TempDir, Agent) {
-    let (home, agent) = without_a_setup().await;
-    let open = |tx: &mut forge_store::Tx<'_>| setups::started(tx, "developer", "r");
-    agent.host.write(1, open).await.expect("its setup is open");
-    (home, agent)
-}
-
-/// [`driven`], with no setup.
-pub(in crate::runs) async fn without_a_setup() -> (tempfile::TempDir, Agent) {
+/// A run of the developer in the factory's chat, being driven.
+pub(in crate::runs) async fn driven() -> (tempfile::TempDir, Agent) {
     let home = tempfile::tempdir().expect("a home");
     let cfg = DaemonConfig {
         // Never started: the tests make the calls.
@@ -34,8 +26,8 @@ pub(in crate::runs) async fn without_a_setup() -> (tempfile::TempDir, Agent) {
     let host = daemon.register(FACTORY, &factory).await.expect("a factory");
     let made = host.write(1, |tx| {
         snapshots::put(tx, "snap", "{}")?;
-        channels::ensure(tx, "@developer", "bot")?;
-        runs::insert(tx, new_run("r", "developer", "@developer"))
+        channels::ensure(tx, "all", "factory")?;
+        runs::insert(tx, new_run("r", "developer", "all"))
     });
     let run = made.await.expect("a run");
     let control = Arc::new(RunControl::default());
@@ -83,8 +75,8 @@ fn call(tool: &str, args: &Value) -> ToolCall {
 
 /// A yes and a cancel at the same moment: the run goes on for the yes while
 /// the cancel ends it, and the call that waited still runs. It changes
-/// nothing on the board, in memories, in notes, in what waits for you or in a
-/// setup. While its run goes on, the same call does.
+/// nothing on the board, in memories, in notes or in what waits for you.
+/// While its run goes on, the same call does.
 #[tokio::test]
 async fn a_run_that_has_ended_writes_nothing_more() {
     for (tool, args) in [
@@ -98,7 +90,6 @@ async fn a_run_that_has_ended_writes_nothing_more() {
             "propose_brief",
             json!({ "name": "csv", "content": "# CSV\n\nExport.\n", "reason": "Asked." }),
         ),
-        ("finish_setup", json!({})),
     ] {
         for ends in [false, true] {
             let (_home, mut agent) = driven().await;
@@ -121,14 +112,13 @@ async fn a_run_that_has_ended_writes_nothing_more() {
     }
 }
 
-/// Nor does it write or remove one of its project's files (ADR 55), which a
-/// setup may not either way.
+/// Nor does it write or remove one of its project's files (ADR 55).
 #[tokio::test]
 async fn a_run_that_has_ended_writes_no_project_file() {
     let written = json!({ "file": "plan.md", "text": "Seed the db first." });
     let file = json!({ "file": "plan.md" });
     for ends in [false, true] {
-        let (_home, mut agent) = without_a_setup().await;
+        let (_home, mut agent) = driven().await;
         let mut said = Vec::new();
         for (key, tool, args) in [
             ("r/1/0", "write_kept_file", &written),

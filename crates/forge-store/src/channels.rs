@@ -1,20 +1,20 @@
 //! The places that have a history in this database (ADR 46): the lead's
-//! chat, projects, other bots' chats and cards, each by the name that
-//! messages and runs keep in their `channel`.
+//! chat, projects and cards, each by the name that messages and runs keep in
+//! their `channel`.
 //!
 //! A row says that something may be stored under the name, and no more: a
 //! channel of before keeps its row and its messages, and nobody writes
-//! there until a project is made under its name. Whether there is such a
-//! project is [`crate::projects::Projects::chat`]'s.
+//! there until a project is made under its name; nor ever in the chat a bot
+//! had of its own (ADR 51), kept as `@qa`. Whether there is such a chat is
+//! [`crate::projects::Projects::chat`]'s.
 
 use crate::{Result, Tx};
 use forge_core::chat::Place;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-/// Make sure the lead's chat or a bot's exists; returns true if it was
-/// created.
-/// `source` is `factory` or `bot` (a bot chat).
+/// Make sure the lead's chat exists; returns true if it was created. Its
+/// `source` is `factory`; `bot` is that of a bot's chat of before.
 pub fn ensure(tx: &mut Tx<'_>, name: &str, source: &str) -> Result<bool> {
     ensure_in(tx, name, source, None)
 }
@@ -63,8 +63,7 @@ fn insert(tx: &Tx<'_>, name: &str, source: &str) -> Result<bool> {
 /// workflow runs and asks go with them, since each answers where it's asked.
 /// Which bot leads is the factory's files' to say, so it's no migration of
 /// the store's: forged does it with each load, and does nothing where
-/// there's nothing left to move. The chat's row stays, for a run that went
-/// on writing there while its bot was made the lead.
+/// there's nothing left to move.
 pub fn join_leads(tx: &Tx<'_>, lead: &str) -> Result<()> {
     let own = Place::Bot(lead).to_string();
     if !exists(tx.conn(), &own)? {
@@ -225,30 +224,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_bots_chat_names_the_load_that_made_it_and_only_once() {
+    async fn a_chat_names_the_load_that_made_it_and_only_once() {
         let (_dir, store) = store().await;
         let (made, told) = store
             .write(1, |tx| {
                 Ok([
-                    ensure(tx, "@ops", "bot")?,
-                    ensure_in(tx, "@qa", "bot", Some("ab12"))?,
-                    ensure_in(tx, "@ops", "bot", Some("cd34"))?,
+                    ensure_in(tx, "launch", "factory", Some("ab12"))?,
+                    ensure_in(tx, "launch", "factory", Some("cd34"))?,
+                    ensure(tx, "retro", "factory")?,
                 ])
             })
             .await
             .unwrap();
-        assert_eq!(made, [true, true, false]);
+        assert_eq!(made, [true, false, true]);
         let told: Vec<_> = told.into_iter().map(|e| (e.subject, e.data)).collect();
         assert_eq!(
             told,
             [
                 (
-                    "channel:@ops".to_string(),
-                    json!({ "name": "@ops", "source": "bot" })
+                    "channel:launch".to_string(),
+                    json!({ "name": "launch", "source": "factory", "snapshot": "ab12" })
                 ),
                 (
-                    "channel:@qa".to_string(),
-                    json!({ "name": "@qa", "source": "bot", "snapshot": "ab12" })
+                    "channel:retro".to_string(),
+                    json!({ "name": "retro", "source": "factory" })
                 ),
             ]
         );

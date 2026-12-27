@@ -487,12 +487,16 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
                 file: "factory.toml".into(),
                 message: "no name".into(),
             }],
+            ignored: Vec::new(),
         },
         &json!({
             "ok": false, "factory": null,
             "issues": [{ "file": "factory.toml", "message": "no name" }],
+            "ignored": [],
         }),
     );
+    let from_before = json!({ "ok": true, "factory": "acme", "issues": [] });
+    assert_eq!(read::<ValidateResult>(from_before).ignored, []);
     on_the_wire(
         &InitParams {
             path: "/acme".into(),

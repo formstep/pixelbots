@@ -122,9 +122,6 @@ pub struct TemplateInstalled {
     pub files: Vec<String>,
     /// Its routines, switched off on this Mac.
     pub switched_off: Vec<String>,
-    /// Its bots that have a setup, which waits for you (ADR 23).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub setups: Vec<String>,
 }
 
 /// `template.update`: an installed template brought to a newer commit.
@@ -175,9 +172,6 @@ pub struct TemplateUpdate {
     /// Its routines the update adds or changes, or whose bot's
     /// `bot.toml` or `system.md` it changes: switched off on this Mac.
     pub switched_off: Vec<String>,
-    /// Bots it adds that have a setup, which waits for you (ADR 23).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub setups: Vec<String>,
     /// Why the texts at `from` aren't shown, if they can't be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_unread: Option<String>,
@@ -319,9 +313,6 @@ pub struct StarterAdded {
     pub bots: Vec<String>,
     /// The factory's files written, by path.
     pub files: Vec<String>,
-    /// The bots added that have a setup, which waits for you (ADR 23).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub setups: Vec<String>,
 }
 
 /// `template.list`: the templates installed in the factory.
@@ -483,7 +474,6 @@ mod tests {
                 commit: "4f2a91c".into(),
                 files: vec!["bots/qa/bot.toml".into()],
                 switched_off: vec!["nightly".into()],
-                setups: Vec::new(),
             },
             &json!({
                 "name": "web", "commit": "4f2a91c", "files": ["bots/qa/bot.toml"],
@@ -522,7 +512,6 @@ mod tests {
                 after: "full".into(),
             }],
             switched_off: Vec::new(),
-            setups: Vec::new(),
             base_unread: None,
             refused: Vec::new(),
             applied: false,
@@ -546,24 +535,13 @@ mod tests {
             applied: true,
             written: vec!["a".into()],
             removed: vec!["b".into()],
-            setups: vec!["qa".into()],
             base_unread: Some("it's gone".into()),
             ..update
         };
         let sent = serde_json::to_value(&applied).unwrap();
         assert_eq!(
-            (
-                &sent["written"],
-                &sent["removed"],
-                &sent["setups"],
-                &sent["base_unread"]
-            ),
-            (
-                &json!(["a"]),
-                &json!(["b"]),
-                &json!(["qa"]),
-                &json!("it's gone")
-            )
+            (&sent["written"], &sent["removed"], &sent["base_unread"]),
+            (&json!(["a"]), &json!(["b"]), &json!("it's gone"))
         );
     }
 
@@ -597,9 +575,8 @@ mod tests {
             &StarterAdded {
                 bots: vec!["qa".into()],
                 files: vec!["bots/qa/bot.toml".into()],
-                setups: vec!["qa".into()],
             },
-            &json!({ "bots": ["qa"], "files": ["bots/qa/bot.toml"], "setups": ["qa"] }),
+            &json!({ "bots": ["qa"], "files": ["bots/qa/bot.toml"] }),
         );
     }
 }

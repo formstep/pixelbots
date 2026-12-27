@@ -12,7 +12,6 @@ use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretCall;
-use crate::tui::setups::SetupCall;
 use forge_proto::{GrantScope, MacSettings};
 use std::path::PathBuf;
 
@@ -152,6 +151,4 @@ pub enum Request {
     Template(TemplateCall),
     /// First launch's form: starter bots suggested, checked or added.
     Starter(StarterCall),
-    /// `/setup`: bots' setups listed, or one started.
-    Setup(SetupCall),
 }

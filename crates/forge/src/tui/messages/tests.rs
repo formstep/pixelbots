@@ -293,10 +293,10 @@ fn one_page_is_asked_for_at_a_time_and_shows_only_in_its_chat() {
         for _ in 0..5 {
             assert_eq!(press(&mut app, KeyCode::PageUp), [], "one is on its way");
         }
-        app.open("@developer");
+        app.open("shop");
         app.update(Msg::History {
-            channel: "@developer".into(),
-            page: Page::new(vec![message(900, "@developer", "you", "you", "hello")]),
+            channel: "shop".into(),
+            page: Page::new(vec![message(900, "shop", "you", "you", "hello")]),
         });
         let before = rows(&app, size);
         older(&mut app, Ok(page("all", 450, Some(251))));

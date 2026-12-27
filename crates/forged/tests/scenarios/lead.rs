@@ -52,30 +52,22 @@ fn started(posted: &PostResult) -> Vec<&str> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_names_no_bot_is_answered_once_by_the_lead() {
-    let places = [
-        ("all", "lead"),
-        // Its one bot is another.
-        ("night", "lead"),
-        // It has none.
-        (MAIN, "lead"),
-        // A bot's chat is its bot's.
-        ("@qa", "qa"),
-    ];
-    let turns = places.map(|(place, _)| FakeTurn::text(&format!("In {place}.")));
+    // The one bot of `night` is another, and the main project has none.
+    let places = ["all", "night", MAIN];
+    let turns = places.map(|place| FakeTurn::text(&format!("In {place}.")));
     let d = Daemon::start_with(turns, qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     let night = project_of(&client, "night", &["qa"]).await;
     assert_eq!(night.answers.as_deref(), Some("lead"), "clients are told");
-    for (place, answers) in places {
+    for place in places {
         let text = format!("What's next in {place}?");
         let shown = preview(&client, place, &text).await;
-        let asks_its_bot = place == "@qa";
-        assert_eq!(shown.mentioned, asks_its_bot, "{place}");
+        assert!(!shown.mentioned, "{place}");
         assert_eq!(shown.runs.len(), 1, "{place}");
-        assert_eq!(shown.runs[0].bot, answers, "{place}");
+        assert_eq!(shown.runs[0].bot, "lead", "{place}");
 
         let posted = post(&client, place, &text).await;
-        assert_eq!(started(&posted), [answers], "{place}");
+        assert_eq!(started(&posted), ["lead"], "{place}");
         let run = &posted.runs[0];
         assert_eq!(
             (
@@ -88,10 +80,10 @@ async fn a_message_that_names_no_bot_is_answered_once_by_the_lead() {
         event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
         let said = crate::harness::history(&client, place).await;
         let answer = said.last().expect("an answer");
-        assert_eq!(answer.author, answers);
+        assert_eq!(answer.author, "lead");
         assert_eq!(answer.text, format!("In {place}."));
     }
-    assert_eq!(runs(&client).await.len(), 4, "once each");
+    assert_eq!(runs(&client).await.len(), 3, "once each");
 }
 
 /// What isn't words of yours for whoever answers starts nobody.
@@ -218,7 +210,6 @@ async fn the_leads_chat_is_one_place_by_either_name() {
     let said: Vec<&str> = read.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(said, ["In @lead.", "One.", "In all.", "Two."]);
     assert_eq!(read, history(&client, "all").await);
-    // As in any chat of several bots, not as in another bot's own.
     let everyone = preview(&client, "@lead", "@all who's here?").await;
     assert_eq!(everyone.runs.len(), 2, "{everyone:?}");
     let shown = json!({ "channel": "@lead", "command": "ls", "cwd": "/", "output": "a",
@@ -264,7 +255,7 @@ async fn what_was_said_to_the_lead_alone_stands_in_its_chat_in_time_order() {
     d.boot().await;
     assert_eq!(texts(&d).await, ["a", "b", "d", "e"]);
     let developers = history(&d.client().await, "@developer").await;
-    assert_eq!(developers.len(), 1, "its own chat is its own");
+    assert_eq!(developers.len(), 1, "what was said to it alone is kept");
 }
 
 /// Which bot leads is `[chat] default_bot`'s to say, whatever its id.
@@ -463,11 +454,6 @@ async fn a_lead_named_as_another_bots_id_is_the_lead_and_not_that_bot() {
             assert_eq!(shown, [bot], "{text}, in {place}");
         }
     }
-    let own = preview(&client, "@developer", "look").await;
-    assert_eq!(
-        (&*own.channel, &*own.runs[0].bot),
-        ("@developer", "developer")
-    );
 }
 
 /// Two bots with one name are called by their ids alone.

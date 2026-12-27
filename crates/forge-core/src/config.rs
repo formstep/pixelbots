@@ -32,7 +32,6 @@ pub use schema::{
     AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,
     ContextSection, Defaults, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
     McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
-    SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 pub use team::{LEAD, Team};
@@ -158,6 +157,19 @@ impl Factory {
             }
         }
         issues
+    }
+
+    /// What its files say that Forge reads no more, and what to do about
+    /// it. It loads all the same.
+    pub fn ignored(&self) -> Vec<Issue> {
+        let with_setup = self.bots.values().filter(|b| b.config.has_setup());
+        let said = with_setup.map(|bot| Issue {
+            file: bot.toml_path(),
+            message: "`[setup]` is ignored: bots have no setup interview any more, so you can \
+                      remove it"
+                .into(),
+        });
+        said.collect()
     }
 
     /// Its bots, with the one that leads them.

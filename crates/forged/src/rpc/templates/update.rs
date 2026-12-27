@@ -19,7 +19,6 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::inside::folder::parted;
-use crate::setups;
 use forge_core::config::{Factory, is_guarded};
 use forge_core::routine::{Action, Switch};
 use forge_core::template::update::{Changed, sort, update_digest};
@@ -46,8 +45,6 @@ struct Plan {
     /// Your copy's files it removes, by path in the template.
     removes: Vec<String>,
     switched_off: Vec<String>,
-    /// Bots it adds that have a setup, which waits for you (ADR 23).
-    setups: Vec<String>,
     refused: Vec<String>,
     bots: Vec<TemplateBotChange>,
 }
@@ -188,7 +185,6 @@ async fn planned(
         writes: BTreeMap::new(),
         removes: Vec::new(),
         switched_off: Vec::new(),
-        setups: Vec::new(),
         refused: Vec::new(),
         bots: Vec::new(),
     };
@@ -258,7 +254,6 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
     plan.bots = bots_changed(&plan.locked.name, before, tried.as_ref());
     if let Some(after) = &tried {
         plan.switched_off = changed_routines(plan, after);
-        plan.setups = before.map_or_else(Vec::new, |b| setups::added(b, after));
     }
     Ok(())
 }
@@ -369,13 +364,10 @@ async fn applied(
     if copy(host, &plan.locked, &plan.read).await? != plan.yours {
         return Err(not_as_shown());
     }
-    let (off, wait) = (plan.switched_off.clone(), plan.setups.clone());
+    let off = plan.switched_off.clone();
     host.write(daemon.now_ms(), move |tx| {
         for name in &off {
             routines::switch(tx, name, Switch::Off)?;
-        }
-        for bot in &wait {
-            crate::setups::added_waits(tx, bot)?;
         }
         Ok(())
     })
@@ -539,7 +531,6 @@ fn shown(
         files,
         bots: plan.bots.clone(),
         switched_off: plan.switched_off.clone(),
-        setups: plan.setups.clone(),
         base_unread,
         refused: plan.refused.clone(),
         applied,

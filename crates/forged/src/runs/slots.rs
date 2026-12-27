@@ -311,7 +311,7 @@ mod tests {
                 ..lead("shell output")
             },
             NewRun {
-                started_by: StartedBy::Setup,
+                started_by: StartedBy::Message("gone"),
                 ..lead("no message")
             },
             NewRun {

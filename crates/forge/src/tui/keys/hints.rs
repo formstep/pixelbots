@@ -209,8 +209,6 @@ fn work(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     if app.has_work() {
         keys.push(Hint::new("↑/↓", "card"));
-    }
-    if app.work_opens() {
         keys.push(Hint::new("⏎", "open"));
     }
     keys.push(hint::to_prompt(app));
@@ -581,7 +579,7 @@ fn opens(app: &App, item: Item) -> Option<String> {
         Item::GoOn => return None,
         item => app.arose_in(item).unwrap_or(LEAD_CHAT),
     };
-    Some(at.strip_prefix('@').map_or_else(|| place(at), clean))
+    Some(place(at))
 }
 
 /// `o` on what's about a card, which its own words name too.

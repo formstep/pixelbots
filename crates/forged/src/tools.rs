@@ -19,7 +19,6 @@ pub mod overview;
 pub mod project_files;
 pub mod proposals;
 pub mod questions;
-pub mod setup;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
@@ -70,7 +69,6 @@ pub enum Tool {
     RemoveKeptFile,
     AskBot,
     FactoryOverview,
-    FinishSetup,
 }
 
 /// The permission a call needs.
@@ -94,9 +92,6 @@ pub enum Access {
     Ask,
     /// None: the factory's lead alone (ADR 48), whatever a bot's rules say.
     Lead,
-    /// None: offered only to a run that's part of its bot's open setup
-    /// (ADR 23).
-    Setup,
 }
 
 /// What a call of a tool does.
@@ -109,7 +104,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 25] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -135,13 +130,12 @@ impl Tool {
         Self::RemoveKeptFile,
         Self::AskBot,
         Self::FactoryOverview,
-        Self::FinishSetup,
     ];
 
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
-        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Setup, Skills};
+        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Skills};
         use Effect::{Changes, Reads};
         match self {
             Self::ReadFile => ("read_file", Files(FileOp::Read), Reads),
@@ -174,7 +168,6 @@ impl Tool {
             Self::RemoveKeptFile => ("remove_kept_file", ProjectFiles, Changes),
             Self::AskBot => ("ask_bot", Ask, Changes),
             Self::FactoryOverview => ("factory_overview", Lead, Reads),
-            Self::FinishSetup => ("finish_setup", Setup, Changes),
         }
     }
 
@@ -226,7 +219,6 @@ impl Tool {
             Self::RemoveKeptFile => project_files::remove_spec(),
             Self::AskBot => questions::spec(),
             Self::FactoryOverview => overview::spec(),
-            Self::FinishSetup => setup::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
             Self::SearchFiles => files::search::spec(),
@@ -287,7 +279,6 @@ pub enum OwnCall {
     LeaveNote(LeaveNoteArgs),
     ProjectFile(ProjectFileCall),
     Overview(OverviewArgs),
-    FinishSetup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -358,10 +349,6 @@ impl Call {
             }
             Tool::AskBot => Self::Ask(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
-            Tool::FinishSetup => {
-                no_args(name, arguments)?;
-                Self::Own(OwnCall::FinishSetup)
-            }
         })
     }
 
@@ -403,7 +390,6 @@ impl Call {
                 ProjectFileCall::Remove(_) => Tool::RemoveKeptFile,
             },
             Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
-            Self::Own(OwnCall::FinishSetup) => Tool::FinishSetup,
             Self::Ask(_) => Tool::AskBot,
             Self::Mcp(_) => return None,
         })
@@ -445,7 +431,6 @@ impl Call {
             Self::Own(OwnCall::Overview(o)) => {
                 Cow::Borrowed(o.part.map_or("", crate::context::overview::Part::name))
             }
-            Self::Own(OwnCall::FinishSetup) => Cow::Borrowed(""),
             Self::Ask(q) => Cow::Owned(format!(
                 "{}: {}",
                 q.bot.trim().trim_start_matches('@'),
@@ -525,8 +510,6 @@ pub enum Write {
     ProjectFile(Box<project_files::FileWrite>),
     /// The answer to a question, from the run (its id) it started.
     Answer(String),
-    /// A bot's setup said done; boxed, as it carries the bots to offer.
-    Setup(Box<crate::setups::Finished>),
 }
 
 impl Outcome {
@@ -763,11 +746,11 @@ mod tests {
         );
         for none in ["", "{}"] {
             assert!(matches!(
-                Call::parse("finish_setup", none),
-                Ok(Call::Own(OwnCall::FinishSetup))
+                Call::parse("list_kept_files", none),
+                Ok(Call::Own(OwnCall::ProjectFile(ProjectFileCall::List)))
             ));
         }
-        let extra = Call::parse("finish_setup", r#"{"done":true}"#).unwrap_err();
+        let extra = Call::parse("list_kept_files", r#"{"done":true}"#).unwrap_err();
         assert!(extra.contains("takes no arguments, not `done`"), "{extra}");
         // A project's file is the run's own project's: none can be named.
         for (tool, args) in [

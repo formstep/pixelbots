@@ -15,11 +15,13 @@ pub async fn validate(p: PathParams) -> ValidateResult {
             ok: true,
             factory: Some(f.id().to_string()),
             issues: Vec::new(),
+            ignored: f.ignored().into_iter().map(to_proto).collect(),
         },
         Ok(Err(issues)) => ValidateResult {
             ok: false,
             factory: None,
             issues: issues.into_iter().map(to_proto).collect(),
+            ignored: Vec::new(),
         },
         Err(e) => ValidateResult {
             ok: false,
@@ -28,6 +30,7 @@ pub async fn validate(p: PathParams) -> ValidateResult {
                 file: String::new(),
                 message: format!("validation crashed: {e}"),
             }],
+            ignored: Vec::new(),
         },
     }
 }

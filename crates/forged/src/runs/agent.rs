@@ -29,7 +29,6 @@ use crate::platform::sandbox::Sandbox;
 use crate::reader::Reach;
 use crate::redaction;
 use crate::rpc;
-use crate::setups;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{
     self, Access, Call, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
@@ -535,7 +534,6 @@ impl Agent {
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
-                    Some(Write::Setup(f)) => crate::setups::finish(tx, f)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
                         (said, worked)
@@ -618,10 +616,6 @@ impl Agent {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
-        let in_setup = self.in_setup().await?;
-        let candidate = self.setup_candidate();
-        let held = self.host.store.read(move |c| setups::holds(c, &candidate));
-        let only_reads_files = held.await?;
         let projects = self.host.projects();
         let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
@@ -631,11 +625,9 @@ impl Agent {
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
-                Access::Own => true,
-                Access::ProjectFiles => !(only_reads_files && t.side_effect()),
+                Access::Own | Access::ProjectFiles => true,
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
-                Access::Setup => in_setup,
             })
             .filter(|t| tools::answering::refused(self.run.mode, Some(*t)).is_none())
             .map(|t| t.spec(columns))
@@ -656,32 +648,6 @@ impl Agent {
         Ok(specs)
     }
 
-    /// Whether this run is part of its bot's open setup (ADR 23), which
-    /// offers it `finish_setup`.
-    async fn in_setup(&self) -> Result<bool, StoreError> {
-        if !self.may_be_setup() {
-            return Ok(false);
-        }
-        let bot = self.run.bot.clone();
-        self.host
-            .store
-            .read(move |c| setups::open_for(c, &bot))
-            .await
-    }
-
-    fn may_be_setup(&self) -> bool {
-        setups::may_be_part(self.loaded.factory.team(), &self.run)
-    }
-
-    /// This run, to ask whether a setup [`setups::holds`] it.
-    fn setup_candidate(&self) -> setups::Candidate {
-        setups::Candidate {
-            bot: self.run.bot.clone(),
-            run_id: self.run.id.clone(),
-            may_be_part: self.may_be_setup(),
-        }
-    }
-
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, save a memory,
     /// read or write its project's files, or look over the factory it leads.
@@ -691,17 +657,6 @@ impl Agent {
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
-            }
-            OwnCall::FinishSetup => {
-                return tools::setup::finish(setups::Finished {
-                    bot: self.run.bot.clone(),
-                    run_id: self.run.id.clone(),
-                    run_number: self.run.number,
-                    channel: self.run.channel.clone(),
-                    may_be_part: self.may_be_setup(),
-                    have: setups::with_setup(&self.loaded.factory),
-                    notice_id: self.daemon.ids.new_uuid().to_string(),
-                });
             }
             OwnCall::LeaveNote(args) => {
                 let secrets = self.secrets().await;

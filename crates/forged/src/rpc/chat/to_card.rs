@@ -57,8 +57,7 @@ pub(super) async fn goes(
     if Place::card_of(channel).is_some() {
         return Ok(stays);
     }
-    let (Some(bot), &[number]) = (only_named(factory, channel, text, asked), &*card_refs(text))
-    else {
+    let (Some(bot), &[number]) = (only_named(factory, text, asked), &*card_refs(text)) else {
         return Ok(stays);
     };
     Ok(match would(host, starter, number, bot).await? {
@@ -89,14 +88,8 @@ pub(super) async fn would(
     host.store.read(read).await
 }
 
-/// The one bot `text` names, by its name or by standing in its chat; not one
-/// that only answers there what's for nobody.
-fn only_named<'a>(
-    factory: &Factory,
-    channel: &str,
-    text: &str,
-    asked: &'a Asked,
-) -> Option<&'a str> {
+/// The one bot `text` names; not one that only answers what's for nobody.
+fn only_named<'a>(factory: &Factory, text: &str, asked: &'a Asked) -> Option<&'a str> {
     let [bot] = asked.bots.as_slice() else {
         return None;
     };
@@ -105,8 +98,7 @@ fn only_named<'a>(
         let called = factory.team().called(name, |_| false);
         called.is_some_and(|id| id.as_str() == bot)
     };
-    let named = Place::read(channel) == Some(Place::Bot(bot)) || mentions(text).iter().any(called);
-    (alone && named).then_some(bot)
+    (alone && mentions(text).iter().any(called)).then_some(bot)
 }
 
 /// What came of your message besides being written down.
