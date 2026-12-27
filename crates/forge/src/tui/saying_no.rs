@@ -7,10 +7,12 @@
 //! What you write is only ever an answer to that ask. If it goes meanwhile,
 //! `⏎` sends nothing, and once you leave, your words stand in a line where it
 //! stood. Left or refused while it still asks, they're there again at the
-//! next `n`.
+//! next `n`. Where forged may have taken the no, they're never for another
+//! ask than its own.
 
-use super::app::{App, Composer, Effect, Focus, Request, Screen};
+use super::app::{App, Composer, Connection, Effect, Focus, Request, Screen};
 use super::board::Listed;
+use super::messages::Place;
 use super::not_done::whether_done;
 use super::page_prompt::{Said, Written};
 use super::waiting::Item;
@@ -50,6 +52,8 @@ enum Fate {
     NotSent,
     /// The connection ended before it could say.
     InDoubt,
+    /// The same, and its ask went since, as it does once it's answered.
+    AskWent,
 }
 
 impl Fate {
@@ -57,7 +61,42 @@ impl Fate {
     fn said(self, what: String) -> Said {
         match self {
             Self::NotSent => Said::Refused(what),
-            Self::InDoubt => Said::InDoubt(what),
+            Self::InDoubt | Self::AskWent => Said::InDoubt(what),
+        }
+    }
+
+    /// What's said of it after its name.
+    fn of_it(self) -> &'static str {
+        match self {
+            Self::NotSent => "wasn't sent",
+            Self::InDoubt => "may not have arrived",
+            Self::AskWent => "may have arrived",
+        }
+    }
+
+    /// The same where there's no name before it.
+    fn alone(self) -> &'static str {
+        match self {
+            Self::NotSent => "not sent",
+            Self::InDoubt | Self::AskWent => self.of_it(),
+        }
+    }
+
+    /// The same as a sentence, in the line that has the words.
+    fn in_a_line(self, to: &NoTo) -> String {
+        match self {
+            Self::NotSent => format!("{} {}", to.in_a_sentence().0, self.of_it()),
+            Self::InDoubt | Self::AskWent => {
+                format!("Forge doesn't know whether {} arrived", to.name())
+            }
+        }
+    }
+
+    /// Why it's yours again, over the words in the prompt.
+    fn over_the_words(self, why: &str) -> String {
+        match self {
+            Self::NotSent => why.into(),
+            Self::InDoubt | Self::AskWent => format!("{}: {why}", self.of_it()),
         }
     }
 }
@@ -223,8 +262,10 @@ impl App {
     /// The ask of `no` is gone: its words stand where it stood, and the
     /// prompt's rule says so where that's out of view.
     pub(super) fn words_went(&mut self, no: &No) {
-        let place = self.say_what_was_written(no, Fate::NotSent);
-        self.page_prompt.words_went = Some((place, Written::Words));
+        let gone = format!("{} is gone", no.to.in_a_sentence().1);
+        let place = self.say_what_was_written(no, Fate::NotSent, &gone);
+        let what = Written::Words;
+        self.words_went = Some((place.clone(), Said::Moved { what, place }));
     }
 
     /// The asks were listed: what you're writing is for the one that came in
@@ -251,20 +292,44 @@ impl App {
 
     /// The connection ended before forged's answer to `no`, and why. Whether
     /// its ask is still there shows once the asks are listed again: your
-    /// words wait for that.
+    /// words wait for that, if a list may come.
     pub(super) fn no_in_doubt(&mut self, no: No, why: String) -> Vec<Effect> {
-        let name = no.to.name();
-        let ended = why.trim_end_matches('.');
-        let says = format!("{name} may not have arrived: {ended}");
-        self.say_on_page(Said::InDoubt(says));
+        let fate = Fate::InDoubt;
+        let says = format!("{} {}: {}", no.to.name(), fate.of_it(), ended(&why));
+        self.say_on_page(fate.said(says));
         self.asks.doubt(no, why);
+        self.settle_doubts_unlisted();
         Vec::new()
     }
 
-    /// The asks were listed: what's known now of the nos in doubt.
+    /// The asks were listed: what's known now of the nos in doubt. Under
+    /// another number the ask may be there because the no arrived, so its
+    /// words aren't for that one.
     pub(super) fn settle_doubts(&mut self) {
         for (no, why) in self.asks.take_doubts() {
-            self.no_came_back(no, &why, Fate::InDoubt);
+            if self.asks.get(no.to.id).is_some() {
+                self.no_came_back(no, &why, Fate::InDoubt);
+            } else if self.asks.still(&no.to).is_some() {
+                self.set_down(&no, Fate::AskWent, "there's a new ask");
+            } else {
+                let gone = format!("{} is gone", no.to.in_a_sentence().1);
+                self.set_down(&no, Fate::AskWent, &gone);
+            }
+        }
+    }
+
+    /// The nos in doubt where forged answers and lists no asks: nothing more
+    /// will be known of them here, so their words don't wait for it.
+    pub(super) fn settle_doubts_unlisted(&mut self) {
+        let listed = match self.connection {
+            Connection::Connecting | Connection::Connected { .. } | Connection::Lost => true,
+            Connection::AnotherVersion | Connection::NoFactory | Connection::Refused(_) => false,
+        };
+        if listed {
+            return;
+        }
+        for (no, why) in self.asks.take_doubts() {
+            self.set_down(&no, Fate::InDoubt, ended(&why));
         }
     }
 
@@ -273,39 +338,40 @@ impl App {
     /// said where you are and where that stands.
     fn no_came_back(&mut self, no: No, why: &str, fate: Fate) {
         self.asks.refused(no.to.id);
-        let why = why.trim_end_matches('.');
+        let why = ended(why);
         let (whole, its_ask) = no.to.in_a_sentence();
-        let name = no.to.name();
         let Some(ask) = self.asks.still(&no.to).map(|ask| ask.id) else {
-            let place = self.say_what_was_written(&no, fate);
-            // The place first: a narrow window cuts the reason.
-            let says = match (fate, self.shows(&place)) {
-                (Fate::NotSent, true) => format!("{name} wasn't sent"),
-                (Fate::NotSent, false) => format!("not sent, your words are {}", at_place(&place)),
-                (Fate::InDoubt, true) => format!("{name} may have arrived"),
-                (Fate::InDoubt, false) => {
-                    format!("may have arrived, your words are {}", at_place(&place))
-                }
-            };
-            return self.say_on_page(fate.said(format!("{says}: {its_ask} is gone")));
+            return self.set_down(&no, fate, &format!("{its_ask} is gone"));
         };
+        let name = no.to.name();
         let waits = self.asks.was_said_last(no.to.id) && self.goes_to_ask(ask);
         let place = self.place_of(&no.to);
         self.asks.keep_words(no);
         if waits {
             self.say_no(ask);
-            self.say_on_page(match fate {
-                Fate::NotSent => fate.said(why.into()),
-                Fate::InDoubt => fate.said(format!("may not have arrived: {why}")),
-            });
+            self.say_on_page(fate.said(fate.over_the_words(why)));
         } else {
-            let didnt = match fate {
-                Fate::NotSent => "wasn't sent",
-                Fate::InDoubt => "may not have arrived",
-            };
-            self.say_on_page(fate.said(format!("{name} {didnt}: {why}")));
+            let of_it = fate.of_it();
+            self.say_on_page(fate.said(format!("{name} {of_it}: {why}")));
             let there = format!("Your words are there when you press n on {its_ask}.");
-            self.note_in(place, &format!("{whole} {didnt}: {why}. {there}"));
+            self.note_in(place, &format!("{whole} {of_it}: {why}. {there}"));
+        }
+    }
+
+    /// `no` has no ask to go back to, and `why`: its words stand where that
+    /// stood, and the prompt's rule says what's known.
+    fn set_down(&mut self, no: &No, fate: Fate, why: &str) {
+        let place = self.say_what_was_written(no, fate, why);
+        // The place first: a narrow window cuts the reason.
+        let at = at_place(&place);
+        let away = format!("{}, your words are {at}: {why}", fate.alone());
+        if self.connection == Connection::NoFactory {
+            // There's no prompt to say it until there's a factory.
+            self.words_went = Some((place, fate.said(away)));
+        } else if self.shows(&place) {
+            self.say_on_page(fate.said(format!("{} {}: {why}", no.to.name(), fate.of_it())));
+        } else {
+            self.say_on_page(fate.said(away));
         }
     }
 
@@ -317,24 +383,31 @@ impl App {
         self.card().is_some_and(|ask| ask.id == id)
     }
 
-    /// The words of `no`, whose ask is gone, in a line where it stood: the
-    /// place that's in.
-    fn say_what_was_written(&mut self, no: &No, fate: Fate) -> String {
-        let (whole, its_ask) = no.to.in_a_sentence();
+    /// The words of `no` in a line where its ask stood, with what's known of
+    /// it and `why`: the place that's in.
+    fn say_what_was_written(&mut self, no: &No, fate: Fate, why: &str) -> String {
         let place = self.place_of(&no.to);
-        let words = no.words.trim();
-        let what = match fate {
-            Fate::NotSent => format!("{whole} wasn't sent"),
-            Fate::InDoubt => format!("Forge doesn't know whether {} arrived", no.to.name()),
-        };
-        let says = format!("{what}: {its_ask} is gone. You wrote: {words}");
-        self.note_in(place.clone(), &says);
+        let (what, words) = (fate.in_a_line(&no.to), no.words.trim());
+        self.note_in(place.clone(), &format!("{what}: {why}. You wrote: {words}"));
+        if self.connection == Connection::NoFactory {
+            // The form over the chat goes once there's a factory, and the
+            // line is in view then.
+            if self.current == place {
+                self.place = Place::Newest;
+            } else {
+                self.places.remove(&place);
+            }
+        }
         place
     }
 
     /// Where the ask of `to` stands or stood, or the factory's chat if that's
-    /// a card or a project that isn't there any more.
+    /// a card or a project that isn't there any more. Without a factory none
+    /// is.
     fn place_of(&self, to: &NoTo) -> String {
+        if self.connection == Connection::NoFactory {
+            return LEAD_CHAT.into();
+        }
         let known = matches!(self.board.listed, Listed::Here);
         let card_gone = |card| known && self.board.project_of(card).is_none();
         let gone = card_of(&to.place).is_some_and(card_gone);
@@ -361,6 +434,11 @@ impl App {
             _ => format!("{no}: {bot} {goes_on}, the others aren't started"),
         })
     }
+}
+
+/// `why` as the end of a sentence that goes on after it.
+fn ended(why: &str) -> &str {
+    why.trim_end_matches('.')
 }
 
 #[cfg(test)]

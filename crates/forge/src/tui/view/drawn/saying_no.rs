@@ -7,7 +7,7 @@ use crate::tui::app::{App, Msg};
 use crate::tui::card_page::tests::{BIG, SMALL, Size, resize};
 use crate::tui::keys::asks::tests::settle;
 use crate::tui::keys::tests::{press, run, type_text};
-use crate::tui::not_done::tests::waiting;
+use crate::tui::not_done::tests::{done_ask, waiting};
 use crate::tui::saying_no::tests::{
     cut_off, in_a_chat, on_a_card, on_waiting, refused, with_a_draft, written,
 };
@@ -153,6 +153,24 @@ Your no to developer wasn't sent: its ask is gone.
             app
         },
         "── ! your no to developer may have arrived: its ask is gone ──",
+    ),
+    (
+        "Cut off, and another version of Forge runs",
+        || {
+            let mut app = cut_off(on_waiting());
+            app.update(Msg::AnotherVersion);
+            app
+        },
+        "── ! may not have arrived, your words are on #80: forged closed the connecti… ──",
+    ),
+    (
+        "Cut off, and the card is asked about anew, on Waiting",
+        || {
+            let mut app = cut_off(waiting());
+            app.update(Msg::Asks(vec![done_ask(32)]));
+            app
+        },
+        "── ! may have arrived, your words are on #80: there's a new ask ──",
     ),
     (
         "While a run goes on there",

@@ -150,10 +150,6 @@ pub struct PagePrompt {
     /// What came of the last `⏎`, and what the composer held then: it's
     /// said until you write.
     said: Option<(Said, String)>,
-    /// Where the words of a no went, its ask being gone, and whether a draft
-    /// went there with them: kept until you're where you go, when the rule
-    /// says it unless that's there.
-    pub(super) words_went: Option<(String, Written)>,
     /// The message you confirmed last and what it was to do, until forged
     /// says what it did.
     confirmed: Option<(Outgoing, Plan)>,
@@ -286,14 +282,10 @@ impl App {
     }
 
     /// Another screen shows: what was said on the last one goes, and a
-    /// message being confirmed there is a draft again. Where the words of a
-    /// no went is yet to be said.
+    /// message being confirmed there is a draft again.
     pub(super) fn left_page(&mut self) {
         self.leave_no();
-        self.page_prompt = PagePrompt {
-            words_went: self.page_prompt.words_went.take(),
-            ..PagePrompt::default()
-        };
+        self.page_prompt = PagePrompt::default();
         self.composer.unconfirm();
     }
 
@@ -316,9 +308,14 @@ impl App {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
         }
-        let went = self.page_prompt.words_went.take();
-        if let Some((place, what)) = went.filter(|(place, _)| !self.shows(place)) {
-            self.say_on_page(Said::Moved { what, place });
+        // While you write another no the rule is that one's, and without a
+        // factory no page has one.
+        if self.no_to().is_some() || self.connection == Connection::NoFactory {
+            return;
+        }
+        let went = self.words_went.take();
+        if let Some((_, says)) = went.filter(|(place, _)| !self.shows(place)) {
+            self.say_on_page(says);
         }
     }
 

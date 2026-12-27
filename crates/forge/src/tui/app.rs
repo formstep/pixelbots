@@ -29,7 +29,7 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
-use super::page_prompt::{About, PagePrompt};
+use super::page_prompt::{About, PagePrompt, Said};
 use super::panes::Panes;
 use super::project_files::ProjectFiles;
 use super::projects::Projects;
@@ -130,6 +130,10 @@ pub struct App {
     pub(super) drafts: Drafts,
     /// What the prompt under a page keeps besides what you write.
     pub(super) page_prompt: PagePrompt,
+    /// Where the words of a no went that has no ask any more, and what the
+    /// prompt's rule says of it, unless that place is in view: kept until
+    /// it's said.
+    pub(super) words_went: Option<(String, Said)>,
     /// Whether you've hidden the prompt: then it's drawn only while you
     /// write in it or it has something to say.
     pub prompt_off: bool,
@@ -231,6 +235,7 @@ impl Default for App {
             composer: Composer::default(),
             drafts: Drafts::default(),
             page_prompt: PagePrompt::default(),
+            words_went: None,
             prompt_off: false,
             recalled: None,
             place: Place::default(),
@@ -446,6 +451,7 @@ impl App {
             self.note(why);
         }
         self.connection = connection;
+        self.settle_doubts_unlisted();
         Vec::new()
     }
 

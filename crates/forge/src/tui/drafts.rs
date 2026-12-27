@@ -96,7 +96,7 @@ impl App {
         for (of, on, text) in moves {
             self.drafts.kept.remove(&of);
             // What's said of those names this one with them.
-            if let Some((place, what)) = &mut self.page_prompt.words_went
+            if let Some((_, Said::Moved { what, place })) = &mut self.words_went
                 && *place == on.place
             {
                 *what = Written::WordsAndDraft;

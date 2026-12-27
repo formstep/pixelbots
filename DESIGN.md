@@ -226,13 +226,14 @@ column, so nothing a bot wrote starts a row where a name does.
   screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
   a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
   write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
-  your words in a line where it stood. On Waiting, where that line isn't in view, the rule says where:
+  your words in a line where it stood. Wherever that line isn't in view, the rule says where:
   "your words are on #80".
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why
   it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in the factory's
-  chat: can't reach forged`). A message that goes to a card names it first: `goes to #80, and starts developer`,
+  chat: can't reach forged`), or `!` in coral where Forge can't know whether your no arrived (`! may have
+  arrived, your words are on #80: its ask is gone`). A message that goes to a card names it first: `goes to #80, and starts developer`,
   `… starts its workflow` or `… waits there until its work ends`. Once sent, in the chat too, the
   rule says `its answer is on #80`, and the number opens the card. The keys and the wording give way
   before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only

@@ -122,6 +122,7 @@ impl App {
     /// one: what you've written stays.
     pub(super) fn no_factory(&mut self, here: Here) -> Vec<Effect> {
         self.connection = Connection::NoFactory;
+        self.settle_doubts_unlisted();
         self.new_factory
             .get_or_insert_with(|| NewFactory::new(here));
         Vec::new()

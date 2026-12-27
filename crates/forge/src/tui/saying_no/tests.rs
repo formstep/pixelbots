@@ -1,5 +1,8 @@
 //! `n`, what you write then, and what comes of it: on a permission ask and
-//! on whether a card is done, wherever the ask is.
+//! on whether a card is done, wherever the ask is. A no that forged refuses,
+//! or that's cut off, is `came_back`'s.
+
+mod came_back;
 
 use super::*;
 use crate::tui::app::{CARD_SETTLE, Msg};
@@ -120,6 +123,25 @@ pub(crate) fn refused(app: &mut App, sent: Vec<Effect>, why: &str) {
         no,
         why: why.into(),
     });
+}
+
+/// `app` after `⏎` on a no with [`WHY`], and what it hears if the connection
+/// ends before forged's answer.
+fn unanswered(app: App) -> (App, Msg) {
+    let mut app = written(app, WHY);
+    let mut sent = press(&mut app, KeyCode::Enter).into_iter();
+    let Some(Effect::Request(Request::SayNo { no, .. })) = sent.next() else {
+        panic!("no no was sent");
+    };
+    let why = "forged closed the connection".to_string();
+    (app, Msg::NoInDoubt { no, why })
+}
+
+/// `app` once it has heard that.
+pub(crate) fn cut_off(app: App) -> App {
+    let (mut app, cut) = unanswered(app);
+    app.update(cut);
+    app
 }
 
 #[test]
@@ -519,24 +541,6 @@ fn on_waiting_the_card_asked_about_anew_stays_lit() {
     assert!(no_with(&sent, 32, "the header"), "{sent:?}");
 }
 
-/// It changed as your no was on its way, and another ask is lit by then.
-#[test]
-fn refused_as_the_card_is_asked_about_anew_the_words_are_for_that() {
-    let mut app = written(two_waiting(), "the header");
-    let sent = press(&mut app, KeyCode::Enter);
-    let anew = vec![ask(7, "#80", "ls", &["ls"]), done_ask(32)];
-    show(&mut app, anew);
-    app.pick_item(Item::Ask(7));
-    refused(&mut app, sent, "#80 has changed since you were asked");
-    assert_eq!(app.waiting_selected(), Some(Item::Ask(32)));
-    assert_eq!(app.no_to().map(|to| to.id), Some(32));
-    assert_eq!(app.composer.text(), "the header");
-    assert_shows(&app, "× #80 has changed since you were asked");
-    settle(&mut app);
-    let sent = press(&mut app, KeyCode::Enter);
-    assert!(no_with(&sent, 32, "the header"), "{sent:?}");
-}
-
 /// The words are for the ask they were begun on, not the one you click.
 #[test]
 fn a_click_on_another_ask_leaves_the_words_with_theirs() {
@@ -567,82 +571,6 @@ fn another_ask_of_the_same_bot_isnt_the_same_ask() {
     let app = written(app, "");
     assert_eq!(app.no_to().map(|to| to.id), Some(8));
     assert_eq!(app.composer.text(), "", "nor are its words there");
-}
-
-/// Refused with no key pressed since: you're back where you wrote it.
-#[test]
-fn words_forged_refuses_are_in_the_prompt_again() {
-    for (at, there, id) in PLACES {
-        let mut app = written(there(), WHY);
-        let sent = press(&mut app, KeyCode::Enter);
-        refused(&mut app, sent, "forged is busy.");
-        assert_eq!(app.composer.text(), WHY, "{at}");
-        assert_eq!(app.no_to().map(|to| to.id), Some(id), "{at}");
-        assert_shows(&app, "× forged is busy ");
-        settle(&mut app);
-        let sent = press(&mut app, KeyCode::Enter);
-        assert!(no_with(&sent, id, WHY), "{at}: {sent:?}");
-    }
-}
-
-/// You went on meanwhile: what you write now stays, and you're told where
-/// the words are.
-#[test]
-fn refused_after_you_went_on_the_words_wait_with_the_ask() {
-    for (there, id, whose) in [
-        (on_a_card as fn() -> App, 7, "no to developer"),
-        (done::asked, 31, "\"not yet\" on #80"),
-    ] {
-        let mut app = written(there(), WHY);
-        let sent = press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Tab);
-        type_text(&mut app, "also");
-        refused(&mut app, sent, "forged is busy.");
-        assert_eq!((app.no_to(), app.composer.text()), (None, "also"));
-        assert_shows(&app, &format!("× your {whose} wasn't sent: forged is busy"));
-        let line = said_in(&app, "#80");
-        let its = if id == 7 { "its ask" } else { "the ask" };
-        let there = format!("Your words are there when you press n on {its}.");
-        let says = format!("Your {whose} wasn't sent: forged is busy. {there}");
-        assert_eq!(line, says);
-        app.open_waiting();
-        settle(&mut app);
-        assert_eq!(written(app, "").composer.text(), WHY);
-    }
-}
-
-/// A click or a paste is going on too.
-#[test]
-fn refused_after_a_click_or_a_paste_the_keys_stay_where_they_are() {
-    let went_on: [Done; 2] = [
-        ("a click", |app| {
-            drop(click_on(app, "what it asks for is above"));
-        }),
-        ("a paste", |app| drop(app.paste("x"))),
-    ];
-    for (how, go_on) in went_on {
-        let mut app = written(on_a_card(), WHY);
-        let sent = press(&mut app, KeyCode::Enter);
-        go_on(&mut app);
-        refused(&mut app, sent, "forged is busy");
-        assert_eq!(app.no_to(), None, "{how}");
-        assert!(said_in(&app, "#80").contains("Your words are there"));
-    }
-}
-
-/// Another terminal or the phone was first.
-#[test]
-fn refused_as_its_ask_is_gone_the_words_stand_where_it_stood() {
-    for (at, there, _) in PLACES {
-        let mut app = written(there(), WHY);
-        let sent = press(&mut app, KeyCode::Enter);
-        app.update(Msg::Asks(Vec::new()));
-        refused(&mut app, sent, "it was answered already");
-        assert_eq!((app.no_to(), app.composer.text()), (None, ""), "{at}");
-        let place = if at.ends_with("chat") { "shop" } else { "#80" };
-        let line = said_in(&app, place);
-        assert!(line.contains("is gone. You wrote: use the test"), "{line}");
-    }
 }
 
 /// `app` on Waiting, with a message to who asks begun and left there.
@@ -777,33 +705,6 @@ fn of_two_places_the_rule_names_the_one_of_the_words_and_the_last() {
     assert!(said_in(&app, "shop").ends_with("You wrote: two"));
 }
 
-/// The place comes first, so a narrow window cuts the reason.
-#[test]
-fn refused_as_its_ask_is_gone_the_rule_says_where_the_words_are() {
-    for (there, at, why) in ON_WAITING {
-        let says = format!("× not sent, your words are {at}: {why}");
-        for start in [there(), with_a_draft(there())] {
-            let mut app = written(start, WHY);
-            let sent = press(&mut app, KeyCode::Enter);
-            app.update(Msg::Asks(Vec::new()));
-            refused(&mut app, sent, "it was answered already");
-            assert_rule(&app, &says);
-        }
-        // Every page without messages says it.
-        let mut app = written(there(), WHY);
-        let sent = press(&mut app, KeyCode::Enter);
-        app.go_to_bot("developer", View::Work);
-        app.update(Msg::Asks(Vec::new()));
-        refused(&mut app, sent, "it was answered already");
-        assert_shows(&app, &says);
-    }
-    let mut app = written(on_a_card(), WHY);
-    let sent = press(&mut app, KeyCode::Enter);
-    app.update(Msg::Asks(Vec::new()));
-    refused(&mut app, sent, "it was answered already");
-    assert_shows(&app, "× your no to developer wasn't sent: its ask is gone");
-}
-
 /// Going to another page is a way to leave too, and so is having gone there
 /// before the ask did.
 #[test]
@@ -869,102 +770,6 @@ fn where_you_go_to_the_line_itself_the_rule_says_nothing_of_it() {
     app.go_to_chat("shop", Focus::Typing);
     app.update(Msg::Tick);
     assert_eq!(app.page_said(), None);
-}
-
-/// A chat or a card is on screen, and not the one with the line.
-#[test]
-fn refused_in_another_chat_or_card_the_rule_says_where_the_words_are() {
-    let places: [Done; 2] = [
-        ("the factory's chat", |app| {
-            app.go_to_chat(LEAD_CHAT, Focus::Typing);
-        }),
-        ("another card", |app| drop(app.show_card("shop", 83))),
-    ];
-    for (place, go) in places {
-        for (there, at, why) in ON_WAITING {
-            let mut app = written(there(), WHY);
-            let sent = press(&mut app, KeyCode::Enter);
-            go(&mut app);
-            app.update(Msg::Asks(Vec::new()));
-            refused(&mut app, sent, "it was answered already");
-            assert!(app.shows_a_place(), "{place}");
-            assert_shows(&app, &format!("× not sent, your words are {at}: {why}"));
-        }
-    }
-}
-
-/// `app` after `⏎` on a no with [`WHY`], the connection ending before forged's
-/// answer.
-pub(crate) fn cut_off(app: App) -> App {
-    let mut app = written(app, WHY);
-    let mut sent = press(&mut app, KeyCode::Enter).into_iter();
-    let Some(Effect::Request(Request::SayNo { no, .. })) = sent.next() else {
-        panic!("no no was sent");
-    };
-    let why = "forged closed the connection".to_string();
-    app.update(Msg::NoInDoubt { no, why });
-    app
-}
-
-/// Nothing says it wasn't sent: forged may have taken it.
-#[test]
-fn cut_off_before_the_answer_it_may_have_arrived() {
-    for (at, there, id) in PLACES {
-        let (whose, its) = if id == 7 {
-            ("no to developer", "its ask")
-        } else {
-            ("\"not yet\" on #80", "the ask")
-        };
-        let place = if at == "a permission in a chat" {
-            "shop"
-        } else {
-            "#80"
-        };
-        let says = "may not have arrived: forged closed the connection";
-        let asked: Vec<ApprovalInfo> = there().asks.iter().cloned().collect();
-        let cut = || {
-            let app = cut_off(there());
-            assert_shows(&app, &format!("! your {whose} {says}"));
-            assert_eq!(app.no_to(), None, "{at}: until the asks are listed");
-            app
-        };
-
-        // It still asks, and you've done nothing since.
-        let mut app = cut();
-        show(&mut app, asked.clone());
-        assert_eq!(app.composer.text(), WHY, "{at}");
-        assert_shows(&app, "! may not have arrived: forged closed");
-        let sent = press(&mut app, KeyCode::Enter);
-        assert!(no_with(&sent, id, WHY), "{at}: {sent:?}");
-
-        // The same, and you went on.
-        let mut app = cut();
-        press(&mut app, KeyCode::PageUp);
-        show(&mut app, asked);
-        assert_eq!(app.no_to(), None, "{at}");
-        let there = format!("Your words are there when you press n on {its}.");
-        let line = format!("Your {whose} {says}. {there}");
-        assert_eq!(said_in(&app, place), line, "{at}");
-        settle(&mut app);
-        assert_eq!(written(app, "").composer.text(), WHY, "{at}");
-
-        // It's gone.
-        let mut app = cut();
-        app.update(Msg::Asks(Vec::new()));
-        let line = format!("Forge doesn't know whether your {whose} arrived: {its} is gone.");
-        let line = format!("{line} You wrote: {WHY}");
-        assert_eq!(said_in(&app, place), line, "{at}");
-        let rule = if app.shows(place) {
-            format!("! your {whose} may have arrived: {its} is gone")
-        } else {
-            format!("! may have arrived, your words are on #80: {its} is gone")
-        };
-        assert_shows(&app, &rule);
-        assert!(!shown(&app).contains("wasn't sent"), "{at}");
-        let lines = app.logs[place].entries.len();
-        app.update(Msg::Asks(Vec::new()));
-        assert_eq!(app.logs[place].entries.len(), lines, "{at}: once");
-    }
 }
 
 /// Neither its card nor its project is there to say it in.

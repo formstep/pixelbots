@@ -136,7 +136,7 @@ impl Asks {
     }
 
     /// The nos in doubt, now that a new list says of each whether it's still
-    /// asked.
+    /// asked, or that none will come.
     pub fn take_doubts(&mut self) -> Vec<(No, String)> {
         std::mem::take(&mut self.in_doubt)
     }
