@@ -7,6 +7,8 @@
 mod awaited;
 #[path = "harness/calls.rs"]
 mod calls;
+#[path = "harness/clock.rs"]
+mod clock;
 #[path = "harness/model.rs"]
 mod model;
 
@@ -20,20 +22,20 @@ pub use calls::{
     not_done, permission, post, project_of, projects, refusal, reload, resolve, restore, rpc,
     run_detail, runs, snapshots, stored_asks, tainted, trust, works_in,
 };
+pub use clock::Ahead;
 pub use model::{
     all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
     tool_results, writes,
 };
 
 use forge::Client;
-use forge_core::{Clock, SystemClock};
+use forge_core::Clock;
 use forge_llm::{FakeModel, FakeTurn};
 use forge_proto::{Notification, PathParams, SubscribeParams, SubscribeResult, method};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
@@ -81,24 +83,6 @@ pub const MAC: &str = "test-mac";
 /// The testkit factory's main project: registered without a folder, it's
 /// named after the factory.
 pub const MAIN: &str = "test-factory";
-
-/// The real clock, moved ahead as a Mac's is when it wakes: timers didn't
-/// go on meanwhile.
-#[derive(Debug, Default)]
-pub struct Ahead(AtomicI64);
-
-impl Ahead {
-    pub fn sleep(&self, time: Duration) {
-        let ms = i64::try_from(time.as_millis()).expect("a short sleep");
-        self.0.fetch_add(ms, Ordering::SeqCst);
-    }
-}
-
-impl Clock for Ahead {
-    fn now_ms(&self) -> i64 {
-        SystemClock.now_ms() + self.0.load(Ordering::SeqCst)
-    }
-}
 
 impl Daemon {
     /// A daemon serving the testkit factory, with `turns` scripted.
@@ -213,10 +197,16 @@ impl Daemon {
             forged::DaemonConfig {
                 claude: Some(env!("CARGO_BIN_EXE_forge-fake-claude").into()),
                 bridge: env!("CARGO_BIN_EXE_forged").into(),
-                session_env: [("FORGE_FAKE_MODEL".into(), model.display().to_string())]
-                    .into_iter()
-                    .chain(self.session_env.iter().cloned())
-                    .collect(),
+                session_env: [
+                    ("FORGE_FAKE_MODEL".into(), model.display().to_string()),
+                    (
+                        "FORGE_FAKE_CLOCK".into(),
+                        self.clock.for_sessions().display().to_string(),
+                    ),
+                ]
+                .into_iter()
+                .chain(self.session_env.iter().cloned())
+                .collect(),
                 starts_within: self.starts_within,
                 limits_within: self.limits_within,
                 login_env: Some(login_env),

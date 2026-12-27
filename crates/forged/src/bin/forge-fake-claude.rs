@@ -13,6 +13,8 @@
 //!
 //! What it says to `/usage` is in [`usage`].
 
+#[path = "forge-fake-claude/clock.rs"]
+mod clock;
 #[path = "forge-fake-claude/usage.rs"]
 mod usage;
 
@@ -485,7 +487,7 @@ impl Session {
                 "session_id": self.id,
                 "rate_limit_info": {
                     "status": "rejected",
-                    "resetsAt": now_s() + 3600,
+                    "resetsAt": clock::now_s() + 3600,
                     "rateLimitType": "five_hour",
                 },
             }));
@@ -523,13 +525,6 @@ fn image_line(block: &Value) -> String {
         Some(Ok(bytes)) => format!("[image {mime}, {} bytes]", bytes.len()),
         _ => format!("[image {mime} that doesn't decode]"),
     }
-}
-
-fn now_s() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default()
 }
 
 /// A call's arguments as the model wrote them: JSON, or the text itself if
