@@ -3,27 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: a card whose bot asks you, with a fold open</title>
+<title>Forge for iPhone: a fold opened, and an ask's notice</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-title">#61</span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span><span class="bar-title">#85</span><span class="bar-gap"></span></div>
   <div class="edge-top"></div>
   <div class="content newest under-bar above-dock">
-    <div class="place-head card" role="button"><h1 class="headline">Export endpoint GET /orders.csv</h1><p class="meta">In progress · <span class="spark bot-lime" aria-hidden="true">✢</span>developer · then #63 starts</p></div>
+    <div class="place-head card" role="button"><h1 class="headline">Check the file in Excel</h1><p class="meta">In progress · <span class="face f-qa bot-violet" aria-hidden="true"></span>qa</p></div>
     <div class="chat">
       <span class="day">Today</span>
-      <div class="says"><div class="who"><span class="spark bot-lime" aria-hidden="true">✢</span><span class="bot-lime">developer</span> <span class="muted">10:33</span></div><div class="fold" role="button" aria-expanded="true"><i class="sym sym-chevron-down"></i><span>read 2 files, edited 1, ran 1 command, 1 failed</span></div><div class="steps"><span>read <span class="mono">src/export.rs</span></span><span>read <span class="mono">src/orders/query.rs</span></span><span>edit <span class="mono">src/export.rs</span></span><span><span class="bad" role="img" aria-label="failed"><i class="sym sym-xmark"></i></span>run <span class="mono">cargo test export</span></span></div><p>The export read every order into memory first. It streams them now, 500 at a time.</p><p>I'd like to run the whole suite before I call it done.</p></div>
-      <div class="ask-notice" role="button"><i class="sym sym-diamond-fill"></i><span class="words">developer asks to run <span class="mono"><span class="w">cargo</span> <span class="w">test</span> <span class="w">--workspace</span> <span class="w">--locked</span></span></span><i class="sym sym-chevron-right"></i></div>
-      <div class="live"><span></span><span class="text-button stop" role="button"><i class="sym sym-stop-fill"></i>Stop</span></div>
+      <div class="says"><div class="who"><span class="face f-qa bot-violet" aria-hidden="true"></span><span class="bot-violet">qa</span> <span class="muted">10:30</span></div><div class="fold" role="button" aria-expanded="true"><i class="sym ph-caret-down"></i><span>read 2 files, ran 1 command, 1 failed</span></div><div class="steps"><span>read <span class="mono">tests/export.rs</span></span><span>read <span class="mono">fixtures/orders.csv</span></span><span><span class="bad" role="img" aria-label="failed"><i class="sym ph-warning-circle"></i></span>run <span class="mono">cargo test export</span></span></div><p>The file opens in Numbers. For Excel I'd like to run the whole suite first, as its dates come from there.</p></div>
+      <div class="ask-notice" role="button"><i class="sym ph-tray"></i><span class="words">qa asks to run <span class="mono"><span class="w">cargo</span> <span class="w">test</span> <span class="w">--workspace</span> <span class="w">--locked</span></span></span><i class="sym ph-caret-right"></i></div>
+      <div class="live"><span></span><span class="text-button stop" role="button"><i class="sym ph-stop-fill"></i>Stop</span></div>
     </div>
   </div>
   <div class="dock">
-    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to developer">Write to developer</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
-    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Travis"><span class="spark" aria-hidden="true">✹</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to qa">Write to qa</span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym ph-kanban-fill"></i></span><span class="tab" role="button" aria-label="Bots"><span class="face f-developer" aria-hidden="true"></span></span></nav>
   </div>
   <div class="home"></div>
 </div>

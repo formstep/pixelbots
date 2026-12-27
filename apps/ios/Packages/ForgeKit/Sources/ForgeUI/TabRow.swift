@@ -2,63 +2,49 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// What the first tab says of the lead, whose chat it is.
-struct LeadTab: Equatable {
-    /// `Travis`, or what stands for a name.
-    var name = Self.unknown
-    /// None before the lead is known, and in a factory without one: then
-    /// two bubbles stand for the spark.
-    var look: Look?
-    /// Whether it wrote something you haven't seen.
+/// What the tabs say of what's behind them, on every screen that has them.
+struct TabMarks: Equatable {
+    /// How many asks stand on the Waiting tab.
+    var waiting = 0
+    /// Whether something you haven't seen was said in the factory's chat.
     var isNew = false
-
-    /// What it's called alone, until its name is known.
-    static let unknown = "The lead"
 }
 
-extension LeadTab {
+extension TabMarks {
     @MainActor
     init(_ store: FactoryStore?) {
-        guard let store else { return }
-        isNew = store.hasNewsInLeadsChat
-        switch store.leader {
-        case .unknown: break
-        case .nobody: name = "#\(Leader.everyones)"
-        case .bot(let lead):
-            name = inALine(lead.name)
-            look = Sparks(bots: (store.bots.value ?? []).map(\.id))[lead.id]
-        }
+        self.init(
+            waiting: store?.waiting ?? 0, isNew: store?.hasNewsInFactorysChat ?? false)
     }
 }
 
 extension EnvironmentValues {
-    @Entry var leadTab = LeadTab()
+    @Entry var tabMarks = TabMarks()
 }
 
 extension Tabs {
-    /// What a tab is called, by its page's name or by the lead's.
-    func name(_ lead: LeadTab) -> String {
+    /// What its page calls it.
+    var name: LocalizedStringKey {
         switch self {
-        case .lead: lead.name
+        case .waiting: "Waiting"
         case .projects: "Projects"
-        case .factory: "Factory"
+        case .bots: "Bots"
         }
     }
 
-    /// Filled when it's the one in front. The lead's is its spark, once
-    /// that's known.
-    func symbol(isChosen: Bool) -> Symbol {
+    /// Filled when it's the one in front. The bots' is a face, and no symbol.
+    func symbol(isChosen: Bool) -> Symbol? {
         switch self {
-        case .lead: isChosen ? .chatChosen : .chat
+        case .waiting: isChosen ? .asksChosen : .asks
         case .projects: isChosen ? .projectsChosen : .projects
-        case .factory: isChosen ? .factoryChosen : .factory
+        case .bots: nil
         }
     }
 }
 
 struct TabRow: View {
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.leadTab) private var lead
+    @Environment(\.tabMarks) private var marks
 
     var body: some View {
         HStack(spacing: Space.l) {
@@ -66,16 +52,17 @@ struct TabRow: View {
                 button(tab, isChosen: tab == whereabouts.tab)
             }
         }
-        // The capsule doesn't slide.
+        // The capsule doesn't slide, and the count changes at once.
         .animation(nil, value: whereabouts.tab)
+        .animation(nil, value: marks)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
     }
 
     private func button(_ tab: Tabs, isChosen: Bool) -> some View {
-        // What's new in the chat in front is in view.
-        let isNew = tab == .lead && lead.isNew && !isChosen
-        let name = tab.name(lead)
+        // On its own tab the chat's row has the dot.
+        let isNew = tab == .bots && marks.isNew && !isChosen
+        let count = tab == .waiting ? marks.waiting : 0
         return Button {
             whereabouts.tap(tab)
         } label: {
@@ -85,38 +72,53 @@ struct TabRow: View {
                 .background(isChosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .capsule)
                 .overlay(alignment: .topLeading) {
                     if isNew { Unread().offset(Fixed.tabDot) }
+                    if count > 0 { Count(count: count).offset(Fixed.tabCount) }
                 }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: isNew ? "\(name), new messages" : name))
+        .accessibilityLabel(spoken(tab, count: count, isNew: isNew))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityShowsLargeContentViewer {
-            if tab == .lead, let look = lead.look {
-                Text(verbatim: "\(look.center) \(name)")
-            } else {
-                Label {
-                    Text(verbatim: name)
-                } icon: {
-                    tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
-                }
+            Label {
+                Text(tab.name)
+            } icon: {
+                mark(tab, isChosen: isChosen)
             }
         }
     }
 
-    /// In the tabs' greys, the lead's spark too, and as large at every text
-    /// size.
+    private func spoken(_ tab: Tabs, count: Int, isNew: Bool) -> Text {
+        let name = Text(tab.name)
+        if count > 0 { return Text("\(name), \(count)") }
+        return isNew ? Text("\(name), new messages") : name
+    }
+
+    /// In the tabs' greys, the face too, and as large at every text size.
     @ViewBuilder
     private func mark(_ tab: Tabs, isChosen: Bool) -> some View {
-        if tab == .lead, let look = lead.look {
-            Text(verbatim: String(look.center))
-                .font(Measures.spark(Fixed.tabSpark))
-                .fixedSize()
-                .offset(y: -Fixed.tabSparkRise)
+        if let symbol = tab.symbol(isChosen: isChosen) {
+            symbol.drawn(Fixed.tabSymbol).fixedSize()
         } else {
-            tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
-                .fixedSize()
+            FacePixels(pixels: .ofBots, pixel: Pixel.tab).fixedSize()
         }
+    }
+}
+
+/// How many wait. It grows sideways and never says "9+".
+private struct Count: View {
+    let count: Int
+
+    var body: some View {
+        Text(verbatim: "\(count)")
+            .font(Measures(.large).font(.caption))
+            .foregroundStyle(Paint.onAccent)
+            .padding(.horizontal, Fixed.countSides)
+            .frame(minWidth: Fixed.count)
+            .frame(height: Fixed.count)
+            .background(Paint.accentFill, in: .capsule)
+            .fixedSize()
+            .dynamicTypeSize(.large)
     }
 }
 

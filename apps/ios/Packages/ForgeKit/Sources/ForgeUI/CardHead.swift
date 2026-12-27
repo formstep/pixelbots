@@ -5,10 +5,9 @@ import SwiftUI
 /// A card's title, and where it stands.
 struct CardHead: View {
     let card: CardInfo
-    /// The card that starts once it's done.
-    let then: Int?
-    let leader: Leader
-    let sparks: Sparks
+    /// The cards that start once it's done.
+    let then: [Int]
+    let looks: Looks
 
     @Environment(\.measures) private var measures
 
@@ -34,15 +33,22 @@ struct CardHead: View {
     private var facts: [String] {
         let who =
             switch card.assignee {
-            case .bot(let bot): leader.shown(bot)
+            case .bot(let bot): inALine(bot)
             case .you: "you"
             case .forge: "Forge"
             case .other(let word): inALine(word)
             case nil: "no bot yet"
             }
         let waits = (card.waitsFor ?? []).map { "#\($0)" }.joined(separator: ", ")
-        let rest = waits.isEmpty ? then.map { "then #\($0) starts" } : "waits for \(waits)"
+        let rest = waits.isEmpty ? starts : "waits for \(waits)"
         return [inALine(card.shownIn.name), who, rest].compactMap(\.self)
+    }
+
+    /// `then #88 and #91 start`
+    private var starts: String? {
+        guard let last = then.last else { return nil }
+        let first = then.dropLast().map { "#\($0)" }.joined(separator: ", ")
+        return first.isEmpty ? "then #\(last) starts" : "then \(first) and #\(last) start"
     }
 
     private var stands: Text {
@@ -51,8 +57,8 @@ struct CardHead: View {
             guard fact.offset == 0, case .bot(let bot) = card.assignee else {
                 return Text("\(line) · \(fact.element)")
             }
-            let spark = Text.spark(sparks[bot], measures, in: .subheadline)
-            return Text("\(line) · \(spark)\u{A0}\(fact.element)")
+            let face = Text.face(looks[bot], measures, in: .subheadline)
+            return Text("\(line) · \(face)\u{A0}\(fact.element)")
         }
         return line
     }

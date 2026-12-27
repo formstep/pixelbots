@@ -11,6 +11,7 @@ struct Row<Lead: View, Main: View, Tail: View>: View {
     @ViewBuilder var main: Main
     @ViewBuilder var tail: Tail
 
+    @Environment(\.leadSize) private var leads
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
@@ -20,7 +21,7 @@ struct Row<Lead: View, Main: View, Tail: View>: View {
         HStack(alignment: isLarge ? .top : .center, spacing: Space.m) {
             HStack(alignment: .top, spacing: Space.m) {
                 if hasLead {
-                    lead.frame(width: measures.lead, height: measures.line)
+                    lead.frame(width: leads.width)
                 }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     main
@@ -84,19 +85,20 @@ struct LeadSymbol: View {
     let symbol: Symbol
     var paint = Paint.muted
 
+    @Environment(\.leadSize) private var leads
     @Environment(\.measures) private var measures
 
     var body: some View {
-        symbol.drawn(measures.leadSize * symbol.leadShare)
+        symbol.drawn(min(leads.width, measures.leadSize * symbol.leadShare))
             .foregroundStyle(paint)
             .fixedSize()
-            .frame(width: measures.lead, height: measures.line)
+            .frame(width: leads.width, height: measures.line)
             .accessibilityHidden(true)
     }
 }
 
 /// Names a part of a list: a column of a project's cards with its count, a
-/// group of the factory's page.
+/// group of Activity, a project on a bot's page.
 struct SectionLabel: View {
     let name: String
     /// Whether it's the first thing under the page's name.
@@ -115,14 +117,16 @@ struct SectionLabel: View {
 /// "Show all 37", "12 more", where the rows' text starts.
 struct ShowMore: View {
     let words: String
+    /// Whether the rows over it have a lead.
+    var hasLead = true
 
-    @Environment(\.measures) private var measures
+    @Environment(\.leadSize) private var leads
 
     var body: some View {
         Text(verbatim: words)
             .type(.subheadline)
             .foregroundStyle(Paint.muted)
-            .padding(.leading, measures.lead + Space.m)
+            .padding(.leading, hasLead ? leads.width + Space.m : 0)
             .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .leading)
             .contentShape(.rect)
     }

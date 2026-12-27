@@ -85,7 +85,7 @@ struct DemoScript: Sendable {
             ? DemoScript(
                 steps: [
                     ("read_file", "src/export.rs"), ("read_file", "src/orders/query.rs"),
-                    ("run_command", "cargo test export"), ("comment_on_card", "#61"),
+                    ("run_command", "cargo test export"), ("comment_on_card", "#83"),
                 ],
                 says: """
                     The export writes commas now. **One line** changes that, in `src/export.rs`:
@@ -97,7 +97,7 @@ struct DemoScript: Sendable {
                         .from_writer(out);
                     ```
 
-                    I put it on #61, where developer reads it when its run ends:
+                    I put it on #83, where developer reads it when its run ends:
 
                     - The header row has them too.
                     - A name with a semicolon in it is quoted.

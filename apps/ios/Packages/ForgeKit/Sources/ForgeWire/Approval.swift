@@ -1,5 +1,5 @@
 /// Something that waits for the person.
-public struct ApprovalInfo: Decodable, Hashable, Sendable {
+public struct ApprovalInfo: Hashable, Sendable {
     public var id: Int
     public var run: Int?
     /// A bot's id, or `forge`.
@@ -8,81 +8,251 @@ public struct ApprovalInfo: Decodable, Hashable, Sendable {
     /// such as a changed file.
     public var channel: String?
     public var ask: Ask
+    /// Whether the ask holds something this app doesn't know: a field, a kind
+    /// or a word a newer Forge sends. It's answered on the Mac then
+    /// (docs/spec-ios.md §6.7).
+    public var holdsMore = false
     public var createdAtMs: Int
 }
 
-/// As much of an ask as a list says of it. It answers nothing: the screens
-/// that show an ask whole, and read it strictly, come with milestone I3
-/// (docs/spec-ios.md §6.7).
+extension ApprovalInfo: Decodable {
+    private enum Keys: String, CodingKey {
+        case id, run, requestedBy, channel, ask, createdAtMs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        run = try container.decodeIfPresent(Int.self, forKey: .run)
+        requestedBy = try container.decode(String.self, forKey: .requestedBy)
+        channel = try container.decodeIfPresent(String.self, forKey: .channel)
+        ask = try container.decode(Ask.self, forKey: .ask)
+        // Never throws: one that can't be checked would take the others in the
+        // list with it.
+        holdsMore = (try? container.superDecoder(forKey: .ask)).map(Known.ask.isAll) != true
+        createdAtMs = try container.decode(Int.self, forKey: .createdAtMs)
+    }
+}
+
+/// What's asked, as crates/forge-proto/src/approvals.rs has it.
 public enum Ask: Hashable, Sendable {
-    case permission(Target)
-    case budget
-    case gate
-    /// The bot it would start.
-    case runStart(bot: String)
-    /// The bot's few words for what it asks.
-    case question(about: String)
+    case permission(Permission)
+    case budget(Budget)
+    case gate(Gate)
+    case runStart(RunStart)
+    case question(Question)
+    case mention(Mention)
     /// Whether a card whose work ended by itself is done.
     case done(Done)
-    /// Any other kind, one this app doesn't know too, by its word.
+    /// A file that decides what bots may do changed outside Forge.
+    case trust(Trust)
+    /// Rules for the team.
+    case proposal(Proposal)
+    /// A text a bot proposes for a file of the factory.
+    case text(Text)
+    case mcpTools(McpTools)
+    /// Any other kind, by its word, and one this app can't read.
     case other(String)
 
-    public struct Done: Decodable, Hashable, Sendable {
-        /// Its number.
-        public var card: Int
-        /// The workflow it has gone through. None if a run of its bot ended.
-        public var workflow: String?
-        /// Why its work didn't come in on your last yes.
-        public var missed: Missed?
+    /// A run that reached a budget, which asks to go on.
+    public struct Budget: Decodable, Hashable, Sendable {
+        /// `its tool-call budget (150 calls)`.
+        public var reached: String
+        /// `150 more tool calls`.
+        public var more: String
+    }
 
-        public struct Missed: Decodable, Hashable, Sendable {
-            /// Twice in a row, so you're asked whether to try again.
-            public var again: Bool
+    public struct Gate: Decodable, Hashable, Sendable {
+        public var workflow: String
+        public var run: Int
+        public var step: String
+        public var card: Int?
+        public var commit: String?
+    }
+
+    /// A bot that asks another for work.
+    public struct RunStart: Decodable, Hashable, Sendable {
+        /// The one it would start.
+        public var bot: String
+        public var by: String
+        public var channel: String
+        public var text: String
+        public var model: String?
+        /// None if Forge can't read which it's for.
+        public var project: String?
+        public var folder: Folder?
+        public var tainted: Bool?
+
+        public struct Folder: Decodable, Hashable, Sendable {
+            public var name: String
+            /// Whether it's on the Mac.
+            public var linked: Bool
         }
     }
 
-    public enum Target: Hashable, Sendable {
-        case command
-        case file(Word<FileOp>)
-        /// A card to make, comment on, move or edit.
-        case card
-        case tool
-        case other(String)
+    public struct Question: Decodable, Hashable, Sendable {
+        /// The bot's few words for what it asks: `which button to use`.
+        public var about: String
+        public var question: String
+        public var choices: [String]
+        public var tainted: Bool?
     }
+
+    public struct Mention: Decodable, Hashable, Sendable {
+        public var bot: String
+        public var channel: String
+        public var text: String
+        public var tainted: Bool?
+    }
+
+    public struct Trust: Decodable, Hashable, Sendable {
+        public var path: String
+        public var change: Word<FileNews>
+        public var diff: [DiffLine]?
+        /// How many changed lines aren't in it.
+        public var more: Int?
+        /// Whether it changed again since, so that a yes is refused.
+        public var stale: Bool?
+    }
+
+    public struct Proposal: Decodable, Hashable, Sendable {
+        public var bot: String
+        public var file: String
+        public var rules: [String]
+    }
+
+    public struct Text: Hashable, Sendable {
+        public enum Kind: String, Sendable, CaseIterable {
+            case skillChange = "skill_change"
+            case brief, term, decision
+        }
+
+        public var kind: Kind
+        public var bot: String
+        /// The skill's, the brief's or the decision's name, or the term.
+        public var name: String
+        /// The words a term avoids. None for the others.
+        public var avoid: [String]
+        public var file: String
+        public var reason: String
+        public var tainted: Bool
+        public var diff: [DiffLine]
+        public var more: Int
+        /// Whether a yes is refused, as the file is another now.
+        public var stale: Bool
+    }
+
+    public struct McpTools: Decodable, Hashable, Sendable {
+        public var server: String
+        /// Its command line or address.
+        public var reach: String
+        public var settings: [String]
+        /// Whether you OK'd the server as it is.
+        public var known: Bool
+        public var tools: [Tool]
+
+        /// Whether it asks about the server alone, before it's started.
+        public var isServerOnly: Bool { !known && tools.isEmpty }
+
+        public struct Tool: Decodable, Hashable, Sendable {
+            public var name: String
+            public var description: String
+            /// Their names.
+            public var arguments: [String]
+            /// Whether you OK'd another version of it.
+            public var changed: Bool
+        }
+    }
+}
+
+/// A line of a change to a file, or how many are left out.
+public struct DiffLine: Decodable, Hashable, Sendable {
+    public enum Kind: String, Sendable, CaseIterable {
+        case kept, added, removed, gap
+    }
+
+    public var kind: Word<Kind>
+    /// Its number, or how many of a gap.
+    public var line: Int
+    public var text: String
+}
+
+public enum FileNews: String, Sendable, CaseIterable {
+    case new, changed, deleted
 }
 
 extension Ask: Decodable {
     private enum Keys: String, CodingKey {
-        case kind, target, bot, about
+        case kind
     }
 
+    /// One it can't read is one it doesn't know: the others still show.
     public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: Keys.self)
-        switch try container.decode(String.self, forKey: .kind) {
-        case "permission": self = .permission(try container.decode(Target.self, forKey: .target))
-        case "budget": self = .budget
-        case "gate": self = .gate
-        case "run_start": self = .runStart(bot: try container.decode(String.self, forKey: .bot))
-        case "question": self = .question(about: try container.decode(String.self, forKey: .about))
-        case "done": self = .done(try Done(from: decoder))
-        case let kind: self = .other(kind)
+        let kind = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .kind)
+        self = (try? Self.read(kind, decoder)) ?? .other(kind)
+    }
+
+    private static func read(_ kind: String, _ decoder: any Decoder) throws -> Ask {
+        switch kind {
+        case "permission": .permission(try Permission(from: decoder))
+        case "budget": .budget(try Budget(from: decoder))
+        case "gate": .gate(try Gate(from: decoder))
+        case "run_start": .runStart(try RunStart(from: decoder))
+        case "question": .question(try Question(from: decoder))
+        case "mention": .mention(try Mention(from: decoder))
+        case "done": .done(try Done(from: decoder))
+        case "trust": .trust(try Trust(from: decoder))
+        case "proposal": .proposal(try Proposal(from: decoder))
+        case "mcp_tools": .mcpTools(try McpTools(from: decoder))
+        default:
+            if let text = Text.Kind(rawValue: kind) {
+                .text(try Text(text, from: decoder))
+            } else {
+                .other(kind)
+            }
         }
     }
 }
 
-extension Ask.Target: Decodable {
+extension Ask.Text {
     private enum Keys: String, CodingKey {
-        case kind, op
+        case bot, name, skill, term, avoid, file, reason, tainted, diff, more, stale
     }
 
-    public init(from decoder: any Decoder) throws {
+    fileprivate init(_ kind: Kind, from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Keys.self)
-        switch try container.decode(String.self, forKey: .kind) {
-        case "command": self = .command
-        case "file": self = .file(try container.decode(Word<FileOp>.self, forKey: .op))
-        case "card", "comment", "move", "edit": self = .card
-        case "tool": self = .tool
-        case let kind: self = .other(kind)
+        let named: Keys =
+            switch kind {
+            case .skillChange: .skill
+            case .term: .term
+            case .brief, .decision: .name
+            }
+        self.kind = kind
+        bot = try container.decode(String.self, forKey: .bot)
+        name = try container.decode(String.self, forKey: named)
+        avoid = try container.decodeIfPresent([String].self, forKey: .avoid) ?? []
+        file = try container.decode(String.self, forKey: .file)
+        reason = try container.decode(String.self, forKey: .reason)
+        tainted = try container.decode(Bool.self, forKey: .tainted)
+        diff = try container.decodeIfPresent([DiffLine].self, forKey: .diff) ?? []
+        more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
+        stale = try container.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+    }
+}
+
+extension Ask {
+    /// How many changed lines forged left out of it.
+    public var leftOut: Int {
+        switch self {
+        case .permission(let permission):
+            switch permission.target {
+            case .file(let file): file.write?.more ?? 0
+            case .edit(let edit): edit.description?.more ?? 0
+            default: 0
+            }
+        case .trust(let trust): trust.more ?? 0
+        case .text(let text): text.more
+        default: 0
         }
     }
 }

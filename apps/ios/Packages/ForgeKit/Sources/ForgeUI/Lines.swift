@@ -3,8 +3,8 @@ import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
 
-/// A page's name, first on the first screens of Projects and Factory: their
-/// tabs have no words.
+/// A page's name, first on the first screens of the three tabs, which have no
+/// words themselves.
 struct PageName: View {
     let tab: Tabs
 
@@ -13,8 +13,7 @@ struct PageName: View {
     }
 
     var body: some View {
-        // The lead's tab has its name in the bar.
-        Text(verbatim: tab.name(LeadTab()))
+        Text(tab.name)
             .type(.title2)
             .foregroundStyle(Paint.text)
             .accessibilityAddTraits(.isHeader)
@@ -45,7 +44,8 @@ struct EmptyLine: View {
 /// stays under it.
 struct FailureLine: View {
     let words: String
-    let retry: () -> Void
+    /// None where trying again can't help.
+    var retry: (() -> Void)?
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
@@ -58,12 +58,14 @@ struct FailureLine: View {
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {
                     said
-                    tryAgain(minHeight: Space.tap)
+                    if let retry { tryAgain(retry, minHeight: Space.tap) }
                 }
             } else {
                 said
                 // 44 to tap, in the room of one line.
-                tryAgain().contentShape(.rect.inset(by: (line - Space.tap) / 2))
+                if let retry {
+                    tryAgain(retry).contentShape(.rect.inset(by: (line - Space.tap) / 2))
+                }
             }
         }
         .padding(.vertical, Space.m)
@@ -76,7 +78,7 @@ struct FailureLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tryAgain(minHeight: CGFloat? = nil) -> some View {
+    private func tryAgain(_ retry: @escaping () -> Void, minHeight: CGFloat? = nil) -> some View {
         Button(action: retry) {
             Text("Try again")
                 .type(.subheadlineSemibold)
@@ -115,9 +117,13 @@ extension EnvironmentValues {
 /// Three still rows of a list's own shape, once a first load takes long
 /// enough to be seen. VoiceOver passes over them.
 struct Skeleton: View {
+    /// Whether the rows it stands for have a lead.
+    var hasLead = true
+
     @State private var isShown = false
 
     @Environment(\.skeletonPause) private var pause
+    @Environment(\.leadSize) private var leads
     @Environment(\.measures) private var measures
 
     /// The two lines of each row, as shares of the width.
@@ -126,8 +132,10 @@ struct Skeleton: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Self.rows, id: \.0) { first, second in
-                Row {
-                    Circle().padding(measures.lead / 20)
+                Row(hasLead: hasLead) {
+                    RoundedRectangle(cornerRadius: Fixed.skeletonCorner)
+                        .frame(height: leads.width * Fixed.skeletonLead)
+                        .padding(.top, Space.xs)
                 } main: {
                     bar(first, 0.64).frame(height: measures.line)
                     bar(second, 0.6).frame(height: measures.subheadline.line)

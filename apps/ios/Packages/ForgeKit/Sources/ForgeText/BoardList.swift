@@ -1,7 +1,8 @@
 import ForgeWire
 
-/// A project's cards as one list: each column with its own (docs/spec-ios.md
-/// §5.7).
+/// A project's cards as one list: each column with its own, and none that's
+/// empty. What goes on is before the backlog, and what's done is last
+/// (docs/spec-ios.md §5.7).
 public struct BoardList: Hashable, Sendable {
     public struct Column: Hashable, Sendable, Identifiable {
         public var id: String
@@ -27,8 +28,9 @@ public struct BoardList: Hashable, Sendable {
         for card in board.cards where !infos.contains(where: { $0.id == card.shownIn.id }) {
             infos.append(card.shownIn)
         }
-        columns = infos.map { info in
+        columns = Self.turned(infos).compactMap { info in
             var cards = board.cards.filter { $0.shownIn.id == info.id }
+            guard !cards.isEmpty else { return nil }
             if info.actsAs == .known(.done) {
                 cards.sort { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
             }
@@ -39,6 +41,12 @@ public struct BoardList: Hashable, Sendable {
                 id: info.id, name: inALine(info.name), cards: cards,
                 folded: first + behind.filter { [.asksYou, .finished].contains($0.standing) })
         }
+    }
+
+    private static func turned(_ columns: [ColumnInfo]) -> [ColumnInfo] {
+        let its = { (kind: CardColumn) in columns.filter { $0.actsAs == .known(kind) } }
+        let (backlog, done) = (its(.backlog), its(.done))
+        return columns.filter { !backlog.contains($0) && !done.contains($0) } + backlog + done
     }
 }
 

@@ -1,7 +1,7 @@
 import ForgeWire
 
-/// Who leads the factory, as far as this phone knows. It's called by its
-/// name and every other bot by its id, as on the Mac (docs/spec-ios.md §2).
+/// Who leads the factory, as far as this phone knows. It's called by its id,
+/// as every bot is (docs/spec-ios.md §2).
 public enum Leader: Hashable, Sendable {
     /// Not read yet.
     case unknown
@@ -22,38 +22,37 @@ public enum Leader: Hashable, Sendable {
         self = bots.first { $0.id == lead }.map(Leader.bot) ?? .unknown
     }
 
-    /// What Forge calls it: `Travis`, or `the lead` until its name is known.
+    /// What Forge calls it: `lead`, or `the lead` until it's known.
     /// None where there's nobody to call.
     public var called: String? {
         switch self {
-        case .bot(let lead): inALine(lead.name)
+        case .bot(let lead): inALine(lead.id)
         case .unknown: "the lead"
         case .nobody: nil
         }
     }
 
-    /// What a bot is called wherever it's named.
-    public func shown(_ bot: String) -> String {
-        if case .bot(let lead) = self, lead.id == bot { inALine(lead.name) } else { inALine(bot) }
-    }
+    // MARK: The factory's chat
 
-    // MARK: Its chat
-
-    /// The place on the wire that's the lead's chat, and everyone's.
+    /// The place on the wire that's the factory's chat, where the lead
+    /// answers what names nobody.
     public static let everyones = "all"
 
-    /// Whether a place on the wire is the lead's chat. The Mac has one for
-    /// it, and what's old may still name the lead by its id.
+    /// Whether a place on the wire is the factory's chat. What's old may
+    /// still name the lead by its id.
     public func isChat(_ place: String) -> Bool {
         if case .bot(let lead) = self, place == "@\(lead.id)" { return true }
         return place == Self.everyones
     }
 
-    /// What a place is called: `Travis's chat`, `#csv-export`, `@qa`.
+    /// What a place is called: `the factory's chat`, `shop`, `#85`, `@qa`.
     public func chat(_ place: String) -> String {
-        if isChat(place), let called { return "\(called)'s chat" }
-        let isMarked = place.hasPrefix("@") || place.hasPrefix("#")
-        return inALine(isMarked ? place : "#\(place)")
+        isChat(place) ? "the factory's chat" : inALine(place)
+    }
+
+    /// Where something is: `in the factory's chat`, `on #85`.
+    public func at(_ place: String) -> String {
+        "\(place.hasPrefix("#") ? "on" : "in") \(chat(place))"
     }
 }
 
@@ -75,9 +74,9 @@ extension ProjectInfo {
         return blocks.map { marked($0.joined(separator: "\n"), .many) }
     }
 
-    /// The bots that work in it, the lead first, by what they're called.
+    /// The bots that work in it, the lead first.
     public func team(_ leader: Leader) -> [String] {
         let lead: [String] = if case .bot(let lead) = leader { [lead.id] } else { [] }
-        return (lead + bots.filter { !lead.contains($0) }).map(leader.shown)
+        return (lead + bots.filter { !lead.contains($0) }).map(inALine)
     }
 }

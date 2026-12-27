@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project on one page: how its instructions begin, its chat, and its
-/// cards under their columns (docs/spec-ios.md §5.7).
+/// A project on one page: its chat, its cards under their columns, and how
+/// its instructions begin (docs/spec-ios.md §5.7).
 struct ProjectScreen: View {
     let session: Session
     let store: FactoryStore
@@ -35,9 +35,6 @@ struct ProjectScreen: View {
                 ],
             isRead: isGone || board.value != nil && store.bots.isSettled
         ) { seen in
-            if let project {
-                AboutHead(words: flowing(project.about)) { showsAbout = true }
-            }
             if !isGone {
                 NameRow(
                     place: .chat(name), lead: .symbol(.chat, .muted), name: "Chat",
@@ -49,6 +46,9 @@ struct ProjectScreen: View {
                 EmptyLine("\(inALine(name)) isn't there any more.")
             } else if let board = board.value {
                 cards(BoardList(board), seen)
+                if let project {
+                    AboutRow(words: flowing(project.about)) { showsAbout = true }
+                }
             }
         }
         .sheet(isPresented: $showsAbout) {
@@ -60,12 +60,8 @@ struct ProjectScreen: View {
 
     @ViewBuilder
     private func cards(_ list: BoardList, _ seen: Seen) -> some View {
-        if list.columns.allSatisfy(\.cards.isEmpty) {
-            if let lead = store.leader.called {
-                EmptyLine("No cards yet. Tell \(lead) what you want built.")
-            } else {
-                EmptyLine("No cards yet.")
-            }
+        if list.columns.isEmpty {
+            EmptyLine("No cards yet. Write to \(inALine(name)) for a first one.")
         } else {
             ForEach(list.columns) { column in
                 self.column(column, seen)
@@ -107,10 +103,9 @@ struct ProjectScreen: View {
     }
 }
 
-/// How a project's instructions begin. A tap opens them whole. At the
-/// accessibility sizes two lines would say too little for their room, so
-/// there it's a word.
-private struct AboutHead: View {
+/// How a project's instructions begin, at the end of its page. A tap opens
+/// them whole.
+private struct AboutRow: View {
     let words: String
     let open: () -> Void
 
@@ -119,33 +114,25 @@ private struct AboutHead: View {
     var body: some View {
         if !words.isEmpty {
             Button(action: open) {
-                text
-                    .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .leading)
-                    .contentShape(.rect)
+                Row(hasLead: false) {
+                } main: {
+                    RowText(title: Text("About"))
+                    if !size.isAccessibilitySize {
+                        SecondLineView(line: SecondLine(.words(words)))
+                            .lineLimit(2)
+                    }
+                } tail: {
+                }
             }
             .buttonStyle(.plain)
-            .padding(.bottom, Space.s)
             .accessibilityLabel(Text(verbatim: spoken))
-        }
-    }
-
-    @ViewBuilder private var text: some View {
-        if size.isAccessibilitySize {
-            Text("About")
-                .type(.subheadlineSemibold)
-                .foregroundStyle(Paint.text)
-        } else {
-            Text(verbatim: words)
-                .type(.subheadline)
-                .foregroundStyle(Paint.muted)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
+            .padding(.top, Space.xxxl)
         }
     }
 
     private var spoken: String {
         let ends = words.last.map { ".!?…".contains($0) } ?? true
-        return "\(words)\(ends ? "" : ".") Opens its instructions."
+        return "About. \(words)\(ends ? "" : ".") Opens its instructions."
     }
 }
 
@@ -182,12 +169,12 @@ struct About: View {
         .padding(.top, Space.xs)
     }
 
-    var facts: [Facts.Fact] {
+    var facts: [Fact] {
         let team = project.team(leader).joined(separator: ", ")
         return [
-            team.isEmpty ? nil : Facts.Fact(name: "bots", value: team),
+            team.isEmpty ? nil : Fact("bots", team),
             project.folder.map {
-                Facts.Fact(name: "in", value: "the folder \(inALine($0)) on your Mac")
+                Fact("in", "the folder \(inALine($0)) on your Mac")
             },
         ].compactMap(\.self)
     }
@@ -195,7 +182,7 @@ struct About: View {
     private var note: Text {
         if let lead = leader.called {
             Text(
-                "These are the project's instructions: every bot follows them here. Ask \(lead) to change them."
+                "These are the project's instructions: every bot follows them here. Write to \(lead) to change them."
             )
         } else {
             Text("These are the project's instructions: every bot follows them here.")
@@ -206,36 +193,49 @@ struct About: View {
 /// The Mac's names beside their values, or at the accessibility sizes over
 /// them.
 struct Facts: View {
-    struct Fact: Hashable {
-        let name: String
-        let value: String
-    }
-
     let facts: [Fact]
+    /// Whether their names are long.
+    var isWide = false
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         let isLarge = size.isAccessibilitySize
+        let names = measures.subheadline.size * (isWide ? Fixed.wideFactName : Fixed.factName)
         let side = isLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.m))
         VStack(alignment: .leading, spacing: isLarge ? Space.s : Space.xs) {
-            ForEach(facts, id: \.name) { fact in
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 side {
                     Text(verbatim: fact.name)
                         .foregroundStyle(Paint.muted)
-                        .frame(
-                            width: isLarge ? nil : measures.subheadline.size * Fixed.factName,
-                            alignment: .leading)
-                    Text(verbatim: fact.value)
+                        .frame(width: isLarge ? nil : names, alignment: .leading)
+                    value(of: fact)
                         .foregroundStyle(Paint.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .type(.subheadline)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(fact.name), \(spoken(fact))"))
             }
         }
+    }
+
+    @ViewBuilder
+    private func value(of fact: Fact) -> some View {
+        switch fact.whose {
+        case .forges: Text.coded(fact.value, measures, in: .subheadline)
+        case .theirs: Text(verbatim: held(fact.value))
+        case .printed:
+            Text(verbatim: unbroken(fact.value))
+                .font(measures.mono(.footnote))
+                .type(.footnote)
+        }
+    }
+
+    private func spoken(_ fact: Fact) -> String {
+        fact.whose == .forges ? fact.value.spoken : fact.value
     }
 }

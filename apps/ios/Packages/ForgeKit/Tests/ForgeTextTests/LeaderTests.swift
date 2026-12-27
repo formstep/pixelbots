@@ -3,7 +3,8 @@ import Testing
 @testable import ForgeText
 @testable import ForgeWire
 
-let travis = bot("lead", "Travis")
+/// Called by its id, whatever its file calls it.
+let lead = bot("lead", "Travis")
 
 private func bot(_ id: String, _ name: String) -> BotInfo {
     BotInfo(id: id, name: name, description: "", status: .known(.idle))
@@ -21,35 +22,35 @@ private func project(
 @Test func theMainProjectSaysWhoLeads() {
     let qa = bot("qa", "qa")
     let projects = [project("faq", answers: "qa"), project("shop", main: true)]
-    #expect(Leader(projects: projects, bots: [qa, travis]) == .bot(travis))
-    #expect(Leader(projects: nil, bots: [travis]) == .unknown)
+    #expect(Leader(projects: projects, bots: [qa, lead]) == .bot(lead))
+    #expect(Leader(projects: nil, bots: [lead]) == .unknown)
     #expect(Leader(projects: projects, bots: nil) == .unknown)
     // One of the two lists is older than the other: it isn't guessed.
     #expect(Leader(projects: projects, bots: [qa]) == .unknown)
     #expect(Leader(projects: [project("shop", answers: nil, main: true)], bots: [qa]) == .nobody)
 }
 
-@Test func theLeadIsCalledByItsNameAndTheOthersByTheirIds() {
-    let hidden = Leader.bot(bot("lead", "Tra\u{202E}vis"))
-    #expect(Leader.bot(travis).shown("lead") == "Travis")
-    #expect(Leader.bot(travis).shown("qa") == "qa")
-    #expect(Leader.unknown.shown("lead") == "lead")
-    #expect(hidden.shown("lead") == "Tra⟨U+202E⟩vis")
-    let leaders: [Leader] = [.bot(travis), .unknown, .nobody]
-    #expect(leaders.map(\.called) == ["Travis", "the lead", nil])
+@Test func theLeadIsCalledByItsId() {
+    let leaders: [Leader] = [.bot(lead), .bot(bot("a\u{202E}b", "x")), .unknown, .nobody]
+    #expect(leaders.map(\.called) == ["lead", "a⟨U+202E⟩b", "the lead", nil])
 }
 
-/// The lead's chat, also by the lead's id, and no bot's or project's.
+/// The factory's chat, also by the lead's id, and no bot's or project's.
 @Test func everyonesChatAndTheLeadsOwnAreOne() {
     let places = ["all", "@lead", "@qa", "csv-export", "#62"]
     let isChat = { (leader: Leader) in places.map(leader.isChat) }
     let chat = { (leader: Leader) in places.map(leader.chat) }
-    #expect(isChat(.bot(travis)) == [true, true, false, false, false])
+    #expect(isChat(.bot(lead)) == [true, true, false, false, false])
     #expect(isChat(.nobody) == [true, false, false, false, false])
     #expect(
-        chat(.bot(travis)) == ["Travis's chat", "Travis's chat", "@qa", "#csv-export", "#62"])
-    #expect(chat(.unknown) == ["the lead's chat", "@lead", "@qa", "#csv-export", "#62"])
-    #expect(chat(.nobody) == ["#all", "@lead", "@qa", "#csv-export", "#62"])
+        chat(.bot(lead))
+            == ["the factory's chat", "the factory's chat", "@qa", "csv-export", "#62"])
+    for leader in [Leader.unknown, .nobody] {
+        #expect(chat(leader) == ["the factory's chat", "@lead", "@qa", "csv-export", "#62"])
+    }
+    #expect(
+        ["all", "shop", "#62"].map(Leader.nobody.at)
+            == ["in the factory's chat", "in shop", "on #62"])
 }
 
 @Test func aProjectSaysWhatsLeftAndWhatItsAbout() {
@@ -66,7 +67,7 @@ private func project(
 
 @Test func aProjectsBotsAreItsOwnAndTheLeadFirst() {
     let bots = ["developer", "lead", "qa"]
-    #expect(project("x", bots: bots).team(.bot(travis)) == ["Travis", "developer", "qa"])
-    #expect(project("x", bots: ["qa"]).team(.bot(travis)) == ["Travis", "qa"])
+    #expect(project("x", bots: bots).team(.bot(lead)) == ["lead", "developer", "qa"])
+    #expect(project("x", bots: ["qa"]).team(.bot(lead)) == ["lead", "qa"])
     #expect(project("x", bots: ["qa"]).team(.nobody) == ["qa"])
 }
