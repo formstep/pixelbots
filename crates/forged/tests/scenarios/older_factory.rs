@@ -21,6 +21,7 @@ const AS_BEFORE: &str = "
     DROP TABLE card_checkouts;
     DROP TABLE card_arrivals;
     DROP TABLE cards_held;
+    DROP TABLE bot_faces;
     ALTER TABLE messages DROP COLUMN news;
     ALTER TABLE messages DROP COLUMN limit_resets_at;
     ALTER TABLE runs DROP COLUMN limit_over_at;

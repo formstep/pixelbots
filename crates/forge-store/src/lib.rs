@@ -20,6 +20,7 @@ pub mod cards;
 pub mod channels;
 pub mod counters;
 pub mod events;
+pub mod faces;
 pub mod factory_files;
 pub mod file_changes;
 pub mod git_snapshots;

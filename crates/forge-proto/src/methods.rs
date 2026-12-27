@@ -373,11 +373,23 @@ pub struct MeSetParams {
     pub handle: Option<String>,
 }
 
+/// Which face a bot has (spec §17.4). forged picks it and the bot keeps it;
+/// a client only draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Face {
+    /// 0 to 11: robot, hound, mouse, cat, block, squid, bear, fox, chick,
+    /// dome, bug, beetle.
+    pub shape: u8,
+    /// 0 to 5: which of the bots' hues, in the theme's order.
+    pub hue: u8,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotInfo {
     pub id: String,
     pub name: String,
     pub description: String,
+    pub face: Face,
     pub status: BotStatus,
     #[serde(default)]
     pub run: Option<u64>,

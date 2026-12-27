@@ -382,6 +382,7 @@ fn frames_pass_only_while_something_moves() {
         id: "developer".into(),
         name: "developer".into(),
         description: String::new(),
+        face: forge_proto::Face { shape: 0, hue: 0 },
         status,
         run: None,
         card: None,

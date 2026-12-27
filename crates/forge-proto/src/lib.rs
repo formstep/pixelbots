@@ -65,7 +65,7 @@ pub use memory::{
     MemoryUpdateParams,
 };
 pub use methods::{
-    BotInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams, HelloResult,
+    BotInfo, Check, DaemonStatus, Face, FactoryParams, FactorySummary, HelloParams, HelloResult,
     HistoryParams, InitParams, Issue, MeInfo, MeSetParams, MessageInfo, MessageShareParams,
     PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams,
     RunDelta, RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo,
@@ -118,9 +118,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 32 has each bot's `face` in `bot.list`, which an older forged doesn't
+/// send; an older client doesn't heed it.
 /// 31: `artifact.list` lists Knowledge alone, the main project's product
 /// document (kind `product`) and design among it, which an older client
 /// can't read; the kinds for what runs made or was brought in are gone, and

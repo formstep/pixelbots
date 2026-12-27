@@ -2,7 +2,7 @@
   "bot.list": [
     {
       "id": "writer", "name": "writer", "description": "Writes the release notes",
-      "status": "waiting", "run": 7, "notes": 0
+      "face": { "shape": 1, "hue": 4 }, "status": "waiting", "run": 7, "notes": 0
     }
   ],
   "project.list": [

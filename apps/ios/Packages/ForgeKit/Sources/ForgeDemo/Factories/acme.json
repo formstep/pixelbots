@@ -2,27 +2,27 @@
   "bot.list": [
     {
       "id": "lead", "name": "Travis", "description": "Plans the work and writes the cards",
-      "status": "idle", "run": null, "notes": 0
+      "face": { "shape": 9, "hue": 0 }, "status": "idle", "run": null, "notes": 0
     },
     {
       "id": "developer", "name": "developer", "description": "Builds what the cards say",
-      "status": "waiting", "run": 151, "notes": 0
+      "face": { "shape": 3, "hue": 4 }, "status": "waiting", "run": 151, "notes": 0
     },
     {
-      "id": "designer", "name": "designer", "description": "Draws the screens", "status": "waiting",
-      "run": 150, "notes": 0
+      "id": "designer", "name": "designer", "description": "Draws the screens",
+      "face": { "shape": 4, "hue": 1 }, "status": "waiting", "run": 150, "notes": 0
     },
     {
       "id": "reviewer", "name": "reviewer", "description": "Reads every change before it lands",
-      "status": "idle", "run": null, "notes": 0
+      "face": { "shape": 2, "hue": 5 }, "status": "idle", "run": null, "notes": 0
     },
     {
-      "id": "qa", "name": "qa", "description": "Tests what the others built", "status": "idle",
-      "run": null, "notes": 0
+      "id": "qa", "name": "qa", "description": "Tests what the others built",
+      "face": { "shape": 5, "hue": 3 }, "status": "idle", "run": null, "notes": 0
     },
     {
-      "id": "ops", "name": "ops", "description": "Keeps the site up", "status": "running",
-      "run": 152, "notes": 0
+      "id": "ops", "name": "ops", "description": "Keeps the site up",
+      "face": { "shape": 6, "hue": 2 }, "status": "running", "run": 152, "notes": 0
     }
   ],
   "project.list": [

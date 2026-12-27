@@ -26,8 +26,8 @@ use forge_core::chat::{
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
-    BotInfo, BotStatus, FactoryParams, HistoryParams, MessageInfo, MessageShareParams, PlannedRun,
-    PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
+    BotInfo, BotStatus, Face, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
+    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
 };
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, NewMessage};
@@ -536,10 +536,15 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
                 (status, _) => status,
             });
+            let face = loaded.face(&b.config.bot.id);
             BotInfo {
                 id: id.to_string(),
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
+                face: Face {
+                    shape: face.shape,
+                    hue: face.hue,
+                },
                 status: bot_status(status),
                 run: current.map(|r| wire(r.number)),
                 card: current.and_then(|r| r.card).map(wire),
