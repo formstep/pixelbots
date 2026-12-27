@@ -768,7 +768,7 @@ Method groups (`group.verb`, paginated lists):
 
 ### 14.3 Crates
 
-Eight crates, not sixteen:
+Nine crates, not sixteen:
 
 | Crate | Contents | Depends on |
 |---|---|---|
@@ -779,6 +779,7 @@ Eight crates, not sixteen:
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, schema hashing | core |
 | `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
+| `forge-phone` | the connection between a phone and a Mac: TLS 1.3 with both keys pinned, the pairing code, the relay's frames, the bytes an answer signs; the same code in the app | rustls; nothing in Forge |
 | `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
 Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `bot.toml`), rusqlite (bundled, with FTS5) and rusqlite_migration, reqwest with rustls, rmcp, ratatui, crossterm, clap, portable-pty, tracing, thiserror, uuid (v7), jiff (ADR 3; it also parses schedules, in place of chrono and croner), notify, security-framework, nix, globset, sha2, schemars, insta, proptest, wiremock. Git is driven through the `git` command, not a library.
@@ -1078,6 +1079,7 @@ never_paths = [
   "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",  # how Claude Code is launched
   "crates/forge-proto/**",
   "relay/**",                             # who may pass bytes to a Mac
+  "crates/forge-phone/**", "apps/ios/phone/**",  # the keys, the TLS, the pairing code
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
 ```

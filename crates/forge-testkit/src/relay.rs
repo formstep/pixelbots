@@ -3,11 +3,14 @@
 //!
 //! For tests that need a relay but neither Node nor a network. It passes
 //! the cases the real one passes (`relay/test/cases.json`). It has no
-//! limit for each address, which is Cloudflare's, and no hibernation. What
-//! both share is in [`wire`]; dropping a [`Relay`] cuts every connection.
+//! limit for each address, which is Cloudflare's, and no hibernation. The
+//! wire is `forge_phone::relay`'s; dropping a [`Relay`] cuts every
+//! connection.
 
-pub mod wire;
-
+use forge_phone::relay::{
+    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Pass, PlaceKey, Refusal,
+    RelayAddress, ToMac, Why, channel_of, place_id, with_channel,
+};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
@@ -21,10 +24,6 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role};
-use wire::{
-    CHANNEL, CONTROLS_A_MINUTE, FromMac, Hex, Id, PIECE, PIECES_A_MINUTE, Refusal, Secret, ToMac,
-    Why, channel_of, place_id, with_channel,
-};
 
 /// The longest head of a request it reads.
 const MOST_HEAD: u64 = 16 << 10;
@@ -40,10 +39,10 @@ pub struct Relay {
 
 impl Relay {
     /// A relay that knows `passes`. With none, no Mac gets in.
-    pub async fn start(passes: &[Secret]) -> Self {
+    pub async fn start(passes: &[Pass]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let address = listener.local_addr().expect("its address");
-        let passes: Arc<[Secret]> = passes.into();
+        let passes: Arc<[Pass]> = passes.into();
         let places = Places::default();
         let serving = tokio::spawn(async move {
             // It owns the connections: they end when it does.
@@ -59,6 +58,12 @@ impl Relay {
     /// Where it listens: `ws://<address>/v1/…`.
     pub fn address(&self) -> SocketAddr {
         self.address
+    }
+
+    /// The same, as a pairing code names it.
+    pub fn named(&self) -> RelayAddress {
+        let address = self.address.to_string();
+        address.parse().expect("an address and a port")
     }
 }
 
@@ -115,7 +120,7 @@ impl Head {
             .ok_or(Refusal::BadRequest)
     }
 
-    fn asked(&self, passes: &[Secret]) -> Result<Asked, Refusal> {
+    fn asked(&self, passes: &[Pass]) -> Result<Asked, Refusal> {
         match self.path.as_str() {
             "/v1/health" => return Ok(Asked::Health),
             "/v1/mac" | "/v1/phone" => {}
@@ -136,16 +141,17 @@ impl Head {
         let pass = self
             .header("authorization")
             .and_then(|a| a.strip_prefix("Bearer "))
-            .and_then(Secret::parse);
+            .and_then(Hex::parse)
+            .map(Pass);
         if !pass.is_some_and(|pass| passes.contains(&pass)) {
             return Err(Refusal::Pass);
         }
-        let place = place_id(&self.hex("forge-place-key")?);
+        let place = place_id(&PlaceKey(self.hex("forge-place-key")?));
         Ok(Asked::Mac { place })
     }
 }
 
-async fn serve(stream: TcpStream, passes: Arc<[Secret]>, places: Places) {
+async fn serve(stream: TcpStream, passes: Arc<[Pass]>, places: Places) {
     let mut stream = BufReader::new(stream);
     let Some(head) = Head::read(&mut stream).await else {
         return;

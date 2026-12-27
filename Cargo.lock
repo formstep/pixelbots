@@ -781,6 +781,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-phone"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "forge-testkit",
+ "futures-util",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "forge-proto"
 version = "0.1.0"
 dependencies = [
@@ -808,12 +826,14 @@ name = "forge-testkit"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "forge-phone",
  "futures-util",
  "jiff 0.2.46",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
 ]
