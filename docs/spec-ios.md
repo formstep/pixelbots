@@ -484,7 +484,8 @@ Mockups of what comes next: [projects-writing.html](design/ios/projects-writing.
 
 - **It says** "Write to lead · @ another bot", with the lead's id. In a project it's "Write to shop · @ a
   bot", on a bot's page "Write to developer", and on Waiting "Write to qa about #85": the bot whose ask is at
-  the top, the first one whose answers aren't past the bar. It stays that bot's from the tap on the prompt
+  the top, the first one whose answers aren't past the bar. Once you've scrolled to the list's end it's the
+  last ask; a list that doesn't scroll keeps the first. It stays that bot's from the tap on the prompt
   until you've sent, or put the keyboard away without a word. For an ask of Forge's own it's the lead. Before
   the lead is known it's "Write to the lead · @ another bot". At the accessibility text sizes what follows the
   first name goes.

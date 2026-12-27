@@ -242,17 +242,32 @@ import Testing
         let stage = try await stage(Demo().session, .dark, whereabouts)
         let hint = { try await stage.heard().first { $0.role == "AXTextField" }?.label }
         #expect(try await hint() == "Write to qa about #85")
+        // At the end it's the last one's, which can't come up to the bar.
         try await stage.scroll()
+        #expect(try await hint() == "Write to designer about #40")
+        try await stage.scrollUp(by: Space.l)
         #expect(try await hint() == "Write to reviewer about #80")
+        try await stage.scroll()
+        #expect(try await hint() == "Write to designer about #40")
         // It stays that bot's while you write, whatever comes to the top.
         try await stage.write()
         whereabouts.draft = "The black one"
         try await stage.scrollUp(by: 2_000)
-        #expect(try await hint() == "Write to reviewer about #80")
+        #expect(try await hint() == "Write to designer about #40")
         whereabouts.draft = ""
         try stage.putAway()
         try await stage.settle()
         #expect(try await hint() == "Write to qa about #85")
+    }
+
+    /// Its end is on the screen from the start, and nobody scrolled there.
+    @Test func thePromptOfAListThatFitsIsForTheFirst() async throws {
+        let stage = try await stage(Demo().session, Self.whole)
+        #expect(try await stage.scroll() == 0, "else this shows nothing")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.hasPrefix("designer asks") }, "the last is on the screen")
+        let hint = heard.first { $0.role == "AXTextField" }?.label
+        #expect(hint == "Write to qa about #85")
     }
 
     @Test func itsWordsGoOnTheCard() async throws {

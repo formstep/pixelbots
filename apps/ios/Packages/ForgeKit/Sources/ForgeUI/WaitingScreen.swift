@@ -11,6 +11,7 @@ struct WaitingScreen: View {
 
     /// The asks whose answers are past the bar.
     @State private var passed: Set<Int> = []
+    @State private var isAtEnd = false
     @State private var isWriting = false
     /// Whom the prompt writes to since you tapped it, until it's sent or put
     /// away without a word.
@@ -33,7 +34,7 @@ struct WaitingScreen: View {
             needs: store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards]),
             writer: Writer(store, to: held ?? top),
             problems: [store.asks.problem, store.bots.problem],
-            isRead: store.asks.value != nil, isWriting: $isWriting
+            isRead: store.asks.value != nil, isWriting: $isWriting, isAtEnd: $isAtEnd
         ) { _ in
             PageName(.waiting)
         } content: { seen in
@@ -69,9 +70,12 @@ struct WaitingScreen: View {
 
     private var hasWords: Bool { !whereabouts.draft.isEmpty }
 
-    /// Who asks at the top of the screen. None for Forge's own ask.
+    /// Who asks at the top of the screen, or last once you've scrolled to the
+    /// end: that one can't come up to the bar. None for Forge's own ask.
     private var top: Asker? {
-        store.waitingAsks.first { !passed.contains($0.id) }.flatMap(store.asker)
+        let asks = store.waitingAsks
+        let ask = isAtEnd ? asks.last : asks.first { !passed.contains($0.id) }
+        return ask.flatMap(store.asker)
     }
 
     private func panel(_ ask: ApprovalInfo, _ seen: Seen) -> some View {

@@ -19,6 +19,8 @@ struct Page<Name: View, Content: View>: View {
     let isRead: Bool
     /// Set while the prompt stands on the keyboard.
     @Binding var isWriting: Bool
+    /// Set while the list is scrolled to its end.
+    @Binding var isAtEnd: Bool
     /// What stands over a failure: the page's name, or a project's head.
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
@@ -26,7 +28,7 @@ struct Page<Name: View, Content: View>: View {
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
         writer: Writer? = nil, problems: [String?], isRead: Bool,
-        isWriting: Binding<Bool> = .constant(false),
+        isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool> = .constant(false),
         @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
@@ -35,6 +37,7 @@ struct Page<Name: View, Content: View>: View {
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         _isWriting = isWriting
+        _isAtEnd = isAtEnd
         self.name = name
         self.content = content
     }
@@ -42,7 +45,10 @@ struct Page<Name: View, Content: View>: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
-            Scrolling(session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting) {
+            Scrolling(
+                session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
+                isAtEnd: $isAtEnd
+            ) {
                 name(seen)
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
@@ -106,6 +112,7 @@ struct Scrolling<Content: View>: View {
     let hint: Hint?
     var writer: Writer?
     var isWriting: Binding<Bool> = .constant(false)
+    var isAtEnd: Binding<Bool> = .constant(false)
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
@@ -135,7 +142,9 @@ struct Scrolling<Content: View>: View {
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
-        .onScrollGeometryChange(for: CGFloat.self) { $0.faded } action: { faded = $1 }
+        // All of it in one: of several changes in a frame SwiftUI drops some,
+        // and a value of its own that then stays the same is never told again.
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { stands($1) }
         .safeAreaInset(edge: .top, spacing: 0) {
             TopEdge(faded: faded) {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
@@ -150,6 +159,12 @@ struct Scrolling<Content: View>: View {
         .onChange(of: whereabouts.toTop[tab]) {
             withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .top) }
         }
+    }
+
+    /// Told at each step of a scroll, so it writes only what's new.
+    private func stands(_ now: ScrollGeometry) {
+        if faded != now.faded { faded = now.faded }
+        if isAtEnd.wrappedValue != now.isScrolledToEnd { isAtEnd.wrappedValue = now.isScrolledToEnd }
     }
 
     @ViewBuilder private var reach: some View {
