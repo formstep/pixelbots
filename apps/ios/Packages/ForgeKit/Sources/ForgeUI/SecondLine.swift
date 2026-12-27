@@ -23,6 +23,8 @@ struct SecondLine: Hashable {
         self.what = what
     }
 
+    var saysWorking: Bool { parts.contains(.status(.working)) }
+
     /// As it's read aloud: a status by its word.
     var spoken: String {
         let parts = parts.map { part in

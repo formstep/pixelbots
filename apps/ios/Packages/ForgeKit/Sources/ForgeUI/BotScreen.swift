@@ -18,15 +18,18 @@ struct BotScreen: View {
     var body: some View {
         let known = store.bots.value?.first { $0.id == bot }
         let isGone = store.bots.value != nil && known == nil
+        let problems = [store.bots.problem, store.projects.problem, store.runs.problem]
+            + store.busyProjects.map { store[board: $0.name].problem }
+        let isRead = known == nil ? isGone : store.runs.isSettled && store.areBusyBoardsSettled
         Page(
             session, store, tab,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks]),
-            writer: isGone ? nil : Writer(store, onBot: bot),
-            problems: [store.bots.problem, store.projects.problem, store.runs.problem]
-                + store.busyProjects.map { store[board: $0.name].problem },
-            isRead: known == nil ? isGone : store.runs.isSettled && store.areBusyBoardsSettled
+            writer: isGone ? nil : Writer(store, onBot: bot), problems: problems, isRead: isRead,
+            hasLead: false
         ) { seen in
-            if let known { head(known, seen) }
+            if let known {
+                BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
+            }
         } content: { seen in
             if isGone {
                 EmptyLine("\(inALine(bot)) isn't there any more.")
@@ -34,23 +37,6 @@ struct BotScreen: View {
                 cards(seen)
             }
         }
-    }
-
-    private func head(_ bot: BotInfo, _ seen: Seen) -> some View {
-        HStack(spacing: Space.l) {
-            FaceView(look: seen.looks[bot.id], pixel: Pixel.page)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: inALine(bot.id))
-                    .type(.title2)
-                    .foregroundStyle(Paint.text)
-                    .accessibilityAddTraits(.isHeader)
-                Text(verbatim: flowing(bot.description))
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.muted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.top, Space.xs)
     }
 
     @ViewBuilder
@@ -87,6 +73,33 @@ struct BotScreen: View {
             } tail: {
             }
         }
+    }
+}
+
+/// Who a bot is, over what it works on. Its face looks while it works, and
+/// while its rows load, from when the skeleton shows.
+private struct BotHead: View {
+    let bot: BotInfo
+    let look: Look?
+    let works: Bool
+
+    @Environment(\.isPageLate) private var isPageLate
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: inALine(bot.id))
+                    .type(.title2)
+                    .foregroundStyle(Paint.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text(verbatim: flowing(bot.description))
+                    .type(.subheadline)
+                    .foregroundStyle(Paint.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, Space.xs)
     }
 }
 

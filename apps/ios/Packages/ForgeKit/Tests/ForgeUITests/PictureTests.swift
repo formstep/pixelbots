@@ -38,10 +38,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
 @Suite(.serialized) struct Pictures {
     @Test(arguments: [
         (Scene.waiting, []), (.projects, []),
-        (.shop, [.botTeal, .botLime, .botViolet, .good, .badSoft]),
+        (.shop, [.botLime, .botTeal, .botRose, .good, .badSoft]),
         (.bots, [.botOrchid, .botTeal, .botLime, .botViolet, .botRose, .botSky, .good, .badSoft]),
-        (.bot, [.botTeal, .good, .badSoft]),
-        (.activity, [.badSoft, .good, .botTeal, .botLime, .botViolet, .botSky]), (.used, []),
+        (.bot, [.botLime, .good, .badSoft]),
+        (.activity, [.badSoft, .good, .botLime, .botTeal, .botRose, .botViolet]), (.used, []),
     ] as [(Scene, [Paint])])
     func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint]) async throws {
         let session = try await Demo().session
@@ -143,9 +143,16 @@ struct Scene: Equatable, CustomTestStringConvertible {
     /// docs/design/ios/bots-states.html: each bot by what it works on, in
     /// every state there is.
     @Test func theBotsInEveryState() async throws {
+        // As docs/design/ios/bots-states.html has them.
+        let faces = [
+            "lead": (9, 0), "developer": (3, 4), "mobile": (10, 2), "qa": (5, 3), "reviewer": (2, 5),
+            "designer": (4, 1), "writer": (8, 7), "support": (11, 10), "retro-bot": (6, 9),
+        ]
         let bot = { (id: String, does: String, status: String, run: Int?) in
-            """
-            {"id": "\(id)", "name": "\(id)", "description": "\(does)", "status": "\(status)",
+            let (shape, hue) = faces[id] ?? (0, 0)
+            return """
+            {"id": "\(id)", "name": "\(id)", "description": "\(does)",
+             "face": {"shape": \(shape), "hue": \(hue)}, "status": "\(status)",
              "run": \(run.map { "\($0)" } ?? "null"), "notes": 0}
             """
         }
@@ -306,9 +313,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let link = StagedLink(answers: [
             .botList: """
             [{"id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
-              "status": "idle", "run": null, "notes": 0},
+              "face": {"shape": 9, "hue": 0}, "status": "idle", "run": null, "notes": 0},
              {"id": "developer", "name": "developer", "description": "Builds what the cards say",
-              "status": "idle", "run": null, "notes": 0}]
+              "face": {"shape": 3, "hue": 4}, "status": "idle", "run": null, "notes": 0}]
             """,
             .projectList: project, .runList: "[]", .approvalList: "[]", .routineList: Self.noRoutines,
             .boardShow: Self.noCards, .channelHistory: "[]",
@@ -541,7 +548,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         ] {
             let demo = try await Demo()
             let quiet = try await stage(scene, demo.session, .dark).picture()
-            #expect(quiet.has(mark, in: tab) && !quiet.has(.botTeal, in: tab))
+            #expect(quiet.has(mark, in: tab) && !quiet.has(.botLime, in: tab))
             #expect(quiet.isOnly(ground, in: dot))
             let event = EventRecord(
                 seq: 9_000, factory: "acme", kind: "message.posted", subject: "channel:@lead")

@@ -70,7 +70,7 @@ struct ActivityScreen: View {
         let spoken = [told.name, told.second?.spoken].compactMap(\.self)
         return Opening(place: told.opens, spoken: spoken.joined(separator: ", ")) {
             Row {
-                LeadView(lead: told.lead)
+                LeadView(lead: told.lead, beside: told.second)
             } main: {
                 RowText(
                     title: .numbered(told.number, told.title), second: told.second,

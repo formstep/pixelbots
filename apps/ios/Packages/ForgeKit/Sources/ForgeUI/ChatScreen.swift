@@ -174,6 +174,7 @@ struct ChatScreen: View {
         .docked(hint, writer, under: head, isWriting: $isWriting)
         .background(Paint.canvas)
         .modifier(OpensCards(talk: talk))
+        .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
             // What you just wrote is what you want to see.
@@ -446,7 +447,9 @@ struct ChatScreen: View {
         } else if let reply = reply(in: line) {
             Who(
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
-                time: run(of: reply).map { seen.moment.when($0.createdAtMs) })
+                time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
+                // Nobody knows how a run stands that isn't listed yet.
+                isWriting: run(of: reply).map { $0.standing == .working } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }

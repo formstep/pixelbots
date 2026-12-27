@@ -76,6 +76,12 @@ the contrast below.
 | `bot-rose` | `#E59BC0` | `#A83671` | |
 | `bot-lime` | `#B5C86A` | `#566810` | |
 | `bot-orchid` | `#D97FD9` | `#972F97` | |
+| `bot-indigo` | `#8E8EBE` | `#0B2285` | |
+| `bot-ice` | `#A3EDF7` | `#104A52` | |
+| `bot-straw` | `#F2F06E` | `#563F07` | |
+| `bot-plum` | `#A882A6` | `#491B4C` | |
+| `bot-moss` | `#8D9607` | `#20340C` | |
+| `bot-lilac` | `#C8C8F8` | `#443E6B` | |
 | `mark-link` | `#7FB4E0` | `#1B659F` | A link in a bot's Markdown, underlined |
 | `code-keyword`, `code-name`, `code-string`, `code-number` | `#BE9CEC` `#8FB8F0` `#C6CF92` `#DFA8CC` | `#7440BC` `#215DA8` `#596412` `#A13D79` | A code block's colors |
 | `stage`, `on-stage` | `#000000`, `#F6F6F8` | the same | The ground behind a picture shown whole, and text on it |
@@ -92,6 +98,7 @@ the contrast below.
   always stands beside a word. In a status only the mark has the color.
 - **A bot's hue belongs to its face and to its name over a message.** Never to its
   words, a row's background or a button. No bot's hue is close to amber.
+  On `stage` it has its dark value, in light too.
 - **The link and code colors belong to a bot's Markdown.** They never appear in an ask: an ask's
   text is drawn as it is.
 
@@ -113,6 +120,12 @@ must be seen needs 3 to 1.
 | `bot-rose` | 8.27 | 7.32 | 5.66 | 5.13 |
 | `bot-lime` | 9.67 | 8.56 | 5.74 | 5.21 |
 | `bot-orchid` | 6.75 | 5.98 | 6.13 | 5.56 |
+| `bot-indigo` | 5.72 | 5.06 | 12.29 | 11.14 |
+| `bot-ice` | 13.54 | 11.99 | 9.15 | 8.30 |
+| `bot-straw` | 14.77 | 13.07 | 9.21 | 8.35 |
+| `bot-plum` | 5.42 | 4.80 | 12.58 | 11.41 |
+| `bot-moss` | 5.49 | 4.86 | 12.47 | 11.31 |
+| `bot-lilac` | 11.05 | 9.78 | 9.05 | 8.20 |
 | `mark-link` | 8.04 | 7.12 | 5.70 | 5.17 |
 | `code-keyword` | 7.74 | 6.85 | 6.07 | 5.50 |
 | `code-name` | 8.69 | 7.70 | 6.08 | 5.51 |
@@ -283,7 +296,7 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
 - **Waiting is `tray` with how many wait** (`.tab .count`): `accent-fill` with `on-accent`, 18 high and
   at least as wide, at the tray's upper right corner. With nothing waiting it isn't there. Three digits
   widen it; it never says "9+". It counts what stands on the Waiting tab, one for each ask.
-- **Bots is a face** (`.tab .face`): developer's shape, 3 points a pixel, in the tabs' greys and never
+- **Bots is a face** (`.tab .face`): the cat's shape, 3 points a pixel, in the tabs' greys and never
   in a hue. It's the same in every factory, and it never moves.
 - **One dot is allowed in the tabs** (`.tab .unread`): 8 across in `text`, at the upper right of the
   Bots tab's face, when something you haven't seen was said in the factory's chat and you're on another
@@ -420,10 +433,10 @@ diamond doesn't say that something waits.
 ### Faces
 
 A bot's face is eight by seven square pixels in its hue, with two eyes that are holes. It's the same
-face as in the terminal. **The Mac sends it, the app draws it** (card #204) and never picks or works
-out its own. The mockups' shapes are placeholders of `docs/design/sidebar` until card #195 has its
-yes; then only the table in `ios.css` changes (`.f-developer`). In the made-up factory: lead orchid,
-developer teal, mobile lime, qa violet, reviewer rose, designer sky.
+face as in the terminal: one of twelve shapes in one of twelve hues. **The Mac sends both, the app draws
+them** and never picks or works out its own. A number it doesn't know is taken modulo twelve. In the
+made-up factory: lead dome sky, developer cat lime, mobile bug teal, qa squid rose, reviewer mouse orchid,
+designer block violet. The shapes' names are for the code; no screen shows one.
 
 **A pixel is a whole number of points** (`--px`), so its edges are sharp on every phone. A face
 doesn't grow with the text, except beside a name, where it's the nearest whole number of points.
@@ -440,9 +453,15 @@ doesn't grow with the text, except beside a name, where it's the nearest whole n
   belongs to both. It doesn't move when the title wraps.
 - **The face says who, the second line says what.** No state changes its shape or its color, and no
   dot or badge stands on it.
-- **How a working bot's face moves in a list is card #195's.** Until that has its yes the face
-  stands still: the green dot and "working" say it. Also after that it stands still beside a name,
-  with Reduce Motion, and while the Mac isn't reached.
+- **A face looks left and right while its bot works:** in a row whose second line says "working", over a
+  reply being written, before the name in the line of a run with no words yet, and on the bot's own page. One
+  eye closes, then the other: open, left closed, open, right closed, 0.44 s each, 1.76 s in all. All that look
+  do so in step. In a chat each run has one looking face.
+- **On a bot's own page it also looks while its rows load for the first time,** from 400 ms on, with the
+  skeleton, which stays still. It stops when they're there or have failed, unless the bot works.
+- **Every other face is still:** in the tabs, over a finished message, in a card's head, in an ask, in the line
+  over the prompt, on a chip, and of a bot that's queued, asks you or waits. So is every face with Reduce
+  Motion and while the Mac isn't reached. The word beside it says what goes on, so a still face loses nothing.
 - **A bot the factory no longer has** has `circle-dashed` in `muted` in a face's place.
 - **A project's lead is `hash`** in `muted`.
 - **Always beside the bot's name,** in a row whose second line has it, or as the tab's symbol, so the
@@ -881,7 +900,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | The keyboard rising and going | The prompt moves with it, in its own time and curve, and so does its height where it rests at two lines. The tabs fade out as it rises and in as it goes |
 | The line over the prompt | Fade, 0.2 s. The prompt doesn't move for it |
 | A reply being written | Text appears as it comes. The view stays at the bottom unless you've scrolled up. No typing dots |
-| A bot's face | Still, until card #195 settles how a working one moves ([Faces](#faces)) |
+| A bot's face | Looks left and right while its bot works, and while the bot's own page loads: four steps of 0.44 s, with no fade between them ([Faces](#faces)). Still with Reduce Motion |
 | A fold opening | The system's default spring (`.snappy`), height only |
 | A row arriving or leaving a list | Fade and move, 0.2 s. An answered ask leaving Waiting: the same |
 | The count on the Waiting tab | Changes at once, with no move |
@@ -890,8 +909,8 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | The reach line arriving or leaving | Fade, 0.2 s; the content moves down with it |
 | Progress | The system's `ProgressView`. No bar that fills by itself |
 
-**Reduce Motion:** every move of ours becomes a fade of the same length, and the fold opens
-without a spring. **Nothing pulses, shimmers, bounces or loops** but the system's progress view.
+**Reduce Motion:** every move of ours becomes a fade of the same length, the fold opens without a spring, and
+faces stand still. **Nothing pulses, shimmers, bounces or loops** but a looking face and the system's progress view.
 
 ## Haptics
 
@@ -1015,7 +1034,7 @@ draft while the prompt rests.
 | The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
-| The faces' shapes, and how a working one moves | Placeholders in the mockups, still | Onur, with card #195 |
+| Six more hues (`bot-indigo` to `bot-lilac`), and the face that looks while a bot's page loads | Built as in this file | Onur, from the pictures of card #214 |
 | Whether a phone may say a card is done | "Say it's done on your Mac" | Onur: it needs ADR 42 and the specs changed |
 
 ## The screens

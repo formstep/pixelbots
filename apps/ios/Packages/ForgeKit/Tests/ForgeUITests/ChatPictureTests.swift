@@ -11,11 +11,11 @@ import Testing
 @MainActor
 @Suite(.serialized) struct ChatPictures {
     @Test(arguments: [
-        ("card-86", .card(86), [Paint.botLime, .good, .codeName, .codeString, .codeNumber]),
-        ("factory-chat", .factorysChat, [.botOrchid, .markLink]),
-        ("project-chat", .chat("shop"), [.botOrchid, .markLink]),
-        ("card", .card(83), [.botTeal, .good]), ("card-asks", .card(85), [.botViolet]),
-        ("card-waiting", .card(88), [.botOrchid, .botTeal]), ("bot-old", .old("qa"), []),
+        ("card-86", .card(86), [Paint.botTeal, .good, .codeName, .codeString, .codeNumber]),
+        ("factory-chat", .factorysChat, [.botSky, .markLink]),
+        ("project-chat", .chat("shop"), [.botSky, .markLink]),
+        ("card", .card(83), [.botLime, .good]), ("card-asks", .card(85), [.botRose]),
+        ("card-waiting", .card(88), [.botSky, .botLime]), ("bot-old", .old("qa"), []),
     ] as [(String, Place, [Paint])])
     func eachIsDrawnInItsColors(name: String, place: Place, paints: [Paint]) async throws {
         let session = try await Demo().session

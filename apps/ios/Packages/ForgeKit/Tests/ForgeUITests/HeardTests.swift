@@ -214,9 +214,9 @@ import Testing
             }
             return NSHostingView(rootView: row).fittingSize.height
         }
-        let looks = Looks(bots: (0..<20).map { "bot\($0)" })
-        for number in 0..<20 {
-            #expect(measure(Lead(looks["bot\(number)"]), SecondLine(.words("Tests it"))) == 70, "\(number)")
+        for shape in FaceShape.allCases {
+            let lead = Lead.face(Look(shape: shape, hue: .sky))
+            #expect(measure(lead, SecondLine(.words("Tests it"))) == 70, "\(shape)")
         }
         for lead in [Lead.project, .none, .symbol(.failed, .bad), .symbol(.noBot, .muted)] {
             #expect(measure(lead, nil) == 46, "\(lead)")

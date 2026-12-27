@@ -23,6 +23,19 @@ private let run = """
     #expect(run.card == 62)
 }
 
+/// As crates/forge-proto/src/methods.rs has it.
+@Test func aBotReadsAsForgedSendsIt() throws {
+    let qa = """
+        {"id": "qa", "name": "QA", "description": "Tests.", "face": {"shape": 5, "hue": 2},
+         "status": "running", "run": 7, "notes": 0}
+        """
+    #expect(
+        try read(BotInfo.self, qa)
+            == BotInfo(
+                id: "qa", name: "QA", description: "Tests.", face: Face(shape: 5, hue: 2),
+                status: .known(.running), run: 7))
+}
+
 /// As crates/forge-proto/src/projects.rs has it.
 @Test func aProjectReadsAsForgedSendsIt() throws {
     let shop = """

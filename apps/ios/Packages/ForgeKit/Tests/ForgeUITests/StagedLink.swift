@@ -9,7 +9,7 @@ import Testing
 @testable import ForgeStore
 @testable import ForgeUI
 
-/// The made-up factory with some answers changed, refused or never given.
+/// The made-up factory with some answers changed, refused or held back.
 final class StagedLink: Link {
     typealias Method = ForgeWire.Method
 
@@ -18,7 +18,7 @@ final class StagedLink: Link {
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
     private let answers: Mutex<[Method: String]>
-    private let held: Set<Method>
+    private let held: Mutex<Set<Method>>
     private let refused = Mutex<[Method: String]>([:])
 
     /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
@@ -36,7 +36,7 @@ final class StagedLink: Link {
             }
         }
         self.answers = Mutex(answers)
-        self.held = held
+        self.held = Mutex(held)
     }
 
     static let isDone = """
@@ -80,14 +80,16 @@ final class StagedLink: Link {
     func lose(_ why: Why) { state.yield(.closed(why)) }
     /// From now on forged answers it with this.
     func answer(_ method: Method, _ json: String) { answers.withLock { $0[method] = json } }
+    /// What was held back is answered, and from now on at once.
+    func release(_ method: Method) { held.withLock { _ = $0.remove(method) } }
     /// From now on forged refuses it, in these words.
     func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
     func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         _ method: Method, _ params: P
     ) async throws -> R {
-        if held.contains(method) {
-            try await Task.sleep(for: .seconds(3_600))
+        while held.withLock({ $0.contains(method) }) {
+            try await Task.sleep(for: .milliseconds(20))
         }
         if let words = refused.withLock({ $0[method] }) {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
@@ -114,7 +116,7 @@ struct Demo {
         factory: String = "acme", project: String? = nil, link: any Link = DemoLink(),
         limits: ReadLimits? = DemoLink.limits
     ) async throws {
-        session = Session(link: link, clock: .demo(), hues: DemoLink.hues, limits: limits, grace: .zero)
+        session = Session(link: link, clock: .demo(), limits: limits, grace: .zero)
         session.start()
         try await until { [session] in
             session.shown?.hasNews(in: "shop") == true
