@@ -3,10 +3,10 @@
 //! too narrow for all of it, whole facts go, in a fixed order, and never
 //! half of one. The names that are nobody's go last: nothing else says them.
 
-use super::name;
 use crate::tui::app::App;
 use crate::tui::composer::Posted;
 use crate::tui::view::Theme;
+use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::text::tail_cut;
 use forge::text::{at_place, clean};
 use ratatui::text::{Line, Span};
@@ -99,14 +99,14 @@ fn ways(app: &App, t: &Theme, channel: &str, posted: &Posted) -> Vec<Line<'stati
     ways
 }
 
-/// The `bots` it started, each with its spark.
+/// The `bots` it started, each with its face.
 fn names(app: &App, t: &Theme, bots: &[String]) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     for (i, bot) in bots.iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled(", ", t.muted));
         }
-        spans.extend(name(app, t, bot));
+        spans.extend(avatar::named(app, t, bot, Look::Still));
     }
     spans
 }

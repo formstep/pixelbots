@@ -28,6 +28,7 @@ pub use notes::{LeaveNoteArgs, NoteSend};
 pub use overview::OverviewArgs;
 pub use project_files::ProjectFileCall;
 pub use questions::AskBotArgs;
+pub use questions::you::AskYouArgs;
 pub use skills::SkillCall;
 
 use crate::git::Snapshot;
@@ -68,6 +69,7 @@ pub enum Tool {
     WriteKeptFile,
     RemoveKeptFile,
     AskBot,
+    AskYou,
     FactoryOverview,
 }
 
@@ -90,6 +92,8 @@ pub enum Access {
     ProjectFiles,
     /// None: a question to another bot, within depth (§5.5).
     Ask,
+    /// None: a question to you, which only your answer settles (§5.5).
+    You,
     /// None: the factory's lead alone (ADR 48), whatever a bot's rules say.
     Lead,
 }
@@ -104,7 +108,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -129,13 +133,14 @@ impl Tool {
         Self::WriteKeptFile,
         Self::RemoveKeptFile,
         Self::AskBot,
+        Self::AskYou,
         Self::FactoryOverview,
     ];
 
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
-        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Skills};
+        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Skills, You};
         use Effect::{Changes, Reads};
         match self {
             Self::ReadFile => ("read_file", Files(FileOp::Read), Reads),
@@ -167,6 +172,7 @@ impl Tool {
             Self::WriteKeptFile => ("write_kept_file", ProjectFiles, Changes),
             Self::RemoveKeptFile => ("remove_kept_file", ProjectFiles, Changes),
             Self::AskBot => ("ask_bot", Ask, Changes),
+            Self::AskYou => ("ask_you", You, Changes),
             Self::FactoryOverview => ("factory_overview", Lead, Reads),
         }
     }
@@ -218,6 +224,7 @@ impl Tool {
             Self::WriteKeptFile => project_files::write_spec(),
             Self::RemoveKeptFile => project_files::remove_spec(),
             Self::AskBot => questions::spec(),
+            Self::AskYou => questions::you::spec(),
             Self::FactoryOverview => overview::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
@@ -264,6 +271,8 @@ pub enum Call {
     Knowledge(knowledge::Args),
     /// A question to another bot (spec §5.5).
     Ask(AskBotArgs),
+    /// A question to you (spec §5.5).
+    AskYou(AskYouArgs),
     /// One of the bot's own tools, which need no permission.
     Own(OwnCall),
     /// A tool of one of the factory's MCP servers.
@@ -348,6 +357,7 @@ impl Call {
                 Self::Own(OwnCall::ProjectFile(ProjectFileCall::Remove(args)))
             }
             Tool::AskBot => Self::Ask(args(name, arguments)?),
+            Tool::AskYou => Self::AskYou(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
         })
     }
@@ -391,6 +401,7 @@ impl Call {
             },
             Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
             Self::Ask(_) => Tool::AskBot,
+            Self::AskYou(_) => Tool::AskYou,
             Self::Mcp(_) => return None,
         })
     }
@@ -436,6 +447,7 @@ impl Call {
                 q.bot.trim().trim_start_matches('@'),
                 q.question.trim()
             )),
+            Self::AskYou(q) => Cow::Borrowed(q.about.trim()),
             // Each name and value cleared as the call holds it, before JSON
             // escapes it.
             Self::Mcp(call) => {

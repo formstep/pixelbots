@@ -52,7 +52,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
 
 /// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
 /// waited on approval 7.
-fn answer(method: &str) -> Value {
+pub(super) fn answer(method: &str) -> Value {
     match method {
         method::SUBSCRIBE => json!({ "factory": "acme", "last_seq": 1 }),
         method::APPROVAL_RESOLVE => serde_json::to_value(ApprovalInfo {
@@ -67,6 +67,7 @@ fn answer(method: &str) -> Value {
                 more: "150 more tool calls".into(),
             }),
             answer: Some(GrantScope::Once),
+            said: None,
             created_at_ms: 0,
         })
         .expect("json"),
@@ -85,28 +86,33 @@ fn answer(method: &str) -> Value {
 /// forged's answer to a call; once the ask is answered, with what the
 /// run does next.
 fn answered(call: &Request) -> String {
-    let mut out = ok(call, answer(&call.method));
+    let out = ok(call, answer(&call.method));
     if call.method == method::APPROVAL_RESOLVE {
-        let stored = MessageInfo {
-            reply: Some(0),
-            ..reply("run-1", Some(1), "Done.")
-        };
-        let other = MessageInfo {
-            channel: "elsewhere".into(),
-            ..reply("run-9", Some(0), "Not this.")
-        };
-        let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
-                "channel": "all", "status": "completed", "authorization": "you_confirmed" });
-        for n in [
-            Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
-            event(2, "message.posted", other),
-            event(3, "message.posted", stored),
-            event(4, "run.completed", ended),
-        ] {
-            out.push_str(&encode(&n));
-        }
+        out + &goes_on()
+    } else {
+        out
     }
-    out
+}
+
+/// What run #1 does once its ask is answered: it says so and ends.
+pub(super) fn goes_on() -> String {
+    let stored = MessageInfo {
+        reply: Some(0),
+        ..reply("run-1", Some(1), "Done.")
+    };
+    let other = MessageInfo {
+        channel: "elsewhere".into(),
+        ..reply("run-9", Some(0), "Not this.")
+    };
+    let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
+        "channel": "all", "status": "completed", "authorization": "you_confirmed" });
+    let notes = [
+        Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
+        event(2, "message.posted", other),
+        event(3, "message.posted", stored),
+        event(4, "run.completed", ended),
+    ];
+    notes.iter().map(encode).collect()
 }
 
 /// What `forge approval list` prints with these asks and runs.
@@ -231,6 +237,7 @@ fn board_ask(target: AskTarget) -> ApprovalInfo {
             keep: Keep::Rules(vec!["board.create_card".into()]),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }
@@ -613,6 +620,7 @@ fn an_mcp_tools_ask_is_shown_with_all_the_model_would_be_given() {
             }],
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     let shown = show(&ask);
@@ -657,6 +665,7 @@ fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -701,6 +710,7 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -751,6 +761,7 @@ fn a_term_is_shown_as_its_row_in_the_glossary() {
             stale: false,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -793,6 +804,7 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             stale: true,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     };
     assert_eq!(
@@ -808,129 +820,6 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             "  edit:    forge approval text 9 > decision.md; then forge approval edit 9 \
              decision.md",
             "  answers: once (accept it) · deny (reject it)",
-        ]
-    );
-}
-
-/// Ask 31, whether #80 is done, whose work didn't come in twice in a row,
-/// with something to say in every field.
-fn finished_card() -> ApprovalInfo {
-    use forge_proto::{
-        BranchFile, ComesIn, DidntComeIn, DoneAsk, DoneBranch, DoneChanged, EditedFile,
-        FilesChanged, LastSaid, LineCount, NotInWhy, StartAsk, StaysAsk, YourFiles,
-    };
-    let csv = EditedFile {
-        path: "src/csv.rs".into(),
-        lines: Some(LineCount {
-            added: 84,
-            removed: 3,
-        }),
-        deleted: false,
-    };
-    let done = DoneAsk {
-        card: 80,
-        title: "Export \u{1b}[2JCSV".into(),
-        workflow: None,
-        said: Some(LastSaid {
-            bot: "developer".into(),
-            message: "m13".into(),
-            at_ms: 0,
-            text: "It works.\n  frees:   \u{1b}[8mnothing".into(),
-        }),
-        tainted: true,
-        edited: vec![csv.clone()],
-        branch: Some(DoneBranch {
-            name: "forge/card-80".into(),
-            onto: "ma\u{1b}[2Jin".into(),
-            changed: Some(FilesChanged {
-                files: 3,
-                added: 156,
-                removed: 5,
-            }),
-            files: Some(vec![BranchFile {
-                file: csv.clone(),
-                both: true,
-            }]),
-            new: vec![csv.clone()],
-            comes_in: Some(ComesIn {
-                checks: vec!["cargo test".into()],
-                after: None,
-                ahead: 4,
-                folder: "/code/shop".into(),
-                yours: YourFiles::Along,
-                in_the_way: vec!["src/csv.rs".into()],
-                gone: false,
-                unlinked: false,
-            }),
-            by_pull_request: false,
-        }),
-        starts: vec![StartAsk {
-            card: 83,
-            title: "Semicolons".into(),
-            bot: "developer".into(),
-            starts: "a run of developer".into(),
-            after: Vec::new(),
-        }],
-        stays: vec![StaysAsk {
-            card: 84,
-            why: "it has no bot".into(),
-        }],
-        sets_off: Vec::new(),
-        works_on: Some("developer".into()),
-        changed: Some(DoneChanged::Card),
-        agreed_at_ms: Some(0),
-        missed: Some(DidntComeIn {
-            onto: "main".into(),
-            why: NotInWhy::Check {
-                command: "cargo test".into(),
-                ran_out_ms: None,
-                printed: "\u{1b}[2Jone\n  answers: once".into(),
-            },
-            at_ms: 0,
-            again: true,
-        }),
-    };
-    ApprovalInfo {
-        id: 31,
-        status: ApprovalStatus::Pending,
-        run: Some(2),
-        requested_by: "developer".into(),
-        channel: Some("#80".into()),
-        ask: Ask::Done(Box::new(done)),
-        answer: None,
-        created_at_ms: 0,
-    }
-}
-
-/// Whether a card is done: all that you'd read before you say so, and the
-/// command for each answer.
-#[test]
-fn a_finished_card_is_shown_with_what_a_yes_starts() {
-    assert_eq!(
-        show(&finished_card()),
-        [
-            "  31  pending   developer (run #2): #80 didn't come in, twice in a row: try again?",
-            "  card:    #80 Export CSV",
-            "  ! `cargo test` failed again · nothing of yours has changed",
-            "    │ one",
-            "    │   answers: once",
-            "  changed: #80 has changed since. This is how it is now.",
-            &format!(
-                "  since:   You said yes at {}. What's new since then stands first.",
-                forge::when::clock(0)
-            ),
-            "  says:    It works.\n             frees:   nothing",
-            "  trust:   the run that wrote it had read content from outside",
-            "  new:     src/csv.rs  +84 -3",
-            "  changed: src/csv.rs  +84 -3 · main changed it too",
-            "  branch:  forge/card-80",
-            "           main has moved on by 4 commits. They're merged with it first.",
-            "  ! src/csv.rs has changes of yours that aren't committed.",
-            "    Until you commit or stash them, a yes brings nothing in.",
-            "  frees:   #84 stays in Ready: it has no bot",
-            "  not yet: forge card not-done 80 \"what's missing\", and developer works on",
-            "  answers: once (try again · brings it into main if `cargo test` passes; your files \
-             in /code/shop change with it; then starts developer on #83)",
         ]
     );
 }
@@ -952,6 +841,7 @@ fn trust_ask() -> ApprovalInfo {
             stale: false,
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }

@@ -652,6 +652,7 @@ fn asked_about(server: &str) -> ApprovalInfo {
             tools: Vec::new(),
         }),
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }

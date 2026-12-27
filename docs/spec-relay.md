@@ -1429,7 +1429,7 @@ choices) and `text` (your words, at most 4,000 characters). It gives `{}`.
 | Both, or neither | invalid: "answer with a choice or with words, not both" |
 | A choice the question doesn't have | invalid: "question 812 has no choice 5" |
 | Not a question | invalid: "approval 812 isn't a question; resolve it" |
-| `approval.resolve` on a question, from anyone | invalid: "approval 812 is a question; answer it with question.answer" |
+| `approval.resolve` on a question, from anyone | invalid: "approval 812 is a question; answer it with forge approval answer 812" |
 | Already answered, or its run stopped | `CONFLICT`: "question 812 is already answered" |
 | No such ask | `NOT_FOUND` |
 

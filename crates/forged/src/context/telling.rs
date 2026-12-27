@@ -195,7 +195,7 @@ pub(super) fn lasted(ms: i64) -> Option<String> {
 pub(super) fn stands(run: &Run) -> &'static str {
     match (run.status, run.wait_reason) {
         (RunStatus::Waiting, Some(reason)) => match reason {
-            WaitReason::Permission | WaitReason::Gate | WaitReason::Budget => {
+            WaitReason::Permission | WaitReason::Gate | WaitReason::Budget | WaitReason::You => {
                 "waits for the person's answer"
             }
             WaitReason::Question => "waits for another bot's answer",
@@ -252,5 +252,6 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::McpTools(a) => format!("the tools of the MCP server {}", a.server),
         Ask::Gate(a) => format!("a gate of the workflow {}, run #{}", a.workflow, a.run),
         Ask::Done(a) => format!("whether card #{} is done, as its work has ended", a.card),
+        Ask::Question(a) => format!("{by} asks the person about {}: {}", a.about, a.question),
     }
 }

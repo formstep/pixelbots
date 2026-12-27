@@ -4,6 +4,9 @@
 //! that asked, or to the one that works on. The ask stands above meanwhile,
 //! with none of its keys live, and your draft is set aside.
 //!
+//! `e` on a bot's question (spec §5.5) is the same, but for what it means:
+//! your words are the answer, not a no.
+//!
 //! What you write is only ever an answer to that ask. If it goes meanwhile,
 //! `⏎` sends nothing, and once you leave, your words stand in a line where it
 //! stood. Left or refused while it still asks, they're there again at the
@@ -17,14 +20,14 @@ pub use went::WordsWent;
 use super::app::{App, Composer, Connection, Effect, Focus, Request, Screen};
 use super::board::Listed;
 use super::messages::Place;
-use super::not_done::whether_done;
 use super::page_prompt::{Said, Written};
 use super::waiting::Item;
 use forge::text::{at_place, card_of, clean};
 use forge_proto::{ApprovalInfo, Ask, GrantScope, LEAD_CHAT};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-/// The ask a no is for, with what's said of it once it's gone.
+/// The ask a no, or your answer in words, is for, with what's said of it
+/// once it's gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoTo {
     pub id: u64,
@@ -40,9 +43,11 @@ enum Whose {
     /// Whether this card is done. That's asked anew, by another number, when
     /// something changes.
     Card(u64),
+    /// This bot asks you a question.
+    Question(String),
 }
 
-/// A no of yours, with why.
+/// A no of yours, with why, or your answer to a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct No {
     pub to: NoTo,
@@ -103,6 +108,7 @@ impl NoTo {
         let whose = match &ask.ask {
             Ask::Permission(_) => Whose::Bot(ask.requested_by.clone()),
             Ask::Done(done) => Whose::Card(done.card),
+            Ask::Question(_) => Whose::Question(ask.requested_by.clone()),
             _ => return None,
         };
         Some(Self {
@@ -121,12 +127,23 @@ impl NoTo {
         }
     }
 
+    /// Whether the words are the answer to a question, and no no.
+    pub fn is_a_question(&self) -> bool {
+        matches!(self.whose, Whose::Question(_))
+    }
+
     /// What it's called: `your no to qa`.
     fn name(&self) -> String {
         match &self.whose {
             Whose::Bot(bot) => format!("your no to {}", clean(bot)),
             Whose::Card(card) => format!("your \"not yet\" on #{card}"),
+            Whose::Question(bot) => format!("your answer to {}", clean(bot)),
         }
+    }
+
+    /// The key on its ask that has you write the words.
+    fn key(&self) -> char {
+        if self.is_a_question() { 'e' } else { 'n' }
     }
 
     /// The same where a sentence starts, and what its ask is called there.
@@ -135,6 +152,7 @@ impl NoTo {
         match self.whose {
             Whose::Bot(_) => (name, "its ask"),
             Whose::Card(_) => (name, "the ask"),
+            Whose::Question(_) => (name, "its question"),
         }
     }
 
@@ -163,7 +181,7 @@ impl App {
         self.no_to().is_some() && self.saying_no_to().is_none()
     }
 
-    /// `n` on ask `id`: the keys go to the prompt that's here, with what you
+    /// `n` on ask `id`, or `e` on a question: the keys go to the prompt that's here, with what you
     /// wrote for that ask before and didn't send. `false` if it takes no
     /// words.
     pub(super) fn say_no(&mut self, id: u64) -> bool {
@@ -204,12 +222,12 @@ impl App {
 
     /// `⏎`: the no goes, with what you wrote or without, once its ask has
     /// been on screen long enough to be seen. That a card isn't done says
-    /// nothing without words.
+    /// nothing without words, nor does an answer to a question.
     fn send_no(&mut self) -> Vec<Effect> {
         let asked = self.saying_no_to();
         let asked = asked.filter(|ask| self.has_settled(Item::Ask(ask.id)));
         let words = self.composer.text().trim().to_string();
-        let asked = asked.filter(|ask| !words.is_empty() || whether_done(ask).is_none());
+        let asked = asked.filter(|ask| !words.is_empty() || matches!(ask.ask, Ask::Permission(_)));
         let Some(to) = asked.and_then(NoTo::of) else {
             return Vec::new();
         };
@@ -344,7 +362,7 @@ impl App {
         self.asks.refused(no.to.id);
         let why = ended(why);
         let (whole, its_ask) = no.to.in_a_sentence();
-        let name = no.to.name();
+        let (name, key) = (no.to.name(), no.to.key());
         let waits = self.asks.was_said_last(no.to.id) && self.goes_to_ask(ask);
         let place = self.place_of(&no.to);
         self.asks.keep_words(no);
@@ -359,7 +377,7 @@ impl App {
         } else {
             let of_it = fate.of_it();
             self.say_of_a_no(fate.said(format!("{name} {of_it}: {why}")));
-            let there = format!("Your words are there when you press n on {its_ask}.");
+            let there = format!("Your words are there when you press {key} on {its_ask}.");
             self.note_in(place, &format!("{whole} {of_it}: {why}. {there}"));
         }
     }
@@ -431,17 +449,19 @@ impl App {
     /// you name that doesn't start.
     pub fn no_does(&self) -> Option<String> {
         let ask = self.saying_no_to()?;
-        let (no, bot, goes_on) = match whether_done(ask) {
-            Some(done) => ("not yet", done.works_on.as_deref()?, "works on"),
-            None => ("deny", ask.requested_by.as_str(), "goes on"),
+        let asks = ask.requested_by.as_str();
+        let (no, bot, goes_on) = match &ask.ask {
+            Ask::Done(done) => ("not yet: ", done.works_on.as_deref()?, "works on"),
+            Ask::Question(_) => ("", asks, "goes on"),
+            _ => ("deny: ", asks, "goes on"),
         };
         let others = self.bots_named_in(self.composer.text());
         let others: Vec<&str> = others.into_iter().filter(|other| *other != bot).collect();
         let bot = clean(bot);
         Some(match others.as_slice() {
-            [] => format!("{no}: {bot} {goes_on} with what you write"),
-            [one] => format!("{no}: {bot} {goes_on}, {} isn't started", clean(one)),
-            _ => format!("{no}: {bot} {goes_on}, the others aren't started"),
+            [] => format!("{no}{bot} {goes_on} with what you write"),
+            [one] => format!("{no}{bot} {goes_on}, {} isn't started", clean(one)),
+            _ => format!("{no}{bot} {goes_on}, the others aren't started"),
         })
     }
 }

@@ -37,8 +37,8 @@ fn a_narrow_line_leaves_out_whole_facts_and_keeps_the_names_that_are_nobodys() {
     assert_eq!(
         said([&["lead", "developer"], &[], &["ghost"]], 20),
         [
-            "✹ lead, ✢ developer are on it · their answers are in shop's chat · no bot called @ghost",
-            "✹ lead, ✢ developer are on it · no bot called @ghost",
+            "▟█▙ lead, ▚▄▞ developer are on it · their answers are in shop's chat · no bot called @ghost",
+            "▟█▙ lead, ▚▄▞ developer are on it · no bot called @ghost",
             "2 bots are on it · no bot called @ghost",
             "no bot called @ghost",
         ]
@@ -46,16 +46,16 @@ fn a_narrow_line_leaves_out_whole_facts_and_keeps_the_names_that_are_nobodys() {
     assert_eq!(
         said([&["lead"], &[], &["ghost"]], 20),
         [
-            "✹ lead is on it · its answer is in shop's chat · no bot called @ghost",
-            "✹ lead is on it · no bot called @ghost",
+            "▟█▙ lead is on it · its answer is in shop's chat · no bot called @ghost",
+            "▟█▙ lead is on it · no bot called @ghost",
             "no bot called @ghost",
         ]
     );
     assert_eq!(
         said([&["lead", "developer"], &[], &[]], 16),
         [
-            "✹ lead, ✢ developer are on it · their answers are in shop's chat",
-            "✹ lead, ✢ developer are on it",
+            "▟█▙ lead, ▚▄▞ developer are on it · their answers are in shop's chat",
+            "▟█▙ lead, ▚▄▞ developer are on it",
             "2 bots are on it",
         ]
     );
@@ -69,8 +69,8 @@ fn how_many_were_asked_stays_longer_than_where_they_answer() {
             20
         ),
         [
-            "✹ lead, ✢ developer are on it · asked 3 more · any answers are in shop's chat · no bot called @ghost",
-            "✹ lead, ✢ developer are on it · asked 3 more · no bot called @ghost",
+            "▟█▙ lead, ▚▄▞ developer are on it · asked 3 more · any answers are in shop's chat · no bot called @ghost",
+            "▟█▙ lead, ▚▄▞ developer are on it · asked 3 more · no bot called @ghost",
             "2 bots are on it · asked 3 more · no bot called @ghost",
             "no bot called @ghost",
         ]
@@ -108,7 +108,7 @@ fn names_that_are_nobodys_are_counted_where_they_dont_fit() {
     assert_eq!(
         &ways[1..],
         [
-            "✹ lead is on it · no bot called @ghost, @phantom, @spirit",
+            "▟█▙ lead is on it · no bot called @ghost, @phantom, @spirit",
             "no bot called @ghost, @phantom, @spirit",
             "no bot called @ghost and 2 more",
         ]

@@ -33,8 +33,8 @@ runs in 2 ms.
 
 /// Its rows at 80 columns, in the chat; in Waiting they stand two columns
 /// further in, under what's asked.
-const WHOLE: &str = "    \
-    ✢  developer
+const WHOLE: &str = "   \
+   ▚▄▞ developer
      │ Two ways to fix #61
      │ The retry races the timer. I see two fixes:
      │
@@ -57,7 +57,7 @@ const ANSWERS: &str = "         y  seen
 fn in_waiting_whole(lines: usize) -> String {
     let said = WHOLE.lines().skip(1).take(lines);
     let said: Vec<String> = said.map(|row| format!("  {row}")).collect();
-    let head = " ›  ✢  developer · shop\n       ◆ asks you";
+    let head = " › ▚▄▞ developer · shop\n       ◆ asks you";
     format!("{head}\n{}", said.join("\n"))
 }
 
@@ -346,7 +346,7 @@ fn a_mention_in_a_comment_names_its_card() {
     assert_holds(&drawn("in a comment", &app, SMALL_SIZE), note, "the card");
     let mut app = in_waiting(asked.clone(), SMALL_SIZE);
     let waiting = drawn("in a comment, in Waiting", &app, SMALL_SIZE);
-    let head = " ›  ✢  developer · shop · #61 Export endpoint GET /orders.csv
+    let head = " › ▚▄▞ developer · shop · #61 Export endpoint GET /orders.csv
        ◆ asks you
        │ Two ways to fix #61";
     assert_holds(&waiting, head, "its words, under the card they're about");

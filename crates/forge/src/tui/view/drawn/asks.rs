@@ -5,7 +5,7 @@
 use super::*;
 use forge_proto::{
     Actor, ApprovalStatus, AskedFolder, Budget, BudgetAsk, CardColumn, CardPriority, EditAsk,
-    GateAsk, McpToolAsked, McpToolsAsk, MoveAsk, ProposalAsk, ReadyAsk, RunStartAsk,
+    GateAsk, McpToolAsked, McpToolsAsk, MoveAsk, ProposalAsk, QuestionAsk, ReadyAsk, RunStartAsk,
     SkillChangeAsk, StartAsk, TermAsk, Trust, TrustAsk, TrustChange, Was,
 };
 
@@ -39,6 +39,7 @@ pub(super) fn other(by: &str, ask: Ask) -> ApprovalInfo {
         channel: Some("shop".into()),
         ask,
         answer: None,
+        said: None,
         created_at_ms: 0,
     }
 }
@@ -288,9 +289,24 @@ fn forges() -> Vec<(&'static str, ApprovalInfo)> {
     ]
 }
 
+/// designer's question with two choices, from a run that read from outside.
+pub(super) fn question() -> ApprovalInfo {
+    let asked = QuestionAsk {
+        about: "the button on the cart page".into(),
+        question: "Which button goes on the cart page?".into(),
+        choices: vec![
+            "black, as Apple's guide shows it".into(),
+            "white with an outline, as the other buttons".into(),
+        ],
+        tainted: true,
+    };
+    other("designer", Ask::Question(asked))
+}
+
 /// The chat with each of those asked in it, by the page's name.
 pub(super) fn asked() -> Vec<(&'static str, App)> {
-    let asks = [permissions(), about_a_card(), proposals(), forges()].concat();
+    let mut asks = [permissions(), about_a_card(), proposals(), forges()].concat();
+    asks.push(("ask-question", question()));
     let shown = |(name, asked)| {
         let mut app = worked();
         show(&mut app, vec![asked]);

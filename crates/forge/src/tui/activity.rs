@@ -149,6 +149,7 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "write_kept_file" => ("write", format!("{PROJECT_FILE}{on}")),
         "remove_kept_file" => ("remove", format!("{PROJECT_FILE}{on}")),
         "ask_bot" => ("ask", on.to_string()),
+        "ask_you" => ("ask", format!("you {on}")),
         "factory_overview" => {
             let part = match on {
                 "board" => "the boards",
@@ -326,6 +327,7 @@ pub(crate) mod tests {
             ("write_kept_file", "7", "write project file 7"),
             ("remove_kept_file", "a.md", "remove project file a.md"),
             ("ask_bot", "qa: is it done?", "ask qa: is it done?"),
+            ("ask_you", "about the button", "ask you about the button"),
             ("factory_overview", "", "read how the factory is"),
             ("factory_overview", "board", "read the boards"),
             ("factory_overview", "runs", "read the runs"),

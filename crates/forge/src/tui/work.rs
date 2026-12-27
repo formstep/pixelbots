@@ -9,7 +9,7 @@ use super::places::{Place, View};
 use super::roll_call;
 use forge::cards::{State, ended, state};
 use forge::text::card_of;
-use forge_proto::{Actor, BotInfo, CardColumn, CardInfo, RunSummary, Standing};
+use forge_proto::{Actor, CardColumn, CardInfo, RunSummary, Standing};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::HashSet;
 
@@ -141,11 +141,13 @@ impl App {
         }
     }
 
-    /// Whether `bot` has a run at work now.
+    /// Whether `bot` has a run at work now, but for one that only reads for
+    /// your `@all`. How the bot itself stands won't do: it's as its newest
+    /// run does, which may be queued behind the one at work.
     pub fn works(&self, bot: &str) -> bool {
-        let of_it = |known: &&BotInfo| known.id == bot;
-        let bot = self.bots.iter().find(of_it);
-        bot.is_some_and(|bot| bot.standing == Some(Standing::Working))
+        let its = self.runs.iter().filter(|run| run.bot == bot);
+        its.filter(|run| !roll_call::is_of_one(run))
+            .any(|run| run.standing == Standing::Working)
     }
 
     /// Show `view` of `bot`'s page, the keys in it.

@@ -155,6 +155,8 @@ pub struct Spots {
     texts: RefCell<Vec<Text>>,
     /// Whether the row of a limit of yours that's reached is in view.
     limit_reached: Cell<bool>,
+    /// Whether a bot's face that moves was drawn.
+    moving_face: Cell<bool>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
 }
@@ -166,6 +168,18 @@ impl Spots {
         self.panes.borrow_mut().clear();
         self.texts.borrow_mut().clear();
         self.limit_reached.set(false);
+        self.moving_face.set(false);
+    }
+
+    /// The screen has a bot's face that moves. A chat notes one that's
+    /// scrolled out of view too.
+    pub fn note_moving_face(&self) {
+        self.moving_face.set(true);
+    }
+
+    /// Whether what was drawn has a bot's face that moves.
+    pub fn has_moving_face(&self) -> bool {
+        self.moving_face.get()
     }
 
     /// The screen has the row of a limit of yours that's reached.

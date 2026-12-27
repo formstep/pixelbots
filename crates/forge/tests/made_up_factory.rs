@@ -29,28 +29,6 @@ fn is_wire<T: Serialize + DeserializeOwned>(what: &str, value: &Value) {
     assert_eq!(&written, value, "{what}");
 }
 
-/// A question to you and its wait come with docs/spec-relay.md §7, which
-/// `forge-proto` doesn't have yet. Until it does, they're held as the
-/// nearest it has.
-fn without_questions(factory: &mut Value) {
-    let you = |of: &mut Value| {
-        if of["wait_reason"] == "you" {
-            of["wait_reason"] = json!("permission");
-        }
-    };
-    for run in factory["run.list"].as_array_mut().expect("runs") {
-        you(run);
-    }
-    let cards = factory["board.show"]["cards"].as_array_mut();
-    for card in cards.expect("cards") {
-        if card["run"].is_object() {
-            you(&mut card["run"]);
-        }
-    }
-    let asks = factory["approval.list"].as_array_mut().expect("asks");
-    asks.retain(|ask| ask["ask"]["kind"] != "question");
-}
-
 #[test]
 fn the_made_up_factory_is_in_the_wires_shape() {
     is_wire::<Vec<FactorySummary>>("factory.list", &read("factories.json"));
@@ -60,7 +38,6 @@ fn the_made_up_factory_is_in_the_wires_shape() {
     is_wire::<MacSettings>("settings.get", &mac["settings.get"]);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
-        without_questions(&mut factory);
         // The app makes each project's board out of this one.
         factory["board.show"]["project"] = json!(ALL);
         let check = |method: &str, is_wire: fn(&str, &Value)| {

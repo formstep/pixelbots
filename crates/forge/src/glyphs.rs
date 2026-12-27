@@ -61,27 +61,6 @@ pub fn check(status: CheckStatus) -> Look {
     }
 }
 
-/// How a bot's status looks beside its spark (spec §17.2, §17.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BotLook {
-    /// The badge right of a still spark. None for a working bot, whose
-    /// spark spins instead, nor for an idle one or one asking you, whose
-    /// words say it.
-    pub badge: Option<char>,
-    /// The tone of the badge and of the words that say what it's doing.
-    pub tone: StatusTone,
-}
-
-pub fn bot(stands: Option<Standing>) -> BotLook {
-    let (badge, tone) = match stands {
-        Some(Standing::Interrupted) => (Some('■'), StatusTone::Bad),
-        Some(Standing::Queued) => (Some('…'), StatusTone::Quiet),
-        Some(other) => (None, standing(other).tone),
-        None => (None, StatusTone::Quiet),
-    };
-    BotLook { badge, tone }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,16 +71,5 @@ mod tests {
         for &stands in Standing::ALL {
             assert_ne!(standing(stands).glyph, "·", "{stands}");
         }
-    }
-
-    /// An interrupted bot's badge is its run's glyph, so the board can
-    /// leave it off where the card's words already show it.
-    #[test]
-    fn an_interrupted_bot_has_its_runs_glyph() {
-        let interrupted = bot(Some(Standing::Interrupted));
-        let run = standing(Standing::Interrupted);
-        let badge = interrupted.badge.map(String::from);
-        assert_eq!(badge.as_deref(), Some(run.glyph));
-        assert_eq!(interrupted.tone, run.tone);
     }
 }

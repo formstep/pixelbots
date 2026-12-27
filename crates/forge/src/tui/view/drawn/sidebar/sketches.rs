@@ -6,18 +6,16 @@ const SCREENS: &str = include_str!("../../../../../../../docs/design/sidebar-scr
 /// The cells of the sidebar, which its line comes after.
 const SIDEBAR: usize = 29;
 
-/// The face each bot has in the sketches, and the spark it has until card
-/// #195.
-const FACES: [(&str, &str); 6] = [
-    ("▟█▙", " ✹ "),
-    ("▙█▟", " ✢ "),
-    ("▚█▞", " ✤ "),
-    ("▛█▜", " ❋ "),
-    ("▜█▛", " ✽ "),
-    ("▛▀▜", " ✺ "),
+/// The face each bot has in the sketches, and the one it has: they were drawn
+/// before the faces were (card #195). lead's is the same, and so is the big
+/// one. In this order none is taken for another's.
+const FACES: [(&str, &str); 5] = [
+    ("▙█▟", "▚▄▞"),
+    ("▚█▞", "▐▄▌"),
+    ("▛█▜", "▞▀▚"),
+    ("▜█▛", "▚▀▞"),
+    ("▛▀▜", "▜█▛"),
 ];
-/// The big face of a bot's page, in two rows, and its spark.
-const BIG_FACE: [(&str, &str); 2] = [("█ ▄▄ █", "  ✢   "), (" ▀▀▀▀ ", "      ")];
 /// The cursor, which the terminal draws.
 const CURSOR: &str = "▏";
 
@@ -120,8 +118,7 @@ fn size_of(line: &str) -> Option<(u16, u16)> {
     Some((width.parse().ok()?, height.parse().ok()?))
 }
 
-/// The rows as Forge draws them until each bot has its face, those blank
-/// that a row in brackets counts.
+/// The rows as Forge draws them, those blank that a row in brackets counts.
 fn expanded(drawn: &[&str], beside: bool, width: u16) -> Vec<String> {
     let blank = match (beside, width >= 110) {
         (true, _) => "│".to_string(),
@@ -143,9 +140,9 @@ fn expanded(drawn: &[&str], beside: bool, width: u16) -> Vec<String> {
 }
 
 fn built(row: &str) -> String {
-    let faces = FACES.into_iter().chain(BIG_FACE);
-    let row = faces.fold(row.to_string(), |row, (face, spark)| {
-        row.replace(face, spark)
+    let faces = FACES.into_iter();
+    let row = faces.fold(row.to_string(), |row, (sketched, face)| {
+        row.replace(sketched, face)
     });
     row.replace(CURSOR, "").trim_end().to_string()
 }

@@ -57,9 +57,13 @@ impl Standing {
                 Some(WaitReason::Provider) => Self::WaitsForClaude,
                 Some(WaitReason::GoOn) => Self::CanGoOn,
                 Some(WaitReason::Start) => Self::NotStarting,
-                Some(WaitReason::Permission | WaitReason::Gate | WaitReason::Budget) | None => {
-                    Self::AsksYou
-                }
+                Some(
+                    WaitReason::Permission
+                    | WaitReason::Gate
+                    | WaitReason::Budget
+                    | WaitReason::You,
+                )
+                | None => Self::AsksYou,
             },
             RunStatus::Proposed => Self::AsksYou,
             RunStatus::Completed => Self::Finished,
@@ -218,6 +222,7 @@ mod tests {
             (S::Waiting, Some(W::Permission), AsksYou),
             (S::Waiting, Some(W::Gate), AsksYou),
             (S::Waiting, Some(W::Budget), AsksYou),
+            (S::Waiting, Some(W::You), AsksYou),
             (S::Waiting, Some(W::Question), Working),
             (S::Waiting, Some(W::Provider), WaitsForClaude),
             (S::Waiting, Some(W::GoOn), CanGoOn),

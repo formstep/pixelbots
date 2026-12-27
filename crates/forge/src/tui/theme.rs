@@ -1,7 +1,7 @@
 //! The TUI's few styles (spec §17.1, the design canvas in docs/design): one
 //! text color, a muted one, one accent, green and coral for status only, on
 //! the canvas's own background so it looks the same in any terminal theme.
-//! Bots have a hue each, for their sparks and names only, and what a bot
+//! Bots have a hue each, for their faces and names only, and what a bot
 //! marks up in its words has colors of its own ([`Marks`], [`Code`]): none
 //! is yours or a status's.
 //! With colors off, or `NO_COLOR` set (`settings` decides which wins),
@@ -19,9 +19,11 @@ const MUTED: Color = Color::Rgb(0x8E, 0x92, 0x9B);
 const ACCENT: Color = Color::Rgb(0xD9, 0xA5, 0x5B);
 const GREEN: Color = Color::Rgb(0x86, 0xC7, 0x9A);
 const CORAL: Color = Color::Rgb(0xE3, 0x91, 0x87);
-/// Bots' hues: sky, violet, teal, rose, lime, orchid. None is the accent,
+/// Bots' hues by number, as forged sends it: sky, violet, teal, rose, lime,
+/// orchid, then indigo, ice, straw, plum, moss, lilac. None is the accent,
 /// the green or the coral, which keep their meanings, and none is near the
-/// accent, which is yours: a bot's name never passes for "you".
+/// accent, which is yours: a bot's name never passes for "you". The second six
+/// differ in lightness too, for eyes that see red or green less.
 const HUES: [Color; Theme::BOT_HUES] = [
     Color::Rgb(0x7F, 0xB4, 0xE0),
     Color::Rgb(0xB7, 0x9B, 0xE8),
@@ -29,6 +31,12 @@ const HUES: [Color; Theme::BOT_HUES] = [
     Color::Rgb(0xE5, 0x9B, 0xC0),
     Color::Rgb(0xB5, 0xC8, 0x6A),
     Color::Rgb(0xD9, 0x7F, 0xD9),
+    Color::Rgb(0x8E, 0x8E, 0xBE),
+    Color::Rgb(0xA3, 0xED, 0xF7),
+    Color::Rgb(0xF2, 0xF0, 0x6E),
+    Color::Rgb(0xA8, 0x82, 0xA6),
+    Color::Rgb(0x8D, 0x96, 0x07),
+    Color::Rgb(0xC8, 0xC8, 0xF8),
 ];
 
 /// What a bot marks up: cool, so it's never taken for the accent, the green
@@ -98,13 +106,13 @@ pub struct Theme {
     pub edge: &'static str,
     /// The background of what's picked: a list's row, an ask's answer.
     pub picked: Style,
-    /// What tells bots apart: a hue each, for a bot's spark and its name.
+    /// What tells bots apart: a hue each, for a bot's face and its name.
     pub bots: [Style; Self::BOT_HUES],
 }
 
 impl Theme {
     /// How many hues bots have between them.
-    pub const BOT_HUES: usize = 6;
+    pub const BOT_HUES: usize = 12;
 
     /// The colored theme, or the plain one when `colored` is false.
     pub fn shown(colored: bool) -> Self {

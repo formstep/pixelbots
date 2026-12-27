@@ -4,6 +4,7 @@
 //! goes on.
 
 mod notices;
+pub mod question;
 pub mod shown;
 mod told;
 

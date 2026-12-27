@@ -34,6 +34,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             // Gone, the ask takes no answer any more.
             let does = app.saying_no_to().map(|ask| match ask.ask {
                 Ask::Done(_) => "send",
+                Ask::Question(_) => "send answer",
                 _ => "deny",
             });
             let mut keys = Vec::from_iter(does.map(|does| Hint::new("⏎", does)));
@@ -569,7 +570,11 @@ fn answered_by(ask: &Ask) -> Option<Hint> {
     };
     let letters = letters.iter().map(ToString::to_string);
     let keys: Vec<String> = digits.into_iter().chain(letters).collect();
-    let hint = Hint::new(keys.join(", "), "answer").going(Goes::OnTheCard);
+    let does = match ask {
+        Ask::Question(q) if q.choices.is_empty() => "answer in words",
+        _ => "answer",
+    };
+    let hint = Hint::new(keys.join(", "), does).going(Goes::OnTheCard);
     (!keys.is_empty()).then_some(hint)
 }
 
@@ -614,8 +619,11 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
 /// card says each.
 ///
 /// Whether a card is done is said in short too: its card names every bot and
-/// card a yes starts.
+/// card a yes starts. So is a question: its choices are its bot's words.
 fn answers(ask: &Ask) -> Vec<Hint> {
+    if matches!(ask, Ask::Question(_)) {
+        return answered_by(ask).into_iter().collect();
+    }
     let offered = answers_shown(ask);
     let on_the_card = |key: String, does| Hint::new(key, does).going(Goes::OnTheCard);
     if let Ask::Done(done) = ask {

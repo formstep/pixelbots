@@ -7,6 +7,7 @@
 //! layout is read of that shorter screen. Hidden (`App::prompt_shown`), the
 //! screen has all of the body.
 
+use super::avatar::Look;
 use super::chrome::hrule;
 use super::on_rule::{self, AtRight};
 use super::routines::failure;
@@ -21,8 +22,7 @@ use forge::columns::wide;
 use forge::text::{LEADS_CHAT, at_place, card_of, clean};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Modifier;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Clear;
 
 mod sent;
@@ -224,15 +224,6 @@ fn gone(name: &str) -> String {
     format!("{} isn't there any more", clean(name))
 }
 
-/// A bot's spark and its name, in its hue.
-fn name(app: &App, t: &Theme, bot: &str) -> [Span<'static>; 2] {
-    let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
-    [
-        avatar::mark(app, t, bot),
-        Span::styled(format!(" {}", clean(bot)), bold),
-    ]
-}
-
 /// What came of a message that stands on `card`, whose number opens it: the
 /// first way to say it that fits `width` columns, and at least where it is.
 fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Line<'static> {
@@ -253,7 +244,8 @@ fn on_its_card(app: &App, t: &Theme, card: u64, does: &Does, width: usize) -> Li
         Does::Another(note) => (None, note.iter().map(|note| clean(note)).collect()),
     };
     let line = |bot: Option<&String>, says: &str| {
-        let mut spans = Vec::from_iter(bot.map(|bot| name(app, t, bot))).concat();
+        let mut spans =
+            Vec::from_iter(bot.map(|bot| avatar::named(app, t, bot, Look::Still))).concat();
         spans.extend(links::linked_in(app, (says, t.muted), t, wide(says)));
         Line::from(spans)
     };

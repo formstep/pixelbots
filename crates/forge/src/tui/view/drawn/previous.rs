@@ -296,7 +296,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      ▌ Which of the open cards can start today, and what does each need from
      ▌ me? Leave out what can wait until January.
 
-    ✹  lead
+   ▟█▙ lead
      │ Four can start today, and two should wait.
      │
      │ Ready to go
@@ -323,7 +323,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      ▌ does each need from me? Leave out what can wait
      ▌ until January.
 
-    ✹  lead
+   ▟█▙ lead
      │ Four can start today, and two should wait.
      │
      │ Ready to go
@@ -352,7 +352,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Longer words there",
         80,
-        "── ✢ developer is on it · its answer is on #83 ──────── ↓ newer messages end ───",
+        "── ▚▄▞ developer is on it · its answer is on #83 ────── ↓ newer messages end ───",
     ),
     (
         "None in 5 pages",

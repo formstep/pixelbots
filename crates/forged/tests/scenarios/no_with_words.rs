@@ -292,6 +292,7 @@ async fn your_words_outlive_a_restart_before_the_run_goes_on() {
         command: None,
         rules: Vec::new(),
         words: Some("use edit_file".into()),
+        said: None,
     };
     let stored = d.store();
     let stored = stored.write(0, move |tx| {

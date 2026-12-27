@@ -267,8 +267,7 @@ fn as_drawn(states: &[State]) {
     }
 }
 
-/// The sketch's rows of a state, in a terminal this wide. A bot at work has
-/// the first shape its spark turns through.
+/// The sketch's rows of a state, in a terminal this wide.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, the keys out of the page",
@@ -278,17 +277,17 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    ‹ backlog 11                                                     done 21 ›
    ready 3                    in progress 4              review 1
    #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
-    ✢  waits for #83              commas                     an order
-   #90 Unpair a lost phone     ✢  ● working               ✽  ◆ finished
-    ✶  waits for #86          #84 Retry a failed
+   ▚▄▞ waits for #83              commas                     an order
+   #90 Unpair a lost phone    ▚▄▞ ● working              ▚▀▞ ◆ finished
+   ▙█▟ waits for #86          #84 Retry a failed
    #91 Faster search              payment
-    ✢  waits for #83           ✢  × failed
+   ▚▄▞ waits for #83          ▚▄▞ × failed
                               #85 Check the file in
                                   Excel
-                               ❋  ◆ asks you
+                              ▞▀▚ ◆ asks you
                               #86 Pair on the same
                                   network
-                               ✢  ● working
+                              ▙█▟ ● working
 
 
 
@@ -306,15 +305,15 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    ‹ backlog 11 · ready 3                       done 21 ›
    in progress 4                 review 1
    #83 Semicolons, not commas    #80 Refund a part of an
-    ✢  ● working                     order
-   #84 Retry a failed payment     ✽  ◆ finished
-    ✢  × failed
+   ▚▄▞ ● working                     order
+   #84 Retry a failed payment    ▚▀▞ ◆ finished
+   ▚▄▞ × failed
  › #85 Check the file in
        Excel
-    ❋  ◆ asks you
+   ▞▀▚ ◆ asks you
    #86 Pair on the same
        network
-    ✢  ● working
+   ▙█▟ ● working
 
 
 ────────────────────────────────────────────────────────────
@@ -328,14 +327,14 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         " › shop                      │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
    csv-export                │
                              │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
-   bots                      │    ✺  designer                ✢  waits for #83              commas                     order                      /orders
-    ✹  lead                  │                                                          ✢  ● working               ✽  ◆ finished              ✢  developer
-    ✢  developer             │   #98 Dark mode for the      #90 Unpair a lost phone
-    ❋  qa                    │       till                    ✶  waits for #86          #84 Retry a failed                                    #78 Export endpoint
-    ✽  reviewer              │    ✺  designer                                              payment                                            ✢  developer
-    ✺  designer              │                              #91 Faster search           ✢  × failed
-    ✶  ios-developer         │   #99 Print a receipt         ✢  waits for #83                                                                #77 Search by customer
-                             │       twice                                           › #85 Check the file in                                  ❋  qa",
+   bots                      │   ▜█▛ designer               ▚▄▞ waits for #83              commas                     order                      /orders
+   ▟█▙ lead                  │                                                         ▚▄▞ ● working              ▚▀▞ ◆ finished             ▚▄▞ developer
+   ▚▄▞ developer             │   #98 Dark mode for the      #90 Unpair a lost phone
+   ▞▀▚ qa                    │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
+   ▚▀▞ reviewer              │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
+   ▜█▛ designer              │                              #91 Faster search          ▚▄▞ × failed
+   ▙█▟ ios-developer         │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
+                             │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
     ),
     (
         "Forty cards, a card lit",
@@ -362,7 +361,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "     ▌ you
      ▌ Excel here needs semicolons, not commas.
 
-    ✹  lead
+   ▟█▙ lead
      │ Semicolons are on #83 now, and #88 waits for it.
 ────────────────────────────────────────────────────────────────────────────────
    Write to shop · @ a bot · / commands",
@@ -373,8 +372,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   shop   board  chat  about
 ───────────────────────━━━━━────────────────────────────────────────────────────
    folder   /code/shop
-   bots     ✹ lead   ✢ developer   ✺ designer   ❋ qa   ✽ reviewer
-            ✶ ios-developer
+   bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer
+            ▙█▟ ios-developer
    used     84k tokens today · 410k this week
 
    What belongs to no feature: small fixes, and the upkeep of the shop
@@ -423,13 +422,13 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "Not sent, on a card",
         80,
         "   #83 Semicolons, not commas
-   in progress · ✢ developer · then #88, #91 start
+   in progress · ▚▄▞ developer · then #88, #91 start
 
      ▌ you
      ▌ Excel in German and Norwegian opens a CSV with commas as one column.
      ▌ Shops there need semicolons; the others keep their commas.
 
-    ✢  developer
+   ▚▄▞ developer
      │ I'll start with the writer.
 
        forge 01:00 · can't reach forged. You wrote: Keep the comma",

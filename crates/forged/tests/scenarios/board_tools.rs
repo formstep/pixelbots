@@ -279,7 +279,8 @@ async fn a_card_goes_on_the_runs_board_without_a_folder_too_and_comments_stay_on
             "read_kept_file",
             "write_kept_file",
             "remove_kept_file",
-            "ask_bot"
+            "ask_bot",
+            "ask_you"
         ]
     );
     assert_eq!(

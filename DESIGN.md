@@ -16,6 +16,12 @@ colors:
   bot-rose: "#E59BC0"
   bot-lime: "#B5C86A"
   bot-orchid: "#D97FD9"
+  bot-indigo: "#8E8EBE"
+  bot-ice: "#A3EDF7"
+  bot-straw: "#F2F06E"
+  bot-plum: "#A882A6"
+  bot-moss: "#8D9607"
+  bot-lilac: "#C8C8F8"
   mark-heading: "#A4B4F4"
   mark-code: "#8CCBDA"
   mark-link: "#7FB4E0"
@@ -50,7 +56,7 @@ then here.
 ## Overview
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
-is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
+is in the one accent; a bot is told by its face and its hue. Space does the work that boxes and
 lines do elsewhere. A gray background means "you act here": what's picked, an ask, and a list or a
 box open over the page. Nothing else has one: not a side pane, a message, code, the prompt or a
 form's field.
@@ -62,7 +68,7 @@ form's field.
 - **Accent** is the person's: "you", the selection, a question waiting on them, the answer Forge
   recommends, a card number that opens. Never decoration.
 - **Good** and **bad** are for status and diffs only, always with a glyph or a word.
-- **Bots' hues** color a bot's spark and its name, nothing else. None is near the accent, green or
+- **Bots' hues** color a bot's face and its name, nothing else. None is near the accent, green or
   coral.
 - **Marks** color what a bot marks up in its words: a heading and a list's bullets, code between
   backticks (the backticks themselves are muted), a link's words, and the parts of a code
@@ -198,7 +204,7 @@ column, so nothing a bot wrote starts a row where a name does.
   reason's place until the next key.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
-  spark and no time. It goes when the last has finished.
+  face and no time. It goes when the last has finished.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
@@ -224,14 +230,14 @@ column, so nothing a bot wrote starts a row where a name does.
   most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
   you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
   screen above. The places, where they have the screen to themselves, have none. `n` on a permission ask or
-  a finished card puts the keys in the prompt of the page you're on. The rule says who goes on with what you
+  a finished card, or `e` on a bot's question, puts the keys in the prompt of the page you're on. The rule says who goes on with what you
   write, and your draft is set aside until you're done. If the ask goes, `⏎` sends nothing, and `esc` leaves
   your words in a line where it stood. Wherever that line isn't in view, the rule says where:
   "your words are on #80". Where the words of two went, a no that may have arrived is told of first, and where
   the other's words are once that's gone, never while you write.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
-  last one: the bot's spark and name and `is on it · its answer is in shop's chat`, or `×` and why
+  last one: the bot's face and name and `is on it · its answer is in shop's chat`, or `×` and why
   it wasn't sent, and first where it is if you've begun another draft (`× not sent, it's in the factory's
   chat: can't reach forged`), or `!` in coral where Forge can't know whether your no arrived (`! may have
   arrived, your words are on #80: its ask is gone`). A message that goes to a card names it first: `goes to #80, and starts developer`,
@@ -279,6 +285,10 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
+- **Question card:** `asks you`, the question behind `│`, then its choices, each by its key, and `e`. The
+  choices are the bot's words without a `│`: the key before them is Forge's, and picking one only sends those
+  words back. If its run read content from outside, a warning stands right above the answers. `e` takes your
+  words as `n` does (see Prompt), and an empty `⏎` sends nothing. `y` and `n` do nothing.
 - **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
   `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
   for each thing it does: the branch it comes into and the check it has to pass, what happens to your
@@ -310,7 +320,7 @@ column, so nothing a bot wrote starts a row where a name does.
   last row then counts the rest: `↑ 2 more · ↓ 3 more`. Blank rows stay while each list has 5 rows;
   after that they go, but for the one above the last line.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
-  its spark before its name.
+  its face before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
   the line it's about: in Settings last in the value column, in the factory's lists under the line,
@@ -338,8 +348,12 @@ column, so nothing a bot wrote starts a row where a name does.
   letting them go on, why none starts) stands above the list in `activity` and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
-- **Spark:** made from the bot's id; spins while it works, still otherwise, and still while all
-  its bot does is read for your `@all`.
+- **Face:** 6×3 pixels in 3 cells on one row, then 1 blank cell and the name; 6 cells on two rows beside the list on a bot's
+  `work` page, from 80 columns. Small faces on rows under each other touch, as in the sidebar: no blank row parts them.
+  forged picks its outline and hue once, twelve of each, and it's never bold. It looks left and right while its
+  bot works, and while its bot's own page or the lead's chat loads, with the word beside it and no other spinner. It's
+  still otherwise, and still while all its bot does is read for your `@all`. The outline never says a
+  state: where one is shown, a word beside it does. Without color a lit row's face isn't reversed.
 
 ## Do's and Don'ts
 

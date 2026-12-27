@@ -1,27 +1,51 @@
-//! Your no to an ask with why (spec §8.4), and what's known of it when forged
-//! doesn't say that it took it.
+//! Your no to an ask with why (spec §8.4), or your answer in words to a
+//! question (§5.5), and what's known of it when forged doesn't say that it
+//! took it.
 
 use crate::tui::app::Msg;
 use crate::tui::saying_no::No;
 use forge::{Client, ClientError};
-use forge_proto::{ApprovalInfo, ApprovalResolveParams, GrantScope, method};
+use forge_proto::{
+    Answered, ApprovalInfo, ApprovalResolveParams, GrantScope, QuestionAnswerParams, Said, method,
+};
+
+/// Answer question `id` with one of its choices; a refusal gives its card
+/// back.
+pub async fn pick(client: &Client, factory: Option<String>, id: u64, choice: u32) -> Msg {
+    let params = QuestionAnswerParams::new(factory, id, Said::Choice(choice));
+    let answered = client.call(method::QUESTION_ANSWER, params).await;
+    Msg::Answered {
+        id,
+        reply: answered
+            .map(|Answered {}| ())
+            .map_err(|refused| refused.to_string()),
+    }
+}
 
 /// Send `no`. Refused by forged it wasn't taken; cut off before the answer,
 /// it may have been.
 pub async fn say(client: &Client, factory: Option<String>, no: No, command: Option<String>) -> Msg {
     let id = no.to.id;
-    let params = ApprovalResolveParams {
-        factory,
-        id,
-        answer: GrantScope::Deny,
-        command,
-        words: Some(no.words.clone()),
+    let words = no.words.clone();
+    let answered = if no.to.is_a_question() {
+        let params = QuestionAnswerParams::new(factory, id, Said::Text(words));
+        let taken = client.call(method::QUESTION_ANSWER, params).await;
+        taken.map(|Answered {}| ())
+    } else {
+        let params = ApprovalResolveParams {
+            factory,
+            id,
+            answer: GrantScope::Deny,
+            command,
+            words: Some(words),
+        };
+        let taken = client.call(method::APPROVAL_RESOLVE, params).await;
+        taken.map(|_: ApprovalInfo| ())
     };
-    let answered: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
     match answered {
         // forged refuses in words of its own, so an answer that can't be read
         // says that it took it.
-        Ok(_) | Err(ClientError::Decode(_)) => Msg::Answered { id, reply: Ok(()) },
+        Ok(()) | Err(ClientError::Decode(_)) => Msg::Answered { id, reply: Ok(()) },
         Err(ClientError::Rpc(refused)) => Msg::NoRefused {
             no,
             why: refused.to_string(),
@@ -38,6 +62,7 @@ mod tests {
     use super::*;
     use crate::tui::not_done::tests::done_ask;
     use crate::tui::saying_no::NoTo;
+    use crate::tui::saying_no::tests::question::question_in;
     use forge_proto::{HelloResult, PROTOCOL_VERSION, Request, Response, RpcError, code, encode};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;
@@ -45,6 +70,17 @@ mod tests {
     /// What comes of a no at a forged that reads it and answers with `answer`,
     /// or with none closes the connection.
     async fn said(answer: Option<fn(u64) -> Response>) -> (No, Msg) {
+        said_to(&done_ask(7), method::APPROVAL_RESOLVE, "words", answer).await
+    }
+
+    /// The same of your words for `asked`, which forged is to hear by
+    /// `heard_by` and in its field `at`.
+    async fn said_to(
+        asked: &ApprovalInfo,
+        heard_by: &'static str,
+        at: &'static str,
+        answer: Option<fn(u64) -> Response>,
+    ) -> (No, Msg) {
         let dir = tempfile::tempdir().expect("a folder");
         let socket = dir.path().join("forged.sock");
         let listener = UnixListener::bind(&socket).expect("bound");
@@ -63,7 +99,8 @@ mod tests {
                     };
                     Response::ok(call.id, hello)
                 } else {
-                    assert_eq!(call.params["words"], "the header");
+                    assert_eq!(call.method, heard_by);
+                    assert_eq!(call.params[at], "the header");
                     let Some(answer) = answer else { return };
                     answer(call.id)
                 };
@@ -73,7 +110,7 @@ mod tests {
         });
         let client = Client::connect(&socket).await.expect("connected");
         let no = No {
-            to: NoTo::of(&done_ask(7)).expect("it takes words"),
+            to: NoTo::of(asked).expect("it takes words"),
             words: "the header".into(),
         };
         let came = say(&client, Some("acme".into()), no.clone(), None).await;
@@ -90,6 +127,28 @@ mod tests {
         );
         let too_late = |id| Response::err(Some(id), RpcError::new(code::CONFLICT, "too late"));
         let (no, refused) = said(Some(too_late)).await;
+        assert!(
+            matches!(&refused, Msg::NoRefused { no: kept, why } if *kept == no && why == "too late"),
+            "{refused:?}"
+        );
+    }
+
+    /// Never as a no: a question isn't denied.
+    #[tokio::test]
+    async fn your_words_for_a_question_go_as_its_answer() {
+        let asked = question_in("shop", &["black"]);
+        let ask = |answer| said_to(&asked, method::QUESTION_ANSWER, "text", answer);
+        let (_, taken) = ask(Some(|id| Response::ok(id, Answered {}))).await;
+        let took = matches!(
+            taken,
+            Msg::Answered {
+                id: 9,
+                reply: Ok(())
+            }
+        );
+        assert!(took, "{taken:?}");
+        let too_late = |id| Response::err(Some(id), RpcError::new(code::CONFLICT, "too late"));
+        let (no, refused) = ask(Some(too_late)).await;
         assert!(
             matches!(&refused, Msg::NoRefused { no: kept, why } if *kept == no && why == "too late"),
             "{refused:?}"

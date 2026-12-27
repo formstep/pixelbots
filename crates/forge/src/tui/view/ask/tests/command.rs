@@ -299,7 +299,7 @@ fn the_line_that_counts_breaks_only_before_its_command() {
 /// and only then; its title stays.
 #[test]
 fn a_cards_facts_give_way_to_its_ask() {
-    let facts = "in progress · ✢ developer";
+    let facts = "in progress · ▚▄▞ developer";
     for (height, stay) in [(19, false), (20, false), (21, true), (24, true)] {
         let mut app = asking_as_you("cargo test", "cargo test", "why");
         resize(&mut app, (60, height));

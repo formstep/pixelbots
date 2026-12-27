@@ -230,7 +230,7 @@ mod tests {
         let first = if size.1 >= 30 { 3 } else { 2 };
         let said = format!("│ message {seq}");
         let head = beside(&rows[first]).trim();
-        assert_eq!(head, "✢  developer", "{}", rows.join("\n"));
+        assert_eq!(head, "▚▄▞ developer", "{}", rows.join("\n"));
         assert!(rows[first + 1].ends_with(&said), "{}", rows.join("\n"));
     }
 
@@ -288,7 +288,7 @@ mod tests {
                 assert!(text.contains("is above"), "{at}");
                 assert_eq!(text.contains("above · o shows it"), offered, "{at}");
                 let said = before.iter().position(|row| row.ends_with("│ message 22"));
-                let whole = said.is_some_and(|row| before[row - 1].ends_with("✢  developer"));
+                let whole = said.is_some_and(|row| before[row - 1].ends_with("▚▄▞ developer"));
                 assert!(!(offered && whole), "{at}");
                 assert!(offered || whole || said.is_none(), "{at}");
                 // The longer note decides: once the shorter one gives the

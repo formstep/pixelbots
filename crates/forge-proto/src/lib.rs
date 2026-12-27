@@ -33,12 +33,12 @@ mod wire;
 mod workflows;
 
 pub use approvals::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk, DiffKind,
-    DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged, GateAsk,
-    GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk,
-    ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk,
-    StaysAsk, TermAsk, TrustAsk, Was,
+    Answered, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
+    AskTarget, AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk,
+    DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged,
+    GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk,
+    ProposalEditParams, ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk,
+    Said, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
@@ -114,11 +114,15 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 34;
 /// The protocol of the oldest client this build's forged still serves.
 ///
-/// 33 says how each run, bot and card stands in one word (`standing`), which
+/// 34 says how each run, bot and card stands in one word (`standing`), which
 /// an older forged doesn't send; an older client doesn't heed it.
+/// 33: an approval may be a `question` (a bot asks you something), which a
+/// run waits for with the reason `you`; an older client can read neither.
+/// Its answer is `said`, given with `question.answer`, which an older
+/// forged doesn't know.
 /// 32 has each bot's `face` in `bot.list`, which an older forged doesn't
 /// send; an older client doesn't heed it.
 /// 31: `artifact.list` lists Knowledge alone, the main project's product
@@ -224,7 +228,7 @@ pub const PROTOCOL_VERSION: u32 = 33;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 31;
+pub const MIN_PROTOCOL_VERSION: u32 = 33;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

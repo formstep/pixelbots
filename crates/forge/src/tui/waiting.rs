@@ -251,6 +251,7 @@ mod tests {
                 folder: None,
             }),
             answer: None,
+            said: None,
             created_at_ms: at,
         }
     }

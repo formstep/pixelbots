@@ -105,7 +105,13 @@ pub enum Request {
         answer: GrantScope,
         command: Option<String>,
     },
-    /// Say no to an ask and why, with the command as you edited it.
+    /// Answer a bot's question with one of its choices, the first being 1.
+    Pick {
+        id: u64,
+        choice: u32,
+    },
+    /// Say no to an ask and why, with the command as you edited it, or
+    /// answer a bot's question in your words.
     SayNo {
         no: No,
         command: Option<String>,

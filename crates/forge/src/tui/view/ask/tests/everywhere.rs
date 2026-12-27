@@ -35,7 +35,8 @@ fn on_waiting(asked: &ApprovalInfo) -> App {
     app
 }
 
-/// Every kind and target, by name.
+/// Every kind and target that's answered yes or no, by name. A question isn't:
+/// its keys are the same everywhere in `saying_no`'s tests.
 fn every_kind() -> Vec<(&'static str, ApprovalInfo)> {
     let mention = crate::tui::keys::asks::tests::mention_ask(9);
     let gate = ApprovalInfo {
@@ -50,6 +51,7 @@ fn every_kind() -> Vec<(&'static str, ApprovalInfo)> {
         ..mention.clone()
     };
     let mut asks = long_asks();
+    asks.retain(|(_, asked)| !matches!(asked.ask, Ask::Question(_)));
     asks.extend([("mention", mention), ("gate", gate)]);
     asks
 }

@@ -99,7 +99,9 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
-  sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Cards #199 and #200 draw them.
+  sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.
+- [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
+  left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
   (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
 - [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
@@ -349,7 +351,9 @@ Then:
 
 - [ ] I3: asks, on the made-up factory
 - [ ] I9 with R9: signed answers, and the Mac's switch
-- [ ] R6: `ask_you`, a bot's question to you, answered on the phone too
+- [x] R6: `ask_you`, a bot's question to you, on the Mac (#211): the tool, `question.answer`, the card and
+  `forge approval answer`. Answering one from the fake phone is #212's, with R9. `scripts/asks_you.py`
+  plays a bot that asks
 - [ ] I11 with R11: notifications
 - [ ] I10: the rest of what's kept, Forget
 

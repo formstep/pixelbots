@@ -129,6 +129,8 @@ wire_enum!(
         Question => "question",
         /// For Claude Code to start: it was started, and says nothing.
         Start => "start",
+        /// For your answer to its question.
+        You => "you",
     }
 );
 
@@ -264,6 +266,7 @@ wire_enum!(
         Term => "term",
         Decision => "decision",
         Done => "done",
+        Question => "question",
     }
 );
 
@@ -459,7 +462,8 @@ mod tests {
                 "provider",
                 "go_on",
                 "question",
-                "start"
+                "start",
+                "you"
             ]
         );
     }
@@ -510,7 +514,8 @@ mod tests {
                 "brief",
                 "term",
                 "decision",
-                "done"
+                "done",
+                "question"
             ]
         );
         assert_eq!(

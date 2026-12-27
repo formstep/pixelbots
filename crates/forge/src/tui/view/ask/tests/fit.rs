@@ -5,7 +5,7 @@
 pub(super) mod asks;
 
 use super::*;
-use asks::{long_asks, long_permissions, long_yes_nos, quoting};
+use asks::{long_asks, long_permissions, long_yes_nos, question, quoting};
 
 /// What a bot said is never on the card that's about it, whole or in part.
 /// Waiting shows it above the card as the chat does: every row of it behind
@@ -83,6 +83,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::RunStart(_) => "n start nothing",
                     Ask::Gate(_) => "n stop it there",
                     Ask::Done(_) => "n not yet",
+                    Ask::Question(_) => "e answer in words",
                 };
                 assert!(
                     flat.contains(last) || height == CARD_HEIGHT,
@@ -131,6 +132,7 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
     let theme = Theme::plain();
     let mut asks = asks_saying("some words");
     asks.extend(quoting("some words"));
+    asks.push(("question", question("some words\n\nand more")));
     asks.push(("command", ask(9, "shop", "cargo test", &["cargo test"])));
     asks.push(("a capped command", ask(9, "shop", "cargo test", &[])));
     let long_rule = "./deploy.sh --to production --region eu-north-1";

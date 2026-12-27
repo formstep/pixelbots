@@ -152,11 +152,11 @@ fn numbers(cards: &[u64]) -> String {
     numbers.join(", ")
 }
 
-/// Who the card is for: a bot with its spark, in its hue.
+/// Who the card is for: a bot with its face, in its hue.
 fn who(app: &App, card: &CardInfo, t: &Theme) -> Fact {
     match &card.assignee {
         Some(Actor::Bot(id)) => vec![
-            avatar::mark(app, t, id),
+            avatar::still(app, t, id),
             Span::styled(format!(" {}", clean(id)), avatar::hue(app, t, id)),
         ],
         Some(who) => vec![Span::styled(clean(who.name()), t.muted)],

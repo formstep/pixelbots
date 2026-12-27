@@ -104,7 +104,8 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "read_kept_file",
             "write_kept_file",
             "remove_kept_file",
-            "ask_bot"
+            "ask_bot",
+            "ask_you"
         ]
     );
     let told = &requests[0].messages[0].content;
@@ -524,7 +525,8 @@ async fn without_a_folder_no_file_or_command_tools_are_offered_or_run() {
             "read_kept_file",
             "write_kept_file",
             "remove_kept_file",
-            "ask_bot"
+            "ask_bot",
+            "ask_you"
         ]
     );
     assert_eq!(

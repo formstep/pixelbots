@@ -90,6 +90,10 @@ fn calls_that_do_more() -> Vec<(&'static str, Value)> {
         ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),
         ("remove_kept_file", json!({ "file": "plan.md" })),
         ("ask_bot", json!({ "bot": "lead", "question": "And you?" })),
+        (
+            "ask_you",
+            json!({ "about": "the day", "question": "Ship?" }),
+        ),
         ("github__echo", json!({ "text": "hi" })),
     ]
 }

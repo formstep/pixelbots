@@ -6,7 +6,7 @@
 //! pane shows [`flow`](super::flow)'s.
 
 use super::flow::Flow;
-use super::message::{Block, Page};
+use super::message::{Block, Page, busy_with};
 use super::runs::{Runs, Stands};
 use super::{HANG, Theme, arrival, card, steps};
 use crate::tui::app::App;
@@ -124,6 +124,11 @@ fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
     let at_work = || working(app).next().is_some() || app.readers_here() > 0;
     if form || (loaded && (asked() || at_work())) {
         return Flow::of(Vec::new());
+    }
+    // The factory's chat is its lead's; another is no one bot's.
+    let lead = || app.lead().filter(|_| app.current == LEAD_CHAT);
+    if let Some(bot) = (!loaded).then(lead).flatten() {
+        return Flow::of(vec![busy_with(app, t, bot, LOADING)]);
     }
     let says = if loaded { NOTHING_YET } else { LOADING };
     let lines = wrap(says, width).into_iter();
@@ -519,6 +524,7 @@ mod tests {
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
     use crate::tui::view::tests::{beside, composer_area, in_shop, screen};
+    use forge::faces::{Characters, Eyes, Shape};
     use forge_proto::{RunDelta, RunStatus};
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
@@ -551,7 +557,7 @@ mod tests {
         says(&mut app, 2, "r1", 1000, "Two.");
         assert_eq!(
             drawn(&app),
-            ["    ✢  developer", "     │ One.", "", "     │ Two."]
+            ["   ▚▄▞ developer", "     │ One.", "", "     │ Two."]
         );
         for (what, run_id, ts_ms) in [
             ("another run", "r2", 2000),
@@ -559,7 +565,7 @@ mod tests {
         ] {
             says(&mut app, ts_ms, run_id, ts_ms, "Three.");
             let rows = drawn(&app);
-            assert!(rows[rows.len() - 2].contains("✢  developer"), "{what}");
+            assert!(rows[rows.len() - 2].contains("▚▄▞ developer"), "{what}");
         }
     }
 
@@ -574,7 +580,7 @@ mod tests {
             app.update(posted(2, &between));
             says(&mut app, 3, "r1", 3, "Two.");
             let rows = drawn(&app);
-            assert!(rows[rows.len() - 2].contains("✢  developer"), "{rows:#?}");
+            assert!(rows[rows.len() - 2].contains("▚▄▞ developer"), "{rows:#?}");
         }
     }
 
@@ -629,7 +635,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "✢  developer",
+                "▚▄▞ developer",
                 "│ One.",
                 "",
                 "│ Two.",
@@ -638,7 +644,7 @@ mod tests {
                 "▌ you",
                 "▌ And?",
                 "",
-                "✢  developer",
+                "▚▄▞ developer",
                 "│ Three.",
                 "· 1 read",
             ]
@@ -646,24 +652,28 @@ mod tests {
     }
 
     #[test]
-    fn a_running_bot_that_writes_nothing_has_its_spinning_spark_and_name() {
+    fn a_running_bot_that_writes_nothing_looks_around_and_is_said_to_work() {
         let mut app = in_shop();
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Running)]));
         let you = message(1, "shop", "you", "you", "fix it");
         app.update(posted(1, &you));
-        assert_eq!(drawn(&app).last().unwrap(), "    ✢  developer");
-        app.frame += 1;
-        assert_eq!(drawn(&app).last().unwrap(), "    ✶  developer", "it spins");
+        let works = "   ▚▄▞ developer  ● working";
+        assert_eq!(drawn(&app).last().unwrap(), works);
+        app.settings.characters = Characters::Sextants;
+        app.frame = 2;
+        let looks = Shape::numbered(3).small(Characters::Sextants, Eyes::LeftClosed);
+        let face = format!("   {looks} developer  ● working");
+        assert_eq!(*drawn(&app).last().unwrap(), face);
+        app.settings.characters = Characters::Quadrants;
         app.switch_details();
-        assert_eq!(drawn(&app).last().unwrap(), "    ✶  developer · run #1");
+        assert_eq!(*drawn(&app).last().unwrap(), format!("{works} · run #1"));
         app.switch_details();
-        app.frame -= 1;
 
         says(&mut app, 2, "r1", 2, "I'll look.");
         let rows = drawn(&app);
         assert_eq!(
             rows[rows.len() - 2..],
-            ["     │ I'll look.", "    ✢  working…"]
+            ["     │ I'll look.", "   ▚▄▞ working…"]
         );
 
         app.update(Msg::Runs(vec![run(1, "shop", RunStatus::Waiting)]));
@@ -687,6 +697,6 @@ mod tests {
             ..piece("run-1", 0, "On it")
         }));
         let rows = drawn(&app);
-        assert_eq!(rows, ["    ✢  developer  ● writing", "     │ On it▍"]);
+        assert_eq!(rows, ["   ▚▄▞ developer  ● writing", "     │ On it▍"]);
     }
 }

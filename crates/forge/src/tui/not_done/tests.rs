@@ -58,6 +58,7 @@ pub(crate) fn done_ask(id: u64) -> ApprovalInfo {
         channel: Some("#80".into()),
         ask: Ask::Done(Box::new(done)),
         answer: None,
+        said: None,
         created_at_ms: at(13, 35),
     }
 }

@@ -375,35 +375,21 @@ fn opening_a_chat_loads_its_history_once() {
 }
 
 #[test]
-fn frames_pass_only_while_something_moves() {
+fn a_tick_only_passes_a_frame() {
     let mut app = App::default();
     assert!(!app.animating(), "a still screen isn't drawn again");
-    let bot = |status| forge_proto::BotInfo {
-        id: "developer".into(),
-        name: "developer".into(),
-        description: String::new(),
-        face: forge_proto::Face { shape: 0, hue: 0 },
-        status,
-        standing: crate::tui::stands::bot(status),
-        run: None,
-        card: None,
-        notes: 0,
-    };
-    for (status, moves) in [
-        (forge_proto::BotStatus::Idle, false),
-        (forge_proto::BotStatus::Waiting, false),
-        (forge_proto::BotStatus::Interrupted, false),
-        (forge_proto::BotStatus::Queued, false),
-        (forge_proto::BotStatus::Running, true),
-    ] {
-        app.update(Msg::Bots(vec![bot(status)]));
-        assert_eq!(app.animating(), moves, "{status:?}");
-    }
     assert!(app.update(Msg::Tick).is_empty());
     assert_eq!(app.frame, 1);
-    app.update(Msg::Bots(Vec::new()));
-    app.update(delta("On it"));
-    assert!(app.animating(), "a reply being written moves too");
+}
+
+/// `view::drawn::faces` has which faces move.
+#[test]
+fn a_screen_is_drawn_again_while_it_has_a_face_that_moves() {
+    let app = App::default();
+    app.spots.note_moving_face();
+    assert!(app.animating());
+    app.spots.clear();
+    assert!(!app.animating(), "until it's drawn without one");
 }
 
 /// What the app does for an event of `kind` that says nothing more.

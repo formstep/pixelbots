@@ -438,6 +438,7 @@ mod tests {
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
     use crate::tui::view::tests::{app, beside, buffer, composer_area, in_shop, screen};
+    use forge::faces::{Characters, Eyes, Shape};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -476,9 +477,9 @@ mod tests {
         ] {
             assert!(text.contains(row), "your bar beside {row:?}:\n{text}");
         }
-        assert!(text.contains("│    ✢  developer"), "{text}");
+        assert!(text.contains("│   ▚▄▞ developer"), "{text}");
         assert!(text.contains("│     │ Done."), "under its name: {text}");
-        assert!(text.contains("│    ❋  qa"), "each bot its spark: {text}");
+        assert!(text.contains("│   ▞▀▚ qa"), "each bot its face: {text}");
         assert!(text.contains("│     │ Checked."), "{text}");
         assert!(
             text.contains("│       forge "),
@@ -498,21 +499,22 @@ mod tests {
             painted[(u16::try_from(at.0).unwrap(), u16::try_from(at.1).unwrap())].fg
         };
         assert_eq!(head("▌ you", "you"), t.accent.fg.unwrap());
-        assert_eq!(head("│    ✢  developer", "developer"), hue("developer"));
-        assert_eq!(head("│    ✢  developer", "✢"), hue("developer"));
-        assert_eq!(head("│    ❋  qa", "qa"), hue("qa"));
+        assert_eq!(head("│   ▚▄▞ developer", "developer"), hue("developer"));
+        assert_eq!(head("│   ▚▄▞ developer", "▚"), hue("developer"));
+        assert_eq!(head("│   ▞▀▚ qa", "qa"), hue("qa"));
         assert_eq!(color_of(&text, &painted, "forge 0"), t.muted.fg.unwrap());
     }
 
     #[test]
-    fn the_reply_being_written_twinkles_and_stored_ones_stay_still() {
+    fn the_face_over_a_reply_being_written_looks_around_and_stored_ones_stay_still() {
         let mut app = app();
+        app.settings.characters = Characters::Sextants;
         let mut earlier = message(1, "all", "developer", "bot", "Earlier.");
         earlier.run_id = Some("run-0".into());
         app.update(posted(1, &earlier));
         app.update(delta("On it"));
-        assert!(app.animating());
         let first = screen(&app, 120, 32);
+        assert!(app.animating());
         app.update(crate::tui::app::Msg::Tick);
         app.update(crate::tui::app::Msg::Tick);
         let later = screen(&app, 120, 32);
@@ -522,10 +524,15 @@ mod tests {
             text.lines().nth(at - 1).unwrap().to_string()
         };
         assert_eq!(head(&first, "Earlier."), head(&later, "Earlier."));
-        let face = "✢  developer";
-        assert!(head(&first, "Earlier.").contains(face), "{first}");
-        assert_ne!(head(&first, "On it▍"), head(&later, "On it▍"));
-        assert!(head(&later, "On it▍").contains("✻  developer"), "{later}");
+        let cat = |eyes| {
+            let face = Shape::numbered(3).small(Characters::Sextants, eyes);
+            format!("{face} developer")
+        };
+        let open = cat(Eyes::Open);
+        assert!(head(&first, "Earlier.").contains(&open), "{first}");
+        assert!(head(&first, "On it▍").contains(&open), "{first}");
+        let left = cat(Eyes::LeftClosed);
+        assert!(head(&later, "On it▍").contains(&left), "{later}");
     }
 
     /// Where `needle` is drawn: its first cell's column and row.

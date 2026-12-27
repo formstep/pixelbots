@@ -678,6 +678,7 @@ mod tests {
                 command: None,
                 rules: Vec::new(),
                 words: None,
+                said: None,
             };
             approvals::answer(tx, asked.id, &resolution, "you")?;
             Ok(Some(asked.id))

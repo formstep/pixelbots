@@ -1,9 +1,9 @@
 //! What each kind of ask says on its card: what it wants, what's to know
-//! before you answer, and its answers. A permission ask, a mention and
-//! whether a card is done have a file each. How a card is put together is
+//! before you answer, and its answers. A permission ask, a mention, a
+//! question and whether a card is done have a file each. How a card is put together is
 //! [`Card`]'s.
 
-use super::{Card, Page, Start, done, mention, permission};
+use super::{Card, Page, Start, done, mention, permission, question};
 use crate::tui::app::App;
 use crate::tui::view::chat::shows_whole;
 use crate::tui::view::text::tail_cut;
@@ -37,6 +37,7 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
             done::done(card, a, d, (level, &rest));
         }
         (Ask::Gate(_), _) => gate(card, a),
+        (Ask::Question(q), _) => question::question(card, &a.requested_by, q),
     }
 }
 

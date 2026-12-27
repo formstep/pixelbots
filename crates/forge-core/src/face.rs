@@ -37,7 +37,9 @@ impl Face {
     }
 }
 
-/// FNV-1a: the same number for an id on every Mac and in every version.
+/// FNV-1a: the same number for an id on every Mac and in every version. The
+/// modulus is part of the rule and must stay: with another, or none, an id
+/// gives another face.
 fn hash(id: &str) -> usize {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in id.bytes() {

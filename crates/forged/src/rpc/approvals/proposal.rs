@@ -165,6 +165,7 @@ async fn proposed(
         command: None,
         rules: ask.rules.clone(),
         words: None,
+        said: None,
     };
     let grants = permission::grants(asked, &resolution);
     if grants.is_empty() {
