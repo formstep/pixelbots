@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+mod table;
+
 /// The columns a tab that starts a line takes.
 const TAB: usize = 4;
 /// A line set in by this many columns more than what it's in keeps its own
@@ -124,10 +126,14 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
     let mut next = 0;
     let mut lists = Lists::default();
     let mut comment_to = 0;
+    let mut table_to = 0;
     let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
     for line in text.split('\n') {
         let at = next..next + line.len();
         next = at.end + 1;
+        if at.start < table_to {
+            continue;
+        }
         let (levels, words) = unquoted(line, lists.limit(line));
         if let Some(open) = &block {
             // The outer list still follows indentation while a quoted
@@ -152,12 +158,35 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             // ones, but reads no list markers in their literal prefix.
             lists.place(indentation(line).1);
             if comment_to < at.end {
-                let mut codes = inline(text, &(comment_to..at.end), End::Ended)
+                spans.extend(line_code(text, at, &mut comment_to, last_comment));
+            }
+            continue;
+        }
+        let indent = indentation(line).1;
+        if indent < lists.limit(line)
+            && let Some(table) = table::read(text, at.start, |row| {
+                inline(row, &(0..row.len()), End::Ended)
                     .into_iter()
                     .map(|code| code.at)
-                    .collect();
-                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
-                spans.extend(codes);
+                    .collect()
+            })
+        {
+            lists.place(indent);
+            table_to = table.end;
+            for cell in table.cells {
+                let words = &text[cell.clone()];
+                let mut comment_to = 0;
+                let codes = line_code(
+                    words,
+                    0..words.len(),
+                    &mut comment_to,
+                    words.rfind("-->").map_or(0, |at| at + 3),
+                );
+                spans.extend(
+                    codes
+                        .into_iter()
+                        .map(|at| cell.start + at.start..cell.start + at.end),
+                );
             }
             continue;
         }
@@ -175,14 +204,10 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             if levels == 0 {
                 lists.line(line);
             }
-            let mut codes: Vec<_> = inline(text, &at, End::Ended)
-                .into_iter()
-                .map(|code| code.at)
-                .collect();
-            if !literal_row(words) {
-                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+            if literal_row(words) {
+                continue;
             }
-            spans.extend(codes);
+            spans.extend(line_code(text, at, &mut comment_to, last_comment));
         }
     }
     spans.extend(block.map(|open| open.from..text.len()));
@@ -272,16 +297,15 @@ fn literal_row(words: &str) -> bool {
         })
 }
 
-/// Comments are drawn literally, including their code marks. A comment
-/// starting its line can cross blocks; one within words ends within its
-/// paragraph instead.
-fn literal_comments(
-    text: &str,
-    line: Range<usize>,
-    codes: &mut Vec<Range<usize>>,
-    until: &mut usize,
-    last: usize,
-) {
+/// Inline code outside literal comments, resuming after any comment from
+/// above. A comment starting its line can cross blocks; one within words
+/// ends within its paragraph instead.
+fn line_code(text: &str, line: Range<usize>, until: &mut usize, last: usize) -> Vec<Range<usize>> {
+    let from = line.start.max(*until).min(line.end);
+    let mut codes: Vec<_> = inline(text, &(from..line.end), End::Ended)
+        .into_iter()
+        .map(|code| code.at)
+        .collect();
     for (offset, _) in text[line.clone()].match_indices("<!--") {
         let start = line.start + offset;
         if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
@@ -310,6 +334,7 @@ fn literal_comments(
             codes.retain(|at| !(*until > at.start && at.start >= start));
         }
     }
+    codes
 }
 
 /// The same paragraph boundaries as the drawing, needed only by comments

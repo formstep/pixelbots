@@ -133,6 +133,66 @@ fn comment_covered_lines_update_list_position_without_opening_items() {
 }
 
 #[test]
+fn a_sparse_tables_backticks_are_literal() {
+    let text = format!(
+        "| ` @qa #62` {} |\n|-|{}",
+        "a".repeat(1_000),
+        "\n|b|".repeat(300)
+    );
+    assert_eq!(forge_core::chat::mentions(&text), ["qa"]);
+    assert_eq!(forge::mentions::mentions(&text)[0].1, "qa");
+    assert_eq!(forge_core::chat::card_refs(&text), [62]);
+    assert_eq!(forge::cards::card_spans(&text)[0].1, 62);
+}
+
+#[test]
+fn literal_backticks_count_references_but_table_cell_code_does_not() {
+    for (text, heard) in [
+        ("| ` @qa #62` |", true),
+        ("[a]: /url ` @qa #62`", true),
+        ("[^a]: note ` @qa #62`", true),
+        ("> | ` @qa #62` |", true),
+        ("    | ` @qa #62` |\n    |---|", true),
+        ("| ` @qa #62` |\n|---|", false),
+        ("| heading |\n|---|\n| ` @qa #62` |", false),
+        ("- item\n  | ` @qa #62` |\n  |---|", false),
+        ("| ` @qa #62` |\n|---|---|", true),
+        ("| heading |\n|---|\n| <!-- ` @qa #62` --> |", true),
+        ("| heading |\n|---|\n| <!-- | ` @qa #62` | --> |", false),
+        ("| ` @qa #62 | x` |\n|:---:|", false),
+        ("| escaped \\| ` @qa #62` |\n|---:|", false),
+        ("| ` @qa #62` |\n|-x-|", true),
+        ("> | ` @qa #62` |\n> |---|", true),
+        ("| heading |\n|---|\n    | ` @qa #62` |", false),
+        ("| heading |\n|---|\n| [a]: /url ` @qa #62` |", false),
+        ("| heading |\n|---|\n| <!--\n` @qa #62` -->", false),
+    ] {
+        let expected_names = if heard { vec!["qa"] } else { vec![] };
+        let expected_cards = if heard { vec![62] } else { vec![] };
+        assert_eq!(forge_core::chat::mentions(text), expected_names, "{text:?}");
+        let names: Vec<_> = forge::mentions::mentions(text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names, expected_names, "{text:?}");
+        assert_eq!(
+            forge_core::chat::card_refs(text),
+            expected_cards,
+            "{text:?}"
+        );
+        let cards: Vec<_> = forge::cards::card_spans(text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        let expected_cards: Vec<u64> = expected_cards
+            .into_iter()
+            .map(|number| u64::try_from(number).unwrap())
+            .collect();
+        assert_eq!(cards, expected_cards, "{text:?}");
+    }
+}
+
+#[test]
 fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
     // Without a space after the backtick, @qa isn't a mention even in
     // literal text. The card still counts when this comment closes.

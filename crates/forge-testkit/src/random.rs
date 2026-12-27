@@ -1,50 +1,74 @@
 //! Numbers that look random and are the same in every run, for tests that
 //! try many texts.
 
+/// Fragments that open, end or break references and markup blocks.
+const PIECES: &[&str] = &[
+    "#",
+    "##",
+    "#0",
+    "#7",
+    "#62",
+    "#1234567890123",
+    "#000000000012",
+    " ",
+    "\n",
+    "(",
+    ")",
+    "run ",
+    "Runs ",
+    "runs",
+    "*",
+    "**",
+    "~~",
+    "`",
+    "``",
+    "\n```\n",
+    "\n~~~~\n",
+    "\n> ",
+    "\\",
+    "é",
+    "\u{3000}",
+    "-",
+    "_",
+    "a",
+    "9",
+    "\n- ",
+    "\n1. ",
+    "\n- 1. ",
+    "\t",
+    "    ",
+    "<!--",
+    "-->",
+    "\n| ",
+    " |\n|---|\n",
+    "\n[a]: /url ",
+    "\n[^a]: note ",
+];
+
 /// Messages used on both sides of the chat/drawing boundary.
 ///
 /// Keep the pieces here so the drawing and daemon comparisons exercise the same
 /// random texts, including lists, tabs, comments and deep indentation.
 pub fn card_texts() -> impl Iterator<Item = String> {
-    const PIECES: &[&str] = &[
-        "#",
-        "##",
-        "#0",
-        "#7",
-        "#62",
-        "#1234567890123",
-        "#000000000012",
-        " ",
-        "\n",
-        "(",
-        ")",
-        "run ",
-        "Runs ",
-        "runs",
-        "*",
-        "**",
-        "~~",
-        "`",
-        "``",
-        "\n```\n",
-        "\n~~~~\n",
-        "\n> ",
-        "\\",
-        "é",
-        "\u{3000}",
-        "-",
-        "_",
-        "a",
-        "9",
-        "\n- ",
-        "\n1. ",
-        "\n- 1. ",
-        "\t",
-        "    ",
-        "<!--",
-        "-->",
-    ];
     let fixed = [
+        "| ` @qa #62` |",
+        "[a]: /url ` @qa #62`",
+        "[^a]: note ` @qa #62`",
+        "> | ` @qa #62` |",
+        "    | ` @qa #62` |\n    |---|",
+        "| ` @qa #62` |\n|---|",
+        "| heading |\n|---|\n| ` @qa #62` |",
+        "- item\n  | ` @qa #62` |\n  |---|",
+        "| ` @qa #62` |\n|---|---|",
+        "| heading |\n|---|\n| <!-- ` @qa #62` --> |",
+        "| heading |\n|---|\n| <!-- | ` @qa #62` | --> |",
+        "| ` @qa #62 | x` |\n|:---:|\n| `#7` |",
+        "| escaped \\| ` @qa #62` |\n|---:|",
+        "| ` @qa #62` |\n|-x-|",
+        "> | ` @qa #62` |\n> |---|",
+        "| heading |\n|---|\n    | ` @qa #62` |",
+        "| heading |\n|---|\n| [a]: /url ` @qa #62` |",
+        "| heading |\n|---|\n| <!--\n` @qa #62` -->",
         "1. item\n  <!--\n-->\n    > ```\n    > @qa #62\n@after",
         "1. item\n  <!--\nordinary\n  -->\n    > ```\n    > @qa #62\n@after",
         "1. item\n  <!--\n\n  -->\n    > ```\n    > @qa #62\n@after",
@@ -91,7 +115,16 @@ pub fn card_texts() -> impl Iterator<Item = String> {
         let pieces = 1 + next(12);
         (0..pieces).map(|_| PIECES[next(PIECES.len())]).collect()
     });
-    fixed.map(String::from).into_iter().chain(made.take(20_000))
+    let sparse = format!(
+        "| ` @qa #62` {} |\n|-|{}",
+        "a".repeat(1_000),
+        "\n|b|".repeat(300)
+    );
+    fixed
+        .map(String::from)
+        .into_iter()
+        .chain([sparse])
+        .chain(made.take(20_000))
 }
 
 /// A sequence fixed by `seed`: each call gives the next number, from 0 to
