@@ -70,7 +70,7 @@ fn the_routing_reader_protects_exactly_the_code_drawn() {
             .map_or(text.as_str(), |(body, _)| body);
         let routing = spans(body);
         let drawing = drawn(body);
-        for (at, _) in body.match_indices('#') {
+        for (at, _) in body.match_indices(['#', '@']) {
             assert_eq!(
                 routing.iter().any(|range| range.contains(&at)),
                 drawing.iter().any(|range| range.contains(&at)),

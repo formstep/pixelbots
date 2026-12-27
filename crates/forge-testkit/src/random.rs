@@ -45,6 +45,15 @@ pub fn card_texts() -> impl Iterator<Item = String> {
         "-->",
     ];
     let fixed = [
+        "1. item\n> ordinary\n    > ```\n    > @qa #62\n@after",
+        "- [ ] item\n      > ```\n      > @qa #62\n@after",
+        "| <!--\n`@qa #62`\n-->",
+        "> | <!--\n`@qa #62`\n-->",
+        "[a]: /url <!--\n`@qa #62`\n-->",
+        "[^a]: note <!--\n`@qa #62`\n-->",
+        "1. item\n> ```\n> code\n> ```\n    > ```\n    > @qa #62\n@after",
+        "- [x] item\n      > ```\n      > @qa #62\n@after",
+        "- [X] item\n      > ```\n      > @qa #62\n@after",
         "- ```sh\n#62\n  ```\n#63",
         "1. ```sh\n#62\n   ```\n#63",
         "- 1. ~~~\n#62",

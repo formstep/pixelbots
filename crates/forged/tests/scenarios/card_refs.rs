@@ -109,6 +109,50 @@ fn the_tui_links_the_cards_forged_reads() {
     assert!(found > 2_000, "{found}");
 }
 
+#[test]
+fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
+    for (text, heard) in [
+        (
+            "1. item\n> ordinary\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        (
+            "1. item\n> ```\n> code\n> ```\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        ("- [ ] item\n      > ```\n      > @qa #62\n@after", false),
+        ("- [x] item\n      > ```\n      > @qa #62\n@after", false),
+        ("- [X] item\n      > ```\n      > @qa #62\n@after", false),
+        ("| <!--\n`@qa #62`\n-->", false),
+        ("> | <!--\n`@qa #62`\n-->", false),
+        ("[a]: /url <!--\n`@qa #62`\n-->", false),
+        ("[^a]: note <!--\n`@qa #62`\n-->", false),
+    ] {
+        assert_eq!(
+            forge_core::chat::mentions(text).contains(&"qa".into()),
+            heard,
+            "{text:?}"
+        );
+        assert_eq!(
+            forge::mentions::mentions(text)
+                .iter()
+                .any(|(_, name)| *name == "qa"),
+            heard,
+            "{text:?}"
+        );
+        assert_eq!(
+            !forge_core::chat::card_spans(text).is_empty(),
+            heard,
+            "{text:?}"
+        );
+        assert_eq!(
+            !forge::cards::card_spans(text).is_empty(),
+            heard,
+            "{text:?}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn naming_cards_gives_bots_their_context_and_one_to_its_own_bot_alone_is_its_work() {
     let d = Daemon::start(["Read.", "Read it.", "On it."].map(FakeTurn::text)).await;

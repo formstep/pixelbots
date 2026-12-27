@@ -148,10 +148,15 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
                     .into_iter()
                     .map(|code| code.at)
                     .collect();
-                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+                literal_comments(text, at, words, &mut codes, &mut comment_to, last_comment);
                 spans.extend(codes);
             }
             continue;
+        }
+        // Even a quote dedented out of a list ends that list, including
+        // one that opens a quoted fence.
+        if levels > 0 {
+            lists.line(line);
         }
         block = Marks::opening(after_lists(words)).map(|marks| Block {
             from: at.start,
@@ -166,7 +171,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
                 .into_iter()
                 .map(|code| code.at)
                 .collect();
-            literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+            literal_comments(text, at, words, &mut codes, &mut comment_to, last_comment);
             spans.extend(codes);
         }
     }
@@ -214,7 +219,14 @@ impl Lists {
         let rest = &words[end..];
         if rest.starts_with(' ') && !rest.trim().is_empty() {
             let spaces = rest.len() - rest.trim_start_matches(' ').len();
-            self.0.push((indent, indent + end + spaces));
+            let task = &rest[spaces..];
+            let boxed = ["[ ] ", "[x] ", "[X] "]
+                .iter()
+                .any(|mark| task.starts_with(mark))
+                && !task[3..].trim().is_empty();
+            let from = if boxed { end + spaces + 3 } else { end };
+            let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
+            self.0.push((indent, indent + from + spaces));
         }
     }
 }
@@ -237,10 +249,24 @@ fn unquoted(line: &str, limit: usize) -> (usize, &str) {
 fn literal_comments(
     text: &str,
     line: Range<usize>,
+    words: &str,
     codes: &mut Vec<Range<usize>>,
     until: &mut usize,
     last: usize,
 ) {
+    // Literal rows and link definitions never enter the drawing's inline
+    // reader, so an apparent comment in one cannot swallow later code.
+    let words = words.trim_start();
+    let definition = words.strip_prefix('[').and_then(|s| s.split_once("]:"));
+    let defines = definition.is_some_and(|(label, rest)| {
+        let address = rest.split_whitespace().next().unwrap_or_default();
+        !label.is_empty()
+            && !label.contains(['[', ']'])
+            && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
+    });
+    if words.trim_start().starts_with('|') || defines {
+        return;
+    }
     for (offset, _) in text[line.clone()].match_indices("<!--") {
         let start = line.start + offset;
         if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
