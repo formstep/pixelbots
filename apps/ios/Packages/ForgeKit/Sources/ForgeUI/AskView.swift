@@ -277,7 +277,7 @@ private struct AskAnswers: View {
 }
 
 /// An answer that's off is faint, and as faint as any other.
-private struct Answering: ButtonStyle {
+struct Answering: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {

@@ -1,0 +1,54 @@
+import SwiftUI
+import Testing
+@testable import ForgeStore
+@testable import ForgeUI
+
+@MainActor @Suite(.serialized)
+struct ModelsScreenTests {
+    private func preview(_ note: String?) -> String {
+        "{\"mentioned\":false,\"channel\":\"all\",\"runs\":[],\"note\":\(note.map { "\"\($0)\"" } ?? "null"),\"unknown_mentions\":[]}"
+    }
+
+    @Test func pushedPageCreatesItsEditor() async throws {
+        let link = StagedLink(answers: [.channelPreview: preview(":model default")], isWriting: false)
+        let demo = try await Demo(link: link)
+        let stage = try await Stage(
+            ModelsDestination(session: demo.session, store: demo.store, name: "acme"),
+            of: demo.session, .dark)
+        var said: [String] = []
+        for _ in 0..<100 where !said.contains(":model default") {
+            said = try await stage.heard().map(\.label)
+            if !said.contains(":model default") { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(said.contains(":model default"))
+    }
+
+    @Test func wholeCustomCommandAndUnavailableReason() async throws {
+        let command = ":model codex acme-codex-long-context-for-checkout-and-mobile-till"
+        let link = StagedLink(answers: [.channelPreview: preview(command)], isWriting: false)
+        let demo = try await Demo(link: link)
+        for setting in Setting.drawn {
+            let editor = demo.store.editModels()
+            await editor.reload()
+            let stage = try await Stage(
+                ModelsScreen(session: demo.session, name: "acme", editor: editor),
+                of: demo.session, setting)
+            let heard = try await stage.heard()
+            let said = heard.map(\.label)
+            #expect(said.contains(command))
+            // AppKit's menu keeps its label to itself (Stage.heard).
+            #expect(heard.filter { $0.role == "AXMenuButton" }.count == 2)
+            try stage.picture().keep("models-custom-\(setting.name)")
+        }
+        // A separate page presentation gets a fresh draft, never a queued write.
+        link.answer(.channelPreview, preview(nil))
+        let unsupported = demo.store.editModels()
+        await unsupported.reload()
+        let stage = try await Stage(
+            ModelsScreen(session: demo.session, name: "acme", editor: unsupported),
+            of: demo.session, .dark)
+        let said = try await stage.heard().map(\.label)
+        #expect(said.contains { $0.contains("Update Forge on your Mac") })
+        #expect(!said.contains(command))
+    }
+}

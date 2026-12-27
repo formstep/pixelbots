@@ -17,6 +17,7 @@ struct Sheet<Content: View>: View {
     @State private var settled: CGFloat = 0
     /// What the medium detent gives, which the sheet opens at.
     @State private var medium: CGFloat?
+    @State private var expanded = false
 
     var body: some View {
         NavigationStack {
@@ -60,7 +61,8 @@ struct Sheet<Content: View>: View {
             if !Task.isCancelled { settled = bar + needs }
         }
         .presentationBackground(Paint.panel)
-        .presentationDetents([detent])
+        .onPreferenceChange(ExpandedSheet.self) { expanded = $0 }
+        .presentationDetents(expanded ? [.large] : [detent])
         .presentationDragIndicator(.visible)
     }
 

@@ -177,6 +177,9 @@ public final class Session {
                 stores[factory.id] = FactoryStore(
                     id: factory.id, link: link, clock: clock, limits: limits)
             }
+            for (id, store) in stores where !isLoaded(id) {
+                store.isConnected = false
+            }
             stores = stores.filter { id, _ in list.contains { $0.id == id } }
             if shownFactory == nil {
                 let first = list.first { isLoaded($0.id) } ?? list.first
