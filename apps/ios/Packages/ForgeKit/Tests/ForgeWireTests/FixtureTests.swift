@@ -162,15 +162,15 @@ func paramsAreWrittenAsTheyWereRead(fixture: Fixture) throws {
 }
 
 /// A field that may be missing is missing, too, if its name is misspelt here
-/// or Forge has another for it. So each is in some fixture, but for three
-/// that no fixture has set. One that does takes it off here.
+/// or Forge has another for it. So each is in some fixture, but for two that
+/// no fixture has set. One that does takes it off here.
 @Test func everyFieldThatMayBeMissingIsInAFixture() throws {
     var seen = Seen()
     for fixture in Fixture.all { seen.take(try fixture.read(), at: fixture.name) }
     #expect(seen.optional.count > 50)
     #expect(
         seen.optional.subtracting(seen.found) == [
-            "Coming.after", "PostResult.note", "Was<Optional<Actor>>.now",
+            "PostResult.note", "Was<Optional<Actor>>.now",
         ])
 }
 

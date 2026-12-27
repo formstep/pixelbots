@@ -18,13 +18,14 @@ use forge_proto::{
     AskTarget, BoardInfo, BoardParams, BoardSummary, BotInfo, CardDetail, CardParams, EventRecord,
     FactoryParams, FactorySummary, HistoryParams, MacSettings, MessageInfo, PingResult, PostParams,
     PostPreview, PostResult, ProjectInfo, RoutineFire, RoutineHistoryParams, RoutineList, RpcError,
-    RunChanged, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SubscribeParams,
-    SubscribeResult, UsageLimits, UsageSummary, UsageSummaryParams, code, method, notify, phone,
+    RunChanged, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, Standing,
+    SubscribeParams, SubscribeResult, UsageLimits, UsageSummary, UsageSummaryParams, code, method,
+    notify, phone,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -369,6 +370,29 @@ fn all_that_a_phone_may_send_and_is_sent_has_a_fixture() {
     let missing: Vec<&String> = missing.collect();
     assert!(missing.is_empty(), "no fixture for {missing:?}");
     assert!(wanted.len() > 100, "the walk is over all of them");
+}
+
+/// What `json` says stands how, wherever in it.
+fn standings<'a>(json: &'a Value, found: &mut BTreeSet<&'a str>) {
+    match json {
+        Value::Object(fields) => {
+            found.extend(fields.get("standing").and_then(Value::as_str));
+            fields.values().for_each(|value| standings(value, found));
+        }
+        Value::Array(all) => all.iter().for_each(|value| standings(value, found)),
+        _ => {}
+    }
+}
+
+/// The app has words of its own for each, so its tests have to meet each.
+#[test]
+fn each_way_things_stand_is_in_a_result() {
+    let all = fixtures();
+    let mut found = BTreeSet::new();
+    let results = all.values().filter(|fixture| fixture.folder == "result");
+    results.for_each(|fixture| standings(&fixture.json, &mut found));
+    let each: BTreeSet<&str> = Standing::ALL.iter().map(|it| it.as_str()).collect();
+    assert_eq!(found, each);
 }
 
 /// The check itself: a field that's gone, renamed or of another value is
