@@ -112,8 +112,7 @@ import Testing
         let link = StagedLink()
         let demo = try await Demo(link: link)
         for (bot, count) in [("developer", looks), ("mobile", looks), ("qa", 1), ("lead", 1)] {
-            let ways = try await page(bot, demo.session, moving).ways
-            #expect(ways == count, "\(bot)")
+            #expect(try await page(bot, demo.session, moving, wanted: count).ways == count, "\(bot)")
         }
         #expect(try await page("developer", demo.session, .dark).ways == 1, "Reduce Motion")
         link.lose(.macAway)
@@ -135,7 +134,7 @@ import Testing
             demo.store.retry([.runs])
             await demo.session.settled()
             try await shown.stage.settle()
-            #expect(try await shown.stage.ways(in: [shown.face]) == [count], "\(status)")
+            #expect(try await shown.stage.ways(in: [shown.face], wanted: [count]) == [count], "\(status)")
         }
     }
 
@@ -153,7 +152,8 @@ import Testing
             let gap = CGRect(x: Space.margin + Space.lead + 2, y: 200, width: 6, height: 300)
             #expect(
                 drawn.has(.raised, in: gap, setting.scheme), "its rows have no lead, so nor has the skeleton")
-            let shown = try await page("lead", session, setting.with { $0.isStill = false })
+            let shown = try await page(
+                "lead", session, setting.with { $0.isStill = false }, wanted: looks)
             #expect(shown.ways == looks, "\(setting.name)")
         }
         let early = moving.with { $0.pause = .seconds(3_600) }
@@ -164,7 +164,28 @@ import Testing
         let demo = try await Demo(link: failing)
         try #require(demo.store.runs.value == nil && demo.store.runs.problem != nil)
         #expect(try await page("lead", demo.session, moving).ways == 1)
-        #expect(try await page("developer", demo.session, moving).ways == looks, "it works all the same")
+        let working = try await page("developer", demo.session, moving, wanted: looks)
+        #expect(working.ways == looks, "it works all the same")
+    }
+
+    /// Who the bot is may come after the skeleton: its face looks at once,
+    /// and doesn't wait a second time.
+    @Test func aFaceThatComesAfterTheSkeletonLooksAtOnce() async throws {
+        let link = StagedLink(held: [.botList, .runList])
+        let session = Session(link: link, clock: .demo(), grace: .zero)
+        session.start()
+        try await until { session.shown?.projects.value != nil }
+        let setting = moving.with { $0.pause = .seconds(6) }
+        let stage = try await stage(.bot("lead"), .bots, session, setting)
+        let rows = CGRect(x: Space.margin, y: Stage.bar, width: 200, height: 200)
+        try await until { try stage.picture().has(.raised, in: rows) }
+
+        let came = ContinuousClock.now
+        link.release(.botList)
+        try await until { session.shown?.bots.value != nil }
+        let face = try await self.face(of: "lead", on: stage)
+        #expect(try await stage.ways(in: [face], wanted: [looks]) == [looks])
+        #expect(ContinuousClock.now - came < setting.pause, "it waited again")
     }
 
     /// In a list only a face whose row says "working" does.
@@ -180,7 +201,8 @@ import Testing
         let faces = rows.map { row in
             CGRect(x: row.frame.minX, y: row.frame.minY, width: Fixed.botLead, height: row.frame.height)
         }
-        #expect(try await stage.ways(in: faces) == working.map { $0 ? looks : 1 })
+        let wanted = working.map { $0 ? looks : 1 }
+        #expect(try await stage.ways(in: faces, wanted: wanted) == wanted)
     }
 
     /// Over a reply being written it looks, and before its first word in the
@@ -192,14 +214,16 @@ import Testing
         let who = try #require(heard.last { $0.label.hasPrefix("mobile, ") }).frame
         let earlier = try #require(heard.first { $0.label.hasPrefix("lead, ") }).frame
         let line = try #require(heard.first { $0.label.hasPrefix("working, ") }).frame
-        #expect(try await stage.ways(in: [who, earlier, line].map(face)) == [looks, 1, 1])
+        let wanted = [looks, 1, 1]
+        #expect(try await stage.ways(in: [who, earlier, line].map(face), wanted: wanted) == wanted)
 
         let wordless = try await Demo(link: StagedLink(answers: [.channelHistory: "[]"], isWriting: false))
         for (setting, count) in [(moving, looks), (.dark, 1)] {
             let stage = try await self.stage(.card(86), .projects, wordless.session, setting)
             let line = try #require(
                 try await stage.heard().first { $0.label.hasPrefix("mobile, working") })
-            #expect(try await stage.ways(in: [face(line.frame)]) == [count], "\(setting.isStill)")
+            let ways = try await stage.ways(in: [face(line.frame)], wanted: [count])
+            #expect(ways == [count], "\(setting.isStill)")
         }
     }
 
@@ -211,15 +235,21 @@ import Testing
             x: line.minX, y: line.minY, width: CGFloat(Pixels.width) * Pixel.name, height: line.height)
     }
 
-    private func page(
-        _ bot: String, _ session: Session, _ setting: Setting
-    ) async throws -> (stage: Stage, face: CGRect, ways: Int) {
-        let stage = try await stage(.bot(bot), .bots, session, setting)
+    /// Where a bot's face stands on its page.
+    private func face(of bot: String, on stage: Stage) async throws -> CGRect {
         let name = try #require(try await stage.heard().first { $0.label == bot }).frame
         let side = CGFloat(Pixels.width) * Pixel.page
         try #require(name.minX == Space.margin + side + Space.l)
-        let face = CGRect(x: Space.margin, y: Stage.bar, width: side, height: side)
-        let ways = try await stage.ways(in: [face])
+        return CGRect(x: Space.margin, y: Stage.bar, width: side, height: side)
+    }
+
+    /// `wanted` is in how many ways its face should be drawn.
+    private func page(
+        _ bot: String, _ session: Session, _ setting: Setting, wanted: Int = 1
+    ) async throws -> (stage: Stage, face: CGRect, ways: Int) {
+        let stage = try await stage(.bot(bot), .bots, session, setting)
+        let face = try await face(of: bot, on: stage)
+        let ways = try await stage.ways(in: [face], wanted: [wanted])
         return (stage, face, try #require(ways.first))
     }
 
@@ -241,11 +271,14 @@ import Testing
 extension Stage {
     /// In how many ways each area is drawn while a looking face goes round
     /// once. A held-up main thread can miss a step, so it's the steps with
-    /// enough pictures that count, and not the time.
-    fileprivate func ways(in areas: [CGRect]) async throws -> [Int] {
+    /// enough pictures that count, and not the time. It can also draw a step
+    /// late, when its pictures still show the one before: so it goes on while
+    /// an area was seen in fewer ways than `wanted`.
+    fileprivate func ways(in areas: [CGRect], wanted: [Int]) async throws -> [Int] {
         var seen = areas.map { _ in Set<[UInt32]>() }
         var pictures = [0, 0, 0, 0]
-        for _ in 0..<400 where pictures.contains(where: { $0 < 3 }) {
+        for _ in 0..<400
+        where pictures.contains(where: { $0 < 3 }) || zip(seen, wanted).contains(where: { $0.count < $1 }) {
             let step = LookingTimes.step(at: .now)
             let drawn = try picture()
             for (at, area) in areas.enumerated() { seen[at].insert(drawn.pixels(area)) }

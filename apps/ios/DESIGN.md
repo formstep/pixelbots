@@ -98,6 +98,7 @@ the contrast below.
   always stands beside a word. In a status only the mark has the color.
 - **A bot's hue belongs to its face and to its name over a message.** Never to its
   words, a row's background or a button. No bot's hue is close to amber.
+  On `stage` it has its dark value, in light too.
 - **The link and code colors belong to a bot's Markdown.** They never appear in an ask: an ask's
   text is drawn as it is.
 

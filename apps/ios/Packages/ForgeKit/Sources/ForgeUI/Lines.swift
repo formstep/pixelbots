@@ -112,17 +112,53 @@ struct ReachLine: View {
 extension EnvironmentValues {
     /// How long a list's place stays empty before the skeleton shows.
     @Entry var skeletonPause = Duration.milliseconds(400)
+    /// Whether the page's list loads for so long that its skeleton shows.
+    @Entry var isPageLate = false
 }
 
-/// Three still rows of a list's own shape, once a first load takes long
-/// enough to be seen. VoiceOver passes over them.
+/// Says when a load takes long enough to be seen.
+private struct Lateness: ViewModifier {
+    let isLoading: Bool
+    @Binding var isLate: Bool
+
+    @Environment(\.skeletonPause) private var pause
+
+    func body(content: Content) -> some View {
+        content.task(id: isLoading) {
+            isLate = false
+            guard isLoading else { return }
+            try? await Task.sleep(for: pause)
+            isLate = !Task.isCancelled
+        }
+    }
+}
+
+extension View {
+    /// Sets `isLate` once `isLoading` has held for the skeleton's pause.
+    func late(_ isLate: Binding<Bool>, while isLoading: Bool) -> some View {
+        modifier(Lateness(isLoading: isLoading, isLate: isLate))
+    }
+}
+
+/// A skeleton that stands by itself, and waits by itself.
 struct Skeleton: View {
     /// Whether the rows it stands for have a lead.
     var hasLead = true
 
-    @State private var isShown = false
+    @State private var isLate = false
 
-    @Environment(\.skeletonPause) private var pause
+    var body: some View {
+        SkeletonRows(hasLead: hasLead, isShown: isLate)
+            .late($isLate, while: true)
+    }
+}
+
+/// Three still rows of a list's own shape, once a first load takes long
+/// enough to be seen. VoiceOver passes over them.
+struct SkeletonRows: View {
+    let hasLead: Bool
+    let isShown: Bool
+
     @Environment(\.leadSize) private var leads
     @Environment(\.measures) private var measures
 
@@ -147,10 +183,6 @@ struct Skeleton: View {
         .opacity(isShown ? 1 : 0)
         .animation(Motion.fade, value: isShown)
         .accessibilityHidden(true)
-        .task {
-            try? await Task.sleep(for: pause)
-            isShown = !Task.isCancelled
-        }
     }
 
     private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {

@@ -27,6 +27,10 @@ struct Page<Name: View, Content: View>: View {
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
+    /// Whether the first load takes long enough to be seen: the skeleton
+    /// shows from then on, and a bot's face looks.
+    @State private var isLate = false
+
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
         writer: Writer? = nil, problems: [String?], isRead: Bool, hasLead: Bool = true,
@@ -46,24 +50,26 @@ struct Page<Name: View, Content: View>: View {
     }
 
     var body: some View {
+        let isLoading = !isRead && problem == nil && session.reach == nil
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
             Scrolling(
                 session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
                 isAtEnd: isAtEnd
             ) {
-                name(seen)
+                name(seen).environment(\.isPageLate, isLoading && isLate)
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
                 }
                 if isRead {
                     content(seen)
-                } else if problem == nil, session.reach == nil {
-                    Skeleton(hasLead: hasLead)
+                } else if isLoading {
+                    SkeletonRows(hasLead: hasLead, isShown: isLate)
                 }
             }
             .animation(Motion.fade, value: isRead)
         }
+        .late($isLate, while: isLoading)
         .refreshable { await session.pull(needs) }
         .modifier(KeptUp(store: store, needs: needs))
     }

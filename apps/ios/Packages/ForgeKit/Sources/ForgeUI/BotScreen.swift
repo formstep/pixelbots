@@ -28,9 +28,7 @@ struct BotScreen: View {
             hasLead: false
         ) { seen in
             if let known {
-                BotHead(
-                    bot: known, look: seen.looks[bot], works: store.works(known),
-                    isLoading: !isRead && problems.allSatisfy { $0 == nil })
+                BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
             }
         } content: { seen in
             if isGone {
@@ -84,15 +82,12 @@ private struct BotHead: View {
     let bot: BotInfo
     let look: Look?
     let works: Bool
-    let isLoading: Bool
 
-    @State private var isLate = false
-
-    @Environment(\.skeletonPause) private var pause
+    @Environment(\.isPageLate) private var isPageLate
 
     var body: some View {
         HStack(spacing: Space.l) {
-            FaceView(look: look, pixel: Pixel.page, isLooking: works || isLoading && isLate)
+            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: inALine(bot.id))
                     .type(.title2)
@@ -105,12 +100,6 @@ private struct BotHead: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, Space.xs)
-        .task(id: isLoading) {
-            isLate = false
-            guard isLoading else { return }
-            try? await Task.sleep(for: pause)
-            isLate = !Task.isCancelled
-        }
     }
 }
 

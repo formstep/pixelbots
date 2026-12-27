@@ -630,7 +630,8 @@ b, strong { font-weight: 600; }
 .stage .whole svg { display: block; width: 100%; height: auto; }
 .stage .about { position: absolute; left: var(--margin); right: var(--margin); bottom: calc(var(--foot) + var(--space-2xl)); display: flex; flex-direction: column; gap: 6px; }
 .stage .about .who .muted, .stage .about .picture-note { color: #A9ADB6; }
-.stage .who .bot-rose { color: #E59BC0; }
+/* The stage is black in light too, so a hue on it has its dark value. */
+.stage { --bot-sky: #7FB4E0; --bot-violet: #B79BE8; --bot-teal: #6FC7C1; --bot-rose: #E59BC0; --bot-lime: #B5C86A; --bot-orchid: #D97FD9; --bot-indigo: #8E8EBE; --bot-ice: #A3EDF7; --bot-straw: #F2F06E; --bot-plum: #A882A6; --bot-moss: #8D9607; --bot-lilac: #C8C8F8; }
 
 /* ---------- the lock screen: Apple's, drawn only to show the notifications' words */
 
@@ -701,7 +702,7 @@ b, strong { font-weight: 600; }
 .page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--serif); }
 .page-name + .section-label { margin-top: var(--space-m); }
 
-/* A list's lead is one cell: the spark, or a place's # in the same face. */
+/* A list's lead is one cell: the bot's face, or a place's # in the same face. */
 .row-title.two { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .row-title .aside { margin-left: var(--space-xs); font: 400 var(--subheadline) var(--sans); color: var(--muted); }
 
