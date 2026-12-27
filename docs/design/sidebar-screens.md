@@ -477,6 +477,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **Work without a card** stands as a row too: `chat`, or the routine's name, under its project or `factory`.
 - **A page that doesn't fit** counts the cards below in its last row, and scrolls with the lit card.
 - **Styles:** project names, done cards, `·` and `$` rows `muted`; numbers underlined; states as on the board.
+- **While the cards aren't read** the runs that go on are there, and under them, after a blank row, why the cards
+  aren't, in the board's words (`loading…`). `↓ N more` doesn't count it; with the last run lit it's in view.
 - **Nothing yet:** `What developer works on stands here.`, `muted`, beside the face.
 - **The prompt** writes in the factory's chat, and Forge puts `@developer` before your words there. The answer
   stands there too, and the prompt's rule says so once sent: `developer is on it · its answer is in the

@@ -15,7 +15,7 @@ use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Standing, Task, of_run};
 use forge::cards::{State, column};
 use forge::columns::wide;
-use forge::text::{card_of, clean, one_line};
+use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -81,7 +81,8 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
     listing.spare = 1;
     let put = |listing: &mut Listing, item: Item, times: usize, rows: Vec<Row>| {
         let from = listing.rows.len();
-        listing.starts.extend(vec![from; times]);
+        let own = from..from + rows.len();
+        listing.lines.extend(vec![own; times]);
         let is_lit = at.as_ref() == Some(&item);
         let rows = if is_lit {
             lit(app, t, rows, width)
@@ -111,6 +112,11 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
             let rest = Row::text(MARGIN, format!("↓ {} more", place.more), t.muted);
             put(listing, place.of_the_rest(), place.more, vec![rest]);
         }
+    }
+    // Its runs are known without the cards, and aren't all it works on.
+    if app.board.info.is_none() {
+        listing.rows.push(Row::blank());
+        listing.rows.extend(unread(app, t, text.into()));
     }
 }
 
@@ -168,31 +174,31 @@ impl Drawn<'_> {
     fn first(&self, task: Task<'_>) -> Row {
         let (app, t) = (self.app, self.t);
         let (number, title, state) = match task {
-            Task::Card(card) => {
-                let number = format!("#{}", card.number);
-                (number, one_line(&card.title), state_now(app, card))
-            }
-            Task::Answer(card, run) => {
-                let number = format!("#{}", card.number);
-                (number, one_line(&card.title), Some(of_run(run)))
-            }
-            Task::Run(run) if card_of(&run.channel).is_some() => {
-                (clean(&run.channel), String::new(), Some(of_run(run)))
+            Task::Card(card) => (
+                Some(card.number),
+                one_line(&card.title),
+                state_now(app, card),
+            ),
+            Task::Answer { number, card, run } => {
+                let title = card.map(|card| one_line(&card.title));
+                (Some(number), title.unwrap_or_default(), Some(of_run(run)))
             }
             Task::Run(run) => {
                 let name = run
                     .routine
                     .as_deref()
                     .map_or_else(|| "chat".into(), one_line);
-                (String::new(), name, Some(of_run(run)))
+                (None, name, Some(of_run(run)))
             }
         };
+        let number = number.map(|number| format!("#{number}"));
+        let number = number.unwrap_or_default();
         let done = task.standing() == Standing::Done;
         let words = if done { t.muted } else { t.text };
         let (says, style) = match (&state, task) {
             (Some(state), _) => (self.says(state), style_of(state, t)),
             (None, Task::Card(card)) => (column(&card.place().column), t.muted),
-            (None, Task::Answer(..) | Task::Run(_)) => (String::new(), t.muted),
+            (None, Task::Answer { .. } | Task::Run(_)) => (String::new(), t.muted),
         };
         let title = if number.is_empty() {
             title

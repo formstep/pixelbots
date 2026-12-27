@@ -67,10 +67,33 @@ fn a_page_that_doesnt_fit_counts_the_cards_below() {
     let app = told();
     let shown = screen(&app, 60, 20);
     assert!(shown.contains("developer"), "its name:\n{shown}");
-    assert!(shown.contains("↓ 9 more"), "{shown}");
+    assert!(shown.contains("↓ 8 more"), "all but #41 and #84:\n{shown}");
     for row in shown.lines().filter(|row| row.contains("#41 ")) {
         assert!(row.ends_with("● working"), "{row}");
     }
+}
+
+/// A run without a card is known before the cards are, and isn't all.
+#[test]
+fn with_no_cards_read_the_page_says_so_under_the_runs() {
+    let mut app = at_work();
+    let mut chat = run(20, "shop", RunStatus::Running);
+    chat.bot = "developer".into();
+    app.update(Msg::Runs(vec![chat]));
+    let why = "Forge stopped, and is";
+    assert!(!screen(&app, 120, 44).contains("loading…"));
+    app.board.info = None;
+    for size in [(60, 20), (80, 24), (120, 44)] {
+        let shown = screen(&app, size.0, size.1);
+        let rows: Vec<&str> = shown.lines().collect();
+        let at = |text: &str| rows.iter().position(|row| row.contains(text));
+        let chat = at("chat  ").unwrap_or_else(|| panic!("no run:\n{shown}"));
+        assert_eq!(at("loading…"), Some(chat + 2), "{shown}");
+        assert!(!shown.contains(" more"), "it's no card:\n{shown}");
+    }
+    app.update(Msg::Disconnected);
+    let shown = screen(&app, 120, 44);
+    assert!(shown.contains(why), "{shown}");
 }
 
 #[test]

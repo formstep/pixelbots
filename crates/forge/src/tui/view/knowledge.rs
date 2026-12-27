@@ -108,12 +108,13 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
     let mut rows = Vec::new();
-    let (mut picked, mut starts) = (0..0, Vec::new());
+    let (mut picked, mut lines) = (0..0, Vec::new());
     let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
         let made = made(app, a, level);
-        starts.push(rows.len());
+        let own = rows.len()..rows.len() + 1;
+        lines.push(own.clone());
         if Some(a.id) == selected {
-            picked = rows.len()..rows.len() + 1;
+            picked = own;
             let row = line(name, &made, t.strong, t.muted, width);
             let row = row.marked(PICKED, t.accent).on(Listed::Document(a.id));
             rows.push(row.fill(0, across, t.picked));
@@ -156,7 +157,7 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
     Listing {
         rows,
         picked,
-        starts,
+        lines,
         ..Listing::unpicked(Vec::new())
     }
 }

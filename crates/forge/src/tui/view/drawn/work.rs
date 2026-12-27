@@ -148,6 +148,18 @@ const STATES: &[State] = &[
         &["Forge stopped, and is starting again."],
     ),
     (
+        "At work without a card, and no cards read",
+        || {
+            let mut app = page_of("developer");
+            let chat = talks(122, LEAD_CHAT, RunStatus::Running, "I look why it's red.");
+            app.update(Msg::Runs(vec![chat]));
+            app.board.info = None;
+            app.update(Msg::Disconnected);
+            app
+        },
+        &["chat ● working", "Forge stopped, and is starting again."],
+    ),
+    (
         "The bot was removed while its page was open",
         || {
             let mut app = page_of("developer");
@@ -159,6 +171,18 @@ const STATES: &[State] = &[
         &["developer isn't there any more"],
     ),
 ];
+
+/// Only #41 is below: the blank row and the project's name before it are no
+/// part of the row above them.
+#[test]
+fn the_last_row_counts_only_the_cards_below() {
+    for shown in print("One is below", &mut stopped(), SMALLEST) {
+        let counts: Vec<_> = shown.iter().filter(|row| row.contains(" more")).collect();
+        let last = counts.last().expect("a count");
+        assert_eq!(last.trim(), "↓ 1 more", "{}", shown.join("\n"));
+        assert!(!shown.iter().any(|row| row.contains("#41")));
+    }
+}
 
 #[test]
 fn a_bots_page_as_drawn() {

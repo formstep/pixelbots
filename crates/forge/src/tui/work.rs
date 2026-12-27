@@ -53,17 +53,23 @@ pub enum Standing {
 #[derive(Debug, Clone, Copy)]
 pub enum Task<'a> {
     Card(&'a CardInfo),
-    /// A card it doesn't work on now, with its run that answers there.
-    Answer(&'a CardInfo, &'a RunSummary),
-    /// A run without a card, or one that answers on a card that isn't loaded.
+    /// Its run that answers on a card it doesn't work on now, by the card's
+    /// number, with the card if that's loaded.
+    Answer {
+        number: u64,
+        card: Option<&'a CardInfo>,
+        run: &'a RunSummary,
+    },
+    /// Work without a card.
     Run(&'a RunSummary),
 }
 
 impl Task<'_> {
     pub fn item(&self) -> Item {
         match self {
-            Self::Card(card) | Self::Answer(card, _) => Item::Card(card.number),
-            Self::Run(run) => card_of(&run.channel).map_or(Item::Run(run.number), Item::Card),
+            Self::Card(card) => Item::Card(card.number),
+            Self::Answer { number, .. } => Item::Card(*number),
+            Self::Run(run) => Item::Run(run.number),
         }
     }
 
@@ -71,7 +77,7 @@ impl Task<'_> {
         let state = match self {
             Self::Card(card) if card.column == CardColumn::Done => return Standing::Done,
             Self::Card(card) => state(card),
-            Self::Answer(_, run) | Self::Run(run) => Some(of_run(run)),
+            Self::Answer { run, .. } | Self::Run(run) => Some(of_run(run)),
         };
         match (state, self) {
             (Some(State::Run { status, .. } | State::Workflow { status, .. }), _) => match status {
@@ -175,26 +181,35 @@ impl App {
             }
             let assigned = card.assignee == Some(Actor::Bot(bot.into()));
             let answer = self.answer_on(card.number);
-            let answer = answer.map(|run| Task::Answer(card, run));
+            let answer = answer.map(|run| Task::Answer {
+                number: card.number,
+                card: Some(card),
+                run,
+            });
             answer.or(assigned.then_some(Task::Card(card)))
         };
         let here = |card: &&CardInfo| Some(card.project.as_str()) == project;
         let cards = self.board.info.iter().flat_map(|board| &board.cards);
         let mut tasks: Vec<_> = cards.filter(here).filter_map(its).collect();
-        let alone = |run: &&RunSummary| {
-            let place = match card_of(&run.channel) {
-                // The card's own row says it, or the newest run there does.
-                Some(card) if self.board.card(card).is_some() => return false,
-                Some(card) if self.answer_on(card).is_some_and(|a| a.number != run.number) => {
-                    return false;
+        let alone = |run: &'a RunSummary| {
+            let (place, task) = match card_of(&run.channel) {
+                Some(number) => {
+                    // The card's own row says it, or the newest run there does.
+                    let newest = self.answer_on(number)?.number == run.number;
+                    if !newest || self.board.card(number).is_some() {
+                        return None;
+                    }
+                    let place = self.board.project_of(number).unwrap_or(&run.project);
+                    let card = None;
+                    (place, Task::Answer { number, card, run })
                 }
-                Some(card) => self.board.project_of(card).unwrap_or(&run.project),
-                None => &run.channel,
+                None => (run.channel.as_str(), Task::Run(run)),
             };
             let there = self.projects.named(place);
-            there.map(|project| project.name.as_str()) == project
+            let there = there.map(|project| project.name.as_str());
+            (there == project).then_some(task)
         };
-        tasks.extend(self.without_a_card().filter(alone).map(Task::Run));
+        tasks.extend(self.without_a_card().filter_map(alone));
         // The cards done last come last on the board.
         let done = tasks.iter().filter(|t| t.standing() == Standing::Done);
         let done = done.count();
@@ -232,7 +247,7 @@ impl App {
     pub fn run_of_task<'a>(&'a self, task: Task<'a>) -> Option<&'a RunSummary> {
         let card = match task {
             Task::Card(card) => card,
-            Task::Answer(_, run) | Task::Run(run) => return Some(run),
+            Task::Answer { run, .. } | Task::Run(run) => return Some(run),
         };
         let its = |run: &&RunSummary| run.card == Some(card.number) && run.bot == self.work.bot;
         let runs = self.runs.iter().filter(its);
