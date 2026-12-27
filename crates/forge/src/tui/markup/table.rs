@@ -1,8 +1,9 @@
 //! Tables: a row of headings, the row of dashes under it, and the rows
 //! below that start with `|`. How wide its columns are is the view's.
 
-use super::inline::{End, Words, code_spans};
+use super::inline::Words;
 use super::{Look, Piece, last_comment};
+use forge::code::{End, inline};
 use std::ops::Range;
 
 /// Where a column's words stand in it.
@@ -98,8 +99,8 @@ fn split(text: &str, line: &Range<usize>) -> Vec<Range<usize>> {
         start..start + words.trim_end().len()
     };
     let row = trimmed(line.clone());
-    let codes = code_spans(text, &row);
-    let mut codes = codes.iter().peekable();
+    let codes = inline(text, &row, End::Ended);
+    let mut codes = codes.iter().map(|code| &code.at).peekable();
     let mut cells = Vec::new();
     let mut from = row.start + 1;
     let mut pos = from;

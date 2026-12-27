@@ -1,11 +1,8 @@
 //! Code blocks: the lines between two rows of backticks or tildes, kept as
 //! they are.
 
-use super::indentation;
+use forge::code::{Marks, indentation};
 use std::ops::Range;
-
-/// The fewest marks that open a code block.
-const FEWEST: usize = 3;
 
 /// A code block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,35 +17,6 @@ pub struct Fence {
     pub closing: Option<Range<usize>>,
 }
 
-/// The marks that open a code block, which as many close.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Marks {
-    mark: char,
-    count: usize,
-}
-
-impl Marks {
-    /// The marks of the code block `words`, a line without the spaces
-    /// before it, opens, if it does.
-    pub(super) fn opening(words: &str) -> Option<Self> {
-        let mark = words.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-        let count = leading(words, mark);
-        (count >= FEWEST && !words[count..].contains(mark)).then_some(Self { mark, count })
-    }
-
-    /// Whether `line` closes the block these opened.
-    pub(super) fn closed_by(self, line: &str) -> bool {
-        let words = line.trim();
-        let count = leading(words, self.mark);
-        count >= self.count && count == words.len()
-    }
-}
-
-/// How many of the one-byte `mark` `words` starts with.
-fn leading(words: &str, mark: char) -> usize {
-    words.len() - words.trim_start_matches(mark).len()
-}
-
 /// The code block the first of `lines` opens, if it does, and how many of
 /// them it takes.
 pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)> {
@@ -56,7 +24,7 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
     let (blanks, _) = indentation(&text[first.clone()]);
     let opening = first.start + blanks..first.end;
     let marks = Marks::opening(&text[opening.clone()])?;
-    let named = &text[opening.start + marks.count..first.end];
+    let named = &text[opening.start + marks.count()..first.end];
     let start = first.end - named.trim_start().len();
     let language = start..start + named.trim().len();
     let end = rest

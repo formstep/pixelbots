@@ -5,7 +5,7 @@
 
 use super::link::{self, Found};
 use super::{Look, Piece, Voice};
-use std::collections::HashMap;
+use forge::code::{End, Inline, inline};
 use std::ops::Range;
 
 /// What may stand right before a mark that opens, besides a space.
@@ -13,14 +13,6 @@ const OPENING: [char; 4] = ['(', '[', '"', '\''];
 /// What a mark that opens may stand right before, besides a letter or a
 /// digit.
 const OPENED: [char; 6] = ['`', '#', '@', '"', '\'', '('];
-
-/// Whether a line is all there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum End {
-    Ended,
-    /// Its bot is still writing it: a mark that's open may still close.
-    Open,
-}
 
 /// Words of one line, to be read for marks.
 #[derive(Debug)]
@@ -94,9 +86,9 @@ impl Emphasis {
 }
 
 /// What a stretch of the line is for what's drawn.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Act {
-    Code(Code),
+    Code(Inline),
     /// Nothing in it is read.
     Written,
     /// The bracket before a link's words.
@@ -111,28 +103,19 @@ enum Act {
     Stop(Emphasis),
 }
 
-/// The backticks of code in a line.
-#[derive(Debug, Clone, Copy)]
-struct Code {
-    /// How many stand on a side.
-    ticks: usize,
-    /// Whether they stand after it too.
-    closed: bool,
-}
-
 type Stretch = (Range<usize>, Act);
 
 impl Words<'_> {
     /// Adds their pieces to `pieces`. Returns where the last comment that
     /// starts in them ends, which may be lines below; 0 if none does.
     pub(super) fn read(&self, pieces: &mut Vec<Piece>) -> usize {
-        let codes = codes(self.text, &self.at, self.end);
+        let codes = inline(self.text, &self.at, self.end);
         let (tokens, comments) = self.tokens(&codes);
         let comment = comments.last().map_or(0, |at| at.end);
         let found = link::read(self.text, &tokens);
         let mut acts: Vec<Stretch> = codes
             .into_iter()
-            .map(|(at, code)| (at, Act::Code(code)))
+            .map(|code| (code.at.clone(), Act::Code(code)))
             .collect();
         acts.extend(
             comments
@@ -158,7 +141,7 @@ impl Words<'_> {
 
     /// The marks outside `codes`, tags and comments, and where the comments
     /// are.
-    fn tokens(&self, codes: &[(Range<usize>, Code)]) -> (Vec<Token>, Vec<Range<usize>>) {
+    fn tokens(&self, codes: &[Inline]) -> (Vec<Token>, Vec<Range<usize>>) {
         let bytes = self.text.as_bytes();
         let mut tokens: Vec<Token> = Vec::new();
         let mut comments = Vec::new();
@@ -167,12 +150,12 @@ impl Words<'_> {
         let mut codes_left = codes;
         let mut pos = self.at.start;
         while pos < self.at.end {
-            while let Some(((code, _), rest)) = codes_left.split_first()
-                && code.start <= pos
+            while let Some((code, rest)) = codes_left.split_first()
+                && code.at.start <= pos
             {
                 // One that starts in a comment isn't code.
-                if code.start == pos {
-                    pos = code.end;
+                if code.at.start == pos {
+                    pos = code.at.end;
                 }
                 codes_left = rest;
             }
@@ -422,83 +405,17 @@ impl Words<'_> {
 
 /// Where the tag at the start of `at` ends, if it does: at a `>` outside
 /// `codes`.
-fn closing_tag(text: &str, at: Range<usize>, codes: &[(Range<usize>, Code)]) -> Option<usize> {
+fn closing_tag(text: &str, at: Range<usize>, codes: &[Inline]) -> Option<usize> {
     let mut codes = codes.iter().peekable();
     let mut from = at.start;
     loop {
         let end = from + text[from..at.end].find('>')?;
-        while codes.next_if(|(code, _)| code.end <= end).is_some() {}
+        while codes.next_if(|code| code.at.end <= end).is_some() {}
         match codes.peek() {
-            Some((code, _)) if code.contains(&end) => from = code.end,
+            Some(code) if code.at.contains(&end) => from = code.at.end,
             _ => return Some(end + 1),
         }
     }
-}
-
-/// Where the code in the line at `at` is, its backticks too.
-pub(super) fn code_spans(text: &str, at: &Range<usize>) -> Vec<Range<usize>> {
-    let codes = codes(text, at, End::Ended);
-    codes.into_iter().map(|(at, _)| at).collect()
-}
-
-/// The code in the line at `at`: from some backticks to the next as many,
-/// and in a line that's still open, from some that don't close to its end.
-fn codes(text: &str, at: &Range<usize>, end: End) -> Vec<(Range<usize>, Code)> {
-    let mut runs: Vec<Range<usize>> = Vec::new();
-    let mut from = at.start;
-    while let Some(found) = text[from..at.end].find('`') {
-        let start = from + found;
-        let ticks = text[start..at.end].bytes().take_while(|b| *b == b'`');
-        from = start + ticks.count();
-        runs.push(start..from);
-    }
-    // Where the next run as long as each one ends, read from the last, so
-    // a line of backticks that never close is read once. After a backslash
-    // the first backtick of a run opens nothing.
-    let mut later: HashMap<usize, usize> = HashMap::new();
-    let mut opens: Vec<(usize, Option<usize>)> = runs
-        .iter()
-        .rev()
-        .map(|run| {
-            let ticks = run.len() - usize::from(is_escaped(&text[at.start..run.start]));
-            let close = later.get(&ticks).copied();
-            later.insert(run.len(), run.end);
-            (ticks, close)
-        })
-        .collect();
-    opens.reverse();
-    let mut codes: Vec<(Range<usize>, Code)> = Vec::new();
-    for (run, (ticks, close)) in runs.iter().zip(opens) {
-        let inside = codes.last().is_some_and(|(code, _)| run.start < code.end);
-        if inside || ticks == 0 {
-            continue;
-        }
-        let start = run.end - ticks;
-        if let Some(end) = close {
-            codes.push((
-                start..end,
-                Code {
-                    ticks,
-                    closed: true,
-                },
-            ));
-        } else if end == End::Open {
-            codes.push((
-                start..at.end,
-                Code {
-                    ticks,
-                    closed: false,
-                },
-            ));
-            break;
-        }
-    }
-    codes
-}
-
-/// Whether a backslash ends `before` that isn't after one itself.
-fn is_escaped(before: &str) -> bool {
-    before.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
 }
 
 #[cfg(test)]

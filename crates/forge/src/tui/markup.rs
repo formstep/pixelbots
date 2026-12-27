@@ -19,18 +19,14 @@ pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
-use inline::{End, Words};
+use forge::code::{End, Marks, SET_IN, indentation, quotes};
+use inline::Words;
 use std::ops::Range;
 
-/// The columns a tab that starts a line takes.
-const TAB: usize = 4;
 /// The most digits of a list item's number.
 const DIGITS: usize = 9;
 /// The most `#`s of a heading.
 const LEVELS: usize = 6;
-/// A line this many columns past its list item's words keeps its own
-/// spaces: it's set in on purpose, so it's no heading, quote or rule.
-const SET_IN: usize = 4;
 
 /// Whether a bot's message is all there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,14 +206,6 @@ fn lines(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     })
 }
 
-/// The blanks `line` starts with: their bytes, and the columns they take.
-fn indentation(line: &str) -> (usize, usize) {
-    let blanks = line.bytes().take_while(|b| matches!(b, b' ' | b'\t'));
-    blanks.fold((0, 0), |(bytes, columns), b| {
-        (bytes + 1, columns + if b == b'\t' { TAB } else { 1 })
-    })
-}
-
 /// A list item later lines may go on from: the columns before its marker
 /// and before its words.
 #[derive(Debug)]
@@ -288,7 +276,7 @@ impl Paragraph {
 fn starts_block(line: &str) -> bool {
     let words = line.trim();
     words.is_empty()
-        || fence::Marks::opening(words).is_some()
+        || Marks::opening(words).is_some()
         || quotes(words).is_some()
         || heading(words).is_some()
         || marker(words).is_some()
@@ -302,7 +290,7 @@ struct Quoted {
     levels: usize,
     items: Items,
     /// The marks of a code block that's open in it.
-    fence: Option<fence::Marks>,
+    fence: Option<Marks>,
 }
 
 /// Reads a message's lines, each after the ones above it.
@@ -424,7 +412,7 @@ impl Reader<'_> {
     fn in_quote(&mut self, at: Range<usize>, quoted: &mut Quoted, end: End) -> Line {
         let line = &self.text[at.clone()];
         let (blanks, indent) = indentation(line);
-        let opening = fence::Marks::opening(&line[blanks..]);
+        let opening = Marks::opening(&line[blanks..]);
         match quoted.fence {
             Some(marks) if marks.closed_by(line) => quoted.fence = None,
             Some(_) => {}
@@ -525,26 +513,6 @@ impl Reader<'_> {
         };
         self.written_to = self.written_to.max(words.read(pieces));
     }
-}
-
-/// The quote `words` start with: its levels, and the bytes of its `>`s and
-/// the spaces after them.
-fn quotes(words: &str) -> Option<(usize, usize)> {
-    let mut levels = 0;
-    let mut marks = 0;
-    loop {
-        let (blanks, columns) = indentation(&words[marks..]);
-        let Some(after) = words[marks + blanks..].strip_prefix('>') else {
-            break;
-        };
-        let space = usize::from(after.starts_with(' '));
-        if columns >= SET_IN || (space == 0 && !after.is_empty() && !after.starts_with('>')) {
-            break;
-        }
-        levels += 1;
-        marks += blanks + 1 + space;
-    }
-    (levels > 0).then_some((levels, marks))
 }
 
 /// Whether `words` are a rule and nothing else.
