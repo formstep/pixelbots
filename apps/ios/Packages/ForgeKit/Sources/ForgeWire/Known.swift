@@ -1,16 +1,22 @@
 /// What this app knows of an ask's JSON, field by field, so that it never
 /// passes over one it doesn't: an ask that holds more is answered on the Mac
 /// (docs/spec-ios.md §6.7). A field stands here once a screen says it, or
-/// once it's settled that none has to.
+/// with why none does. ForgeTextTests/KnownTests.swift holds the screen to it.
 indirect enum Known: Sendable {
-    /// Text, a number, or something its type reads whole.
+    /// Text, a number, a yes or no, or a list of them, which a screen says.
     case value
     /// One of these words.
     case word(Set<String>)
+    /// One of these words, or else that.
+    case wordOr(Set<String>, Known)
     case each(Known)
     case fields([String: Known])
+    /// An object with one of these fields, which says what it is.
+    case one([String: Known])
     /// An object that says by `kind` which fields it has.
     case kinds([String: [String: Known]])
+    /// No screen says it, and why that's all right.
+    case unsaid(String, Known)
 
     private struct Key: CodingKey {
         let stringValue: String
@@ -20,35 +26,56 @@ indirect enum Known: Sendable {
         init?(intValue: Int) { nil }
     }
 
-    /// Whether there's nothing else in it. What isn't there is known.
-    func isAll(of decoder: any Decoder) throws -> Bool {
-        if case .value = self { return true }
-        if try decoder.singleValueContainer().decodeNil() { return true }
+    /// Whether there's nothing else in it. What isn't there is known, and
+    /// what can't be read isn't.
+    func isAll(of decoder: any Decoder) -> Bool {
+        if (try? decoder.singleValueContainer())?.decodeNil() == true { return true }
         switch self {
-        case .value: return true
+        case .value:
+            if (try? decoder.container(keyedBy: Key.self)) != nil { return false }
+            return Self.isAll(ofList: decoder, .value) ?? true
         case .word(let words):
-            return words.contains(try decoder.singleValueContainer().decode(String.self))
+            return Self.word(decoder).map(words.contains) ?? false
+        case .wordOr(let words, let known):
+            return Self.word(decoder).map(words.contains) ?? known.isAll(of: decoder)
         case .each(let known):
-            var list = try decoder.unkeyedContainer()
-            while !list.isAtEnd {
-                guard try known.isAll(of: list.superDecoder()) else { return false }
-            }
-            return true
+            return Self.isAll(ofList: decoder, known) ?? false
         case .fields(let fields):
-            return try Self.isAll(of: decoder, fields)
+            return Self.isAll(of: decoder, fields)
+        case .one(let fields):
+            let container = try? decoder.container(keyedBy: Key.self)
+            return container?.allKeys.count == 1 && Self.isAll(of: decoder, fields)
         case .kinds(let kinds):
-            let container = try decoder.container(keyedBy: Key.self)
-            let kind = try container.decode(String.self, forKey: Key("kind"))
-            guard let fields = kinds[kind] else { return false }
-            return try Self.isAll(of: decoder, fields.merging(["kind": .value]) { $1 })
+            guard let container = try? decoder.container(keyedBy: Key.self),
+                let kind = try? container.decode(String.self, forKey: Key("kind")),
+                let fields = kinds[kind]
+            else { return false }
+            return Self.isAll(of: decoder, fields.merging(["kind": .value]) { $1 })
+        case .unsaid(_, let known):
+            return known.isAll(of: decoder)
         }
     }
 
-    private static func isAll(of decoder: any Decoder, _ fields: [String: Known]) throws -> Bool {
-        let container = try decoder.container(keyedBy: Key.self)
-        return try container.allKeys.allSatisfy { key in
-            guard let known = fields[key.stringValue] else { return false }
-            return try known.isAll(of: container.superDecoder(forKey: key))
+    private static func word(_ decoder: any Decoder) -> String? {
+        try? decoder.singleValueContainer().decode(String.self)
+    }
+
+    /// None if it's no list.
+    private static func isAll(ofList decoder: any Decoder, _ known: Known) -> Bool? {
+        guard var list = try? decoder.unkeyedContainer() else { return nil }
+        while !list.isAtEnd {
+            guard let one = try? list.superDecoder(), known.isAll(of: one) else { return false }
+        }
+        return true
+    }
+
+    private static func isAll(of decoder: any Decoder, _ fields: [String: Known]) -> Bool {
+        guard let container = try? decoder.container(keyedBy: Key.self) else { return false }
+        return container.allKeys.allSatisfy { key in
+            guard let known = fields[key.stringValue],
+                let field = try? container.superDecoder(forKey: key)
+            else { return false }
+            return known.isAll(of: field)
         }
     }
 
@@ -63,82 +90,149 @@ indirect enum Known: Sendable {
     }
 }
 
+extension [String: Known] {
+    fileprivate func and(_ more: Self) -> Self { merging(more) { $1 } }
+}
+
 // MARK: The asks
 
 extension Known {
     /// As crates/forge-proto/src/approvals.rs has them, in this app's names.
     static let ask = Known.kinds([
-        "permission": values("tool", "reason").merging([
-            "target": target, "keep": .fields(values("rules", "onlyOnce")),
-        ]) { $1 },
-        "budget": values("budget", "reached", "more"),
-        "gate": values("workflow", "run", "step", "attempt", "card", "commit"),
-        "run_start": values("bot", "by", "channel", "run", "text", "trust", "model", "project", "tainted")
-            .merging(["folder": .fields(values("name", "linked"))]) { $1 },
+        "permission": values("reason").and([
+            "tool": .unsaid("the head says what it would do", .value),
+            "target": target,
+            "keep": .unsaid(
+                "a phone answers this once and keeps no rule", .one(values("rules", "onlyOnce"))),
+        ]),
+        "budget": values("reached", "more").and([
+            "budget": .unsaid("`reached` says which", .value)
+        ]),
+        "gate": values("workflow", "run", "step", "card", "commit").and([
+            "attempt": .unsaid("the Mac doesn't say it either", .value)
+        ]),
+        "run_start": values("bot", "by", "channel", "text", "model", "project", "tainted").and([
+            "folder": .fields(values("name", "linked")),
+            "run": .unsaid("the Mac doesn't say it either", .value),
+            "trust": .unsaid("a fact says whose words they are, and a warning if it's tainted", .value),
+        ]),
         "question": values("about", "question", "choices", "tainted"),
-        "mention": values("bot", "channel", "message", "run", "text", "tainted"),
+        "mention": values("bot", "channel", "text", "tainted").and([
+            "message": .unsaid("an id", .value),
+            "run": .unsaid("the Mac doesn't say it either", .value),
+        ]),
         "done": done,
-        "trust": values("path", "sha256", "more", "stale")
-            .merging(["change": words(FileNews.self), "diff": diff]) { $1 },
-        "proposal": values("bot", "file", "rules", "fromApproval"),
+        "trust": values("path", "more", "stale").and([
+            "change": words(FileNews.self), "diff": diff,
+            "sha256": .unsaid("a number for a machine: the change says what's new", .value),
+        ]),
+        "proposal": values("bot", "file", "rules").and([
+            "fromApproval": .unsaid("an id", .value)
+        ]),
         "skill_change": text("skill"), "brief": text("name"), "decision": text("name"),
-        "term": text("term").merging(["avoid": .value]) { $1 },
-        "mcp_tools": values("server", "reach", "settings", "known").merging([
-            "tools": .each(.fields(values("name", "description", "arguments", "schema", "changed")))
-        ]) { $1 },
+        "term": text("term").and(values("avoid")),
+        "mcp_tools": values("server", "reach", "settings", "known").and([
+            "tools": .each(
+                .fields(
+                    values("name", "description", "arguments", "changed").and([
+                        "schema": .unsaid("a note says that there's one, on the Mac", .value)
+                    ])))
+        ]),
     ])
 
     private static let target = Known.kinds([
-        "command": values("line", "asking", "cwd")
-            .merging(["given": .each(.fields(values("command", "secrets")))]) { $1 },
-        "file": values("path").merging(["op": words(FileOp.self), "write": write]) { $1 },
-        "card": values("project", "title", "description", "labels", "priority")
-            .merging(["ready": .fields(values("assignee", "starts"))]) { $1 },
+        "command": values("line", "asking", "cwd").and([
+            "given": .each(.fields(values("command", "secrets")))
+        ]),
+        "file": values("path").and(["op": words(FileOp.self), "write": write]),
+        "card": values("project", "title", "description", "labels", "priority").and([
+            "ready": .fields(values("assignee", "starts"))
+        ]),
         "comment": values("card", "text"),
         "move": values(
-            "card", "project", "from", "to", "title", "description", "labels", "priority",
-            "assignee", "tainted"
-        ).merging(["starts": starts, "setsOff": setsOff]) { $1 },
-        "edit": values("card", "project", "title", "newTitle")
-            .merging(["description": write, "labels": was, "priority": was, "assignee": was]) { $1 },
+            "card", "project", "title", "description", "labels", "priority", "tainted"
+        ).and([
+            "from": column(.unsaid("only where it goes decides what starts", words(CardColumn.self))),
+            "to": column(words(CardColumn.self)),
+            "assignee": actor, "starts": .each(.fields(start)), "setsOff": setsOff,
+        ]),
+        "edit": values("card", "project", "title", "newTitle").and([
+            "description": write, "labels": was(.value), "priority": was(.value),
+            "assignee": was(actor),
+        ]),
         "tool": values("server", "tool", "arguments"),
     ])
 
+    private static func column(_ actsAs: Known) -> Known {
+        .wordOr(
+            Set(CardColumn.allCases.map(\.rawValue)),
+            .fields(["id": .unsaid("its name says it", .value), "name": .value, "as": actsAs]))
+    }
+
+    private static let actor = Known.wordOr(["you", "forge"], .one(values("bot")))
     private static let diff = Known.each(
-        .fields(values("line", "text").merging(["kind": words(DiffLine.Kind.self)]) { $1 }))
+        .fields(values("line", "text").and(["kind": words(DiffLine.Kind.self)])))
     private static let write = Known.fields(
-        values("new", "empty", "added", "removed", "more").merging(["diff": diff]) { $1 })
-    private static let was = Known.fields(values("was", "now"))
-    private static let starts = Known.each(
-        .fields(values("card", "title", "bot", "starts", "after")))
+        values("new", "empty", "added", "removed", "more").and(["diff": diff]))
+    private static func was(_ known: Known) -> Known { .fields(["was": known, "now": known]) }
+    private static let start = values("card", "title", "bot", "starts", "after")
     private static let setsOff = Known.each(.fields(values("routine", "starts")))
 
     private static func text(_ named: String) -> [String: Known] {
-        values(named, "bot", "file", "reason", "tainted", "more", "stale")
-            .merging(["diff": diff]) { $1 }
+        values(named, "bot", "file", "reason", "tainted", "more", "stale").and(["diff": diff])
     }
 
-    private static let edited: [String: Known] = values("path", "deleted")
-        .merging(["lines": .fields(values("added", "removed"))]) { $1 }
+    // MARK: Whether a card is done
+
+    private static let edited = Known.fields(
+        values("path", "deleted").and(["lines": .fields(values("added", "removed"))]))
 
     private static let done: [String: Known] = values(
         "card", "title", "workflow", "tainted", "worksOn", "agreedAtMs"
-    ).merging([
-        "said": .fields(values("bot", "message", "atMs", "text")),
-        "edited": .each(.fields(edited)),
-        "starts": starts, "setsOff": setsOff,
+    ).and([
+        "said": .fields(
+            values("bot", "text").and([
+                "message": .unsaid("an id", .value),
+                "atMs": .unsaid("`asked` says when, and it's asked right after", .value),
+            ])),
+        "edited": .each(edited),
+        "starts": .each(
+            .fields(start.and(["title": .unsaid("the Mac says its number only, too", .value)]))),
+        "setsOff": setsOff,
         "stays": .each(.fields(values("card", "why"))),
         "changed": words(Ask.Done.Changed.self),
-        "missed": .fields(values("onto", "why", "atMs", "again")),
+        "missed": .fields(values("onto", "atMs", "again").and(["why": why])),
         "branch": .fields(
-            values("name", "onto", "byPullRequest").merging([
-                "changed": .fields(values("files", "added", "removed")),
-                "files": .each(.fields(["file": .fields(edited), "both": .value])),
-                "new": .each(.fields(edited)),
+            values("name", "onto", "byPullRequest").and([
+                "changed": .fields(
+                    values("files").and([
+                        "added": .unsaid("each file says its own", .value),
+                        "removed": .unsaid("each file says its own", .value),
+                    ])),
+                "files": .each(.fields(["file": edited, "both": .value])),
+                "new": .each(edited),
                 "comesIn": .fields(
-                    values(
-                        "checks", "after", "ahead", "folder", "yours", "inTheWay", "gone",
-                        "unlinked")),
-            ]) { $1 }),
-    ]) { $1 }
+                    values("checks", "after", "ahead", "folder", "inTheWay", "gone", "unlinked")
+                        .and(["yours": yours])),
+            ])),
+    ])
+
+    /// Why its work didn't come in.
+    private static let why = Known.wordOr(
+        ["gone", "unlinked"],
+        .one([
+            "conflicts": .fields(values("files")),
+            "check": .fields(values("command", "ranOutMs", "printed")),
+            "inTheWay": .fields([
+                "files": .unsaid("`comes_in` says which are in the way now", .value)
+            ]),
+            "other": .fields(values("said", "toDo", "printed", "moved")),
+        ]))
+
+    private static let yours = Known.wordOr(
+        ["along", "on_none"],
+        .one([
+            "onBranch": .value,
+            "behind": .unsaid("the Mac says that they stay and not why, too", .value),
+        ]))
 }

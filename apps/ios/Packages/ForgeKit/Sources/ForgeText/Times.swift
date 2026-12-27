@@ -44,6 +44,12 @@ public struct Moment: Sendable {
         }
     }
 
+    /// `at 10:46`, `yesterday 15:20`, `on Tuesday 11:05`: in a sentence.
+    func said(_ atMs: Int) -> String {
+        let when = when(atMs)
+        return isSameDay(atMs, ms) ? "at \(when)" : isYesterday(atMs) ? when : "on \(when)"
+    }
+
     /// `Tuesday`
     func weekday(_ atMs: Int) -> String {
         Self.weekdays[calendar.component(.weekday, from: date(atMs)) - 1]

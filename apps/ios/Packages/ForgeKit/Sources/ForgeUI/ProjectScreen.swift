@@ -212,14 +212,30 @@ struct Facts: View {
                     Text(verbatim: fact.name)
                         .foregroundStyle(Paint.muted)
                         .frame(width: isLarge ? nil : names, alignment: .leading)
-                    Text.coded(fact.value, measures, in: .subheadline)
+                    value(of: fact)
                         .foregroundStyle(Paint.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .type(.subheadline)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(fact.name), \(fact.value.spoken)"))
+                .accessibilityLabel(Text(verbatim: "\(fact.name), \(spoken(fact))"))
             }
         }
+    }
+
+    @ViewBuilder
+    private func value(of fact: Fact) -> some View {
+        switch fact.whose {
+        case .forges: Text.coded(fact.value, measures, in: .subheadline)
+        case .theirs: Text(verbatim: held(fact.value))
+        case .printed:
+            Text(verbatim: unbroken(fact.value))
+                .font(measures.mono(.footnote))
+                .type(.footnote)
+        }
+    }
+
+    private func spoken(_ fact: Fact) -> String {
+        fact.whose == .forges ? fact.value.spoken : fact.value
     }
 }

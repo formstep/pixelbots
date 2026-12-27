@@ -1,3 +1,4 @@
+import AskSamples
 import Foundation
 import Testing
 
@@ -50,7 +51,7 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
     #expect(
         asked.box == [
             .command(line),
-            .facts([Fact("in", "`~/code/shop`"), Fact("reason", "check the export")]),
+            .facts([Fact("in", "`~/code/shop`"), Fact("reason", "check the export", .theirs)]),
         ])
     #expect(
         asked.facts == [
@@ -167,6 +168,20 @@ func aChangeIsCountedInLines(new: Bool, empty: Bool, added: Int, removed: Int, s
         fact(done, "starts")
             == "developer on #62 once #61 and #63 are done\nwriter by the routine `draft`")
     #expect(done.warnings.count == 1 && inBox(done, "for") == "nobody")
+    // Its title may be a bot's words: it's in the box, and only there.
+    #expect(inBox(done, "starts") == "a run of developer once #61 and #63 are done, on #62 x")
+    let own = starts.replacing("62", with: "61").replacing("[61, 63]", with: "[]")
+        .replacing("a run of developer", with: "workflow feature")
+    #expect(try inBox(page(move("ready", own, "")), "starts") == "workflow feature for developer")
+    let titled = starts.replacing(#""x""#, with: #""a `b`\u202E""#)
+    let box = try page(move("done", titled, "")).box
+    #expect(
+        box.contains(
+            .facts([
+                Fact(
+                    "starts", "a run of developer once #61 and #63 are done, on #62 a `b`⟨U+202E⟩",
+                    .theirs)
+            ])))
     let quiet = try page(move("review", "", ""))
     #expect(quiet.head == "qa wants to move card #61")
     #expect(quiet.warnings.isEmpty && fact(quiet, "starts") == nil && quiet.box.first == .title("Orders"))
@@ -185,6 +200,21 @@ func aChangeIsCountedInLines(new: Bool, empty: Bool, added: Int, removed: Int, s
     #expect(inBox(edit, "title") == "Exports\nwas Export")
     #expect(inBox(edit, "labels") == "api\nwas none")
     #expect(inBox(edit, "for") == "nobody\nwas qa")
+}
+
+/// Letter for letter as crates/forge/src/asks/cards.rs (`description_words`).
+@Test(arguments: [
+    (false, true, 0, 3, "taken away: 3 lines"), (true, false, 12, 0, "a new one of 12 lines"),
+    (false, false, 1, 1, "takes away 1 line, adds 1"), (false, false, 2, 0, "takes away 0 lines, adds 2"),
+])
+func aCardsDescriptionIsNoFile(new: Bool, empty: Bool, added: Int, removed: Int, says: String) throws {
+    let write = #"{"new": \#(new), "empty": \#(empty), "added": \#(added), "removed": \#(removed), "#
+        + #""diff": [{"kind": "added", "line": 1, "text": "x"}], "more": 0}"#
+    let edit = try page(
+        permission(
+            #"{"kind": "edit", "card": 61, "project": "shop", "title": "Export", "description": \#(write)}"#))
+    #expect(fact(edit, "text") == says)
+    #expect(edit.box.contains(.change([DiffLine(kind: .known(.added), line: 1, text: "x")])))
 }
 
 @Test func aCallsArgumentsStandALineEach() throws {
@@ -213,17 +243,35 @@ func aChangeIsCountedInLines(new: Bool, empty: Bool, added: Int, removed: Int, s
         gate.head
             == "workflow `feature` #3 waits for your OK at `approve-mock`, its branch at `1a2b3c4`")
     #expect(gate.bot == nil && gate.answers == .signed("Pass it", "Stop it there"))
+    #expect(gate.under == ["Stopped there, it waits for you, and resuming it asks again."])
     let start = try page(
         """
         {"kind": "run_start", "bot": "reviewer", "by": "designer", "channel": "checkout", "run": 1,
-         "text": "Look.", "trust": "bot", "model": "sonnet", "project": "checkout",
+         "text": "Look.", "trust": "bot", "model": "sonnet", "project": "web",
          "folder": {"name": "shop", "linked": false}, "tainted": true}
         """)
     #expect(start.head == "designer asks reviewer for work in checkout" && start.bot == "designer")
-    #expect(fact(start, "starts") == "reviewer on sonnet in checkout")
-    #expect(fact(start, "in") == "your checkout of shop")
+    #expect(fact(start, "starts") == "reviewer on sonnet in checkout, for web")
+    #expect(fact(start, "in") == "the folder shop")
     #expect(fact(start, "reads it") == "as designer's words, not yours")
     #expect(start.warnings.count == 2)
+    let here = #"{"kind": "run_start", "bot": "a", "by": "b", "channel": "all", "text": "x", "project": "web""#
+    #expect(
+        try fact(page(here + #", "folder": {"name": "shop", "linked": true}}"#), "in")
+            == "your checkout of shop")
+    #expect(try fact(page(here + "}"), "in") == "no folder: web has none")
+}
+
+/// What hides in a name or in a bot's few words is marked at the head too.
+@Test func whatHidesInAHeadIsMarked() throws {
+    let start = try page(
+        #"{"kind": "run_start", "bot": "q\u202Ea", "by": "l\u200Bd", "channel": "all", "text": "x", "tainted": true}"#)
+    #expect(start.head == "l⟨U+200B⟩d asks q⟨U+202E⟩a for work in the factory's chat")
+    #expect(fact(start, "starts") == "q⟨U+202E⟩a in the factory's chat")
+    #expect(start.warnings.first?.hasPrefix("l⟨U+200B⟩d had read content from outside: q⟨U+202E⟩a") == true)
+    let question = try page(
+        #"{"kind": "question", "about": "which\u200B mock", "question": "Which?", "choices": []}"#)
+    #expect(question.head == "qa asks which⟨U+200B⟩ mock")
 }
 
 @Test func aQuestionStandsInTheBoxAndNeverAtTheHead() throws {
@@ -264,9 +312,9 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
     #expect(try head("") == "#80 is finished. Is it done?")
     #expect(try head(#", "workflow": "a\u202Eb""#) == "#80 has gone through a⟨U+202E⟩b. Is it done?")
     #expect(
-        try head(#", "workflow": "x", "missed": {"again": true}"#)
+        try head(#", "workflow": "x", "missed": \#(Asks.missed(#""gone""#, again: true))"#)
             == "#80 didn't come in, twice in a row. Try again?")
-    #expect(try head(#", "missed": {"again": false}"#) == "#80 is finished. Is it done?")
+    #expect(try head(#", "missed": \#(Asks.missed(#""gone""#))"#) == "#80 is finished. Is it done?")
 }
 
 /// It brings work into your files, which a phone never does.
@@ -275,8 +323,10 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
     #expect(asked.answers == .notYet(card: 80) && !asked.isOff)
     #expect(asked.onMac?.head == "Say it's done on your Mac")
     #expect(asked.place == "shop · Refund" && asked.box == [.words("It reads well.")])
+    #expect(asked.under == ["Say what's missing, and reviewer works on."])
     // Nobody would work on with what you write.
-    #expect(try page(done(worksOn: "null")).answers == nil)
+    let nobody = try page(done(worksOn: "null"))
+    #expect(nobody.answers == nil && nobody.under.isEmpty)
 }
 
 @Test func aYesSaysWhatItBringsIn() throws {
@@ -294,17 +344,125 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
             == "brings it into main, not tested; `~/shop` is on no branch: your files stay as they are")
     #expect(
         try says(branch(more: #", "by_pull_request": true"#), "")
-            == "brings nothing into main: that takes a pull request")
+            == "brings nothing into main: that takes a pull request; "
+            + "Forge doesn't open one yet: `forge/card-80` stays for you")
     let starts = #", "starts": [{"card": 83, "title": "x", "bot": "developer", "starts": "a run of developer"}]"#
         + #", "stays": [{"card": 84, "why": "it has no bot"}]"#
     let next = #"{"kind": "done", "card": 80, "title": "x"\#(starts)}"#
     #expect(try fact(page(next), "done") == "starts developer on #83")
-    #expect(try fact(page(next), "then") == "#84 stays in Ready: it has no bot")
-    #expect(try says(branch(files: "[]"), "") == nil)
-    #expect(try page(done(branch: branch(way("")))).onMac?.why == "That brings its changes into your files.")
+    #expect(try page(next).notes == ["#84 stays in Ready: it has no bot"])
+    // It changed nothing, whether its files say so or only their number.
+    #expect(try says(branch(way(""), files: "[]"), "") == nil)
+    #expect(try says(branch(way(""), more: #", "changed": {"files": 0, "added": 0, "removed": 0}"#), "") == nil)
 }
 
-@Test func itsFilesAreNamedUpToFive() throws {
+/// Only what's so: into your files, only if they change with it.
+@Test func whatTheMacsYesDoesIsSaidOnlyWhereItsSo() throws {
+    let why = { (branch: String) in try page(done(branch: branch)).onMac }
+    let on = "Say it's done on your Mac"
+    #expect(
+        try why(branch(Asks.comesIn()))
+            == .init(head: on, why: "That brings its changes into your files."))
+    for other in [
+        branch(Asks.comesIn(yours: #""on_none""#)), branch(Asks.comesIn(yours: #"{"on_branch": "fix"}"#)),
+        branch(Asks.comesIn(inTheWay: #"["a.rs"]"#)), branch(Asks.comesIn(), files: "[]"),
+        branch(more: #", "by_pull_request": true"#), "null",
+    ] {
+        #expect(try why(other) == .init(head: on, why: nil), "\(other)")
+    }
+    let again = #", "missed": \#(Asks.missed(#""gone""#, again: true))"#
+    let asked = try page(done(again, branch: branch(Asks.comesIn())))
+    #expect(asked.onMac?.head == "Answer this on your Mac")
+    #expect(fact(asked, "done") == nil && fact(asked, "try again")?.hasPrefix("brings it into main") == true)
+    #expect(asked.under == ["Say what to do, and reviewer works on."])
+}
+
+/// The Mac offers no yes then, so nothing here says what one would do.
+@Test(arguments: [
+    (Asks.comesIn(gone: true), "The branch `main` is gone, so there's nowhere to bring it."),
+    (
+        Asks.comesIn(unlinked: true),
+        "The folder `/shop` isn't linked any more, so there's nowhere to bring it."
+    ),
+])
+func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
+    let next = #", "stays": [{"card": 84, "why": "it has no bot"}]"#
+    let asked = try page(done(next, branch: branch(comesIn)))
+    #expect(asked.warnings == [says])
+    #expect(asked.onMac == nil && asked.answers == .notYet(card: 80))
+    #expect(asked.facts.map(\.name) == ["changed", "asked"])
+    #expect(asked.notes == ["`main` has moved on by 4 commits. They're merged with it first."])
+    #expect(
+        asked.under == [
+            "Say what's missing, and reviewer works on.",
+            "It takes no yes until there's a place to bring it.",
+        ])
+}
+
+@Test func filesOfYoursInTheWayAreNamed() throws {
+    let warnings = { (files: String) in
+        try page(done(branch: branch(Asks.comesIn(inTheWay: files)))).warnings
+    }
+    let until = "Until you commit or stash them, a yes brings nothing in."
+    #expect(
+        try warnings(#"["a.rs"]"#)
+            == ["`a.rs` has changes of yours that aren't committed. \(until)"])
+    #expect(
+        try warnings(#"["a.rs", "b.rs", "c.rs", "d.rs"]"#)
+            == ["`a.rs`, `b.rs`, `c.rs` and `d.rs` have changes of yours that aren't committed. \(until)"])
+}
+
+/// Why it didn't come in, in the words of crates/forge/src/arrivals.rs.
+@Test func whatDidntComeInSaysWhy() throws {
+    let asked = { (why: String, again: Bool) in
+        try page(done(#", "missed": \#(Asks.missed(why, again: again))"#))
+    }
+    let when = "It didn't come in at 02:30. Nothing of yours has changed."
+    let check = { (more: String) in
+        #"{"check": {"command": "cargo test", "printed": "one\n\ntwo\u001b\n\n"\#(more)}}"#
+    }
+    let failed = try asked(check(""), false)
+    #expect(failed.warnings == [when, "`cargo test` failed."])
+    #expect(failed.box == [.facts([Fact("printed", "one\n\ntwo␛", .printed)])])
+    #expect(try asked(check(""), true).warnings == ["`cargo test` failed again. Nothing of yours has changed."])
+    #expect(
+        try asked(check(#", "ran_out_ms": 1800000"#), false).warnings.last
+            == "`cargo test` took longer than 30 minutes.")
+    #expect(
+        try asked(check(#", "ran_out_ms": 1000"#), false).warnings.last
+            == "`cargo test` took longer than 1 second.")
+    let conflicts = try asked(#"{"conflicts": {"files": ["a.rs", "b.rs"]}}"#, false)
+    #expect(conflicts.warnings == [when, "It conflicts with `main`."])
+    #expect(conflicts.box == [.facts([Fact("conflicts", "`a.rs`\n`b.rs`")])])
+    let trouble = { (moved: Bool) in
+        #"{"other": {"said": "Git refused to merge it.", "to_do": "Try again.", "printed": null, "moved": \#(moved)}}"#
+    }
+    #expect(try asked(trouble(false), false).warnings == [when, "Git refused to merge it. Try again."])
+    // It doesn't say that nothing has, once your branch did.
+    #expect(try asked(trouble(true), false).warnings.first == "It didn't come in at 02:30.")
+    #expect(try asked(trouble(true), true).warnings == ["Git refused to merge it again. Try again."])
+    #expect(try asked(#""gone""#, false).warnings == [when])
+}
+
+@Test func whatsNewSinceYourYesStandsFirst() throws {
+    let new = #", "new": [{"path": "b.rs", "lines": {"added": 2, "removed": 0}}]"#
+    let since = #", "agreed_at_ms": 95400000, "changed": "commit""#
+    let asked = try page(done(since, branch: branch(files: "[]", more: new)))
+    #expect(asked.facts.map(\.name) == ["new", "changed", "asked"])
+    #expect(fact(asked, "new") == "`b.rs` +2 −0")
+    #expect(asked.notes == ["You said yes at 02:30. What's new since then stands first."])
+    #expect(asked.warnings.isEmpty, "the note says it")
+    // Where it isn't known what's new, that something is.
+    #expect(
+        try page(done(since, branch: branch())).warnings
+            == ["The work on #80 has changed since. This is how it is now."])
+    let one = Asks.comesIn().replacing(#""ahead": 4"#, with: #""ahead": 1"#)
+    #expect(
+        try page(done(branch: branch(one))).notes
+            == ["`main` has moved on by 1 commit, which is merged with it first."])
+}
+
+@Test func everyFileItChangedIsNamed() throws {
     let file = { (number: Int, both: Bool) in
         #"{"file": {"path": "f\#(number)", "lines": {"added": 84, "removed": 3}}, "both": \#(both)}"#
     }
@@ -314,7 +472,9 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
     #expect(
         try changed([file(1, false), file(2, true)])
             == "`f2` +84 −3 · main changed it too\n`f1` +84 −3")
-    #expect(try changed((1...7).map { file($0, false) })?.hasSuffix("`f5` +84 −3\n2 more on your Mac") == true)
+    #expect(
+        try changed((1...7).map { file($0, false) })
+            == (1...7).map { "`f\($0)` +84 −3" }.joined(separator: "\n"))
     #expect(try changed([]) == "no files")
     #expect(try fact(page(done(branch: branch())), "changed") == "what changed can't be read")
     #expect(
@@ -334,6 +494,54 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
     let term = try page(
         #"{"kind": "term", "bot": "qa", "term": "order", "avoid": [], "file": "g.md", "reason": "x", "tainted": false}"#)
     #expect(term.head == "qa proposes the glossary term `order`" && term.answers == nil && term.onMac != nil)
+    let avoids = try page(try #require(Asks.all["term"]?.first))
+    #expect(avoids.head == "qa proposes the glossary term `order`, avoiding `purchase`")
+}
+
+/// A yes to it is refused then, on the Mac too.
+@Test func whatChangedSinceItWasProposedSaysSo() throws {
+    let stale = { (kind: String) in
+        let ask = try #require(Asks.all[kind]?.first)
+        return try page(ask.replacing(#""stale": false"#, with: #""stale": true"#)).warnings
+    }
+    #expect(try stale("trust").first?.hasPrefix("It changed again since you were asked") == true)
+    let tainted = "It's from a run that read content from outside"
+    for (kind, says) in [
+        ("skill_change", "The file changed since"), ("brief", "A file has its name now"),
+        ("term", "The glossary can't take its row now"), ("decision", "A decision has its name now"),
+    ] {
+        let warnings = try stale(kind)
+        #expect(warnings.count == 2 && warnings.first == tainted, "\(kind)")
+        #expect(warnings.last?.hasPrefix("\(says): accepting is refused") == true, "\(kind)")
+    }
+    let empty = #"{"kind": "trust", "path": "a", "change": "changed", "sha256": "x", "diff": []}"#
+    #expect(
+        try page(empty).warnings
+            == ["Forge can't show what changed: read the file before you answer."])
+}
+
+/// Between a server's words nothing is Forge's: whether a tool is new stands
+/// before them.
+@Test func aServersToolsSayWhatTheyTakeAndWhetherTheyreNew() throws {
+    let tool = #"{"name": "send", "description": "Sends `it`.\nNow.", "arguments": ["to", "body"], "schema": "{}", "changed": "#
+    let asks = { (known: Bool, tools: String) in
+        #"{"kind": "mcp_tools", "server": "gmail", "reach": "npx x", "settings": ["env = []"], "known": \#(known), "tools": [\#(tools)]}"#
+    }
+    let asked = try page(asks(true, "\(tool)true}, \(tool)false}"))
+    let says = "send (to, body): Sends `it`. Now."
+    #expect(
+        asked.box == [
+            .exact("npx x"),
+            .facts([
+                Fact("entry", "env = []", .theirs), Fact("changed", says, .theirs),
+                Fact("new", says, .theirs),
+            ]),
+        ])
+    #expect(asked.warnings.first?.hasPrefix("What each tool says it does is the server's") == true)
+    #expect(asked.notes.count == 2)
+    let server = try page(asks(false, ""))
+    #expect(server.warnings.first?.hasPrefix("Its command line or address is the factory's") == true)
+    #expect(server.notes.count == 1 && server.notes.first?.hasPrefix("It's new, or its entry") == true)
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

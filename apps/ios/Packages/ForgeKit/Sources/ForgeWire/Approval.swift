@@ -27,7 +27,9 @@ extension ApprovalInfo: Decodable {
         requestedBy = try container.decode(String.self, forKey: .requestedBy)
         channel = try container.decodeIfPresent(String.self, forKey: .channel)
         ask = try container.decode(Ask.self, forKey: .ask)
-        holdsMore = try !Known.ask.isAll(of: container.superDecoder(forKey: .ask))
+        // Never throws: one that can't be checked would take the others in the
+        // list with it.
+        holdsMore = (try? container.superDecoder(forKey: .ask)).map(Known.ask.isAll) != true
         createdAtMs = try container.decode(Int.self, forKey: .createdAtMs)
     }
 }
@@ -109,6 +111,8 @@ public enum Ask: Hashable, Sendable {
         public var diff: [DiffLine]?
         /// How many changed lines aren't in it.
         public var more: Int?
+        /// Whether it changed again since, so that a yes is refused.
+        public var stale: Bool?
     }
 
     public struct Proposal: Decodable, Hashable, Sendable {
@@ -127,11 +131,15 @@ public enum Ask: Hashable, Sendable {
         public var bot: String
         /// The skill's, the brief's or the decision's name, or the term.
         public var name: String
+        /// The words a term avoids. None for the others.
+        public var avoid: [String]
         public var file: String
         public var reason: String
         public var tainted: Bool
         public var diff: [DiffLine]
         public var more: Int
+        /// Whether a yes is refused, as the file is another now.
+        public var stale: Bool
     }
 
     public struct McpTools: Decodable, Hashable, Sendable {
@@ -143,9 +151,16 @@ public enum Ask: Hashable, Sendable {
         public var known: Bool
         public var tools: [Tool]
 
+        /// Whether it asks about the server alone, before it's started.
+        public var isServerOnly: Bool { !known && tools.isEmpty }
+
         public struct Tool: Decodable, Hashable, Sendable {
             public var name: String
             public var description: String
+            /// Their names.
+            public var arguments: [String]
+            /// Whether you OK'd another version of it.
+            public var changed: Bool
         }
     }
 }
@@ -201,7 +216,7 @@ extension Ask: Decodable {
 
 extension Ask.Text {
     private enum Keys: String, CodingKey {
-        case bot, name, skill, term, file, reason, tainted, diff, more
+        case bot, name, skill, term, avoid, file, reason, tainted, diff, more, stale
     }
 
     fileprivate init(_ kind: Kind, from decoder: any Decoder) throws {
@@ -215,10 +230,29 @@ extension Ask.Text {
         self.kind = kind
         bot = try container.decode(String.self, forKey: .bot)
         name = try container.decode(String.self, forKey: named)
+        avoid = try container.decodeIfPresent([String].self, forKey: .avoid) ?? []
         file = try container.decode(String.self, forKey: .file)
         reason = try container.decode(String.self, forKey: .reason)
         tainted = try container.decode(Bool.self, forKey: .tainted)
         diff = try container.decodeIfPresent([DiffLine].self, forKey: .diff) ?? []
         more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
+        stale = try container.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+    }
+}
+
+extension Ask {
+    /// How many changed lines forged left out of it.
+    public var leftOut: Int {
+        switch self {
+        case .permission(let permission):
+            switch permission.target {
+            case .file(let file): file.write?.more ?? 0
+            case .edit(let edit): edit.description?.more ?? 0
+            default: 0
+            }
+        case .trust(let trust): trust.more ?? 0
+        case .text(let text): text.more
+        default: 0
+        }
     }
 }

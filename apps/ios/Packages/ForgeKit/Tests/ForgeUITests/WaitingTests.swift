@@ -1,3 +1,4 @@
+import AskSamples
 import SwiftUI
 import Testing
 
@@ -52,7 +53,7 @@ import Testing
         try stage.picture().keep("waiting-whole")
         let labels = heard.map(\.label)
         #expect(
-            labels.prefix(27) == [
+            labels.prefix(28) == [
                 "Waiting",
                 "qa wants to run a command, shop · #85 Check the file in Excel",
                 "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
@@ -62,7 +63,7 @@ import Testing
                 "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
                 "changed, src/refund.rs +84 −3\ntests/refund.rs +41 −2",
                 "done, brings it into main if cargo test passes; your files in ~/code/shop change with it",
-                "asked, 10:36", "Not yet",
+                "asked, 10:36", "Not yet", "Say what's missing, and reviewer works on.",
                 "Say it's done on your Mac, That brings its changes into your files.",
                 "designer asks which button to use, checkout · #40 Apple Pay on the web",
                 "Which button goes on the cart page?", "holds, #40, until you answer", "asked, 10:38",
@@ -149,6 +150,30 @@ import Testing
                     #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
                 ),
                 ("Something new waits for you", #"{"kind": "oracle"}"#),
+            ]),
+            // What a yes to them does, and what there is to know before it.
+            ("known", [
+                ("wants to move card #61, which starts work", try #require(Asks.all["move"]?.first)),
+                (
+                    "printed, one\ntwo",
+                    Asks.done(missed: Asks.missed(
+                        #"{"check": {"command": "cargo test", "ran_out_ms": 1800000, "printed": "one\ntwo"}}"#))
+                ),
+                (
+                    "a.rs has changes of yours that aren't committed.",
+                    Asks.done(branch: Asks.branch(Asks.comesIn(inTheWay: #"["a.rs"]"#)))
+                ),
+                (
+                    "It takes no yes until there's a place to bring it.",
+                    Asks.done(branch: Asks.branch(Asks.comesIn(gone: true)))
+                ),
+                (
+                    // The server wrote these backticks.
+                    "new, send (to): Sends `it`.",
+                    try #require(Asks.all["mcp_tools"]?.first).replacing(
+                        #""description": "x""#, with: #""description": "Sends `it`.""#)
+                ),
+                ("avoiding purchase", try #require(Asks.all["term"]?.first)),
             ]),
         ]
         for (name, kinds) in groups {

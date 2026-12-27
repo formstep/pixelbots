@@ -22,7 +22,9 @@ extension Ask.Target {
 extension AskPage {
     mutating func ask(_ permission: Ask.Permission, _ who: String) {
         answers = .signed("Allow once", "Deny")
-        let reason = permission.reason.map(flowing).flatMap { $0.isEmpty ? nil : Fact("reason", $0) }
+        let reason = permission.reason.map(flowing).flatMap {
+            $0.isEmpty ? nil : Fact("reason", $0, .theirs)
+        }
         switch permission.target {
         case .command(let command):
             box = [.command(command.line)]
@@ -74,19 +76,20 @@ extension AskPage {
         box = [.exact(inALine(file.path))] + change(file.write?.diff ?? [])
         add(reason)
         facts = file.write.map { [Fact("write", $0.words)] } ?? []
-        if let more = file.write?.more, more > 0 {
-            goesOnTheMac(more)
-        } else {
-            let isWrite = file.op == .known(.write)
+        let isWrite = file.op == .known(.write)
+        // Of a change that isn't sent whole nothing here covers all.
+        if (file.write?.more ?? 0) == 0 {
             facts.append(Fact("covers", "this one \(isWrite ? "write" : "call")"))
-            if isWrite, file.write == nil {
-                warnings.append("Forge can't show what it changes: read the file before you answer.")
-            }
+        }
+        if isWrite, file.write == nil {
+            warnings.append("Forge can't show what it changes: read the file before you answer.")
         }
     }
 
     private mutating func ask(_ move: Ask.Move, _ reason: Fact?, _ who: String) {
         box = [.title(inALine(move.title))]
+        // A card's title may be a bot's words, so these stand in the box.
+        add(move.starts.map { Fact("starts", $0.whole(moved: move.card), .theirs) })
         // A yes starts the card as it is, so that's shown whole.
         if !move.startsNothing || move.to.actsAs == .known(.ready) {
             box += Self.words(move.description)
@@ -105,7 +108,7 @@ extension AskPage {
             Fact("from", "\(inALine(move.from.name)) to \(inALine(move.to.name))"),
             Fact("on", "the \(inALine(move.project)) board"),
         ]
-        let starts = move.starts.map(\.words) + (move.setsOff ?? []).map(\.words)
+        let starts = move.starts.map(\.who) + (move.setsOff ?? []).map(\.words)
         if !starts.isEmpty {
             facts.append(Fact("starts", starts.joined(separator: "\n")))
         } else if move.to.actsAs == .known(.ready) {
@@ -125,22 +128,15 @@ extension AskPage {
             edit.priority.map { ("priority", inALine($0.now.text), inALine($0.was.text)) },
             edit.assignee.map { ("for", Self.name($0.now), Self.name($0.was)) },
         ].compactMap(\.self)
-        add(changed.map { Fact($0.0, "\($0.1)\nwas \($0.2)") })
+        add(changed.map { Fact($0.0, "\($0.1)\nwas \($0.2)", .theirs) })
         box += change(edit.description?.diff ?? [])
         add(reason)
         facts = [Fact("on", "the \(inALine(edit.project)) board")]
-        if let text = edit.description { facts.append(Fact("text", text.words)) }
+        if let text = edit.description { facts.append(Fact("text", text.ofADescription)) }
         facts.append(Fact("as", who))
-        if let more = edit.description?.more, more > 0 { goesOnTheMac(more) }
     }
 
     // MARK: Its parts
-
-    /// It isn't sent whole, so it can't be answered here.
-    private mutating func goesOnTheMac(_ more: Int) {
-        answers = nil
-        onMac = OnMac(head: Self.leftOut(more), why: "Your Mac shows the whole change.")
-    }
 
     private mutating func add(_ facts: Fact?...) { add(facts.compactMap(\.self)) }
 
@@ -155,7 +151,7 @@ extension AskPage {
 
     private static func labels(_ labels: [String]?) -> Fact? {
         guard let labels, !labels.isEmpty else { return nil }
-        return Fact("labels", labels.map(inALine).joined(separator: ", "))
+        return Fact("labels", labels.map(inALine).joined(separator: ", "), .theirs)
     }
 
     private static func name(_ actor: Actor?) -> String {
@@ -182,6 +178,14 @@ extension Ask.Write {
         default: return "adds \(lines(added)), takes away \(removed)"
         }
     }
+
+    /// The same of a card's description, which is no file.
+    var ofADescription: String {
+        let lines = { AskPage.count($0, "line") }
+        if empty { return "taken away: \(lines(removed))" }
+        if new { return "a new one of \(lines(added))" }
+        return "takes away \(lines(removed)), adds \(added)"
+    }
 }
 
 extension Ask.Move {
@@ -193,11 +197,24 @@ extension Ask.Start {
     /// is done`.
     var words: String {
         let (bot, starts) = (inALine(bot), inALine(starts))
-        let after = (after ?? []).map { "#\($0)" }
-        let once =
-            after.isEmpty
-            ? "" : " once \(after.joined(separator: " and ")) \(after.count == 1 ? "is" : "are") done"
         return "\(starts == "a run of \(bot)" ? bot : "\(starts) for \(bot)") on #\(card)\(once)"
+    }
+
+    /// `developer on #83`: in Forge's words alone.
+    fileprivate var who: String { "\(inALine(bot)) on #\(card)\(once)" }
+
+    /// `workflow feature for developer once #61 is done, on #62 Export CSV`;
+    /// of the card that's `moved` itself, without its name.
+    fileprivate func whole(moved: Int) -> String {
+        let (bot, starts) = (inALine(bot), inALine(starts))
+        let what = starts == "a run of \(bot)" ? starts : "\(starts) for \(bot)"
+        return "\(what)\(once)\(card == moved ? "" : ", on #\(card) \(inALine(title))")"
+    }
+
+    private var once: String {
+        let after = (after ?? []).map { "#\($0)" }
+        if after.isEmpty { return "" }
+        return " once \(after.joined(separator: " and ")) \(after.count == 1 ? "is" : "are") done"
     }
 }
 

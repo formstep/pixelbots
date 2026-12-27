@@ -30,10 +30,10 @@ public struct AskPage: Hashable, Sendable {
         case mention(in: String)
     }
 
-    /// What's answered on the Mac only, and why.
+    /// What's answered on the Mac only, and why if that isn't said already.
     public struct OnMac: Hashable, Sendable {
         public var head: String
-        public var why: String
+        public var why: String?
     }
 
     /// The bot whose face stands at its head. None for Forge's own.
@@ -47,6 +47,8 @@ public struct AskPage: Hashable, Sendable {
     /// What the Mac says of why it matters.
     public var notes: [String] = []
     public var answers: Answers?
+    /// What stands right under them: what comes of a no.
+    public var under: [String] = []
     public var onMac: OnMac?
 
     /// What stands under answers that this version of the app can't give.
@@ -64,11 +66,22 @@ public struct AskPage: Hashable, Sendable {
 
 /// One of the Mac's names, and what stands beside it.
 public struct Fact: Hashable, Sendable {
+    /// Whose words it holds, which is how they're drawn.
+    public enum Whose: Hashable, Sendable {
+        /// Forge's: what a machine reads stands between backticks.
+        case forges
+        /// A bot's or a server's, so a backtick in it is one it wrote.
+        case theirs
+        /// What a program printed, line by line.
+        case printed
+    }
+
     public var name: String
     public var value: String
+    public var whose: Whose
 
-    public init(_ name: String, _ value: String) {
-        (self.name, self.value) = (name, value)
+    public init(_ name: String, _ value: String, _ whose: Whose = .forges) {
+        (self.name, self.value, self.whose) = (name, value, whose)
     }
 }
 
@@ -103,9 +116,13 @@ extension AskPage {
         switch info.ask {
         case .permission(let permission): ask(permission, who)
         case .budget(let budget): answers = .signed("Go on with \(inALine(budget.more))", "Stop the run")
-        case .gate:
+        case .gate(let gate):
             bot = nil
+            if let card = gate.card, card != place.card {
+                self.place = AskPlace(card: card, project: place.project).words()
+            }
             answers = .signed("Pass it", "Stop it there")
+            under = ["Stopped there, it waits for you, and resuming it asks again."]
         case .runStart(let start): ask(start, leader)
         case .question(let question):
             if question.tainted == true {
@@ -118,7 +135,10 @@ extension AskPage {
             answers = .choices(question.choices.map(inALine))
         case .mention(let mention):
             self.place = nil
-            if mention.tainted == true { warnings = ["\(who) had read content from outside"] }
+            bot = mention.bot
+            if mention.tainted == true {
+                warnings = ["\(inALine(mention.bot)) had read content from outside"]
+            }
             box = [.words(marked(mention.text, .many))]
             answers = .mention(in: leader.chat(mention.channel))
         case .done(let done):
@@ -126,7 +146,7 @@ extension AskPage {
             self.place = AskPlace(
                 card: done.card, title: done.title, project: place.project
             ).words(sayingNumber: false)
-            ask(done, who)
+            ask(done, who, moment)
         case .trust, .proposal, .text, .mcpTools: askOnMac(info.ask)
         case .other:
             self.place = "\(who) · \(asked.value)"
@@ -135,12 +155,19 @@ extension AskPage {
             return
         }
         facts.append(asked)
-        if info.holdsMore, onMac == nil {
-            answers = nil
+        let leftOut = info.ask.leftOut
+        if info.holdsMore {
+            // Nothing else wins over it: no answer covers what isn't shown.
+            (answers, under) = (nil, [])
             onMac = OnMac(
                 head: Self.answerThere,
                 why: "This version of the app can't show all of it. Updating the app may.")
+        } else if leftOut > 0, onMac == nil {
+            answers = nil
+            onMac = OnMac(head: Self.leftOut(leftOut), why: "Your Mac shows the whole change.")
+            return
         }
+        if leftOut > 0 { notes.insert(Self.leftOut(leftOut), at: 0) }
     }
 
     // MARK: The head
@@ -167,7 +194,8 @@ extension AskPage {
             return "\(inALine(start.by)) asks \(inALine(start.bot)) for work "
                 + leader.at(start.channel)
         case .question(let question): return "\(who) asks \(inALine(question.about))"
-        case .mention(let mention): return "\(who) mentioned you \(leader.at(mention.channel))"
+        case .mention(let mention):
+            return "\(inALine(mention.bot)) mentioned you \(leader.at(mention.channel))"
         case .done(let done): return done.words
         case .trust(let trust):
             let path = code(trust.path)
@@ -183,7 +211,10 @@ extension AskPage {
                 switch text.kind {
                 case .skillChange: "a change to the skill \(name)"
                 case .brief: "the brief \(name)"
-                case .term: "the glossary term \(code(text.name))"
+                case .term:
+                    "the glossary term \(code(text.name))"
+                        + (text.avoid.isEmpty
+                            ? "" : ", avoiding \(text.avoid.map(code).joined(separator: ", "))")
                 case .decision: "the decision \(name)"
                 }
             return "\(inALine(text.bot)) proposes \(what)"
@@ -225,11 +256,14 @@ extension AskPage {
         }
         box = [.words(marked(start.text, .many))]
         let on = start.model.map { " on \(inALine($0))" } ?? ""
-        facts = [Fact("starts", "\(starts)\(on) \(leader.at(start.channel))")]
-        if let project = start.project {
-            let folder = start.folder.map { inALine($0.name) }
-            facts.append(
-                Fact("in", folder.map { "your checkout of \($0)" } ?? "no folder: \(inALine(project)) has none"))
+        let project = start.project.map(inALine)
+        let whichIsFor = project.map { ", for \($0)" } ?? ""
+        facts = [Fact("starts", "\(starts)\(on) \(leader.at(start.channel))\(whichIsFor)")]
+        if let project {
+            let place = start.folder.map { folder in
+                "\(folder.linked ? "your checkout of" : "the folder") \(inALine(folder.name))"
+            }
+            facts.append(Fact("in", place ?? "no folder: \(project) has none"))
         }
         facts.append(Fact("reads it", "as \(by)'s words, not yours"))
         answers = .signed("Start it", "Start nothing")
@@ -239,34 +273,87 @@ extension AskPage {
     private mutating func askOnMac(_ ask: Ask) {
         onMac = OnMac(
             head: Self.answerThere, why: "What your bots may do is never decided from a phone.")
-        var more = 0
         switch ask {
         case .trust(let trust):
             bot = nil
             box = change(trust.diff ?? [])
-            more = trust.more ?? 0
+            if trust.stale == true {
+                warnings = [
+                    "It changed again since you were asked: trusting it is refused, and Forge asks "
+                        + "about it as it is now."
+                ]
+            } else if box.isEmpty {
+                warnings = ["Forge can't show what changed: read the file before you answer."]
+            }
             notes = ["It decides what bots may do; the change isn't in the factory's last commit."]
         case .proposal(let proposal):
             box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
             facts = [Fact("file", Self.code(proposal.file))]
         case .text(let text):
             if text.tainted { warnings = ["It's from a run that read content from outside"] }
-            box = change(text.diff) + [.facts([Fact("reason", flowing(text.reason))])]
-            more = text.more
+            if text.stale { warnings.append(text.refusal) }
+            box = change(text.diff) + [.facts([Fact("reason", flowing(text.reason), .theirs)])]
             facts = [Fact("file", Self.code(text.file))]
-        case .mcpTools(let asked):
-            bot = nil
-            box = [.exact(inALine(asked.reach))] + asked.settings.map { .exact(inALine($0)) }
-            if !asked.tools.isEmpty {
-                box.append(.facts(asked.tools.map { Fact(inALine($0.name), flowing($0.description)) }))
-            }
+        case .mcpTools(let asked): self.ask(asked)
         default: break
         }
-        if more > 0 { notes.insert(Self.leftOut(more), at: 0) }
+    }
+
+    private mutating func ask(_ asked: Ask.McpTools) {
+        bot = nil
+        box = [.exact(inALine(asked.reach))]
+        // What Forge says of a tool is its row's name: between the server's
+        // own words it could be the server's.
+        let rows =
+            asked.settings.map { Fact("entry", inALine($0), .theirs) }
+            + asked.tools.map { tool in
+                let takes = tool.arguments.map(inALine).joined(separator: ", ")
+                return Fact(
+                    tool.changed ? "changed" : "new",
+                    "\(inALine(tool.name)) (\(takes)): \(flowing(tool.description))", .theirs)
+            }
+        if !rows.isEmpty { box.append(.facts(rows)) }
+        if asked.isServerOnly {
+            warnings = [
+                "Its command line or address is the factory's; OK it only if you know it."
+            ]
+            notes = [
+                "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots only "
+                    + "once you OK it, and then asks about its tools."
+            ]
+        } else {
+            warnings = [
+                "What each tool says it does is the server's, not yours or the factory's."
+            ]
+            notes = [
+                "Bots are also given each tool's input schema, in the server's words. Your Mac "
+                    + "shows them.",
+                "Bots are offered only these versions; each call is still ruled by their "
+                    + "permissions.",
+            ]
+        }
     }
 
     func change(_ lines: [DiffLine]) -> [Part] {
         lines.isEmpty ? [] : [.change(lines)]
+    }
+}
+
+extension Ask.Text {
+    /// Why a yes to it is refused now.
+    fileprivate var refusal: String {
+        switch kind {
+        case .skillChange:
+            "The file changed since: accepting is refused. Reject it, and \(inALine(bot)) can "
+                + "propose again from the file as it is."
+        case .brief:
+            "A file has its name now: accepting is refused, and Forge won't write over it. "
+                + "Reject it."
+        case .term: "The glossary can't take its row now: accepting is refused. Reject it."
+        case .decision:
+            "A decision has its name now: accepting is refused, and Forge won't make another. "
+                + "Reject it."
+        }
     }
 }
 

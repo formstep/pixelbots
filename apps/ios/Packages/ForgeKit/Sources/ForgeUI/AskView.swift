@@ -14,6 +14,8 @@ struct AskView: View {
     /// Whether an answer can be given now.
     let isOn: Bool
 
+    @Environment(\.measures) private var measures
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             AskHead(page: page, look: look, talk: talk)
@@ -21,15 +23,16 @@ struct AskView: View {
             if !page.box.isEmpty { AskBox(parts: page.box) }
             if !page.facts.isEmpty { Facts(facts: page.facts) }
             ForEach(page.notes, id: \.self) { words in
-                Text(verbatim: words)
+                Text.coded(words, measures, in: .subheadline)
                     .type(.subheadline)
                     .foregroundStyle(Paint.text)
+                    .accessibilityLabel(Text(verbatim: words.spoken))
             }
             if let answers = page.answers {
                 AskAnswers(answers: answers, isOn: isOn && !page.isOff)
             }
-            if page.isOff {
-                Text(verbatim: AskPage.cantYet)
+            ForEach(page.under + (page.isOff ? [AskPage.cantYet] : []), id: \.self) { words in
+                Text(verbatim: words)
                     .type(.footnote)
                     .foregroundStyle(Paint.muted)
             }
@@ -114,11 +117,12 @@ private struct AskWarning: View {
             Symbol.warns.drawn(marking: .subheadline, measures)
                 .foregroundStyle(Paint.bad)
                 .accessibilityHidden(true)
-            Text(verbatim: words)
+            Text.coded(words, measures, in: .subheadline)
                 .foregroundStyle(Paint.text)
         }
         .type(.subheadline)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: words.spoken))
     }
 }
 
@@ -395,9 +399,11 @@ private struct OnMacView: View {
                 Text(verbatim: onMac.head)
                     .type(.subheadlineSemibold)
                     .foregroundStyle(Paint.text)
-                Text(verbatim: onMac.why)
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.muted)
+                if let why = onMac.why {
+                    Text(verbatim: why)
+                        .type(.subheadline)
+                        .foregroundStyle(Paint.muted)
+                }
             }
         }
         .accessibilityElement(children: .combine)

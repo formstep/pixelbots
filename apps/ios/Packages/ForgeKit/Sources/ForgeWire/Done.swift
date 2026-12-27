@@ -21,6 +21,8 @@ extension Ask {
         public var setsOff: [SetsOff]?
         /// The bot that works on with your words. None if nobody would.
         public var worksOn: String?
+        /// When you said yes, if its branch has other work since.
+        public var agreedAtMs: Int?
         /// What had changed when you answered, so that you're asked again.
         public var changed: Word<Changed>?
         /// Why its work didn't come in on your last yes.
@@ -54,8 +56,44 @@ extension Ask {
         }
 
         public struct Missed: Decodable, Hashable, Sendable {
+            public var onto: String
+            public var why: Why
+            public var atMs: Int
             /// Twice in a row, so you're asked whether to try again.
-            public var again: Bool
+            public var again: Bool?
+        }
+
+        /// As crates/forge-proto/src/arrivals.rs has it (`NotInWhy`).
+        public enum Why: Hashable, Sendable {
+            /// These files don't go together with the branch's.
+            case conflicts([String])
+            case check(Check)
+            /// Files of yours that weren't committed were in the way.
+            case inTheWay
+            case gone
+            case unlinked
+            case trouble(Trouble)
+            /// One this app doesn't know.
+            case other
+        }
+
+        /// A check that didn't pass.
+        public struct Check: Decodable, Hashable, Sendable {
+            public var command: String
+            /// The time it had, if it ran out of that.
+            public var ranOutMs: Int?
+            /// The end of what it printed.
+            public var printed: String
+        }
+
+        public struct Trouble: Decodable, Hashable, Sendable {
+            /// In Forge's words: `Git refused to merge it`.
+            public var said: String
+            public var toDo: String?
+            /// A program's words, never Forge's.
+            public var printed: String?
+            /// Your branch has moved, and Forge couldn't move it back.
+            public var moved: Bool?
         }
     }
 
@@ -64,11 +102,19 @@ extension Ask {
         public var name: String
         /// The one it goes back to: `main`.
         public var onto: String
+        /// How much it changed, if that's known.
+        public var changed: Changed?
         /// None if what it changed can't be read.
         public var files: [File]?
+        /// Those that are other than when you last said yes.
+        public var new: [Done.Edited]?
         /// None if it merges nothing, or it can't be told.
         public var comesIn: ComesIn?
         public var byPullRequest: Bool?
+
+        public struct Changed: Decodable, Hashable, Sendable {
+            public var files: Int
+        }
 
         public struct File: Decodable, Hashable, Sendable {
             public var file: Done.Edited
@@ -81,6 +127,8 @@ extension Ask {
             public var checks: [String]?
             /// The last card that comes in there before it.
             public var after: Int?
+            /// How many commits the branch has that the card's hasn't.
+            public var ahead: Int?
             /// Your checkout, and what becomes of its files.
             public var folder: String
             public var yours: Yours
@@ -102,10 +150,16 @@ extension Ask {
     }
 }
 
+// What they don't know is `other`, so that the rest of the ask still shows:
+// `Known` says that there's more.
+
 extension Ask.Branch.Yours: Decodable {
+    private enum Keys: String, CodingKey {
+        case onBranch, behind
+    }
+
     public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let word = try? container.decode(String.self) {
+        if let word = try? decoder.singleValueContainer().decode(String.self) {
             self =
                 switch word {
                 case "along": .along
@@ -114,13 +168,43 @@ extension Ask.Branch.Yours: Decodable {
                 }
             return
         }
-        // A value's own keys are as they're sent, with or without the
-        // decoder's names for them.
-        let said = try container.decode([String: String].self)
-        if let branch = said["on_branch"] ?? said["onBranch"] {
+        let container = try decoder.container(keyedBy: Keys.self)
+        if let branch = try container.decodeIfPresent(String.self, forKey: .onBranch) {
             self = .onBranch(branch)
         } else {
-            self = said["behind"] == nil ? .other : .behind
+            self = container.contains(.behind) ? .behind : .other
+        }
+    }
+}
+
+extension Ask.Done.Why: Decodable {
+    private enum Keys: String, CodingKey {
+        case conflicts, check, inTheWay, other
+    }
+
+    private struct Files: Decodable {
+        var files: [String]
+    }
+
+    public init(from decoder: any Decoder) throws {
+        if let word = try? decoder.singleValueContainer().decode(String.self) {
+            self =
+                switch word {
+                case "gone": .gone
+                case "unlinked": .unlinked
+                default: .other
+                }
+            return
+        }
+        let container = try decoder.container(keyedBy: Keys.self)
+        if let conflicts = try container.decodeIfPresent(Files.self, forKey: .conflicts) {
+            self = .conflicts(conflicts.files)
+        } else if let check = try container.decodeIfPresent(Ask.Done.Check.self, forKey: .check) {
+            self = .check(check)
+        } else if let trouble = try container.decodeIfPresent(Ask.Done.Trouble.self, forKey: .other) {
+            self = .trouble(trouble)
+        } else {
+            self = container.contains(.inTheWay) ? .inTheWay : .other
         }
     }
 }
