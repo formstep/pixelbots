@@ -47,8 +47,8 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Lead's chat** | The factory's one chat outside its projects, shown as the factory's chat (§6.1). What names no bot there is the lead's to answer. Every bot is in it, and it needs no file. |
 | **A project's chat** | Where a project is talked about, under its name (`#shop`). Its bots and the lead are in it. |
 | **Being in a chat** | Reading it. In either, the bots you @mention answer, the factory's lead answers what names no bot, and `@all` calls the roll: each bot that's in reads the message, and answers only if it has something worth saying (§6.2). |
-| **Bot chat** | A one-to-one conversation with a bot other than the lead, from before the TUI had places (§6.1). What it does on a card is on the card. |
-| **Place** | Where something is written, one of four: the factory's chat (kept as `all`), a project's chat (`shop`), a card (`#80`) or another bot's chat (`@qa`). An answer comes where the question was asked. |
+| **Bot chat** | A one-to-one conversation with a bot other than the lead, from before §6.1's three places. Old ones are kept in the database under `@qa`; nothing new is written in one, and no page shows them. |
+| **Place** | Where something is written, one of three: the factory's chat (kept as `all`), a project's chat (`shop`) or a card (`#80`). An answer comes where the question was asked. |
 | **Note (on a card)** | Your message on a card in Backlog, Ready or Done that names no bot. It starts nobody (§6.2). |
 | **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |
 | **Step** | One saved unit inside a run: a model reply, a tool call or a question. |
@@ -148,9 +148,6 @@ model = "opus"
 system_prompt = "system.md"
 skills = ["test-design", "playwright"]
 knowledge = []                       # opt-in: e.g. ["glossary", "adr"]
-
-[setup]                              # one-time interview when the bot is added (§6.3)
-skill = "qa-setup"
 
 [permissions]                        # team rules; personal grants live on your Mac (§8.5)
 env = ["PATH", "HOME", "CARGO_HOME", "NODE_OPTIONS"]   # variables passed to commands
@@ -258,7 +255,9 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 The factory's chat, projects and bots
 
-There are three places to write in: the factory's chat, a project's chat and a card (§3). The factory's chat, which is the lead's, is a view of the factory in the TUI, and a project's chat a view of the project (§17.2). What you write on a bot's page goes to the factory's chat with that bot addressed, and is answered there (ADR 58). In the factory's chat is every bot; in a project's chat are the project's bots and the lead. A bot that's in a chat reads what's written there, and the bots you @mention answer; `@all` asks every bot that's in, and only those with something to say write (a roll call, §6.2). While it goes on, the chat shows one line that counts the bots that haven't finished and names none. What names no bot, the factory's lead answers (§6.2). What a project is about stands in its view `about` (§4.4). A message that's only a stop ends the runs going on there (§6.2). A bot's work on a card is said on the card (§10.1). Older chats with single bots are kept, and the TUI has no page for them.
+There are three places to write in: the factory's chat, a project's chat and a card (§3). The factory's chat, which is the lead's, is a view of the factory in the TUI, and a project's chat a view of the project (§17.2). What you write on a bot's page goes to the factory's chat with that bot addressed, and is answered there (ADR 58). In the factory's chat is every bot; in a project's chat are the project's bots and the lead. A bot that's in a chat reads what's written there, and the bots you @mention answer; `@all` asks every bot that's in, and only those with something to say write (a roll call, §6.2). While it goes on, the chat shows one line that counts the bots that haven't finished and names none. What names no bot, the factory's lead answers (§6.2). What a project is about stands in its view `about` (§4.4). A message that's only a stop ends the runs going on there (§6.2). A bot's work on a card is said on the card (§10.1).
+
+**Chats with single bots are over** (ADR 51, 58). Nothing new is written in one, by you, a bot or Forge. A message, a stop or a `!` line for `@qa`'s chat is refused, and the refusal says where to write instead. A bot you ask without a card or a project answers in the factory's chat, and asks you there too. Old ones are kept in the database, and no page shows them. What still waited in one as Forge was updated (an ask, a run that isn't over, a workflow run) has moved to the factory's chat with what its run had said, and is answered there.
 
 **A chat has one name in Forge's words:** `shop's chat`, and `the factory's chat`. `#shop` is what you or a bot writes to name the project (§6.2).
 
@@ -268,21 +267,21 @@ There are three places to write in: the factory's chat, a project's chat and a c
 
 **What the lead knows** (ADR 48). The lead can say how it's going, since Forge tells it how the whole factory is: the **overview**, made from the store and the config each time, by no model, and never kept.
 - **What's in it:** what needs a look (a failed run by the factory page's own rule, §10.4, a routine that switched itself off, an MCP server that isn't connected or failed, the day's tokens used up); what's going on now and since when; what waits for you and since when; each board's open cards by column, with their bot; what ended in the last 24 hours, with the first sentence its bot wrote last; what's due next; and what's paused or switched off. Each part is bounded, newest first (what's due next: the first one first), with a count of what's left out.
-- **Its runs open with a short one,** worked out as the run starts: ordinary runs, routines', workflow steps' and roll calls. It begins with what changed since the lead's last run ended: cards that moved, runs that ended, new items in Waiting. Its answer to another bot and its setup don't open with it.
+- **Its runs open with a short one,** worked out as the run starts: ordinary runs, routines', workflow steps' and roll calls. It begins with what changed since the lead's last run ended: cards that moved, runs that ended, new items in Waiting. Its answer to another bot doesn't open with it.
 - **`factory_overview`** gives the lead the whole of it, or one part (`board`, `runs`, `waiting`, `next`), as it is then. It changes nothing and asks nothing, so a roll call and an answer to another bot may use it too. It's offered to the lead alone, and refused to any other bot that calls it, whatever its rules say.
 - **What it's told to do with it,** by Forge, after its own instructions: answer you first, in a few sentences, from the overview; ask at most two bots where only they know, and answer in its own words; say whom to ask where it's one bot's work, or make the card if you asked for the work; never guess, but say what it doesn't know and who does; and save what you decide and prefer as a memory, never how things stand.
 
 **Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat.
 
-**Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in its bot's chat, nor in the factory's. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
+**Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in the factory's. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
 
 ### 6.2 Mentions
 
 `@bot <text>` asks a bot to do something. After the `@` comes the bot's id, or its name in upper or lower case: `@qa` and `@Tester` are one bot where qa's `name` is Tester. A name counts in your messages and in bots' alike. What Forge shows is the id, the lead's too: a name only finds a bot and calls it (ADR 58). An id always comes before a name, and a name is no mention if two bots have it, or if it's `all`, `you`, `forge`, your handle or another bot's id. A name with a space isn't one either.
 - Typed by you: shown as a confirm line in place (bot, model, permissions summary, and the project where it isn't the main one); Enter starts the run. Bots asked by `@all` alone are counted, not listed, and the line says they only read.
-- **A message that names no bot**, typed by you in the factory's chat or a project's, starts the lead (§6.1): an ordinary run (`you_confirmed`), at once and without a confirm line, as in a bot's own chat. Four things still start nothing: a message with an `@name` nobody has (`@desinger look`), so a slip isn't sent to someone else; one that names only you; what `!` printed, and sharing it (§6.5); and anything a bot or Forge wrote.
+- **A message that names no bot**, typed by you in the factory's chat or a project's, starts the lead (§6.1): an ordinary run (`you_confirmed`), at once and without a confirm line. Four things still start nothing: a message with an `@name` nobody has (`@desinger look`), so a slip isn't sent to someone else; one that names only you; what `!` printed, and sharing it (§6.5); and anything a bot or Forge wrote.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
-- Several mentions in one message create one run each. `@all` in the factory's chat or a project's calls the roll of every bot in it (below); one you also mention by itself gets its ordinary run instead, and no bot gets two. No bot may have the id `all` and no handle may be `all`. In another bot's own chat `@all` is its bot, which answers as it always does. Written by a bot, `@all` starts nothing, as any mention a bot writes.
+- Several mentions in one message create one run each. `@all` in the factory's chat or a project's calls the roll of every bot in it (below); one you also mention by itself gets its ordinary run instead, and no bot gets two. No bot may have the id `all` and no handle may be `all`. Written by a bot, `@all` starts nothing, as any mention a bot writes.
 - On a card, what you write is a message there, and who answers goes by the card (**Writing on a card**, below).
 - In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the chat's bots first, each with its spark and what it does, then the other bots, `@all` where it asks several, `@you` and your handle. It finds a bot by its id and by its name, shows the name where it isn't the id over again, and fills in the id. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
 
@@ -295,9 +294,9 @@ There are three places to write in: the factory's chat, a project's chat and a c
 
 **Stopping.** Your message that's *only* a stop ends the runs it's about and starts none, at once: nothing to confirm, and no model reads it.
 - **What a stop is:** `stop`, once or more, in upper or lower case, with nothing beside it but mentions of the factory's bots or `@all`, the words `guys`, `all`, `everyone`, `everybody`, `please`, `now` and `it`, and punctuation. The line the prompt under a page adds (§17.3) isn't counted. With any other word it's an ordinary message, so `@developer stop using unwrap` asks developer.
-- **Which runs:** with a bot named, that bot's in this chat; with `@all` or no name, every run in this chat; in another bot's chat, that bot's there. Queued, running and waiting ones are cancelled as `forge run cancel` does it, with the runs their questions started, and what they asked you is withdrawn. A run elsewhere goes on. So does a workflow's step, unless the stop is on the workflow's card.
+- **Which runs:** with a bot named, that bot's in this chat; with `@all` or no name, every run in this chat. Queued, running and waiting ones are cancelled as `forge run cancel` does it, with the runs their questions started, and what they asked you is withdrawn. A run elsewhere goes on. So does a workflow's step, unless the stop is on the workflow's card.
 - **Which moment:** the runs are those queued, running or waiting as the message is kept, read in one transaction with it. One queued by a message before it is ended and never starts; one a later message queues isn't touched.
-- **What came of it:** forge posts one line once they have ended, or after 10 seconds: `Stopped 3 runs: qa #158, ios-developer #153 and #156. developer's #159 had already ended.` It names a run that's still stopping, and in the factory's chat or a project's a workflow that goes on with the command that stops it. With none to stop it says `Nothing is running here.` and where the bots you meant are at work instead, five runs at most: `ios-developer's #137 is running in its own chat.` In a chat the line always names the cards those bots are at work on, which only a stop on the card ends: `developer is still at work on #83.`
+- **What came of it:** forge posts one line once they have ended, or after 10 seconds: `Stopped 3 runs: qa #158, ios-developer #153 and #156. developer's #159 had already ended.` It names a run that's still stopping, and in the factory's chat or a project's a workflow that goes on with the command that stops it. With none to stop it says `Nothing is running here.` and where the bots you meant are at work instead, five runs at most: `ios-developer's #137 is running in shop's chat.` In a chat the line always names the cards those bots are at work on, which only a stop on the card ends: `developer is still at work on #83.`
 - **On a card** it ends the runs that talk there, the card's workflow run too, whose name the line then says, and none follows.
 - **Only yours:** a bot's `stop` and one that `!` printed stop nothing.
 
@@ -321,7 +320,7 @@ There are three places to write in: the factory's chat, a project's chat and a c
 
 **Naming a card.** `#62` in a message names card 62 (card numbers are unique in a factory, and a project's name starts with a letter, so `#shop` is a project and `#62` a card). It counts where a mention would start (at the beginning, after a space or `(`), in bold too (`**#62, the export**`), and only as a whole word, so `page#62` and `#62abc` are text, and a number after the word `run` is a run's (`run #5`); the first five a message names count, and the rest are text.
 - Typed by you, it gives each bot the message asks the cards it names, as they are when the run starts: column, board, bot, title and description, what a bot wrote there marked untrusted (§16.1). They're there to read; what to do is what the message says. The run is for its own place's project (§4.4), whichever project the named cards are in: to have a card of another one changed, ask on that card.
-- **One card and its own bot:** a message in the factory's chat, a project's or a bot's that names one card and that card's bot, and no other bot and no other card, goes to the card when it starts or continues the work there. It's written on the card and not where you typed it, as if you had written it there (above): `@developer take #62` in any project, or `take #62` in developer's chat. `channel.preview` says where it goes and the answer to `channel.post` where it went; `forge say` prints it. In the TUI you confirm such a message first, in the bot's own chat too, and when it only waits on the card. The bot has to be named: by its `@`, or by standing in its chat; the lead by its `@` in its own chat too, as every bot is there. When the card can't be worked, the message stays where it is: the bot answers there with the card to read, and a notice says why.
+- **One card and its own bot:** a message in the factory's chat or a project's that names one card and that card's bot, and no other bot and no other card, goes to the card when it starts or continues the work there. It's written on the card and not where you typed it, as if you had written it there (above): `@developer take #62` in the factory's chat or in any project. `channel.preview` says where it goes and the answer to `channel.post` where it went; `forge say` prints it. In the TUI you confirm such a message first, also when it only waits on the card. The bot has to be named by its `@`, the lead in the factory's chat too. When the card can't be worked, the message stays where it is: the bot answers there with the card to read, and a notice says why.
 - With another bot or another card in it, a message stays where it's written, and every bot it asks only reads the cards. So does one that names no bot, whoever answers it.
 - Written by a bot, or printed by a command (`!`, §6.5), `#62` starts nothing and gives no bot the card.
 - Every message you or a bot writes for bots to read that names a card is listed in the card's activity (which chat, who); forge's notices and messages hidden from bots aren't.
@@ -329,7 +328,7 @@ There are three places to write in: the factory's chat, a project's chat and a c
 
 Every message has a visibility: **everyone** (bots in the chat may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
-Every bot is in the factory's chat; a project's bots and the lead are in its chat; another bot's chat has only its bot. A bot asked in a chat it isn't in reads only the message that asked it.
+Every bot is in the factory's chat; a project's bots and the lead are in its chat. A bot asked in a chat it isn't in reads only the message that asked it.
 
 **What a run reads of its chat** is the newest 30 messages as it starts; Forge's notices aren't given to it and don't count. It always gets the message that asked it: if 30 or more came after it while the run waited, that one is added before them, once, and it taints the run as it would among them (§16.1). A message hidden from bots stays hidden from the run it started, and a bot's request you approved is given fenced and only so (§5.5).
 
@@ -339,16 +338,15 @@ Every bot is in the factory's chat; a project's bots and the lead are in its cha
 
 ### 6.3 Setting up a bot
 
-When a bot is added, it runs its setup skill once. Bots set up one after another so you are asked one question at a time, and you can postpone any of them (`/setup <bot>` later).
-- domain-expert reads the code, lists candidate terms and conflicts, interviews you, and proposes `GLOSSARY.md` and ADRs; each answer you give becomes an accepted entry.
-- qa asks how, when and what to test and what to be careful about, then proposes its routines and saves memories.
-- ops asks you to connect an error source (MCP).
+A bot has no setup of its own: once it's added it works, and what it has to know it asks where you give it work. Until 2026-12-27 a bot could interview you as it was added (ADR 23), in its own chat; that went with those chats (ADR 51).
+
+A `bot.toml` that still has a `[setup]` loads, and nothing in it is read. Forge says that it's ignored: `forge factory validate` for each such file, and a notice in the main project's chat once for each. A setup's run that still waited as Forge was updated goes on in the factory's chat, and only reads the project's files, as before (§10.2).
 
 ### 6.4 Slash commands
 
 Every action on every screen is also a command. The palette (`/`) groups them:
 
-- **bots:** `/new-bot`, `/edit-bot`, `/bots`, `/remember`, `/setup`
+- **bots:** `/new-bot`, `/edit-bot`, `/bots`, `/remember`
 - **board:** `/projects`, `/workflow`
 - **runs and routines:** `/factory`, `/runs`, `/log`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/routines`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
@@ -359,15 +357,13 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 
 ### 6.5 Shell for people (`!`)
 
-`!` opens a shell prompt from any screen. Your commands run in the TUI client, as you, in the project folder (not in the daemon); the client records the command and its output in the chat.
-- In a bot's chat other than the lead's, the bot sees the output and starts a run to react to it.
-- Anywhere else, `!` opens the factory's chat in shell mode; the output is hidden from bots until you share it (`/share`).
+`!` opens a shell prompt from any screen. Your commands run in the TUI client, as you, in the project folder (not in the daemon); the client records the command and its output in the chat. `!` opens the factory's chat in shell mode. The output is hidden from bots until you share it (`/share`), and neither it nor sharing it starts a run.
 
 While you type a `!` line, the completion list (§17.3) offers what it could become: programs on your `$PATH` for a command's first word, files and folders in the folder the command will run in for the words after it, and whole commands from your shell's history file that start as the line does. `tab` fills in the selected one, escaped for the shell; `⏎` runs the line as you typed it unless you picked an item with the arrows. Completing only reads, and only on this Mac: nothing you type is run to complete it, no shell is started (so no rc file is sourced), `$PATH` and the history are read once and off the key path, and no completion is sent to forged or to a bot. History can hold secrets: it stays in the TUI's memory and is shown only to you; `FORGE_SHELL_HISTORY` names another history file, or turns it off when empty. The shell's own programmable completions (zsh's `compsys`) aren't used, since they'd need your rc files.
 
 ### 6.6 forge messages
 
-The daemon itself posts as **forge** (double-frame avatar `f`) for setup, results of commands and anything waiting on you. Items waiting on you can be answered in place (`y` / `n`) or on the Waiting screen.
+The daemon itself posts as **forge** (double-frame avatar `f`) for results of commands and anything waiting on you. Items waiting on you can be answered in place (`y` / `n`) or on the Waiting screen.
 
 ---
 
@@ -435,7 +431,7 @@ Every run records exactly one authorization. Bots can never create one.
 | `standing_policy` | a routine file you trust (§8.6), on the routine host | review-on-commit, sentry-errors |
 | `workflow` | a workflow run that itself has an authorization | qa's step in build-feature |
 | `question` | another bot's question; answer-only | developer asks domain-expert |
-| `system` | forged itself | the setup of a bot you added, merge and revert steps |
+| `system` | forged itself | merge and revert steps |
 
 ### 7.6 Reproducibility
 
@@ -613,7 +609,7 @@ Then the card is in Done, what waited for it starts, and its copy goes. Forge pu
 
 A card you move to Done yourself, or that a bot moves there for you (§8.1), is only moved: nothing is merged, and its branch stays.
 
-**Work on a card starts one way and talks on the card**, whether the card came into Ready, you wrote to its bot there, a message of yours in a chat went to the card, or a run follows another (§6.2). Its run's replies and asks, the runs its questions start and Forge's notices about it are in `#62`; so are a workflow run's lines and its steps, and none of it is in the bot's chat or in the factory's. Whatever starts it, the run is told the same: the card's title and description as they are then; then what was said on the card, oldest first: all that you wrote, what bots commented, and of each earlier run its last reply and how it ended, not its steps. What a bot wrote is marked untrusted (§16.1), and what was written after reading untrusted content taints the run. A bot's words are given up to 10,000 characters each and all of it up to 100,000: beyond that the oldest are left out, and the run is told how many; the title, the description and the message that started it never are. A workflow's step is given the same with its instruction, but for what its own workflow run said.
+**Work on a card starts one way and talks on the card**, whether the card came into Ready, you wrote to its bot there, a message of yours in a chat went to the card, or a run follows another (§6.2). Its run's replies and asks, the runs its questions start and Forge's notices about it are in `#62`; so are a workflow run's lines and its steps, and none of it is in the factory's chat. Whatever starts it, the run is told the same: the card's title and description as they are then; then what was said on the card, oldest first: all that you wrote, what bots commented, and of each earlier run its last reply and how it ended, not its steps. What a bot wrote is marked untrusted (§16.1), and what was written after reading untrusted content taints the run. A bot's words are given up to 10,000 characters each and all of it up to 100,000: beyond that the oldest are left out, and the run is told how many; the title, the description and the message that started it never are. A workflow's step is given the same with its instruction, but for what its own workflow run said.
 
 A bot writes on the board as itself, only on the board of its run's project (§4.4), also when that project has no folder. `create_card` makes a card from a title, description, labels and priority only: the card lands in Backlog (the board's first column as `backlog`) with no assignee, due date or blockers. `move_card` moves a card to another column, named by its `id` on the run's board (another is refused before anything is asked, with the board's columns named), and `edit_card` changes the title, description, labels, priority or assignee (a bot of the factory, you or nobody) it's given; not what a card waits for, its workflow or its due date. In Ready, a card's title, description and assignee are yours alone to change, so what starts there is what you put there. A move into Ready, which starts work, or to Done, which says that the card is done and starts what waited for it, is `ready_card`'s (§8.1): only in a run you started with your own message, that no routine, workflow, card or other run led to, checked before you're asked and again as it's written. If that run has read something untrusted, as one that reads a card written from outside content has, it makes no card in Ready and puts none in Done, and moves a card into Ready only by your yes to that very move, whatever its rule. The ask names what starts: the card's bot or workflow, and each routine that's on and that the move sets off, or that Forge's own move of a started card to In progress does, with what it starts. It marks a card written from outside content, and one with a message on it written from such content when the card's own work or a routine starts, since that run reads what's said on the card. An ask to move a card into any other column names the routines too; with a rule that allows the move, there's no ask, and they start. One that's switched on or off while you're asked makes it another move, which isn't made. What it starts is in that run's chain (§9.1). A bot is told the reason for each refusal, and what it can do instead. A move or an edit that changes nothing writes nothing.
 
@@ -624,7 +620,7 @@ Each change a bot makes names its run, so a routine it starts leads on from that
 **Knowledge** (ADR 55) is what all projects share, on a screen of its own (§17.2). It's grouped by what things are, not by folder: pinned; documents (the glossary, then the product and design documents); decisions; specs. The glossary, the decisions and the specs are in the factory repo, and a bot changes them only by a proposal you accept. The product and design documents are `PRODUCT.md` and `DESIGN.md` at the top of the main project's folder, if it has them: they're the only two of its files listed, by exactly these names and never through a link, and they change with a card's work. Each document shows who last committed it, in which run, and when. The raw folder tree is one key away.
 
 **A project's files** (ADR 55) are texts its bots keep for that project alone, such as an overview of websites, a plan or what was found. They aren't in Knowledge, which is what all projects share, and aren't in the project's folder: a command can't read them. You read them on the project's page (§17.2), always the newest version, and with `forge file list <project>` (`--removed` for those removed) and `forge file show <project> <name> [--version n]`.
-- **Which runs:** a run in a chat, on a card or of a routine and a workflow's bot step read and write them without asking. A roll call, an answer to another bot, a setup and the onboarding only read. A setup's runs do for good, also once it's done or put off, and so does a run from before it that says it's done; any other from before it only reads while it's open. A run's files are its own project's: no tool takes a project, and another project's file is refused in the words for one that isn't there. A run in the factory's chat or a bot's own is the main project's.
+- **Which runs:** a run in a chat, on a card or of a routine and a workflow's bot step read and write them without asking. A roll call, an answer to another bot and the onboarding only read, and so does a setup's run from before setups went (§6.3). A run's files are its own project's: no tool takes a project, and another project's file is refused in the words for one that isn't there. A run in the factory's chat is the main project's.
 - **Tools:** `list_kept_files`, `read_kept_file` (a long text 32 KB at a time), `write_kept_file` (the whole text, a passage and what replaces it, or an older version to put back) and `remove_kept_file`.
 - **Names:** `a-z`, `0-9` and single `-`, at most 40 characters with the ending, which is `.md`, `.txt`, `.csv`, `.json` or `.html`. Never a path.
 - **Limits:** 256 KB a file, 200 files, 20 MB a project with all versions. When the 20 MB are full, the oldest versions go first; each file keeps its newest 5, and a write that still doesn't fit is refused. A removed file counts for the 30 days its versions stay, so removing one makes no room at once.
@@ -747,11 +743,11 @@ Method groups (`group.verb`, paginated lists):
 | factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept |
 | project | list (each with what it's about, its bots, who answers there, how many cards are open (in Ready or later and not Done), whether something waits there, and when it was last written in or had a card come into Ready), new, change, env.refresh |
 | folder | list, link, unlink (this Mac's folders) |
-| channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`, `@qa` |
+| channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`. `history` still reads an old chat with a bot (`@qa`); nothing is posted to one |
 | shell | record (your `!` command and output, run by the client) |
 | run | propose, start, list, get, steps, cancel, resume, discard |
 | approval | list, get, resolve (with scope and an edited command, or words with a no) |
-| bot | list, get, create, update, permissions.get, permissions.set, setup.start, setup.skip |
+| bot | list, get, create, update, permissions.get, permissions.set |
 | memory | list, search, create, update, delete |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |
 | artifact | list, get, pin (the documents of Knowledge, §10.2, each asked for by its id) |
@@ -889,7 +885,7 @@ What you're asked to OK is shown more strictly, since your answer covers all of 
 - **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.
 - **A secret given to a command reaches any code that command runs**, including code the bot just wrote, and the sandbox doesn't cut the network (§8.6). Redaction keeps the value out of what the bot reads, not out of what that code sends. Grant bots only test or staging keys you can revoke, never production ones.
 - **Auto-merge without a human** once earned and within limits (§9.5). The guards are forged-run checks, never-auto-merged paths, size and daily limits, the 30-minute watch with automatic revert, and the retro.
-- **Command output in a bot's chat is sent to Anthropic** through Claude Code, after redaction.
+- **Command output you share with bots is sent to Anthropic** through Claude Code, after redaction.
 - **Team permission rules arrive through `git pull`** and apply once committed.
 - **Nothing is watched while the Mac sleeps.**
 
@@ -1014,7 +1010,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 ## 20. Acceptance criteria for 1.0
 
 1. A user installs Forge, runs `forge`, and forged starts under launchd and survives a reboot.
-2. First launch reads the repo with consent, suggests bots, and each added bot completes or postpones its setup.
+2. First launch reads the repo with consent, suggests bots, and those you add can work at once.
 3. Bot definitions load from the factory repo and are validated; invalid files are reported, not half-applied.
 4. A message that names no bot is answered by the lead; `@bot` typed by you starts a run after Enter.
 5. Every run records exactly one authorization (§7.5). No run starts from bot-written or external text without your approval, except as a workflow step or an answer-only question.
@@ -1106,9 +1102,9 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `actors(id, kind human|bot|system|external, ref_id, display_name)`
 - `config_snapshots(hash PK, factory_sha, dirty, schema_version, body_json, created_at)`
 - `counters(name PK, value)`
-- `channels(name PK, source factory|bot|card|project|custom, created_at)`: the places that messages are kept under (`all`, `@qa`, `#80`, `shop`), a card's and a project's made with it. `custom` is a channel from before projects.
+- `channels(name PK, source factory|bot|card|project|custom, created_at)`: the places that messages are kept under (`all`, `#80`, `shop`), a card's and a project's made with it, and old chats with a bot (`@qa`). `custom` is a channel from before projects.
 - `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, reply, created_at)`
-- `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding|roll_call, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, setup, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
+- `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding|roll_call, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
 - `run_messages(run_id, seq, role, content|blob_ref, tool_call_id, created_at)`
 - `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, output, result, decision_id, usage_json, started_at, finished_at)` (`result` is the `seq` of the run's message with a tool call's result, which is stored only there; `output` is what else there is to say of a step, such as why it failed)
 - `file_changes(id, run_id, project, path, op, before_hash, after_hash, at)`

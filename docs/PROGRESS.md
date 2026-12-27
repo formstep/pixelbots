@@ -211,9 +211,8 @@ On `main`.
   spec's words are under "Needs you")
 - [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
   (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
-- [x] Bots' setups, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
-  `scenarios/setups.rs`). No starter bot has a `[setup]` yet: domain-expert's, qa's and ops's
-  come with what their setups need.
+- [x] Bots' setups (ADR 23): built, and gone again on 2026-12-27 with the chats they ran in (ADR 51,
+  card #132). A `[setup]` in a `bot.toml` is ignored, and Forge says so (`scenarios/ignored_setup.rs`).
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, routines off, `forge.lock`
   - Built (ADR 21): what a template may hold and `forge.lock` (`forge_core::template`); a
     factory loads `templates/<name>/` with its routines off on every Mac until switched on
@@ -278,8 +277,8 @@ Started on `draft/m7`, whose copy of this file says what's built.
   - The README says what `draft/m6` has (be33502). A user guide in `docs/guide/` (card #48),
     its examples checked (`crates/forge-core/tests/guide.rs`,
     `every_forge_command_in_the_guide_parses`), was followed end to end on 2026-12-20.
-  - Left: whether these are the docs 1.0 needs (yours to say); a page for templates and
-    setups; the README again once M4 to M6 are merged; walking the TUI's keys, GitHub, MCP
+  - Left: whether these are the docs 1.0 needs (yours to say); a page for
+    templates; the README again once M4 to M6 are merged; walking the TUI's keys, GitHub, MCP
     sign-ins, the login item, the browser and a snapshot's restore as the guide says.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Met (read on `draft/m6`, 2026-12-19): 3 (`reports_every_problem_at_once`), 6
@@ -288,7 +287,7 @@ Started on `draft/m7`, whose copy of this file says what's built.
   - Partly, with what shows the met half:
     - 1: the plist is tested and a killed forged resumes (`survives_kill.rs`); nobody has watched
       launchd bring it back.
-    - 2: first launch and setups (`starting.rs`, `setups.rs`); no starter bot has a `[setup]`.
+    - 2: first launch (`starting.rs`); bots have no setup any more (card #132).
     - 4: `@bot` then `⏎` (`a_mention_is_previewed_then_needs_a_second_enter`); a message without
       a mention reaching the lead contradicts your 2026-12-15 call (under "Needs you").
     - 5: every run has its authorization; a mention in backticks still asks (ADR 33).
@@ -480,7 +479,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - a check's commands sharing the plant list (`Sandbox::keeping`) isn't toggled alone: each
     command's own list and the take-out after the last catch all but a plant landing between
     two commands, which no scenario can time;
-  - `setups::added` from `starter.add`: no test reaches it while no starter bot has a `[setup]`;
   - the workflow chaos test: leaving a step open when its run completed after that look's
     commits were written guards a race inside one forged; turned off, the test still passes.
 - Where the code is newer than the spec's words: migration 31 names things as the code does,
@@ -1176,6 +1174,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     keeps the names nobody has. `n` takes your words on a permission ask too, and on Waiting as on the card
     (the wire for them is card #118's). Its words are in the spec's
     §6, §8.4, §10.1 and §17, the glossary, the guide and ADR 50, 51 and 53.
+  - **Nothing is written in single bots' chats any more, and setup interviews go** (card #132, ADR 51 and 58;
+    database 49, no change to the protocol's number). It takes `finish_setup` and its permission out of the
+    code that limits bots, and decides who gets a message. A message, a stop or a `!` line for `@qa`'s chat
+    is refused, and the refusal says where to write; `!` output starts no run anywhere. What waited in such
+    a chat moves to the factory's as the database is brought along. A setup's run that still waited only
+    reads the project's files, as before. Its words are in the spec's §3, §6 and §10.2, the glossary, the
+    guide and ADR 23 and 51.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.
@@ -1469,13 +1474,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   has both rules (`ask`) already, as spec §5 gives it "propose to `knowledge/`": each proposal
   still waits for you. Say if it should wait for the ADR too.
 
-- **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
-  what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how
-  the bot asks you or where "once" is kept. Proposed: nothing starts one; bots added through
-  Forge wait, and `/setup <bot>` starts each, one at a time, as a `system` run in its chat
-  that may do no more than a chat run, kept per Mac. A setup spans its runs until
-  the bot says it's done, as you chose on 2026-12-19.
-
 - **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
   accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where
   the bots you add go, what `factory init` writes now, or which folder is "the repo".
@@ -1633,10 +1631,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     output and the files it reads aren't: they come from your project as the bot works on it,
     and labelling them would taint nearly every run (none could keep an `always` answer). Say
     if you want a bot's command output counted as a log (§16.1 lists logs).
-  - *Your `!` output in a bot's chat* is external too (what a program printed is a log, whoever
-    ran it), and that bot sees it at once: its runs there are tainted while the output is in
-    the 30 messages they read, so none of their asks can be answered with a rule. The other
-    way is to count your own shell output as `you`. Say which.
+  - *Your `!` output that you share* is external too (what a program printed is a log, whoever
+    ran it): a run is tainted while the output is in the 30 messages it reads, so none of its
+    asks can be answered with a rule. The other way is to count your own shell output as
+    `you`. Say which.
   - *What a tainted run wrote taints its readers* (a message, a card), as a `!` memory does,
     so a bot can't pass on what it read by retelling it. Not covered: a file a tainted run
     wrote and a clean run reads (`file_changes` keeps the run, so it could be), and a tainted
