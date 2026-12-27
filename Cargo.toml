@@ -139,14 +139,12 @@ missing_panics_doc = "allow"              # panics are bugs (M-PANIC-ON-BUG), no
 must_use_candidate = "allow"              # too noisy for internal crates
 
 [profile.dev]
-# No debuginfo in development and test builds. On macOS it stays in the object
-# files (split-debuginfo "unpacked"), and each incremental rebuild leaves new ones
-# in target/debug/deps that nothing deletes: one checkout grew 123 GB of them.
-# Without it a cold build of the binaries and tests takes 38-48 s instead of
-# 52-60 s, leaves 2.6 GB instead of 4.7 GB, and stays at 3.5 GB however many
-# rebuilds follow. Panics still name file and line; backtraces
-# name functions only. For a debugger: CARGO_PROFILE_DEV_DEBUG=true cargo build
+# Many worktrees build in parallel. Keep compiled dependencies, but avoid
+# accumulating per-edit object files and incremental state in every checkout.
+# Use CARGO_PROFILE_DEV_DEBUG=true for a debugger or CARGO_INCREMENTAL=1
+# for a short edit loop. The test profile inherits both defaults.
 debug = false
+incremental = false
 
 [profile.dev.package."*"]
 # Dependencies build optimized once; keeps tests and the fake daemon fast.
