@@ -28,13 +28,16 @@ pub enum Stop {
 /// a message that says anything else.
 ///
 /// It's a stop if `stop` is in it, and nothing but [`BESIDE`], mentions of
-/// `factory`'s bots or of everyone, and punctuation. One with code in it
-/// shows something, so it's none. `is_you` says whether a
-/// name is yours, and so no bot's.
+/// `factory`'s bots or of everyone, and punctuation. A word in code is only
+/// shown, so that message is no stop. `is_you` says whether a name is yours,
+/// and so no bot's.
 pub fn stop(factory: &Factory, text: &str, is_you: impl Fn(&str) -> bool) -> Option<Stop> {
     let text = without_page_line(text);
     // A backtick is punctuation, but what's in code is only shown.
-    if !code::spans(text).is_empty() {
+    if code::spans(text)
+        .into_iter()
+        .any(|at| words_of(&text[at]).next().is_some())
+    {
         return None;
     }
     let (mut everyone, mut bots) = (false, Vec::new());
@@ -148,6 +151,21 @@ mod tests {
             "`stop",
         ] {
             assert_eq!(told(text), Some(Stop::Everyone), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn code_without_words_doesnt_cancel_a_stop() {
+        for text in [
+            "@all stop\n```",
+            "@all stop\n```\n```",
+            "@all stop\n~~~\n  ...\n~~~",
+            "@all stop `...`",
+        ] {
+            assert_eq!(told(text), Some(Stop::Everyone), "{text:?}");
+        }
+        for text in ["@all stop\n```sh", "@all stop `please`", "`@all` stop"] {
+            assert_eq!(told(text), None, "{text:?}");
         }
     }
 
