@@ -9,7 +9,7 @@ private func read<Value: Decodable>(_ type: Value.Type, _ json: String) throws -
 
 private let run = """
     {"number": 152, "id": "r1", "bot": "ops", "channel": "@ops", "status": "waiting",
-     "wait_reason": "provider", "authorization": "you", "mode": "interactive",
+     "wait_reason": "provider", "standing": "waits_for_claude", "authorization": "you", "mode": "interactive",
      "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 1, "tokens_out": 2,
      "project": "shop", "card": 62, "tainted": false, "taint_sources": [], "routine": null,
      "asked": "x", "said": null}
@@ -18,7 +18,7 @@ private let run = """
 @Test func aRunReadsAsForgedSendsIt() throws {
     let run = try read(RunSummary.self, run)
     #expect(run.number == 152)
-    #expect(run.waitReason == .known(.provider))
+    #expect(run.standing == .known(.waitsForClaude))
     #expect(run.createdAtMs == 1)
     #expect(run.card == 62)
 }
@@ -69,12 +69,24 @@ private let run = """
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {
     let newer = run.replacing("\"waiting\"", with: "\"dreaming\"")
-        .replacing("\"provider\"", with: "\"coffee\"")
+        .replacing("\"waits_for_claude\"", with: "\"has_coffee\"")
         .replacing("\"mode\"", with: "\"mood\": {\"deep\": [1, null]}, \"mode\"")
     let read = try read(RunSummary.self, newer)
     #expect(read.status == .other("dreaming"))
     #expect(read.status.text == "dreaming")
-    #expect(read.waitReason == .other("coffee"))
+    #expect(read.standing == .other("has_coffee"))
+}
+
+/// Of what's under way only the card before it is said, and a kind the app
+/// doesn't know takes no card with it.
+@Test(arguments: [
+    (#"{"after": 81}"#, 81), (#"{"checking": "cargo test"}"#, nil), (#""soon""#, nil),
+    (#"{"after": "a while"}"#, nil), ("null", nil),
+])
+func whatComesInSaysWhatsBeforeIt(now: String, after: Int?) throws {
+    let coming = #"{"onto": "main", "folder": "/shop", "files": "along", "now": \#(now)}"#
+    #expect(try read(Coming.self, coming).after == after)
+    #expect(try read(Coming.self, #""now""#).after == nil)
 }
 
 @Test(arguments: [

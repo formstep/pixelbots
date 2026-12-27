@@ -34,13 +34,3 @@ public struct RunDelta: Decodable, Hashable, Sendable {
         (self.bot, self.channel, self.text) = (bot, channel, text)
     }
 }
-
-/// forged's answer to a phone's hello.
-public struct Hello: Decodable, Hashable, Sendable {
-    /// The Mac's name.
-    public var mac: String
-
-    public init(mac: String) {
-        self.mac = mac
-    }
-}

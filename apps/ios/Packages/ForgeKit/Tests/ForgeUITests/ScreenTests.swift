@@ -301,24 +301,24 @@ private func drawn(_ lead: Lead) -> String {
         let demo = try await Demo()
         var bot = try #require(demo.store.bots.value?.first)
         #expect(drawn(demo.seen().second(of: bot)) == "Plans the work and writes the cards")
-        for (status, said) in [
-            (Word<BotStatus>.known(.queued), "circle-fill queued"),
-            (.known(.running), "circle-fill working"), (.known(.waiting), "tray asks you"),
+        for (standing, said) in [
+            (Word<Stands>.known(.queued), "circle-fill queued"),
+            (.known(.working), "circle-fill working"), (.known(.asksYou), "tray asks you"),
             (.known(.interrupted), "stop-fill interrupted"), (.other("dreaming"), "dreaming"),
         ] {
-            bot.status = status
+            bot.standing = standing
             #expect(drawn(demo.seen().second(of: bot)) == said)
         }
         for (run, said) in [
             (147, "The factory's chat"), (142, "board-summary"), (152, "#86 Pair on the same network"),
         ] {
             let link = StagedLink(answers: [.runList: """
-                [{"id": "r", "number": \(run), "bot": "lead", "status": "running", "created_at_ms": 0,
-                  "updated_at_ms": 0, "channel": "all",
-                  "card": \(run == 152 ? "86" : "null"),
+                [{"id": "r", "number": \(run), "bot": "lead", "status": "running",
+                  "standing": "working", "created_at_ms": 0, "updated_at_ms": 0, "channel": "all",
+                  "card": \(run == 152 ? #"86, "card_title": "Pair on the same network""# : "null"),
                   "routine": \(run == 142 ? "\"board-summary\"" : "null")}]
                 """])
-            (bot.status, bot.run) = (.known(.running), run)
+            (bot.standing, bot.run) = (.known(.working), run)
             let seen = try await Demo(link: link).seen()
             #expect(drawn(seen.second(of: bot)) == "\(said) · circle-fill working")
         }
@@ -327,27 +327,35 @@ private func drawn(_ lead: Lead) -> String {
     /// What needs you comes first of all a bot works on (apps/ios/DESIGN.md,
     /// "Row").
     @Test func ofSeveralCardsABotSaysTheOneThatNeedsYou() async throws {
-        let card = { (number: Int, status: String, reason: String) in
+        let card = { (number: Int, standing: String) in
             """
             {"number": \(number), "column": "in_progress", "title": "Card", "priority": "normal",
              "project": "shop", "assignee": {"bot": "developer"}, "updated_at_ms": \(number),
-             "run": {"number": \(number), "bot": "developer", "status": "\(status)",
-                     "wait_reason": \(reason)}}
+             "standing": "\(standing)"}
             """
         }
+        // The last to say first. Of two that come alike, the newer one.
         var all = [
-            (9, "waiting", "\"provider\"", "waits for Claude"), (8, "queued", "null", "circle-fill queued"),
-            (7, "running", "null", "circle-fill working"), (6, "failed", "null", "warning-circle failed"),
-            (5, "completed", "null", "tray finished"), (4, "waiting", "\"you\"", "tray asks you"),
-        ]
+            ("needs_a_bot", nil), ("waits_for_cards", nil), ("stopped", nil), ("not_started", nil),
+            ("interrupted", "stop-fill interrupted"), ("paused", "stop-fill paused"),
+            ("waits_for_claude", "waits for Claude"), ("queued", "circle-fill queued"),
+            ("coming_in", "circle-fill comes in"), ("working", "circle-fill working"),
+            ("failed", "warning-circle failed"), ("on_no_branch", "exclamation-mark can't start"),
+            ("not_starting", "warning-circle Claude Code doesn't start"),
+            ("can_go_on", "tray can go on"), ("didnt_come_in", "tray didn't come in"),
+            ("finished", "tray finished"), ("asks_you", "tray asks you"),
+        ].enumerated().map { (number: $0.offset + 1, standing: $0.element.0, said: $0.element.1) }
+        #expect(Set(all.map(\.standing)) == Set(Stands.allCases.map(\.rawValue)))
+        let link = StagedLink(answers: [.approvalList: "[]", .runList: "[]"])
+        let demo = try await Demo(link: link)
+        let bot = BotInfo(id: "developer", name: "", description: "Builds")
         while let last = all.last {
-            let cards = all.map { card($0.0, $0.1, $0.2) }.joined(separator: ",")
-            let link = StagedLink(answers: [.boardShow: """
-                {"columns": [{"column": "in_progress"}], "cards": [\(cards)]}
-                """, .approvalList: "[]", .runList: "[]"])
-            let seen = try await Demo(link: link).seen()
-            let bot = BotInfo(id: "developer", name: "", description: "", status: .known(.idle))
-            #expect(drawn(seen.second(of: bot)) == "#\(last.0) Card · \(last.3)")
+            let cards = all.map { card($0.number, $0.standing) }.joined(separator: ",")
+            link.answer(.boardShow, #"{"columns": [{"column": "in_progress"}], "cards": [\#(cards)]}"#)
+            demo.store.retry(demo.store.busyBoards)
+            await demo.session.settled()
+            let said = drawn(demo.seen().second(of: bot))
+            #expect(said == last.said.map { "#\(last.number) Card · \($0)" } ?? "Builds")
             all.removeLast()
         }
     }
@@ -373,39 +381,32 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
     }
 
-    /// It waits for your word that it's done, and says so in the project.
-    @Test func aFinishedCardSaysSo() async throws {
-        let card = CardInfo(
+    /// What forged says of it stands there, whatever its run or an ask would
+    /// have one think.
+    @Test func aCardStandsAsForgedSays() async throws {
+        let demo = try await Demo(link: StagedLink(answers: StagedLink.missed))
+        var card = CardInfo(
             number: 83, column: .known(.inProgress), title: "x", priority: .known(.normal),
-            assignee: .bot("developer"), updatedAtMs: 0,
-            run: CardRun(number: 1, bot: "developer", status: .known(.completed)))
-        let demo = try await Demo(link: StagedLink(answers: StagedLink.finished))
+            assignee: .bot("developer"), updatedAtMs: 0, standing: .known(.finished),
+            run: CardRun(number: 1, bot: "developer", status: .known(.running)))
         #expect(drawn(demo.seen().second(of: card)) == "developer · tray finished")
-        let again = try await Demo(link: StagedLink(answers: StagedLink.missed))
-        #expect(drawn(again.seen().second(of: card)) == "developer · tray didn't come in")
+        card.standing = nil
+        #expect(drawn(demo.seen().second(of: card)) == "developer")
     }
 
-    @Test func aRunThatWaitsForAnotherBotIsAtWork() async throws {
+    /// A run that waits for another bot's answer is one.
+    @Test func aRunStandsAsForgedSays() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.first { $0.bot == "developer" && $0.isActive })
-        (run.status, run.waitReason) = (.known(.waiting), .known(.question))
+        run.status = .known(.waiting)
         let told = demo.seen().told(.going(run))
         #expect(drawn(told.second) == "developer · circle-fill working · 5 min")
-        var card = CardInfo(
-            number: 1, column: .known(.inProgress), title: "x", priority: .known(.normal),
-            assignee: .bot("developer"), updatedAtMs: 0,
-            run: CardRun(
-                number: 1, bot: "developer", status: .known(.waiting),
-                waitReason: .known(.question)))
-        #expect(drawn(demo.seen().second(of: card)) == "developer · circle-fill working")
-        card.run?.waitReason = .known(.you)
-        #expect(drawn(demo.seen().second(of: card)) == "developer · tray asks you")
     }
 
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.last)
-        run.status = .known(.cancelled)
+        (run.status, run.standing) = (.known(.cancelled), .known(.stopped))
         let told = demo.seen().told(.ended(run))
         #expect(told.name == "#79 Paginate GET /orders")
         #expect(drawn(told.second) == "developer · stop-fill stopped · yesterday 15:20")
@@ -551,7 +552,7 @@ private func drawn(_ lead: Lead) -> String {
 @Test func noLineOfAFactoryHidesAnything() async throws {
     let seen = try await Demo().seen()
     let bad = "a\u{202E}b"
-    let bot = BotInfo(id: bad, name: bad, description: bad, status: .known(.idle))
+    let bot = BotInfo(id: bad, name: bad, description: bad)
     let project = ProjectInfo(
         name: bad, about: bad, bots: [bad], answers: nil, open: 0, waits: false, lastAtMs: 0,
         quiet: false, folder: bad, main: false)
@@ -559,8 +560,8 @@ private func drawn(_ lead: Lead) -> String {
         number: 1, column: .known(.ready), title: bad, priority: .known(.normal),
         updatedAtMs: 0)
     var run = RunSummary(
-        number: 1, bot: bad, channel: bad, status: .known(.failed), createdAtMs: 0,
-        updatedAtMs: 0, error: bad)
+        number: 1, bot: bad, channel: bad, status: .known(.failed), standing: .known(.failed),
+        createdAtMs: 0, updatedAtMs: 0, error: bad)
     let nameless = run
     run.asked = bad
     let asked = run
@@ -579,7 +580,7 @@ private func drawn(_ lead: Lead) -> String {
     let told = lines.map(seen.told).flatMap { [$0.title, $0.second?.spoken].compactMap(\.self) }
     let others = [
         seen.second(of: bot), seen.second(of: project), seen.second(ofQuiet: project),
-        seen.second(of: BotInfo(id: "x", name: "x", description: "x", status: .other(bad))),
+        seen.second(of: BotInfo(id: "x", name: "x", description: "x", standing: .other(bad))),
     ]
     let about = About(project: project, leader: .bot(bot)).facts.map(\.value)
     let title = [inALine(card.title), Leader.bot(bot).called ?? ""]

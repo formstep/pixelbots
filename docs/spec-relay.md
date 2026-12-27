@@ -1079,14 +1079,6 @@ by itself after one and nothing else. `image.get`, `image.put`, `question.answer
 with the step that builds each ([§12](#12-milestones)), and any other method with the card that shows it on
 the phone. Whoever adds one adds it to the test beside the list too.
 
-The table is ADR 42's list, from before that. The app's tests still read it; once they read the
-fixtures of [§5.3](#53-hello-and-versions), it goes.
-
-| | Methods |
-|---|---|
-| Read | `session.hello`, `session.subscribe`, `session.unsubscribe`, `session.ping`, `factory.list`, `me.get`, `bot.list`, `channel.list`, `channel.history`, `channel.preview`, `board.list`, `board.show`, `card.show`, `card.search`, `card.comment_preview`, `run.list`, `run.get`, `routine.list`, `routine.get`, `routine.history`, `usage.summary`, `approval.list`, `approval.get`, `artifact.list`, `artifact.get`, `image.get` |
-| Write | `channel.post`, `card.comment`, `image.put`, `question.answer`, `run.cancel`, `approval.resolve`, `phone.push` |
-
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
 1. Before a hello was answered, only `session.hello` is read (`HELLO_REQUIRED` else, as today).

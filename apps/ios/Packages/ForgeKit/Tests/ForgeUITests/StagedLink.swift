@@ -56,6 +56,7 @@ final class StagedLink: Link {
         {"card": {"number": 83, "column": "in_progress", "title": "Semicolons, not commas",
                   "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
                   "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000,
+                  "standing": "finished",
                   "run": {"number": 151, "bot": "developer", "status": "completed"}},
          "description_by": "you"}
         """,
@@ -71,6 +72,8 @@ final class StagedLink: Link {
 
     /// The same card, whose work didn't come in twice in a row.
     static let missed = finished.merging([
+        .cardShow: finished[.cardShow]!.replacing(
+            #""standing": "finished""#, with: #""standing": "didnt_come_in""#),
         .approvalList: finished[.approvalList]!.replacing(
             #""starts": []"#, with: #""starts": [], "missed": {"onto": "main", "why": "gone", "at_ms": 7, "again": true}"#)
     ]) { $1 }
@@ -83,22 +86,14 @@ final class StagedLink: Link {
     /// From now on forged refuses it, in these words.
     func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
-    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
-        _ method: Method, _ params: P
-    ) async throws -> R {
+    func call(_ method: Method, _ params: Data) async throws -> Data {
         if held.contains(method) {
             try await Task.sleep(for: .seconds(3_600))
         }
         if let words = refused.withLock({ $0[method] }) {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
         }
-        if let answer = answers.withLock({ $0[method] }) {
-            do {
-                return try Wire.decode(R.self, from: Data(answer.utf8))
-            } catch {
-                throw LinkError.unreadable
-            }
-        }
+        if let answer = answers.withLock({ $0[method] }) { return Data(answer.utf8) }
         return try await demo.call(method, params)
     }
 }
@@ -111,10 +106,9 @@ struct Demo {
 
     /// `project` is the one that's open; none is the main one.
     init(
-        factory: String = "acme", project: String? = nil, link: any Link = DemoLink(),
-        limits: ReadLimits? = DemoLink.limits
+        factory: String = "acme", project: String? = nil, link: any Link = DemoLink()
     ) async throws {
-        session = Session(link: link, clock: .demo(), hues: DemoLink.hues, limits: limits, grace: .zero)
+        session = Session(link: link, clock: .demo(), hues: DemoLink.hues, grace: .zero)
         session.start()
         try await until { [session] in
             session.shown?.hasNews(in: "shop") == true
@@ -127,8 +121,6 @@ struct Demo {
             .boards, .routines, .usage, .newest(in: Leader.everyones),
         ]))
         if let open { store.show([.board(project: open), .newest(in: open)]) }
-        await session.settled()
-        store.show(store.boardsOfRuns)
         await session.settled()
     }
 

@@ -12,58 +12,70 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
 
 /// docs/spec-ios.md §4.9, row by row.
 @Suite struct States {
-    @Test func aBots() {
-        #expect(Standing.of(bot: .known(.idle)) == nil)
-        let rows: [(BotStatus, Row)] = [
-            (.queued, ("queued", .goes, .muted)),
-            (.running, ("working", .goes, .good)),
-            (.waiting, ("asks you", .asks, .accent)),
-            (.interrupted, ("interrupted", .stopped, .bad)),
-        ]
-        #expect(rows.count == BotStatus.allCases.count - 1)
-        for (status, row) in rows {
-            #expect(matches(Standing.of(bot: .known(status)), row), "\(status)")
-        }
-        #expect(matches(Standing.of(bot: .other("dreaming")), ("dreaming", nil, .muted)))
+    /// Of a run and a bot, a card's own words can't come.
+    private static let all: [(Stands, Row)] = [
+        (.queued, ("queued", .goes, .muted)),
+        (.working, ("working", .goes, .good)),
+        (.asksYou, ("asks you", .asks, .accent)),
+        (.canGoOn, ("can go on", .asks, .accent)),
+        (.waitsForClaude, ("waits for Claude", nil, .muted)),
+        (.notStarting, ("Claude Code doesn't start", .failed, .bad)),
+        (.failed, ("failed", .failed, .bad)),
+        (.stopped, ("stopped", .stopped, .bad)),
+        (.notStarted, ("not started", .stopped, .bad)),
+        (.paused, ("paused", .stopped, .bad)),
+        (.interrupted, ("interrupted", .stopped, .bad)),
+    ]
+    private static let cards: [(Stands, Row)] = [
+        (.finished, ("finished", .asks, .accent)),
+        (.comingIn, ("comes in", .goes, .good)),
+        (.didntComeIn, ("didn't come in", .asks, .accent)),
+        (.onNoBranch, ("can't start", .warns, .bad)),
+    ]
+    /// Those that another word of a card's row says.
+    private static let unsaid: [Stands] = [.waitsForCards, .needsABot]
+
+    private func bot(_ standing: Word<Stands>?) -> Standing? {
+        BotInfo(id: "qa", name: "qa", description: "", standing: standing).state
     }
 
-    @Test func aRuns() {
-        let rows: [(RunStatus, Row)] = [
-            (.queued, ("queued", .goes, .muted)),
-            (.running, ("working", .goes, .good)),
-            (.waiting, ("asks you", .asks, .accent)),
-            (.proposed, ("asks you", .asks, .accent)),
-            (.completed, ("done", .done, .muted)),
-            (.failed, ("failed", .failed, .bad)),
-            (.cancelled, ("stopped", .stopped, .bad)),
-            (.rejected, ("not started", .stopped, .bad)),
-            (.suspended, ("paused", .stopped, .bad)),
-            (.interrupted, ("interrupted", .stopped, .bad)),
-        ]
-        #expect(rows.count == RunStatus.allCases.count)
-        for (status, row) in rows {
-            #expect(matches(Standing.of(run: .known(status), waits: nil), row), "\(status)")
-        }
-        let unknown = Standing.of(run: .other("dreaming"), waits: nil)
-        #expect(matches(unknown, ("dreaming", nil, .muted)))
+    private func run(_ standing: Word<Stands>) -> Standing? {
+        RunSummary(
+            number: 1, bot: "qa", channel: "#1", status: .known(.running), standing: standing,
+            createdAtMs: 0, updatedAtMs: 0
+        ).state
     }
 
-    @Test func aRunsThatWaits() {
-        let asks: Row = ("asks you", .asks, .accent)
-        let rows: [(WaitReason, Row)] = [
-            (.permission, asks), (.gate, asks), (.budget, asks), (.you, asks),
-            // Another bot's answer: it's at work, as everywhere on the Mac.
-            (.question, ("working", .goes, .good)),
-            (.provider, ("waits for Claude", nil, .muted)),
-            (.start, ("Claude Code doesn't start", .failed, .bad)),
-        ]
-        #expect(rows.count == WaitReason.allCases.count)
-        for (reason, row) in rows {
-            let standing = Standing.of(run: .known(.waiting), waits: .known(reason))
-            #expect(matches(standing, row), "\(reason)")
+    private func card(_ standing: Word<Stands>?, _ coming: Coming? = nil) -> Standing? {
+        CardInfo(
+            number: 1, column: .known(.ready), title: "x", priority: .known(.normal),
+            updatedAtMs: 0, standing: standing, coming: coming
+        ).state
+    }
+
+    @Test func everyStandingHasItsMarkAndWord() {
+        #expect((Self.all + Self.cards).count + Self.unsaid.count == Stands.allCases.count)
+        for (word, row) in Self.all {
+            for standing in [bot(.known(word)), run(.known(word)), card(.known(word))] {
+                #expect(matches(standing, row), "\(word)")
+            }
         }
-        let unknown = Standing.of(run: .known(.waiting), waits: .other("coffee"))
-        #expect(matches(unknown, ("coffee", nil, .muted)))
+        for (word, row) in Self.cards { #expect(matches(card(.known(word)), row), "\(word)") }
+        for word in Self.unsaid { #expect(card(.known(word)) == nil, "\(word)") }
+        #expect(bot(nil) == nil && card(nil) == nil)
+        for standing in [bot(.other("dreaming")), run(.other("dreaming")), card(.other("dreaming"))] {
+            #expect(matches(standing, ("dreaming", nil, .muted)))
+        }
+    }
+
+    /// The card is what's finished, and waits for your word.
+    @Test func aRunThatEndedByItselfIsDone() {
+        #expect(matches(run(.known(.finished)), ("done", .done, .muted)))
+    }
+
+    @Test func aCardSaysWhichComesInBeforeIt() {
+        #expect(matches(card(.known(.comingIn), Coming(after: 81)), ("comes in after #81", .goes, .good)))
+        #expect(card(.known(.comingIn), Coming())?.word == "comes in")
     }
 
     @Test func aRoutinesAndAFactorys() {
@@ -84,8 +96,7 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
     }
 
     @Test func aWordFromElsewhereHidesNothing() {
-        let standing = Standing.of(bot: .other("work\u{202E}ing\nnow"))
-        #expect(standing?.word == "work⟨U+202E⟩ing␊now")
+        #expect(bot(.other("work\u{202E}ing\nnow"))?.word == "work⟨U+202E⟩ing␊now")
     }
 }
 

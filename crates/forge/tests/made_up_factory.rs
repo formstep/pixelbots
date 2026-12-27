@@ -3,8 +3,8 @@
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
 use forge_proto::{
-    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MessageInfo, ProjectInfo,
-    RoutineList, RunSummary, StepInfo, UsageSummary,
+    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MacSettings, MessageInfo,
+    ProjectInfo, RoutineList, RunSummary, StepInfo, UsageLimits, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -51,36 +51,16 @@ fn without_questions(factory: &mut Value) {
     asks.retain(|ask| ask["ask"]["kind"] != "question");
 }
 
-/// How a run, a bot and a card stands came after the app's factory was
-/// written, and the app doesn't read it yet (card #180). Until it does, each
-/// has one here that no test reads.
-fn with_standings(factory: &mut Value) {
-    let of_a_run = |run: &mut Value| {
-        if run.is_object() {
-            run["standing"] = json!("working");
-        }
-    };
-    for run in factory["run.list"].as_array_mut().expect("runs") {
-        of_a_run(run);
-    }
-    for bot in factory["bot.list"].as_array_mut().expect("bots") {
-        bot["standing"] = Value::Null;
-    }
-    let cards = factory["board.show"]["cards"].as_array_mut();
-    for card in cards.expect("cards") {
-        card["standing"] = Value::Null;
-        of_a_run(&mut card["run"]);
-        of_a_run(&mut card["workflow_run"]);
-    }
-}
-
 #[test]
 fn the_made_up_factory_is_in_the_wires_shape() {
     is_wire::<Vec<FactorySummary>>("factory.list", &read("factories.json"));
+    // The whole Mac's, and no factory's.
+    let mac = read("limits.json");
+    is_wire::<UsageLimits>("usage.limits", &mac["usage.limits"]);
+    is_wire::<MacSettings>("settings.get", &mac["settings.get"]);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         without_questions(&mut factory);
-        with_standings(&mut factory);
         // The app makes each project's board out of this one.
         factory["board.show"]["project"] = json!(ALL);
         let check = |method: &str, is_wire: fn(&str, &Value)| {

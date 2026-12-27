@@ -4,15 +4,9 @@ import ForgeWire
 import Foundation
 import Observation
 
-/// Reads the limits. They're no `Method`: a phone may not ask a real Mac for
-/// them yet (docs/spec-relay.md §5.4), so only the made-up one gives them.
-public typealias ReadLimits = @Sendable () async throws -> KnownLimits
-
-/// Something a screen shows, and one request to forged.
+/// Something a screen shows of a factory, and one request to forged.
 public enum Need: Hashable, Sendable {
     case bots, projects, runs, asks, boards, routines, usage
-    /// How much of your subscriptions' limits is used.
-    case limits
     case board(project: String)
     /// The newest messages of a chat, for how the newest begins.
     case newest(in: String)
@@ -22,13 +16,16 @@ public enum Need: Hashable, Sendable {
     /// What a run did.
     case run(Int)
 
-    /// Whether it changes without an event that says so: what's used,
-    /// and how a card's run stands (docs/spec-ios.md §8.4 has none for
-    /// them). It's asked for again after a minute on screen.
-    var goesStale: Bool {
+    /// Whether it also changes without an event that says so: what's used,
+    /// and that a card can start once your checkout is on a branch. It's
+    /// asked for again after a minute on screen.
+    var goesStale: Bool { self == .usage || saysHowCardsStand }
+
+    /// Whether how a card stands is in it.
+    var saysHowCardsStand: Bool {
         switch self {
-        case .usage, .limits, .board, .card: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .newest, .chat, .run: false
+        case .board, .card: true
+        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run: false
         }
     }
 }
@@ -41,7 +38,6 @@ public final class FactoryStore: Identifiable {
     public nonisolated let id: String
     /// A made-up factory's own, by bot. A real one's are the Mac's.
     private let hues: [String: Hue]
-    private let readLimits: ReadLimits?
 
     public private(set) var bots = Loaded<[BotInfo]>()
     /// The oldest first, as forged lists them.
@@ -52,8 +48,6 @@ public final class FactoryStore: Identifiable {
     public private(set) var boards = Loaded<[BoardSummary]>()
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
-    /// The whole Mac's, and not this factory's.
-    public private(set) var limits = Loaded<KnownLimits>()
     /// By project.
     private var shownBoards: [String: Loaded<BoardInfo>] = [:]
     /// By chat, the oldest first.
@@ -92,13 +86,9 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(
-        id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:],
-        limits: ReadLimits? = nil
-    ) {
+    init(id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:]) {
         self.id = id
         self.hues = hues
-        readLimits = limits
         self.link = link
         self.clock = clock
     }
@@ -168,9 +158,6 @@ public final class FactoryStore: Identifiable {
         if case .bot(let bot) = leader { bot } else { nil }
     }
 
-    /// Whether this phone can ask for the limits.
-    public var hasLimits: Bool { readLimits != nil }
-
     /// Whether something that arose in a chat itself waits for you, and not
     /// on a card of its project.
     public func asks(in channel: String) -> Bool {
@@ -207,15 +194,11 @@ public final class FactoryStore: Identifiable {
         (shownBoards[project]?.value?.cards ?? []).filter { $0.assignee == .bot(bot) }
     }
 
-    /// The boards that hold the cards the runs are for, for their titles.
-    public var boardsOfRuns: Set<Need> {
-        let cards = Set((runs.value ?? []).compactMap(\.card))
-        let holding = (boards.value ?? []).filter { !cards.isDisjoint(with: $0.numbers) }
-        return Set(holding.map { Need.board(project: $0.project) })
-    }
-
-    /// A card's title, once its board is there.
+    /// A card's title, from its newest run or a board that was read.
     public func title(ofCard number: Int) -> String? {
+        if let run = runs.value?.first(where: { $0.card == number }), let title = run.cardTitle {
+            return title
+        }
         let cards = shownBoards.values.lazy.flatMap { $0.value?.cards ?? [] }
         return cards.first { $0.number == number }?.title
     }
@@ -280,6 +263,19 @@ public final class FactoryStore: Identifiable {
         guard !isCatchingUp, event.seq > caughtUpAt else { return }
         for need in changed(by: event, kind) {
             changed(need, isShown: isShown)
+        }
+        if ["run", "approval"].contains(kind) { cardsMayStandOtherwise(isShown: isShown) }
+    }
+
+    /// A card stands otherwise with its run and with your answer, and the
+    /// event doesn't say which card that is. Those on screen are asked for
+    /// again, and one that's being read once more: that answer may be from
+    /// before. The rest is asked for once it's shown.
+    private func cardsMayStandOtherwise(isShown: Bool) {
+        let known = front.union(readAt.keys).union(asking.keys)
+        for need in known where need.saysHowCardsStand {
+            readAt[need] = nil
+            if asking[need] != nil || isShown && front.contains(need) { ask(need) }
         }
     }
 
@@ -365,19 +361,19 @@ public final class FactoryStore: Identifiable {
 
     private func load(_ need: Need) async {
         let factory = FactoryParams(factory: id)
-        let list = ListParams(factory: id, limit: Self.most)
         switch need {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
         case .projects: await load(need, \.projects) { try await $0.call(.projectList, factory) }
         case .runs:
-            await load(need, \.runs) { try await $0.call(.runList, list) }
+            let runs = RunsParams(factory: id, limit: Self.most)
+            await load(need, \.runs) { try await $0.call(.runList, runs) }
             runsWereRead()
-        case .asks: await load(need, \.asks) { try await $0.call(.approvalList, list) }
+        case .asks:
+            let asks = ApprovalsParams(factory: id, limit: Self.most)
+            await load(need, \.asks) { try await $0.call(.approvalList, asks) }
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
-        case .limits:
-            if let readLimits { await load(need, \.limits) { _ in try await readLimits() } }
         case .board(let project):
             let board = BoardParams(factory: id, project: project)
             await load(need, \.[board: project]) {

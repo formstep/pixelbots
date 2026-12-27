@@ -25,8 +25,8 @@ private func run(
     _ status: RunStatus, error: String? = nil, id: String = "r", after ms: Int = 0
 ) -> RunSummary {
     var run = RunSummary(
-        number: 1, bot: "qa", channel: "#1", status: .known(status), createdAtMs: now + ms,
-        updatedAtMs: now, error: error)
+        number: 1, bot: "qa", channel: "#1", status: .known(status), standing: .other("x"),
+        createdAtMs: now + ms, updatedAtMs: now, error: error)
     run.id = id
     return run
 }

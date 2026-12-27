@@ -23,7 +23,7 @@ private func parts(
     let runs = waiting.map { number in
         RunSummary(
             number: number, bot: "mobile", channel: "#86", status: .known(.waiting),
-            waitReason: .known(.provider), createdAtMs: 0, updatedAtMs: 0)
+            standing: .known(.waitsForClaude), createdAtMs: 0, updatedAtMs: 0)
     }
     return LimitsPart.all(
         KnownLimits(

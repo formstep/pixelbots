@@ -9,25 +9,22 @@ struct UsedScreen: View {
     let store: FactoryStore
     let tab: Tabs
 
-    /// How long until the Mac is asked again while it's at its first read.
+    /// How long until the Mac is asked again: while it's at its first read or
+    /// wasn't reached yet, and then.
     private static let soon: Duration = .seconds(2)
-
-    private var needs: Set<Need> {
-        Set([.bots, .projects, .runs, .usage]).union(store.hasLimits ? [.limits] : [])
-    }
+    private static let later: Duration = .seconds(60)
 
     var body: some View {
         // Said once when both reads failed the same way.
-        let shared = store.usage.problem == store.limits.problem ? store.usage.problem : nil
+        let shared = store.usage.problem == session.limits.problem ? store.usage.problem : nil
         Page(
-            session, store, tab, needs: needs, writer: Writer(store, from: "from factory"),
-            problems: [shared], isRead: true
+            session, store, tab, needs: [.bots, .projects, .runs, .usage],
+            writer: Writer(store, from: "from factory"), problems: [shared], isRead: true,
+            alsoReads: session.readLimits
         ) { _ in
         } content: { seen in
             let limits = limits(seen, isSaid: shared != nil)
             let isLoading = limits.contains { $0.instead == .loading }
-            // The Mac has answered, and is at its first read.
-            let isReading = isLoading && store.limits.value != nil
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(limits.enumerated()), id: \.offset) { index, part in
                     LimitsView(part: part, isFirst: index == 0)
@@ -39,20 +36,26 @@ struct UsedScreen: View {
             }
             .animation(Motion.fade, value: isLoading)
             .animation(Motion.fade, value: store.usage.isSettled)
-            .task(id: isReading) {
-                while isReading {
-                    try? await Task.sleep(for: Self.soon)
-                    guard !Task.isCancelled else { return }
-                    store.retry([.limits])
-                }
-            }
+        }
+        // Anew once the Mac is reached again.
+        .task(id: session.reach == nil, keepLimitsRead)
+    }
+
+    private func keepLimitsRead() async {
+        while !Task.isCancelled {
+            await session.readLimits()
+            try? await Task.sleep(for: isComing ? Self.soon : Self.later)
         }
     }
 
+    /// Whether the limits are there in a moment.
+    private var isComing: Bool {
+        session.limits.value?.isComing ?? (session.limits.problem == nil)
+    }
+
     private func limits(_ seen: Seen, isSaid: Bool) -> [LimitsPart] {
-        guard store.hasLimits else { return [] }
-        return LimitsPart.all(
-            store.limits.value, problem: store.limits.problem, says: isSaid,
+        LimitsPart.all(
+            session.limits.value, problem: session.limits.problem, says: isSaid,
             runs: store.runs.value ?? [], isAway: seen.isAway, at: seen.moment)
     }
 

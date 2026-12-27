@@ -7,11 +7,13 @@ public struct RunSummary: Decodable, Hashable, Sendable {
     /// a card as `#62`.
     public var channel: String
     public var status: Word<RunStatus>
-    public var waitReason: Word<WaitReason>?
+    public var standing: Word<Stands>
     public var createdAtMs: Int
     public var updatedAtMs: Int
     public var error: String?
     public var card: Int?
+    /// Only `run.list` says it.
+    public var cardTitle: String?
     public var routine: String?
     /// How the message that asked for it begins.
     public var asked: String?

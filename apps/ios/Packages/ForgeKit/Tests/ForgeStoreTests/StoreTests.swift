@@ -184,12 +184,22 @@ import Testing
 @Suite struct Events {
     @Test(arguments: [
         ("message.posted", "channel:all", []),
-        ("run.started", "run:152", ["bot.list acme", "run.list acme"]),
+        // A card may stand otherwise, and which isn't said.
+        (
+            "run.started", "run:152",
+            ["board.show acme checkout", "bot.list acme", "card.show acme", "run.list acme"]
+        ),
         ("message.posted", "channel:checkout", ["channel.history acme checkout"]),
         ("message.posted", "channel:mobile till", []),
         ("message.posted", "channel:csv import", ["project.list acme"]),
-        ("approval.requested", "approval:45", ["approval.list acme", "project.list acme"]),
-        ("card.moved", "card:40", ["board.show acme checkout", "project.list acme"]),
+        (
+            "approval.requested", "approval:45",
+            [
+                "approval.list acme", "board.show acme checkout", "card.show acme",
+                "project.list acme",
+            ]
+        ),
+        ("card.moved", "card:40", ["board.show acme checkout", "card.show acme", "project.list acme"]),
         ("card.moved", "card:83", ["board.show acme shop", "project.list acme"]),
         (
             "card.created", "card:120",
@@ -211,9 +221,49 @@ import Testing
         store.show([.runs, .routines, .usage, .boards, .board(project: "shop")])
         await world.session.settled()
         // Another project was open for a while.
-        store.show([.runs, .board(project: "checkout"), .newest(in: "checkout")])
+        store.show([.runs, .board(project: "checkout"), .newest(in: "checkout"), .card(40)])
         await world.session.settled()
         #expect(try await world.happen(kind, subject) == asks)
+    }
+
+    /// How a card stands changes with its run and with an answer. A board
+    /// that isn't on screen is read again once it is, and one that's being
+    /// read is read once more.
+    @Test(arguments: ["run.completed", "approval.resolved"])
+    func aCardIsReadAgainWhenItMayStandOtherwise(kind: String) async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        let shop = Need.board(project: "shop")
+        store.show([shop, .card(83)])
+        await store.settled()
+        store.show([.card(83)])
+        #expect(try await world.happen(kind, "x:1").filter { $0.contains(".show") } == ["card.show acme"])
+        store.show([shop])
+        await store.settled()
+        #expect(world.link.asked() == ["board.show acme shop"], "not a minute old, and yet")
+
+        world.link.hold(.boardShow)
+        store.retry([shop])
+        try await world.until { world.link.isHolding }
+        store.show([.bots])
+        world.link.happen(EventRecord(seq: 990, factory: "acme", kind: kind, subject: "x:1"))
+        try await world.until { store.lastSeq == 990 }
+        world.link.letGo()
+        await store.settled()
+        #expect(world.link.asked().count { $0 == "board.show acme shop" } == 2)
+    }
+
+    @Test func aFactoryThatIsntShownReadsItsCardsOnceItIs() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        store.show([.board(project: "shop")])
+        await store.settled()
+        world.session.choose("notes-app")
+        await world.session.settled()
+        #expect(try await world.happen("run.completed", "run:151") == [])
+        world.session.choose("acme")
+        await world.session.settled()
+        #expect(world.link.asked().contains("board.show acme shop"))
     }
 
     @Test func aFactoryLoadedAgainIsReadWhole() async throws {
@@ -330,23 +380,32 @@ import Testing
         #expect(store.bots.problem == nil)
     }
 
-    @Test func aCardsTitleComesWithItsBoard() async throws {
+    /// The Mac did answer, so that isn't what's said.
+    @Test func anAnswerTheAppCantReadIsSaidToBeThat() async throws {
         let world = try await World.open()
         let store = try world.acme
+        world.link.answer(.botList, #"[{"id": 7}]"#)
+        store.retry([.bots])
+        await store.settled()
+        #expect(store.bots.problem == "This app can't read what your Mac answered.")
+        #expect(store.bots.value?.count == 6)
+    }
+
+    @Test func aCardsTitleComesWithItsRunOrItsBoard() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        #expect(store.title(ofCard: 40) == "Apple Pay on the web")
+        #expect(world.link.asked() == [], "no board was read for it")
+        #expect(store.title(ofCard: 88) == nil, "nothing ran on it")
         let shop: Set<Need> = [.boards, .board(project: "shop")]
         store.show(shop)
         await store.settled()
         #expect(world.link.asked().sorted() == ["board.list acme", "board.show acme shop"])
         #expect(store[board: "shop"].value?.cards.count == 40)
+        #expect(store.title(ofCard: 88) == "Tax rates for 2026")
         store.show(shop)
         await store.settled()
         #expect(world.link.asked() == [], "it has them")
-        #expect(store.title(ofCard: 84) == "Retry a failed payment")
-        #expect(store.boardsOfRuns == shop.subtracting([.boards]).union([.board(project: "checkout")]))
-        #expect(store.title(ofCard: 40) == nil, "until that board is read")
-        store.show(store.boardsOfRuns)
-        await store.settled()
-        #expect(store.title(ofCard: 40) == "Apple Pay on the web")
     }
 
     @Test func aProjectsNewestMessagesAreItsOwn() async throws {
@@ -420,6 +479,62 @@ import Testing
         await store.settled()
         #expect(store.cards(for: "mobile").map(\.number).sorted() == [44, 45, 58, 72, 86, 90])
         #expect(store.cards(for: "lead") == [])
+    }
+}
+
+/// The whole Mac's: no factory has them.
+@MainActor
+@Suite struct Limits {
+    @Test func theyAreReadOnceForTheMac() async throws {
+        let world = try await World.open()
+        async let one: Void = world.session.readLimits()
+        async let other: Void = world.session.readLimits()
+        _ = await (one, other)
+        #expect(world.link.asked() == ["usage.limits", "settings.get"])
+        #expect(world.session.limits.value?.goesOn == true)
+        let name = { world.session.limits.value?.limits.providers.first?.name }
+        #expect(name() == "Claude")
+        world.session.choose("notes-app")
+        await world.session.settled()
+        #expect(name() == "Claude", "in every factory")
+    }
+
+    /// Nobody knows then what goes on after one, and nothing is said of it.
+    @Test func withoutTheSettingTheyStillShow() async throws {
+        let world = try await World.open()
+        world.link.fail(.settingsGet, .refused(RpcError(code: 1, message: "no")))
+        await world.session.readLimits()
+        #expect(world.session.limits.value != nil && world.session.limits.problem == nil)
+        #expect(world.session.limits.value?.goesOn == nil)
+    }
+
+    @Test func aReadThatFailsLeavesThoseBefore() async throws {
+        let world = try await World.open()
+        await world.session.readLimits()
+        world.link.fail(.usageLimits, .refused(RpcError(code: 1, message: "the disk is full")))
+        await world.session.readLimits()
+        #expect(world.session.limits.problem == "the disk is full")
+        #expect(world.session.limits.value != nil)
+        world.link.fail(.usageLimits, nil)
+        await world.session.readLimits()
+        #expect(world.session.limits.problem == nil)
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        _ = world.link.asked()
+        await world.session.readLimits()
+        #expect(world.link.asked() == [] && world.session.limits.problem == nil)
+    }
+
+    /// A screen that leaves takes no read with it.
+    @Test func aScreenThatLeavesDoesntFailTheRead() async throws {
+        let world = try await World.open()
+        world.link.hold(.usageLimits)
+        let screen = Task { await world.session.readLimits() }
+        try await world.until { world.link.isHolding }
+        screen.cancel()
+        world.link.letGo()
+        await world.session.settled()
+        #expect(world.session.limits.value != nil && world.session.limits.problem == nil)
     }
 }
 

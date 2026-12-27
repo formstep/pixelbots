@@ -2,7 +2,7 @@
   "bot.list": [
     {
       "id": "writer", "name": "writer", "description": "Writes the release notes",
-      "face": { "shape": 1, "hue": 4 }, "status": "waiting", "run": 7, "notes": 0
+      "face": { "shape": 1, "hue": 4 }, "status": "waiting", "standing": "asks_you", "run": 7, "notes": 0
     }
   ],
   "project.list": [
@@ -16,8 +16,8 @@
   "run.list": [
     {
       "number": 7, "id": "01JFW6ZK3T0000000000000007", "bot": "writer", "channel": "@writer",
-      "status": "waiting", "wait_reason": "budget", "authorization": "you_confirmed",
-      "mode": "interactive", "created_at_ms": 1798106400000, "updated_at_ms": 1798108200000,
+      "status": "waiting", "wait_reason": "budget", "standing": "asks_you",
+      "authorization": "you_confirmed", "mode": "interactive", "created_at_ms": 1798106400000, "updated_at_ms": 1798108200000,
       "error": null, "tokens_in": 90000, "tokens_out": 8000, "project": "notes-app", "card": null,
       "card_title": null, "tainted": false, "taint_sources": [], "routine": null,
       "asked": "Write the notes for 1.4", "said": null

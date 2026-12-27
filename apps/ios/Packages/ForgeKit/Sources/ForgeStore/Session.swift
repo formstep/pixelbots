@@ -13,6 +13,9 @@ public final class Session {
     public private(set) var shown: FactoryStore?
     /// The line that says the Mac isn't reached, while it isn't.
     public private(set) var reach: Reach?
+    /// How much of your subscriptions' limits is used: the whole Mac's, and
+    /// no factory's.
+    public private(set) var limits = Loaded<KnownLimits>()
     public let clock: WallClock
 
     /// How long the Mac may be gone before a screen says so.
@@ -22,13 +25,13 @@ public final class Session {
 
     /// A made-up factory's own, by bot.
     @ObservationIgnored private let hues: [String: Hue]
-    @ObservationIgnored private let limits: ReadLimits?
     @ObservationIgnored private let link: any Link
     @ObservationIgnored private let grace: Duration
     @ObservationIgnored private var listening: [Task<Void, Never>] = []
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var telling: Task<Void, Never>?
+    @ObservationIgnored private var readingLimits: Task<Void, Never>?
     @ObservationIgnored private(set) var isOpen = false
     /// When what's on screen stopped being kept up to date: from the loss of
     /// a connection until all is loaded over the next one.
@@ -36,18 +39,13 @@ public final class Session {
     /// What the reach line says, or is about to.
     @ObservationIgnored private var lost: Reach?
 
-    /// `hues` and `limits` are the made-up factory's.
-    public convenience init(
-        link: any Link, clock: WallClock, hues: [String: Hue] = [:], limits: ReadLimits? = nil
-    ) {
-        self.init(link: link, clock: clock, hues: hues, limits: limits, grace: Self.grace)
+    /// `hues` are the made-up factory's.
+    public convenience init(link: any Link, clock: WallClock, hues: [String: Hue] = [:]) {
+        self.init(link: link, clock: clock, hues: hues, grace: Self.grace)
     }
 
-    init(
-        link: any Link, clock: WallClock, hues: [String: Hue] = [:], limits: ReadLimits? = nil,
-        grace: Duration
-    ) {
-        (self.hues, self.limits) = (hues, limits)
+    init(link: any Link, clock: WallClock, hues: [String: Hue] = [:], grace: Duration) {
+        self.hues = hues
         self.link = link
         self.clock = clock
         self.grace = grace
@@ -110,6 +108,30 @@ public final class Session {
         retry(needs)
         if isOpen {
             await settled()
+        }
+    }
+
+    /// Reads the limits again. Back once that's done, or at once without the
+    /// Mac. A screen that leaves meanwhile doesn't end the read.
+    public func readLimits() async {
+        guard isOpen else { return }
+        let reading = readingLimits ?? Task {
+            await loadLimits()
+            readingLimits = nil
+        }
+        readingLimits = reading
+        await reading.value
+    }
+
+    private func loadLimits() async {
+        do {
+            let read: UsageLimits = try await link.call(.usageLimits, NoParams())
+            // Without it the limits still show, and nothing is said of what
+            // goes on after one.
+            let settings: MacSettings? = try? await link.call(.settingsGet, NoParams())
+            limits = Loaded(value: KnownLimits(read, goesOn: settings?.goOnAfterLimit))
+        } catch {
+            if let words = FactoryStore.words(for: error) { limits.problem = words }
         }
     }
 
@@ -182,7 +204,7 @@ public final class Session {
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
                 stores[factory.id] = FactoryStore(
-                    id: factory.id, link: link, clock: clock, hues: hues, limits: limits)
+                    id: factory.id, link: link, clock: clock, hues: hues)
             }
             stores = stores.filter { id, _ in list.contains { $0.id == id } }
             if shownFactory == nil {
@@ -239,6 +261,7 @@ public final class Session {
     func settled() async {
         await opening?.value
         await following?.value
+        await readingLimits?.value
         for store in stores.values {
             await store.settled()
         }
