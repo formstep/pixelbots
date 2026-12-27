@@ -116,8 +116,9 @@ pub struct Agent {
     pub run: Run,
     pub control: Arc<RunControl>,
     pub loaded: Arc<Loaded>,
-    /// `claude`, or a stand-in for it.
-    pub claude: PathBuf,
+    /// The selected provider's executable.
+    pub program: PathBuf,
+    pub selected_model: Option<String>,
     /// How the run's next session starts: again, once one got going.
     pub start: super::claude::Start,
     /// The number of the reply the run is writing.
@@ -737,8 +738,7 @@ impl Agent {
 
     /// The model the bot runs; `None` is Claude Code's default.
     pub(super) fn model(&self) -> Option<String> {
-        let bot = self.bot().ok()?;
-        context::model(&self.loaded.factory, bot)
+        self.selected_model.clone()
     }
 }
 

@@ -162,12 +162,12 @@ fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
 /// or when this is dropped, as when forged stops.
 #[derive(Debug)]
 pub struct Process {
-    child: Child,
+    pub(super) child: Child,
     group: u32,
 }
 
 impl Process {
-    fn of(child: Child) -> io::Result<Self> {
+    pub(super) fn of(child: Child) -> io::Result<Self> {
         let group = child
             .id()
             .ok_or_else(|| io::Error::other("claude has no process id"))?;

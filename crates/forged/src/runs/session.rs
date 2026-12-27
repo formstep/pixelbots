@@ -49,7 +49,7 @@ const ANNOUNCED: Duration = Duration::from_secs(10);
 
 /// A session and what it told so far, while one of its calls is taken.
 struct Held<'a> {
-    session: &'a mut claude::Session,
+    session: &'a mut super::codex::Session,
     calls: &'a mut Calls,
     seen: &'a mut Seen,
 }
@@ -151,7 +151,14 @@ impl Agent {
     /// Start or resume the run's session and follow it to its end.
     async fn session(&mut self) -> Result<Ended, StoreError> {
         let start = self.start.clone();
+        let model = self.model();
+        let codex = crate::models::codex(model.as_deref());
         let message = match &start {
+            Start::Resume(_) if codex => format!(
+                "{}\n{}",
+                self.seed_message(),
+                resume_note(&self.unseen_results())
+            ),
             Start::Resume(_) => {
                 let note = resume_note(&self.unseen_results());
                 self.journal(ChatMessage::user(note.clone())).await?;
@@ -159,7 +166,6 @@ impl Agent {
             }
             Start::New(_) => self.seed_message(),
         };
-        let model = self.model();
         let mut seen = Seen {
             turn: Some(self.start_turn().await?),
             ..Seen::default()
@@ -171,7 +177,7 @@ impl Agent {
             .sessions
             .open(Link {
                 run_id: self.run.id.clone(),
-                calls: sender,
+                calls: sender.clone(),
             })
             .map_err(|e| StoreError::Conflict(format!("a session can't be opened: {e}")))?;
         let dir = self.session_dir();
@@ -179,7 +185,7 @@ impl Agent {
         let login = self.daemon.login_env().await;
         let launch = Launch {
             surroundings: Surroundings {
-                program: &self.claude,
+                program: &self.program,
                 dir: &dir,
                 login: &login,
                 extra_env: &self.daemon.cfg.session_env,
@@ -193,14 +199,20 @@ impl Agent {
             message: &message,
         };
         seen.starting = Some(Starting::now());
-        let mut session = match claude::Session::start(&launch) {
+        let tools = if codex {
+            self.tool_infos().await?
+        } else {
+            Vec::new()
+        };
+        let mut session = match super::codex::Session::start(&launch, sender, tools) {
             Ok(s) => s,
             Err(e) => {
                 return Ok(Ended::Run(End::Failed {
                     step: seen.turn,
                     why: format!(
-                        "Claude Code can't be started ({}): {e}",
-                        self.claude.display()
+                        "{} can't be started ({}): {e}",
+                        if codex { "Codex" } else { "Claude Code" },
+                        self.program.display()
                     ),
                 }));
             }
@@ -249,7 +261,7 @@ impl Agent {
     /// output ended without a result.
     async fn follow(
         &mut self,
-        session: &mut claude::Session,
+        session: &mut super::codex::Session,
         calls: &mut Calls,
         seen: &mut Seen,
     ) -> Result<Option<End>, StoreError> {
@@ -581,7 +593,15 @@ impl Agent {
     /// never starts another. Journaled before what it told is acted on, so
     /// no words or calls of a session are known without it.
     async fn got_going(&mut self) -> Result<(), StoreError> {
-        let Start::New(session) = &self.start else {
+        let marker = Start::New("codex".into());
+        let start = if crate::models::codex(self.selected_model.as_deref())
+            && self.start != Start::Resume("codex".into())
+        {
+            &marker
+        } else {
+            &self.start
+        };
+        let Start::New(session) = start else {
             return Ok(());
         };
         let (run_id, session) = (self.run.id.clone(), session.clone());
@@ -599,6 +619,7 @@ impl Agent {
             self.has_started(starting).await?;
         }
         match event {
+            Event::Isolated => seen.checked = true,
             Event::Init(has) => {
                 if let Err(why) = has.only_forges() {
                     return Ok(Some(End::Failed {
@@ -611,7 +632,9 @@ impl Agent {
             Event::Delta(text) => self.forward(text),
             Event::Spent { id, usage } => {
                 if let Some(id) = id.or_else(|| seen.message.clone()) {
-                    self.next_message(seen, &id).await?;
+                    if !crate::models::codex(self.selected_model.as_deref()) {
+                        self.next_message(seen, &id).await?;
+                    }
                     self.spent(seen, id, usage).await?;
                 }
             }
@@ -665,7 +688,9 @@ impl Agent {
                     self.wait_for_limit(limit).await?;
                     return Ok(Some(End::Waiting));
                 }
-                let why = if text.is_empty() {
+                let why = if crate::models::codex(self.selected_model.as_deref()) {
+                    text
+                } else if text.is_empty() {
                     "Claude Code reported an error".into()
                 } else {
                     format!("Claude Code: {text}")
@@ -722,7 +747,12 @@ impl Agent {
     /// A model turn's step: the session runs the model.
     async fn start_turn(&self) -> Result<i64, StoreError> {
         let summary = format!(
-            "Claude Code ({})",
+            "{} ({})",
+            if crate::models::codex(self.selected_model.as_deref()) {
+                "Codex"
+            } else {
+                "Claude Code"
+            },
             self.model().as_deref().unwrap_or("its default model")
         );
         let run_id = self.run.id.clone();

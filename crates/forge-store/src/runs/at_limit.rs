@@ -83,6 +83,19 @@ fn asks_you(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
     Ok(run)
 }
 
+/// An explicit resume on Codex need not wait for Claude's reset.
+/// Consume the same timer atomically so it cannot start a second run.
+pub fn resume_on_codex(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
+    if let Some((_, at)) = waiting_for_reset(tx.conn())?
+        .into_iter()
+        .find(|(run, _)| run == id)
+        && let Some(run) = has_reset(tx, id, at, AfterReset::GoesOn)?
+    {
+        return Ok(run);
+    }
+    resume(tx, id)
+}
+
 /// Queue a run that goes on by your word: an interrupted or suspended one,
 /// or one that asks whether it may since your limit has reset.
 pub fn resume(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
@@ -153,6 +166,23 @@ mod tests {
             assert_eq!(last.data["wait_reason"], serde_json::json!(stood.1));
         }
         assert_eq!(store.read(waiting_for_reset).await.unwrap(), []);
+    }
+
+    #[tokio::test]
+    async fn changing_provider_consumes_only_the_named_quota_wait_once() {
+        let (_dir, store) = store().await;
+        store
+            .write(5, |tx| {
+                at_limit(tx, "a", 100)?;
+                at_limit(tx, "b", 100)?;
+                assert_eq!(stands(&resume_on_codex(tx, "a")?), QUEUED);
+                resume_on_codex(tx, "a").unwrap_err();
+                assert_eq!(has_reset(tx, "a", 100, AfterReset::GoesOn)?, None);
+                assert_eq!(waiting_for_reset(tx.conn())?, [("b".into(), 100)]);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     /// The reset it waited for before isn't the one it waits for now.

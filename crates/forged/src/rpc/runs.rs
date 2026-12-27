@@ -90,8 +90,17 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let id = find(&host, p.run).await?.id;
+    let model = crate::models::choice(daemon, &host.id, None)
+        .await
+        .map_err(|e| Failure::internal(e.to_string()))?;
     let queued = host
-        .write(daemon.now_ms(), move |tx| at_limit::resume(tx, &id))
+        .write(daemon.now_ms(), move |tx| {
+            if crate::models::codex(model.as_deref()) {
+                at_limit::resume_on_codex(tx, &id)
+            } else {
+                at_limit::resume(tx, &id)
+            }
+        })
         .await?;
     crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), queued.clone());
     Ok(run_summary(&queued))

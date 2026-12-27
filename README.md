@@ -5,8 +5,24 @@ A team of AI bots for your code, in your terminal.
 ## Getting started
 
 You need a Mac, [Rust](https://rustup.rs), Apple's command line tools (`xcode-select --install`),
-and [Claude Code](https://code.claude.com) signed in: run `claude` once if you haven't. The bots run
-on your Claude subscription.
+and a signed-in CLI. Forge defaults to [Claude Code](https://code.claude.com).
+For Codex, put `codex` on your login PATH and sign in with ChatGPT using `codex login`.
+The dogfood build uses isolated dynamic tools in Codex CLI 0.180.0.
+
+After setting up a factory, send one of these messages in the terminal or iPhone chat.
+From the command line use `forge say ':model'` or quote any command below the same way.
+
+| Chat message | Effect |
+| --- | --- |
+| `:model` | Show the factory's selection on this Mac |
+| `:model codex gpt-6.1-sol` | Use GPT-6.1 Sol through Codex |
+| `:model claude sonnet` | Use Sonnet through Claude Code |
+| `:model default` | Restore the factory and bot settings for Claude Code |
+
+The selection persists across restarts and applies to every bot on its next run or resume.
+Running sessions keep their model. Switching starts no bot. After switching to Codex,
+use `forge run resume NUMBER` for each run paused at Claude's usage limit.
+The Claude usage meter still reports Claude's limits.
 
 ### 1. Install
 
