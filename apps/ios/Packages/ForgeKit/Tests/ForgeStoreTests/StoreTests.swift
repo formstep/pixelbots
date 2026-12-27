@@ -199,13 +199,17 @@ import Testing
                 "project.list acme",
             ]
         ),
-        ("card.moved", "card:40", ["board.show acme checkout", "card.show acme", "project.list acme"]),
-        ("card.moved", "card:83", ["board.show acme shop", "project.list acme"]),
+        // A run says its card's title, which may be another now.
+        (
+            "card.changed", "card:40",
+            ["board.show acme checkout", "card.show acme", "project.list acme", "run.list acme"]
+        ),
+        ("card.moved", "card:83", ["board.show acme shop", "project.list acme", "run.list acme"]),
         (
             "card.created", "card:120",
             [
                 "board.list acme", "board.show acme checkout", "board.show acme shop",
-                "project.list acme",
+                "project.list acme", "run.list acme",
             ]
         ),
         ("project.changed", "factory", ["board.list acme", "project.list acme"]),
@@ -278,7 +282,8 @@ import Testing
     @Test func whatNoScreenHasShownIsntAskedFor() async throws {
         let world = try await World.open()
         #expect(try await world.happen("routine.fired", "routine:x") == [])
-        #expect(try await world.happen("card.moved", "card:40") == ["project.list acme"])
+        #expect(
+            try await world.happen("card.moved", "card:40") == ["project.list acme", "run.list acme"])
     }
 
     @Test func aFactoryThatIsntShownOnlyKeepsItsAsks() async throws {
@@ -523,6 +528,23 @@ import Testing
         _ = world.link.asked()
         await world.session.readLimits()
         #expect(world.link.asked() == [] && world.session.limits.problem == nil)
+    }
+
+    /// Neither waits for the other, and the list is back once both are read.
+    @Test func pullingDownReadsThemWithTheRest() async throws {
+        let world = try await World.open()
+        world.link.hold(.usageLimits)
+        var isBack = false
+        let pull = Task {
+            await world.session.pull([.usage], alsoReads: world.session.readLimits)
+            isBack = true
+        }
+        try await world.until { world.link.isHolding }
+        try await world.until { (try? world.acme.usage.value) != nil }
+        #expect(!isBack)
+        world.link.letGo()
+        await pull.value
+        #expect(world.session.limits.value != nil)
     }
 
     /// A screen that leaves takes no read with it.

@@ -543,12 +543,7 @@ struct ChatScreen: View {
 
     /// Whether its bot is done with it, and it's yours to look at.
     private var state: Writing.Card {
-        guard let card = card?.card else { return .open }
-        if card.standing == .known(.didntComeIn) { return .missed }
-        if asksIfDone != nil { return .finished }
-        let runs = card.run.map { [.known(.queued), .known(.running), .known(.waiting)].contains($0.status) }
-        let isPast = [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
-        return runs != true && isPast ? .finished : .open
+        card?.card.writing(isAsked: asksIfDone != nil) ?? .open
     }
 
     private var hint: Hint? {

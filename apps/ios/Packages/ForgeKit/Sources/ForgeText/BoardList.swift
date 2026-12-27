@@ -57,7 +57,11 @@ extension CardInfo {
         case .known(.asksYou), .known(.finished), .known(.didntComeIn), .known(.canGoOn),
             .known(.notStarting):
             true
-        default: false
+        case nil, .known(.queued), .known(.working), .known(.waitsForClaude), .known(.failed),
+            .known(.stopped), .known(.notStarted), .known(.paused), .known(.interrupted),
+            .known(.waitsForCards), .known(.needsABot), .known(.onNoBranch), .known(.comingIn),
+            .other:
+            false
         }
     }
 

@@ -1220,7 +1220,7 @@ of `ForgeWire`'s types, and says so when the app can't read one.
   | `message.` | the newest page of that chat (`channel.history`), if it's open; else it marks the chat as having something new. `project.list`, if it's a quiet project's: it's one no more |
   | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)); `board.show` and `card.show` of what's on screen, which may stand otherwise. Any other board or card is asked for again once it's shown |
   | `approval.` | `approval.list` and `project.list`, whose `waits` it changes; `board.show` and `card.show` as for `run.`: "didn't come in" ends with such an event alone |
-  | `card.` | `board.show` of that card's project; `project.list`, whose `open` it changes; `card.show` if that card is on screen |
+  | `card.` | `board.show` of that card's project; `project.list`, whose `open` it changes; `run.list`, whose `card_title` it may change; `card.show` if that card is on screen |
   | `project.` | `project.list` and `board.list`. R§5.6 doesn't send a phone these yet: until it does, a new project shows with the next of the others |
   | `routine.` | `routine.list` |
   | `artifact.` | nothing yet |

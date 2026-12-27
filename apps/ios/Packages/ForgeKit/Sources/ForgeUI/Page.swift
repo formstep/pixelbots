@@ -69,10 +69,7 @@ struct Page<Name: View, Content: View>: View {
             }
             .animation(Motion.fade, value: isRead)
         }
-        .refreshable {
-            await alsoReads?()
-            await session.pull(needs)
-        }
+        .refreshable { await session.pull(needs, alsoReads: alsoReads) }
         .modifier(KeptUp(store: store, needs: needs))
     }
 

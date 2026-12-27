@@ -48,7 +48,25 @@ public enum Writing: Hashable, Sendable {
         case finished
         /// Finished, and its work didn't come in, twice in a row.
         case missed
+    }
+}
 
+extension CardInfo {
+    /// What writing to it does. `isAsked` is whether Forge's question if it's
+    /// done waits: what you write answers that. Its column tells only where
+    /// forged says nothing more of it.
+    public func writing(isAsked: Bool) -> Writing.Card {
+        switch standing {
+        case .known(.didntComeIn): .missed
+        case _ where isAsked: .finished
+        case .known(.finished): .finished
+        case nil: [.known(.review), .known(.done)].contains(shownIn.actsAs) ? .finished : .open
+        case .known(.queued), .known(.working), .known(.asksYou), .known(.canGoOn),
+            .known(.waitsForClaude), .known(.notStarting), .known(.failed), .known(.stopped),
+            .known(.notStarted), .known(.paused), .known(.interrupted), .known(.waitsForCards),
+            .known(.needsABot), .known(.onNoBranch), .known(.comingIn), .other:
+            .open
+        }
     }
 }
 

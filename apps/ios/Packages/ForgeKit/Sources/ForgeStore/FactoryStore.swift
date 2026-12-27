@@ -305,8 +305,9 @@ public final class FactoryStore: Identifiable {
             .union(wakes ? [.projects] : []).union(writing.map { .run($0.number) })
     }
 
+    /// A run says its card's title, which may be another now.
     private func changed(card number: Int?) -> Set<Need> {
-        boards(ofCard: number).union([.projects]).union(number.map { [.card($0)] } ?? [])
+        boards(ofCard: number).union([.projects, .runs]).union(number.map { [.card($0)] } ?? [])
     }
 
     /// A card on no board this phone has read is new, or was moved: which

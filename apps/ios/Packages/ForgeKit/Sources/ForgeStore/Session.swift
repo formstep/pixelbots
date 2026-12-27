@@ -103,12 +103,17 @@ public final class Session {
         }
     }
 
-    /// A list was pulled down. Back once it's read.
-    public func pull(_ needs: Set<Need>) async {
+    /// A list was pulled down. Back once it's read, with what the screen
+    /// `alsoReads` at the same time.
+    public func pull(
+        _ needs: Set<Need>, alsoReads: (@MainActor () async -> Void)? = nil
+    ) async {
+        async let also: Void? = alsoReads?()
         retry(needs)
         if isOpen {
             await settled()
         }
+        _ = await also
     }
 
     /// Reads the limits again. Back once that's done, or at once without the
