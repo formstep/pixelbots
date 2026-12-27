@@ -349,9 +349,9 @@ Then:
 
 - [ ] I3: asks, on the made-up factory
 - [ ] I9 with R9: signed answers, and the Mac's switch
-- [ ] R6: `ask_you`, a bot's question to you, answered on the phone too. Built on the Mac (#211): the tool,
-  `question.answer`, the card and `forge approval answer`; missing: answering from the fake phone, which
-  needs R3 and R5. `scripts/asks_you.py` plays a bot that asks
+- [x] R6: `ask_you`, a bot's question to you, on the Mac (#211): the tool, `question.answer`, the card and
+  `forge approval answer`. Answering one from the fake phone is #212's, with R9. `scripts/asks_you.py`
+  plays a bot that asks
 - [ ] I11 with R11: notifications
 - [ ] I10: the rest of what's kept, Forget
 
