@@ -5,7 +5,8 @@
 use crate::after_limit;
 use crate::host::post_limit;
 use crate::runs::agent::Agent;
-use forge_store::runs::at_limit;
+use forge_store::messages::LimitTold;
+use forge_store::runs::{Run, at_limit};
 use forge_store::{Connection, StoreError, messages};
 use std::collections::HashMap;
 
@@ -58,11 +59,34 @@ pub fn said_resets(conn: &Connection) -> Result<HashMap<String, i64>, StoreError
     let mut resets = HashMap::new();
     for (run, over_at_ms) in at_limit::waiting_for_reset(conn)? {
         let told = messages::limit_told(conn, &run)?;
-        if let Some(at_ms) = told.and_then(|told| said_reset(told, over_at_ms)) {
+        if let Some(at_ms) = told.and_then(|told| said_reset(told.resets_at_ms, over_at_ms)) {
             resets.insert(run, at_ms);
         }
     }
     Ok(resets)
+}
+
+/// The runs that ask whether they may go on, each with the time from which
+/// on a word that your limit has reset is about its limit too.
+pub fn asking(conn: &Connection) -> Result<Vec<(Run, i64)>, StoreError> {
+    let asks = at_limit::that_ask(conn)?.into_iter();
+    let since = asks.map(|run| {
+        let told = messages::limit_told(conn, &run.id)?;
+        let from_ms = told.map_or(run.updated_at_ms, told_from);
+        Ok((run, from_ms))
+    });
+    since.collect()
+}
+
+/// From its reset on, such a word is about the limit `told` is of. If Claude
+/// Code didn't say when that is, from when it was reached: runs that try
+/// again an hour after each stopped are stopped by the same one.
+fn told_from(told: LimitTold) -> i64 {
+    if told.resets_at_ms == told.at_ms + UNSAID_MS {
+        told.at_ms
+    } else {
+        told.resets_at_ms
+    }
 }
 
 impl Agent {

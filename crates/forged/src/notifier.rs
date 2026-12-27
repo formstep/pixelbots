@@ -4,13 +4,17 @@
 //!
 //! The asks are read from the event log, whose place is kept once you were
 //! told: an ask made as forged stopped is told of when it's back, if it's
-//! still open.
+//! still open. Runs that ask since your Claude limit has reset are told of
+//! together, by `reset`.
+
+mod reset;
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::notify::Notice;
 use forge_core::approval::{ApprovalStatus, Ask};
 use forge_store::{StoreError, approvals, events, runs, workflow_runs};
+use reset::Resets;
 use std::sync::Arc;
 
 /// The notifier's place in the event log.
@@ -26,12 +30,16 @@ const ASKS: u32 = 1000;
 pub async fn keep_telling(daemon: Arc<Daemon>) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut resets = Resets::open(&daemon.cfg.data_dir);
     while !daemon.is_draining() {
         ticks.tick().await;
         for host in daemon.hosts() {
             if let Err(e) = look(&daemon, &host).await {
                 tracing::error!(factory = %host.id, error = %e, "asks can't be told of");
             }
+        }
+        if let Err(e) = resets.look(&daemon).await {
+            tracing::error!(error = %e, "a reset of your limit can't be told of");
         }
     }
 }
