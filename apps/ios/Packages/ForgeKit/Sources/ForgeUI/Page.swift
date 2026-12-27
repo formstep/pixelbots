@@ -19,8 +19,8 @@ struct Page<Name: View, Content: View>: View {
     let isRead: Bool
     /// Set while the prompt stands on the keyboard.
     @Binding var isWriting: Bool
-    /// Set while the list is scrolled to its end.
-    @Binding var isAtEnd: Bool
+    /// Set while the list is scrolled to its end, where a screen asks for it.
+    let isAtEnd: Binding<Bool>?
     /// What stands over a failure: the page's name, or a project's head.
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
@@ -28,7 +28,7 @@ struct Page<Name: View, Content: View>: View {
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
         writer: Writer? = nil, problems: [String?], isRead: Bool,
-        isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool> = .constant(false),
+        isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool>? = nil,
         @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
     ) {
@@ -37,7 +37,7 @@ struct Page<Name: View, Content: View>: View {
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         _isWriting = isWriting
-        _isAtEnd = isAtEnd
+        self.isAtEnd = isAtEnd
         self.name = name
         self.content = content
     }
@@ -47,7 +47,7 @@ struct Page<Name: View, Content: View>: View {
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
             Scrolling(
                 session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
-                isAtEnd: $isAtEnd
+                isAtEnd: isAtEnd
             ) {
                 name(seen)
                 if let problem {
@@ -112,7 +112,7 @@ struct Scrolling<Content: View>: View {
     let hint: Hint?
     var writer: Writer?
     var isWriting: Binding<Bool> = .constant(false)
-    var isAtEnd: Binding<Bool> = .constant(false)
+    var isAtEnd: Binding<Bool>?
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
@@ -142,9 +142,14 @@ struct Scrolling<Content: View>: View {
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
-        // All of it in one: of several changes in a frame SwiftUI drops some,
-        // and a value of its own that then stays the same is never told again.
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { stands($1) }
+        // Told only of what this screen uses: with each more it's told of, a
+        // draft in the prompt keeps the height of another text size more often.
+        .onScrollGeometryChange(for: Stands.self) { [asks = isAtEnd != nil] in
+            Stands(faded: $0.faded, isAtEnd: asks && $0.isScrolledToEnd)
+        } action: { old, now in
+            faded = now.faded
+            if old.isAtEnd != now.isAtEnd { isAtEnd?.wrappedValue = now.isAtEnd }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             TopEdge(faded: faded) {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
@@ -161,10 +166,10 @@ struct Scrolling<Content: View>: View {
         }
     }
 
-    /// Told at each step of a scroll, so it writes only what's new.
-    private func stands(_ now: ScrollGeometry) {
-        if faded != now.faded { faded = now.faded }
-        if isAtEnd.wrappedValue != now.isScrolledToEnd { isAtEnd.wrappedValue = now.isScrolledToEnd }
+    /// Where the list stands, as far as anything is drawn by it.
+    private struct Stands: Equatable {
+        let faded: CGFloat
+        let isAtEnd: Bool
     }
 
     @ViewBuilder private var reach: some View {
