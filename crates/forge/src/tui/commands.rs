@@ -203,9 +203,9 @@ pub const COMMANDS: &[Command] = &[
         name: "resume",
         also: &[],
         args: Args::May("run"),
-        about: "resume a stopped run, or the one stopped here",
+        about: "resume a stopped run, or one at a limit",
         group: Group::Runs,
-        offers: Some(completion::interrupted_runs),
+        offers: Some(completion::resumable_runs),
         run: |app, args| match args {
             [] => Ok(app.resume_here()),
             _ => on_run(args, Request::Resume),

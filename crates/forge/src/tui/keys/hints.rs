@@ -23,6 +23,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
+use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{card_of, clean, place};
 use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
 
@@ -510,11 +511,21 @@ fn runs(app: &App) -> Vec<Hint> {
         keys.push(Hint::new("pgup/pgdn", "steps"));
     }
     keys.push(hint::to_prompt(app));
-    match app.selected_run().map(|run| run.status) {
-        Some(RunStatus::Interrupted) => {
+    match app.selected_run().map(|run| (run.status, run.wait_reason)) {
+        Some((RunStatus::Interrupted, _)) => {
             keys.extend(fixed(&[("r", "resume"), ("d", "discard")]));
         }
-        Some(status) if status.is_active() => keys.push(Hint::new("^c", "stop")),
+        // Both outlast the keys that only move, beside a footer that says
+        // you're at the limit.
+        Some((status, wait)) if waits_for_claude(status, wait) => {
+            let both = fixed(&[("r", "go on now"), ("^c", "stop")]).into_iter();
+            keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
+        }
+        Some((status, wait)) if asks_to_go_on(status, wait) => {
+            let both = fixed(&[("r", "go on"), ("^c", "stop")]).into_iter();
+            keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
+        }
+        Some((status, _)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
         _ => {}
     }
     keys.push(Hint::new("esc", app.factory.back.name()));
@@ -662,7 +673,7 @@ fn answers(ask: &Ask) -> Vec<Hint> {
 mod tests {
     use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::tests::{hint_line, run, with_bots};
-    use forge_proto::RunStatus;
+    use forge_proto::{RunStatus, RunSummary, WaitReason};
 
     #[test]
     fn stopping_a_run_is_offered_only_while_one_runs_here() {
@@ -704,19 +715,29 @@ mod tests {
 
     #[test]
     fn a_run_offers_only_the_keys_its_state_takes() {
+        use WaitReason::{GoOn, Permission, Provider};
         let mut app = with_bots();
         app.open_part(Part::Runs);
         let interrupted = "r resume · d discard · ";
-        for (status, keys) in [
-            (RunStatus::Interrupted, interrupted),
-            (RunStatus::Running, "^c stop · "),
-            (RunStatus::Waiting, "^c stop · "),
-            (RunStatus::Completed, ""),
-            (RunStatus::Failed, ""),
+        for (status, wait_reason, keys) in [
+            (RunStatus::Interrupted, None, interrupted),
+            (RunStatus::Running, None, "^c stop · "),
+            (RunStatus::Waiting, Some(Permission), "^c stop · "),
+            (
+                RunStatus::Waiting,
+                Some(Provider),
+                "r go on now · ^c stop · ",
+            ),
+            (RunStatus::Waiting, Some(GoOn), "r go on · ^c stop · "),
+            (RunStatus::Completed, None, ""),
+            (RunStatus::Failed, None, ""),
         ] {
-            app.update(Msg::Runs(vec![run(1, "all", status)]));
+            app.update(Msg::Runs(vec![RunSummary {
+                wait_reason,
+                ..run(1, "all", status)
+            }]));
             let all = format!("↑/↓ run · tab ask · {keys}esc activity");
-            assert_eq!(hint_line(&app), all, "{status:?}");
+            assert_eq!(hint_line(&app), all, "{status:?} {wait_reason:?}");
         }
     }
 
