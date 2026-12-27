@@ -36,8 +36,6 @@ public enum Need: Hashable, Sendable {
 @MainActor @Observable
 public final class FactoryStore: Identifiable {
     public nonisolated let id: String
-    /// A made-up factory's own, by bot. A real one's are the Mac's.
-    private let hues: [String: Hue]
 
     public private(set) var bots = Loaded<[BotInfo]>()
     /// The oldest first, as forged lists them.
@@ -86,9 +84,8 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock, hues: [String: Hue] = [:]) {
+    init(id: String, link: any Link, clock: WallClock) {
         self.id = id
-        self.hues = hues
         self.link = link
         self.clock = clock
     }
@@ -166,7 +163,16 @@ public final class FactoryStore: Identifiable {
 
     /// What its bots look like.
     public var looks: Looks {
-        Looks(bots: (bots.value ?? []).map(\.id), hues: hues)
+        Looks(bots.value ?? [])
+    }
+
+    /// Whether any run of a bot's works. Its own standing is its newest
+    /// run's, which may be queued behind the one that works: it says so only
+    /// where that run isn't listed, as before the runs are read.
+    public func works(_ bot: BotInfo) -> Bool {
+        let isListed = run(of: bot) != nil
+        return (runs.value ?? []).contains { $0.bot == bot.id && $0.standing == .known(.working) }
+            || !isListed && bot.standing == .known(.working)
     }
 
     /// Whether a bot is at work on another run than this one.

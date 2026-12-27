@@ -11,10 +11,16 @@ extension Pictures {
     /// docs/design/ios/bots-states.html: each bot by what it works on, in
     /// every state there is.
     @Test func theBotsInEveryState() async throws {
+        // As docs/design/ios/bots-states.html has them.
+        let faces = [
+            "lead": (9, 0), "developer": (3, 4), "mobile": (10, 2), "qa": (5, 3), "reviewer": (2, 5),
+            "designer": (4, 1), "writer": (8, 7), "support": (11, 10), "retro-bot": (6, 9),
+        ]
         let bot = { (id: String, does: String, standing: String?, run: Int?) in
-            """
+            let (shape, hue) = faces[id] ?? (0, 0)
+            return """
             {"id": "\(id)", "name": "\(id)", "description": "\(does)",
-             "standing": \(standing.map { "\"\($0)\"" } ?? "null"),
+             "face": {"shape": \(shape), "hue": \(hue)}, "standing": \(standing.map { "\"\($0)\"" } ?? "null"),
              "run": \(run.map { "\($0)" } ?? "null"), "notes": 0}
             """
         }

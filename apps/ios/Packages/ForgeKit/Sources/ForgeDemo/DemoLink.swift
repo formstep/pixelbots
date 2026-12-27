@@ -24,12 +24,6 @@ public final class DemoLink: Link {
     private let pace: Duration
     private let clock: WallClock
 
-    /// Its bots' hues in the mockups. A real factory's are the terminal's.
-    public static let hues: [String: Hue] = [
-        "lead": .orchid, "developer": .teal, "mobile": .lime, "qa": .violet, "reviewer": .rose,
-        "designer": .sky,
-    ]
-
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
     /// The newest event before the phone first came.

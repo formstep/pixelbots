@@ -8,10 +8,17 @@ public struct FactorySummary: Decodable, Hashable, Sendable {
     public var problem: String?
 }
 
+/// Which face a bot has, by number. The Mac picks it.
+public struct Face: Decodable, Hashable, Sendable {
+    public var shape: UInt
+    public var hue: UInt
+}
+
 public struct BotInfo: Decodable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var description: String
+    public var face: Face
     /// None when it's idle.
     public var standing: Word<Stands>?
     /// The number of its newest open run.

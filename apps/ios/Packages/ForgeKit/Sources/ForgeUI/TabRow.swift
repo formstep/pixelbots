@@ -100,7 +100,8 @@ struct TabRow: View {
         if let symbol = tab.symbol(isChosen: isChosen) {
             symbol.drawn(Fixed.tabSymbol).fixedSize()
         } else {
-            FacePixels(pixels: .ofBots, pixel: Pixel.tab).fixedSize()
+            // The same in every factory, whoever has it there.
+            FacePixels(pixels: FaceShape.cat.pixels(), pixel: Pixel.tab).fixedSize()
         }
     }
 }

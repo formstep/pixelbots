@@ -21,29 +21,3 @@ import Testing
         #expect(scalars(inALine(given.text)) == scalars(given.in_a_line))
     }
 }
-
-private struct SparksFixture: Decodable {
-    struct Bot: Decodable {
-        var bot, center: String
-        var hue: Int
-    }
-    var teams: [[Bot]]
-
-    static func read() throws -> SparksFixture {
-        try Repository.json(SparksFixture.self, "crates/forge/tests/phone/sparks.json")
-    }
-}
-
-@Test func eachBotHasTheSparkAndHueItHasOnTheMac() throws {
-    let fixture = try SparksFixture.read()
-    #expect(fixture.teams.count == 5)
-    for team in fixture.teams {
-        let sparks = Sparks(bots: team.map(\.bot))
-        for bot in team {
-            let look = try #require(sparks[bot.bot])
-            #expect(String(look.center) == bot.center, "\(bot.bot)")
-            #expect(look.hue.rawValue == bot.hue, "\(bot.bot)")
-        }
-        #expect(sparks["ghost"] == nil)
-    }
-}

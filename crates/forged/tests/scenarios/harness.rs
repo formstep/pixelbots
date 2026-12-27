@@ -587,7 +587,7 @@ pub fn alive(pid: &str) -> bool {
 
 /// The worktree of `project`'s only workflow run, once it's made.
 pub fn worktree_made(project: &Path) -> Option<PathBuf> {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
+    let listed = forge_testkit::git::worktrees(project)?;
     let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
     at.find(|p| p.contains("/worktrees/")).map(Into::into)
 }

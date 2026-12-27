@@ -2,54 +2,101 @@ import Repository
 import Testing
 
 @testable import ForgeText
+@testable import ForgeWire
 
-/// The placeholders are the mockups' (docs/design/ios/ios.css): each pixel of
-/// theirs is one here, and none more.
-@Test func eachPlaceholderIsTheStylesheets() throws {
+/// The terminal's outlines, six pixels wide: a top and feet. The phone's are
+/// the same, eight wide, with one more row over the eyes.
+private let inTheTerminal: [(shape: FaceShape, top: String, feet: String)] = [
+    (.robot, "######", "##..##"), (.hound, "#....#", "##..##"), (.mouse, "##..##", ".#..#."),
+    (.cat, "#....#", ".####."), (.block, "######", ".####."), (.squid, ".####.", "#....#"),
+    (.bear, "##..##", "######"), (.fox, "##..##", "..##.."), (.chick, ".####.", ".#..#."),
+    (.dome, ".####.", "######"), (.bug, ".#..#.", ".####."), (.beetle, ".#..#.", "##..##"),
+]
+
+private let tops = [
+    "######": ["........", "########"], ".####.": ["..####..", ".######."],
+    "##..##": ["##....##", "##....##"], "#....#": ["#......#", "##....##"],
+    ".#..#.": [".#....#.", ".#....#."],
+]
+
+private let feet = [
+    "######": "########", ".####.": ".######.", "##..##": "##....##", "#....#": "#......#",
+    ".#..#.": ".#....#.", "..##..": "...##...",
+]
+
+private func written(_ pixels: Pixels) -> [String] {
+    pixels.rows.map { String($0.map { $0 ? "#" : "." }) }
+}
+
+@Test func eachShapeIsTheTerminals() {
+    #expect(inTheTerminal.map(\.shape) == FaceShape.allCases)
+    for (shape, top, foot) in inTheTerminal {
+        let head = (tops[top] ?? []) + ["########"]
+        let under = ["########", feet[foot] ?? ""]
+        for (eyes, row) in [
+            (Eyes.open, "##.##.##"), (.leftClosed, "#####.##"), (.rightClosed, "##.#####"),
+        ] {
+            #expect(written(shape.pixels(eyes)) == head + [row, row] + under, "\(shape), \(eyes)")
+        }
+    }
+    #expect(Set(FaceShape.allCases.map { $0.pixels() }).count == 12)
+}
+
+/// The numbers are forged's: it says in crates/forge-proto which is which.
+@Test func theNumbersAreForgeds() throws {
+    let source = try Repository.text("crates/forge-proto/src/methods.rs")
+    let start = try #require(source.range(of: "pub struct Face {"))
+    let fields = source[start.upperBound...].prefix { $0 != "}" }.replacing("///", with: " ")
+    let lists = fields.matches(of: /0 to 11:([^.]+)\./).map {
+        $0.1.split { !$0.isLetter }.map(String.init)
+    }
+    #expect(lists == [FaceShape.allCases.map { "\($0)" }, Hue.allCases.map { "\($0)" }])
+}
+
+@Test func aNumberFromANewerForgeIsTakenModulo() {
+    #expect(Look(Face(shape: 3, hue: 4)) == Look(shape: .cat, hue: .lime))
+    #expect(Look(Face(shape: 11, hue: 11)) == Look(shape: .beetle, hue: .lilac))
+    #expect(Look(Face(shape: 12, hue: 25)) == Look(shape: .robot, hue: .violet))
+    #expect(Look(Face(shape: .max, hue: .max)) == Look(shape: .cat, hue: .rose))
+}
+
+@Test func aBotHasTheFaceTheMacSends() {
+    let bot = { (id: String, shape: UInt, hue: UInt) in
+        BotInfo(id: id, name: id, description: "", face: Face(shape: shape, hue: hue))
+    }
+    let looks = Looks([bot("lead", 9, 8), bot("qa", 9, 8)])
+    #expect(looks["lead"] == Look(shape: .dome, hue: .straw))
+    #expect(looks["qa"] == looks["lead"], "it isn't the phone's to tell them apart")
+    #expect(looks["ghost"] == nil)
+}
+
+/// The mockups show the faces the made-up factory sends.
+@Test func theMockupsHaveTheMadeUpFactorysFaces() throws {
+    struct Factory: Decodable {
+        struct Bot: Decodable {
+            struct Face: Decodable { var shape, hue: UInt }
+            var id: String
+            var face: Face
+        }
+        var bots: [Bot]
+        enum CodingKeys: String, CodingKey { case bots = "bot.list" }
+    }
+    let acme = try Repository.json(
+        Factory.self, "apps/ios/Packages/ForgeKit/Sources/ForgeDemo/Factories/acme.json")
     let css = try Repository.text("docs/design/ios/ios.css")
-    let inCss = css.matches(of: /\n\.f-([a-z-]+) \{[^}]* d='([^']+)'/)
-    #expect(Set(inCss.map { String($0.1) }) == Set(Pixels.known.map(\.bot)))
-    for found in inCss {
+    let page = try Repository.text("docs/design/ios/bots.html")
+    #expect(acme.bots.count == 6)
+    for bot in acme.bots {
+        let look = Look(Face(shape: bot.face.shape, hue: bot.face.hue))
+        #expect(page.contains("face f-\(bot.id) bot-\(look.hue)\""), "\(bot.id)")
+        let start = try #require(css.range(of: "\n.f-\(bot.id) {"))
+        let rule = css[start.upperBound...].prefix { $0 != "}" }
         var drawn = [[Bool]](
             repeating: [Bool](repeating: false, count: Pixels.width), count: Pixels.height)
-        for run in found.2.matches(of: /M(\d)\s?(\d)h(\d)v1h-\d+z/) {
+        for run in rule.matches(of: /M(\d) (\d)h(\d)v1h-\d+z/) {
             guard let x = Int(run.1), let y = Int(run.2), let wide = Int(run.3) else { continue }
             for at in x..<(x + wide) { drawn[y][at] = true }
         }
-        let shape = Pixels.known.first { $0.bot == String(found.1) }?.pixels
-        #expect(shape?.rows == drawn, "\(found.1)")
+        #expect(look.shape.pixels().rows == drawn, "\(bot.id)")
     }
-}
-
-@Test func everyFaceHasTwoEyesThatAreHoles() {
-    for (bot, shape) in Pixels.known {
-        #expect(shape.rows.count == Pixels.height && shape.rows.allSatisfy { $0.count == Pixels.width })
-        for row in 3...4 {
-            #expect(shape.rows[row] == "XX.XX.XX".map { $0 == "X" }, "\(bot)")
-        }
-    }
-    #expect(Pixels.ofBots == Looks(bots: ["developer"])["developer"]?.pixels)
-}
-
-@Test func aBotOutsideTheTableTakesTheNextShapeNobodyHas() {
-    let shape = { (bots: [String], bot: String) in Looks(bots: bots)[bot]?.pixels }
-    let known = Dictionary(uniqueKeysWithValues: Pixels.known.map { ($0.bot, $0.pixels) })
-    // One that's in the table keeps its own, wherever it stands.
-    let team = ["security", "lead", "developer", "ops"]
-    #expect(shape(team, "lead") == known["lead"] && shape(team, "developer") == known["developer"])
-    #expect(shape(team, "security") == known["mobile"] && shape(team, "ops") == known["qa"])
-    // They repeat only once each is taken.
-    let many = (1...20).map { "bot\($0)" }
-    let shapes = many.compactMap { shape(many, $0) }
-    #expect(shapes.count == 20)
-    #expect(Set(shapes.prefix(9)).count == 9 && Set(shapes[9..<18]).count == 9)
-    #expect(shape(team, "ghost") == nil)
-}
-
-@Test func aBotsHueIsTheMacsButInAMadeUpFactory() {
-    let team = ["lead", "developer"]
-    let sparks = Sparks(bots: team)
-    #expect(team.allSatisfy { Looks(bots: team)[$0]?.hue == sparks[$0]?.hue })
-    #expect(Looks(bots: team, hues: ["lead": .orchid])["lead"]?.hue == .orchid)
-    #expect(Looks(bots: team, hues: ["lead": .orchid])["developer"]?.hue == sparks["developer"]?.hue)
 }

@@ -37,6 +37,8 @@ public struct Standing: Hashable, Sendable {
         Standing(nil, inALine(word), .muted)
     }
 
+    /// A bot's face looks left and right beside it.
+    public static let working = Standing(.goes, "working", .good)
     public static let asksYou = Standing(.asks, "asks you", .accent)
     /// A run that ended by itself, and a card in Done.
     public static let done = Standing(.done, "done", .muted)
@@ -54,7 +56,7 @@ public struct Standing: Hashable, Sendable {
     static func of(_ word: Word<Stands>) -> Standing {
         switch word {
         case .known(.queued): Standing(.goes, "queued", .muted)
-        case .known(.working): Standing(.goes, "working", .good)
+        case .known(.working): working
         case .known(.asksYou): asksYou
         case .known(.canGoOn): Standing(.asks, "can go on", .accent)
         // A limit of Claude's is reached: nothing you could do about it.

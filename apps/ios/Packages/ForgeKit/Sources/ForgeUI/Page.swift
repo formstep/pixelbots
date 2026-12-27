@@ -17,6 +17,8 @@ struct Page<Name: View, Content: View>: View {
     /// Whether the list can be drawn. Until then rows without words stand
     /// for it, unless something says why there's none.
     let isRead: Bool
+    /// Whether the list's rows have a lead.
+    let hasLead: Bool
     /// What the screen shows beside its needs, read again with them when the
     /// list is pulled down or what failed is tried again.
     let alsoReads: (@MainActor () async -> Void)?
@@ -28,9 +30,13 @@ struct Page<Name: View, Content: View>: View {
     @ViewBuilder let name: (Seen) -> Name
     @ViewBuilder let content: (Seen) -> Content
 
+    /// Whether the first load takes long enough to be seen: the skeleton
+    /// shows from then on, and a bot's face looks.
+    @State private var isLate = false
+
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
-        writer: Writer? = nil, problems: [String?], isRead: Bool,
+        writer: Writer? = nil, problems: [String?], isRead: Bool, hasLead: Bool = true,
         alsoReads: (@MainActor () async -> Void)? = nil,
         isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool>? = nil,
         @ViewBuilder name: @escaping (Seen) -> Name,
@@ -40,6 +46,7 @@ struct Page<Name: View, Content: View>: View {
         self.writer = writer ?? Writer(store)
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
+        self.hasLead = hasLead
         self.alsoReads = alsoReads
         _isWriting = isWriting
         self.isAtEnd = isAtEnd
@@ -48,13 +55,14 @@ struct Page<Name: View, Content: View>: View {
     }
 
     var body: some View {
+        let isLoading = !isRead && problem == nil && session.reach == nil
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: moment, isAway: session.reach != nil)
             Scrolling(
                 session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
                 isAtEnd: isAtEnd
             ) {
-                name(seen)
+                name(seen).environment(\.isPageLate, isLoading && isLate)
                 if let problem {
                     FailureLine(words: problem) {
                         session.retry(needs)
@@ -63,12 +71,13 @@ struct Page<Name: View, Content: View>: View {
                 }
                 if isRead {
                     content(seen)
-                } else if problem == nil, session.reach == nil {
-                    Skeleton()
+                } else if isLoading {
+                    SkeletonRows(hasLead: hasLead, isShown: isLate)
                 }
             }
             .animation(Motion.fade, value: isRead)
         }
+        .late($isLate, while: isLoading)
         .refreshable { await session.pull(needs, alsoReads: alsoReads) }
         .modifier(KeptUp(store: store, needs: needs))
     }
@@ -166,6 +175,7 @@ struct Scrolling<Content: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { top = $0 }
         }
         .environment(\.listTop, top)
+        .environment(\.isMacAway, session.reach != nil)
         .docked(hint, writer, under: head, isWriting: isWriting)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)

@@ -34,7 +34,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         self.pixels = pixels.map { $0 & 0xFFFFFF }
     }
 
-    private func pixels(_ area: CGRect) -> [UInt32] {
+    func pixels(_ area: CGRect) -> [UInt32] {
         let scale = CGFloat(Self.scale)
         let across = Int(area.minX * scale)..<Int(area.maxX * scale)
         return (Int(area.minY * scale)..<Int(area.maxY * scale)).flatMap { y in

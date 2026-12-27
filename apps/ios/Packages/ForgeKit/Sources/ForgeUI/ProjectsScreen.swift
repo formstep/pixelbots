@@ -78,7 +78,7 @@ struct NameRow: View {
         let spoken = [name, second?.spoken, isNew ? "new messages" : nil].compactMap(\.self)
         Opening(place: place, spoken: spoken.joined(separator: ", ")) {
             Row(tailIsAMark: true) {
-                LeadView(lead: lead)
+                LeadView(lead: lead, beside: second)
             } main: {
                 RowText(
                     title: Text(verbatim: name), second: second, titleLines: 1, secondLines: 1,

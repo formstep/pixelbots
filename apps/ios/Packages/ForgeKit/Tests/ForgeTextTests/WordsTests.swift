@@ -36,7 +36,9 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
     private static let unsaid: [Stands] = [.waitsForCards, .needsABot]
 
     private func bot(_ standing: Word<Stands>?) -> Standing? {
-        BotInfo(id: "qa", name: "qa", description: "", standing: standing).state
+        BotInfo(
+            id: "qa", name: "qa", description: "", face: Face(shape: 0, hue: 0), standing: standing
+        ).state
     }
 
     private func run(_ standing: Word<Stands>) -> Standing? {

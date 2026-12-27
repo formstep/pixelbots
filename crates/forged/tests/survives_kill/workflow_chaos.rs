@@ -139,7 +139,7 @@ async fn worktree(project: &Path, branch: &str) -> PathBuf {
     let on = format!("branch refs/heads/{branch}");
     timeout(WAIT, async {
         loop {
-            let listed = git(project, &["worktree", "list", "--porcelain"]);
+            let listed = forge_testkit::git::worktrees(project).unwrap_or_default();
             let mut each = listed.split("\n\n");
             let found = each.find(|w| w.lines().any(|l| l == on));
             if let Some(at) = found.and_then(|w| w.lines().next()?.strip_prefix("worktree ")) {

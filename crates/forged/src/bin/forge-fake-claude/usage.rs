@@ -138,8 +138,12 @@ fn init() -> Value {
     })
 }
 
+/// What a session cost.
+const COST: f64 = 4_321.876_543_21;
+
 /// Its answer, with what Forge leaves alone: whose account it is, what the
-/// session cost and extra credits.
+/// session cost and extra credits. A test looks for them in forged's log:
+/// each is longer than any time, pid or port there.
 fn report() -> Value {
     let limit = |kind: &str, percent: u32, resets_at: &str, scope: Value| {
         json!({ "kind": kind, "group": kind.split('_').next(), "percent": percent,
@@ -152,14 +156,17 @@ fn report() -> Value {
             "content": [{ "type": "text", "text": "me@example.com has used 47%" }] },
         "usage_report": {
             "account": { "email": "me@example.com", "organization": "Acme GmbH" },
-            "session": { "total_cost_usd": 1.2345 },
+            "session": { "total_cost_usd": COST },
             "rate_limits": {
                 "limits": [
                     limit("session", 47, "2026-12-26T00:00:00+00:00", Value::Null),
                     limit("weekly_all", 49, "2026-12-29T09:00:00+00:00", Value::Null),
                     limit("weekly_scoped", 41, "2026-12-29T09:00:00+00:00", fable),
                 ],
-                "extra_usage": { "used_credits": 6789, "monthly_limit": 98765 },
+                "extra_usage": {
+                    "used_credits": 6_789_678_967_896_789_u64,
+                    "monthly_limit": 8_765_876_587_658_765_u64,
+                },
             },
         },
     })
@@ -167,5 +174,5 @@ fn report() -> Value {
 
 fn result() -> Value {
     json!({ "type": "result", "subtype": "success", "is_error": false,
-        "result": "me@example.com has used 47%", "total_cost_usd": 1.2345 })
+        "result": "me@example.com has used 47%", "total_cost_usd": COST })
 }

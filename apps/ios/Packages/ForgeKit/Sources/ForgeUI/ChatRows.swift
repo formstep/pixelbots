@@ -140,12 +140,14 @@ struct Who: View {
     let name: String
     let look: Look?
     let time: String?
+    /// Whether it's being written now.
+    var isWriting = false
 
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            InlineFace(look: look, face: .subheadline)
+            InlineFace(look: look, face: .subheadline, isLooking: isWriting)
             let side = size.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.s))
@@ -356,11 +358,14 @@ struct LiveLine: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.m))
             : AnyLayout(HStackLayout(spacing: Space.m))
         side {
-            words
-                .type(.subheadline)
-                .foregroundStyle(Paint.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(Text(verbatim: spoken))
+            // Under its bot's words the face over them looks.
+            Looking(isLooking: isNamed && standing == .working) { eyes in
+                words(eyes)
+                    .type(.subheadline)
+                    .foregroundStyle(Paint.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(Text(verbatim: spoken))
+            }
             Button {
                 asks = true
             } label: {
@@ -392,12 +397,12 @@ struct LiveLine: View {
         .padding(.bottom, isLarge ? 0 : -Space.s)
     }
 
-    private var words: Text {
+    private func words(_ eyes: Eyes) -> Text {
         guard let standing else { return Text(verbatim: "") }
         let status = Text.status(standing, measures)
         let line = time.map { Text("\(status) · \(Text(verbatim: $0))") } ?? status
         guard isNamed else { return line }
-        let face = Text.face(look, measures, in: .subheadline)
+        let face = Text.face(look, measures, in: .subheadline, eyes: eyes)
         let name = Text(verbatim: bot)
             .font(measures.font(.subheadlineSemibold))
             .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)

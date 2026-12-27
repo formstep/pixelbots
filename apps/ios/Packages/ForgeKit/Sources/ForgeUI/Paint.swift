@@ -17,6 +17,12 @@ enum Paint: String, CaseIterable, ShapeStyle {
     case botRose = "bot-rose"
     case botLime = "bot-lime"
     case botOrchid = "bot-orchid"
+    case botIndigo = "bot-indigo"
+    case botIce = "bot-ice"
+    case botStraw = "bot-straw"
+    case botPlum = "bot-plum"
+    case botMoss = "bot-moss"
+    case botLilac = "bot-lilac"
     case markLink = "mark-link"
     case codeKeyword = "code-keyword"
     case codeName = "code-name"
@@ -47,6 +53,12 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .botRose: (0xE59BC0, 0xA83671)
         case .botLime: (0xB5C86A, 0x566810)
         case .botOrchid: (0xD97FD9, 0x972F97)
+        case .botIndigo: (0x8E8EBE, 0x0B2285)
+        case .botIce: (0xA3EDF7, 0x104A52)
+        case .botStraw: (0xF2F06E, 0x563F07)
+        case .botPlum: (0xA882A6, 0x491B4C)
+        case .botMoss: (0x8D9607, 0x20340C)
+        case .botLilac: (0xC8C8F8, 0x443E6B)
         case .markLink: (0x7FB4E0, 0x1B659F)
         case .codeKeyword: (0xBE9CEC, 0x7440BC)
         case .codeName: (0x8FB8F0, 0x215DA8)
@@ -84,6 +96,12 @@ enum Paint: String, CaseIterable, ShapeStyle {
             case .rose: .botRose
             case .lime: .botLime
             case .orchid: .botOrchid
+            case .indigo: .botIndigo
+            case .ice: .botIce
+            case .straw: .botStraw
+            case .plum: .botPlum
+            case .moss: .botMoss
+            case .lilac: .botLilac
             }
     }
 

@@ -1333,7 +1333,6 @@ client's. So that the phone says what the Mac says, each of these is a port of t
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
 | The answers' words | `asks.rs` (`answers`) |
 | A standing's mark and word; how a routine stands, which forged doesn't say | `glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs` |
-| Which hue a bot has | `tui/view/avatar.rs` |
 | Activity's groups and lines | `tui/factory/overview.rs`, `tui/view/factory/overview.rs` |
 | What Used says of the limits and the days | `tui/view/factory/limits.rs`, `tui/view/factory/usage.rs` |
 | Times in words: "2 min", "yesterday 15:20" | `tui/view.rs` (`day`) and its callers |
@@ -1349,7 +1348,7 @@ Three sets, each written by Rust tests and read by Swift tests, so the two can't
 |---|---|---|---|
 | The wire | `crates/forge-proto/tests/phone/v1/` (R§5.3) | `forge-proto`'s tests | decodes every file into `ForgeWire`'s types and encodes every params file to the same JSON value; fails on a file it has no type for |
 | The package | `crates/forge-phone/tests/vectors.json` (R§11) | `forge-phone`'s tests | pairing codes, digits and answer bytes come out the same |
-| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `fold.json`, `asks.json`, `states.json`, `sparks.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
+| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `fold.json`, `asks.json`, `states.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
 
 The fixtures decide the wire's shape, not this file: where a field's name here differs from a
 fixture, the fixture is right. `ForgeWire`'s types are written by hand. They're lenient: an unknown field is skipped, and an

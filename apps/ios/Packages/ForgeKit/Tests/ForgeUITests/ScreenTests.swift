@@ -7,6 +7,8 @@ import Testing
 @testable import ForgeUI
 @testable import ForgeWire
 
+private let plain = Face(shape: 0, hue: 0)
+
 /// A second line as it's drawn, its marks by name.
 private func drawn(_ line: SecondLine?) -> String? {
     guard let line else { return nil }
@@ -58,7 +60,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(bots.map(\.id) == ["lead", "developer", "mobile", "qa", "reviewer", "designer"])
         #expect(
             bots.map { drawn(Lead(seen.looks[$0.id])) }
-                == ["orchid", "teal", "lime", "violet", "rose", "sky"])
+                == ["sky", "lime", "teal", "rose", "orchid", "violet"])
         #expect(
             bots.map { drawn(seen.second(of: $0)) } == [
                 "Plans the work and writes the cards",
@@ -90,7 +92,7 @@ private func drawn(_ lead: Lead) -> String {
         let cards = columns.flatMap(\.folded)
         #expect(
             cards.prefix(11).map { drawn(demo.seen().lead(of: $0)) } == [
-                "teal", "lime", "teal", "teal", "teal", "violet", "lime", "rose", "sky", "sky",
+                "lime", "teal", "lime", "lime", "lime", "rose", "teal", "orchid", "violet", "violet",
                 "circle-dashed muted",
             ])
         #expect(
@@ -162,20 +164,20 @@ private func drawn(_ lead: Lead) -> String {
                 "warning-circle bad-soft | developer failed: the payment sandbox answered 503 | #84 Retry a failed payment · 09:58",
                 "warning-circle bad-soft | heal-incident is off after failing",
                 "Now",
-                "violet | #85 Check the file in Excel | qa · tray asks you · 13 min",
-                "sky | #40 Apple Pay on the web | designer · tray asks you · 6 min",
-                "teal | #83 Semicolons, not commas | developer · circle-fill working · 5 min",
-                "lime | #86 Pair on the same network | mobile · circle-fill working · 2 min",
+                "rose | #85 Check the file in Excel | qa · tray asks you · 13 min",
+                "violet | #40 Apple Pay on the web | designer · tray asks you · 6 min",
+                "lime | #83 Semicolons, not commas | developer · circle-fill working · 5 min",
+                "teal | #86 Pair on the same network | mobile · circle-fill working · 2 min",
                 "Next",
-                "orchid | board-summary | lead · 17:45",
-                "violet | nightly-e2e | qa · tomorrow 02:00",
+                "sky | board-summary | lead · 17:45",
+                "rose | nightly-e2e | qa · tomorrow 02:00",
                 "Done lately",
-                "rose | It reads well and its tests pass. | reviewer · 10:36",
-                "orchid | Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, developer after. #97 would move there from shop's backlog. | lead · 10:33",
-                "orchid | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
-                "teal | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
+                "orchid | It reads well and its tests pass. | reviewer · 10:36",
+                "sky | Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, developer after. #97 would move there from shop's backlog. | lead · 10:33",
+                "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
+                "lime | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
-        #expect(lines(true)[4] == "violet | #85 Check the file in Excel | qa · tray asks you")
+        #expect(lines(true)[4] == "rose | #85 Check the file in Excel | qa · tray asks you")
         #expect(demo.store.overview(at: demo.seen().moment).lookingFor == 2)
     }
 
@@ -348,7 +350,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Set(all.map(\.standing)) == Set(Stands.allCases.map(\.rawValue)))
         let link = StagedLink(answers: [.approvalList: "[]", .runList: "[]"])
         let demo = try await Demo(link: link)
-        let bot = BotInfo(id: "developer", name: "", description: "Builds")
+        let bot = BotInfo(id: "developer", name: "", description: "Builds", face: plain)
         while let last = all.last {
             let cards = all.map { card($0.number, $0.standing) }.joined(separator: ",")
             link.answer(.boardShow, #"{"columns": [{"column": "in_progress"}], "cards": [\#(cards)]}"#)
@@ -552,7 +554,7 @@ private func drawn(_ lead: Lead) -> String {
 @Test func noLineOfAFactoryHidesAnything() async throws {
     let seen = try await Demo().seen()
     let bad = "a\u{202E}b"
-    let bot = BotInfo(id: bad, name: bad, description: bad)
+    let bot = BotInfo(id: bad, name: bad, description: bad, face: plain)
     let project = ProjectInfo(
         name: bad, about: bad, bots: [bad], answers: nil, open: 0, waits: false, lastAtMs: 0,
         quiet: false, folder: bad, main: false)
@@ -580,7 +582,7 @@ private func drawn(_ lead: Lead) -> String {
     let told = lines.map(seen.told).flatMap { [$0.title, $0.second?.spoken].compactMap(\.self) }
     let others = [
         seen.second(of: bot), seen.second(of: project), seen.second(ofQuiet: project),
-        seen.second(of: BotInfo(id: "x", name: "x", description: "x", standing: .other(bad))),
+        seen.second(of: BotInfo(id: "x", name: "x", description: "x", face: plain, standing: .other(bad))),
     ]
     let about = About(project: project, leader: .bot(bot)).facts.map(\.value)
     let title = [inALine(card.title), Leader.bot(bot).called ?? ""]
