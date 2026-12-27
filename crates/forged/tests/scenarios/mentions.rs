@@ -79,6 +79,7 @@ fn the_tui_marks_the_mentions_forged_reads() {
         "@domain-expert- @a--b- @qa2 @qa_x @qaé @@you",
         "é @you ünï\t@you\n@you! (@you",
         "\"@you\" [@you] x.@you `@you` \u{3000}@you",
+        "**@you**, _@onur_ (~~@qa~~) a**@lead** \"*@one*\" **@**two",
         "@Travis, @QA and @qaTwo- @Éric @TRAVIS",
         "",
     ];

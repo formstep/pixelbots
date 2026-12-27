@@ -7,6 +7,7 @@
 
 use crate::arrivals::{CANT_START, your_folder};
 use crate::glyphs::{self, Look, StatusTone};
+use crate::mentions::{EMPHASIS, may_start};
 use crate::runs::{asks_to_go_on, waits_for_claude};
 use crate::text::{clean, one_line};
 use forge_proto::{
@@ -355,18 +356,16 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
 /// The client's copy of forge-core's `chat::card_spans`, the rule forged
 /// gives bots a message's cards by (spec §6.2), so a card is drawn as a
 /// link where a bot is given it: the client depends on forge-proto only.
-/// A test in forged checks the two agree. A reference starts at the
-/// beginning or after whitespace or `(`, or after stars of bold that start
-/// there, is digits only, ends where a word would (not before a letter, digit, `-`, `_` or `#`), and isn't a run's
-/// number (after the word `run` or `runs`). Zero and more than 12 digits
-/// are text.
+/// A test in forged checks the two agree. A reference starts where a mention
+/// may, is digits only, ends where a word would (not before a letter, digit,
+/// `-` or `#`, whatever `_`s are between), and isn't a run's number (after
+/// the word `run` or `runs`). Zero and more than 12 digits are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
     let mut out = Vec::new();
     // From one `#` to the next, not character by character: the chat reads
     // every message for its cards each time it's drawn.
     for (at, _) in text.match_indices('#') {
-        let before = text[..at].trim_end_matches('*').chars().next_back();
-        if before.is_some_and(|b| !b.is_whitespace() && b != '(') {
+        if !may_start(&text[..at]) {
             continue;
         }
         let rest = &text[at + 1..];
@@ -374,10 +373,8 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
         let (digits, after) = rest.split_at(digits);
-        let word_goes_on = after
-            .chars()
-            .next()
-            .is_some_and(|a| a.is_alphanumeric() || "-_#".contains(a));
+        let after = after.trim_start_matches('_').chars().next();
+        let word_goes_on = after.is_some_and(|a| a.is_alphanumeric() || "-#".contains(a));
         if digits.is_empty()
             || digits.len() > 12
             || word_goes_on
@@ -395,10 +392,10 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space, whatever stars
-/// of bold stand between them.
+/// the word `run` or `runs`, in any case, and then a space, whatever marks
+/// of bold, italic or struck words stand between them.
 pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end_matches(|c: char| c.is_whitespace() || c == '*');
+    let before = text.trim_end_matches(|c: char| c.is_whitespace() || EMPHASIS.contains(&c));
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))

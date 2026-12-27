@@ -56,11 +56,16 @@ pub const LEAD_CHAT: &str = "all";
 /// Forge's own name in chat, so nobody is called by it.
 pub const FORGE: &str = "forge";
 
+/// What marks bold, italic and struck words. Around a name these hide
+/// nothing and start nothing themselves: what's before them does (ADR 33).
+const EMPHASIS: [char; 3] = ['*', '_', '~'];
+
 /// The `@name` mentions in a message as they're written, in order, without
 /// duplicates. Whom one calls, if anyone, is [`asked`]'s to say.
 ///
-/// A mention starts at the beginning or after whitespace or `(`, and is made
-/// of letters, digits and `-`, from a letter on. Trailing `-` and punctuation
+/// A mention starts at the beginning or after whitespace or `(`, or after the
+/// marks of [`EMPHASIS`] that start there, as in `**@qa**`. It's made of
+/// letters, digits and `-`, from a letter on. Trailing `-` and punctuation
 /// are not part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses
 /// don't count.
 pub fn mentions(text: &str) -> Vec<String> {
@@ -79,7 +84,9 @@ fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut before: Option<char> = None;
     for (at, c) in text.char_indices() {
         let starts = c == '@' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        before = Some(c);
+        if !EMPHASIS.contains(&c) {
+            before = Some(c);
+        }
         if !starts {
             continue;
         }
@@ -117,11 +124,9 @@ pub fn card_refs(text: &str) -> Vec<i64> {
 /// what forged reads a message's cards from and what the TUI draws as a
 /// link, so the two agree.
 ///
-/// A reference starts where a mention may (the beginning, after
-/// whitespace or `(`), or after the stars of bold that starts there, as in
-/// `**#62, the export**`. It's digits only, ending where a word would: so
-/// `page#62`, `#62abc`, `#62-x` and `##62` are text, and `#62,` and `#62.`
-/// refer to 62. A project is never digits only (its name starts with a
+/// A reference starts where a mention may, as in `**#62, the export**`. It's
+/// digits only, ending where a word would: so `page#62`, `#62abc`, `#62-x`,
+/// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62. A project is never digits only (its name starts with a
 /// letter), so `#shop` is a project and `#62` a card. A run is written the
 /// same way, so a number after the word `run` or `runs` is a run's. Zero
 /// and numbers too long to be a card are text.
@@ -131,8 +136,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        // Stars start nothing themselves: what's before them does.
-        if c != '*' {
+        if !EMPHASIS.contains(&c) {
             before = Some(c);
         }
         if !starts {
@@ -145,9 +149,9 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
             chars.next();
         }
         let digits = &text[at + 1..end];
-        let word_goes_on = chars
-            .peek()
-            .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
+        // A `_` may end slanted words, or join two halves of one.
+        let after = text[end..].trim_start_matches('_').chars().next();
+        let word_goes_on = after.is_some_and(|a| a.is_alphanumeric() || "-#".contains(a));
         if digits.is_empty()
             || digits.len() > CARD_DIGITS
             || word_goes_on
@@ -165,10 +169,10 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space, whatever stars
-/// of bold stand between them.
+/// the word `run` or `runs`, in any case, and then a space, whatever marks
+/// of [`EMPHASIS`] stand between them.
 pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end_matches(|c: char| c.is_whitespace() || c == '*');
+    let before = text.trim_end_matches(|c: char| c.is_whitespace() || EMPHASIS.contains(&c));
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
@@ -496,8 +500,22 @@ mod tests {
             [62, 63, 64, 65],
             "bold and slanted"
         );
+        assert_eq!(
+            card_refs("_#62_, __#63__ (~~#64~~) **_#65_** ~~run~~ and #66_"),
+            [62, 63, 64, 65, 66],
+            "with every mark"
+        );
         for text in [
             "page*#62",
+            "a_#62_",
+            "a~~#62~~",
+            "_#62_x",
+            "#62__x",
+            "#62_-x",
+            "#62_#63",
+            "run _#62_",
+            "_run_ #62",
+            "~~runs~~ ~~#62~~",
             "a**#62**",
             "run **#62**",
             "**run** #62",
@@ -539,6 +557,38 @@ mod tests {
             mentions("@domain-expert- what's an order?"),
             ["domain-expert"]
         );
+    }
+
+    /// A mark hides no name that could stand where it starts, and makes none
+    /// where there was none.
+    #[test]
+    fn bold_italic_and_struck_marks_hide_no_mention() {
+        for text in [
+            "**@qa**",
+            "*@qa*",
+            "***@qa***",
+            "_@qa_",
+            "__@qa__",
+            "~~@qa~~",
+            "**_@qa_**",
+            "**@qa, look**",
+            "(**@qa**)",
+            "see **@qa**.",
+            "- **@qa**: look",
+        ] {
+            assert_eq!(mentions(text), ["qa"], "{text:?}");
+        }
+        for text in [
+            "a**@qa**",
+            "a_@qa",
+            "me~@qa",
+            "@*@1",
+            "**@**qa",
+            "\"**@qa**\"",
+            "\\*@qa*",
+        ] {
+            assert_eq!(mentions(text), [] as [&str; 0], "{text:?}");
+        }
     }
 
     /// Who answers what you write on a card, by where the card is, whose it

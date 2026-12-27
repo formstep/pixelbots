@@ -97,7 +97,7 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 /// start, end or break a card's number.
 #[test]
 fn the_tui_links_the_cards_forged_reads() {
-    const PIECES: [&str; 22] = [
+    const PIECES: [&str; 23] = [
         "#",
         "##",
         "#0",
@@ -114,6 +114,7 @@ fn the_tui_links_the_cards_forged_reads() {
         "runs",
         "*",
         "**",
+        "~~",
         "é",
         "\u{3000}",
         "-",
@@ -129,6 +130,7 @@ fn the_tui_links_the_cards_forged_reads() {
         "é #62, ünï #63\t#64\n#65!",
         "#1 #2 #3 #4 #5 #6 #7",
         "**#62, r/x**: *#63* a*#64 run **#65** **run** #66 * #67",
+        "_#62_ ~~#63~~ __#64__x _run_ #65 a_#66_ #67_",
         "x.#62 \"#63\" [#64] (#65)",
     ];
     let mut next = forge_testkit::random::numbers(7);
