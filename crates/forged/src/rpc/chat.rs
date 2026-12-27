@@ -470,13 +470,23 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let channel = as_kept(f, p.channel.clone());
     let on = place(&host, f, &projects, &channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
-    // A stop starts nothing: nothing to confirm.
-    if crate::models::command(&p.text) || stop(f, &p.text, you).is_some() {
+    // Settings reads the canonical command without posting it. A daemon
+    // without this capability returns no command, so clients disable saving.
+    let model = crate::models::command(&p.text);
+    if model || stop(f, &p.text, you).is_some() {
+        let note = if model && p.text.trim() == ":model" {
+            let choice = crate::models::choice(daemon, &host.id, None)
+                .await
+                .map_err(|e| Failure::internal(e.to_string()))?;
+            Some(crate::models::selection(choice.as_deref()))
+        } else {
+            None
+        };
         return Ok(PostPreview {
             mentioned: false,
             channel,
             runs: Vec::new(),
-            note: None,
+            note,
             unknown_mentions: Vec::new(),
         });
     }

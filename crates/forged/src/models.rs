@@ -11,6 +11,15 @@ pub fn codex(model: Option<&str>) -> bool {
     model.is_some_and(|s| s.starts_with("gpt-"))
 }
 
+/// The exact command a settings client can send to restore this choice.
+pub fn selection(model: Option<&str>) -> String {
+    match model {
+        None => ":model default".into(),
+        Some(name) if codex(model) => format!(":model codex {name}"),
+        Some(name) => format!(":model claude {name}"),
+    }
+}
+
 pub fn command(text: &str) -> bool {
     text.split_whitespace().next() == Some(":model")
 }

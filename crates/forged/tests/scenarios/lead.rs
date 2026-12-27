@@ -471,6 +471,34 @@ async fn a_name_two_bots_have_is_nobodys() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn settings_can_read_and_switch_models_without_starting_a_bot() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let mut current = ":model default";
+    for command in [
+        ":model codex gpt-6.1-sol",
+        ":model claude sonnet",
+        ":model default",
+    ] {
+        let before = history(&client, "all").await;
+        let plan = preview(&client, "all", command).await;
+        assert!(plan.runs.is_empty());
+        let read = preview(&client, "all", ":model").await;
+        assert_eq!(read.note.as_deref(), Some(current));
+        assert!(read.runs.is_empty());
+        assert_eq!(history(&client, "all").await, before);
+        let saved = post(&client, "all", command).await;
+        assert!(saved.runs.is_empty());
+        current = command;
+        assert_eq!(
+            preview(&client, "all", ":model").await.note.as_deref(),
+            Some(current)
+        );
+    }
+    assert!(runs(&client).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn individual_models_are_scoped_and_never_start_a_bot() {
     let d = Daemon::start([]).await;
     let client = d.client().await;
