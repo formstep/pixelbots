@@ -33,6 +33,27 @@ pub fn command() -> Command {
 ///
 /// If git can't be started or fails, with what it said.
 pub fn run(dir: &Path, args: &[&str]) -> String {
+    tried(dir, args).unwrap_or_else(|said| panic!("git {args:?}: {said}"))
+}
+
+/// What `git worktree list --porcelain` prints in the repository `dir`.
+/// `None` while another git is just writing a new worktree down: git can't
+/// list any then, so look again.
+///
+/// # Panics
+///
+/// If git can't be started or fails for another reason, with what it said.
+pub fn worktrees(dir: &Path) -> Option<String> {
+    match tried(dir, &["worktree", "list", "--porcelain"]) {
+        Ok(listed) => Some(listed),
+        // It's made, and empty for a moment.
+        Err(said) if said.contains("/commondir") => None,
+        Err(said) => panic!("git worktree list: {said}"),
+    }
+}
+
+/// What `git <args>` printed, or else what it said as it failed.
+fn tried(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = command()
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
@@ -42,12 +63,10 @@ pub fn run(dir: &Path, args: &[&str]) -> String {
         .env("HOME", dir)
         .output()
         .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// A `git` that has something change just before one of its commands runs,
@@ -102,7 +121,23 @@ impl Racing {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{run, worktrees};
+
+    /// Git makes a worktree's `commondir`, then writes it.
+    #[test]
+    fn worktrees_arent_listed_while_one_is_written_down() {
+        let dir = tempfile::tempdir().expect("a folder");
+        run(dir.path(), &["init", "-q", "-b", "main"]);
+        run(dir.path(), &["commit", "-q", "--allow-empty", "-m", "one"]);
+        run(dir.path(), &["worktree", "add", "-q", "wt"]);
+        let commondir = dir.path().join(".git/worktrees/wt/commondir");
+        let written = std::fs::read(&commondir).expect("it's written");
+        std::fs::write(&commondir, "").expect("empty");
+        assert_eq!(worktrees(dir.path()), None);
+        std::fs::write(&commondir, written).expect("written");
+        let listed = worktrees(dir.path()).expect("listed");
+        assert!(listed.contains("branch refs/heads/wt"), "{listed}");
+    }
 
     #[test]
     fn git_runs_as_a_fixed_author_and_says_what_it_printed() {
