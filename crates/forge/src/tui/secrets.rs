@@ -667,12 +667,9 @@ pub(crate) mod tests {
         type_text(&mut app, "/secrets");
         press(&mut app, KeyCode::Enter);
         app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
-        assert_eq!(
-            app.settings_line(),
-            Line::Mac(crate::tui::settings::Setting::AfterLimit)
-        );
-        // ↓ reads on to the secrets below the last line.
-        press(&mut app, KeyCode::Down);
+        assert_eq!(app.settings_line(), Line::Models);
+        // Read back from Models to the empty secrets section.
+        press(&mut app, KeyCode::Up);
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("No bot is granted a secret."), "{shown}");
     }

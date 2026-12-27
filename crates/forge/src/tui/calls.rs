@@ -4,6 +4,7 @@
 
 mod board;
 mod each;
+mod models;
 mod no;
 mod posts;
 mod project_files;
@@ -119,6 +120,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         },
         Request::LoadLimits => Msg::Limits(Err(why)),
         Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
+        Request::Models(call) => models::failed(call.clone(), why),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -150,6 +152,7 @@ async fn call(
         run,
     };
     Ok(Some(match request {
+        Request::Models(call) => models::call(client, factory, call).await,
         Request::Post(message) => posts::post(client, factory, message).await,
         Request::Preview(message) => posts::preview(client, factory, message).await,
         Request::LoadHistory(channel) => history(client, factory, channel).await,

@@ -15,6 +15,7 @@
 //! (`after_limit`).
 
 pub mod lines;
+pub mod models;
 
 use super::app::{App, Effect, Focus};
 use super::details::Level;
@@ -211,6 +212,7 @@ impl Setting {
 /// The Settings screen: what only it holds, and where its list is.
 #[derive(Debug, Clone)]
 pub struct Settings {
+    pub models: models::Models,
     /// Whether you want colors; `NO_COLOR` still wins.
     pub colors: bool,
     /// Whether `NO_COLOR` was set when the TUI started.
@@ -233,6 +235,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            models: models::Models::default(),
             colors: Display::default().colors,
             no_color: false,
             characters: Characters::Quadrants,
@@ -315,6 +318,7 @@ impl App {
             (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
             (KeyCode::Home, _) => self.walk_to_the_end(false),
             (KeyCode::End, _) => self.walk_to_the_end(true),
+            (KeyCode::Enter | KeyCode::Char(' '), Line::Models) => return self.open_models(),
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
                 return self.switch_setting(*setting);
             }
@@ -637,7 +641,7 @@ pub(crate) mod tests {
         for line in on_factory().settings_lines() {
             let enter = after(on_factory, &line, KeyCode::Enter);
             let second = match line {
-                Line::Mac(_) | Line::Routine(_) => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Routine(_) | Line::Models => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");

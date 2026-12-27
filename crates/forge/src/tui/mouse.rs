@@ -42,7 +42,7 @@ impl App {
         // until a key ends it.
         if matches!(
             mode,
-            KeyMode::Entering(_) | KeyMode::AskEdit(_) | KeyMode::Warning
+            KeyMode::Entering(_) | KeyMode::AskEdit(_) | KeyMode::Warning | KeyMode::ModelSettings
         ) {
             return Vec::new();
         }

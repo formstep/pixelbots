@@ -29,6 +29,24 @@ use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
     match app.key_mode() {
+        KeyMode::ModelSettings => {
+            if app
+                .settings
+                .models
+                .form
+                .as_ref()
+                .is_some_and(|form| form.saving)
+            {
+                fixed(&[("", "Saving changes…")])
+            } else {
+                fixed(&[
+                    ("↑/↓", "choice"),
+                    ("tab, ⇧tab", "group"),
+                    ("⏎, space", "select"),
+                    ("esc", "cancel"),
+                ])
+            }
+        }
         KeyMode::AskEdit(_) => vec![Hint::new("⏎", "keep edit"), hint::way_out("drop edit")],
         KeyMode::SayingNo(_) => {
             // Gone, the ask takes no answer any more.
@@ -259,6 +277,11 @@ fn settings(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let line = app.settings_line();
     match (&line, page.find(&line)) {
+        (Line::Models, _) => match app.settings.models.status {
+            crate::tui::settings::models::Status::Ready(_) => keys.push(("⏎", "change")),
+            crate::tui::settings::models::Status::Unavailable(_) => keys.push(("⏎", "try again")),
+            _ => {}
+        },
         (Line::Mac(Setting::Details), _) => keys.push(("⏎", on_off(app.details.shown()))),
         (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
         (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),

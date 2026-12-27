@@ -509,6 +509,14 @@ pub(super) const FIXTURES: &[Fixture] = &[
         app
     }),
     ("in the settings", on_settings),
+    ("choosing factory models", || {
+        let mut app = on_settings();
+        app.settings.models.status = crate::tui::settings::models::Status::Ready(
+            crate::tui::settings::models::Choice::Defaults,
+        );
+        app.open_models();
+        app
+    }),
     ("in the settings, on the prompt", || {
         let mut app = on_settings();
         select(&mut app, Setting::Prompt);
@@ -801,6 +809,7 @@ fn shift_tab_hides_the_prompt_wherever_it_isnt_taken() {
                 | KeyMode::Launch { settled: true }
                 | KeyMode::Warning
                 | KeyMode::Form
+                | KeyMode::ModelSettings
                 | KeyMode::NewFactory
                 | KeyMode::AskEdit(_)
                 | KeyMode::SayingNo(_)
@@ -954,6 +963,7 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
     assert!(has(|m| *m == KeyMode::Warning));
     assert!(has(|m| *m == KeyMode::Form));
+    assert!(has(|m| *m == KeyMode::ModelSettings));
     assert!(has(|m| *m == KeyMode::NewFactory));
     assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
     assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));

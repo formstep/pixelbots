@@ -295,8 +295,12 @@ impl App {
 
     fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Connected { daemon, factory } => self.connected(daemon, factory),
+            Msg::Connected { daemon, factory } => {
+                self.settings.models.invalidate();
+                self.connected(daemon, factory)
+            }
             Msg::Disconnected => {
+                self.settings.models.invalidate();
                 self.connection = Connection::Lost;
                 Vec::new()
             }
@@ -334,6 +338,7 @@ impl App {
                 Vec::new()
             }
             Msg::MacSettings(told) => self.mac_settings_told(told),
+            Msg::Models(call, reply) => self.models_told(call, reply),
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
                 self.unread = Some((run, why));

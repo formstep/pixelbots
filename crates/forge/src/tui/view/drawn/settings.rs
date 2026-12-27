@@ -84,16 +84,13 @@ const PROJECTS: &str = "   Projects
    says where their folders are on this Mac.
 ";
 
-const LAST: &str = "   MCP servers
-   Tools from outside Forge that bots can call, listed in the factory's
-   mcp/servers.toml. Some need connecting on this Mac first.
+const LAST: &str = "   Models
+   Applies to all bots when they next start or resume.
 
- › github                      token · not connected · × failed
-   files                       needs nothing
+ › provider                    factory defaults
+   model                       factory defaults
 
-   ⏎ asks for its token.
-   × it failed: 401 Unauthorized
-   https://github.example/mcp
+   ⏎ changes the factory's provider and default model.
 
    In the factory's files
    The rest of the factory's settings, and the file that holds each. Edit
@@ -304,12 +301,12 @@ mod the_settings_screens_as_drawn {
     #[test]
     fn the_last_row_picked_scrolls_to_the_factorys_files_at_the_end() {
         let mut app = sketched();
-        select(&mut app, &Line::Server("github".into()));
+        select(&mut app, &Line::Models);
         for drawn in print("the last row picked", &mut app, (80, 24)) {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   esc back"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ change   esc back"),
                 "{footer}"
             );
         }
@@ -404,6 +401,7 @@ mod the_settings_screens_as_drawn {
         let mut app = on_settings();
         app.projects = crate::tui::projects::Projects::default();
         select(&mut app, &Line::Mac(Setting::AfterLimit));
+        press(&mut app, KeyCode::Down);
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
         }
