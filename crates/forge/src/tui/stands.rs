@@ -53,7 +53,9 @@ pub(crate) fn workflow(status: WorkflowStatus, you_paused: bool) -> Standing {
     }
 }
 
-/// `card` as forged sends it, by what else it holds.
+/// `card` as forged sends it, by what else it holds, in forge-core's order.
+/// What the card doesn't hold, an older run that asks you or work that
+/// didn't come in twice, a test sets itself.
 pub(crate) fn card(mut card: CardInfo) -> CardInfo {
     if let Some(run) = &mut card.run {
         run.standing = self::run(run.status, run.wait_reason);
@@ -64,19 +66,27 @@ pub(crate) fn card(mut card: CardInfo) -> CardInfo {
     let its_run = card.run.as_ref().map(|run| run.standing);
     let its_flow = card.workflow_run.as_ref().map(|flow| flow.standing);
     let limit = its_run.filter(|it| matches!(it, Standing::WaitsForClaude | Standing::CanGoOn));
-    let work = limit.or(its_flow).or(its_run);
+    let own = its_run.filter(|_| goes(its_run) && !goes(its_flow));
+    let work = own.or(its_flow).or(its_run);
     let waits = !card.waits_for.is_empty();
     let has_a_bot = matches!(card.assignee, Some(Actor::Bot(_)));
     card.standing = match card.column {
         _ if card.coming.is_some() => Some(Standing::ComingIn),
+        _ if limit.is_some() => limit,
+        CardColumn::Ready if goes(work) => work,
         CardColumn::Ready | CardColumn::Backlog if waits => Some(Standing::WaitsForCards),
-        CardColumn::Ready if work.is_some() => work,
         CardColumn::Ready if card.on_no_branch.is_some() => Some(Standing::OnNoBranch),
         CardColumn::Ready if !has_a_bot => Some(Standing::NeedsABot),
         CardColumn::Done => work.filter(|work| *work != Standing::Finished),
         _ => work,
     };
     card
+}
+
+/// Whether there's a run that stands so and isn't over.
+fn goes(standing: Option<Standing>) -> bool {
+    use Standing::{Failed, Finished, NotStarted, Stopped};
+    standing.is_some_and(|it| ![Finished, Failed, Stopped, NotStarted].contains(&it))
 }
 
 /// The same for each of `cards`.
