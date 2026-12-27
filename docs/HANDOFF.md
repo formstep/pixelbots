@@ -86,6 +86,18 @@ in the real Claude Code on cards from forge-dev's board, in a Forge apart from O
 its own model line in `forge.toml`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
 bots start, and keep their TUI open in a tab of the Claude app's Terminal panel.
 
+**Build storage.** Keep each checkout's target separate. Dev and test builds reuse
+compiled dependencies with incremental compilation off. The operator copy of
+[forge_storage.py](../scripts/forge_storage.py) lives beside the dogfood swap script.
+Run `python3 -I operator-scripts/forge_storage.py "$PWD"` from the dogfood directory
+to report size. With `--trim`, above 64 GiB of compiler caches or below 100 GiB
+free, it clears the oldest unlocked operator caches idle for 48 hours, stopping
+when both conditions clear. It counts live bot caches but never trims them.
+If pressure remains, check active cards and report it before starting more builds.
+Swap calls `--backup NAME` before changing binaries. It skips generated Cargo,
+SwiftPM and Xcode output and verifies the live database snapshot. Never purge
+existing backups as a build cleanup step.
+
 **Per-bot models.** In chat, use `:model @reviewer codex gpt-6.3-astra` or
 `:model @developer claude sonnet`. Use a bot id, not its display name.
 `:model @reviewer` shows the effective choice and `:model @reviewer default`
