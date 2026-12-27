@@ -137,10 +137,6 @@ pub async fn resolve(
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
-    // Nothing is allowed or denied by it, answered or not.
-    if let Ask::Question(_) = approval.ask {
-        return Err(question::isnt_resolved(p.id));
-    }
     if approval.status != ApprovalStatus::Pending {
         return Err(Failure::new(
             code::CONFLICT,
@@ -237,6 +233,19 @@ fn yes_no(p: &ApprovalResolveParams, kind: &str, yes: &str, no: &str) -> Result<
         ));
     }
     Ok(answer)
+}
+
+/// The most that an answer in your own words is, in characters.
+const MAX_WORDS: usize = 4_000;
+
+/// Your `words` to a bot, as they're kept with your answer: without secrets.
+fn kept_words(words: &str, secrets: &Redactor) -> Result<String, Failure> {
+    if words.chars().count() > MAX_WORDS {
+        return Err(Failure::invalid(format!(
+            "the words are too long; at most {MAX_WORDS} characters"
+        )));
+    }
+    Ok(secrets.redact(words).into_owned())
 }
 
 /// The redactor for what a run's ask shows: with the `.env` values of the

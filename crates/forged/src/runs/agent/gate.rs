@@ -60,7 +60,7 @@ pub(super) enum Settle {
     /// One of the bot's own tools, which need no permission: its skills
     /// and its memory.
     Own(OwnCall),
-    /// Decided with its result: the answer to a question.
+    /// Decided with its result: a bot's answer to a question, or yours.
     Done(Box<Outcome>),
 }
 
@@ -175,6 +175,7 @@ impl Agent {
         Ok(match parsed {
             Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
             Ok(Call::Ask(args)) => self.question(key, &args).await?,
+            Ok(Call::AskYou(args)) => self.ask_you(key, &args, approval).await?,
             Ok(parsed) => self.gate(key, call, parsed, approval).await?,
             Err(why) => Gate::now(Settle::Refuse {
                 text: why,
@@ -360,7 +361,9 @@ impl Agent {
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
-            (Call::Own(_) | Call::Ask(_), _) => return Ok(Err(NOT_DECIDED.into())),
+            (Call::Own(_) | Call::Ask(_) | Call::AskYou(_), _) => {
+                return Ok(Err(NOT_DECIDED.into()));
+            }
             (_, None) => return Ok(Err(NO_FOLDER.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
@@ -421,7 +424,7 @@ impl Agent {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
             Call::Knowledge(k) => Some(k.reason()),
-            Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::Mcp(_) => None,
+            Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::AskYou(_) | Call::Mcp(_) => None,
         };
         let mut ask = PermissionAsk {
             tool: call.name(),

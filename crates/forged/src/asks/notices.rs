@@ -23,7 +23,7 @@ fn rules(rules: &[String], secrets: &Redactor) -> String {
 }
 
 /// A bot's words, or yours, on one line.
-fn quoted(text: &str, secrets: &Redactor) -> String {
+pub(super) fn quoted(text: &str, secrets: &Redactor) -> String {
     let line = secrets
         .redact(text)
         .split_whitespace()

@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 
 /// The longest that what it's about is, in characters: it stands in a list.
 pub const MAX_ABOUT: usize = 60;
-/// The longest a question is, in characters.
-pub const MAX_QUESTION: usize = 2_000;
 /// The most answers it gives to pick from.
 pub const MAX_CHOICES: usize = 4;
 /// The longest a choice is, in characters.
@@ -51,8 +49,6 @@ pub enum Unasked {
     NoAbout,
     #[error("what the question is about is at most {MAX_ABOUT} characters")]
     LongAbout,
-    #[error("the question is at most {MAX_QUESTION} characters")]
-    LongQuestion,
     #[error("a question has at most {MAX_CHOICES} choices")]
     Choices,
     #[error("choice {0} is empty")]
@@ -68,8 +64,9 @@ pub enum Unasked {
 impl QuestionAsk {
     /// A question as it's asked, or why it can't be.
     ///
-    /// Refused: one over a limit, two choices alike, a character you
-    /// wouldn't see, or what looks like a secret to `secrets`. What it's
+    /// Refused: one over a limit (a question's own is
+    /// [`memory::text`]'s), two choices alike, a character you wouldn't
+    /// see, or what looks like a secret to `secrets`. What it's
     /// about and each choice are put on one line.
     pub fn checked(
         about: &str,
@@ -83,9 +80,6 @@ impl QuestionAsk {
         }
         if about.chars().count() > MAX_ABOUT {
             return Err(Unasked::LongAbout);
-        }
-        if question.trim().chars().count() > MAX_QUESTION {
-            return Err(Unasked::LongQuestion);
         }
         if choices.len() > MAX_CHOICES {
             return Err(Unasked::Choices);

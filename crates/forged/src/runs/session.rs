@@ -21,6 +21,8 @@ use crate::copies;
 use crate::redaction;
 use crate::requests;
 use crate::sessions::{Link, SessionCall};
+use crate::tools::Tool;
+use crate::tools::questions::you::ALREADY_ASKED;
 use forge_core::budget::Next;
 use forge_core::chat::{Asked, Writer, asked};
 use forge_core::conversation::{ChatMessage, ToolCall};
@@ -543,11 +545,15 @@ impl Agent {
             SessionCall::List { reply } => {
                 let _ = reply.send(self.tool_infos().await?);
             }
-            SessionCall::Call { reply, .. } => {
+            SessionCall::Call { name, reply, .. } => {
+                let asks = Tool::from_name(&name) == Some(Tool::AskYou);
+                let text = if asks && self.waits_for_you().await? {
+                    ALREADY_ASKED
+                } else {
+                    "Not run: another call of yours waits for an answer; make this one after it."
+                };
                 let _ = reply.send(ToolCallResult {
-                    text: "Not run: another call of yours waits for an answer; make this one \
-                           after it."
-                        .into(),
+                    text: text.into(),
                     is_error: true,
                     image: None,
                 });
