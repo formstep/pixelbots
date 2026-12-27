@@ -170,7 +170,8 @@ fn refuses_a_line_while_too_much_waits_to_be_sent() {
         }
         assert_eq!(talk(&mut phone, &mut mac), (Ok(()), Ok(())));
         for _ in 0..taken {
-            assert!(phone.next_line() == Ok(Some(line.clone())));
+            let heard = phone.next_line();
+            assert!(heard == Ok(Some(line.clone())), "it got another line");
         }
         assert_eq!(phone.next_line(), Ok(Some("last".to_string())));
     }
