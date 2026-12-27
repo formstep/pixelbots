@@ -1114,7 +1114,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `run_grants(run_id, rule_json)`
 - `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention|done, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
-- `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the six hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
+- `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
 - `memories(id, bot_id, user_actor_id, body, tags, source_run_id, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
 - `projects(name PK, about, folder, columns_json, bots_json, main, created_at)` (at most one has `main`; `folder` is a name in `local.toml`; `columns_json` is empty for the five)

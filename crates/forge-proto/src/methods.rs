@@ -380,7 +380,8 @@ pub struct Face {
     /// 0 to 11: robot, hound, mouse, cat, block, squid, bear, fox, chick,
     /// dome, bug, beetle.
     pub shape: u8,
-    /// 0 to 5: which of the bots' hues, in the theme's order.
+    /// 0 to 11: sky, violet, teal, rose, lime, orchid, indigo, ice, straw,
+    /// plum, moss, lilac.
     pub hue: u8,
 }
 

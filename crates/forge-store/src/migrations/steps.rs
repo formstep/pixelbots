@@ -831,7 +831,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE TABLE bot_faces (
         bot   TEXT PRIMARY KEY,
         shape INTEGER NOT NULL, -- 0 to 11
-        hue   INTEGER NOT NULL  -- 0 to 5
+        hue   INTEGER NOT NULL  -- 0 to 11
     );
     ",
 ];
