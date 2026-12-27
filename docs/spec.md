@@ -406,7 +406,7 @@ running  → interrupted               (daemon died; you resume or discard)
 - **On, as it starts:** the run goes on by itself, once, taking its place among the runs as any does. One that reaches the limit again waits again.
 - **Off:** it asks you first (`waiting: go_on`). All that ask are one item in Waiting, where `y` lets them go on; for one on a card `y` does on the opened card, and `forge run resume` does for any. Switching it on lets them go on too.
 
-The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in a factory. A bot's session and a paired phone can neither read nor change it. A file that doesn't read counts as off. Routines that come due meanwhile keep their own rules.
+The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in a factory. A bot's session can neither read nor change it; a paired phone reads it, for the page that shows your limits, and can't change it. A file that doesn't read counts as off. Routines that come due meanwhile keep their own rules.
 
 A run waiting for you holds no slot.
 
@@ -742,7 +742,7 @@ Method groups (`group.verb`, paginated lists):
 
 | Group | Methods |
 |---|---|
-| session | hello, subscribe, unsubscribe, ping |
+| session | hello, subscribe, ping |
 | daemon | status, restart, doctor |
 | factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept |
 | project | list (each with what it's about, its bots, who answers there, how many cards are open (in Ready or later and not Done), whether something waits there, and when it was last written in or had a card come into Ready), new, change, env.refresh |
@@ -763,7 +763,7 @@ Method groups (`group.verb`, paginated lists):
 | git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
 | template | preview, install, update, list |
 | secret | set, list (names, where each is used, whether it's set on this Mac, last used; never values), delete |
-| usage | summary (the factory's, or one project's), limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory; not yet for a paired phone), budgets.get, budgets.set |
+| usage | summary (the factory's, or one project's), limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory), budgets.get, budgets.set |
 | event | query (the log) |
 
 ### 14.3 Crates

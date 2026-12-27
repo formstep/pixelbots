@@ -1070,7 +1070,14 @@ and `MIN_PROTOCOL_VERSION` go to 22 with this work, as an older TUI can't read a
 
 ### 5.4 What a phone may call
 
-The list is ADR 42's:
+**The list is `forge_proto::phone`,** `READS` and `WRITES`: the methods the app's spec names (its §3), and
+for the page that shows your limits `usage.limits` and `settings.get`, which holds whether work goes on
+by itself after one and nothing else. `image.get`, `image.put`, `question.answer` and `phone.push` join it
+with the step that builds each ([§12](#12-milestones)), and any other method with the card that shows it on
+the phone. Whoever adds one adds it to the test beside the list too.
+
+The table is ADR 42's list, from before that. The app's tests still read it; once they read the
+fixtures of [§5.3](#53-hello-and-versions), it goes.
 
 | | Methods |
 |---|---|
@@ -1080,11 +1087,11 @@ The list is ADR 42's:
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
 1. Before a hello was answered, only `session.hello` is read (`HELLO_REQUIRED` else, as today).
-2. The method is on the list, or the answer is `FORBIDDEN`, "a phone can't call `<method>`". The
-   list is a `match` over the constants of `forge_proto::methods` whose last arm refuses, so a
-   method added later is refused before anyone thinks of it. A test says so for each one:
-   `forge_proto::methods` gets `ALL`, every method's name, and the test asserts that each name not
-   on the list is refused on a phone's channel.
+2. `forge_proto::phone::access` says whether the method reads or writes, or the answer is
+   `FORBIDDEN`, "a phone can't call `<method>`". It knows the methods on the list and no others, so
+   one added later is refused before anyone thinks of it. A test beside the list walks
+   `forge_proto::method::ALL`, every method's name, and another asserts that each name not on the
+   list is refused on a phone's channel.
 3. The limits on that method's params for a phone (below, [§6](#6-answers-from-a-phone),
    [§8](#8-pictures)).
 4. For a write, its `request_id` ([§5.5](#55-a-write-is-done-once)).

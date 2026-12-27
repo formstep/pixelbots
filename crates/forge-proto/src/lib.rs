@@ -17,6 +17,7 @@ mod memory;
 mod methods;
 mod notices;
 pub mod paths;
+pub mod phone;
 mod program;
 mod project_files;
 mod projects;
@@ -272,21 +273,6 @@ pub(crate) mod testing {
         assert_eq!(&serde_json::to_value(value).expect("it's sent"), wire);
         let read: T = serde_json::from_value(wire.clone()).expect("it's read");
         assert_eq!(&read, value);
-    }
-
-    /// The methods a paired phone may call, as the relay's spec lists them
-    /// (§5.4); it's refused the rest.
-    pub(crate) fn what_a_phone_may_call() -> Vec<&'static str> {
-        let spec = include_str!("../../../docs/spec-relay.md");
-        let (_, section) = spec
-            .split_once("### 5.4 What a phone may call")
-            .expect("the section");
-        section
-            .lines()
-            .filter(|line| line.starts_with("| Read |") || line.starts_with("| Write |"))
-            .take(2)
-            .flat_map(|line| line.split('`').skip(1).step_by(2))
-            .collect()
     }
 
     /// What a peer that says only `wire` is taken to mean.
