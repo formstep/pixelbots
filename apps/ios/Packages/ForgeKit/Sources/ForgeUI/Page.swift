@@ -146,9 +146,9 @@ struct Scrolling<Content: View>: View {
         // draft in the prompt keeps the height of another text size more often.
         .onScrollGeometryChange(for: Stands.self) { [asks = isAtEnd != nil] in
             Stands(faded: $0.faded, isAtEnd: asks && $0.isScrolledToEnd)
-        } action: { old, now in
+        } action: { _, now in
             faded = now.faded
-            if old.isAtEnd != now.isAtEnd { isAtEnd?.wrappedValue = now.isAtEnd }
+            if let isAtEnd, isAtEnd.wrappedValue != now.isAtEnd { isAtEnd.wrappedValue = now.isAtEnd }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             TopEdge(faded: faded) {
