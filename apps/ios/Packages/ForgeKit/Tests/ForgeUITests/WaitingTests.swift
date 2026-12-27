@@ -202,6 +202,35 @@ import Testing
         }
     }
 
+    /// Also where the value is monospaced and smaller, or has more lines.
+    @Test func aFactsNameStandsOnItsValuesBaseline() async throws {
+        // An H has a flat foot, and no gap between its rows.
+        let facts = [
+            Fact("H", "H"), Fact("H", "`H`\n`H`"), Fact("H", "H\nH", .theirs),
+            Fact("H", "H\nH", .printed),
+        ]
+        let stage = try await Stage(Facts(facts: facts), of: Demo().session)
+        let drawn = try stage.picture()
+        let heard = try await stage.heard().filter { $0.label.hasPrefix("H, ") }
+        try #require(heard.count == facts.count)
+        let step = 1 / CGFloat(Drawn.scale)
+        // Where the first line ends of what's drawn in an area.
+        let foot = { (area: CGRect) in
+            let isBlank = { (y: CGFloat) in
+                drawn.isOnly(.canvas, in: CGRect(x: area.minX, y: y, width: area.width, height: step))
+            }
+            let rows = stride(from: area.minY.rounded(.down), to: area.maxY, by: step)
+            let first = try #require(rows.first { !isBlank($0) })
+            return try #require(rows.first { $0 > first && isBlank($0) })
+        }
+        for (fact, one) in zip(facts, heard) {
+            let (name, value) = one.frame.divided(
+                atDistance: Measures(.large).subheadline.size * Fixed.factName, from: .minXEdge)
+            let apart = try foot(name) - foot(value)
+            #expect(abs(apart) <= step, "\(fact.whose): \(apart) points apart")
+        }
+    }
+
     // MARK: Answering
 
     @Test func notYetOpensTheCardToWriteOn() async throws {

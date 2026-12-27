@@ -726,10 +726,14 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    the names its parts stand under. A command is `.command`: Callout monospaced, wrapped at
    spaces, later lines set in by two characters. A bot's words are `.bot-words` in Body. A
    change is `.change`: Footnote monospaced, a removed line in `bad` with "−", an added one in
-   `good` with "+". Inside the box, `in` and `reason` are facts (`.facts`).
+   `good` with "+". Inside the box, `in` and `reason` are facts (`.facts`), and so are `conflicts`,
+   the files in conflict, and `printed`, what a check printed, in Footnote monospaced.
 4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline,
    `space-xs` apart, two columns. One column at the accessibility sizes. `asked`, when it came, is the
-   last. The card isn't among them: the line under the head has it.
+   last. The card isn't among them: the line under the head has it. A name stands on the baseline of its
+   value's first line, also where the value is monospaced and smaller. After the facts come the Mac's
+   notes, when there are any, each a line of its own in Subheadline `text`: "`main` has moved on by 4
+   commits. They're merged with it first."
 5. **Answers** (`.answers`): see below.
 6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
    after `warning-circle` in `bad-soft` (`.refused`).
@@ -741,7 +745,7 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
 | Signed (permission, budget, run's start, gate) | Two | Two `.button`s, one above the other, the "once" answer first. Both `raised` with `text`, both the same size and weight, **both with `faceid`** before the label. Neither is amber, neither is red |
 | Question with choices | Each choice, then "Answer in words" | Each a `.choice`: `raised`, `r-box`, at least `control` high, the label at the leading edge, whole, wrapping. "Answer in words" is `.choice.in-words`: an `edge` outline, muted. Tapped, it's a text field with the send button (`.writing`) |
 | Question without choices | The field at once | `.choice.writing` |
-| A finished card | "Not yet", then done on the Mac | "Not yet" is a `.button` without a symbol: it signs nothing, opens the card and puts the cursor in its prompt. Under it `.on-mac`: "Say it's done on your Mac", "That brings its changes into your files." What a yes does stands in the facts before it |
+| A finished card | "Not yet", then done on the Mac | "Not yet" is a `.button` without a symbol: it signs nothing, opens the card and puts the cursor in its prompt. Under it stands what that does (`.under-answers`): "Say what's missing, and reviewer works on." Then `.on-mac`: "Say it's done on your Mac", "That brings its changes into your files." What a yes does stands in the facts before it. The second line of `.on-mac` is there only when a yes does change your files. When its work didn't come in twice in a row, the first is "Answer this on your Mac". With nowhere to bring it there's no `.on-mac`, but "It takes no yes until there's a place to bring it." under the answer |
 | Mention | "Seen" and "Dismiss it", then a row that opens the chat | Two `.button`s without a symbol, and a `.row` with `caret-right` |
 | Answered on the Mac | None | `.on-mac`: `laptop`, "Answer this on your Mac" in semibold, the reason in muted |
 | Already answered | None | `.answered`: `check` and how it stands, muted: "Allowed once on your Mac at 10:45." |

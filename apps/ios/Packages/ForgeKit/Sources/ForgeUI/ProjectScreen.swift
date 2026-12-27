@@ -205,7 +205,7 @@ struct Facts: View {
         let names = measures.subheadline.size * (isWide ? Fixed.wideFactName : Fixed.factName)
         let side = isLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.m))
         VStack(alignment: .leading, spacing: isLarge ? Space.s : Space.xs) {
             ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                 side {

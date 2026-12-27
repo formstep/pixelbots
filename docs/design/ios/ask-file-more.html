@@ -34,7 +34,7 @@
         <div class="change"><span class="gap">⋯ 40 unchanged lines</span><span class="l rm"><span class="no">41</span>− let rows = orders.all()?;</span><span class="l ad"><span class="no">41</span>+ let mut rows = orders.stream(500)?;</span><span class="l ad"><span class="no">42</span>+ while let Some(chunk) = rows.next()? {</span></div>
         <dl class="facts"><dt>reason</dt><dd>stream the rows</dd></dl>
       </div>
-      <dl class="facts"><dt>write</dt><dd>adds 19 lines, takes away 4</dd><dt>asked</dt><dd>10:43</dd></dl>
+      <dl class="facts"><dt>in</dt><dd>the project</dd><dt>write</dt><dd>adds 19 lines, takes away 4</dd><dt>asked</dt><dd>10:43</dd></dl>
       <div class="on-mac"><i class="sym ph-laptop"></i><span><b>12 more changed lines aren't shown here.</b>Your Mac shows the whole change.</span></div>
     </div>
   </div>

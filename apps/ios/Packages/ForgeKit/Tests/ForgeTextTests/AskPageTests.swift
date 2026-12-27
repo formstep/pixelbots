@@ -102,17 +102,22 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
         whole.box.prefix(2) == [
             .exact("docs/_redirects"), .change([DiffLine(kind: .known(.added), line: 8, text: "x")]),
         ])
-    #expect(fact(whole, "write") == "adds 1 line" && fact(whole, "covers") == "this one write")
+    #expect(
+        whole.facts == [
+            Fact("in", "the project"), Fact("write", "adds 1 line"),
+            Fact("covers", "this one write"), Fact("asked", "02:31"),
+        ])
     // Not all of it came, so nothing here covers it.
     for (more, says) in [
         (12, "12 more changed lines aren't shown here."), (1, "1 more changed line isn't shown here."),
     ] {
         let cut = try page(write(more))
-        #expect(cut.answers == nil && fact(cut, "covers") == nil)
+        #expect(cut.answers == nil && cut.facts.map(\.name) == ["in", "write", "asked"])
         #expect(cut.onMac == .init(head: says, why: "Your Mac shows the whole change."))
     }
     let read = try page(permission(#"{"kind": "file", "op": "read", "path": "a"}"#))
     #expect(read.head == "qa wants to read a file" && fact(read, "covers") == "this one call")
+    #expect(fact(read, "in") == "the project")
     let unsaid = try page(permission(#"{"kind": "file", "op": "write", "path": "a"}"#))
     #expect(unsaid.warnings.count == 1)
 }

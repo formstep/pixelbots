@@ -75,7 +75,8 @@ extension AskPage {
     private mutating func ask(_ file: Ask.File, _ reason: Fact?) {
         box = [.exact(inALine(file.path))] + change(file.write?.diff ?? [])
         add(reason)
-        facts = file.write.map { [Fact("write", $0.words)] } ?? []
+        facts = [Fact("in", "the project")]
+        if let write = file.write { facts.append(Fact("write", write.words)) }
         let isWrite = file.op == .known(.write)
         // Of a change that isn't sent whole nothing here covers all.
         if (file.write?.more ?? 0) == 0 {
