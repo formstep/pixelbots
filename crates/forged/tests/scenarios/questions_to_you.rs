@@ -191,7 +191,7 @@ async fn an_answer_that_cant_be_taken_leaves_the_question_open() {
     for answer in ["once", "run", "mac", "team", "deny"] {
         let params = json!({ "id": id, "answer": answer });
         let refused = refusal(&run.client, method::APPROVAL_RESOLVE, params).await;
-        let why = format!("approval {id} is a question; answer it with question.answer");
+        let why = format!("approval {id} is a question; answer it with forge approval answer {id}");
         assert_eq!(refused, (code::INVALID_PARAMS, why), "{answer}");
     }
     let missing = json!({ "id": 99, "choice": 1 });
