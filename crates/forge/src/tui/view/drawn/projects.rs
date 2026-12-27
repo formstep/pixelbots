@@ -320,13 +320,13 @@ fn the_lead_goes_by_its_id_wherever_a_bot_is_named() {
     shops.cards.push(led.clone());
     app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
     let shown = rows(&buffer(&app, &Theme::color(), 200, 24)).join("\n");
-    assert!(shown.contains(" ✹  lead"), "{shown}");
+    assert!(shown.contains("▟█▙ lead"), "{shown}");
     led = running(led, 98, RunStatus::Interrupted);
     led.run.as_mut().expect("its run").bot = "lead".into();
     *shops.cards.last_mut().expect("its card") = led;
     app.update(Msg::Board(BoardMsg::Loaded(shops.clone())));
     app.open_card(98);
-    let top = "   #98 Ask the shops\n   review · ✹ lead";
+    let top = "   #98 Ask the shops\n   review · ▟█▙ lead";
     holds(&mut app, top);
     // As its work comes in, while the lead is still in its copy.
     crate::tui::board::tests::written_on(&mut app, 98, &[("you", "you", "Is it right?")]);
@@ -361,12 +361,12 @@ fn the_lead_goes_by_its_id_wherever_a_bot_is_named() {
 const SKETCHES: &[(&str, &str)] = &[
     (
         "An `@` in the factory's chat",
-        "     ✢ @developer   writes and fixes the code
-     ❋ @qa          writes and fixes the code
-     ✽ @reviewer    writes and fixes the code
-     ✺ @designer    writes and fixes the code
-       @all         every bot in the factory
-       @you         yourself; starts nothing",
+        "     ▚▄▞ @developer   writes and fixes the code
+     ▞▀▚ @qa          writes and fixes the code
+     ▚▀▞ @reviewer    writes and fixes the code
+     ▜█▛ @designer    writes and fixes the code
+         @all         every bot in the factory
+         @you         yourself; starts nothing",
     ),
     (
         "A new factory, its form closed",
@@ -377,7 +377,7 @@ const SKETCHES: &[(&str, &str)] = &[
         "     ▌ you
      ▌ semicolons, not commas: Excel needs them here
 
-    ✹  lead
+   ▟█▙ lead
      │ I put it on #83. #80 isn't touched by it.
 ────────────────────────────────────────────────────────────────────────────────
    Write to csv-export · @ a bot · / commands",

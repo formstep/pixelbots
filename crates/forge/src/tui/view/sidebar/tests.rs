@@ -47,16 +47,11 @@ fn drawn(app: &App, t: &Theme, height: u16) -> Buffer {
     terminal.backend().buffer().clone()
 }
 
-/// The rows as they're drawn, a bot's spark as `*`: which it has is card
-/// #195's to change.
 fn text(app: &App, height: u16) -> Vec<String> {
     let drawn = drawn(app, &Theme::color(), height);
     let rows = drawn.content().chunks(usize::from(WIDTH));
     rows.map(|row| {
-        let cells = row.iter().enumerate().map(|(x, cell)| match cell.symbol() {
-            spark if x == 4 && row[7].symbol() != " " && !spark.is_ascii() => "*",
-            symbol => symbol,
-        });
+        let cells = row.iter().map(ratatui::buffer::Cell::symbol);
         cells.collect::<String>().trim_end().to_string()
     })
     .collect()
@@ -72,12 +67,12 @@ fn the_places_stand_in_the_cells_of_the_sketch() {
    mobile till
 
    bots
-    *  lead
-    *  developer
-    *  mobile
-    *  qa
-    *  reviewer
-    *  designer
+   ▟█▙ lead
+   ▚▄▞ developer
+   ▐▄▌ mobile
+   ▞▀▚ qa
+   ▚▀▞ reviewer
+   ▜█▛ designer
 
    knowledge
    factory              acme
@@ -116,12 +111,12 @@ fn too_many_places_scroll_and_the_last_row_counts_the_rest() {
     app.screen = Screen::Memory;
     app.work.bot = "designer".into();
     let shown = text(&app, 9);
-    assert_eq!(shown[5], " ›  *  designer", "{shown:?}");
+    assert_eq!(shown[5], " › ▜█▛ designer", "{shown:?}");
     assert_eq!(shown[6], "   knowledge");
     // One in the middle has both out of view, and one of them asks you.
     app.work.bot = "lead".into();
     let shown = text(&app, 9);
-    assert!(shown.contains(&" ›  *  lead".to_string()), "{shown:?}");
+    assert!(shown.contains(&" › ▟█▙ lead".to_string()), "{shown:?}");
     assert_eq!(shown[5], "   ↓ 2 more         asks you", "{shown:?}");
 }
 

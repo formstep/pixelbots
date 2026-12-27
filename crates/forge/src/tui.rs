@@ -27,6 +27,7 @@ mod folds;
 mod install;
 mod keys;
 mod knowledge;
+mod loading;
 mod log;
 mod looking;
 mod markup;
@@ -367,6 +368,7 @@ fn every(period: Duration) -> tokio::time::Interval {
 fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
     let (kept, display) = settings::Kept::read(forge_proto::paths::data_dir().join(settings::FILE));
     let mut app = App::with_display(display, settings::no_color_set(), kept.path().to_path_buf());
+    app.settings.characters = settings::characters_here();
     let size = terminal.size()?;
     app.update(Msg::Resized {
         width: size.width,

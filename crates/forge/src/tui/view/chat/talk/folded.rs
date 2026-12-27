@@ -41,7 +41,7 @@ const FOLDED: [&str; 7] = [
     "     ▌ you",
     "     ▌ And qa?",
     "",
-    "    ✢  developer",
+    "   ▚▄▞ developer",
     "     │ Fixed.",
     "       · 2 earlier messages · 1 edit · 1 read · 1 command · × 1 failed",
     "",
@@ -92,7 +92,7 @@ fn a_run_that_isnt_listed_anymore_has_ended() {
     assert_eq!(
         drawn(&app),
         [
-            "    ✢  developer",
+            "   ▚▄▞ developer",
             "     │ Message 1.",
             "       · 1 earlier message"
         ]
@@ -271,10 +271,10 @@ fn a_run_that_ended_without_a_word_says_so_where_it_began() {
             "     ▌ you",
             "     ▌ Fix it.",
             "",
-            "    ✢  developer",
+            "   ▚▄▞ developer",
             "       × failed 01:00 · Claude Code didn't start",
             "",
-            "    ✢  developer",
+            "   ▚▄▞ developer",
             "       · 1 read",
             "       ■ stopped 01:00",
             "",
@@ -302,10 +302,10 @@ fn a_message_from_a_run_elsewhere_stands_by_itself() {
         rows[rows.len() - 6..],
         [
             "",
-            "    ✢  developer",
+            "   ▚▄▞ developer",
             "     │ See #61.",
             "",
-            "    ✢  developer",
+            "   ▚▄▞ developer",
             "     │ And #62."
         ]
     );

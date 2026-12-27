@@ -70,7 +70,7 @@ impl<'a> Drawn<'a> {
         let mark = if self.lit { PICKED } else { UNPICKED };
         let mut spans = vec![Span::styled(mark, t.accent)];
         let bold = if app.bots.iter().any(|bot| bot.id == who) {
-            spans.extend(avatar::face(app, t, who));
+            spans.push(avatar::still(app, t, who));
             avatar::hue(app, t, who)
         } else {
             spans.push(Span::raw("   "));

@@ -5,7 +5,7 @@
 //! the TUI's `Theme` turns it into a color, and the CLI doesn't color at
 //! all. The words beside a glyph are the caller's: they differ by place.
 
-use forge_proto::{BotStatus, CheckStatus, RunStatus};
+use forge_proto::{CheckStatus, RunStatus};
 
 /// What a status means, for its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,28 +56,6 @@ pub fn check(status: CheckStatus) -> Look {
     }
 }
 
-/// How a bot's status looks beside its spark (spec §17.2, §17.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BotLook {
-    /// The badge right of a still spark. None for a working bot, whose
-    /// spark spins instead, nor for an idle one or one asking you, whose
-    /// words say it.
-    pub badge: Option<char>,
-    /// The tone of the badge and of the words that say what it's doing.
-    pub tone: StatusTone,
-}
-
-pub fn bot(status: BotStatus) -> BotLook {
-    let (badge, tone) = match status {
-        BotStatus::Running => (None, StatusTone::Good),
-        BotStatus::Waiting => (None, StatusTone::Asks),
-        BotStatus::Interrupted => (Some('■'), StatusTone::Bad),
-        BotStatus::Queued => (Some('…'), StatusTone::Quiet),
-        BotStatus::Idle => (None, StatusTone::Quiet),
-    };
-    BotLook { badge, tone }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,17 +66,5 @@ mod tests {
         for &status in RunStatus::ALL {
             assert_ne!(run(status).glyph, "·", "{status}");
         }
-    }
-
-    /// An interrupted bot's badge is its run's glyph, so the board can
-    /// leave it off where the card's words already show it.
-    #[test]
-    fn an_interrupted_bot_has_its_runs_glyph() {
-        let badge = bot(BotStatus::Interrupted).badge.map(String::from);
-        assert_eq!(badge.as_deref(), Some(run(RunStatus::Interrupted).glyph));
-        assert_eq!(
-            bot(BotStatus::Interrupted).tone,
-            run(RunStatus::Interrupted).tone
-        );
     }
 }

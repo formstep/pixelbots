@@ -5,7 +5,6 @@
 //! The lines are `overview`'s and `setup`'s, what's picked is drawn by
 //! `picked`; the runs and the log on their own pages by `runs` and `log`.
 
-use super::avatar;
 use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::reading::Reading;
 use super::rows::{Row, paint_targets};
@@ -32,7 +31,7 @@ mod setup;
 mod usage;
 
 /// The columns a line's name starts after: its mark.
-const MARK: usize = avatar::WIDTH;
+const MARK: usize = 4;
 /// The widest a list's names' column is, and the narrowest.
 const NAMES: Range<usize> = 14..24;
 

@@ -224,11 +224,11 @@ fn gone(name: &str) -> String {
     format!("{} isn't there any more", clean(name))
 }
 
-/// A bot's spark and its name, in its hue.
+/// A bot's face and its name, in its hue.
 fn name(app: &App, t: &Theme, bot: &str) -> [Span<'static>; 2] {
     let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
     [
-        avatar::mark(app, t, bot),
+        avatar::still(app, t, bot),
         Span::styled(format!(" {}", clean(bot)), bold),
     ]
 }

@@ -99,7 +99,7 @@ fn ways(app: &App, t: &Theme, channel: &str, posted: &Posted) -> Vec<Line<'stati
     ways
 }
 
-/// The `bots` it started, each with its spark.
+/// The `bots` it started, each with its face.
 fn names(app: &App, t: &Theme, bots: &[String]) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     for (i, bot) in bots.iter().enumerate() {

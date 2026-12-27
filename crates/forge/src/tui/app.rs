@@ -366,7 +366,7 @@ impl App {
                 self.log.loaded(&search, events);
                 Vec::new()
             }
-            Msg::Memories { bot, list } => self.memories_listed(&bot, list),
+            Msg::Memories { bot, answer } => self.memories_listed(&bot, answer),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Knowledge(msg) => self.knowledge_msg(msg),
             Msg::ProjectFiles(msg) => self.project_files_msg(msg),
@@ -501,6 +501,7 @@ impl App {
         effects.extend(self.board.open.map(Self::read_card));
         effects.extend(self.load_files_written_here());
         effects.extend(self.load_about());
+        effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
         effects.extend(self.factory_reconnected());
         effects
     }
@@ -764,21 +765,21 @@ impl App {
         }
     }
 
-    /// Whether anything on screen moves: a bot at work, a reply being
-    /// written, how long a run has gone on, a card or a form in the chat
+    /// Whether anything on screen moves: the face of a bot at work, writing or
+    /// loading, how long a run has gone on, a card or a form in the chat
     /// settling, whose keys the footer names once it has, or a file's text
     /// that takes long enough to say so soon. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
+        // With Forge out of reach every face is still.
+        let looks = self.is_connected()
+            && (self.bots.iter().any(working)
+                || self.replies.writing().next().is_some()
+                || self.bot_that_loads().is_some());
         // The factory page says how long each run has gone on, a roll call's
         // too, which no bot's status tells of.
         let timed = self.screen == Screen::Factory && self.running() > 0;
-        self.bots.iter().any(working)
-            || self.moves.held.is_some()
-            || self.replies.writing().next().is_some()
-            || self.settles()
-            || timed
-            || self.will_say_file_loads()
+        looks || self.moves.held.is_some() || self.settles() || timed || self.will_say_file_loads()
     }
 
     /// Bots working right now: each once, though it reads

@@ -1,5 +1,5 @@
 //! One message of a chat as rows (spec §17.4): yours with a thick bar down
-//! its left, a bot's under its spark and its name, Forge's notices in one
+//! its left, a bot's under its face and its name, Forge's notices in one
 //! muted line each, a reply being written and a bot at work. What a
 //! message's own words look like is [`words`](super::super::words)'s to say,
 //! and which stands after which [`talk`](super::talk)'s.
@@ -19,10 +19,11 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::{wrap, wrap_under};
 use crate::tui::view::words::{Words, mine};
 use forge::columns::wide;
+use forge::faces::Eyes;
 use forge::text::{clean, one_line};
 use forge::when::clock;
 use forge_proto::{RunStatus, RunSummary};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::Span;
 use std::rc::Rc;
 
@@ -44,6 +45,13 @@ pub(in crate::tui::view) fn written(
     let mut rows = vec![Row::new(0, page.head(bot, ts_ms))];
     rows.extend_from_slice(&page.said(text, Said::ByBot(Reply::Whole)));
     rows
+}
+
+/// `bot`'s face, looking around, and what goes on: a row in the place of a
+/// message's head that doesn't name the bot.
+pub(super) fn busy_with(app: &App, t: &Theme, bot: &str, what: &'static str) -> Row {
+    let face = avatar::small(app, t, bot, avatar::looking(app));
+    Row::new(0, vec![face, Span::raw(" "), Span::styled(what, t.muted)])
 }
 
 /// A message's rows.
@@ -203,11 +211,19 @@ impl Page<'_> {
         shell::block(e, self.t, self.width, self.level)
     }
 
+    /// A bot's face and its name.
+    fn who(&self, bot: &str, eyes: Eyes) -> Vec<Span<'static>> {
+        let name = avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD);
+        vec![
+            avatar::small(self.app, self.t, bot, eyes),
+            Span::raw(" "),
+            Span::styled(clean(bot), name),
+        ]
+    }
+
     /// Who a bot's message is by, and with details when it wrote it.
     pub fn head(&self, bot: &str, ts_ms: i64) -> Vec<Span<'static>> {
-        let mut head = avatar::face(self.app, self.t, bot);
-        head.push(Span::raw(" "));
-        head.push(Span::styled(clean(bot), self.name(bot)));
+        let mut head = self.who(bot, Eyes::Open);
         head.extend(self.at(ts_ms));
         head
     }
@@ -221,7 +237,7 @@ impl Page<'_> {
         Row::new(0, head)
     }
 
-    /// A bot's message: its spark and its name, when and in which run,
+    /// A bot's message: its face and its name, when and in which run,
     /// unless it `goes_on` from the one above, then what it wrote and the
     /// `calls` it made after that, which are the ones to show.
     pub fn reply(&self, e: &Entry, calls: &[&ToolCall], goes_on: bool) -> Block {
@@ -264,11 +280,11 @@ impl Page<'_> {
         arrival::stated((how, self.t.bad), &rest, self.t, self.width)
     }
 
-    /// A reply being written: its bot's spark spins.
+    /// A reply being written: its bot's face looks around.
     pub fn stream(&self, s: &Stream, goes_on: bool) -> Block {
         let mut rows = Stack::default();
         if !goes_on {
-            rows.push(self.busy(&s.bot, s.run, Some("writing")));
+            rows.push(self.busy(&s.bot, s.run, "writing"));
         }
         let head = rows.len();
         rows.share(self.said(s.text(), Said::ByBot(Reply::Writing)));
@@ -276,43 +292,29 @@ impl Page<'_> {
     }
 
     /// A run that works and writes nothing yet, so a quiet chat isn't taken
-    /// for a stuck one. Beside its bot's name the spinning spark says so by
-    /// itself; with no name there, a word does.
+    /// for a stuck one.
     pub fn working(&self, run: &RunSummary, goes_on: bool) -> Block {
         let row = if goes_on {
-            let spark = avatar::mark_writing(self.app, self.t, &run.bot);
-            let says = Span::styled("  working…", self.t.muted);
-            Row::new(1, vec![spark, says])
+            busy_with(self.app, self.t, &run.bot, "working…")
         } else {
-            self.busy(&run.bot, run.number, None)
+            self.busy(&run.bot, run.number, "working")
         };
         vec![row].into()
     }
 
-    /// The head over what a bot does now, in words where the spinning spark
-    /// doesn't say it all.
-    fn busy(&self, bot: &str, run: u64, doing: Option<&str>) -> Row {
-        let mut head = vec![
-            avatar::mark_writing(self.app, self.t, bot),
-            Span::raw("  "),
-            Span::styled(clean(bot), self.name(bot)),
-        ];
-        if let Some(doing) = doing {
-            head.push(Span::styled(format!("  ● {doing}"), self.t.good));
-        }
+    /// The head over what a bot does now. Its face looks around, and the word
+    /// says it to who sees one still frame.
+    fn busy(&self, bot: &str, run: u64, doing: &str) -> Row {
+        let mut head = self.who(bot, avatar::looking(self.app));
+        head.push(Span::styled(format!("  ● {doing}"), self.t.good));
         if self.details() {
             head.push(Span::styled(format!(" · run #{run}"), self.t.muted));
         }
-        Row::new(1, head)
+        Row::new(0, head)
     }
 
     /// Whether the chat shows its details: each call and run numbers.
     pub fn details(&self) -> bool {
         self.level == Level::Details
-    }
-
-    /// A bot's name: bold, in the bot's hue.
-    fn name(&self, bot: &str) -> Style {
-        avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD)
     }
 }

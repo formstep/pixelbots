@@ -96,9 +96,12 @@ fn bots(app: &App, project: &ProjectInfo, t: &Theme, width: u16) -> Vec<Row> {
     let mut lines = vec![Vec::new()];
     let mut used = 0;
     for bot in lead.into_iter().chain(others) {
-        let name = format!(" {}", clean(bot));
-        let its = 1 + wide(&name);
-        if used > 0 && used + BETWEEN + its > room {
+        let its = [
+            avatar::still(app, t, bot),
+            Span::styled(format!(" {}", clean(bot)), t.text),
+        ];
+        let taken: usize = its.iter().map(Span::width).sum();
+        if used > 0 && used + BETWEEN + taken > room {
             lines.push(Vec::new());
             used = 0;
         }
@@ -107,8 +110,8 @@ fn bots(app: &App, project: &ProjectInfo, t: &Theme, width: u16) -> Vec<Row> {
             line.push(Span::raw(" ".repeat(BETWEEN)));
             used += BETWEEN;
         }
-        line.extend([avatar::mark(app, t, bot), Span::styled(name, t.text)]);
-        used += its;
+        line.extend(its);
+        used += taken;
     }
     if used == 0 {
         lines = vec![vec![Span::styled("none yet", t.muted)]];

@@ -377,6 +377,10 @@ fn opening_a_chat_loads_its_history_once() {
 #[test]
 fn frames_pass_only_while_something_moves() {
     let mut app = App::default();
+    app.update(Msg::Connected {
+        daemon: "0.1.0".into(),
+        factory: "acme".into(),
+    });
     assert!(!app.animating(), "a still screen isn't drawn again");
     let bot = |status| forge_proto::BotInfo {
         id: "developer".into(),

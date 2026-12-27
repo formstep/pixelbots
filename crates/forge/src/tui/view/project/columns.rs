@@ -13,6 +13,7 @@ use crate::tui::not_done::whether_done;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
+use forge::faces::Eyes;
 use forge::glyphs::StatusTone;
 use forge::runs::{asks_to_go_on, waits_for_you};
 use forge::text::{clean, one_line};
@@ -258,17 +259,18 @@ fn cut(mut rows: Vec<String>, most: usize, width: usize) -> Vec<String> {
     rows
 }
 
-/// ` ✢  ● working`: the spark of the card's bot, and what goes on with the
+/// `▚▄▞ ● working`: the face of the card's bot, and what goes on with the
 /// card, or where nothing does who it's for.
 fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Span<'static>> {
     let (mut spans, name) = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            let spark = if is_at_work_on(app, id, card) {
-                avatar::mark_writing(app, t, id)
+            let eyes = if is_at_work_on(app, id, card) {
+                avatar::looking(app)
             } else {
-                avatar::mark(app, t, id)
+                Eyes::Open
             };
-            (vec![Span::raw(" "), spark, Span::raw("  ")], clean(id))
+            let face = avatar::small(app, t, id, eyes);
+            (vec![face, Span::raw(" ")], clean(id))
         }
         Some(who) => (Vec::new(), one_line(who.name())),
         None => (Vec::new(), "unassigned".into()),
@@ -283,8 +285,8 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
     spans
 }
 
-/// Whether `bot` is at work on `card` now. Its spark turns only then, so one
-/// done doesn't twinkle for its bot's work on another.
+/// Whether `bot` is at work on `card` now. Its face looks around only then,
+/// so on one that's done it's still while its bot works on another.
 fn is_at_work_on(app: &App, bot: &str, card: &CardInfo) -> bool {
     let run = card.run.as_ref().map(|run| run.number);
     let on_it = |b: &&forge_proto::BotInfo| b.id == bot && b.status == BotStatus::Running;

@@ -1,7 +1,7 @@
 //! The TUI's few styles (spec §17.1, the design canvas in docs/design): one
 //! text color, a muted one, one accent, green and coral for status only, on
 //! the canvas's own background so it looks the same in any terminal theme.
-//! Bots have a hue each, for their sparks and names only, and what a bot
+//! Bots have a hue each, for their faces and names only, and what a bot
 //! marks up in its words has colors of its own ([`Marks`], [`Code`]): none
 //! is yours or a status's.
 //! With colors off, or `NO_COLOR` set (`settings` decides which wins),
@@ -106,7 +106,7 @@ pub struct Theme {
     pub edge: &'static str,
     /// The background of what's picked: a list's row, an ask's answer.
     pub picked: Style,
-    /// What tells bots apart: a hue each, for a bot's spark and its name.
+    /// What tells bots apart: a hue each, for a bot's face and its name.
     pub bots: [Style; Self::BOT_HUES],
 }
 

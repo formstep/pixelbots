@@ -15,6 +15,7 @@ use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Standing, Task, of_run};
 use forge::cards::{State, column};
 use forge::columns::wide;
+use forge::faces::Eyes;
 use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
@@ -24,10 +25,9 @@ use ratatui::text::Span;
 
 /// The width of the page from which the face stands beside the list.
 const WITH_FACE: u16 = 80;
-/// The face's columns and the blank ones before the list.
+/// Where the list starts beside the face. It has a margin of its own, so its
+/// words stand two columns after the face.
 const FACE: u16 = 8;
-/// The cell of those the spark is in.
-const SPARK: u16 = 2;
 /// The widest a row is.
 const WIDEST: u16 = 100;
 /// The most rows of what the bot wrote last.
@@ -43,25 +43,33 @@ pub(super) fn work(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..area
     };
     let bot = &app.work.bot;
+    let eyes = if app.works(bot) || app.bot_that_loads().is_some() {
+        avatar::looking(app)
+    } else {
+        Eyes::Open
+    };
     let beside = area.width >= WITH_FACE;
     let mut listing = Listing::unpicked(Vec::new());
     let place = if beside {
-        let face = Row::new(MARGIN + SPARK, vec![avatar::mark(app, t, bot)]);
-        paint(frame, area, &[face]);
         Rect {
             x: area.x + FACE,
             width: area.width - FACE,
             ..area
         }
     } else {
-        let mut name = avatar::face(app, t, bot);
         let bold = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
-        name.push(Span::styled(format!(" {}", clean(bot)), bold));
-        listing.held.push(Row::new(MARGIN, name));
+        let name = Span::styled(format!(" {}", clean(bot)), bold);
+        let face = avatar::small(app, t, bot, eyes);
+        listing.held.push(Row::new(MARGIN, vec![face, name]));
         area
     };
     fill(&mut listing, app, t, place.width);
     listing.draw(frame, app, t, List::Work, place);
+    if beside {
+        // Over the list, whose first column is the face's last.
+        let face = avatar::big(app, t, bot, eyes);
+        paint(frame, area, &face.map(|row| Row::new(MARGIN, vec![row])));
+    }
 }
 
 /// Put what the bot works on in `listing`, in a pane `width` wide.

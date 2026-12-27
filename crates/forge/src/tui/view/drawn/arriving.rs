@@ -525,11 +525,11 @@ const SKETCHES: &[(&str, &str)] = &[
     (
         "On the board",
         " › #84 Export button                       #80 Export endpoint
-    ✢  ! can't start                        ✢  ◆ didn't come in
+   ▚▄▞ ! can't start                       ▚▄▞ ◆ didn't come in
                                            #81 Semicolons
-                                            ✢  ● comes in…
+                                           ▚▄▞ ● comes in…
                                            #82 Filter the export
-                                            ✢  ● in after #81",
+                                           ▚▄▞ ● in after #81",
     ),
     (
         "No branch checked out",

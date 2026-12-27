@@ -20,6 +20,7 @@ use super::app::{App, Effect, Focus};
 use super::details::Level;
 use super::view::{self, SettingsWalk};
 use anyhow::Context;
+use forge::faces::Characters;
 use lines::Line;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
@@ -177,6 +178,12 @@ pub fn no_color_set() -> bool {
     std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())
 }
 
+/// What the terminal Forge runs in draws small faces with.
+pub fn characters_here() -> Characters {
+    let (program, term) = (std::env::var("TERM_PROGRAM"), std::env::var("TERM"));
+    Characters::of_terminal(program.ok().as_deref(), term.ok().as_deref())
+}
+
 /// One line of the Settings screen's This Mac part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
@@ -209,6 +216,9 @@ pub struct Settings {
     pub colors: bool,
     /// Whether `NO_COLOR` was set when the TUI started.
     pub no_color: bool,
+    /// What small faces are drawn with in this terminal. Nothing sets it but
+    /// the terminal itself.
+    pub characters: Characters,
     /// Where the display is kept, once the runtime said: a detail.
     pub file: Option<PathBuf>,
     /// The line selected; `App::settings_line` is the one the keys are on.
@@ -226,6 +236,7 @@ impl Default for Settings {
         Self {
             colors: Display::default().colors,
             no_color: false,
+            characters: Characters::Quadrants,
             file: None,
             selected: Line::default(),
             to_secrets: false,
