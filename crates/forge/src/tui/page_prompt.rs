@@ -286,6 +286,7 @@ impl App {
     pub(super) fn left_page(&mut self) {
         self.leave_no();
         self.page_prompt = PagePrompt::default();
+        self.words_went.left_page();
         self.composer.unconfirm();
     }
 
@@ -308,15 +309,7 @@ impl App {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
         }
-        // While you write another no the rule is that one's, and without a
-        // factory no page has one.
-        if self.no_to().is_some() || self.connection == Connection::NoFactory {
-            return;
-        }
-        let went = self.words_went.take();
-        if let Some((_, says)) = went.filter(|(place, _)| !self.shows(place)) {
-            self.say_on_page(says);
-        }
+        self.settle_words_went();
     }
 
     /// Say nothing more of the last `⏎`.
