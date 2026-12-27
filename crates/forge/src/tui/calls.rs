@@ -94,7 +94,7 @@ async fn said(request: Request, session: &Session) -> Option<(Msg, Option<String
 /// answer's card comes back to be answered again.
 fn unsent(request: &Request, why: String) -> Msg {
     match request {
-        Request::Resolve { id, .. } => Msg::Answered {
+        Request::Resolve { id, .. } | Request::Pick { id, .. } => Msg::Answered {
             id: *id,
             reply: Err(why),
         },
@@ -193,6 +193,7 @@ async fn call(
             };
             return Ok(Some(resolve(client, params).await));
         }
+        Request::Pick { id, choice } => no::pick(client, factory, id, choice).await,
         Request::SayNo { no, command } => {
             return Ok(Some(no::say(client, factory, no, command).await));
         }
@@ -739,6 +740,14 @@ mod tests {
             unsent(&answer, "no connection".into()),
             Msg::Answered {
                 id: 7,
+                reply: Err(_)
+            }
+        ));
+        let pick = Request::Pick { id: 9, choice: 2 };
+        assert!(matches!(
+            unsent(&pick, String::new()),
+            Msg::Answered {
+                id: 9,
                 reply: Err(_)
             }
         ));

@@ -51,7 +51,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
 
 /// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
 /// waited on approval 7.
-fn answer(method: &str) -> Value {
+pub(super) fn answer(method: &str) -> Value {
     match method {
         method::SUBSCRIBE => json!({ "factory": "acme", "last_seq": 1 }),
         method::APPROVAL_RESOLVE => serde_json::to_value(ApprovalInfo {
@@ -85,28 +85,33 @@ fn answer(method: &str) -> Value {
 /// forged's answer to a call; once the ask is answered, with what the
 /// run does next.
 fn answered(call: &Request) -> String {
-    let mut out = ok(call, answer(&call.method));
+    let out = ok(call, answer(&call.method));
     if call.method == method::APPROVAL_RESOLVE {
-        let stored = MessageInfo {
-            reply: Some(0),
-            ..reply("run-1", Some(1), "Done.")
-        };
-        let other = MessageInfo {
-            channel: "elsewhere".into(),
-            ..reply("run-9", Some(0), "Not this.")
-        };
-        let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
-                "channel": "all", "status": "completed", "authorization": "you_confirmed" });
-        for n in [
-            Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
-            event(2, "message.posted", other),
-            event(3, "message.posted", stored),
-            event(4, "run.completed", ended),
-        ] {
-            out.push_str(&encode(&n));
-        }
+        out + &goes_on()
+    } else {
+        out
     }
-    out
+}
+
+/// What run #1 does once its ask is answered: it says so and ends.
+pub(super) fn goes_on() -> String {
+    let stored = MessageInfo {
+        reply: Some(0),
+        ..reply("run-1", Some(1), "Done.")
+    };
+    let other = MessageInfo {
+        channel: "elsewhere".into(),
+        ..reply("run-9", Some(0), "Not this.")
+    };
+    let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
+        "channel": "all", "status": "completed", "authorization": "you_confirmed" });
+    let notes = [
+        Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
+        event(2, "message.posted", other),
+        event(3, "message.posted", stored),
+        event(4, "run.completed", ended),
+    ];
+    notes.iter().map(encode).collect()
 }
 
 /// What `forge approval list` prints with these asks and runs.

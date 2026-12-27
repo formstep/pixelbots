@@ -696,6 +696,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
 mod command;
 mod everywhere;
 mod fit;
+mod question;
 
 /// The answer you've picked is marked in the columns before its key, and
 /// so without color too; no other row is.

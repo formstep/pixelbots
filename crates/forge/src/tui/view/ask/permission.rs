@@ -295,7 +295,7 @@ fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) 
                 let says = [(label, t.text), (" · say why if you like", t.muted)];
                 card.answer(&answer, t.muted, &says);
             }
-            Act::Answer(_) | Act::SayWhatsMissing => {
+            Act::Answer(_) | Act::SayWhatsMissing | Act::Pick(_) | Act::InWords => {
                 card.answer(&answer, t.muted, &[(label, t.text)]);
             }
         }
