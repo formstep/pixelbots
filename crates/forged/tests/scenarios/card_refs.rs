@@ -111,7 +111,21 @@ fn the_tui_links_the_cards_forged_reads() {
 
 #[test]
 fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
+    // Without a space after the backtick, @qa isn't a mention even in
+    // literal text. The card still counts when this comment closes.
+    let comment = "<!--\n| --> <!-- `@qa #62` -->";
+    assert_eq!(forge_core::chat::card_refs(comment), [62]);
+    assert_eq!(forge::cards::card_spans(comment).len(), 1);
     for (text, heard) in [
+        (
+            "1. item\n    > ```\n> ordinary\n    > @qa #62\n@after",
+            true,
+        ),
+        (
+            "1. item\n    > ```\n> ```\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        ("<!--\n| --> <!-- ` @qa #62` -->", true),
         (
             "1. item\n> ordinary\n    > ```\n    > @qa #62\n@after",
             true,
@@ -131,7 +145,8 @@ fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
         assert_eq!(
             forge_core::chat::mentions(text).contains(&"qa".into()),
             heard,
-            "{text:?}"
+            "{text:?}; code {:?}",
+            forge::code::spans(text)
         );
         assert_eq!(
             forge::mentions::mentions(text)

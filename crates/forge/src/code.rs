@@ -130,6 +130,11 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
         next = at.end + 1;
         let (levels, words) = unquoted(line, lists.limit(line));
         if let Some(open) = &block {
+            // The outer list still follows indentation while a quoted
+            // fence is open, including its continuation and closing lines.
+            if open.levels > 0 {
+                lists.line(line);
+            }
             // Outside a quote, a `>` is code like the rest.
             let its = if open.levels == 0 { line } else { words };
             if open.levels == 0 || open.levels == levels {
@@ -148,7 +153,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
                     .into_iter()
                     .map(|code| code.at)
                     .collect();
-                literal_comments(text, at, words, &mut codes, &mut comment_to, last_comment);
+                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
                 spans.extend(codes);
             }
             continue;
@@ -171,7 +176,9 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
                 .into_iter()
                 .map(|code| code.at)
                 .collect();
-            literal_comments(text, at, words, &mut codes, &mut comment_to, last_comment);
+            if !literal_row(words) {
+                literal_comments(text, at, &mut codes, &mut comment_to, last_comment);
+            }
             spans.extend(codes);
         }
     }
@@ -243,30 +250,31 @@ fn unquoted(line: &str, limit: usize) -> (usize, &str) {
     (levels, &words[indentation(words).0..])
 }
 
+/// Fresh literal rows never enter the drawing's inline reader. After a
+/// comment closes, however, the remainder resumes inline regardless of
+/// the row's prefix.
+fn literal_row(words: &str) -> bool {
+    let words = words.trim_start();
+    let definition = words.strip_prefix('[').and_then(|s| s.split_once("]:"));
+    words.starts_with('|')
+        || definition.is_some_and(|(label, rest)| {
+            let address = rest.split_whitespace().next().unwrap_or_default();
+            !label.is_empty()
+                && !label.contains(['[', ']'])
+                && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
+        })
+}
+
 /// Comments are drawn literally, including their code marks. A comment
 /// starting its line can cross blocks; one within words ends within its
 /// paragraph instead.
 fn literal_comments(
     text: &str,
     line: Range<usize>,
-    words: &str,
     codes: &mut Vec<Range<usize>>,
     until: &mut usize,
     last: usize,
 ) {
-    // Literal rows and link definitions never enter the drawing's inline
-    // reader, so an apparent comment in one cannot swallow later code.
-    let words = words.trim_start();
-    let definition = words.strip_prefix('[').and_then(|s| s.split_once("]:"));
-    let defines = definition.is_some_and(|(label, rest)| {
-        let address = rest.split_whitespace().next().unwrap_or_default();
-        !label.is_empty()
-            && !label.contains(['[', ']'])
-            && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
-    });
-    if words.trim_start().starts_with('|') || defines {
-        return;
-    }
     for (offset, _) in text[line.clone()].match_indices("<!--") {
         let start = line.start + offset;
         if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
