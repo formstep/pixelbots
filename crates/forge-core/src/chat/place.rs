@@ -29,8 +29,7 @@ pub enum Place<'a> {
     Bot(&'a str),
 }
 
-/// The most digits a card's number has; more is no card's.
-pub(super) const CARD_DIGITS: usize = 12;
+use forge_text::CARD_DIGITS;
 
 impl<'a> Place<'a> {
     /// The place `name` names; `None` for one that names none. A card's is

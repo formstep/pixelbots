@@ -1,7 +1,7 @@
 //! Code blocks: the lines between two rows of backticks or tildes, kept as
 //! they are.
 
-use forge::code::{Marks, SET_IN, after_lists};
+use forge_text::code::{Marks, SET_IN, after_lists};
 use std::ops::Range;
 
 /// A code block.

@@ -1,6 +1,5 @@
 //! Chat rules that don't need the daemon (spec §6).
 
-mod code;
 mod place;
 mod stop;
 
@@ -11,8 +10,7 @@ use crate::Slug;
 use crate::board::{Column, Who};
 use crate::config::Factory;
 use crate::run::RunMode;
-use place::CARD_DIGITS;
-use std::ops::Range;
+use forge_text::{card_spans, mention_spans};
 
 str_enum!(
     /// Who sees a message (spec §6.2, §6.5).
@@ -57,15 +55,11 @@ pub const LEAD_CHAT: &str = "all";
 /// Forge's own name in chat, so nobody is called by it.
 pub const FORGE: &str = "forge";
 
-/// What marks bold, italic and struck words. Around a name these hide
-/// nothing and start nothing themselves: what's before them does (ADR 33).
-const EMPHASIS: [char; 3] = ['*', '_', '~'];
-
 /// The `@name` mentions in a message as they're written, in order, without
 /// duplicates. Whom one calls, if anyone, is [`asked`]'s to say.
 ///
 /// A mention starts at the beginning or after whitespace or `(`, or after the
-/// marks of [`EMPHASIS`] that start there, as in `**@qa**`. It's made of
+/// marks of [`forge_text::EMPHASIS`] that start there, as in `**@qa**`. It's made of
 /// letters, digits and `-`, from a letter on. Trailing `-` and punctuation
 /// are not part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses
 /// don't count, nor does anything in code.
@@ -79,29 +73,6 @@ pub fn mentions(text: &str) -> Vec<String> {
     out
 }
 
-/// Every mention in `text`, with where it is in bytes, its `@` included.
-fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
-    let mut out = Vec::new();
-    let mut before: Option<char> = None;
-    for (at, c) in text.char_indices() {
-        let starts = c == '@' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        if !EMPHASIS.contains(&c) {
-            before = Some(c);
-        }
-        if !starts {
-            continue;
-        }
-        let rest = &text[at + 1..];
-        let in_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
-        let end = rest.find(|c| !in_name(c)).unwrap_or(rest.len());
-        let name = rest[..end].trim_end_matches('-');
-        if name.starts_with(|c: char| c.is_ascii_alphabetic()) {
-            out.push((at..at + 1 + name.len(), name));
-        }
-    }
-    code::outside(text, out)
-}
-
 /// The most cards one message refers to that count (spec §6.2): more is
 /// a list, not a request, and the rest are plain text.
 pub const MAX_CARD_REFS: usize = 5;
@@ -111,6 +82,7 @@ pub const MAX_CARD_REFS: usize = 5;
 pub fn card_refs(text: &str) -> Vec<i64> {
     let mut out: Vec<i64> = Vec::new();
     for (_, n) in card_spans(text) {
+        let n = i64::try_from(n).expect("a card number has at most 12 digits");
         if out.len() == MAX_CARD_REFS {
             break;
         }
@@ -119,65 +91,6 @@ pub fn card_refs(text: &str) -> Vec<i64> {
         }
     }
     out
-}
-
-/// Every `#62` in `text` that names a card, with where it is in bytes:
-/// what forged reads a message's cards from and what the TUI draws as a
-/// link, so the two agree.
-///
-/// A reference starts where a mention may, as in `**#62, the export**`. It's
-/// digits only, ending where a word would: so `page#62`, `#62abc`, `#62-x`,
-/// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62.
-/// A project is never digits only (its name starts with a letter), so
-/// `#shop` is a project and `#62` a card. A run is written the
-/// same way, so a number after the word `run` or `runs` is a run's. Zero,
-/// numbers too long to be a card and what's in code are text.
-pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
-    let mut out = Vec::new();
-    let mut before: Option<char> = None;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        if !EMPHASIS.contains(&c) {
-            before = Some(c);
-        }
-        if !starts {
-            continue;
-        }
-        let mut end = at + 1;
-        while let Some((i, d)) = chars.peek().copied().filter(|(_, d)| d.is_ascii_digit()) {
-            end = i + d.len_utf8();
-            before = Some(d);
-            chars.next();
-        }
-        let digits = &text[at + 1..end];
-        // A `_` may end slanted words, or join two halves of one.
-        let after = text[end..].trim_start_matches('_').chars().next();
-        let word_goes_on = after.is_some_and(|a| a.is_alphanumeric() || "-#".contains(a));
-        if digits.is_empty()
-            || digits.len() > CARD_DIGITS
-            || word_goes_on
-            || before_a_run_number(&text[..at])
-        {
-            continue;
-        }
-        if let Ok(n) = digits.parse::<i64>()
-            && n > 0
-        {
-            out.push((at..end, n));
-        }
-    }
-    code::outside(text, out)
-}
-
-/// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space, whatever marks
-/// of [`EMPHASIS`] stand between them.
-pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end_matches(|c: char| c.is_whitespace() || EMPHASIS.contains(&c));
-    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
-    before.len() < text.len()
-        && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
 /// A place where bots are, with what says which ones: who's in it is

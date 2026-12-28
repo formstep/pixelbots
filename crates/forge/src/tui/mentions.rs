@@ -7,9 +7,9 @@ use super::app::{App, Effect, Focus};
 use super::looking::Search;
 use super::messages::Older;
 use super::view;
-use forge::mentions::mentions;
 use forge::text::card_of;
 use forge_proto::{ApprovalInfo, Ask, MentionAsk};
+use forge_text::mention_spans as mentions;
 use std::ops::Range;
 
 /// What every bot may write to mention you.

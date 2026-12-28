@@ -8,7 +8,6 @@ pub mod asks;
 pub mod builds;
 pub mod cards;
 pub mod client;
-pub mod code;
 pub mod columns;
 pub mod faces;
 pub mod folders;

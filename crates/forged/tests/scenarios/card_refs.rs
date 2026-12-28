@@ -91,24 +91,6 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
     }
 }
 
-/// The TUI draws as a link exactly the cards forged gives a bot: its copy
-/// of the rule (it depends on forge-proto only) says what forge-core's
-/// does, on every case either refuses and on many texts of the pieces that
-/// start, end or break a card's number.
-#[test]
-fn the_tui_links_the_cards_forged_reads() {
-    let mut found = 0;
-    for text in forge_testkit::random::card_texts() {
-        let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(&text)
-            .into_iter()
-            .map(|(at, n)| (at, u64::try_from(n).expect("positive")))
-            .collect();
-        assert_eq!(forge::cards::card_spans(&text), core, "{text:?}");
-        found += core.len();
-    }
-    assert!(found > 2_000, "{found}");
-}
-
 #[test]
 fn comment_covered_lines_update_list_position_without_opening_items() {
     for covered in ["-->", "ordinary\n  -->", "\n  -->", "- item\n  -->"] {
@@ -118,13 +100,13 @@ fn comment_covered_lines_update_list_position_without_opening_items() {
             ["qa", "after"],
             "{text:?}"
         );
-        let names: Vec<_> = forge::mentions::mentions(&text)
+        let names: Vec<_> = forge_text::mention_spans(&text)
             .into_iter()
             .map(|(_, name)| name)
             .collect();
         assert_eq!(names, ["qa", "after"], "{text:?}");
         assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
-        let cards: Vec<_> = forge::cards::card_spans(&text)
+        let cards: Vec<_> = forge_text::card_spans(&text)
             .into_iter()
             .map(|(_, number)| number)
             .collect();
@@ -140,9 +122,9 @@ fn a_sparse_tables_backticks_are_literal() {
         "\n|b|".repeat(300)
     );
     assert_eq!(forge_core::chat::mentions(&text), ["qa"]);
-    assert_eq!(forge::mentions::mentions(&text)[0].1, "qa");
+    assert_eq!(forge_text::mention_spans(&text)[0].1, "qa");
     assert_eq!(forge_core::chat::card_refs(&text), [62]);
-    assert_eq!(forge::cards::card_spans(&text)[0].1, 62);
+    assert_eq!(forge_text::card_spans(&text)[0].1, 62);
 }
 
 #[test]
@@ -153,11 +135,11 @@ fn sparse_table_rows_keep_outer_list_position_current() {
             "a".repeat(1_000),
             row.repeat(300),
         );
-        let names: Vec<_> = forge::mentions::mentions(&text)
+        let names: Vec<_> = forge_text::mention_spans(&text)
             .into_iter()
             .map(|(_, name)| name)
             .collect();
-        let cards: Vec<_> = forge::cards::card_spans(&text)
+        let cards: Vec<_> = forge_text::card_spans(&text)
             .into_iter()
             .map(|(_, number)| number)
             .collect();
@@ -193,9 +175,9 @@ fn tag_interiors_cannot_open_comments_over_code() {
         for (before, after) in [("", ""), ("| ", " |\n|---|")] {
             let text = format!("{before}{tag} ` @qa #62` -->{after}");
             assert!(forge_core::chat::mentions(&text).is_empty(), "{text:?}");
-            assert!(forge::mentions::mentions(&text).is_empty(), "{text:?}");
+            assert!(forge_text::mention_spans(&text).is_empty(), "{text:?}");
             assert!(forge_core::chat::card_refs(&text).is_empty(), "{text:?}");
-            assert!(forge::cards::card_spans(&text).is_empty(), "{text:?}");
+            assert!(forge_text::card_spans(&text).is_empty(), "{text:?}");
         }
     }
 }
@@ -210,13 +192,13 @@ fn comments_after_tags_and_escaped_tag_openers_are_still_literal() {
         for (before, after) in [("", ""), ("| ", " |\n|---|")] {
             let text = format!("{before}{words}{after}");
             assert_eq!(forge_core::chat::mentions(&text), ["qa"], "{text:?}");
-            let names: Vec<_> = forge::mentions::mentions(&text)
+            let names: Vec<_> = forge_text::mention_spans(&text)
                 .into_iter()
                 .map(|(_, name)| name)
                 .collect();
             assert_eq!(names, ["qa"], "{text:?}");
             assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
-            let cards: Vec<_> = forge::cards::card_spans(&text)
+            let cards: Vec<_> = forge_text::card_spans(&text)
                 .into_iter()
                 .map(|(_, number)| number)
                 .collect();
@@ -235,11 +217,11 @@ fn escaped_comment_openers_leave_code_in_table_cells_and_prose() {
             ("| heading |\n|---|\n| ", " |"),
         ] {
             let text = format!("{before}{}<!-- ` @qa #62` -->{after}", "\\".repeat(slashes));
-            let names: Vec<_> = forge::mentions::mentions(&text)
+            let names: Vec<_> = forge_text::mention_spans(&text)
                 .into_iter()
                 .map(|(_, name)| name)
                 .collect();
-            let cards: Vec<_> = forge::cards::card_spans(&text)
+            let cards: Vec<_> = forge_text::card_spans(&text)
                 .into_iter()
                 .map(|(_, number)| number)
                 .collect();
@@ -286,7 +268,7 @@ fn literal_backticks_count_references_but_table_cell_code_does_not() {
         let expected_names = if heard { vec!["qa"] } else { vec![] };
         let expected_cards = if heard { vec![62] } else { vec![] };
         assert_eq!(forge_core::chat::mentions(text), expected_names, "{text:?}");
-        let names: Vec<_> = forge::mentions::mentions(text)
+        let names: Vec<_> = forge_text::mention_spans(text)
             .into_iter()
             .map(|(_, name)| name)
             .collect();
@@ -296,7 +278,7 @@ fn literal_backticks_count_references_but_table_cell_code_does_not() {
             expected_cards,
             "{text:?}"
         );
-        let cards: Vec<_> = forge::cards::card_spans(text)
+        let cards: Vec<_> = forge_text::card_spans(text)
             .into_iter()
             .map(|(_, number)| number)
             .collect();
@@ -314,7 +296,7 @@ fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
     // literal text. The card still counts when this comment closes.
     let comment = "<!--\n| --> <!-- `@qa #62` -->";
     assert_eq!(forge_core::chat::card_refs(comment), [62]);
-    assert_eq!(forge::cards::card_spans(comment).len(), 1);
+    assert_eq!(forge_text::card_spans(comment).len(), 1);
     for (text, heard) in [
         (
             "1. item\n    > ```\n> ordinary\n    > @qa #62\n@after",
@@ -345,25 +327,21 @@ fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
             forge_core::chat::mentions(text).contains(&"qa".into()),
             heard,
             "{text:?}; code {:?}",
-            forge::code::spans(text)
+            forge_text::code::spans(text)
         );
         assert_eq!(
-            forge::mentions::mentions(text)
+            forge_text::mention_spans(text)
                 .iter()
                 .any(|(_, name)| *name == "qa"),
             heard,
             "{text:?}"
         );
         assert_eq!(
-            !forge_core::chat::card_spans(text).is_empty(),
+            !forge_core::chat::card_refs(text).is_empty(),
             heard,
             "{text:?}"
         );
-        assert_eq!(
-            !forge::cards::card_spans(text).is_empty(),
-            heard,
-            "{text:?}"
-        );
+        assert_eq!(!forge_text::card_spans(text).is_empty(), heard, "{text:?}");
     }
 }
 

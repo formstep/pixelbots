@@ -32,6 +32,7 @@ is never auto-merged. So do the iPhone app's ask screens and
 ```text
 crates/
   forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
+  forge-text/     reading names, card numbers and code in messages (no dependencies or I/O)
   forge-core/     domain: ids, config files, command parser, permissions, run states
   forge-store/    SQLite: one writer thread, migrations, event log
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
@@ -54,6 +55,10 @@ scripts/          check.sh (every check, the relay's tests among them, for what 
                   tests' fixtures, in seconds), git_options.py (the git option table in
                   forge-core), try_reader.py (the Forge extension in a throwaway Chrome)
 ```
+
+`forge` and `forge-core` both depend on `forge-text` for how messages are read (ADR 60).
+The client otherwise depends on `forge-proto` alone among Forge crates; `forge-core` does
+not depend on protocol types. Who a name calls stays in the domain and client, not `forge-text`.
 
 ## Commands
 

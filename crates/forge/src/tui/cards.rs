@@ -7,8 +7,8 @@
 use super::app::{App, Effect, Focus, Screen};
 use super::board::Listed;
 use super::completion::{Item, Kind, What};
-use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
+use forge_text::{before_a_run_number, card_spans};
 use std::ops::Range;
 
 /// Each `#<number>` in `text` that names a card, with where it is: the

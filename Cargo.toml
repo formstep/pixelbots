@@ -21,6 +21,7 @@ forge-phone = { path = "crates/forge-phone" }
 forge-proto = { path = "crates/forge-proto" }
 forge-store = { path = "crates/forge-store" }
 forge-testkit = { path = "crates/forge-testkit" }
+forge-text = { path = "crates/forge-text" }
 
 anyhow = "1"
 # The keys and signatures of a phone and its Mac, by the library rustls uses

@@ -8,9 +8,8 @@ mod writing;
 use super::page_prompt::About;
 use super::saying_no::NoTo;
 use super::to_card::Plan;
-use forge::code;
-use forge::mentions::mentions;
 use forge_proto::ALL;
+use forge_text::{code, mention_spans as mentions};
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
 

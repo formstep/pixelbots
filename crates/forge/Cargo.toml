@@ -10,6 +10,7 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 forge-proto.workspace = true
+forge-text.workspace = true
 jiff.workspace = true
 nix = { workspace = true, features = ["signal", "user"] }
 ratatui.workspace = true

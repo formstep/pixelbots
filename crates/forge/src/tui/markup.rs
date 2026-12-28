@@ -21,7 +21,7 @@ pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
-use forge::code::{End, Marks, SET_IN, after_lists, indentation, quotes};
+use forge_text::code::{End, Marks, SET_IN, after_lists, indentation, quotes};
 use inline::Words;
 use std::ops::Range;
 

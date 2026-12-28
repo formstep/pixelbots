@@ -9,9 +9,9 @@ use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
 use super::to_card::{self, Does, Plan};
 use super::waiting::Item;
-use forge::mentions::mentions;
 use forge::text::card_of;
 use forge_proto::{ALL, LEAD_CHAT};
+use forge_text::mention_spans as mentions;
 
 /// What a message written under a page is about: the page, and what's
 /// picked on it if that has a number. Its last line says so. It holds

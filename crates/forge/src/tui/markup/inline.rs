@@ -5,7 +5,7 @@
 
 use super::link::{self, Found};
 use super::{Look, Piece, Voice};
-use forge::code::{End, Inline, inline};
+use forge_text::code::{End, Inline, inline};
 use std::ops::Range;
 
 /// What may stand right before a mark that opens, besides a space.

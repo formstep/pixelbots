@@ -68,37 +68,8 @@ async fn run(
     number
 }
 
-/// The TUI marks your name exactly where forged reads a mention: its copy
-/// of the rule (it depends on forge-proto only) says what forge-core's
-/// does, on every case either refuses.
-#[test]
-fn the_tui_marks_the_mentions_forged_reads() {
-    let texts = [
-        "@you, (@onur) and @you. again",
-        "me@you @1st @You @ you @-x @",
-        "@domain-expert- @a--b- @qa2 @qa_x @qaé @@you",
-        "é @you ünï\t@you\n@you! (@you",
-        "\"@you\" [@you] x.@you `@you` \u{3000}@you",
-        "**@you**, _@onur_ (~~@qa~~) a**@lead** \"*@one*\" **@**two",
-        "`a @you` @onur ``b ` @qa`` ` @lead\n````\n```\n@one\n````\n@two\n~~~\n@three",
-        "> ```\n> @you\n@onur\n```\n@qa",
-        "@Travis, @QA and @qaTwo- @Éric @TRAVIS",
-        "",
-    ];
-    for text in texts {
-        let mut names: Vec<String> = Vec::new();
-        for (at, name) in forge::mentions::mentions(text) {
-            assert_eq!(text[at], format!("@{name}"), "{text:?}");
-            if !names.iter().any(|n| n == name) {
-                names.push(name.into());
-            }
-        }
-        assert_eq!(names, forge_core::chat::mentions(text), "{text:?}");
-    }
-}
-
-/// Nor does it say another bot is called than the one forged asks, on every
-/// case either refuses.
+/// The TUI resolves a name to the bot forged asks, on every case either
+/// refuses. Resolution stays separate from reading mentions in text.
 #[test]
 fn the_tui_reads_whom_a_name_calls_as_forged_does() {
     let named = [

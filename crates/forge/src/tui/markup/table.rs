@@ -3,7 +3,7 @@
 
 use super::inline::Words;
 use super::{Look, Piece, last_comment};
-use forge::code::{End, inline};
+use forge_text::code::{End, inline};
 use std::ops::Range;
 
 /// Where a column's words stand in it.

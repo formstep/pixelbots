@@ -29,13 +29,14 @@ Before merging, review the diff with
   | Crate | May depend on |
   |---|---|
   | `forge-proto` | serde, serde_json |
-  | `forge-core` | serde, thiserror, toml, uuid. No tokio, SQL, network or clock reads |
+  | `forge-text` | nothing: shared reading of names, card numbers and code; no I/O |
+  | `forge-core` | `forge-text`, serde, thiserror, toml, uuid. No tokio, SQL, network or clock reads |
   | `forge-store` | `forge-core`, rusqlite, tokio (`sync` only) |
   | `forge-llm` | reqwest, tokio |
   | `forge-mcp` | `forge-core` |
   | `forge-phone` | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with `link`: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Forge; without `link` no clock and no I/O |
   | `forged` | everything above |
-  | `forge` | `forge-proto` only, never the daemon's internals |
+  | `forge` | `forge-proto` and `forge-text` only among Forge crates, never the daemon's internals |
   | `forge-testkit` | dev-only helpers |
 
 - Every dependency and its version is declared once in the root `[workspace.dependencies]`.

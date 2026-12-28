@@ -1,8 +1,8 @@
-//! Compare the code the TUI draws with the client's routing reader, on
-//! the same messages the daemon/client comparison uses.
+//! Compare the code the TUI draws with the shared routing reader, on
+//! messages that exercise code, mentions and card references.
 
 use super::{Block, Piece, Reply, Voice, read};
-use forge::code::{Marks, after_lists, quotes, spans};
+use forge_text::code::{Marks, after_lists, quotes, spans};
 use std::ops::Range;
 
 fn inline(pieces: &[Piece], code: &mut Vec<Range<usize>>) {

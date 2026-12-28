@@ -2,8 +2,9 @@
 //! something by a fixed list of words: nothing guesses what you meant. What
 //! a stop ends is the daemon's.
 
-use super::{EVERYONE, code, mention_spans};
+use super::EVERYONE;
 use crate::config::Factory;
+use forge_text::{code, mention_spans};
 
 /// The words that may stand beside `stop` without asking for anything.
 const BESIDE: [&str; 7] = [

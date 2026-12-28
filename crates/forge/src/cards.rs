@@ -6,16 +6,13 @@
 //! returns is made from numbers, names and statuses only, cleaned too.
 
 use crate::arrivals::{CANT_START, your_folder};
-use crate::code::outside;
 use crate::glyphs::{self, Look, StatusTone};
-use crate::mentions::{EMPHASIS, may_start};
 use crate::runs::{asks_to_go_on, waits_for_claude};
 use crate::text::{clean, one_line};
 use forge_proto::{
     Actor, BoardColumn, CardColumn, CardInfo, ColumnInfo, ComingNow, EventRecord, RunStatus,
     Starts, WaitReason, WorkflowStatus,
 };
-use std::ops::Range;
 
 /// What shows under a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -352,57 +349,6 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
         .collect()
 }
 
-/// Every `#62` in `text` that names a card, with where it is in bytes.
-///
-/// The client's copy of forge-core's `chat::card_spans`, the rule forged
-/// gives bots a message's cards by (spec §6.2), so a card is drawn as a
-/// link where a bot is given it: the client depends on forge-proto only.
-/// A test in forged checks the two agree. A reference starts where a mention
-/// may, is digits only, ends where a word would (not before a letter, digit,
-/// `-` or `#`, whatever `_`s are between), and isn't a run's number (after
-/// the word `run` or `runs`). Zero, more than 12 digits and what's in code
-/// are text.
-pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
-    let mut out = Vec::new();
-    // From one `#` to the next, not character by character: the chat reads
-    // every message for its cards each time it's drawn.
-    for (at, _) in text.match_indices('#') {
-        if !may_start(&text[..at]) {
-            continue;
-        }
-        let rest = &text[at + 1..];
-        let digits = rest
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(rest.len());
-        let (digits, after) = rest.split_at(digits);
-        let after = after.trim_start_matches('_').chars().next();
-        let word_goes_on = after.is_some_and(|a| a.is_alphanumeric() || "-#".contains(a));
-        if digits.is_empty()
-            || digits.len() > 12
-            || word_goes_on
-            || before_a_run_number(&text[..at])
-        {
-            continue;
-        }
-        if let Ok(n) = digits.parse::<u64>()
-            && n > 0
-        {
-            out.push((at..at + 1 + digits.len(), n));
-        }
-    }
-    outside(text, out)
-}
-
-/// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space, whatever marks
-/// of bold, italic or struck words stand between them.
-pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end_matches(|c: char| c.is_whitespace() || EMPHASIS.contains(&c));
-    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
-    before.len() < text.len()
-        && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
-}
-
 /// Whether an entry of a card's activity says anything by itself: how far
 /// its work is on its way in, the card and what Forge writes on it say.
 pub fn says_something(e: &EventRecord) -> bool {
@@ -485,10 +431,9 @@ pub fn replaced(e: &EventRecord) -> Vec<(&'static str, String)> {
 mod tests {
     use super::*;
     use forge_proto::{CardPriority, CardRun};
+    use forge_text::card_spans;
     use serde_json::json;
 
-    /// What it finds in many texts is held against forge-core's answer in
-    /// forged's scenarios (`the_tui_links_the_cards_forged_reads`).
     #[test]
     fn a_card_is_found_where_it_stands() {
         assert_eq!(
