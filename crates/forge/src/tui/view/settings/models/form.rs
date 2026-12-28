@@ -227,7 +227,7 @@ fn layout(app: &App, t: &Theme, area: Rect) -> Option<Layout> {
     let height = usize::from(area.height);
     let mut rows = page.said("Change this factory's models", t.strong);
     rows.extend(page.said(
-        "Applies to all bots when they next start or resume.",
+        "Use :model @bot to check individual model overrides.",
         t.muted,
     ));
     rows.push(Row::blank());

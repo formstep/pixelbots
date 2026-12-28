@@ -85,7 +85,7 @@ const PROJECTS: &str = "   Projects
 ";
 
 const LAST: &str = "   Models
-   Applies to all bots when they next start or resume.
+   Use :model @bot to check individual model overrides.
 
  › provider                    factory defaults
    model                       factory defaults

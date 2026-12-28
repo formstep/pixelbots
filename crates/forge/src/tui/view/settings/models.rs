@@ -12,7 +12,7 @@ pub(super) fn rows(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     page.heading(
         t,
         "Models",
-        &["Applies to all bots when they next start or resume."],
+        &["Use :model @bot to check individual model overrides."],
     );
     match &models.status {
         Status::Unsupported(why) => {
