@@ -60,7 +60,12 @@ watch` prints events as they happen.
 limit resets. Answer what's in Waiting (`forge approval list`). A usage limit needs nothing: the
 run goes on by itself once it resets, also if Forge was restarted meanwhile. With `go on after a
 limit` off in the settings it asks you first (`go_on`): press `y` in Waiting, or `forge run
-resume 12`.
+resume 12`. Forge sends one macOS notification when those runs come to ask, across all
+factories, and doesn't repeat it after a restart.
+
+Signed Claude Code in to another account? `forge run resume 12` starts a run now even while it
+still waits for the old limit's reset. In the terminal, open Runs and press `r` (`go on now`).
+The old timer won't start it twice; if it reaches the limit again, it waits again.
 
 **Claude Code doesn't start.** A run is `waiting` for `start` when Claude Code was started and
 has said nothing for a minute. macOS may be holding it to ask you about it, as it can after an

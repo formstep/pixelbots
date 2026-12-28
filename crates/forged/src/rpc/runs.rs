@@ -84,8 +84,8 @@ pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure
     Ok(run_summary(&cancelled))
 }
 
-/// Queue an interrupted or suspended run again, or one that asks whether it
-/// may go on after your limit; it continues from its journal.
+/// Queue an interrupted or suspended run again, or one that your limit
+/// stopped, before the reset too; it continues from its journal.
 pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;

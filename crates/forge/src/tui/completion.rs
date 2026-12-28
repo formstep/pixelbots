@@ -11,8 +11,9 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
+use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{at_place, clean};
-use forge_proto::{BotInfo, LEAD_CHAT};
+use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary};
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,10 +321,10 @@ fn with_name(bot: &BotInfo, about: String) -> String {
 }
 
 /// Runs a command could be about, by `fits`: `12`, shown `#12`.
-fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
+fn runs(app: &App, fits: fn(&RunSummary) -> bool) -> Vec<Item> {
     app.runs
         .iter()
-        .filter(|r| fits(r.status))
+        .filter(|r| fits(r))
         .map(|r| Item {
             from: 0,
             insert: format!("{} ", r.number),
@@ -339,12 +340,25 @@ fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
         .collect()
 }
 
-/// The runs `/resume` and `/discard` take: the interrupted ones.
+/// The runs `/resume` takes: the interrupted ones, and those your Claude
+/// limit stopped, before its reset and after.
+pub fn resumable_runs(app: &App, before: &[&str]) -> Vec<Item> {
+    if !before.is_empty() {
+        return Vec::new();
+    }
+    runs(app, |r| {
+        r.status == RunStatus::Interrupted
+            || waits_for_claude(r.status, r.wait_reason)
+            || asks_to_go_on(r.status, r.wait_reason)
+    })
+}
+
+/// The runs `/discard` takes: the interrupted ones.
 pub fn interrupted_runs(app: &App, before: &[&str]) -> Vec<Item> {
     if !before.is_empty() {
         return Vec::new();
     }
-    runs(app, |status| status == forge_proto::RunStatus::Interrupted)
+    runs(app, |r| r.status == RunStatus::Interrupted)
 }
 
 /// The runs `/cancel` takes: those not ended.
@@ -352,7 +366,7 @@ pub fn active_runs(app: &App, before: &[&str]) -> Vec<Item> {
     if !before.is_empty() {
         return Vec::new();
     }
-    runs(app, forge_proto::RunStatus::is_active)
+    runs(app, |r| r.status.is_active())
 }
 
 /// One fixed word a command takes first.
@@ -408,7 +422,7 @@ mod tests {
     use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::projects::tests::{listed, project};
-    use forge_proto::{ProjectInfo, RunStatus};
+    use forge_proto::ProjectInfo;
     use ratatui::crossterm::event::KeyCode;
     use std::path::PathBuf;
 
@@ -661,6 +675,26 @@ mod tests {
         );
         app.composer = "/memory @d".into();
         assert_eq!(labels(&app), ["developer"], "`@` as you'd write it");
+    }
+
+    #[test]
+    fn resume_offers_what_your_limit_stopped_and_discard_doesnt() {
+        use forge_proto::WaitReason::{GoOn, Permission, Provider};
+        let mut app = with_ops();
+        let waits = |number, why| RunSummary {
+            wait_reason: Some(why),
+            ..run(number, "all", RunStatus::Waiting)
+        };
+        app.update(Msg::Runs(vec![
+            waits(6, Provider),
+            waits(5, GoOn),
+            waits(4, Permission),
+            run(3, "all", RunStatus::Interrupted),
+        ]));
+        type_text(&mut app, "/resume ");
+        assert_eq!(labels(&app), ["#6", "#5", "#3"]);
+        app.composer = "/discard ".into();
+        assert_eq!(labels(&app), ["#3"]);
     }
 
     fn item(from: usize, insert: &str, kind: Kind) -> Item {

@@ -11,12 +11,20 @@ use serde_json::{Value, json};
 
 /// A run of the developer in the factory's chat, being driven.
 pub(in crate::runs) async fn driven() -> (tempfile::TempDir, Agent) {
+    driven_with_clock(Arc::new(forge_core::SystemClock)).await
+}
+
+/// A driven run whose daemon reads the given clock.
+pub(in crate::runs) async fn driven_with_clock(
+    clock: Arc<dyn forge_core::Clock>,
+) -> (tempfile::TempDir, Agent) {
     let home = tempfile::tempdir().expect("a home");
-    let cfg = DaemonConfig {
+    let mut cfg = DaemonConfig {
         // Never started: the tests make the calls.
         claude: Some("/usr/bin/true".into()),
         ..config(home.path())
     };
+    cfg.here.clock = clock;
     let daemon = Daemon::start(cfg).await.expect("forged starts");
     let factory = home.path().join(FACTORY);
     forge_testkit::write_factory(&factory);

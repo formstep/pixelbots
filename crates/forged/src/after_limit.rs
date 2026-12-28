@@ -3,9 +3,10 @@
 //! folder (`after_limit.toml`), never in a factory, whose files bots may
 //! change.
 //!
-//! The switch is held while a run's reset is kept in the store, and while
-//! it's switched: so a run that comes to ask you as you switch it on is let
-//! go on too, and none goes on after you switched it off.
+//! The switch is held while a run's reset is kept in the store, while its
+//! notification is selected and dispatched, and while it's switched: so a
+//! run that comes to ask you as you switch it on is let go on too, none
+//! goes on after you switched it off, and none notifies with it on.
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -59,6 +60,12 @@ impl AfterLimit {
 
     pub async fn goes_on(&self) -> bool {
         *self.goes_on.lock().await
+    }
+
+    /// Hold the switch while choosing and dispatching a reset notification,
+    /// so switching on cannot overtake a selection made with it off.
+    pub(crate) async fn held(&self) -> tokio::sync::MutexGuard<'_, bool> {
+        self.goes_on.lock().await
     }
 }
 

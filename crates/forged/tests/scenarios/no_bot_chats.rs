@@ -101,6 +101,7 @@ async fn a_bot_is_reached_and_stopped_in_the_factorys_chat_a_project_and_on_a_ca
 /// Takes the database back to how the Forge before left it, with all that
 /// was said in developer's own chat.
 const AS_BEFORE: &str = "
+    ALTER TABLE messages DROP COLUMN limit_reset_said;
     ALTER TABLE runs ADD COLUMN setup INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE setups (
         bot TEXT PRIMARY KEY,

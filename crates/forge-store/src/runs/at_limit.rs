@@ -83,31 +83,40 @@ fn asks_you(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
     Ok(run)
 }
 
-/// Queue a run that goes on by your word: an interrupted or suspended one,
-/// or one that asks whether it may since your limit has reset.
+/// Queue an interrupted, suspended or limit-stopped run by your word.
+///
+/// It needn't wait for the reset, as when Claude Code has another account now.
 pub fn resume(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
     let run = must_get(tx.conn(), id)?;
     let resumes = match run.status {
         RunStatus::Interrupted | RunStatus::Suspended => true,
-        RunStatus::Waiting => run.wait_reason == Some(WaitReason::GoOn),
+        RunStatus::Waiting => matches!(
+            run.wait_reason,
+            Some(WaitReason::GoOn | WaitReason::Provider)
+        ),
         _ => false,
     };
     if !resumes {
         return Err(StoreError::Conflict(format!(
             "run #{} is {}; only interrupted or suspended runs can be resumed, and those that \
-             wait for your word after your Claude limit",
+             your Claude limit stopped",
             run.number, run.status
         )));
     }
     set_status(tx, id, RunStatus::Queued, None, None)
 }
 
-/// Queue every run that waits for your word since your limit has reset.
-pub fn resume_all_that_ask(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
-    let waiting = with_status(tx.conn(), &[RunStatus::Waiting])?.into_iter();
+/// The runs that wait for your word since your limit has reset.
+pub fn that_ask(conn: &Connection) -> Result<Vec<Run>> {
+    let waiting = with_status(conn, &[RunStatus::Waiting])?.into_iter();
     let ask = waiting.filter(|run| run.wait_reason == Some(WaitReason::GoOn));
-    let ask: Vec<Run> = ask.collect();
-    ask.iter()
+    Ok(ask.collect())
+}
+
+/// Queue every one of [`that_ask`].
+pub fn resume_all_that_ask(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
+    that_ask(tx.conn())?
+        .iter()
         .map(|run| set_status(tx, &run.id, RunStatus::Queued, None, None))
         .collect()
 }
@@ -208,11 +217,46 @@ mod tests {
             .unwrap();
         let ids: Vec<&str> = all.iter().map(|run| run.id.as_str()).collect();
         assert_eq!(ids, ["b"]);
-        for (id, is) in [("a", "queued"), ("still", "waiting")] {
-            let refused = store.write(6, move |tx| resume(tx, id)).await;
-            let why = refused.expect_err(id).to_string();
-            assert!(why.contains(is), "{id}: {why}");
-        }
+        let refused = store.write(6, |tx| resume(tx, "a")).await;
+        let why = refused.expect_err("it goes on already").to_string();
+        assert!(why.contains("is queued"), "{why}");
+        let still = store.read(|c| must_get(c, "still")).await.unwrap();
+        assert_eq!(still.wait_reason, Some(WaitReason::Provider));
+    }
+
+    /// The reset it no longer waits for changes nothing, also once it waits
+    /// for another.
+    #[tokio::test]
+    async fn a_run_goes_on_before_the_reset_by_your_word_once() {
+        let (_dir, store) = store().await;
+        let early = store.write(5, |tx| {
+            at_limit(tx, "a", 100)?;
+            assert_eq!(stands(&resume(tx, "a")?), QUEUED);
+            let queued = has_reset(tx, "a", 100, AfterReset::GoesOn)?;
+            set_status(tx, "a", RunStatus::Running, None, None)?;
+            let running = has_reset(tx, "a", 100, AfterReset::AsksYou)?;
+            waits_for_reset(tx, "a", 900)?;
+            let waiting = has_reset(tx, "a", 100, AfterReset::GoesOn)?;
+            Ok([queued, running, waiting])
+        });
+        assert_eq!(early.await.unwrap().0, [None, None, None]);
+        let waiting = store.read(waiting_for_reset).await.unwrap();
+        assert_eq!(waiting, [("a".to_string(), 900)]);
+    }
+
+    /// Your word is for what your limit stopped, not for an ask.
+    #[tokio::test]
+    async fn a_run_that_waits_for_an_answer_isnt_resumed() {
+        let (_dir, store) = store().await;
+        let refused = store.write(5, |tx| {
+            insert(tx, new_run("a"))?;
+            set_status(tx, "a", RunStatus::Running, None, None)?;
+            let why = Some(WaitReason::Permission);
+            set_status(tx, "a", RunStatus::Waiting, why, None)?;
+            resume(tx, "a")
+        });
+        let why = refused.await.expect_err("it asks").to_string();
+        assert!(why.contains("is waiting"), "{why}");
     }
 
     /// The time is kept with the run, so forged stopping changes nothing.

@@ -19,7 +19,10 @@ use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{noon, on};
 use crate::tui::view::tests::flat;
-use forge_proto::{BotStatus, CardWorkflowRun, RunStatus, RunSummary, WaitReason, WorkflowStatus};
+use forge_proto::{
+    BotStatus, CardWorkflowRun, RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus,
+    WaitReason, WorkflowStatus,
+};
 use ratatui::crossterm::event::KeyCode;
 
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (164, 44)];
@@ -237,6 +240,47 @@ mod after_the_review_as_drawn {
                 assert_eq!(shown.contains("! reached"), table, "{width}: {shown}");
                 assert_eq!(shown.contains("! at "), !table, "{width}: {shown}");
                 assert_eq!(footer.contains("● "), table, "{width}: {footer}");
+            }
+        }
+    }
+
+    /// Run #152 on the runs page, its steps too many for a narrow terminal:
+    /// what goes on by `r` says so, however little room there is.
+    #[test]
+    fn a_run_the_limit_stopped_goes_on_by_r() {
+        for (why, does) in [
+            (WaitReason::Provider, "r go on now   ^c stop"),
+            (WaitReason::GoOn, "r go on   ^c stop"),
+        ] {
+            let mut app = factory();
+            let mut runs = app.runs.clone();
+            for run in runs.iter_mut().filter(|r| r.number == 152) {
+                run.wait_reason = Some(why);
+            }
+            app.update(Msg::Runs(runs));
+            app.open_part(Part::Runs);
+            app.pick_run(152);
+            let run = app.selected_run().expect("it's listed").clone();
+            let steps = (1..60).map(|n| StepInfo {
+                n,
+                kind: StepKind::ToolCall,
+                tool: Some("run_command".into()),
+                status: StepStatus::Finished,
+                started_at_ms: 0,
+                finished_at_ms: Some(1),
+                summary: Some(format!("run_command step-{n}")),
+                secrets: Vec::new(),
+            });
+            app.update(Msg::Run(Box::new(RunDetail {
+                run,
+                steps: steps.collect(),
+                config_snapshot: "a1c4e02".into(),
+                workspace: None,
+                said: None,
+            })));
+            for ((width, _), drawn) in drawn(&format!("a run, {why}"), &mut app) {
+                let footer = drawn.last().expect("a footer");
+                assert!(footer.contains(does), "{width}: {footer}");
             }
         }
     }

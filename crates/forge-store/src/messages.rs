@@ -90,6 +90,24 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
 struct Beside {
     news: Option<News>,
     limit_resets_at_ms: Option<i64>,
+    limit_reset_said: Option<bool>,
+}
+
+/// Claude Code's reset time, or Forge's retry time when none was said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitReset {
+    Said(i64),
+    RetryAt(i64),
+    /// An older notice kept the time, but not who chose it.
+    Unrecorded(i64),
+}
+
+impl LimitReset {
+    pub fn at_ms(self) -> i64 {
+        match self {
+            Self::Said(at) | Self::RetryAt(at) | Self::Unrecorded(at) => at,
+        }
+    }
 }
 
 pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
@@ -105,25 +123,49 @@ pub fn insert_news(tx: &mut Tx<'_>, m: NewMessage<'_>, news: News) -> Result<Mes
     write(tx, m, beside)
 }
 
-/// Insert Forge's notice `m` that your Claude limit is reached, which resets
-/// at `resets_at_ms`.
-pub fn insert_limit(tx: &mut Tx<'_>, m: NewMessage<'_>, resets_at_ms: i64) -> Result<Message> {
+/// Insert Forge's notice `m` that your Claude limit is reached, keeping
+/// whether its time is Claude Code's reset or Forge's retry.
+pub fn insert_limit(tx: &mut Tx<'_>, m: NewMessage<'_>, reset: LimitReset) -> Result<Message> {
     let beside = Beside {
-        limit_resets_at_ms: Some(resets_at_ms),
+        limit_resets_at_ms: Some(reset.at_ms()),
+        limit_reset_said: match reset {
+            LimitReset::Said(_) => Some(true),
+            LimitReset::RetryAt(_) => Some(false),
+            LimitReset::Unrecorded(_) => None,
+        },
         ..Beside::default()
     };
     write(tx, m, beside)
 }
 
-/// When the limit resets by Forge's newest notice that `run` reached it.
-pub fn limit_told(conn: &Connection, run: &str) -> Result<Option<i64>> {
+/// Forge's notice that a run reached your Claude limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LimitTold {
+    pub at_ms: i64,
+    pub reset: LimitReset,
+}
+
+/// Forge's newest notice that `run` reached the limit.
+pub fn limit_told(conn: &Connection, run: &str) -> Result<Option<LimitTold>> {
+    let told = |r: &Row<'_>| {
+        let at = r.get(1)?;
+        let reset = match r.get::<_, Option<bool>>(2)? {
+            Some(false) => LimitReset::RetryAt(at),
+            Some(true) => LimitReset::Said(at),
+            None => LimitReset::Unrecorded(at),
+        };
+        Ok(LimitTold {
+            at_ms: r.get(0)?,
+            reset,
+        })
+    };
     Ok(conn
         .prepare_cached(
-            "SELECT limit_resets_at FROM messages
+            "SELECT created_at, limit_resets_at, limit_reset_said FROM messages
              WHERE run_id = ?1 AND limit_resets_at IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
         )?
-        .query_row([run], |r| r.get(0))
+        .query_row([run], told)
         .optional()?)
 }
 
@@ -142,6 +184,7 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> 
     let Beside {
         news,
         limit_resets_at_ms,
+        limit_reset_said,
     } = beside;
     let said = news.as_ref().map(serde_json::to_string).transpose();
     let said = said.map_err(|e| StoreError::Corrupt(format!("a notice's news: {e}")))?;
@@ -154,8 +197,8 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> 
     tx.conn().execute(
         "INSERT INTO messages
              (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
-              approval, reply, tainted, news, limit_resets_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+              approval, reply, tainted, news, limit_resets_at, limit_reset_said)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             m.id,
             m.channel,
@@ -170,7 +213,8 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> 
             m.reply,
             tainted,
             said,
-            limit_resets_at_ms
+            limit_resets_at_ms,
+            limit_reset_said
         ],
     )?;
     let message = Message {
