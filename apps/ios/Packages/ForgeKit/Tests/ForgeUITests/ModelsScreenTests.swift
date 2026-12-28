@@ -65,6 +65,34 @@ struct ModelsScreenTests {
         #expect(!editor.saveFailed)
     }
 
+    @Test func uncertainSaveRetainsCommandAndOneReloadAfterUnsupportedRead() async throws {
+        for setting in Setting.drawn {
+            let link = StagedLink(answers: [.channelPreview: preview(":model codex gpt-6.1-sol")], isWriting: false)
+            let demo = try await Demo(link: link)
+            let editor = demo.store.editModels()
+            let stage = try await Stage(
+                ModelsScreen(session: demo.session, name: "acme", editor: editor),
+                of: demo.session, setting)
+            editor.choose(.claude)
+            editor.chooseModel("sonnet")
+            link.answer(.channelPreview, preview(nil))
+            link.refuse(.channelPost, "Save wasn't confirmed. Reload the setting before trying again.")
+            await editor.save()
+            await editor.reload()
+            let heard = try await stage.heard()
+            let said = heard.map(\.label)
+            let command = try #require(said.firstIndex(of: ":model claude sonnet"))
+            let unsupported = try #require(said.firstIndex { $0.contains("Update Forge on your Mac") })
+            let save = try #require(said.firstIndex(of: "Save"))
+            let warning = try #require(said.firstIndex { $0.contains("wasn't confirmed") })
+            #expect(command < unsupported && unsupported < save && save < warning)
+            #expect(!said.contains("Try again"))
+            #expect(said.filter { $0 == "Reload setting" }.count == 1)
+            #expect(!heard.contains { $0.role == "AXMenuButton" })
+            try stage.picture().keep("models-uncertain-\(setting.name)")
+        }
+    }
+
     @Test func wholeCustomCommandAndUnavailableReason() async throws {
         let command = ":model codex acme-codex-long-context-for-checkout-and-mobile-till"
         let link = StagedLink(answers: [.channelPreview: preview(command)], isWriting: false)

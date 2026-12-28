@@ -175,11 +175,11 @@ private struct SettingsSheet: View {
                     ModelsDestination(session: session, store: store, name: factory.name)
                 } label: {
                     Row(hasLead: false) {} main: {
-                        RowText(title: Text("Models"), second: SecondLine(.words("For all bots in this factory")))
+                        RowText(title: Text("Models"), second: SecondLine(.words("Default provider and model")))
                     } tail: {}
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text("Models, for all bots in \(factory.name)"))
+                .accessibilityLabel(Text("Models, default provider and model for this factory, button"))
             }
         }
     }

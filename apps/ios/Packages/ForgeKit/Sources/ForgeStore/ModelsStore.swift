@@ -15,8 +15,11 @@ public final class ModelsStore {
 
     private enum Phase: Equatable {
         case idle, loading, ready, saving, unsupported, closed
-        case readFailed(String), saveFailed(String)
+        case readFailed(String)
     }
+    // A write's outcome survives connection and read phases until a supported
+    // preview establishes the setting. A read must never retry that write.
+    private var writeFailure: String?
     private var phase = Phase.idle
     private var generation = UUID()
     @ObservationIgnored private let link: any Link
@@ -31,15 +34,12 @@ public final class ModelsStore {
     public var saving: Bool { phase == .saving }
     public var unsupported: Bool { phase == .unsupported }
     public var failure: String? {
-        switch phase {
-        case .readFailed(let words), .saveFailed(let words): words
-        default: nil
-        }
+        if let writeFailure { return writeFailure }
+        if case .readFailed(let words) = phase { return words }
+        return nil
     }
-    public var saveFailed: Bool {
-        if case .saveFailed = phase { true } else { false }
-    }
-    public var canEdit: Bool { connected && phase == .ready }
+    public var saveFailed: Bool { writeFailure != nil }
+    public var canEdit: Bool { connected && phase == .ready && !saveFailed }
     public var canSave: Bool { canEdit && draft != nil && draft != current }
 
     public func choose(_ provider: ModelSetting.Provider) {
@@ -64,6 +64,8 @@ public final class ModelsStore {
         self.connected = connected
         generation = UUID()
         guard phase != .closed else { return }
+        if saving { writeFailure = Self.unconfirmed }
+        confirmed = false
         phase = .idle
         if connected { Task { await reload() } }
     }
@@ -86,8 +88,9 @@ public final class ModelsStore {
                 phase = .unsupported
                 return
             }
+            if draft == nil || (draft == current && !saveFailed) { draft = setting }
             current = setting
-            if draft == nil { draft = setting }
+            writeFailure = nil
             phase = .ready
         } catch {
             guard valid(ticket) else { return }
@@ -111,22 +114,25 @@ public final class ModelsStore {
                 .channelPreview, PostParams(factory: factory, channel: "all", text: ":model"))
             guard valid(ticket) else { return }
             guard let setting = Self.setting(preview) else {
+                writeFailure = Self.unconfirmed
                 phase = .unsupported
                 return
             }
             current = setting
             guard setting == draft else {
-                phase = .saveFailed(Self.unconfirmed)
+                writeFailure = Self.unconfirmed
+                phase = .ready
                 return
             }
             phase = .ready
             confirmed = true
         } catch {
             guard valid(ticket) else { return }
+            phase = .ready
             if case LinkError.refused(let refusal) = error {
-                phase = .saveFailed(refusal.message)
+                writeFailure = refusal.message
             } else {
-                phase = .saveFailed(Self.unconfirmed)
+                writeFailure = Self.unconfirmed
             }
         }
     }

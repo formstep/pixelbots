@@ -34,17 +34,21 @@ struct ModelsScreen: View {
                         .accessibilityAddTraits(.isHeader)
                         .padding(.top, Space.m)
                         .padding(.bottom, Space.s)
-                    Text("For all bots. Takes effect on their next start or resume. Active sessions stay unchanged.")
+                    Text("Sets the factory’s default provider and model. Individual bot overrides are kept and apply only when their provider matches. Changes take effect on the next start or resume. Active sessions stay unchanged.")
                         .type(.subheadline)
                         .foregroundStyle(Paint.muted)
                     VStack(alignment: .leading, spacing: 0) {
                         controls
                     }
                     .padding(.top, Space.xxl)
-                    if let draft = editor.draft, !editor.unsupported {
+                    if let draft = editor.draft, !editor.unsupported || editor.saveFailed {
                         textButton("Restore defaults") { editor.restoreDefaults() }
                             .disabled(!editor.canEdit || draft == .defaults)
                             .padding(.top, Space.xxl)
+                        Text("Keeps individual bot overrides.")
+                            .type(.subheadline)
+                            .foregroundStyle(Paint.muted)
+                            .padding(.top, Space.xs)
                         SectionLabel(name: "Command")
                         CommandView(command: draft.command)
                             .textSelection(.enabled)
@@ -58,10 +62,14 @@ struct ModelsScreen: View {
                             .type(.subheadline)
                             .foregroundStyle(Paint.muted)
                             .padding(.top, Space.xxl)
-                        textButton("Try again") { Task { await editor.reload() } }
-                            .disabled(!editor.connected || editor.loading)
+                        if !editor.saveFailed {
+                            textButton("Try again") { Task { await editor.reload() } }
+                                .disabled(!editor.connected || editor.loading)
+                        }
                     }
-                    if !editor.connected {
+                    if session.macConnected, let problem = session.factories.value?.first(where: { $0.id == editor.factory })?.problem {
+                        FailureLine(words: flowing(problem))
+                    } else if !session.macConnected {
                         Text("Connect to save.")
                             .type(.footnote)
                             .foregroundStyle(Paint.muted)
@@ -166,11 +174,11 @@ struct ModelsScreen: View {
     }
 
     private var providerName: String {
-        if editor.unsupported { return "Unavailable" }
+        if editor.unsupported && !editor.saveFailed { return "Unavailable" }
         return editor.draft?.provider?.name ?? (editor.draft == .defaults ? "Factory default" : editor.loading ? "Loading…" : "Unavailable")
     }
     private var modelName: String {
-        if editor.unsupported { return "Unavailable" }
+        if editor.unsupported && !editor.saveFailed { return "Unavailable" }
         return editor.draft?.model ?? (editor.draft == .defaults ? "Factory default" : editor.loading ? "Loading…" : "Unavailable")
     }
     private var custom: Bool {

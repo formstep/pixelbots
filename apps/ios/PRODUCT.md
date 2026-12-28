@@ -56,7 +56,7 @@ answer in a moment, and let me put the phone away."
 ## What it must not do
 
 - No voice, no payment, no account, no sign-in.
-- No screen that sets anything up or changes the factory, except choosing the provider and model for all bots in the current factory from Settings. That change takes effect on the next start or resume; active sessions stay unchanged. Other changes are requested from a bot or made on the Mac.
+- No screen that sets anything up or changes the factory, except choosing the default provider and model for the current factory from Settings. That change takes effect on the next start or resume; active sessions stay unchanged. Other changes are requested from a bot or made on the Mac.
 - No answer that keeps a rule, and no edited command. Those are the Mac's.
 - No answer that's easier to tap than the other one, and no answer from a notification or a swipe.
 - Nothing of the factory's content in a notification, on the lock screen or in the app switcher.

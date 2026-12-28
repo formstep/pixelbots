@@ -21,6 +21,7 @@ final class FakeLink: Link {
         var asked: [String] = []
         var requests: [String] = []
         var connects = 0
+        var factories: String?
         var errors: [ForgeWire.Method: LinkError] = [:]
         var newest: Int?
         var held: ForgeWire.Method?
@@ -62,6 +63,9 @@ final class FakeLink: Link {
             if !isHeld { continuation.resume() }
         }
         if let error { throw error }
+        if method == .factoryList, let factories = hand.withLock(\.factories) {
+            return try Wire.decode(R.self, from: Data(factories.utf8))
+        }
         if method == .subscribe, let newest = hand.withLock(\.newest) {
             let result = SubscribeResult(factory: "acme", lastSeq: newest)
             return try Wire.decode(R.self, from: Wire.encode(result))
@@ -83,6 +87,7 @@ final class FakeLink: Link {
     // MARK: The test's side
 
     var connects: Int { hand.withLock(\.connects) }
+    func factories(_ json: String) { hand.withLock { $0.factories = json } }
 
     /// What was asked for since the last look, in the order it was.
     func asked() -> [String] {

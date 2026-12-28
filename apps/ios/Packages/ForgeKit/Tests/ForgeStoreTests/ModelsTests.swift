@@ -1,7 +1,6 @@
 import ForgeLink
 import ForgeWire
 import Foundation
-import Synchronization
 import Testing
 @testable import ForgeStore
 
@@ -12,35 +11,52 @@ import Testing
     }
 
     @Test func strictNotes() {
-        for bad in [nil, "", ":model", ":model default ", ":model codex a b", ":model claude a\n", ":model other opus", ":model codex "] as [String?] {
+        for bad in [nil, "", ":model", ":model default ", ":model codex a b", ":model claude a\n", ":model other opus", ":model codex ", ":model  sonnet", ":model Codex gpt-6.1-sol", ":model default sonnet", ":model claude sonnet\u{0}"] as [String?] {
             #expect(ModelSetting(note: bad) == nil)
         }
         #expect(ModelSetting(note: ":model default") == .defaults)
-        #expect(ModelSetting(note: ":model codex custom") == .selected(.codex, "custom"))
+        #expect(ModelSetting(note: ":model codex gpt-acme-long-context") == .selected(.codex, "gpt-acme-long-context"))
+        // Custom model acceptance belongs to the Mac, not a guessed phone grammar.
+        #expect(ModelSetting(note: ":model claude acme-custom") == .selected(.claude, "acme-custom"))
     }
 
     @Test func choicesNeverWriteAndSaveConfirmsBothDirections() async {
         let link = ModelsLink()
         let store = ModelsStore(factory: "acme", link: link, connected: true)
         await store.reload()
-        #expect(store.draft == .selected(.codex, "custom"))
+        #expect(store.draft == .selected(.codex, "gpt-acme-long-context"))
         store.choose(.claude)
         #expect(store.draft?.command == ":model claude opus")
+        store.chooseModel("haiku")
         #expect(link.posts.isEmpty)
         await store.save()
         #expect(store.confirmed)
-        #expect(link.posts == [":model claude opus"])
+        #expect(link.posts == [":model claude haiku"])
         store.choose(.codex)
+        store.chooseModel("gpt-6.3-astra")
         await store.save()
         #expect(store.confirmed)
         store.restoreDefaults()
         #expect(link.posts.count == 2)
         await store.save()
         #expect(store.current == .defaults)
-        #expect(link.posts.last == ":model default")
+        #expect(link.posts == [":model claude haiku", ":model codex gpt-6.3-astra", ":model default"])
+        #expect(Set(link.requests).count == 3)
         #expect(link.factories.allSatisfy { $0 == "acme" })
+    }
+
+    @Test func cancellingChangedDraftNeverPostsAndReopeningReadsAgain() async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        store.choose(.claude)
         store.close()
-        #expect(link.posts.count == 3)
+        await store.save()
+        let fresh = ModelsStore(factory: "acme", link: link, connected: true)
+        await fresh.reload()
+        #expect(fresh.draft == fresh.current)
+        #expect(fresh.draft != store.draft)
+        #expect(link.posts.isEmpty)
     }
 
     @Test func unsupportedAndFailedWriteRequireReadOnlyReload() async {
@@ -72,32 +88,34 @@ import Testing
         #expect(store.canSave)
     }
 
-    @Test func delayedPreviewCannotReviveAClosedOrDisconnectedEditor() async throws {
-        for close in [false, true] {
-            let link = ModelsLink()
-            link.hold = true
-            let store = ModelsStore(factory: "acme", link: link, connected: true)
-            let read = Task { await store.reload() }
-            try await until { store.loading }
-            if close { store.close() } else { store.connection(false) }
-            link.hold = false
-            await read.value
-            #expect(store.current == nil)
-            #expect(!store.canEdit)
-        }
+    @Test(arguments: [false, true])
+    func delayedPreviewCannotReviveAClosedOrDisconnectedEditor(close: Bool) async throws {
+        let link = ModelsLink()
+        link.hold(1)
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        let read = Task { await store.reload() }
+        try await until { link.waiting(1) }
+        if close { store.close() } else { store.connection(false) }
+        link.release(1)
+        await read.value
+        #expect(store.current == nil)
+        #expect(!store.canEdit)
     }
 
-    @Test func newestPreviewWinsAndOtherFactoriesAreNeverUsed() async throws {
+    @Test func newestPreviewWinsInReverseCompletionOrder() async throws {
         let link = ModelsLink()
-        link.hold = true
+        link.hold(1)
         let store = ModelsStore(factory: "notes-app", link: link, connected: true)
         let old = Task { await store.reload() }
-        try await until { link.factories.count == 1 }
+        try await until { link.waiting(1) }
         link.note = ":model claude sonnet"
-        link.hold = false
         await store.reload()
+        #expect(store.current == .selected(.claude, "sonnet"))
+        #expect(link.waiting(1), "old preview is still pending after new preview completes")
+        link.release(1)
         await old.value
         #expect(store.current == .selected(.claude, "sonnet"))
+        #expect(store.draft == store.current)
         #expect(link.factories == ["notes-app", "notes-app"])
         #expect(link.posts.isEmpty)
     }
@@ -107,76 +125,131 @@ import Testing
         let store = ModelsStore(factory: "acme", link: link, connected: true)
         await store.reload()
         store.choose(.claude)
-        link.hold = true
+        link.hold(2)
         let save = Task { await store.save() }
-        try await until { store.saving }
+        try await until { link.waiting(2) }
         await store.save()
         store.choose(.codex)
         #expect(store.draft == .selected(.claude, "opus"))
-        link.hold = false
+        link.release(2)
         await save.value
         #expect(link.posts.count == 1)
         #expect(store.confirmed)
     }
 
-    @Test func lostConnectionAndClosedEditorIgnoreDelayedRead() async {
+    @Test(arguments: [false, true])
+    func reconnectRefreshesUntouchedDraftButKeepsRealEdits(edited: Bool) async throws {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        if edited { store.restoreDefaults() }
+        store.connection(false)
+        link.note = ":model claude sonnet"
+        store.connection(true)
+        try await until { store.canEdit }
+        #expect(store.current == .selected(.claude, "sonnet"))
+        #expect(store.draft == (edited ? .defaults : store.current))
+        #expect(store.canSave == edited)
+        #expect(link.posts.isEmpty)
+    }
+
+    @Test(arguments: [2, 3], [false, true])
+    func delayedWriteAndConfirmationAfterDisconnectOrClosure(call: Int, close: Bool) async throws {
         let link = ModelsLink()
         let store = ModelsStore(factory: "acme", link: link, connected: true)
         await store.reload()
         store.choose(.claude)
-        store.connection(false)
+        link.hold(call)
+        let save = Task { await store.save() }
+        try await until { link.waiting(call) }
+        if close { store.close() } else { store.connection(false) }
         #expect(!store.canSave)
-        await store.save()
-        #expect(link.posts.isEmpty)
-        store.close()
-        store.connection(true)
-        #expect(!store.canEdit)
+        #expect(!store.confirmed)
+        #expect(store.draft == .selected(.claude, "opus"))
+        if !close {
+            #expect(store.saveFailed)
+            #expect(store.failure?.contains("wasn't confirmed") == true)
+            // An unsupported reconnect cannot resolve an uncertain outcome.
+            link.note = nil
+            store.connection(true)
+            try await until { store.unsupported }
+            #expect(store.saveFailed)
+            #expect(store.draft == .selected(.claude, "opus"))
+        }
+        link.release(call)
+        await save.value
+        #expect(!store.confirmed)
+        #expect(link.posts.count == 1)
+        if !close {
+            link.note = ":model claude opus"
+            await store.reload()
+            #expect(!store.saveFailed)
+            #expect(store.current == store.draft)
+            #expect(!store.canSave)
+            #expect(!store.confirmed, "a manual reload does not dismiss the editor")
+        }
     }
-}
 
-private final class ModelsLink: Link {
-    let states = AsyncStream<LinkState> { $0.finish() }
-    let notes = AsyncStream<Note> { $0.finish() }
-    struct State {
-        var note: String? = ":model codex custom"
-        var posts: [String] = []
-        var factories: [String] = []
-        var planned = false
-        var fail = false
-        var hold = false
+    @Test func replacingEditorIgnoresOldPostAndConfirmation() async throws {
+        for call in [2, 3] {
+            let link = ModelsLink()
+            let factory = FactoryStore(id: "acme", link: link, clock: .phone)
+            factory.isConnected = true
+            let old = factory.editModels()
+            await old.reload()
+            old.choose(.claude)
+            link.hold(call)
+            let save = Task { await old.save() }
+            try await until { link.waiting(call) }
+            let fresh = factory.editModels()
+            link.note = ":model codex gpt-6.1-terra"
+            await fresh.reload()
+            link.release(call)
+            await save.value
+            #expect(!old.confirmed)
+            #expect(fresh.current == .selected(.codex, "gpt-6.1-terra"))
+            #expect(fresh.current == fresh.draft)
+            #expect(link.posts.count == 1)
+        }
     }
-    private let state = Mutex(State())
-    var note: String? { get { state.withLock(\.note) } set { state.withLock { $0.note = newValue } } }
-    var planned: Bool { get { state.withLock(\.planned) } set { state.withLock { $0.planned = newValue } } }
-    var fail: Bool { get { state.withLock(\.fail) } set { state.withLock { $0.fail = newValue } } }
-    var hold: Bool { get { state.withLock(\.hold) } set { state.withLock { $0.hold = newValue } } }
-    var posts: [String] { state.withLock(\.posts) }
-    var factories: [String] { state.withLock(\.factories) }
-    func connect() {}
-    func close() {}
-    func call<P: Encodable & Sendable, R: Decodable & Sendable>(_ method: ForgeWire.Method, _ params: P) async throws -> R {
-        let params = try Wire.decode(PostParams.self, from: Wire.encode(params))
-        #expect(params.channel == "all")
-        let snapshot = state.withLock { state in
-            state.factories.append(params.factory)
-            if method == .channelPost {
-                state.posts.append(params.text)
-                if !state.fail { state.note = params.text }
-            }
-            return state
-        }
-        while state.withLock(\.hold) { try await Task.sleep(for: .milliseconds(10)) }
-        if method == .channelPost && snapshot.fail { throw LinkError.noAnswer }
-        let json: String
-        if method == .channelPreview {
-            #expect(params.text == ":model")
-            #expect(params.requestId == nil)
-            let note = snapshot.note.map { "\"\($0)\"" } ?? "null"
-            json = "{\"mentioned\":false,\"channel\":\"all\",\"runs\":\(snapshot.planned ? "[{\"bot\":\"lead\"}]" : "[]"),\"note\":\(note),\"unknown_mentions\":[]}"
-        } else {
-            #expect(params.requestId != nil)
-            json = "{\"message\":{\"seq\":1,\"id\":\"m1\",\"channel\":\"all\",\"ts_ms\":0,\"author\":\"you\",\"author_kind\":\"you\",\"text\":\"saved\"},\"runs\":[]}"
-        }
-        return try Wire.decode(R.self, from: Data(json.utf8))
+
+    @Test func unsupportedConfirmationKeepsUnconfirmedDraftUntilSupportedReload() async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        store.choose(.claude)
+        link.planned = true
+        await store.save()
+        #expect(store.unsupported)
+        #expect(store.saveFailed)
+        #expect(!store.canEdit)
+        #expect(store.draft == .selected(.claude, "opus"))
+        await store.reload()
+        #expect(store.saveFailed)
+        link.planned = false
+        await store.reload()
+        #expect(!store.saveFailed)
+        #expect(!store.canSave)
+        #expect(link.posts.count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func mismatchOrUnexpectedPostRunsRequiresReload(postRuns: Bool) async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        store.choose(.claude)
+        link.applies = false
+        link.postRuns = postRuns
+        await store.save()
+        #expect(store.saveFailed)
+        #expect(!store.confirmed)
+        #expect(!store.canSave)
+        #expect(store.draft == .selected(.claude, "opus"))
+        await store.save()
+        #expect(link.posts.count == 1)
+        await store.reload()
+        #expect(store.canSave)
+        #expect(link.posts.count == 1)
     }
 }
