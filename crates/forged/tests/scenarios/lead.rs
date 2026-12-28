@@ -469,3 +469,55 @@ async fn a_name_two_bots_have_is_nobodys() {
     assert!(posted.runs.is_empty(), "{posted:?}");
     assert_eq!(posted.unknown_mentions, ["travis"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn individual_models_are_scoped_and_never_start_a_bot() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let pin = ":model @developer codex gpt-6.3-astra";
+    post(&client, "all", ":model codex gpt-6.1-sol").await;
+    assert!(preview(&client, "all", pin).await.runs.is_empty());
+    for (text, expected) in [
+        (":model @developer", "gpt-6.1-sol · inherits factory"),
+        (pin, "gpt-6.3-astra · individual model"),
+        (":model @lead", "gpt-6.1-sol · inherits factory"),
+        (":model claude sonnet", "sonnet"),
+        (":model @developer", "sonnet · gpt-6.3-astra inactive"),
+        (":model @lead claude opus", "opus · individual model"),
+        (":model codex gpt-6.1-sol", "gpt-6.1-sol"),
+        (":model @developer", "gpt-6.3-astra · individual model"),
+    ] {
+        let reply = post(&client, "all", text).await;
+        assert!(reply.runs.is_empty());
+        assert!(
+            reply.note.as_deref().is_some_and(|s| s.contains(expected)),
+            "{reply:?}"
+        );
+    }
+    for text in [
+        ":model @unknown codex gpt-x",
+        ":model @../lead default",
+        ":model @developer codex opus",
+        ":model @developer claude gpt-x",
+        ":model @developer default extra",
+        ":model @developer codex gpt-x --help",
+        ":model @developer codex",
+    ] {
+        refusal(
+            &client,
+            method::CHANNEL_POST,
+            json!({"channel":"all","text":text}),
+        )
+        .await;
+    }
+    let read = post(&client, "all", ":model @developer").await;
+    assert!(read.message.text.contains("gpt-6.3-astra"));
+    let reset = post(&client, "all", ":model @developer default").await;
+    assert!(
+        reset
+            .message
+            .text
+            .contains("gpt-6.1-sol · inherits factory")
+    );
+    assert!(runs(&client).await.is_empty());
+}

@@ -164,6 +164,23 @@ mod tests {
         assert_eq!(store.read(waiting_for_reset).await.unwrap(), []);
     }
 
+    #[tokio::test]
+    async fn changing_provider_consumes_only_the_named_quota_wait_once() {
+        let (_dir, store) = store().await;
+        store
+            .write(5, |tx| {
+                at_limit(tx, "a", 100)?;
+                at_limit(tx, "b", 100)?;
+                assert_eq!(stands(&resume(tx, "a")?), QUEUED);
+                resume(tx, "a").unwrap_err();
+                assert_eq!(has_reset(tx, "a", 100, AfterReset::GoesOn)?, None);
+                assert_eq!(waiting_for_reset(tx.conn())?, [("b".into(), 100)]);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     /// The reset it waited for before isn't the one it waits for now.
     #[tokio::test]
     async fn a_run_that_reached_the_limit_again_waits_for_the_new_reset() {

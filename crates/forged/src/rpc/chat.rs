@@ -73,6 +73,45 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let projects = host.projects();
     let channel = as_kept(&loaded.factory, p.channel);
     let on = place(&host, &loaded.factory, &projects, &channel).await?;
+    if crate::models::command(&text) {
+        let status = if let Some(status) =
+            crate::models::bot_command(daemon, &host.id, &loaded.factory, &text)
+                .await
+                .map_err(|e| Failure::invalid(e.to_string()))?
+        {
+            status
+        } else {
+            let change = (text != ":model").then_some(text.as_str());
+            let choice = crate::models::choice(daemon, &host.id, change)
+                .await
+                .map_err(|e| Failure::invalid(e.to_string()))?;
+            let label = choice.unwrap_or_else(|| {
+                format!(
+                    "factory defaults ({})",
+                    loaded
+                        .factory
+                        .forge
+                        .defaults
+                        .model
+                        .as_deref()
+                        .unwrap_or("Claude default")
+                )
+            });
+            format!(":model · {label} · {}", crate::models::HELP)
+        };
+        let new = Posted {
+            channel: &channel,
+            text: &status,
+            from: Origin::You,
+        };
+        let (message, _, _) = publish(daemon, &host, Said::new(daemon, &host, new, &[])?).await?;
+        return Ok(PostResult {
+            message: message_info(message),
+            runs: vec![],
+            note: Some(status),
+            unknown_mentions: vec![],
+        });
+    }
     let mut new = Posted {
         channel: &channel,
         text: &text,
@@ -432,7 +471,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let on = place(&host, f, &projects, &channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
-    if stop(f, &p.text, you).is_some() {
+    if crate::models::command(&p.text) || stop(f, &p.text, you).is_some() {
         return Ok(PostPreview {
             mentioned: false,
             channel,

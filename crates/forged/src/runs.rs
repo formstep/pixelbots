@@ -8,6 +8,7 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
+mod codex;
 mod control;
 mod conversation;
 mod journal;
@@ -412,7 +413,27 @@ async fn prepare(
             run.bot
         )));
     };
-    let Some(claude) = claude::find(daemon).await else {
+    let choice = crate::models::for_run(daemon, &host.id, &run.bot)
+        .await
+        .map_err(|e| StoreError::Conflict(e.to_string()))?;
+    if choice.is_none()
+        && crate::models::codex(crate::context::model(&loaded.factory, bot).as_deref())
+    {
+        return Ok(Prepared::Cannot(
+            "choose Codex explicitly with :model codex gpt-6.1-sol".into(),
+        ));
+    }
+    let model = choice.or_else(|| crate::context::model(&loaded.factory, bot));
+    let program = if crate::models::codex(model.as_deref()) {
+        let Some(path) = codex::find(daemon).await else {
+            return Ok(Prepared::Cannot(
+                "install codex and sign in with ChatGPT".into(),
+            ));
+        };
+        path
+    } else if let Some(path) = claude::find(daemon).await {
+        path
+    } else {
         return Ok(Prepared::Cannot(
             "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
              once with `claude`, then resume the run"
@@ -451,8 +472,9 @@ async fn prepare(
         run: run.clone(),
         control: Arc::clone(control),
         loaded,
-        claude,
-        start: next_session(daemon, run, going, started),
+        program,
+        selected_model: model,
+        start: next_session(daemon, run, going.filter(|s| s != "codex"), started),
         replies: replies::Numbering::after(last_reply),
         workspace,
         conversation,

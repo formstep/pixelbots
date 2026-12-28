@@ -81,12 +81,16 @@ fn usage(v: &Value) -> Usage {
 pub enum Event {
     /// The session's first event: what it has.
     Init(Has),
+    Isolated,
     /// Streamed text.
     Delta(String),
     /// A model message's usage so far: when it starts (with its id) and
     /// when it ends (the message then streaming). Its other events report
     /// only part of its output tokens.
-    Spent { id: Option<String>, usage: Usage },
+    Spent {
+        id: Option<String>,
+        usage: Usage,
+    },
     /// A model message, or part of one (`id` is the message's): its text,
     /// its usage so far, and the calls it makes (each tool's name, as
     /// [`super::tool`] has it, and input).
@@ -103,7 +107,10 @@ pub enum Event {
         resets_at: Option<i64>,
     },
     /// The session's end: whether it succeeded, and its last words.
-    Done { ok: bool, text: String },
+    Done {
+        ok: bool,
+        text: String,
+    },
 }
 
 /// Read one line of the event stream; lines Forge doesn't use are `None`.
