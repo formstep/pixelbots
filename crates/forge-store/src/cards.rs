@@ -18,7 +18,9 @@
 //! daemon's. Reading every board at once (a [`search`], the [`counts`]) is
 //! in `boards`.
 
+mod backlog;
 mod boards;
+pub use backlog::{for_scheduling, untouched};
 mod bots;
 mod held;
 mod moved;

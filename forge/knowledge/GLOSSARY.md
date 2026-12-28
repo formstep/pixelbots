@@ -136,3 +136,10 @@ there.
 |---|---|---|
 | Forge's line | The one plain line a project's chat has for a card: finished, done, failed, stopped or can't start. Given to no bot. | 3 |
 | Plan | A project and its first cards, proposed by the lead and made whole with your yes. | 5 |
+
+## Proposed in [ADR 61](adr/0061-backlog-picks.md)
+
+A **backlog pick** is one automated run a trusted routine starts for an idle bot on
+a matching card. Its **pool label** names work that any of the participating bots
+can take. An **area** is a label such as `area:api` that keeps simultaneous picks
+from changing the same component in a shared project folder.

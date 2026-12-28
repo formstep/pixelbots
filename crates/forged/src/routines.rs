@@ -12,6 +12,7 @@
 //! later. Only the Mac the factory names starts anything at all; another
 //! forgets what it saw, so that becoming it starts nothing old.
 
+mod backlog;
 mod fire;
 mod here;
 mod movers;
@@ -109,6 +110,16 @@ pub async fn look(
     };
     if !watching::run_here(daemon, &loaded.factory) {
         return forget(daemon, host).await;
+    }
+    // Capacity can change without a new event, including after a restart.
+    if loaded
+        .factory
+        .routines
+        .values()
+        .any(|routine| matches!(routine.trigger, Trigger::Backlog { .. }))
+        && let Err(e) = backlog::pick(daemon, host, &loaded).await
+    {
+        tracing::error!(factory = %host.id, error = %e, "can't pick from Backlog");
     }
     // Read before anything it compares with.
     let forgotten = host.store.read(routines::times_forgotten).await?;

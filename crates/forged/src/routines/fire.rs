@@ -298,6 +298,9 @@ impl Look {
                            `forge routine resume-all`."
                 .into()));
         }
+        if matches!(routine.trigger, routine::Trigger::Backlog { .. }) {
+            return Ok(Err("this routine picks cards automatically when switched on. Move one to Ready to start it by hand.".into()));
+        }
         let happened = Happened {
             routine,
             key: routine::by_hand(&self.ids.new_uuid().to_string()),
@@ -386,6 +389,15 @@ impl Look {
         Ok(run)
     }
 
+    /// A backlog pick uses the same project and daily budgets as an event.
+    /// A temporary hold leaves the card available for a later look.
+    pub(super) fn can_pick(&self, tx: &Tx<'_>, routine: &Routine) -> Result<bool, StoreError> {
+        let Some(project) = routine.project.as_ref() else {
+            return Ok(false);
+        };
+        Ok(self.guard(tx, routine, project)?.is_none())
+    }
+
     /// What keeps the routine from starting a run for what `happened`, if
     /// anything.
     fn held_back(&self, tx: &Tx<'_>, happened: &Happened<'_>) -> Result<Option<Held>, StoreError> {
@@ -403,6 +415,16 @@ impl Look {
                 ),
             );
         }
+        self.guard(tx, routine, self.works_in(happened))
+    }
+
+    fn guard(
+        &self,
+        tx: &Tx<'_>,
+        routine: &Routine,
+        project: &Slug,
+    ) -> Result<Option<Held>, StoreError> {
+        let held = |by, why| Ok(Some(Held { by, why }));
         let (name, today) = (routine.name.as_str(), self.today());
         if let Some(most) = routine.guards.daily_tokens {
             let used = routines::tokens_since(tx.conn(), name, today)?;
@@ -427,7 +449,7 @@ impl Look {
                 ),
             );
         }
-        match self.places.find(self.works_in(happened).as_str()) {
+        match self.places.find(project.as_str()) {
             Ok(_) => Ok(None),
             Err(why) => held(FireOutcome::NoProject, why),
         }

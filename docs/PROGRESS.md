@@ -858,6 +858,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Automatic backlog picks** ([ADR 61](../forge/knowledge/adr/0061-backlog-picks.md)).
+  Local implementation only. Review the standing policy before installation and
+  choose the first project, participating bots and label before offering work.
 - **For the iPhone app** ([ios-setup.md](ios-setup.md) has the whole list): the app's id, under a
   domain you own, before the app shows your real factory (I6), and the Apple Developer Program,
   before notifications (I11). Joining can take days, and until then the app must be installed again

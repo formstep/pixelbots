@@ -4,8 +4,8 @@
 //! if it has one, else one run of its bot; or it's said why neither can.
 //!
 //! What starts talks on the card and has your authorization, never more: only
-//! you put a card in Ready (spec §7.5), and only what you wrote asks for
-//! work here. A bot's words on a card start nothing and make nothing follow.
+//! you put a card in Ready (spec §7.5). A backlog pick is an automated
+//! run under its routine's standing policy. Bot text starts neither.
 
 use super::Starter;
 use crate::context::{self, said};
@@ -33,6 +33,8 @@ use forge_store::{Connection, StoreError, Tx, approvals, card_arrivals};
 pub enum Why<'a> {
     /// It came into Ready.
     Ready,
+    /// An idle bot's trusted routine picked this card.
+    Backlog { routine: &'a str, brief: &'a str },
     /// This message of yours asks its bot.
     Asked(&'a Message),
     /// You wrote this, the newest that its bot hadn't read as the last run
@@ -44,9 +46,16 @@ pub enum Why<'a> {
 }
 
 impl<'a> Why<'a> {
+    fn mode(self) -> RunMode {
+        match self {
+            Self::Backlog { .. } => RunMode::Automated,
+            _ => RunMode::Interactive,
+        }
+    }
+
     fn message(self) -> Option<&'a Message> {
         match self {
-            Self::Ready | Self::CameBack => None,
+            Self::Ready | Self::CameBack | Self::Backlog { .. } => None,
             Self::Asked(message) | Self::Meanwhile(message) => Some(message),
         }
     }
@@ -229,6 +238,10 @@ impl Starter {
         };
         let workflow = match why {
             Why::CameBack => Ok(None),
+            Why::Backlog { .. } => match self.workflow(card.workflow.as_deref(), &place) {
+                Ok(Some(_)) => Err("a backlog routine cannot start a workflow".into()),
+                other => other,
+            },
             Why::Ready | Why::Asked(_) | Why::Meanwhile(_) => {
                 card_arrivals::begin_anew(tx, card.number)?;
                 self.workflow(card.workflow.as_deref(), &place)
@@ -269,6 +282,9 @@ impl Starter {
         }
         cards::started(tx, card, self.columns(&card.project), what)?;
         let because = match why {
+            Why::Backlog { routine, .. } => {
+                format!("routine `{routine}` picked card #{number} from Backlog")
+            }
             Why::Ready => format!("card #{number} came into {}", self.ready_name(card)),
             Why::Asked(_) => format!("you asked for card #{number}"),
             Why::Meanwhile(_) => format!("you wrote on card #{number} meanwhile"),
@@ -380,14 +396,23 @@ impl Starter {
             id: &self.ids.new_uuid().to_string(),
             bot: id,
             channel: &place_of(card.number),
-            authorization: Authorization::YouConfirmed,
-            mode: RunMode::Interactive,
+            authorization: match why {
+                Why::Backlog { .. } => Authorization::StandingPolicy,
+                _ => Authorization::YouConfirmed,
+            },
+            mode: why.mode(),
             workspace: place.checkout(),
-            started_by: StartedBy::Card {
-                number: card.number,
-                message: why.message().map(|m| m.id.as_str()),
-                // A bot's card for your request: in that run's chain.
-                by: self.by.as_ref(),
+            started_by: match why {
+                Why::Backlog { routine, .. } => StartedBy::Backlog {
+                    number: card.number,
+                    routine,
+                },
+                _ => StartedBy::Card {
+                    number: card.number,
+                    message: why.message().map(|m| m.id.as_str()),
+                    // A bot's card for your request: in that run's chain.
+                    by: self.by.as_ref(),
+                },
             },
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,
@@ -419,7 +444,7 @@ impl Starter {
         let basis = Basis {
             factory: &self.loaded.factory,
             bot,
-            mode: RunMode::Interactive,
+            mode: why.mode(),
             work: context::Work::on(projects, &card.project, place.checkout()),
             you: self.you.as_ref(),
             history: &[],
@@ -427,6 +452,9 @@ impl Starter {
             secrets: &self.secrets,
         };
         let mut opening = Opening::of(conn, &basis)?;
+        if let Why::Backlog { brief, .. } = why {
+            opening.push(ChatMessage::user(brief.to_owned()));
+        }
         let authors = cards::authors(conn, card.number)?;
         let said = said::on_card(conn, card.number, None, asked.map(|m| m.id.as_str()))?;
         let task = context::card_task(card, &authors, &said.text);

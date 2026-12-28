@@ -72,6 +72,14 @@ pub async fn placed(
             return as_it_is();
         }
         let works = of_card(daemon, host, card, &folder).await?;
+        // A routine claiming its own card must never fall back to editing
+        // a shared checkout if the folder changed after the scheduling look.
+        if run.mode == forge_core::run::RunMode::Automated
+            && run.card.is_some()
+            && let Works::InCheckout(why) = &works
+        {
+            return Err(format!("card #{card} needs its own copy: {why}"));
+        }
         let placing = run.clone();
         let written = host.write(daemon.now_ms(), move |tx| match works {
             Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),

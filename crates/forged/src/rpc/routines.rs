@@ -214,7 +214,9 @@ fn kind(trigger: &Trigger) -> TriggerKind {
         Trigger::PullRequest { .. } => TriggerKind::PullRequest,
         Trigger::Schedule(_) => TriggerKind::Schedule,
         Trigger::ErrorSource { .. } => TriggerKind::ErrorSource,
-        Trigger::Card { .. } => TriggerKind::Card,
+        // Both watch cards. The description distinguishes picking one from
+        // reacting to a change on one.
+        Trigger::Card { .. } | Trigger::Backlog { .. } => TriggerKind::Card,
         Trigger::RunFinished { .. } => TriggerKind::RunFinished,
     }
 }

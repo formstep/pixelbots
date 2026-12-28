@@ -44,6 +44,9 @@ pub struct TriggerToml {
     /// it works in, the main one if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Slug>,
+    /// Only cards explicitly labelled for this pool are offered to its bots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// `commit`: branch names, `*` for any text. Every branch if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branches: Option<Vec<String>>,
@@ -81,6 +84,7 @@ str_enum!(
         Schedule => "schedule",
         ErrorSource => "error_source",
         Card => "card",
+        Backlog => "backlog",
         RunFinished => "run_finished",
     }
 );
@@ -207,6 +211,14 @@ fn check(file: RoutineToml, named: &Named<'_>) -> Result<Routine, Vec<String>> {
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
+    if on == On::Backlog {
+        if project.is_none() {
+            wrong.push("trigger.project: name the board to take cards from".into());
+        }
+        if file.action.workflow.is_some() {
+            wrong.push("a backlog routine needs action.bot".into());
+        }
+    }
     let trigger = trigger(file.trigger, named, &mut wrong);
     let instruction = file.action.instruction.trim().to_string();
     let action = action(file.action, on, bots, workflows, &mut wrong);
@@ -331,6 +343,7 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
     let TriggerToml {
         on,
         project,
+        label,
         branches,
         events,
         cron,
@@ -341,6 +354,7 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
         status,
     } = file;
     for (key, given, kinds) in [
+        ("label", label.is_some(), &[On::Backlog][..]),
         ("branches", branches.is_some(), &[On::Commit][..]),
         ("events", events.is_some(), &[On::PullRequest, On::Card]),
         ("cron", cron.is_some(), &[On::Schedule]),
@@ -355,6 +369,16 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
         }
     }
     match on {
+        On::Backlog => {
+            let labels = crate::board::labels(label.into_iter().collect());
+            match labels.ok().and_then(|mut labels| labels.pop()) {
+                Some(label) if !label.starts_with("area:") => Some(Trigger::Backlog { label }),
+                _ => {
+                    wrong.push("trigger.label: name a pool label other than an area".into());
+                    None
+                }
+            }
+        }
         On::Commit => {
             let branches = branches.unwrap_or_else(|| vec!["*".into()]);
             if branches.is_empty() || branches.iter().any(|b| b.trim().is_empty()) {
@@ -467,6 +491,7 @@ fn named<T: Copy + std::fmt::Display>(
 /// `guards.once_per`, by the names its trigger gives its events.
 fn once_per(on: On, given: Option<&str>, wrong: &mut Vec<String>) -> OncePer {
     let names: &[(&str, OncePer)] = match on {
+        On::Backlog => &[("card", OncePer::Subject)],
         On::Commit => &[("commit", OncePer::Event)],
         On::PullRequest => &[("head", OncePer::Event), ("pull_request", OncePer::Subject)],
         On::Schedule => &[("time", OncePer::Event)],

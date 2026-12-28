@@ -85,6 +85,11 @@ impl Starter {
         })
     }
 
+    /// A look prepared against another revision of the factory cannot claim work.
+    pub(crate) fn uses(&self, loaded: &Arc<Loaded>) -> bool {
+        Arc::ptr_eq(&self.loaded, loaded)
+    }
+
     /// Starting cards for the run `by`'s bot, for your request: one it
     /// makes in Ready or moves there, or ones its card's end lets start.
     /// What they start carries that run's chain (ADR 15).

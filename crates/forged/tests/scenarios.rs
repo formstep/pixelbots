@@ -14,6 +14,8 @@ mod arriving_limits;
 mod ask_names;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/backlog.rs"]
+mod backlog;
 #[path = "scenarios/backstop.rs"]
 mod backstop;
 #[path = "scenarios/board.rs"]

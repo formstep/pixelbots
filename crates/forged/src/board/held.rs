@@ -64,7 +64,7 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
 impl Starter {
     /// Where `card` would begin its copy, by its path, if that's on no
     /// branch.
-    pub(super) fn held_by(
+    pub(crate) fn held_by(
         &self,
         conn: &Connection,
         card: &Card,

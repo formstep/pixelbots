@@ -80,6 +80,10 @@ pub enum Trigger {
         on: Vec<PullEvent>,
     },
     Schedule(Schedule),
+    /// Take one eligible card with this label when the bot is free.
+    Backlog {
+        label: String,
+    },
     /// An error source reports an issue.
     ErrorSource {
         levels: Vec<Level>,
@@ -327,6 +331,7 @@ pub fn happened(key: &str) -> String {
         // An issue is named as its source names it, colons and all.
         ("error", [_, issue @ ..]) if !issue.is_empty() => format!("issue {}", issue.join(":")),
         ("card", [number, ..]) => format!("card #{number}"),
+        ("backlog", [number]) => format!("card #{number} from Backlog"),
         ("run", [number]) => format!("run #{number}"),
         ("schedule", _) => "on schedule".into(),
         ("hand", _) => "by hand".into(),
@@ -369,6 +374,7 @@ impl Trigger {
             Self::Commit { .. } => "commit",
             Self::PullRequest { .. } => "pull_request",
             Self::Schedule(_) => "schedule",
+            Self::Backlog { .. } => "backlog",
             Self::ErrorSource { .. } => "error_source",
             Self::Card { .. } => "card",
             Self::RunFinished { .. } => "run_finished",
@@ -392,6 +398,7 @@ impl Trigger {
                 format!("on a pull request {on}")
             }
             Self::Schedule(schedule) => schedule.words(),
+            Self::Backlog { label } => format!("when free, take a Backlog card labelled {label}"),
             Self::ErrorSource { levels } => {
                 let levels = either(levels.iter().map(|level| level.as_str()));
                 format!("on a new issue of level {levels}")

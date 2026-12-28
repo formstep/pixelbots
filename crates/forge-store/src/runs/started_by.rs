@@ -20,6 +20,8 @@ pub enum StartedBy<'a> {
     },
     /// A question of this run.
     Question(&'a Run),
+    /// A routine picked this card as its bot's own work.
+    Backlog { number: i64, routine: &'a str },
     Routine {
         name: &'a str,
         /// The commit its snapshot is of: see [`Run::at_commit`].
@@ -69,7 +71,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Question(asker) => Some(asker),
             Self::Card { by, .. } | Self::Routine { by, .. } => by,
-            Self::Message(_) | Self::Step(_) => None,
+            Self::Message(_) | Self::Step(_) | Self::Backlog { .. } => None,
         }
     }
 
@@ -77,14 +79,14 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Message(message) => Some(message),
             Self::Card { message, .. } => message,
-            Self::Question(_) | Self::Routine { .. } | Self::Step(_) => None,
+            Self::Question(_) | Self::Routine { .. } | Self::Step(_) | Self::Backlog { .. } => None,
         }
     }
 
     /// The card it works on; a question about one doesn't.
     pub(super) fn card(self) -> Option<i64> {
         match self {
-            Self::Card { number, .. } => Some(number),
+            Self::Card { number, .. } | Self::Backlog { number, .. } => Some(number),
             Self::Step(workflow) => workflow.card,
             Self::Message(_) | Self::Question(_) | Self::Routine { .. } => None,
         }
@@ -93,7 +95,7 @@ impl<'a> StartedBy<'a> {
     /// The routine, or that of the run that led to it.
     pub(super) fn routine(self) -> Option<&'a str> {
         match self {
-            Self::Routine { name, .. } => Some(name),
+            Self::Routine { name, .. } | Self::Backlog { routine: name, .. } => Some(name),
             _ => self.parent()?.routine.as_deref(),
         }
     }

@@ -15,6 +15,7 @@
 //! What a card says fits the same limits whoever writes it, you or a bot:
 //! [`title`], [`check_text`], [`labels`] and [`comment`].
 
+pub mod backlog;
 pub mod columns;
 pub mod request;
 

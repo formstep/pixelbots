@@ -540,3 +540,31 @@ fn its_name_is_its_files() {
         "{issues:?}"
     );
 }
+
+#[test]
+fn backlog_picks_need_an_explicit_pool_board_and_bot() {
+    let valid = "on = \"backlog\"\nproject = \"shop\"\nlabel = \"develop\"";
+    let routine = loaded(valid, "").unwrap();
+    assert_eq!(routine.trigger.name(), "backlog");
+    assert!(routine.trigger.words().contains("develop"));
+    assert_eq!(
+        crate::routine::happened("backlog:42"),
+        "card #42 from Backlog"
+    );
+    refused(
+        "on = \"backlog\"\nlabel = \"develop\"",
+        "",
+        "trigger.project",
+    );
+    refused("on = \"backlog\"\nproject = \"shop\"", "", "trigger.label");
+    for bad in ["", "   ", "area:docs"] {
+        refused(&valid.replace("develop", bad), "", "trigger.label");
+    }
+    refused("on = \"card\"\nlabel = \"develop\"", "", "trigger.label");
+    refused(valid, "[action]\nworkflow = \"build\"", "needs action.bot");
+    refused(
+        &format!("{valid}\ncolumn = \"ready\""),
+        "",
+        "trigger.column",
+    );
+}
