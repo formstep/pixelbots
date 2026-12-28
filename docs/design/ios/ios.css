@@ -367,6 +367,7 @@ b, strong { font-weight: 600; }
 
 /* A status: always a mark and a word, the terminal's pairs. */
 .status { white-space: nowrap; color: var(--muted); }
+.status.wrap { white-space: normal; }
 .status .sym { font-size: 0.8em; vertical-align: -0.19em; margin-right: 0.4em; }
 .status .ph-tray { font-size: 1em; vertical-align: -0.25em; margin-right: 0.3em; }
 .status .ph-warning-circle { font-size: 0.86em; vertical-align: -0.21em; margin-right: 0.35em; }
