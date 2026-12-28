@@ -37,6 +37,8 @@ answer in a moment, and let me put the phone away."
 - Have three tabs at the bottom: **Waiting**, **Projects**, **Bots** (ADR 58). Waiting has how many wait,
   on every screen. A project is one page, its chat and then its cards. The factory's activity, what was
   used and the settings stand behind the factory's name.
+- Give each project one Files list for the texts its bots keep there and the images/files delivered in its chat or on its cards. Source-code changes stay on the card. Each file says who made it and when; from a delivered item you can return to its message and back.
+- Show Knowledge, shared by every project, from the factory's menu, and a project's routines and use from that project's page. All are read-only; changes are asked for in the prompt.
 - Show everything that waits for the person whole on a page of its own, in Forge's words, one tap away
   from every screen. A bot never puts an ask in its own words.
 - Show the bots as they are in the terminal, each with its pixel face, and send what's written on a
@@ -63,6 +65,8 @@ answer in a moment, and let me put the phone away."
 - Nothing of the factory's content in a notification, on the lock screen or in the app switcher.
 
 ## Limits
+
+Project texts exist on the Mac, but their methods aren't yet allowed to phones. Bot image posting and general file delivery aren't built. Files drawings describe the intended screen, not an ability to fetch workspace files from a phone.
 
 - iPhone only, upright only, iOS 27.0 and later. The Mac runs macOS.
 - From 375 points wide (iPhone SE) to 440.
