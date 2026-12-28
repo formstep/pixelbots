@@ -18,6 +18,7 @@ final class ModelsLink: Link {
         var postRuns = false
         var fail = false
         var applies = true
+        var refusedCalls: Set<Int> = []
         var gates: Set<Int> = []
         var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
     }
@@ -30,6 +31,7 @@ final class ModelsLink: Link {
     var posts: [String] { state.withLock(\.posts) }
     var requests: [String] { state.withLock(\.requests) }
     var factories: [String] { state.withLock(\.factories) }
+    func refuse(_ call: Int) { state.withLock { _ = $0.refusedCalls.insert(call) } }
     func hold(_ call: Int) { state.withLock { _ = $0.gates.insert(call) } }
     func waiting(_ call: Int) -> Bool { state.withLock { $0.waiting[call] != nil } }
     func release(_ call: Int) {
@@ -45,7 +47,9 @@ final class ModelsLink: Link {
             if method == .channelPost {
                 state.posts.append(params.text)
                 if let request = params.requestId { state.requests.append(request) }
-                if !state.fail && state.applies { state.note = params.text }
+                if !state.fail && state.applies && !state.refusedCalls.contains(state.factories.count) {
+                    state.note = params.text
+                }
             }
             return (state, state.factories.count)
         }
@@ -53,6 +57,9 @@ final class ModelsLink: Link {
             await withCheckedContinuation { continuation in
                 state.withLock { $0.waiting[call] = continuation }
             }
+        }
+        if snapshot.refusedCalls.contains(call) {
+            throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: "Factory unavailable."))
         }
         if method == .channelPost && snapshot.fail { throw LinkError.noAnswer }
         let json: String

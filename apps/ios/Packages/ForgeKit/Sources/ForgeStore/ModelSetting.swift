@@ -21,11 +21,21 @@ public enum ModelSetting: Hashable, Sendable {
         let parts = note.split(separator: " ", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == ":model",
             let provider = Provider(rawValue: String(parts[1])),
-            !parts[2].isEmpty,
-            !parts[2].contains(where: \.isWhitespace),
-            !parts[2].unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+            !parts[2].isEmpty, parts[2].utf8.count <= 80,
+            parts[2].utf8.allSatisfy({ byte in
+                (65...90).contains(byte) || (97...122).contains(byte)
+                    || (48...57).contains(byte) || [45, 46, 95].contains(byte)
+            })
         else { return nil }
-        self = .selected(provider, String(parts[2]))
+        let model = String(parts[2])
+        // Match the Mac's models::parse contract, including custom names.
+        switch provider {
+        case .codex:
+            guard model.hasPrefix("gpt-"), model.utf8.count > 4 else { return nil }
+        case .claude:
+            guard provider.models.contains(model) || model.hasPrefix("claude-") else { return nil }
+        }
+        self = .selected(provider, model)
     }
 
     public var provider: Provider? {

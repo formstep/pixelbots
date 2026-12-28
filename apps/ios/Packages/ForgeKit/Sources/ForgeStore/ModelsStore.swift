@@ -110,6 +110,19 @@ public final class ModelsStore {
                 PostParams(factory: factory, channel: "all", text: draft.command, requestId: UUID()))
             guard valid(ticket) else { return }
             guard result.runs.isEmpty else { throw LinkError.unreadable }
+        } catch {
+            guard valid(ticket) else { return }
+            phase = .ready
+            if case LinkError.refused(let refusal) = error {
+                writeFailure = refusal.message
+            } else {
+                writeFailure = Self.unconfirmed
+            }
+            return
+        }
+        // The write was accepted. A refusal from this separate read says
+        // nothing about whether that write took effect.
+        do {
             let preview: PostPreview = try await link.call(
                 .channelPreview, PostParams(factory: factory, channel: "all", text: ":model"))
             guard valid(ticket) else { return }
@@ -129,11 +142,7 @@ public final class ModelsStore {
         } catch {
             guard valid(ticket) else { return }
             phase = .ready
-            if case LinkError.refused(let refusal) = error {
-                writeFailure = refusal.message
-            } else {
-                writeFailure = Self.unconfirmed
-            }
+            writeFailure = Self.unconfirmed
         }
     }
 

@@ -94,7 +94,7 @@ struct ModelsScreenTests {
     }
 
     @Test func wholeCustomCommandAndUnavailableReason() async throws {
-        let command = ":model codex acme-codex-long-context-for-checkout-and-mobile-till"
+        let command = ":model codex gpt-acme-long-context-for-checkout-and-mobile-till"
         let link = StagedLink(answers: [.channelPreview: preview(command)], isWriting: false)
         let demo = try await Demo(link: link)
         for setting in Setting.drawn {

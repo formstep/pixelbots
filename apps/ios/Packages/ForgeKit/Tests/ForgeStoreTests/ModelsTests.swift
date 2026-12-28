@@ -16,8 +16,67 @@ import Testing
         }
         #expect(ModelSetting(note: ":model default") == .defaults)
         #expect(ModelSetting(note: ":model codex gpt-acme-long-context") == .selected(.codex, "gpt-acme-long-context"))
-        // Custom model acceptance belongs to the Mac, not a guessed phone grammar.
-        #expect(ModelSetting(note: ":model claude acme-custom") == .selected(.claude, "acme-custom"))
+        #expect(ModelSetting(note: ":model claude claude-acme_custom.1") == .selected(.claude, "claude-acme_custom.1"))
+        #expect(ModelSetting(note: ":model claude claude-") == .selected(.claude, "claude-"))
+        for provider in ["codex", "claude"] {
+            let prefix = provider == "codex" ? "gpt-" : "claude-"
+            let boundary = prefix + String(repeating: "x", count: 80 - prefix.utf8.count)
+            #expect(ModelSetting(note: ":model \(provider) \(boundary)") != nil)
+            #expect(ModelSetting(note: ":model \(provider) \(boundary)x") == nil)
+        }
+    }
+
+    @Test(arguments: [
+        ":model codex sonnet", ":model claude gpt-6.1-sol", ":model claude acme-custom",
+        ":model codex gpt-", ":model other opus", ":model codex gpt-x/y",
+        ":model claude claude-é", ":model codex gpt-💡", ":model claude claude-x;",
+        ":model codex gpt-x\t", ":model codex gpt-x --help",
+        ":model codex gpt-" + String(repeating: "x", count: 77),
+        ":model claude claude-" + String(repeating: "x", count: 74)
+    ])
+    func malformedPreviewNeverEnablesWrites(note: String) async {
+        #expect(ModelSetting(note: note) == nil)
+        let link = ModelsLink()
+        link.note = note
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        #expect(store.unsupported)
+        #expect(!store.canEdit)
+        #expect(!store.canSave)
+        store.choose(.claude)
+        store.restoreDefaults()
+        await store.save()
+        #expect(store.draft == nil)
+        #expect(link.posts.isEmpty)
+    }
+
+    @Test(arguments: [2, 3])
+    func refusedPostDiffersFromRefusedConfirmation(call: Int) async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        let original = store.current
+        store.choose(.claude)
+        link.refuse(call)
+        await store.save()
+        #expect(store.failure == (call == 2
+            ? "Factory unavailable."
+            : "Save wasn't confirmed. Reload the setting before trying again."))
+        #expect(store.saveFailed)
+        #expect(!store.confirmed)
+        #expect(!store.canEdit)
+        #expect(!store.canSave)
+        #expect(store.draft == .selected(.claude, "opus"))
+        #expect(store.current == original)
+        await store.save()
+        #expect(link.posts == [":model claude opus"])
+        #expect(link.factories.count == call)
+        await store.reload()
+        #expect(!store.saveFailed)
+        #expect(!store.confirmed)
+        #expect(store.canSave == (call == 2))
+        #expect(store.current == (call == 2 ? original : store.draft))
+        #expect(link.posts == [":model claude opus"])
     }
 
     @Test func choicesNeverWriteAndSaveConfirmsBothDirections() async {
