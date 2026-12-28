@@ -5,6 +5,7 @@ use crate::harness::{
     self, Daemon, MAC, MAIN, command, event, eventually, git, history, next_event, run_detail, runs,
 };
 use forge::Client;
+use forge_core::Clock;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{CardInfo, EventRecord, GrantScope, Notification, RunSummary, method};
 use serde_json::json;
@@ -789,6 +790,13 @@ async fn a_worktree_that_is_nobodys_is_swept_after_a_week() {
     let run = runs(&client).await.remove(0);
     let worktrees = d.home.path().join("factories/test-factory/worktrees");
     forge_testkit::write(&worktrees, "nobody/src/lib.rs", "fn left() {}\n");
+    // Untracked worktrees are aged by their filesystem mtime. Put that
+    // fixture on the test Mac's clock, not the host's.
+    let made = u64::try_from(d.clock.now_ms()).expect("a date after the epoch");
+    std::fs::File::open(worktrees.join("nobody"))
+        .expect("the untracked worktree")
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_millis(made))
+        .expect("its creation time");
     let left = || {
         let entries = std::fs::read_dir(&worktrees).expect("their folder");
         let names = entries.map(|e| e.expect("one").file_name().into_string().expect("a name"));
