@@ -773,17 +773,18 @@ Method groups (`group.verb`, paginated lists):
 
 ### 14.3 Crates
 
-Nine crates, not sixteen:
+Ten crates, not sixteen:
 
 | Crate | Contents | Depends on |
 |---|---|---|
 | `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
-| `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, a run's conversation (messages, tools and calls), `Clock` and `IdGen` traits | nothing in Forge; no tokio, SQL or network |
+| `forge-text` | reading names, card numbers and code in messages (ADR 60); recipient resolution stays with its callers | no dependencies or I/O |
+| `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, a run's conversation (messages, tools and calls), `Clock` and `IdGen` traits | text only in Forge; no tokio, SQL or network |
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, schema hashing | core |
 | `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions to bots and to you (`ask_you`), proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
-| `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
+| `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto and text only |
 | `forge-phone` | the connection between a phone and a Mac: TLS 1.3 with both keys pinned, the pairing code, the relay's frames, the bytes an answer signs; the same code in the app | rustls; nothing in Forge |
 | `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
