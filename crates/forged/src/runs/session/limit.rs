@@ -113,11 +113,21 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::agent::tests::driven;
+    use crate::runs::agent::tests::driven_with_clock;
     use forge_core::run::RunStatus;
     use forge_store::runs;
+    use std::sync::Arc;
 
     const NOW_MS: i64 = 1_800_000_000_000;
+
+    #[derive(Debug)]
+    struct Stands;
+
+    impl forge_core::Clock for Stands {
+        fn now_ms(&self) -> i64 {
+            NOW_MS
+        }
+    }
 
     #[test]
     fn a_wait_is_over_a_minute_past_the_reset_or_in_an_hour_if_none_was_said() {
@@ -153,8 +163,8 @@ mod tests {
     /// said reset from a retry, but only while the run still waited for it.
     #[tokio::test]
     async fn an_old_notices_reset_is_known_while_its_deadline_is_kept() {
-        let (_home, agent) = driven().await;
-        let reset = agent.daemon.now_ms() / 1000 + 3600;
+        let (_home, agent) = driven_with_clock(Arc::new(Stands)).await;
+        let reset = NOW_MS / 1000 + 3600;
         for resets_at in [Some(reset), None] {
             agent
                 .wait_for_limit(Limit { resets_at })
@@ -186,15 +196,14 @@ mod tests {
     /// the other on the same run, including a reset exactly an hour away.
     #[tokio::test]
     async fn a_reset_is_known_only_if_claude_code_said_it() {
-        let (_home, agent) = driven().await;
-        let in_ten_minutes = agent.daemon.now_ms() / 1000 + 600;
-        let in_an_hour = agent.daemon.now_ms() / 1000 + 3600;
+        let (_home, agent) = driven_with_clock(Arc::new(Stands)).await;
+        let in_ten_minutes = NOW_MS / 1000 + 600;
+        let in_an_hour = NOW_MS / 1000 + 3600;
         for (resets_at, waits_ms) in [
             (Some(in_ten_minutes), 660_000),
             (None, 3_600_000),
             (Some(in_an_hour), 3_660_000),
         ] {
-            let before = agent.daemon.now_ms();
             let limit = Limit { resets_at };
             agent.wait_for_limit(limit).await.expect("it waits");
 
@@ -205,10 +214,7 @@ mod tests {
             let [(_, over_at_ms)] = waiting[..] else {
                 panic!("one run waits: {waiting:?}");
             };
-            // The said reset is in whole seconds, and the clock goes on.
-            let waited = over_at_ms - before;
-            let about = waits_ms - 1000..=waits_ms + 30_000;
-            assert!(about.contains(&waited), "{resets_at:?}: {waited}");
+            assert_eq!(over_at_ms, NOW_MS + waits_ms, "{resets_at:?}");
 
             let goes_on = |tx: &mut forge_store::Tx<'_>| {
                 runs::set_status(tx, "r", RunStatus::Running, None, None).map(drop)
