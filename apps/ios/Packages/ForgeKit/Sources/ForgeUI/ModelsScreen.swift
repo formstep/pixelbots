@@ -35,7 +35,10 @@ struct ModelsScreen: View {
                     Text("For all bots. Takes effect on their next start or resume. Active sessions stay unchanged.")
                         .type(.subheadline)
                         .foregroundStyle(Paint.muted)
-                    controls.padding(.top, Space.xxl)
+                    VStack(alignment: .leading, spacing: 0) {
+                        controls
+                    }
+                    .padding(.top, Space.xxl)
                     if let draft = editor.draft, !editor.unsupported {
                         textButton("Restore defaults") { editor.restoreDefaults() }
                             .disabled(!editor.canEdit || draft == .defaults)
