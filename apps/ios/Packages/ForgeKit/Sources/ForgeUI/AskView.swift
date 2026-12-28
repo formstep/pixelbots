@@ -171,7 +171,7 @@ private struct AskBox: View {
 
 /// The command letter for letter. What's hidden in it is a mark in another
 /// color, so that it can't pass for a space.
-private struct CommandView: View {
+struct CommandView: View {
     let command: String
 
     @Environment(\.measures) private var measures

@@ -15,7 +15,7 @@ public final class ModelsStore {
 
     private enum Phase: Equatable {
         case idle, loading, ready, saving, unsupported, closed
-        case failed(String)
+        case readFailed(String), saveFailed(String)
     }
     private var phase = Phase.idle
     private var generation = UUID()
@@ -31,7 +31,13 @@ public final class ModelsStore {
     public var saving: Bool { phase == .saving }
     public var unsupported: Bool { phase == .unsupported }
     public var failure: String? {
-        if case .failed(let words) = phase { words } else { nil }
+        switch phase {
+        case .readFailed(let words), .saveFailed(let words): words
+        default: nil
+        }
+    }
+    public var saveFailed: Bool {
+        if case .saveFailed = phase { true } else { false }
     }
     public var canEdit: Bool { connected && phase == .ready }
     public var canSave: Bool { canEdit && draft != nil && draft != current }
@@ -85,7 +91,7 @@ public final class ModelsStore {
             phase = .ready
         } catch {
             guard valid(ticket) else { return }
-            phase = .failed(Self.words(error))
+            phase = .readFailed(Self.words(error))
         }
     }
 
@@ -110,7 +116,7 @@ public final class ModelsStore {
             }
             current = setting
             guard setting == draft else {
-                phase = .failed(Self.unconfirmed)
+                phase = .saveFailed(Self.unconfirmed)
                 return
             }
             phase = .ready
@@ -118,9 +124,9 @@ public final class ModelsStore {
         } catch {
             guard valid(ticket) else { return }
             if case LinkError.refused(let refusal) = error {
-                phase = .failed(refusal.message)
+                phase = .saveFailed(refusal.message)
             } else {
-                phase = .failed(Self.unconfirmed)
+                phase = .saveFailed(Self.unconfirmed)
             }
         }
     }

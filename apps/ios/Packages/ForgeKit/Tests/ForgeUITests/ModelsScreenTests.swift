@@ -23,6 +23,22 @@ struct ModelsScreenTests {
         #expect(said.contains(":model default"))
     }
 
+    @Test func aReadFailurePrecedesTheActions() async throws {
+        let link = StagedLink(isWriting: false)
+        let demo = try await Demo(link: link)
+        link.refuse(.channelPreview, "Your Mac didn't answer.")
+        let editor = demo.store.editModels()
+        await editor.reload()
+        let stage = try await Stage(
+            ModelsScreen(session: demo.session, name: "acme", editor: editor),
+            of: demo.session, .dark)
+        let said = try await stage.heard().map(\.label)
+        let failure = try #require(said.firstIndex(of: "Your Mac didn't answer."))
+        let save = try #require(said.firstIndex(of: "Save"))
+        #expect(failure < save)
+        #expect(!editor.saveFailed)
+    }
+
     @Test func wholeCustomCommandAndUnavailableReason() async throws {
         let command = ":model codex acme-codex-long-context-for-checkout-and-mobile-till"
         let link = StagedLink(answers: [.channelPreview: preview(command)], isWriting: false)

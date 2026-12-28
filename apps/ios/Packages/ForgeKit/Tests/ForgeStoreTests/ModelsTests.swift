@@ -61,6 +61,7 @@ import Testing
         link.fail = true
         await store.save()
         #expect(store.failure != nil)
+        #expect(store.saveFailed)
         #expect(!store.canSave)
         #expect(store.draft == .selected(.claude, "opus"))
         await store.save()

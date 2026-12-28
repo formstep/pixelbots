@@ -44,11 +44,8 @@ struct ModelsScreen: View {
                             .disabled(!editor.canEdit || draft == .defaults)
                             .padding(.top, Space.xxl)
                         SectionLabel(name: "Command")
-                        Text(verbatim: flowing(draft.command))
-                            .font(measures.mono(.callout))
-                            .foregroundStyle(Paint.text)
+                        CommandView(command: draft.command)
                             .textSelection(.enabled)
-                            .accessibilityLabel(Text(verbatim: draft.command))
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.m)
@@ -68,6 +65,7 @@ struct ModelsScreen: View {
                             .foregroundStyle(Paint.muted)
                             .padding(.top, Space.xxl)
                     }
+                    if !editor.saveFailed { failure }
                     VStack(spacing: Space.s) {
                         Button { Task { await editor.save() } } label: {
                             Text("Save")
@@ -83,13 +81,7 @@ struct ModelsScreen: View {
                         cancel
                     }
                     .padding(.top, Space.xxl)
-                    if let failure = editor.failure {
-                        FailureLine(words: flowing(failure))
-                        textButton(editor.current == nil ? "Try again" : "Reload setting") {
-                            Task { await editor.reload() }
-                        }
-                        .disabled(!editor.connected || editor.loading || editor.saving)
-                    }
+                    if editor.saveFailed { failure }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +99,19 @@ struct ModelsScreen: View {
         .onChange(of: editor.confirmed) { _, confirmed in if confirmed { dismiss() } }
         .onChange(of: editor.failure) { _, failure in
             if let failure { AccessibilityNotification.Announcement(failure).post() }
+        }
+    }
+
+    @ViewBuilder private var failure: some View {
+        if let failure = editor.failure {
+            if editor.saveFailed {
+                FailureLine(words: flowing(failure))
+                textButton("Reload setting") { Task { await editor.reload() } }
+                    .disabled(!editor.connected || editor.loading || editor.saving)
+            } else {
+                FailureLine(words: flowing(failure)) { Task { await editor.reload() } }
+                    .disabled(!editor.connected || editor.loading || editor.saving)
+            }
         }
     }
 
