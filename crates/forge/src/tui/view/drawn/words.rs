@@ -120,29 +120,32 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     }
 }
 
-/// A card's number opens wherever it's written, and everything is in the
-/// same place with color and without, which a click is read by.
+/// A card's number opens wherever it's written but in code, where it names
+/// none, and everything is in the same place with color and without, which
+/// a click is read by.
 #[test]
 fn a_card_opens_wherever_a_message_names_it() {
+    let opens = |before| (before, Some(61));
     let words = format!(
         "**first #61 now**\n- listed #61\n  - `nested #61`\n{}wrapped #61\n```\n\tfenced #61\n```",
         "word ".repeat(14)
     );
-    let before = ["first ", "listed ", "nested ", "wrapped ", "fenced "];
-    assert_opens(&words, &before);
+    let named = ["first ", "listed ", "wrapped "].map(opens);
+    assert_opens(&words, &named);
+    assert_opens(&words, &[("nested ", None), ("fenced ", None)]);
     let marked = format!(
         "# titled #61\n> quoted #61\n[linked #61](https://x/y#12)\n\
          | a | b |\n|---|--:|\n| x | celled #61 |\n\n\
          | c |\n|---|\n| stacked #61 {} |",
         "x".repeat(90)
     );
-    let before = ["titled ", "quoted ", "linked ", "celled ", "stacked "];
-    assert_opens(&marked, &before);
+    let named = ["titled ", "quoted ", "linked ", "celled ", "stacked "].map(opens);
+    assert_opens(&marked, &named);
 }
 
-/// Whether a click on the `#61` after each of `before` in `said` opens it,
-/// and one right before it doesn't.
-fn assert_opens(said: &str, before: &[&str]) {
+/// Whether a click on the `#61` after each of these words in `said` opens
+/// the card beside them, if any, and one right before it none.
+fn assert_opens(said: &str, named: &[(&str, Option<u64>)]) {
     use crate::tui::mouse::tests::click;
     for size in [(108, 50), (80, 40)] {
         let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
@@ -154,7 +157,7 @@ fn assert_opens(said: &str, before: &[&str]) {
                 .collect()
         };
         assert_eq!(words(rows(&color)), words(rows(&plain)), "{size:?}");
-        for before in before {
+        for (before, card) in named {
             let text = rows(&color);
             let y = text.iter().position(|row| row.contains(before)).unwrap();
             let x = text[y][..text[y].find(before).unwrap()].chars().count() + before.len();
@@ -170,7 +173,7 @@ fn assert_opens(said: &str, before: &[&str]) {
                 app.card_page()
             };
             assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
-            assert_eq!(clicked(x), Some(61), "{before}{size:?}");
+            assert_eq!(clicked(x), *card, "{before}{size:?}");
             assert_eq!(clicked(x - 1), None, "{before}{size:?}");
         }
     }

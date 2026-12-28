@@ -294,7 +294,7 @@ Started on `draft/m7`, whose copy of this file says what's built.
     - 2: first launch (`starting.rs`); bots have no setup any more (card #132).
     - 4: `@bot` then `⏎` (`a_mention_is_previewed_then_needs_a_second_enter`); a message without
       a mention reaching the lead contradicts your 2026-12-15 call (under "Needs you").
-    - 5: every run has its authorization; a mention in backticks still asks (ADR 33).
+    - 5: every run has its authorization, and a mention in code asks nobody (ADR 33, card #136).
     - 8: a bot's file tools refuse the factory checkout (`refused_paths_change_nothing`) and its
       own changes go through proposals and trust; a command you allow in an interactive run
       isn't sandboxed, the accepted risk under "Needs you".
@@ -1187,6 +1187,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     a chat moves to the factory's as the database is brought along. A setup's run that still waited only
     reads the project's files, as before. Its words are in the spec's §3, §6 and §10.2, the glossary, the
     guide and ADR 23 and 51.
+  - **A name or a card's number in code asks nobody** (card #136, ADR 33; no change to the protocol or the
+    database). It decides who gets a message: `@qa`, `@all`, `#62` and a stop in code are text, in yours and
+    in bots', and bold, italic or struck marks no longer hide a name. Its words are in the spec's §6.2.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.
@@ -2042,13 +2045,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with its address; what isn't drawn stays as written, and an ask is never read for markup."
   (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
   *Recommended:* yes; card #54 has drawn the rest of Markdown, so the sentence is true now.
-
-- **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
-  (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
-  something in bold and it never reached Waiting, while `@qa` in its sample text asked for a
-  run, and a developer's report quoting ``In #reviews with `@developer @qa`:`` asked you to
-  start qa (approval 40, denied). *Recommended:* yes: code never mentions anyone, and bold
-  doesn't hide a mention.
 
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; overtaken on
   `feat/bots-change-you-ask`, where the three commands are gone, ADR 38; say yes or reword): the

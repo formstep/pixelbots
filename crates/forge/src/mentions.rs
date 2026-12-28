@@ -1,7 +1,20 @@
 //! Who a message mentions (spec §6.2), as the TUI marks it.
 
+use crate::code::outside;
 use forge_proto::BotInfo;
 use std::ops::Range;
+
+/// What marks bold, italic and struck words. Around a name these hide
+/// nothing and start nothing themselves: what's before them does.
+pub(crate) const EMPHASIS: [char; 3] = ['*', '_', '~'];
+
+/// Whether an `@name` or a card's `#62` may start right after `before`: at
+/// the beginning, after whitespace or `(`, or after marks of [`EMPHASIS`]
+/// that start there.
+pub(crate) fn may_start(before: &str) -> bool {
+    let before = before.trim_end_matches(EMPHASIS).chars().next_back();
+    before.is_none_or(|b| b.is_whitespace() || b == '(')
+}
 
 /// Every `@name` in `text` that mentions someone: where it is in bytes, its
 /// `@` too, and the name.
@@ -9,15 +22,14 @@ use std::ops::Range;
 /// The client's copy of forge-core's `chat::mentions`, the rule forged asks
 /// people and bots by, so your name is marked where it reached you: the
 /// client depends on forge-proto only. A test in forged checks the two
-/// agree. A mention starts at the beginning or after whitespace or `(`, and
-/// its name is letters, digits and `-`, from a letter to no `-`.
+/// agree. A mention starts where [`may_start`] says, and its name is letters,
+/// digits and `-`, from a letter to no `-`. In code none does.
 pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut found = Vec::new();
     // From one `@` to the next, not character by character: the chat reads
     // every bot's message for your name each time it's drawn.
     for (at, _) in text.match_indices('@') {
-        let before = text[..at].chars().next_back();
-        if before.is_some_and(|b| !b.is_whitespace() && b != '(') {
+        if !may_start(&text[..at]) {
             continue;
         }
         let rest = &text[at + 1..];
@@ -28,7 +40,7 @@ pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
             found.push((at..at + 1 + name.len(), name));
         }
     }
-    found
+    outside(text, found)
 }
 
 /// The one of `bots` that `word` calls after an `@`, by its id or, in upper
@@ -56,7 +68,7 @@ pub fn called<'a>(word: &str, bots: &'a [BotInfo], handle: Option<&str>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::mentions;
+    use super::{mentions, outside};
     use std::ops::Range;
 
     /// [`mentions`] read character by character, as forge-core reads a
@@ -66,7 +78,9 @@ mod tests {
         let mut before: Option<char> = None;
         for (at, c) in text.char_indices() {
             let starts = c == '@' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-            before = Some(c);
+            if !"*_~".contains(c) {
+                before = Some(c);
+            }
             if !starts {
                 continue;
             }
@@ -78,16 +92,16 @@ mod tests {
                 found.push((at..at + 1 + name.len(), name));
             }
         }
-        found
+        outside(text, found)
     }
 
     /// Texts of the pieces that start, end or break a name, in a fixed
     /// order that looks random.
     #[test]
     fn names_are_found_as_if_read_character_by_character() {
-        const PIECES: [&str; 16] = [
+        const PIECES: [&str; 19] = [
             "@", "@@", "@you", "@onur-", "@a1", "@1a", "@You", " ", "\n", "(", ")", "é",
-            "\u{3000}", "-", "a", "9",
+            "\u{3000}", "-", "a", "9", "**", "_", "~",
         ];
         let mut next = forge_testkit::random::numbers(7);
         let mut found = 0;
@@ -110,5 +124,7 @@ mod tests {
             assert_eq!(&text[at], format!("@{name}"));
         }
         assert_eq!(mentions("me@you @1st @éric @ you"), []);
+        let text = "`ask @qa` **@you**\n~~~\n@lead\n~~~\n@one";
+        assert_eq!(mentions(text), [(12..16, "you"), (33..37, "one")]);
     }
 }

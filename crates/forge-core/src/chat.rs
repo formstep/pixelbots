@@ -1,5 +1,6 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+mod code;
 mod place;
 mod stop;
 
@@ -56,13 +57,18 @@ pub const LEAD_CHAT: &str = "all";
 /// Forge's own name in chat, so nobody is called by it.
 pub const FORGE: &str = "forge";
 
+/// What marks bold, italic and struck words. Around a name these hide
+/// nothing and start nothing themselves: what's before them does (ADR 33).
+const EMPHASIS: [char; 3] = ['*', '_', '~'];
+
 /// The `@name` mentions in a message as they're written, in order, without
 /// duplicates. Whom one calls, if anyone, is [`asked`]'s to say.
 ///
-/// A mention starts at the beginning or after whitespace or `(`, and is made
-/// of letters, digits and `-`, from a letter on. Trailing `-` and punctuation
+/// A mention starts at the beginning or after whitespace or `(`, or after the
+/// marks of [`EMPHASIS`] that start there, as in `**@qa**`. It's made of
+/// letters, digits and `-`, from a letter on. Trailing `-` and punctuation
 /// are not part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses
-/// don't count.
+/// don't count, nor does anything in code.
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, name) in mention_spans(text) {
@@ -79,7 +85,9 @@ fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut before: Option<char> = None;
     for (at, c) in text.char_indices() {
         let starts = c == '@' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        before = Some(c);
+        if !EMPHASIS.contains(&c) {
+            before = Some(c);
+        }
         if !starts {
             continue;
         }
@@ -91,7 +99,7 @@ fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
             out.push((at..at + 1 + name.len(), name));
         }
     }
-    out
+    code::outside(text, out)
 }
 
 /// The most cards one message refers to that count (spec §6.2): more is
@@ -117,22 +125,20 @@ pub fn card_refs(text: &str) -> Vec<i64> {
 /// what forged reads a message's cards from and what the TUI draws as a
 /// link, so the two agree.
 ///
-/// A reference starts where a mention may (the beginning, after
-/// whitespace or `(`), or after the stars of bold that starts there, as in
-/// `**#62, the export**`. It's digits only, ending where a word would: so
-/// `page#62`, `#62abc`, `#62-x` and `##62` are text, and `#62,` and `#62.`
-/// refer to 62. A project is never digits only (its name starts with a
-/// letter), so `#shop` is a project and `#62` a card. A run is written the
-/// same way, so a number after the word `run` or `runs` is a run's. Zero
-/// and numbers too long to be a card are text.
+/// A reference starts where a mention may, as in `**#62, the export**`. It's
+/// digits only, ending where a word would: so `page#62`, `#62abc`, `#62-x`,
+/// `#62_x` and `##62` are text, and `#62,`, `#62.` and `_#62_` refer to 62.
+/// A project is never digits only (its name starts with a letter), so
+/// `#shop` is a project and `#62` a card. A run is written the
+/// same way, so a number after the word `run` or `runs` is a run's. Zero,
+/// numbers too long to be a card and what's in code are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
     let mut out = Vec::new();
     let mut before: Option<char> = None;
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        // Stars start nothing themselves: what's before them does.
-        if c != '*' {
+        if !EMPHASIS.contains(&c) {
             before = Some(c);
         }
         if !starts {
@@ -145,9 +151,9 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
             chars.next();
         }
         let digits = &text[at + 1..end];
-        let word_goes_on = chars
-            .peek()
-            .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
+        // A `_` may end slanted words, or join two halves of one.
+        let after = text[end..].trim_start_matches('_').chars().next();
+        let word_goes_on = after.is_some_and(|a| a.is_alphanumeric() || "-#".contains(a));
         if digits.is_empty()
             || digits.len() > CARD_DIGITS
             || word_goes_on
@@ -161,14 +167,14 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
             out.push((at..end, n));
         }
     }
-    out
+    code::outside(text, out)
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space, whatever stars
-/// of bold stand between them.
+/// the word `run` or `runs`, in any case, and then a space, whatever marks
+/// of [`EMPHASIS`] stand between them.
 pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end_matches(|c: char| c.is_whitespace() || c == '*');
+    let before = text.trim_end_matches(|c: char| c.is_whitespace() || EMPHASIS.contains(&c));
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
@@ -305,6 +311,17 @@ pub fn answers_on_card<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_fence_never_hides_the_pages_card() {
+        for page in ["projects", "board"] {
+            let text = format!("@developer take it\n```log\n#7\nfrom {page} · #61");
+            assert_eq!(
+                card_spans(&text),
+                [(text.find("#61").unwrap()..text.len(), 61)]
+            );
+        }
+    }
 
     #[test]
     fn your_message_asks_the_bots_it_names_or_who_answers_there() {
@@ -496,8 +513,22 @@ mod tests {
             [62, 63, 64, 65],
             "bold and slanted"
         );
+        assert_eq!(
+            card_refs("_#62_, __#63__ (~~#64~~) **_#65_** ~~run~~ and #66_"),
+            [62, 63, 64, 65, 66],
+            "with every mark"
+        );
         for text in [
             "page*#62",
+            "a_#62_",
+            "a~~#62~~",
+            "_#62_x",
+            "#62__x",
+            "#62_-x",
+            "#62_#63",
+            "run _#62_",
+            "_run_ #62",
+            "~~runs~~ ~~#62~~",
             "a**#62**",
             "run **#62**",
             "**run** #62",
@@ -539,6 +570,154 @@ mod tests {
             mentions("@domain-expert- what's an order?"),
             ["domain-expert"]
         );
+    }
+
+    /// Messages that show `@developer`, `@all`, `@you` or `#7` in code, and
+    /// outside it name lead and card 62 alone.
+    const SHOWN_IN_CODE: [&str; 20] = [
+        "@lead `ask @developer` #62",
+        "`see @all and @you, #7` @lead #62",
+        "@lead ``a ` @developer #7`` #62",
+        "@lead **`ask @developer #7`** **#62**",
+        "@lead #62\n```\n@developer #7\n```",
+        "```\n@developer #7\n```\n@lead #62",
+        "````\n```\n@all #7\n```\n@developer\n````\n@lead #62",
+        "~~~\n@developer\n```\n#7\n~~~\n@lead #62",
+        "```\n@you\n~~~\n@all #7\n```\n**@lead** #62",
+        "```sh @developer\n#7\n`````\n@lead #62",
+        "@lead #62\n```\n@developer\n\n@all #7",
+        "@lead #62\n````\n@developer\n```\n@all #7",
+        "> ```\n> @developer #7\n\n@lead #62",
+        "- @lead #62\n  ```\n  @developer #7\n  ```",
+        "- ```\n  @developer #7\n  ```\n@lead #62",
+        "1. ```\n   @developer #7\n   ```\n@lead #62",
+        "- 1. ~~~\n@developer #7\n~~~\n@lead #62",
+        "@lead #62\n- ```\n@developer #7",
+        "@lead #62\n1. ```\n@developer #7",
+        "1. item\n    > ```\n    > @developer #7\n@lead #62",
+    ];
+
+    /// Whoever writes it: you in a chat or on a card, or a bot, there or in
+    /// its comment on a card.
+    #[test]
+    fn in_code_a_name_asks_nobody_and_a_number_is_no_card() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let named = Asked {
+            bots: vec!["lead".into()],
+            ..Asked::default()
+        };
+        for text in SHOWN_IN_CODE {
+            assert_eq!(mentions(text), ["lead"], "{text:?}");
+            assert_eq!(card_refs(text), [62], "{text:?}");
+            for by in [
+                Writer::YouIn(Chat::Lead),
+                Writer::YouIn(Chat::Project(&[])),
+                Writer::YouOnCard(Some("developer")),
+                Writer::Bot("qa"),
+            ] {
+                let asked = asked(&f, text, by, |m| m == "you");
+                assert_eq!(asked, named, "{by:?}: {text:?}");
+            }
+        }
+    }
+
+    /// With every name in code, a message is one that names nobody: it calls
+    /// no roll, and whoever answers there does. A bot's asks nobody.
+    #[test]
+    fn a_message_with_names_only_in_code_names_nobody() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        for text in [
+            "In #reviews with `see @developer @all`:",
+            "```\n@all @developer @you @ghost\n```",
+            "~~~\n@all",
+        ] {
+            let ask = |by| asked(&f, text, by, |m| m == "you");
+            let answers = |bot: &str| Asked {
+                bots: vec![bot.into()],
+                ..Asked::default()
+            };
+            assert_eq!(ask(Writer::YouIn(Chat::Lead)), answers("lead"), "{text:?}");
+            let on_card = ask(Writer::YouOnCard(Some("developer")));
+            assert_eq!(on_card, answers("developer"), "{text:?}");
+            assert_eq!(ask(Writer::YouOnCard(None)), Asked::default(), "{text:?}");
+            assert_eq!(ask(Writer::Bot("lead")), Asked::default(), "{text:?}");
+        }
+    }
+
+    /// Marks that open no code hide no name after them.
+    #[test]
+    fn what_only_looks_like_code_hides_no_name() {
+        let dir = forge_testkit::temp_factory();
+        forge_testkit::write(
+            dir.path(),
+            "bots/qa/bot.toml",
+            "[bot]\nid = \"qa\"\nname = \"QA\"\n",
+        );
+        forge_testkit::write(dir.path(), "bots/qa/system.md", "Test it.");
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        for text in [
+            "    > ```\n    > @qa #62",
+            "\t> ```\n\t> @qa #62",
+            "<!--\n```\n-->\n@qa #62",
+            "<!-- ` @qa #62 ` -->",
+            "it's a ` and @qa #62",
+            "\\`see @qa #62`",
+            "`` see @qa #62`",
+            "`a\n@qa #62 b`",
+            "``\n@qa #62\n``",
+            "a ```\n@qa #62",
+            "~~\n@qa #62\n~~",
+            "    @qa #62",
+            "> ```\n@qa #62",
+        ] {
+            assert_eq!(mentions(text), ["qa"], "{text:?}");
+            assert_eq!(card_refs(text), [62], "{text:?}");
+            for by in [
+                Writer::YouIn(Chat::Lead),
+                Writer::YouOnCard(Some("developer")),
+                Writer::Bot("lead"),
+            ] {
+                assert_eq!(
+                    asked(&f, text, by, |m| m == "you").bots,
+                    ["qa"],
+                    "{by:?}: {text:?}"
+                );
+            }
+        }
+    }
+
+    /// A mark hides no name that could stand where it starts, and makes none
+    /// where there was none.
+    #[test]
+    fn bold_italic_and_struck_marks_hide_no_mention() {
+        for text in [
+            "**@qa**",
+            "*@qa*",
+            "***@qa***",
+            "_@qa_",
+            "__@qa__",
+            "~~@qa~~",
+            "**_@qa_**",
+            "**@qa, look**",
+            "(**@qa**)",
+            "see **@qa**.",
+            "- **@qa**: look",
+        ] {
+            assert_eq!(mentions(text), ["qa"], "{text:?}");
+        }
+        for text in [
+            "a**@qa**",
+            "a_@qa",
+            "me~@qa",
+            "@*@1",
+            "**@**qa",
+            "\"**@qa**\"",
+            "\\*@qa*",
+        ] {
+            assert_eq!(mentions(text), [] as [&str; 0], "{text:?}");
+        }
     }
 
     /// Who answers what you write on a card, by where the card is, whose it

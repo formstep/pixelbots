@@ -111,6 +111,43 @@ fn states() -> Vec<(&'static str, Vec<Call>, &'static str)> {
 }
 
 #[test]
+fn list_fences_as_drawn() {
+    for prefix in ["- ", "1. ", "- 1. ", "\t- "] {
+        for (theme, colors, code_line) in [
+            (Theme::color(), "color", "     │   @qa #7"),
+            (Theme::plain(), "NO_COLOR", "     │ │ @qa #7"),
+        ] {
+            for size in [(80, 24), (120, 40)] {
+                let mut app = chat("shop", four(), &[]);
+                resize(&mut app, size);
+                let indent =
+                    " ".repeat(prefix.bytes().map(|b| if b == b'\t' { 4 } else { 1 }).sum());
+                let text = format!(
+                    "{prefix}```sh\n{indent}@qa #7\n{indent}  extra indent\n```\n@developer after #62"
+                );
+                let reply = message(11, "shop", "qa", "bot", &text);
+                app.update(posted(11, &reply));
+                let shown = rows(&buffer(&app, &theme, size.0, size.1));
+                println!(
+                    "\n== List fence {prefix:?}, {colors}, {}×{}\n{}",
+                    size.0,
+                    size.1,
+                    shown.join("\n")
+                );
+                assert_holds(&shown, code_line, "code stays literal");
+                let extra = code_line.replace("@qa #7", "  extra indent");
+                assert_holds(&shown, &extra, "extra code indentation survives");
+                assert_holds(
+                    &shown,
+                    "     │ @developer after #62",
+                    "words after the fence",
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn what_a_bot_wrote_as_drawn() {
     for (name, calls, says) in states() {
         for size in [SMALLEST, SMALL, BIG] {

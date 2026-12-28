@@ -97,47 +97,8 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 /// start, end or break a card's number.
 #[test]
 fn the_tui_links_the_cards_forged_reads() {
-    const PIECES: [&str; 22] = [
-        "#",
-        "##",
-        "#0",
-        "#7",
-        "#62",
-        "#1234567890123",
-        "#000000000012",
-        " ",
-        "\n",
-        "(",
-        ")",
-        "run ",
-        "Runs ",
-        "runs",
-        "*",
-        "**",
-        "é",
-        "\u{3000}",
-        "-",
-        "_",
-        "a",
-        "9",
-    ];
-    let texts = [
-        "#62 then (#7), #61. and #62 again",
-        "page#62 #62abc #62-x #62_x #62# ##62 &#62; # 62 #all # #",
-        "#0 #1234567890123 #123456789012",
-        "run #5 Runs  #6 (run\n#7) overrun #8 run: #9 rerun #10 run#11",
-        "é #62, ünï #63\t#64\n#65!",
-        "#1 #2 #3 #4 #5 #6 #7",
-        "**#62, r/x**: *#63* a*#64 run **#65** **run** #66 * #67",
-        "x.#62 \"#63\" [#64] (#65)",
-    ];
-    let mut next = forge_testkit::random::numbers(7);
-    let made = std::iter::repeat_with(|| {
-        let pieces = 1 + next(12);
-        (0..pieces).map(|_| PIECES[next(PIECES.len())]).collect()
-    });
     let mut found = 0;
-    for text in texts.map(String::from).into_iter().chain(made.take(20_000)) {
+    for text in forge_testkit::random::card_texts() {
         let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(&text)
             .into_iter()
             .map(|(at, n)| (at, u64::try_from(n).expect("positive")))
@@ -146,6 +107,264 @@ fn the_tui_links_the_cards_forged_reads() {
         found += core.len();
     }
     assert!(found > 2_000, "{found}");
+}
+
+#[test]
+fn comment_covered_lines_update_list_position_without_opening_items() {
+    for covered in ["-->", "ordinary\n  -->", "\n  -->", "- item\n  -->"] {
+        let text = format!("1. item\n  <!--\n{covered}\n    > ```\n    > @qa #62\n@after");
+        assert_eq!(
+            forge_core::chat::mentions(&text),
+            ["qa", "after"],
+            "{text:?}"
+        );
+        let names: Vec<_> = forge::mentions::mentions(&text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names, ["qa", "after"], "{text:?}");
+        assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
+        let cards: Vec<_> = forge::cards::card_spans(&text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        assert_eq!(cards, [62], "{text:?}");
+    }
+}
+
+#[test]
+fn a_sparse_tables_backticks_are_literal() {
+    let text = format!(
+        "| ` @qa #62` {} |\n|-|{}",
+        "a".repeat(1_000),
+        "\n|b|".repeat(300)
+    );
+    assert_eq!(forge_core::chat::mentions(&text), ["qa"]);
+    assert_eq!(forge::mentions::mentions(&text)[0].1, "qa");
+    assert_eq!(forge_core::chat::card_refs(&text), [62]);
+    assert_eq!(forge::cards::card_spans(&text)[0].1, 62);
+}
+
+#[test]
+fn sparse_table_rows_keep_outer_list_position_current() {
+    for (row, heard) in [("\n|b|", true), ("\n  |b|", false)] {
+        let text = format!(
+            "1. item\n  | {} |\n  |-|{}\n    > ```\n    > @qa #62\n@after",
+            "a".repeat(1_000),
+            row.repeat(300),
+        );
+        let names: Vec<_> = forge::mentions::mentions(&text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        let cards: Vec<_> = forge::cards::card_spans(&text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        let expected_names = if heard {
+            vec!["qa", "after"]
+        } else {
+            vec!["after"]
+        };
+        assert_eq!(
+            forge_core::chat::mentions(&text),
+            expected_names,
+            "row {row:?}"
+        );
+        assert_eq!(names, expected_names, "row {row:?}");
+        assert_eq!(
+            forge_core::chat::card_refs(&text),
+            if heard { vec![62] } else { vec![] },
+            "row {row:?}"
+        );
+        assert_eq!(cards, if heard { vec![62] } else { vec![] }, "row {row:?}");
+    }
+}
+
+#[test]
+fn tag_interiors_cannot_open_comments_over_code() {
+    for tag in [
+        "<a title=\"<!--\">",
+        "</a title=\"<!--\">",
+        "<!a title=\"<!--\">",
+        "<?a title=\"<!--\">",
+        "<a `>` title=\"<!--\">",
+    ] {
+        for (before, after) in [("", ""), ("| ", " |\n|---|")] {
+            let text = format!("{before}{tag} ` @qa #62` -->{after}");
+            assert!(forge_core::chat::mentions(&text).is_empty(), "{text:?}");
+            assert!(forge::mentions::mentions(&text).is_empty(), "{text:?}");
+            assert!(forge_core::chat::card_refs(&text).is_empty(), "{text:?}");
+            assert!(forge::cards::card_spans(&text).is_empty(), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn comments_after_tags_and_escaped_tag_openers_are_still_literal() {
+    for words in [
+        "<a title=\"x\"> <!-- ` @qa #62` -->",
+        "\\<a title=\"<!--\"> ` @qa #62` -->",
+        "< <!-- ` @qa #62` -->",
+    ] {
+        for (before, after) in [("", ""), ("| ", " |\n|---|")] {
+            let text = format!("{before}{words}{after}");
+            assert_eq!(forge_core::chat::mentions(&text), ["qa"], "{text:?}");
+            let names: Vec<_> = forge::mentions::mentions(&text)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+            assert_eq!(names, ["qa"], "{text:?}");
+            assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
+            let cards: Vec<_> = forge::cards::card_spans(&text)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect();
+            assert_eq!(cards, [62], "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn escaped_comment_openers_leave_code_in_table_cells_and_prose() {
+    for slashes in 0..=4 {
+        for (before, after) in [
+            ("", ""),
+            ("words ", ""),
+            ("| ", " |\n|---|"),
+            ("| heading |\n|---|\n| ", " |"),
+        ] {
+            let text = format!("{before}{}<!-- ` @qa #62` -->{after}", "\\".repeat(slashes));
+            let names: Vec<_> = forge::mentions::mentions(&text)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+            let cards: Vec<_> = forge::cards::card_spans(&text)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect();
+            let heard = slashes % 2 == 0;
+            let expected_names = if heard { vec!["qa"] } else { vec![] };
+            assert_eq!(
+                forge_core::chat::mentions(&text),
+                expected_names,
+                "{text:?}"
+            );
+            assert_eq!(names, expected_names, "{text:?}");
+            assert_eq!(
+                forge_core::chat::card_refs(&text),
+                if heard { vec![62] } else { vec![] },
+                "{text:?}"
+            );
+            assert_eq!(cards, if heard { vec![62] } else { vec![] }, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn literal_backticks_count_references_but_table_cell_code_does_not() {
+    for (text, heard) in [
+        ("| ` @qa #62` |", true),
+        ("[a]: /url ` @qa #62`", true),
+        ("[^a]: note ` @qa #62`", true),
+        ("> | ` @qa #62` |", true),
+        ("    | ` @qa #62` |\n    |---|", true),
+        ("| ` @qa #62` |\n|---|", false),
+        ("| heading |\n|---|\n| ` @qa #62` |", false),
+        ("- item\n  | ` @qa #62` |\n  |---|", false),
+        ("| ` @qa #62` |\n|---|---|", true),
+        ("| heading |\n|---|\n| <!-- ` @qa #62` --> |", true),
+        ("| heading |\n|---|\n| <!-- | ` @qa #62` | --> |", false),
+        ("| ` @qa #62 | x` |\n|:---:|", false),
+        ("| escaped \\| ` @qa #62` |\n|---:|", false),
+        ("| ` @qa #62` |\n|-x-|", true),
+        ("> | ` @qa #62` |\n> |---|", true),
+        ("| heading |\n|---|\n    | ` @qa #62` |", false),
+        ("| heading |\n|---|\n| [a]: /url ` @qa #62` |", false),
+        ("| heading |\n|---|\n| <!--\n` @qa #62` -->", false),
+    ] {
+        let expected_names = if heard { vec!["qa"] } else { vec![] };
+        let expected_cards = if heard { vec![62] } else { vec![] };
+        assert_eq!(forge_core::chat::mentions(text), expected_names, "{text:?}");
+        let names: Vec<_> = forge::mentions::mentions(text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names, expected_names, "{text:?}");
+        assert_eq!(
+            forge_core::chat::card_refs(text),
+            expected_cards,
+            "{text:?}"
+        );
+        let cards: Vec<_> = forge::cards::card_spans(text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        let expected_cards: Vec<u64> = expected_cards
+            .into_iter()
+            .map(|number| u64::try_from(number).unwrap())
+            .collect();
+        assert_eq!(cards, expected_cards, "{text:?}");
+    }
+}
+
+#[test]
+fn list_positions_and_literal_rows_keep_routing_in_step_with_drawing() {
+    // Without a space after the backtick, @qa isn't a mention even in
+    // literal text. The card still counts when this comment closes.
+    let comment = "<!--\n| --> <!-- `@qa #62` -->";
+    assert_eq!(forge_core::chat::card_refs(comment), [62]);
+    assert_eq!(forge::cards::card_spans(comment).len(), 1);
+    for (text, heard) in [
+        (
+            "1. item\n    > ```\n> ordinary\n    > @qa #62\n@after",
+            true,
+        ),
+        (
+            "1. item\n    > ```\n> ```\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        ("<!--\n| --> <!-- ` @qa #62` -->", true),
+        (
+            "1. item\n> ordinary\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        (
+            "1. item\n> ```\n> code\n> ```\n    > ```\n    > @qa #62\n@after",
+            true,
+        ),
+        ("- [ ] item\n      > ```\n      > @qa #62\n@after", false),
+        ("- [x] item\n      > ```\n      > @qa #62\n@after", false),
+        ("- [X] item\n      > ```\n      > @qa #62\n@after", false),
+        ("| <!--\n`@qa #62`\n-->", false),
+        ("> | <!--\n`@qa #62`\n-->", false),
+        ("[a]: /url <!--\n`@qa #62`\n-->", false),
+        ("[^a]: note <!--\n`@qa #62`\n-->", false),
+    ] {
+        assert_eq!(
+            forge_core::chat::mentions(text).contains(&"qa".into()),
+            heard,
+            "{text:?}; code {:?}",
+            forge::code::spans(text)
+        );
+        assert_eq!(
+            forge::mentions::mentions(text)
+                .iter()
+                .any(|(_, name)| *name == "qa"),
+            heard,
+            "{text:?}"
+        );
+        assert_eq!(
+            !forge_core::chat::card_spans(text).is_empty(),
+            heard,
+            "{text:?}"
+        );
+        assert_eq!(
+            !forge::cards::card_spans(text).is_empty(),
+            heard,
+            "{text:?}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -233,6 +452,30 @@ async fn naming_cards_gives_bots_their_context_and_one_to_its_own_bot_alone_is_i
         kinds(&export)[2..],
         ["card.moved", "card.started", "run.completed"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_log_cannot_hide_the_card_the_page_supplies() {
+    let d = Daemon::start([FakeTurn::text("On it.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    let export = card(
+        &client,
+        json!({
+            "title": "Export orders", "assignee": { "bot": "developer" }
+        }),
+    )
+    .await;
+    let n = export.number;
+    let text = format!("@developer take it\n```log\n#999\nfrom projects · #{n}");
+    assert_eq!(
+        planned(&client, &text).await,
+        (format!("#{n}"), vec![("developer".to_string(), Some(n))])
+    );
+    let posted = post(&client, "all", &text).await;
+    assert_eq!(posted.message.channel, format!("#{n}"));
+    assert_eq!(posted.runs[0].card, Some(n));
+    all_ended(&mut notes, &posted.runs).await;
+    assert_eq!(asked_with(&d, "it's your task now").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

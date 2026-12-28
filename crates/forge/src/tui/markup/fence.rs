@@ -1,11 +1,8 @@
 //! Code blocks: the lines between two rows of backticks or tildes, kept as
 //! they are.
 
-use super::indentation;
+use forge::code::{Marks, SET_IN, after_lists};
 use std::ops::Range;
-
-/// The fewest marks that open a code block.
-const FEWEST: usize = 3;
 
 /// A code block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,43 +17,16 @@ pub struct Fence {
     pub closing: Option<Range<usize>>,
 }
 
-/// The marks that open a code block, which as many close.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Marks {
-    mark: char,
-    count: usize,
-}
-
-impl Marks {
-    /// The marks of the code block `words`, a line without the spaces
-    /// before it, opens, if it does.
-    pub(super) fn opening(words: &str) -> Option<Self> {
-        let mark = words.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-        let count = leading(words, mark);
-        (count >= FEWEST && !words[count..].contains(mark)).then_some(Self { mark, count })
-    }
-
-    /// Whether `line` closes the block these opened.
-    pub(super) fn closed_by(self, line: &str) -> bool {
-        let words = line.trim();
-        let count = leading(words, self.mark);
-        count >= self.count && count == words.len()
-    }
-}
-
-/// How many of the one-byte `mark` `words` starts with.
-fn leading(words: &str, mark: char) -> usize {
-    words.len() - words.trim_start_matches(mark).len()
-}
-
 /// The code block the first of `lines` opens, if it does, and how many of
 /// them it takes.
 pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)> {
     let (first, rest) = lines.split_first()?;
-    let (blanks, _) = indentation(&text[first.clone()]);
+    let words = after_lists(&text[first.clone()]);
+    let blanks = first.len() - words.len();
     let opening = first.start + blanks..first.end;
+    let columns = text[first.start..opening.start].bytes().map(width).sum();
     let marks = Marks::opening(&text[opening.clone()])?;
-    let named = &text[opening.start + marks.count..first.end];
+    let named = &text[opening.start + marks.count()..first.end];
     let start = first.end - named.trim_start().len();
     let language = start..start + named.trim().len();
     let end = rest
@@ -65,8 +35,19 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
     let code = rest[..end.unwrap_or(rest.len())]
         .iter()
         .map(|line| {
-            let (own, _) = indentation(&text[line.clone()]);
-            line.start + own.min(blanks)..line.end
+            let mut left = columns;
+            let own = text[line.clone()]
+                .bytes()
+                .take_while(|b| matches!(b, b' ' | b'\t'))
+                .take_while(|b| {
+                    if width(*b) > left {
+                        return false;
+                    }
+                    left -= width(*b);
+                    true
+                })
+                .count();
+            line.start + own..line.end
         })
         .collect();
     let fence = Fence {
@@ -76,6 +57,12 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
         closing: end.map(|at| rest[at].clone()),
     };
     Some((fence, end.map_or(lines.len(), |at| at + 2)))
+}
+
+/// The structural prefix's columns: tabs use the drawing's indentation
+/// width, not their byte length.
+fn width(byte: u8) -> usize {
+    if byte == b'\t' { SET_IN } else { 1 }
 }
 
 #[cfg(test)]
@@ -99,6 +86,20 @@ mod tests {
     fn code(text: &str) -> Vec<&str> {
         let fence = only_fence(text);
         fence.code.iter().map(|at| &text[at.clone()]).collect()
+    }
+
+    #[test]
+    fn a_list_marker_can_open_a_fence() {
+        for prefix in ["- ", "1. ", "- 1. ", "\t- "] {
+            let text = format!(
+                "{prefix}```sh\n{}@inside\n```\n@after",
+                " ".repeat(prefix.bytes().map(|b| if b == b'\t' { 4 } else { 1 }).sum())
+            );
+            assert_eq!(code(&text), ["@inside"], "{text:?}");
+            assert_eq!(looks(&text), ["a fence", "@after"], "{text:?}");
+            let open = format!("{prefix}```sh\n@inside");
+            assert_eq!(only_fence(&open).closing, None, "{open:?}");
+        }
     }
 
     #[test]

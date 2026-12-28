@@ -1,0 +1,521 @@
+//! Where code stands in a message: what opens and closes a code block, the
+//! quotes one may be in, and the code between backticks in a line. How code
+//! looks is the TUI's to decide, not this module's.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+mod table;
+
+/// The columns a tab that starts a line takes.
+const TAB: usize = 4;
+/// A line set in by this many columns more than what it's in keeps its own
+/// spaces: it's set in on purpose.
+pub const SET_IN: usize = 4;
+/// The fewest marks that open a code block.
+const FEWEST: usize = 3;
+
+/// The blanks `line` starts with: their bytes, and the columns they take.
+pub fn indentation(line: &str) -> (usize, usize) {
+    let blanks = line.bytes().take_while(|b| matches!(b, b' ' | b'\t'));
+    blanks.fold((0, 0), |(bytes, columns), b| {
+        (bytes + 1, columns + if b == b'\t' { TAB } else { 1 })
+    })
+}
+
+/// The quote `words` start with: its levels, and the bytes of its `>`s and
+/// the spaces after them.
+pub fn quotes(words: &str) -> Option<(usize, usize)> {
+    let mut levels = 0;
+    let mut marks = 0;
+    loop {
+        let (blanks, columns) = indentation(&words[marks..]);
+        let Some(after) = words[marks + blanks..].strip_prefix('>') else {
+            break;
+        };
+        let space = usize::from(after.starts_with(' '));
+        if columns >= SET_IN || (space == 0 && !after.is_empty() && !after.starts_with('>')) {
+            break;
+        }
+        levels += 1;
+        marks += blanks + 1 + space;
+    }
+    (levels > 0).then_some((levels, marks))
+}
+
+/// The words after any list markers and their separating blanks.
+pub fn after_lists(mut words: &str) -> &str {
+    loop {
+        words = words.trim_start_matches([' ', '\t']);
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return words,
+        };
+        if !words[end..].starts_with(' ') {
+            return words;
+        }
+        words = &words[end..];
+    }
+}
+
+/// The marks that open a code block, which as many close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marks {
+    mark: char,
+    count: usize,
+}
+
+impl Marks {
+    /// The marks of the code block `words`, a line without the spaces
+    /// before it, opens, if it does.
+    pub fn opening(words: &str) -> Option<Self> {
+        let mark = words.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let count = leading(words, mark);
+        (count >= FEWEST && !words[count..].contains(mark)).then_some(Self { mark, count })
+    }
+
+    /// Whether `line` closes the block these opened.
+    pub fn closed_by(self, line: &str) -> bool {
+        let words = line.trim();
+        let count = leading(words, self.mark);
+        count >= self.count && count == words.len()
+    }
+
+    /// How many there are, a byte each.
+    pub fn count(self) -> usize {
+        self.count
+    }
+}
+
+/// A generated card context is separate from the words above it, even
+/// when those words left a fence open.
+fn before_page_card(text: &str) -> &str {
+    let Some((words, last)) = text.trim_end().rsplit_once('\n') else {
+        return text;
+    };
+    let card = last
+        .strip_prefix("from projects · #")
+        .or_else(|| last.strip_prefix("from board · #"));
+    match card {
+        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => words,
+        _ => text,
+    }
+}
+
+/// A code block that hasn't ended.
+struct Block {
+    from: usize,
+    /// How many quotes it's in.
+    levels: usize,
+    marks: Marks,
+}
+
+/// Where code is in `text`, in order: each code block with the lines that
+/// open and close it, and what's between backticks in any other line, with
+/// them.
+///
+/// The client's copy of forge-core's `chat::code::spans`: in code no name
+/// and no card's number counts (spec §6.2). A test in forged checks that
+/// the two agree on those.
+pub fn spans(text: &str) -> Vec<Range<usize>> {
+    let text = before_page_card(text);
+    let mut spans = Vec::new();
+    let mut block: Option<Block> = None;
+    let mut next = 0;
+    let mut lists = Lists::default();
+    let mut written_to = 0;
+    let mut table_to = 0;
+    let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
+    for line in text.split('\n') {
+        let at = next..next + line.len();
+        next = at.end + 1;
+        if at.start < table_to {
+            continue;
+        }
+        let (levels, words) = unquoted(line, lists.limit(line));
+        if let Some(open) = &block {
+            // The outer list still follows indentation while a quoted
+            // fence is open, including its continuation and closing lines.
+            if open.levels > 0 {
+                lists.line(line);
+            }
+            // Outside a quote, a `>` is code like the rest.
+            let its = if open.levels == 0 { line } else { words };
+            if open.levels == 0 || open.levels == levels {
+                if open.marks.closed_by(its) {
+                    spans.push(open.from..at.end);
+                    block = None;
+                }
+                continue;
+            }
+            spans.push(open.from..at.start);
+            block = None;
+        }
+        if at.start < written_to {
+            // Comments and sparse tables still place each covered line,
+            // but read no list markers in its literal prefix.
+            lists.place(indentation(line).1);
+            if written_to < at.end {
+                spans.extend(line_code(text, at, &mut written_to, last_comment));
+            }
+            continue;
+        }
+        let indent = indentation(line).1;
+        if indent < lists.limit(line)
+            && let Some(table) = table::read(text, at.start, |row| {
+                inline(row, &(0..row.len()), End::Ended)
+                    .into_iter()
+                    .map(|code| code.at)
+                    .collect()
+            })
+        {
+            lists.place(indent);
+            let cells = match table.rows {
+                table::Rows::Parsed(cells) => cells,
+                table::Rows::Literal => {
+                    written_to = table.end;
+                    continue;
+                }
+            };
+            table_to = table.end;
+            spans.extend(cells.into_iter().flat_map(|cell| cell_code(text, cell)));
+            continue;
+        }
+        // Even a quote dedented out of a list ends that list, including
+        // one that opens a quoted fence.
+        if levels > 0 {
+            lists.line(line);
+        }
+        block = Marks::opening(after_lists(words)).map(|marks| Block {
+            from: at.start,
+            levels,
+            marks,
+        });
+        if block.is_none() {
+            if levels == 0 {
+                lists.line(line);
+            }
+            if literal_row(words) {
+                continue;
+            }
+            spans.extend(line_code(text, at, &mut written_to, last_comment));
+        }
+    }
+    spans.extend(block.map(|open| open.from..text.len()));
+    spans
+}
+
+/// Whether the first line of `text` opens a code block, which it does no
+/// longer once words stand before it.
+pub fn comes_first(text: &str) -> bool {
+    let first = text.split('\n').next().unwrap_or_default();
+    Marks::opening(after_lists(unquoted(first, SET_IN).1)).is_some()
+}
+
+/// The list items a following quote can be set in under, as the drawing
+/// keeps them: each item's indentation and its hanging column.
+#[derive(Default)]
+struct Lists(Vec<(usize, usize)>);
+
+impl Lists {
+    fn limit(&self, line: &str) -> usize {
+        let indent = indentation(line).1;
+        self.0
+            .iter()
+            .rev()
+            .find(|(at, _)| *at < indent)
+            .map_or(SET_IN, |(_, hang)| hang + SET_IN)
+    }
+
+    fn place(&mut self, indent: usize) {
+        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
+            self.0.pop();
+        }
+    }
+
+    fn line(&mut self, line: &str) {
+        let (bytes, indent) = indentation(line);
+        let words = &line[bytes..];
+        if words.is_empty() {
+            return;
+        }
+        self.place(indent);
+        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+        let end = match digits {
+            0 if words.starts_with(['-', '*', '+']) => 1,
+            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+            _ => return,
+        };
+        let rest = &words[end..];
+        if rest.starts_with(' ') && !rest.trim().is_empty() {
+            let spaces = rest.len() - rest.trim_start_matches(' ').len();
+            let task = &rest[spaces..];
+            let boxed = ["[ ] ", "[x] ", "[X] "]
+                .iter()
+                .any(|mark| task.starts_with(mark))
+                && !task[3..].trim().is_empty();
+            let from = if boxed { end + spaces + 3 } else { end };
+            let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
+            self.0.push((indent, indent + from + spaces));
+        }
+    }
+}
+
+/// How many quotes `line` is in, and its words right of their `>`s and the
+/// blanks after those.
+fn unquoted(line: &str, limit: usize) -> (usize, &str) {
+    let (blanks, columns) = indentation(line);
+    let words = &line[blanks..];
+    let (levels, marks) = quotes(words)
+        .filter(|_| columns < limit)
+        .unwrap_or_default();
+    let words = &words[marks..];
+    (levels, &words[indentation(words).0..])
+}
+
+/// Code within one parsed cell: its comments cannot cross cell boundaries.
+fn cell_code(text: &str, cell: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+    let words = &text[cell.clone()];
+    let mut comment_to = 0;
+    line_code(
+        words,
+        0..words.len(),
+        &mut comment_to,
+        words.rfind("-->").map_or(0, |at| at + 3),
+    )
+    .into_iter()
+    .map(move |at| cell.start + at.start..cell.start + at.end)
+}
+
+/// Fresh literal rows never enter the drawing's inline reader. After a
+/// comment closes, however, the remainder resumes inline regardless of
+/// the row's prefix.
+fn literal_row(words: &str) -> bool {
+    let words = words.trim_start();
+    let definition = words.strip_prefix('[').and_then(|s| s.split_once("]:"));
+    words.starts_with('|')
+        || definition.is_some_and(|(label, rest)| {
+            let address = rest.split_whitespace().next().unwrap_or_default();
+            !label.is_empty()
+                && !label.contains(['[', ']'])
+                && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
+        })
+}
+
+/// Inline code outside literal comments, resuming after any comment from
+/// above. A comment starting its line can cross blocks; one within words
+/// ends within its paragraph instead.
+fn line_code(text: &str, line: Range<usize>, until: &mut usize, last: usize) -> Vec<Range<usize>> {
+    let from = line.start.max(*until).min(line.end);
+    let mut codes: Vec<_> = inline(text, &(from..line.end), End::Ended)
+        .into_iter()
+        .map(|code| code.at)
+        .collect();
+    let mut comments: Vec<Range<usize>> = Vec::new();
+    let mut codes_left = codes.as_slice();
+    let mut tags = true;
+    let mut pos = from;
+    let bytes = text.as_bytes();
+    // Follow the inline drawing in order: code and escapes first, then
+    // comments and tags. A comment mark in a tag's interior is just text.
+    while pos < line.end {
+        while let Some((code, rest)) = codes_left.split_first()
+            && code.start <= pos
+        {
+            if code.start == pos {
+                pos = code.end;
+            }
+            codes_left = rest;
+        }
+        if pos >= line.end {
+            break;
+        }
+        match bytes[pos] {
+            b'\\' => {
+                let next = bytes[pos + 1..line.end].first();
+                pos += 1 + usize::from(next.is_some_and(u8::is_ascii_punctuation));
+                continue;
+            }
+            b'<' => {
+                if let Some(end) = comment_end(text, &line, pos, last) {
+                    comments.push(pos..end);
+                    *until = end;
+                    pos = end;
+                    continue;
+                }
+                let next = bytes[pos + 1..line.end].first();
+                if tags && next.is_some_and(|c| c.is_ascii_alphabetic() || b"/!?".contains(c)) {
+                    match tag_end(text, pos..line.end, codes_left) {
+                        Some(end) => {
+                            pos = end;
+                            continue;
+                        }
+                        None => tags = false,
+                    }
+                }
+            }
+            _ => {}
+        }
+        pos += 1;
+    }
+    codes.retain(|at| {
+        let next = comments.partition_point(|comment| comment.end <= at.start);
+        comments
+            .get(next)
+            .is_none_or(|comment| !comment.contains(&at.start))
+    });
+    codes
+}
+
+/// Where a comment here may end, following the drawing's block boundaries.
+fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Option<usize> {
+    if start + 7 > last || !text[start..].starts_with("<!--") {
+        return None;
+    }
+    let first = text[line.start..start].trim().is_empty();
+    let words = text[line.clone()].trim_start();
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
+    let limit = if first {
+        last
+    } else if heading {
+        line.end
+    } else {
+        let mut end = line.end;
+        for next in text[line.end..].split('\n').skip(1) {
+            if starts_paragraph(next) {
+                break;
+            }
+            end += 1 + next.len();
+        }
+        end
+    };
+    text[start + 4..limit]
+        .find("-->")
+        .map(|end| start + 4 + end + 3)
+}
+
+/// A tag ends at the first `>` outside code, not at one within backticks.
+fn tag_end(text: &str, at: Range<usize>, codes: &[Range<usize>]) -> Option<usize> {
+    let mut codes = codes.iter().peekable();
+    let mut from = at.start;
+    loop {
+        let end = from + text[from..at.end].find('>')?;
+        while codes.next_if(|code| code.end <= end).is_some() {}
+        match codes.peek() {
+            Some(code) if code.contains(&end) => from = code.end,
+            _ => return Some(end + 1),
+        }
+    }
+}
+
+/// The same paragraph boundaries as the drawing, needed only by comments
+/// that start among other words.
+fn starts_paragraph(line: &str) -> bool {
+    let words = line.trim();
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    words.is_empty()
+        || Marks::opening(after_lists(words)).is_some()
+        || quotes(words).is_some()
+        || ((1..=6).contains(&hashes) && words[hashes..].starts_with(' '))
+        || after_lists(words) != words
+        || words.starts_with('|')
+        || (words.len() >= 3 && words.bytes().all(|b| b == b'-'))
+        || matches!(words, "***" | "___")
+}
+
+/// Those of `found`, each with where it is in `text`, that no code has.
+pub(crate) fn outside<T>(text: &str, mut found: Vec<(Range<usize>, T)>) -> Vec<(Range<usize>, T)> {
+    // Most messages name nothing, and each is read again as it's drawn.
+    if !found.is_empty() {
+        let code = spans(text);
+        found.retain(|(at, _)| {
+            let next = code.partition_point(|code| code.end <= at.start);
+            code.get(next).is_none_or(|code| !code.contains(&at.start))
+        });
+    }
+    found
+}
+
+/// How many of the one-byte `mark` `words` starts with.
+fn leading(words: &str, mark: char) -> usize {
+    words.len() - words.trim_start_matches(mark).len()
+}
+
+/// Whether a line is all there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Ended,
+    /// Its bot is still writing it: a mark that's open may still close.
+    Open,
+}
+
+/// Code between backticks in a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inline {
+    /// Where it is, its backticks too.
+    pub at: Range<usize>,
+    /// How many backticks stand on a side.
+    pub ticks: usize,
+    /// Whether they stand after it too.
+    pub closed: bool,
+}
+
+/// The code in the line of `text` at `at`: from some backticks to the next
+/// as many, and in a line that's still open, from some that don't close to
+/// its end.
+pub fn inline(text: &str, at: &Range<usize>, end: End) -> Vec<Inline> {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    let mut from = at.start;
+    while let Some(found) = text[from..at.end].find('`') {
+        let start = from + found;
+        let ticks = text[start..at.end].bytes().take_while(|b| *b == b'`');
+        from = start + ticks.count();
+        runs.push(start..from);
+    }
+    // Where the next run as long as each one ends, read from the last, so
+    // a line of backticks that never close is read once. After a backslash
+    // the first backtick of a run opens nothing.
+    let mut later: HashMap<usize, usize> = HashMap::new();
+    let mut opens: Vec<(usize, Option<usize>)> = runs
+        .iter()
+        .rev()
+        .map(|run| {
+            let ticks = run.len() - usize::from(is_escaped(&text[at.start..run.start]));
+            let close = later.get(&ticks).copied();
+            later.insert(run.len(), run.end);
+            (ticks, close)
+        })
+        .collect();
+    opens.reverse();
+    let mut codes: Vec<Inline> = Vec::new();
+    for (run, (ticks, close)) in runs.iter().zip(opens) {
+        let inside = codes.last().is_some_and(|code| run.start < code.at.end);
+        if inside || ticks == 0 {
+            continue;
+        }
+        let start = run.end - ticks;
+        if let Some(end) = close {
+            codes.push(Inline {
+                at: start..end,
+                ticks,
+                closed: true,
+            });
+        } else if end == End::Open {
+            codes.push(Inline {
+                at: start..at.end,
+                ticks,
+                closed: false,
+            });
+            break;
+        }
+    }
+    codes
+}
+
+/// Whether a backslash ends `before` that isn't after one itself.
+fn is_escaped(before: &str) -> bool {
+    before.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
+}
