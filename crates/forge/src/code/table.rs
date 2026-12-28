@@ -3,10 +3,16 @@
 
 use std::ops::Range;
 
-/// The end of a table and the cells whose contents are read for code.
+/// The end of a table and whether its rows enter the inline reader.
 pub(super) struct Table {
     pub end: usize,
-    pub cells: Vec<Range<usize>>,
+    pub rows: Rows,
+}
+
+/// Parsed tables read cell contents; sparse tables keep every row literal.
+pub(super) enum Rows {
+    Parsed(Vec<Range<usize>>),
+    Literal,
 }
 
 /// A table starting at `from`, with the same column and size rules as the
@@ -47,10 +53,12 @@ pub(super) fn read(
     }
     // The drawing leaves excessively repeated headings/blank cells literal.
     let repeated = rows.saturating_mul(head.len() + widest);
-    if repeated > 64 * 1024 && repeated > (end - from).saturating_mul(16) {
-        cells.clear();
-    }
-    Some(Table { end, cells })
+    let rows = if repeated > 64 * 1024 && repeated > (end - from).saturating_mul(16) {
+        Rows::Literal
+    } else {
+        Rows::Parsed(cells)
+    };
+    Some(Table { end, rows })
 }
 
 fn is_row(line: &str) -> bool {

@@ -38,6 +38,8 @@ const PIECES: &[&str] = &[
     "\t",
     "    ",
     "<!--",
+    "\\<!--",
+    "\\\\<!--",
     "-->",
     "\n| ",
     " |\n|---|\n",
@@ -120,10 +122,30 @@ pub fn card_texts() -> impl Iterator<Item = String> {
         "a".repeat(1_000),
         "\n|b|".repeat(300)
     );
+    let sparse_lists = ["\n|b|", "\n  |b|"].map(|row| {
+        format!(
+            "1. item\n  | {} |\n  |-|{}\n    > ```\n    > @qa #62\n@after",
+            "a".repeat(1_000),
+            row.repeat(300),
+        )
+    });
+    let escaped_comments = (0..=4).flat_map(|slashes| {
+        [
+            ("", ""),
+            ("words ", ""),
+            ("| ", " |\n|---|"),
+            ("| heading |\n|---|\n| ", " |"),
+        ]
+        .map(|(before, after)| {
+            format!("{before}{}<!-- ` @qa #62` -->{after}", "\\".repeat(slashes))
+        })
+    });
     fixed
         .map(String::from)
         .into_iter()
         .chain([sparse])
+        .chain(sparse_lists)
+        .chain(escaped_comments)
         .chain(made.take(20_000))
 }
 

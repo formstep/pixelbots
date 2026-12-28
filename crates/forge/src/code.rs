@@ -125,7 +125,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
     let mut block: Option<Block> = None;
     let mut next = 0;
     let mut lists = Lists::default();
-    let mut comment_to = 0;
+    let mut written_to = 0;
     let mut table_to = 0;
     let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
     for line in text.split('\n') {
@@ -153,12 +153,12 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             spans.push(open.from..at.start);
             block = None;
         }
-        if at.start < comment_to {
-            // The drawing still places comment-covered lines, even blank
-            // ones, but reads no list markers in their literal prefix.
+        if at.start < written_to {
+            // Comments and sparse tables still place each covered line,
+            // but read no list markers in its literal prefix.
             lists.place(indentation(line).1);
-            if comment_to < at.end {
-                spans.extend(line_code(text, at, &mut comment_to, last_comment));
+            if written_to < at.end {
+                spans.extend(line_code(text, at, &mut written_to, last_comment));
             }
             continue;
         }
@@ -172,22 +172,15 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             })
         {
             lists.place(indent);
+            let cells = match table.rows {
+                table::Rows::Parsed(cells) => cells,
+                table::Rows::Literal => {
+                    written_to = table.end;
+                    continue;
+                }
+            };
             table_to = table.end;
-            for cell in table.cells {
-                let words = &text[cell.clone()];
-                let mut comment_to = 0;
-                let codes = line_code(
-                    words,
-                    0..words.len(),
-                    &mut comment_to,
-                    words.rfind("-->").map_or(0, |at| at + 3),
-                );
-                spans.extend(
-                    codes
-                        .into_iter()
-                        .map(|at| cell.start + at.start..cell.start + at.end),
-                );
-            }
+            spans.extend(cells.into_iter().flat_map(|cell| cell_code(text, cell)));
             continue;
         }
         // Even a quote dedented out of a list ends that list, including
@@ -207,7 +200,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             if literal_row(words) {
                 continue;
             }
-            spans.extend(line_code(text, at, &mut comment_to, last_comment));
+            spans.extend(line_code(text, at, &mut written_to, last_comment));
         }
     }
     spans.extend(block.map(|open| open.from..text.len()));
@@ -282,6 +275,20 @@ fn unquoted(line: &str, limit: usize) -> (usize, &str) {
     (levels, &words[indentation(words).0..])
 }
 
+/// Code within one parsed cell: its comments cannot cross cell boundaries.
+fn cell_code(text: &str, cell: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+    let words = &text[cell.clone()];
+    let mut comment_to = 0;
+    line_code(
+        words,
+        0..words.len(),
+        &mut comment_to,
+        words.rfind("-->").map_or(0, |at| at + 3),
+    )
+    .into_iter()
+    .map(move |at| cell.start + at.start..cell.start + at.end)
+}
+
 /// Fresh literal rows never enter the drawing's inline reader. After a
 /// comment closes, however, the remainder resumes inline regardless of
 /// the row's prefix.
@@ -308,7 +315,18 @@ fn line_code(text: &str, line: Range<usize>, until: &mut usize, last: usize) -> 
         .collect();
     for (offset, _) in text[line.clone()].match_indices("<!--") {
         let start = line.start + offset;
-        if start + 7 > last || start < *until || codes.iter().any(|code| code.contains(&start)) {
+        let escaped = text[line.start..start]
+            .bytes()
+            .rev()
+            .take_while(|b| *b == b'\\')
+            .count()
+            % 2
+            != 0;
+        if escaped
+            || start + 7 > last
+            || start < *until
+            || codes.iter().any(|code| code.contains(&start))
+        {
             continue;
         }
         let first = text[line.start..start].trim().is_empty();

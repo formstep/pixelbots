@@ -146,6 +146,78 @@ fn a_sparse_tables_backticks_are_literal() {
 }
 
 #[test]
+fn sparse_table_rows_keep_outer_list_position_current() {
+    for (row, heard) in [("\n|b|", true), ("\n  |b|", false)] {
+        let text = format!(
+            "1. item\n  | {} |\n  |-|{}\n    > ```\n    > @qa #62\n@after",
+            "a".repeat(1_000),
+            row.repeat(300),
+        );
+        let names: Vec<_> = forge::mentions::mentions(&text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        let cards: Vec<_> = forge::cards::card_spans(&text)
+            .into_iter()
+            .map(|(_, number)| number)
+            .collect();
+        let expected_names = if heard {
+            vec!["qa", "after"]
+        } else {
+            vec!["after"]
+        };
+        assert_eq!(
+            forge_core::chat::mentions(&text),
+            expected_names,
+            "row {row:?}"
+        );
+        assert_eq!(names, expected_names, "row {row:?}");
+        assert_eq!(
+            forge_core::chat::card_refs(&text),
+            if heard { vec![62] } else { vec![] },
+            "row {row:?}"
+        );
+        assert_eq!(cards, if heard { vec![62] } else { vec![] }, "row {row:?}");
+    }
+}
+
+#[test]
+fn escaped_comment_openers_leave_code_in_table_cells_and_prose() {
+    for slashes in 0..=4 {
+        for (before, after) in [
+            ("", ""),
+            ("words ", ""),
+            ("| ", " |\n|---|"),
+            ("| heading |\n|---|\n| ", " |"),
+        ] {
+            let text = format!("{before}{}<!-- ` @qa #62` -->{after}", "\\".repeat(slashes));
+            let names: Vec<_> = forge::mentions::mentions(&text)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+            let cards: Vec<_> = forge::cards::card_spans(&text)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect();
+            let heard = slashes % 2 == 0;
+            let expected_names = if heard { vec!["qa"] } else { vec![] };
+            assert_eq!(
+                forge_core::chat::mentions(&text),
+                expected_names,
+                "{text:?}"
+            );
+            assert_eq!(names, expected_names, "{text:?}");
+            assert_eq!(
+                forge_core::chat::card_refs(&text),
+                if heard { vec![62] } else { vec![] },
+                "{text:?}"
+            );
+            assert_eq!(cards, if heard { vec![62] } else { vec![] }, "{text:?}");
+        }
+    }
+}
+
+#[test]
 fn literal_backticks_count_references_but_table_cell_code_does_not() {
     for (text, heard) in [
         ("| ` @qa #62` |", true),
