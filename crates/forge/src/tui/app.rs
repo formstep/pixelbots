@@ -289,14 +289,19 @@ impl App {
         self.hold_the_lit();
         self.settle_project();
         self.settle_page();
+        super::view::settle_models(self);
         self.settle_said();
         effects
     }
 
     fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Connected { daemon, factory } => self.connected(daemon, factory),
+            Msg::Connected { daemon, factory } => {
+                self.settings.models.invalidate();
+                self.connected(daemon, factory)
+            }
             Msg::Disconnected => {
+                self.settings.models.invalidate();
                 self.connection = Connection::Lost;
                 Vec::new()
             }
@@ -334,6 +339,7 @@ impl App {
                 Vec::new()
             }
             Msg::MacSettings(told) => self.mac_settings_told(told),
+            Msg::Models(call, reply) => self.models_told(call, reply),
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
                 self.unread = Some((run, why));
@@ -502,6 +508,7 @@ impl App {
         effects.extend(self.load_files_written_here());
         effects.extend(self.load_about());
         effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
+        effects.extend((self.screen == Screen::Settings).then(|| self.load_models()));
         effects.extend(self.factory_reconnected());
         effects
     }

@@ -61,7 +61,11 @@ impl App {
         let by = turn.notches;
         self.selection = None;
         match self.key_mode() {
-            KeyMode::Warning | KeyMode::Form | KeyMode::NewFactory | KeyMode::Entering(_) => {
+            KeyMode::Warning
+            | KeyMode::Form
+            | KeyMode::ModelSettings
+            | KeyMode::NewFactory
+            | KeyMode::Entering(_) => {
                 return Vec::new();
             }
             _ if self.nothing_to_show() => return Vec::new(),

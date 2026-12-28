@@ -87,6 +87,7 @@ pub enum Request {
     LoadMacSettings,
     /// Switch them, as given whole.
     SetMacSettings(MacSettings),
+    Models(crate::tui::settings::models::Call),
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
     /// Load the factory's projects.

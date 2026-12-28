@@ -11,6 +11,8 @@ pub enum KeyMode {
     Warning,
     /// A command's form over the page.
     Form,
+    /// Factory provider/model draft with an explicit save action.
+    ModelSettings,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
     /// Writing why you say no to an ask in the composer.
@@ -63,6 +65,9 @@ impl App {
     pub fn key_mode(&self) -> KeyMode {
         if let Some(dialog) = &self.dialog {
             return dialog.mode();
+        }
+        if self.settings.models.form.is_some() {
+            return KeyMode::ModelSettings;
         }
         match self.composer_mode() {
             ComposerMode::AskEdit(id) => return KeyMode::AskEdit(id),

@@ -22,6 +22,7 @@ pub enum Part {
     Secrets,
     /// The MCP servers that need connecting on this Mac.
     Servers,
+    Models,
 }
 
 /// A line of the Settings screen: what the keys can be on.
@@ -31,6 +32,7 @@ pub enum Line {
     Routine(String),
     Secret(String),
     Server(String),
+    Models,
 }
 
 impl Default for Line {
@@ -47,6 +49,7 @@ impl Line {
             Self::Routine(_) => Part::Routines,
             Self::Secret(_) => Part::Secrets,
             Self::Server(_) => Part::Servers,
+            Self::Models => Part::Models,
         }
     }
 
@@ -73,6 +76,13 @@ impl App {
             .chain(routines.map(|a| Line::Routine(a.name.clone())))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
+            .chain(
+                (!matches!(
+                    self.settings.models.status,
+                    super::models::Status::Unsupported(_)
+                ))
+                .then_some(Line::Models),
+            )
             .collect()
     }
 
@@ -112,6 +122,7 @@ impl App {
         self.secrets.entering = None;
         self.routines.switched = None;
         vec![
+            self.load_models(),
             Effect::Request(Request::LoadMacSettings),
             Effect::Request(Request::LoadProjects),
             Self::load_routines(),
@@ -201,6 +212,8 @@ pub(crate) mod tests {
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
         app.update(crate::tui::after_limit::tests::goes_on());
+        app.settings.models.status =
+            super::super::models::Status::Ready(super::super::models::Choice::Defaults);
         app.update(Msg::Projects(Ok(projects())));
         app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
             host: Some("erik-mbp".into()),
@@ -245,6 +258,7 @@ pub(crate) mod tests {
                 Line::Routine("heal-incident".into()),
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
+                Line::Models,
             ],
             "no project, no server that needs nothing, no file"
         );
@@ -271,6 +285,10 @@ pub(crate) mod tests {
         assert_eq!(
             effects,
             [
+                Effect::Request(Request::Models(super::super::models::Call {
+                    generation: 2,
+                    action: super::super::models::Action::Read,
+                })),
                 Effect::Request(Request::LoadMacSettings),
                 Effect::Request(Request::LoadProjects),
                 App::load_routines(),
@@ -319,8 +337,8 @@ pub(crate) mod tests {
         app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
         assert_eq!(
             app.settings_line(),
-            Line::Routine("heal-incident".into()),
-            "none after it: the last line"
+            Line::Models,
+            "the model controls follow the removed secrets and servers"
         );
     }
 

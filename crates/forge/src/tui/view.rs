@@ -304,6 +304,23 @@ pub fn settings_picked_whole(app: &App) -> bool {
     settings::picked_whole(app, page(app))
 }
 
+/// Keep both model draft viewports within the current Settings body.
+pub fn settle_models(app: &mut App) {
+    let area = page(app);
+    settings::models::form::settle(app, area);
+}
+
+/// Page keys read a failed model save without changing the draft or focus.
+pub fn scroll_model_error(app: &mut App, down: bool) {
+    let area = page(app);
+    settings::models::form::scroll_error(app, area, down);
+}
+
+/// Whether the model failure needs its page-key hint.
+pub fn model_error_overflows(app: &App) -> bool {
+    settings::models::form::error_overflows(app, page(app))
+}
+
 /// The screen's body in the terminal as it is now.
 fn body(app: &App) -> Rect {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);

@@ -10,6 +10,7 @@
 //! on the last line to the page's end.
 
 mod factory;
+pub(super) mod models;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -42,8 +43,12 @@ const NAME: usize = VALUE - 2;
 const MOST: usize = 100;
 
 pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (page, top) = shown(app, t, size(area));
-    paint_targets(frame, &app.spots, area, &page.rows[top..]);
+    if app.settings.models.form.is_some() {
+        models::form::draw(frame, app, t, area);
+    } else {
+        let (page, top) = shown(app, t, size(area));
+        paint_targets(frame, &app.spots, area, &page.rows[top..]);
+    }
 }
 
 fn size(area: Rect) -> (usize, usize) {
@@ -169,6 +174,7 @@ fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     factory::routines(&mut page, app, t, line);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
+    models::rows(&mut page, app, t, line);
     factory::files(&mut page, app, t);
     page
 }

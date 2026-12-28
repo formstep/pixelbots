@@ -135,6 +135,9 @@ impl App {
         if self.dialog.is_some() && !(ctrl && key.code == KeyCode::Char('q')) {
             return self.key_in(self.key_mode(), key);
         }
+        if self.key_mode() == KeyMode::ModelSettings && !(ctrl && key.code == KeyCode::Char('q')) {
+            return self.key_in(KeyMode::ModelSettings, key);
+        }
         // Keys that work everywhere.
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop(),
@@ -207,6 +210,7 @@ impl App {
         match mode {
             KeyMode::Warning => self.warning_key(key),
             KeyMode::Form => self.form_key(key),
+            KeyMode::ModelSettings => self.models_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::SayingNo(_) => self.saying_no_key(key),

@@ -421,6 +421,8 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         !text.contains("https://files"),
         "where a server that needs nothing is, is a detail: {text}"
     );
+    let text = drawn_on(&mut app, &Line::Models);
+    let words = flat(&text);
     assert!(has_row(&text, "  In the factory's files"), "{text}");
     assert!(
         words.contains(
@@ -465,6 +467,8 @@ fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
         words.contains("files needs nothing https://files.example/mcp shared · not running"),
         "its address and how it runs follow in its column: {text}"
     );
+    let text = drawn_on(&mut app, &Line::Models);
+    let words = flat(&text);
     assert!(
         has_row(
             &text,

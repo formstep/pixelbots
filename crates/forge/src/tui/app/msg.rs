@@ -80,6 +80,10 @@ pub enum Msg {
     /// This Mac's settings that forged goes by, or why it couldn't read or
     /// keep them.
     MacSettings(Result<MacSettings, String>),
+    Models(
+        crate::tui::settings::models::Call,
+        crate::tui::settings::models::Reply,
+    ),
     /// The factory's projects, or why forged couldn't list them.
     Projects(Result<Vec<ProjectInfo>, String>),
     /// The folder your `!` commands run in.

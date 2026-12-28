@@ -95,6 +95,11 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
+        why: "tab visits the named groups; space selects like Enter except Save, which requires Enter",
+        keys: "tab ⇧tab space",
+        at: |app| mode(app) == KeyMode::ModelSettings,
+    },
+    Silent {
         why: "tab does the same",
         keys: "⇧tab down",
         at: |app| {
