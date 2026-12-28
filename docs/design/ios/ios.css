@@ -887,3 +887,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .sf-book-closed { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3h13v18H6a3 3 0 0 1 0-6h13M6 3a3 3 0 0 0-3 3v12M7 3v12' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .file-stage .reach .sym, .file-stage .reach b { color: var(--on-stage); }
 .file-stage .reach { color: var(--on-stage); }
+
+/* File Markdown keeps the existing chat Markdown list treatment. */
+.file-reader .md ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
+.file-reader .md ul ::marker { color: var(--muted); }
