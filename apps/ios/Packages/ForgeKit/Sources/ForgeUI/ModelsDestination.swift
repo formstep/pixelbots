@@ -17,6 +17,5 @@ struct ModelsDestination: View {
             }
         }
         .task { if editor == nil { editor = store.editModels() } }
-        .preference(key: ExpandedSheet.self, value: true)
     }
 }

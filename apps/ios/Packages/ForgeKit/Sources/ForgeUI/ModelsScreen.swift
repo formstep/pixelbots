@@ -11,6 +11,8 @@ struct ModelsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.measures) private var measures
     @State private var late = false
+    @State private var contentHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
 
     private var gone: Bool {
         session.factories.value.map { !$0.contains { $0.id == editor.factory } } ?? false
@@ -87,12 +89,14 @@ struct ModelsScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.margin)
             .padding(.bottom, Space.xl)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
         .background(Paint.panel)
         .navigationTitle("Models")
         .toolbarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { BarTitleView(title: "Models") } }
-        .preference(key: ExpandedSheet.self, value: true)
+        .preference(key: SheetPageHeight.self, value: contentHeight + barHeight)
         .late($late, while: editor.loading)
         .task { await editor.reload() }
         .onDisappear { editor.close() }
@@ -201,7 +205,7 @@ struct ModelsScreen: View {
 
     private var cancel: some View {
         Button("Cancel") { dismiss() }
-            .type(.headline)
+            .type(.body)
             .foregroundStyle(Paint.text)
             .frame(maxWidth: .infinity, minHeight: Space.control)
             .buttonStyle(.plain)

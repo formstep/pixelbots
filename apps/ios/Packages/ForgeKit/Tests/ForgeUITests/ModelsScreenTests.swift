@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 import Testing
 @testable import ForgeStore
 @testable import ForgeUI
@@ -21,6 +22,31 @@ struct ModelsScreenTests {
             if !said.contains(":model default") { try await Task.sleep(for: .milliseconds(10)) }
         }
         #expect(said.contains(":model default"))
+    }
+
+    @Test func pushedPageReportsContentHeightAtEachTextSize() async throws {
+        let link = StagedLink(answers: [.channelPreview: preview(":model codex gpt-6.1-sol")], isWriting: false)
+        let demo = try await Demo(link: link)
+        for setting in [Setting.dark, .largest, .ax5] {
+            let editor = demo.store.editModels()
+            await editor.reload()
+            let height = Mutex<CGFloat?>(nil)
+            let stage = try await Stage(
+                ModelsScreen(session: demo.session, name: "acme", editor: editor)
+                    .onPreferenceChange(SheetPageHeight.self) { measured in
+                        height.withLock { $0 = measured }
+                    },
+                of: demo.session, setting)
+            try await stage.settle()
+            let measured = try #require(height.withLock { $0 })
+            #expect(measured > 0)
+            if setting.size == .large {
+                #expect(measured < setting.screen.height)
+            } else {
+                // Report the whole page, not the clipped scroll viewport.
+                #expect(measured > setting.screen.height)
+            }
+        }
     }
 
     @Test func aReadFailurePrecedesTheActions() async throws {
