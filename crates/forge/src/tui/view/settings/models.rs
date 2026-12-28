@@ -180,7 +180,7 @@ mod tests {
                 .unwrap();
             let model = lines
                 .iter()
-                .position(|line| line.contains("model "))
+                .position(|line| line.chars().skip(x).take(6).eq("model ".chars()))
                 .unwrap();
             let cancel = lines
                 .iter()

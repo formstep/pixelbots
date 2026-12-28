@@ -202,7 +202,9 @@ private struct Reader {
         let above = quoted
         quoted = nil
         if at.lowerBound >= writtenTo {
-            if let (fence, taken) = source.fence(lines) { return (.fence(fence), taken) }
+            if let (fence, taken) = source.fence(lines, opening: afterLists(at)) {
+                return (.fence(fence), taken)
+            }
             if let (table, taken) = table(lines, reply) { return (.table(table), taken) }
         }
         if at.lowerBound >= paragraph.end { paragraph = readParagraph(lines) }
@@ -290,7 +292,7 @@ private struct Reader {
         let words = at.lowerBound + blanks..<at.upperBound
         if let marks = quoted.fence {
             if source.closes(at, marks) { quoted.fence = nil }
-        } else if let opening = source.fenceMarks(words) {
+        } else if let opening = source.fenceMarks(afterLists(words)) {
             quoted.fence = opening
         } else {
             return self.words(at, &quoted.items, end)
@@ -408,6 +410,16 @@ private struct Reader {
         let title = words.lowerBound + level..<words.upperBound
         let isNamed = source.starts(title, with: " ") && !source.isBlank(title)
         return (1...6).contains(level) && isNamed ? level : nil
+    }
+
+    /// A fence can follow one or more list markers on its opening line.
+    private func afterLists(_ line: Range<Int>) -> Range<Int> {
+        var words = line
+        while true {
+            words = words.lowerBound + source.indentation(words).blanks..<words.upperBound
+            guard let length = marker(words) else { return words }
+            words = words.lowerBound + length..<words.upperBound
+        }
     }
 
     /// The length of the list marker `words` starts with, if a space and

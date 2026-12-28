@@ -99,7 +99,7 @@ struct Source: Hashable, Sendable {
     }
 
     /// The columns a tab that starts a line takes.
-    private static let tab = 4
+    static let tab = 4
 
     /// Where each line is, without its line break.
     var lines: [Range<Int>] {

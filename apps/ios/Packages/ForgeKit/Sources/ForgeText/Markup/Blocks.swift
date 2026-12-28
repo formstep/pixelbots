@@ -25,15 +25,26 @@ extension Source {
 
     /// The code block the first of `lines` opens, and how many of them it
     /// takes.
-    func fence(_ lines: ArraySlice<Range<Int>>) -> (Markup.Fence, Int)? {
+    func fence(
+        _ lines: ArraySlice<Range<Int>>, opening: Range<Int>
+    ) -> (Markup.Fence, Int)? {
         let first = lines[lines.startIndex]
-        let blanks = indentation(first).blanks
-        let opening = first.lowerBound + blanks..<first.upperBound
         guard let marks = fenceMarks(opening) else { return nil }
+        let columns = bytes[first.lowerBound..<opening.lowerBound].reduce(0) {
+            $0 + ($1 == Ascii.tab ? Self.tab : 1)
+        }
         let rest = lines.dropFirst()
         let end = rest.firstIndex { closes($0, marks) }
         let code = rest[..<(end ?? rest.endIndex)].map { line in
-            line.lowerBound + min(indentation(line).blanks, blanks)..<line.upperBound
+            var left = columns
+            var start = line.lowerBound
+            while start < line.upperBound, bytes[start] == Ascii.space || bytes[start] == Ascii.tab {
+                let width = bytes[start] == Ascii.tab ? Self.tab : 1
+                guard width <= left else { break }
+                left -= width
+                start += 1
+            }
+            return start..<line.upperBound
         }
         let fence = Markup.Fence(
             language: trimmed(opening.lowerBound + marks.count..<first.upperBound), code: code,

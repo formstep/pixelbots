@@ -8,6 +8,8 @@ use std::fmt::Write as _;
 /// One of each thing a message marks up, and what only looks like it.
 const TEXTS: &[&str] = &[
     "",
+    "1. - ~~~swift\n\t  let x = 1\n   \tline\n~~~",
+    "> - ~~~\n> **code**\n> ~~~",
     "One line.\n\nAnother, with `code` and **bold**.\n",
     "# First\n## Second *one*\n### Third **b** c\n#61 #\n    # in",
     "---\n***\n___\n--\n    ---\n--- a",
