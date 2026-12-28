@@ -155,46 +155,102 @@ fn line_code(text: &str, line: Range<usize>, until: &mut usize, last: usize) -> 
     let mut codes: Vec<_> = inline(&text[from..line.end])
         .map(|at| from + at.start..from + at.end)
         .collect();
-    for (offset, _) in text[line.clone()].match_indices("<!--") {
-        let start = line.start + offset;
-        let escaped = text[line.start..start]
-            .bytes()
-            .rev()
-            .take_while(|b| *b == b'\\')
-            .count()
-            % 2
-            != 0;
-        if escaped
-            || start + 7 > last
-            || start < *until
-            || codes.iter().any(|code| code.contains(&start))
+    let mut comments: Vec<Range<usize>> = Vec::new();
+    let mut codes_left = codes.as_slice();
+    let mut tags = true;
+    let mut pos = from;
+    let bytes = text.as_bytes();
+    // Follow the inline drawing in order: code and escapes first, then
+    // comments and tags. A comment mark in a tag's interior is just text.
+    while pos < line.end {
+        while let Some((code, rest)) = codes_left.split_first()
+            && code.start <= pos
         {
-            continue;
-        }
-        let first = text[line.start..start].trim().is_empty();
-        let words = text[line.clone()].trim_start();
-        let hashes = words.len() - words.trim_start_matches('#').len();
-        let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
-        let limit = if first {
-            last
-        } else if heading {
-            line.end
-        } else {
-            let mut end = line.end;
-            for next in text[line.end..].split('\n').skip(1) {
-                if starts_paragraph(next) {
-                    break;
-                }
-                end += 1 + next.len();
+            if code.start == pos {
+                pos = code.end;
             }
-            end
-        };
-        if let Some(end) = text[start + 4..limit].find("-->") {
-            *until = start + 4 + end + 3;
-            codes.retain(|at| !(*until > at.start && at.start >= start));
+            codes_left = rest;
+        }
+        if pos >= line.end {
+            break;
+        }
+        match bytes[pos] {
+            b'\\' => {
+                let next = bytes[pos + 1..line.end].first();
+                pos += 1 + usize::from(next.is_some_and(u8::is_ascii_punctuation));
+                continue;
+            }
+            b'<' => {
+                if let Some(end) = comment_end(text, &line, pos, last) {
+                    comments.push(pos..end);
+                    *until = end;
+                    pos = end;
+                    continue;
+                }
+                let next = bytes[pos + 1..line.end].first();
+                if tags && next.is_some_and(|c| c.is_ascii_alphabetic() || b"/!?".contains(c)) {
+                    match tag_end(text, pos..line.end, codes_left) {
+                        Some(end) => {
+                            pos = end;
+                            continue;
+                        }
+                        None => tags = false,
+                    }
+                }
+            }
+            _ => {}
+        }
+        pos += 1;
+    }
+    codes.retain(|at| {
+        let next = comments.partition_point(|comment| comment.end <= at.start);
+        comments
+            .get(next)
+            .is_none_or(|comment| !comment.contains(&at.start))
+    });
+    codes
+}
+
+/// Where a comment here may end, following the drawing's block boundaries.
+fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Option<usize> {
+    if start + 7 > last || !text[start..].starts_with("<!--") {
+        return None;
+    }
+    let first = text[line.start..start].trim().is_empty();
+    let words = text[line.clone()].trim_start();
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
+    let limit = if first {
+        last
+    } else if heading {
+        line.end
+    } else {
+        let mut end = line.end;
+        for next in text[line.end..].split('\n').skip(1) {
+            if starts_paragraph(next) {
+                break;
+            }
+            end += 1 + next.len();
+        }
+        end
+    };
+    text[start + 4..limit]
+        .find("-->")
+        .map(|end| start + 4 + end + 3)
+}
+
+/// A tag ends at the first `>` outside code, not at one within backticks.
+fn tag_end(text: &str, at: Range<usize>, codes: &[Range<usize>]) -> Option<usize> {
+    let mut codes = codes.iter().peekable();
+    let mut from = at.start;
+    loop {
+        let end = from + text[from..at.end].find('>')?;
+        while codes.next_if(|code| code.end <= end).is_some() {}
+        match codes.peek() {
+            Some(code) if code.contains(&end) => from = code.end,
+            _ => return Some(end + 1),
         }
     }
-    codes
 }
 
 /// The same paragraph boundaries as the drawing, needed only by comments

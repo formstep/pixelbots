@@ -40,6 +40,12 @@ const PIECES: &[&str] = &[
     "<!--",
     "\\<!--",
     "\\\\<!--",
+    "<a title=\"",
+    "</a ",
+    "<!a ",
+    "<?a ",
+    "<a `>` ",
+    "\">",
     "-->",
     "\n| ",
     " |\n|---|\n",
@@ -146,7 +152,26 @@ pub fn card_texts() -> impl Iterator<Item = String> {
         .chain([sparse])
         .chain(sparse_lists)
         .chain(escaped_comments)
+        .chain(tag_texts())
         .chain(made.take(20_000))
+}
+
+/// Tags and comments in prose and parsed cells use the same inline rules.
+fn tag_texts() -> impl Iterator<Item = String> {
+    [
+        "<a title=\"<!--\"> ` @qa #62` -->",
+        "</a title=\"<!--\"> ` @qa #62` -->",
+        "<!a title=\"<!--\"> ` @qa #62` -->",
+        "<?a title=\"<!--\"> ` @qa #62` -->",
+        "<a `>` title=\"<!--\"> ` @qa #62` -->",
+        "<a title=\"x\"> <!-- ` @qa #62` -->",
+        "\\<a title=\"<!--\"> ` @qa #62` -->",
+        "< <!-- ` @qa #62` -->",
+    ]
+    .into_iter()
+    .flat_map(|words| {
+        [("", ""), ("| ", " |\n|---|")].map(|(before, after)| format!("{before}{words}{after}"))
+    })
 }
 
 /// A sequence fixed by `seed`: each call gives the next number, from 0 to

@@ -182,6 +182,50 @@ fn sparse_table_rows_keep_outer_list_position_current() {
 }
 
 #[test]
+fn tag_interiors_cannot_open_comments_over_code() {
+    for tag in [
+        "<a title=\"<!--\">",
+        "</a title=\"<!--\">",
+        "<!a title=\"<!--\">",
+        "<?a title=\"<!--\">",
+        "<a `>` title=\"<!--\">",
+    ] {
+        for (before, after) in [("", ""), ("| ", " |\n|---|")] {
+            let text = format!("{before}{tag} ` @qa #62` -->{after}");
+            assert!(forge_core::chat::mentions(&text).is_empty(), "{text:?}");
+            assert!(forge::mentions::mentions(&text).is_empty(), "{text:?}");
+            assert!(forge_core::chat::card_refs(&text).is_empty(), "{text:?}");
+            assert!(forge::cards::card_spans(&text).is_empty(), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn comments_after_tags_and_escaped_tag_openers_are_still_literal() {
+    for words in [
+        "<a title=\"x\"> <!-- ` @qa #62` -->",
+        "\\<a title=\"<!--\"> ` @qa #62` -->",
+        "< <!-- ` @qa #62` -->",
+    ] {
+        for (before, after) in [("", ""), ("| ", " |\n|---|")] {
+            let text = format!("{before}{words}{after}");
+            assert_eq!(forge_core::chat::mentions(&text), ["qa"], "{text:?}");
+            let names: Vec<_> = forge::mentions::mentions(&text)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+            assert_eq!(names, ["qa"], "{text:?}");
+            assert_eq!(forge_core::chat::card_refs(&text), [62], "{text:?}");
+            let cards: Vec<_> = forge::cards::card_spans(&text)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect();
+            assert_eq!(cards, [62], "{text:?}");
+        }
+    }
+}
+
+#[test]
 fn escaped_comment_openers_leave_code_in_table_cells_and_prose() {
     for slashes in 0..=4 {
         for (before, after) in [
