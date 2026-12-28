@@ -880,8 +880,15 @@ pub(super) const MIGRATIONS: &[&str] = &[
     UPDATE workflow_runs SET channel = 'all' WHERE channel GLOB '@*'
         AND status NOT IN ('completed', 'failed', 'cancelled');
     ",
+    // 51: distinguish Claude Code's reset from Forge's retry even when
+    // both happen to be exactly an hour away. NULL for older notices,
+    // whose provenance cannot be recovered from the time alone.
+    r"
+    ALTER TABLE messages ADD COLUMN limit_reset_said INTEGER
+        CHECK (limit_reset_said IN (0, 1));
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 50;
+pub const SCHEMA_VERSION: u32 = 51;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

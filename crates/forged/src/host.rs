@@ -536,18 +536,18 @@ pub fn post_notice(
     Ok(())
 }
 
-/// Forge's word that `run` reached your Claude limit, which resets at
-/// `resets_at_ms`. What becomes of the run then is your switch's to say,
+/// Forge's word that `run` reached your Claude limit, with its reset or
+/// retry time. What becomes of the run then is your switch's to say,
 /// also once this is written, so it isn't said here.
 pub fn post_limit(
     tx: &mut Tx<'_>,
     id: &str,
     run: &Run,
-    resets_at_ms: i64,
+    reset: messages::LimitReset,
 ) -> Result<(), StoreError> {
     let text = format!("{} reached your Claude limit", run.bot);
     let message = notice(id, &run.channel, &text, Some(&run.id));
-    messages::insert_limit(tx, message, resets_at_ms).map(drop)
+    messages::insert_limit(tx, message, reset).map(drop)
 }
 
 /// Forge's `news` of a card's work (spec §7.1, §10.1), as `text` for

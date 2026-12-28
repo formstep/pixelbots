@@ -97,6 +97,31 @@ mod tests {
         );
     }
 
+    /// Old notices have no provenance: their timestamp alone must never
+    /// make a reset into an estimate, even exactly one hour after stopping.
+    #[test]
+    fn an_old_limit_notice_keeps_its_unrecorded_provenance() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..50] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 50).unwrap();
+        conn.execute_batch(
+            "INSERT INTO channels (name, source, created_at) VALUES ('all', 'factory', 0);
+             INSERT INTO messages
+                 (id, channel, author, author_kind, trust, text, run_id, created_at, limit_resets_at)
+             VALUES ('m', 'all', 'forge', 'forge', 'factory', 'limit', 'r', 0, 3600000);",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let told = crate::messages::limit_told(&conn, "r").unwrap().unwrap();
+        assert_eq!(
+            told.reset,
+            crate::messages::LimitReset::Unrecorded(3_600_000)
+        );
+    }
+
     #[test]
     fn old_model_turn_steps_become_model_calls() {
         let dir = tempfile::tempdir().unwrap();

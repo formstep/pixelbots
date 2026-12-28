@@ -61,7 +61,8 @@ impl Resets {
     /// reset you weren't told of. With the switch on none is told of: what
     /// asks then is about to go on.
     pub(super) async fn look(&mut self, daemon: &Daemon) -> Result<(), StoreError> {
-        if daemon.after_limit.goes_on().await {
+        let goes_on = daemon.after_limit.held().await;
+        if *goes_on {
             return Ok(());
         }
         let now_ms = daemon.now_ms();
@@ -145,6 +146,7 @@ mod tests {
     use crate::testing::{FACTORY, config, new_run};
     use forge_core::Clock;
     use forge_core::run::RunStatus;
+    use forge_store::messages::LimitReset;
     use forge_store::runs::at_limit::AfterReset;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -214,16 +216,27 @@ mod tests {
             self.clock.0.store(ms, Ordering::SeqCst);
         }
 
-        /// Run `id` of `factory` reached the limit at `at_ms`, and Forge
-        /// says that it resets at `resets_at_ms`.
-        async fn stops(&self, (factory, id): (&str, &'static str), at_ms: i64, resets_at_ms: i64) {
+        /// Run `run` reached the limit at `at_ms`, with a said reset.
+        async fn stops(&self, run: (&str, &'static str), at_ms: i64, resets_at_ms: i64) {
+            self.stops_with(run, at_ms, LimitReset::Said(resets_at_ms))
+                .await;
+        }
+
+        /// Keep a run's notice, with its reset or retry time.
+        async fn stops_with(
+            &self,
+            (factory, id): (&str, &'static str),
+            at_ms: i64,
+            reset: LimitReset,
+        ) {
             let host = self.host(factory);
+            let resets_at_ms = reset.at_ms();
             let stopped = host.write(at_ms, move |tx| {
                 forge_store::snapshots::put(tx, "snap", "{}")?;
                 let run = forge_store::runs::insert(tx, new_run(id, "developer", "all"))?;
                 forge_store::runs::set_status(tx, id, RunStatus::Running, None, None)?;
                 at_limit::waits_for_reset(tx, id, resets_at_ms + MINUTE)?;
-                post_limit(tx, &format!("{id} stopped"), &run, resets_at_ms)
+                post_limit(tx, &format!("{id} stopped"), &run, reset)
             });
             stopped.await.expect("it waits");
         }
@@ -319,6 +332,45 @@ mod tests {
         assert!(mac.told().await.is_some(), "of the next one");
     }
 
+    #[tokio::test]
+    async fn a_said_reset_exactly_an_hour_away_isnt_an_estimate() {
+        let mut mac = Mac::new().await;
+        let earlier = (FACTORY, "earlier");
+        let later = ("zeta", "later");
+        mac.stops(later, RESET - HOUR, RESET).await;
+        mac.stops(earlier, RESET - HOUR, RESET - 30 * MINUTE).await;
+        mac.is_at(RESET - 29 * MINUTE);
+        mac.asks(earlier, RESET - 30 * MINUTE).await;
+        assert!(mac.told().await.is_some(), "the earlier reset");
+
+        mac.is_at(RESET + MINUTE);
+        mac.asks(later, RESET).await;
+        assert!(
+            mac.told().await.is_some(),
+            "the explicitly said later reset"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_old_reset_exactly_an_hour_away_isnt_guessed_to_be_an_estimate() {
+        let mut mac = Mac::new().await;
+        let earlier = (FACTORY, "earlier");
+        let later = ("zeta", "later");
+        mac.stops_with(later, RESET - HOUR, LimitReset::Unrecorded(RESET))
+            .await;
+        mac.stops(earlier, RESET - HOUR, RESET - 30 * MINUTE).await;
+        mac.is_at(RESET - 29 * MINUTE);
+        mac.asks(earlier, RESET - 30 * MINUTE).await;
+        assert!(mac.told().await.is_some(), "the earlier reset");
+
+        mac.is_at(RESET + MINUTE);
+        mac.asks(later, RESET).await;
+        assert!(
+            mac.told().await.is_some(),
+            "don't suppress an old run's reset"
+        );
+    }
+
     /// One factory was read before the clock reached the end of the wait,
     /// and another after it: the first's run isn't counted yet.
     #[tokio::test]
@@ -347,7 +399,8 @@ mod tests {
         ];
         for (id, at_ms, told) in stopped {
             let run = (FACTORY, id);
-            mac.stops(run, at_ms, at_ms + HOUR).await;
+            mac.stops_with(run, at_ms, LimitReset::RetryAt(at_ms + HOUR))
+                .await;
             mac.is_at(at_ms + HOUR + MINUTE);
             mac.asks(run, at_ms + HOUR).await;
             assert_eq!(mac.told().await.is_some(), told, "{id}");
@@ -365,6 +418,82 @@ mod tests {
         after_limit::switch(&mac.daemon, true).await.expect("on");
         mac.asks(run, RESET).await;
         assert_eq!(mac.told().await, None);
+    }
+
+    /// Stop the second factory's read after the first factory was selected.
+    /// Switching on must wait for selection AND dispatch, not overtake them.
+    #[tokio::test]
+    async fn switching_on_waits_for_the_notification_to_be_dispatched() {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let mut mac = Mac::new().await;
+        let run = (FACTORY, "a");
+        mac.stops(run, RESET - HOUR, RESET).await;
+        mac.is_at(RESET + MINUTE);
+        mac.asks(run, RESET).await;
+        let daemon = Arc::clone(&mac.daemon);
+        let first = mac.host(FACTORY);
+        let second = mac.host("zeta");
+        let (entered, blocked) = tokio::sync::oneshot::channel();
+        let (release, until) = std::sync::mpsc::channel();
+        let mut read = std::pin::pin!(second.store.read(move |_| {
+            entered.send(()).expect("the test waits for the read");
+            until
+                .recv()
+                .map_err(|e| StoreError::Corrupt(e.to_string()))?;
+            Ok(())
+        }));
+        poll_fn(|cx| {
+            assert!(read.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        blocked.await.expect("the second factory's store is held");
+
+        let mut look = std::pin::pin!(mac.resets.look(&daemon));
+        poll_fn(|cx| {
+            assert!(look.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        first.store.read(|_| Ok(())).await.expect("first read done");
+        poll_fn(|cx| {
+            assert!(look.as_mut().poll(cx).is_pending());
+            let mut switch = std::pin::pin!(daemon.after_limit.goes_on());
+            assert!(
+                switch.as_mut().poll(cx).is_pending(),
+                "selection holds the switch"
+            );
+            Poll::Ready(())
+        })
+        .await;
+
+        let mut on = std::pin::pin!(after_limit::switch(&daemon, true));
+        poll_fn(|cx| {
+            assert!(on.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        release.send(()).expect("release the second factory");
+        read.await.expect("the store is free");
+        tokio::select! {
+            biased;
+            result = &mut on => panic!("switch overtook dispatch: {result:?}"),
+            result = &mut look => result.expect("dispatched before switching"),
+        }
+        assert!(
+            mac.shown.try_recv().is_ok(),
+            "the notification was dispatched"
+        );
+        // Keep this test about the switch, without starting a bot afterwards.
+        first
+            .write(RESET + MINUTE, |tx| {
+                forge_store::runs::set_status(tx, "a", RunStatus::Cancelled, None, None).map(drop)
+            })
+            .await
+            .expect("stopped");
+        on.await.expect("now switched on");
     }
 
     #[tokio::test]
