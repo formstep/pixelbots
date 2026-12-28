@@ -413,7 +413,7 @@ async fn prepare(
             run.bot
         )));
     };
-    let choice = crate::models::choice(daemon, &host.id, None)
+    let choice = crate::models::for_run(daemon, &host.id, &run.bot)
         .await
         .map_err(|e| StoreError::Conflict(e.to_string()))?;
     if choice.is_none()

@@ -86,6 +86,14 @@ in the real Claude Code on cards from forge-dev's board, in a Forge apart from O
 its own model line in `forge.toml`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
 bots start, and keep their TUI open in a tab of the Claude app's Terminal panel.
 
+**Per-bot models.** In chat, use `:model @reviewer codex gpt-6.3-astra` or
+`:model @developer claude sonnet`. Use a bot id, not its display name.
+`:model @reviewer` shows the effective choice and `:model @reviewer default`
+returns to inheritance. Each bot has one optional local pin per factory.
+It applies at start or resume only when the explicit factory provider matches.
+Changing provider or restoring factory defaults leaves other-provider pins
+inactive. Bot commands never start runs and never change another bot's choice.
+
 The loop, per card:
 
 1. Moving a card to Done starts the next card blocked by it at once, even beside a run working
