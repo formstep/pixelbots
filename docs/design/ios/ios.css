@@ -855,6 +855,17 @@ html[data-device="se"] { --keyboard: 260px; }
 /* How a message begins, on the row that opens its chat: one line, and at the largest sizes three. */
 [data-size^="ax"] .row-sub.begins { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
+/* #165 Files/Knowledge drawings reserve the dock's actual height, including wrapped hints
+   and the sent line. The last content/tap area clears its fade by space-2xl. Opt-in only:
+   ordinary chats, keyboard drawings and the whole-picture stage keep their own layouts. */
+.screen.files-page { display: grid; grid-template-rows: calc(var(--top) + var(--bar) + var(--space-s)) minmax(0, 1fr) var(--space-2xl) auto var(--foot); }
+/* The viewport reaches the dock so intermediate lines pass through its fade. The extra
+   space-xs keeps serif descenders that extend below their line box clear at the end too. */
+.files-page > .content { position: static; grid-row: 2 / 4; min-height: 0; min-width: 0; overflow-y: auto; padding-bottom: calc(var(--space-2xl) + var(--space-xs)); }
+.files-page > .dock { position: relative; grid-row: 4; left: auto; right: auto; bottom: auto; margin: 0 var(--space-l); }
+/* A delivered filename in its source message is content, not a one-line action label. */
+.files-page .says .text-button { white-space: normal; overflow-wrap: anywhere; min-width: var(--tap); }
+
 /* #165: Files reuses the row; a tap-sized preview replaces its ordinary lead. */
 .file-list { --lead: var(--tap); }
 .file-list .row-lead { height: var(--tap); align-items: flex-start; }

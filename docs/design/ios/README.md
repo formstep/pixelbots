@@ -46,6 +46,37 @@ docs/design/ios/render.sh /tmp/shots-ax3 393 dark ax3 projects ask-command
 How to write a page is in the designer's skill,
 [ios-design](../../../forge/skills/ios-design/references/mockups.md).
 
+### Files/Knowledge scroll checks
+
+The docked Files/Knowledge drawings opt into `.screen.files-page`: their last content clears
+`space-2xl` above the dock's actual height, including a wrapped hint or the sent line. The scroll
+viewport reaches the dock so intermediate lines pass through its fade; `space-xs` of extra end
+padding protects serif descenders outside their line box. This is a mockup layout correction,
+not a change to ordinary chats. Writing and whole-picture drawings keep their existing layouts.
+Source-message filename actions wrap without reducing their text size.
+
+Check the committed layout, **without injecting CSS, adding wrappers or moving the dock**. At
+375 AX5, 393 AX3 and 375/393/402/440 Large, in both appearances, load the repository fonts before
+scrolling the existing `.content`:
+
+```js
+await Promise.all([...document.fonts].map(font => font.load()));
+await document.fonts.ready;
+const content = document.querySelector('.content');
+const dock = document.querySelector('.dock');
+const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-2xl'));
+content.scrollTop = content.scrollHeight;
+console.assert(content.scrollWidth <= content.clientWidth + 1, 'horizontal overflow');
+console.assert(content.lastElementChild.getBoundingClientRect().bottom <=
+  dock.getBoundingClientRect().top - gap + 1, 'last row under dock/fade');
+```
+
+In `project-file-source`, check the whole final message, “qa can use the same order on #85.”;
+in `project-files`, the final date, “22 December 09:10”. Scroll to `.source-mark` in both source
+drawings and then to `.says .text-button`, keeping each target whole inside the viewport. Check
+the entire filename and its tap area, not just the button's box. Keep base, end and target
+pictures separate. These are browser-layout checks, not proof of app navigation or scrolling.
+
 ## The pages, by flow
 
 ### First run
