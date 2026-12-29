@@ -502,11 +502,17 @@ fn any_line_but_the_right_hello_ends_the_pairing() {
 fn a_line_after_the_hello_ends_the_pairing_before_your_yes() {
     let phone = Phone::new();
     let ping = encode(&Request::new(6, method::PING, json!({})));
-    for line in [phone.hello(), ping, "no json\n".to_string()] {
+    let second = "a pairing channel can't make calls after its hello";
+    for (line, why) in [
+        (phone.hello(), Some(second)),
+        (ping, Some(second)),
+        ("no json\n".to_string(), None),
+    ] {
         let (mut mac, phone) = Mac::asking(1);
         let step = mac.line(1, &line, &phone, 11);
         assert!(matches!(step.over, Some(Over::TurnedAway)), "{line}");
-        refusal(step);
+        let (_, error) = refusal(step);
+        assert!(why.is_none_or(|why| error.message == why), "{error:?}");
         nothing(&mac.yes(12));
         assert_eq!(mac.numbers(), [1], "{line}");
     }

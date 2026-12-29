@@ -157,7 +157,7 @@ impl fmt::Debug for Asks {
     }
 }
 
-/// The channel that's in by the pairing door and said nothing yet.
+/// The channel that's in by the pairing door, with the gate for its lines.
 #[derive(Debug)]
 struct In {
     ch: u32,
@@ -169,9 +169,9 @@ enum Stage {
     /// The code is good. The door is open to one channel after another
     /// until one says something.
     Waiting(Option<In>),
-    /// The one hello was read and was right: the phone on channel `ch` waits
-    /// for your answer.
-    Asking { ch: u32, asks: Asks },
+    /// The one hello was read and was right: the phone that's in waits for
+    /// your answer.
+    Asking { by: In, asks: Asks },
     /// The one hello was answered, or whatever came in its place. Over once
     /// neither is waited for.
     Answered {
@@ -393,22 +393,21 @@ impl Pairing {
             )),
         });
         let id = req.as_ref().ok().map(|req| req.id);
-        let hello = match &mut attempt.stage {
-            Stage::Waiting(Some(by)) if by.ch == ch => {
-                req.and_then(|req| hello(&mut by.session, &req))
-            }
-            Stage::Asking { ch: its, .. } if *its == ch => req.and_then(|_second| {
-                Err(forbidden(
-                    "a pairing channel can't make calls after its hello",
-                ))
-            }),
+        let by = match &mut attempt.stage {
+            Stage::Waiting(Some(by)) | Stage::Asking { by, .. } if by.ch == ch => by,
             Stage::Waiting(_) | Stage::Asking { .. } | Stage::Answered { .. } => {
                 return Step::default();
             }
         };
+        let hello = req.and_then(|req| hello(&mut by.session, &req));
         match hello.and_then(|(id, hello)| attempt.asks(id, hello.params(), key, now)) {
             Ok(asks) => {
-                attempt.stage = Stage::Asking { ch, asks };
+                // The gate takes one hello, so nobody asks yet.
+                if let Stage::Waiting(by) = &mut attempt.stage
+                    && let Some(by) = by.take()
+                {
+                    attempt.stage = Stage::Asking { by, asks };
+                }
                 Step::default()
             }
             Err(error) => Step {
@@ -433,10 +432,10 @@ impl Pairing {
         if attempt.good.is_over(now) {
             return Ok(self.tick(now));
         }
-        let Stage::Asking { ch, asks } = &attempt.stage else {
+        let Stage::Asking { by, asks } = &attempt.stage else {
             return Ok(Step::default());
         };
-        let (ch, hello) = (*ch, Some(asks.id));
+        let (ch, hello) = (by.ch, Some(asks.id));
         let kept = keep(NewPhone {
             name: asks.name.clone(),
             key: asks.key,
@@ -548,8 +547,8 @@ impl Pairing {
                 self.attempt = None;
                 Step::over(over)
             }
-            Stage::Asking { ch, asks } => {
-                let (ch, id) = (*ch, Some(asks.id));
+            Stage::Asking { by, asks } => {
+                let (ch, id) = (by.ch, Some(asks.id));
                 Step {
                     answer: Some(attempt.answer(ch, id, Err(forbidden(why)), now)),
                     over: Some(over),
@@ -567,7 +566,7 @@ impl Pairing {
             Stage::Waiting(by) => {
                 by.take_if(|by| is_gone(by.ch));
             }
-            Stage::Asking { ch, .. } if is_gone(*ch) => {
+            Stage::Asking { by, .. } if is_gone(by.ch) => {
                 self.attempt = None;
                 return Step::over(Over::Left);
             }

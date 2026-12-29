@@ -361,6 +361,15 @@ When "a phone asks" became a stage of its own, five of these were broken again i
 a second line, a second channel, a line of another channel, a phone that left, and the 120
 seconds. Each made its test above fail.
 
+After review 914 the phone that asks keeps its channel's gate, so `line` has one check for the
+first line and any after it, and no copy of the gate's. Broken alone, seen failing (exit 101) and
+restored:
+
+| Broken check | Test catching it |
+|---|---|
+| The gate of `phone/calls.rs` doesn't use the pairing up | `a_line_after_the_hello_ends_the_pairing_before_your_yes` |
+| A line of any channel counts while one asks | `nobody_else_comes_in_once_a_hello_was_read` |
+
 ## Remaining R3 work and coordination
 
 The wiring waits until #153 and #185 are in, as they change the same files.
