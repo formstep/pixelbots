@@ -164,6 +164,8 @@ mod refs;
 mod regression_proofs;
 #[path = "scenarios/replies.rs"]
 mod replies;
+#[path = "scenarios/report_changes.rs"]
+mod report_changes;
 #[path = "scenarios/requests.rs"]
 mod requests;
 #[path = "scenarios/restore.rs"]

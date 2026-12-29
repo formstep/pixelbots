@@ -382,6 +382,9 @@ mod tests {
                     WorkflowStatus::Failed,
                     Some("check failed"),
                 )?;
+                let failed = due(tx.conn())?;
+                assert_eq!(failed[0].items[0].kind, Kind::Failed);
+                assert_eq!(failed[0].items[0].source, "workflow:flow");
                 let gate = GateAsk {
                     run: workflow.number,
                     workflow: "ship".into(),
@@ -398,6 +401,22 @@ mod tests {
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].items.len(), 1, "one update for that card");
         assert_eq!(batches[0].items[0].kind, Kind::NeedsYou);
+    }
+
+    #[tokio::test]
+    async fn a_workflow_pause_reports_a_failure_only_when_something_failed() {
+        for (error, reports) in [(None, 0), (Some("checks failed"), 1)] {
+            let (_dir, store) = store().await;
+            let (batches, _) = store
+                .write(100, move |tx| {
+                    flow(tx)?;
+                    workflow_runs::set_status(tx, "flow", WorkflowStatus::Paused, error)?;
+                    due(tx.conn())
+                })
+                .await
+                .unwrap();
+            assert_eq!(batches.len(), reports, "{error:?}: {batches:?}");
+        }
     }
 
     #[tokio::test]
