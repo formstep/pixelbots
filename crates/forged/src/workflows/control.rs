@@ -6,13 +6,9 @@ use super::{pause, say};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::workflow::{AttemptStatus, WorkflowStatus};
-use forge_store::workflow_runs::{self, Ended, WorkflowRun};
+use forge_store::workflow_runs::{self, Ended, WorkflowRun, YOU_PAUSED};
 use forge_store::{StoreError, runs};
 use std::sync::Arc;
-
-/// Why a workflow run you paused is paused, as its `error` says: the
-/// board tells a run you paused from one whose step asks you by it.
-pub const YOU_PAUSED: &str = "you paused it";
 
 /// What you do to a workflow run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

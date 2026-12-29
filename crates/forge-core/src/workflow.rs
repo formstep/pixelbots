@@ -189,8 +189,8 @@ str_enum!(
         Running => "running",
         Passed => "passed",
         Failed => "failed",
-        /// You stopped its run: the workflow waits for you, and spends no
-        /// attempt on it.
+        /// You stopped its run, or said no at its gate: the workflow waits
+        /// for you, and spends no attempt on it.
         Stopped => "stopped",
     }
 );

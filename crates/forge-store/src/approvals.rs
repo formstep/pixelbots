@@ -200,6 +200,7 @@ fn insert(
         &subject(&approval),
         event_data(&approval),
     )?;
+    crate::reports::changes::asked(tx, &approval)?;
     Ok(approval)
 }
 

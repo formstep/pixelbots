@@ -544,7 +544,12 @@ impl Agent {
                 };
                 // What it read taints the run as the result reaches it.
                 super::trust::taint(tx, &run_id, &taints)?;
-                let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
+                let text = crate::reports::read_result(
+                    tx.conn(),
+                    &run_id,
+                    secrets.redact(&said).into_owned(),
+                )?;
+                let message = ChatMessage::tool_result(call_id, text);
                 let status = if ok {
                     StepStatus::Finished
                 } else {
@@ -606,9 +611,15 @@ impl Agent {
 
     /// What to remove from text this run shows: secrets forged knows and
     /// the project's `.env` values. Built again each time, since a command
-    /// may have changed a `.env` file.
+    /// may have changed a `.env` file. Automatic reports have no triggering
+    /// message or workspace; user roll calls retain the workspace redactor,
+    /// including other factories' checkouts of the same repository.
     async fn secrets(&self) -> Redactor {
-        redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        if self.run.is_report() {
+            redaction::for_factory(&self.daemon, &self.host).await
+        } else {
+            redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        }
     }
 
     /// The tools offered: the file and command tools only with a project

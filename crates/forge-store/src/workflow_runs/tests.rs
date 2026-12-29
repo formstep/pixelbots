@@ -143,6 +143,40 @@ async fn what_has_ended_stays_ended() {
     assert!(running.is_empty());
 }
 
+/// Resumed, it stands as what passed left it, until a step is tried again:
+/// a fault from before is over.
+#[tokio::test]
+async fn an_earlier_rounds_fault_doesnt_say_how_it_stands() {
+    let (_dir, store) = store().await;
+    store
+        .write(5, |tx| {
+            let inputs = json!({});
+            let mut wf = insert(tx, new_workflow("wf", &inputs, None))?;
+            let mut says = |step: &str, attempt, ended: Ended<'_>, resumed: bool| {
+                let id = format!("{step}-{attempt}");
+                runs::insert(tx, step_run(&id, &wf))?;
+                start_attempt(tx, &wf, step, attempt, Some(&id))?;
+                end_attempt(tx, &wf, step, attempt, ended)?;
+                if resumed {
+                    set_status(tx, "wf", WorkflowStatus::Paused, Some("it waits"))?;
+                    wf = set_status(tx, "wf", WorkflowStatus::Running, None)?;
+                }
+                last_word(tx.conn(), &wf)
+            };
+            let broke = Ended::Failed("it broke");
+            assert_eq!(says("plan", 1, broke, true)?, None);
+            let passed = says("plan", 2, Ended::Passed(&Value::Null), false)?;
+            assert_eq!(passed.as_deref(), Some("plan-2"));
+            let failed = says("build", 1, broke, false)?;
+            assert_eq!(failed.as_deref(), Some("build-1"), "in this round");
+            let resumed = says("build", 2, broke, true)?;
+            assert_eq!(resumed.as_deref(), Some("plan-2"));
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 /// A workflow run's branch starts from a commit once its worktree is
 /// made, and only once: a look that made it again doesn't move it.
 #[tokio::test]

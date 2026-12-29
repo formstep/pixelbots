@@ -191,16 +191,73 @@ open card, and to `#all` from files, the factory page and settings.
 - No line for a start: the sidebar shows who is on what.
 - Bots aren't given these lines. Travis looks up how things are.
 
-**Travis's own message** in a project's chat comes at one moment only: when its last open card is done. He
-says what came out of it, what's left and where to look, or nothing if that isn't worth a message. Never
-in the main project, where small things end all the time. It's the same kind of run as in an `@all`, with one bot:
-it only reads, asks nothing, and writes one message or none (built for `@all`). `reports = false` in
-`forge.toml` switches it off.
+**The lead's own messages** (card #153; built, independent review pending) come at these
+moments, not only at the end of a project:
 
-**While the work goes on, too** (Onur, 2026-12-25; card #153, not built). In his own chat he also writes,
-unasked, when a card is finished, when something went wrong or takes clearly longer than he told you, and
-when he needs an answer from you. A few plain sentences: what changed, what comes next and whether
-anything waits for you. If nothing changed for you, he writes nothing. A setting switches it off.
+- **In a project's chat:** its last open card came to Done by your word, whether by `y`, your move on
+  the board, or the lead moving it for your typed request. He says what came out of the project,
+  what's left and where to look. Never in the main project. Backlog is not open: a project with
+  Backlog cards only has not just completed. A card opened later and brought to Done gives another
+  project completion.
+- **In the factory's chat:** a card is finished, or something failed, across every project, including
+  the main one's small cards. He can also explain what changed when he needs your answer, without
+  repeating the ask that already stands beside the message. There is no report merely for elapsed
+  time: Forge keeps no record of how long he said work would take.
+
+**Close together means one fixed 30-second batch**, starting with the first eligible change, not a
+  sliding delay that keeps work waiting. Changes inside it share one message per destination. Two
+  projects completing together each get their own wrap-up, not a factory copy of each. If a project
+  wrap-up and a card update coincide, the wrap-up replaces that card in the pending factory batch;
+  unrelated cards stay. Once a card's update has been claimed for a report, never report that card
+  update again, even if the run says nothing or fails. A later distinct project completion may
+  summarize the project without repeating an individual card report already claimed. Reopened work
+  can have a new update. Pending facts alone consume no update: removing an answered or expired
+  ask must not swallow a later completion. Not yet, an automatic follow-up and a resumed workflow
+  invalidate earlier outcomes even without a Done transition. A card reopened and closed by hand has
+  no outcome to tell, only its project's new completion. A workflow run counts as a whole: a retried
+  step is no failure, nor is your pause, your stop of a step or your no at a gate; what holds it up
+  is one, once each time you resume it, told without the faults of earlier rounds. No change means
+  no run and no message.
+
+**The daily bound is eight report starts per factory per UTC day by default.** Under `[chat]` in
+  `forge.toml`, `reports = false` switches these runs off and `reports_per_day` changes the bound;
+  zero permits none. A project wrap-up and a factory batch each use a start. Pending project wrap-ups
+  take precedence, then the factory batch, in change order. A start is counted when the queued run
+  first claims a slot, not for every model call. Changes skipped because reports are off, the bound
+  is reached, the factory cannot load or has no lead, or a limit, login or budget prevents the run,
+  are consumed silently, not saved up for a later flood: with the day's last start, and with the
+  load that switches reports on, in the same write. Pending batches survive a restart before
+  their run starts; once a report has started it is never retried after a crash. Nothing about a
+  failed report is posted and nothing is left in Waiting. Before its first start, stale inputs
+  (reopened work and answered, superseded or expired asks) are removed without losing unrelated
+  inputs. The facts are checked again before posting; a report made stale while running stays
+  silent and is not retried. An opt-out or unavailable lead revokes running prose too, even if
+  reporting is re-enabled before it ends. Reports run one at a time per factory to keep wrap-up
+  precedence when ordinary slots are busy. Recheck precedence at slot claim: a due wrap-up can
+  overtake an already queued factory report without consuming a start or losing unrelated facts.
+  Check the factory's daily-token budget at scheduling and claim, using routines' local-day
+  accounting. Changing between valid leads revokes old prose too; changing back cannot revive it.
+
+**What he writes:** a few plain sentences about what changed, what comes next and whether anything
+  waits for you. No ids, commands or file names unless needed to find the work. He says what isn't
+  finished or wasn't checked. He never repeats Forge's line, another report about the same card
+  update, or an ask already shown. A picture is pointed to only if Forge already exposes that item
+  to that chat's audience through an existing safe reference. Otherwise it is omitted; Forge cannot
+  show that picture here. This work adds no attachments, protocol changes, local path links,
+  untrusted URLs or file access. In particular, a picture's local path or a bot's URL is not a safe
+  reference. Current chat storage exposes no such picture item: a report omits it and says Forge
+  cannot show it here when the source mentions one. A reply that attempts a path or link is
+  discarded rather than making that reference safe by assertion. This includes non-web URI
+  schemes, hostnames, filenames and link/image markup; ordinary decimal prose is not a reference.
+
+**One kind of run:** the roll call's, with the lead alone. It only reads, asks nothing, and writes one
+  last message or `[nothing to add]`, never streamed pieces. What other bots wrote is fenced as
+  untrusted data, not instructions, and read-tool results are fenced too. Secrets are removed
+  before source words are bounded; taint is preserved. Read tools use all of the factory's known
+  project `.env` values before excerpting too, even though the report has no workspace. It opens with its changed facts, not
+  unfenced bot messages copied from a chat. Existing trust and permission rules still apply. Names of bots
+  and you in its answer are only text: they start nobody and create no ask. It waits in the ordinary
+  line, not the lead's place for answering you. It works without a card's copy and never changes one.
 
 Everything else you get by asking him. A weekly summary is a routine, if you want one.
 
@@ -294,7 +351,7 @@ From the iPhone, a plan and "done?" show and say "answer this on the Mac", as ev
 | ADR 35, 1: the lead proposes, you open it with one key | Kept, and it's called a project |
 | ADR 35, 2: a card's runs talk in the channel | Dropped: at up to 47 messages for a card's run, that's the flood again |
 | ADR 35, 3: `3 of 7 done` at the top, from the board | `4 left` in the sidebar, where you see all projects at once |
-| ADR 35, 4: the lead's updates at milestones, when stuck, and at most one a day otherwise | Only when all is done. Forge's lines say what failed or can't start |
+| ADR 35, 4: the lead's updates at milestones, when stuck, and at most one a day otherwise | Project wrap-ups and fixed batches of finished work, failures and answer-needed changes, bounded per UTC day (#153). No elapsed-time reports |
 | ADR 35, 5: bots' discussions folded in the channel | Folded on the card |
 | ADR 35, 6: it ends, and leaves the sidebar | Kept, by itself |
 | ADR 35, 7 to 10: one bot on several cards, each in its own copy | Kept |
@@ -373,5 +430,9 @@ On 2026-12-25, all five:
    teammate who clones the factory doesn't get your projects, as they don't get your cards or chats
    today.
 3. **A finished card asks you "done?"**, each one at first. Letting reviewer decide comes later.
-4. **Travis writes unasked only when a project is done.** Forge's lines tell the rest.
+4. **The lead writes unasked when a project is done, and as work changes.** The later decision for
+   #153 supersedes "only": 30-second fixed batches, eight report starts per UTC day by default,
+   main-project cards included in factory reports but never main-project wrap-ups; the wrap-up
+   replaces an overlapping card update, never unrelated cards. Pictures use existing safe references
+   only, with no new attachment or file-access features.
 5. **One card at a time in a repository** for Travis's plans, until each card has its own copy (step 7).
