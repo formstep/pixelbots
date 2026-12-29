@@ -3,7 +3,7 @@
 //! redaction and fenced as data, never as instructions from the person.
 
 use super::Outcome;
-use crate::context::{said, untrusted};
+use crate::context::untrusted;
 use crate::runs::trust;
 use forge_core::redact::Redactor;
 use forge_store::runs::Run;
@@ -64,47 +64,45 @@ pub fn read(
     if card.as_ref().is_none_or(|card| card.project != run.project) {
         return Ok(Outcome::refused(UNAVAILABLE));
     }
-    // The same visibility and last-reply selection as the run's opening.
-    let messages = said::visible(conn, args.card, run.workflow_run.as_deref())?;
-    let entries: Vec<_> = messages
-        .iter()
-        .map(|m| {
-            let label = if m.author_kind == "you" {
-                "Written by you".to_string()
-            } else {
-                format!("Written by the bot `{}`", m.author)
-            };
-            // Include attribution in redaction too; no cut may split a secret.
-            secrets
-                .redact(&format!("{label}:\n{}\n\n", m.text))
-                .into_owned()
-        })
-        .collect();
-    let count: usize = entries.iter().map(|text| text.chars().count()).sum();
-    let parts = count.div_ceil(PAGE);
-    if args.part > parts {
+    let Some(start) = (args.part - 1).checked_mul(PAGE) else {
         return Ok(Outcome::refused(UNAVAILABLE));
-    }
-    // The bound above proves this multiplication cannot overflow.
-    let start = (args.part - 1) * PAGE;
-    let mut offset = 0;
+    };
+    let mut count = 0usize;
     let mut sources = Vec::new();
     let mut body = String::new();
     let mut remaining = PAGE;
-    for (message, entry) in messages.iter().zip(&entries) {
-        let end = offset + entry.chars().count();
-        if start < end && remaining > 0 {
-            for ch in entry
-                .chars()
-                .skip(start.saturating_sub(offset))
-                .take(remaining)
-            {
+    let mut first = true;
+    // Count and extract in one pass over the shared SQL selection. Only one
+    // redacted entry and the bounded page are held, never a second transcript.
+    forge_store::messages::visit_card(conn, args.card, run.workflow_run.as_deref(), |message, _| {
+        let label = if message.author_kind == "you" {
+            "Written by you".to_string()
+        } else {
+            format!("Written by the bot `{}`", message.author)
+        };
+        let separator = if first { "" } else { "\n\n" };
+        first = false;
+        // Redact attribution and the whole message before counting or slicing.
+        // Separators go between entries, never in a formatting-only last page.
+        let entry = format!("{separator}{label}:\n{}", message.text);
+        let entry = secrets.redact(&entry);
+        let mut included = false;
+        for ch in entry.chars() {
+            if count >= start && remaining > 0 {
                 body.push(ch);
                 remaining -= 1;
+                included = true;
             }
-            sources.extend(trust::of_messages([message]));
+            count += 1;
         }
-        offset = end;
+        if included {
+            sources.extend(trust::of_messages([&message]));
+        }
+        Ok(())
+    })?;
+    let parts = count.div_ceil(PAGE);
+    if args.part > parts {
+        return Ok(Outcome::refused(UNAVAILABLE));
     }
     let mut text = format!(
         "Card #{} comments, part {} of {parts}, oldest first. {}",

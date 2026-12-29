@@ -4,6 +4,78 @@
 use super::{COLUMNS, Message, from_row};
 use crate::Result;
 use forge_core::chat::{Place, Visibility};
+use forge_core::run::RunStatus;
+
+/// Only the run metadata needed beside a card's last reply, not its full
+/// config, budget or workspace. Selected with the message in one query.
+#[derive(Debug)]
+pub struct CardReply {
+    pub number: i64,
+    pub bot: String,
+    pub status: RunStatus,
+}
+
+/// Visit the opening and reader's identical visible, last-reply selection.
+/// This workflow's replies are excluded in SQL, before counts or taint.
+/// No transcript or per-message run query is retained by this selector.
+pub fn visit_card(
+    conn: &Connection,
+    number: i64,
+    within: Option<&str>,
+    visit: impl FnMut(Message, Option<CardReply>) -> Result<()>,
+) -> Result<()> {
+    selected(conn, number, within, None, visit)
+}
+
+/// The same last replies and visible bot comments, but only on this card
+/// since the run's creation event (the queued copy's catch-up).
+pub fn visit_card_since(
+    conn: &Connection,
+    number: i64,
+    subject: &str,
+    visit: impl FnMut(Message, Option<CardReply>) -> Result<()>,
+) -> Result<()> {
+    selected(conn, number, None, Some(subject), visit)
+}
+
+fn selected(
+    conn: &Connection,
+    number: i64,
+    within: Option<&str>,
+    since: Option<&str>,
+    mut visit: impl FnMut(Message, Option<CardReply>) -> Result<()>,
+) -> Result<()> {
+    let columns = COLUMNS.split(',').map(|c| format!("m.{}", c.trim())).collect::<Vec<_>>().join(", ");
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {columns}, r.number, r.bot, r.status FROM messages AS m
+         LEFT JOIN runs AS r ON r.id = m.run_id AND m.reply IS NOT NULL
+         WHERE m.visibility = ?2 AND m.author_kind IN ('you', 'bot')
+             AND (m.channel = ?1
+                 OR m.run_id IN (SELECT id FROM runs WHERE card = ?3) AND m.reply IS NOT NULL)
+             AND (m.reply IS NULL
+                 OR m.reply = (SELECT MAX(reply) FROM messages WHERE run_id = m.run_id))
+             AND (?4 IS NULL OR r.workflow_run IS NULL OR r.workflow_run != ?4)
+             AND (?5 IS NULL OR m.author_kind = 'bot' AND m.channel = ?1 AND m.id IN
+                 (SELECT json_extract(data, '$.id') FROM events
+                  WHERE subject = ?6 AND +kind = 'message.posted'
+                      AND seq > (SELECT MIN(seq) FROM events WHERE subject = ?5)))
+         ORDER BY m.seq"
+    ))?;
+    let place = Place::Card(number).to_string();
+    let posted = format!("channel:{place}");
+    let mut rows = st.query(params![place, Visibility::All.as_str(), number, within, since, posted])?;
+    while let Some(row) = rows.next()? {
+        let reply = row.get::<_, Option<i64>>(15)?.map(|number| {
+            Ok::<_, rusqlite::Error>(CardReply {
+                number,
+                bot: row.get(16)?,
+                status: crate::named(row, 17, "status", RunStatus::parse)?,
+            })
+        }).transpose()?;
+        visit(from_row(row)?, reply)?;
+    }
+    Ok(())
+}
 use rusqlite::{Connection, params};
 
 /// What you and bots said on card `number`, oldest first: not Forge's lines
@@ -24,18 +96,12 @@ pub fn said_on_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
 /// The card's own runs from before they talked on it count too, wherever
 /// they said it.
 pub fn told_of_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
-    let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM messages AS m
-         WHERE visibility = ?2 AND author_kind IN ('you', 'bot')
-             AND (channel = ?1
-                 OR run_id IN (SELECT id FROM runs WHERE card = ?3) AND reply IS NOT NULL)
-             AND (reply IS NULL
-                 OR reply = (SELECT MAX(reply) FROM messages WHERE run_id = m.run_id))
-         ORDER BY seq"
-    ))?;
-    let place = Place::Card(number).to_string();
-    let rows = st.query_map(params![place, Visibility::All.as_str(), number], from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut told = Vec::new();
+    visit_card(conn, number, None, |message, _| {
+        told.push(message);
+        Ok(())
+    })?;
+    Ok(told)
 }
 
 /// What you wrote on card `number` since `subject` (`run:12`,
@@ -136,7 +202,20 @@ mod tests {
                     ..post("hidden", &on, YOU)
                 };
                 insert(tx, hidden)?;
-                told_of_card(tx.conn(), n)
+                let mut visits = Vec::new();
+                visit_card(tx.conn(), n, None, |message, reply| {
+                    if message.reply.is_some() {
+                        let reply = reply.expect("reply metadata selected alongside the message");
+                        assert!(reply.number > 0);
+                        assert_eq!(reply.bot, "developer");
+                    } else {
+                        assert!(reply.is_none(), "comments do not gain reply metadata");
+                    }
+                    visits.push(message);
+                    Ok(())
+                })?;
+                assert_eq!(visits, told_of_card(tx.conn(), n)?);
+                Ok(visits)
             })
             .await
             .unwrap();
@@ -168,6 +247,12 @@ mod tests {
                 let bots = bots_since(tx.conn(), n, &format!("run:{}", run.number))?;
                 let bots: Vec<_> = bots.iter().map(|m| m.id.as_str()).collect();
                 assert_eq!(bots, ["a bot's"]);
+                let mut visited = Vec::new();
+                visit_card_since(tx.conn(), n, &format!("run:{}", run.number), |message, _| {
+                    visited.push(message.id);
+                    Ok(())
+                })?;
+                assert_eq!(visited, bots, "queued selection matches the existing visibility and event cutoff");
                 Ok(since)
             })
             .await

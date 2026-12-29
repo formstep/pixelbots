@@ -176,6 +176,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("first-launch-answer", answer),
         ("first-launch-bots", launch::picking()),
     ];
+    screens.extend(card_comments::screens());
     screens.extend(states::states());
     screens.extend(asks::asked());
     screens.extend(states::factory());

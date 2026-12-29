@@ -22,7 +22,7 @@ pub(super) async fn comment(
         author.to_string(),
         text.to_string(),
     );
-    d.store()
+    d.stopped_store()
         .write(0, move |tx| {
             forge_store::messages::insert(
                 tx,
@@ -184,10 +184,12 @@ async fn another_card_and_invalid_or_invisible_parts_disclose_nothing() {
         read(1, 1),
         FakeTurn::text("Read."),
     ];
-    let (d, _dir) = Daemon::start_in_app(turns, |_| {}).await;
-    let (client, mut notes) = d.watcher().await;
+    let (mut d, _dir) = Daemon::start_in_app(turns, |_| {}).await;
+    let (client, notes) = d.watcher().await;
     let card = export(&client).await;
     crate::move_cards::for_developer(&client, "Other").await;
+    drop((client, notes));
+    d.stop().await;
     comment(
         &d,
         "hidden",
@@ -199,6 +201,8 @@ async fn another_card_and_invalid_or_invisible_parts_disclose_nothing() {
     )
     .await;
     comment(&d, "foreign", "#2", "qa", "FOREIGN-CONTENT", All, false).await;
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     // Being given a card reference in the task does not grant comment access.
     let changed: forge_proto::CardInfo = crate::harness::call(
         &client,
@@ -230,9 +234,11 @@ async fn another_card_and_invalid_or_invisible_parts_disclose_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_run_cannot_read_a_card_even_when_its_arguments_name_one() {
-    let (d, _dir) = Daemon::start_in_app([read(1, 1), FakeTurn::text("Refused.")], |_| {}).await;
-    let (client, mut notes) = d.watcher().await;
+    let (mut d, _dir) = Daemon::start_in_app([read(1, 1), FakeTurn::text("Refused.")], |_| {}).await;
+    let client = d.client().await;
     export(&client).await;
+    drop(client);
+    d.stop().await;
     comment(
         &d,
         "private-to-card",
@@ -243,6 +249,8 @@ async fn a_chat_run_cannot_read_a_card_even_when_its_arguments_name_one() {
         false,
     )
     .await;
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer read the comments").await;
     event(&mut notes, "run.completed", "run:1").await;
     let requests = d.fake.requests();
@@ -283,14 +291,18 @@ async fn secrets_are_removed_before_paging_or_clipping_and_forged_fences_stay_da
         read(1, 4),
         FakeTurn::text("Read."),
     ];
-    let (d, dir) = Daemon::start_in_app(turns, |f| {
+    let (mut d, dir) = Daemon::start_in_app(turns, |f| {
         crate::harness::bot_toml(f, "developer", "[budgets]\ntokens = 100000000\n");
     })
     .await;
-    let (client, mut notes) = d.watcher().await;
+    let (client, notes) = d.watcher().await;
     let card = export(&client).await;
+    drop((client, notes));
+    d.stop().await;
     comment(&d, "raw-report", "#1", "developer", &report, All, false).await;
     forge_testkit::write(dir.path(), ".env", &format!("TOKEN={secret}\n"));
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:1").await;
     let requests = d.fake.requests();
@@ -397,7 +409,7 @@ async fn a_folderless_cards_reader_hides_other_linked_folders_secrets_before_pag
         whole.push_str(body);
     }
     assert!(
-        whole == format!("{label}{cleared}\n\n"),
+        whole == format!("{label}{cleared}"),
         "the reader must match the opening's redaction before splitting a secret"
     );
     assert!(!whole.contains("DUMMY"));
@@ -406,9 +418,11 @@ async fn a_folderless_cards_reader_hides_other_linked_folders_secrets_before_pag
 #[tokio::test(flavor = "multi_thread")]
 async fn reading_an_omitted_tainted_comment_marks_the_run_with_its_source() {
     use forge_core::chat::Visibility::All;
-    let (d, _dir) = Daemon::start_in_app([read(1, 1), FakeTurn::text("Read.")], |_| {}).await;
-    let (client, mut notes) = d.watcher().await;
+    let (mut d, _dir) = Daemon::start_in_app([read(1, 1), FakeTurn::text("Read.")], |_| {}).await;
+    let (client, notes) = d.watcher().await;
     let card = export(&client).await;
+    drop((client, notes));
+    d.stop().await;
     comment(
         &d,
         "old-tainted",
@@ -430,6 +444,8 @@ async fn reading_an_omitted_tainted_comment_marks_the_run_with_its_source() {
         false,
     )
     .await;
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     post(&client, "#1", &format!("@you {}", "z".repeat(95_000))).await;
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:1").await;
@@ -458,12 +474,15 @@ async fn reading_an_omitted_tainted_comment_marks_the_run_with_its_source() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_exact_unicode_page_has_no_empty_next_part() {
-    let (d, _dir) =
+    for length in [31_999, 32_000] {
+    let (mut d, _dir) =
         Daemon::start_in_app([read(1, 1), read(1, 2), FakeTurn::text("Read.")], |_| {}).await;
-    let (client, mut notes) = d.watcher().await;
+    let client = d.client().await;
     let card = export(&client).await;
+    drop(client);
+    d.stop().await;
     let label = "Written by the bot `qa`:\n";
-    let report = "ä".repeat(32_000 - label.chars().count() - 2);
+    let report = "ä".repeat(length - label.chars().count());
     comment(
         &d,
         "exact",
@@ -474,6 +493,8 @@ async fn an_exact_unicode_page_has_no_empty_next_part() {
         false,
     )
     .await;
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:1").await;
     let requests = d.fake.requests();
@@ -493,13 +514,16 @@ async fn an_exact_unicode_page_has_no_empty_next_part() {
         m.content
             .contains("Read the rest with read_card_comments({\"card\":1,\"part\":1})")
     }));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn even_an_entirely_omitted_conversation_names_how_to_read_it() {
-    let (d, _dir) = Daemon::start_in_app([FakeTurn::text("Read.")], |_| {}).await;
-    let (client, mut notes) = d.watcher().await;
+    let (mut d, _dir) = Daemon::start_in_app([FakeTurn::text("Read.")], |_| {}).await;
+    let client = d.client().await;
     let card = export(&client).await;
+    drop(client);
+    d.stop().await;
     comment(
         &d,
         "too-large-with-attribution",
@@ -510,6 +534,8 @@ async fn even_an_entirely_omitted_conversation_names_how_to_read_it() {
         false,
     )
     .await;
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
     ready(&client, &card).await;
     event(&mut notes, "run.completed", "run:1").await;
     assert!(

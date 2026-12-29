@@ -306,6 +306,12 @@ impl Daemon {
         forge_store::Store::open(&db).expect("open the store")
     }
 
+    /// A seed fixture that enforces the stopped-daemon requirement.
+    pub fn stopped_store(&self) -> forge_store::Store {
+        assert!(self.task.is_none(), "stop the daemon before seeding its store");
+        self.store()
+    }
+
     /// Make run `number` one from before budgets were kept: it has none.
     pub async fn forget_budget(&self, number: u64) {
         let number = i64::try_from(number).expect("a run number");
