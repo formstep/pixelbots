@@ -112,8 +112,8 @@ model = "sonnet"                    # optional: Claude Code's default if left ou
 
 [chat]
 default_bot = "po"                  # the factory's lead (§6.1); left out: the bot `lead`
-reports = true                      # unasked reports (§6.1); false switches them off
-reports_per_day = 8                  # report starts per factory per UTC day; zero permits none
+reports = true                     # optional unasked reports (§6.1); false consumes them silently
+reports_per_day = 8                 # first starts per factory per UTC day; zero permits none
 
 [budgets]
 max_concurrent_runs = 4
@@ -270,12 +270,11 @@ There are three places to write in: the factory's chat, a project's chat and a c
 
 **What the lead knows** (ADR 48). The lead can say how it's going, since Forge tells it how the whole factory is: the **overview**, made from the store and the config each time, by no model, and never kept.
 - **What's in it:** what needs a look (a failed run by the factory page's own rule, §10.4, a routine that switched itself off, an MCP server that isn't connected or failed, the day's tokens used up); what's going on now and since when; what waits for you and since when; each board's open cards by column, with their bot; what ended in the last 24 hours, with the first sentence its bot wrote last; what's due next; and what's paused or switched off. Each part is bounded, newest first (what's due next: the first one first), with a count of what's left out.
-- **Its runs open with a short one,** worked out as the run starts: ordinary runs, routines', workflow steps' and roll calls. It begins with what changed since the lead's last run ended: cards that moved, runs that ended, new items in Waiting. Its answer to another bot doesn't open with it.
+- **Its runs open with a short one,** worked out as the run starts: ordinary runs, routines', workflow steps' and user roll calls. It begins with what changed since the lead's last run ended: cards that moved, runs that ended, new items in Waiting. Its answer to another bot doesn't open with it. An unasked report opens with only its batch's changed facts instead; it can read the overview with the same read-only tool.
 - **`factory_overview`** gives the lead the whole of it, or one part (`board`, `runs`, `waiting`, `next`), as it is then. It changes nothing and asks nothing, so a roll call and an answer to another bot may use it too. It's offered to the lead alone, and refused to any other bot that calls it, whatever its rules say.
 - **What it's told to do with it,** by Forge, after its own instructions: answer you first, in a few sentences, from the overview; ask at most two bots where only they know, and answer in its own words; say whom to ask where it's one bot's work, or make the card if you asked for the work; never guess, but say what it doesn't know and who does; and save what you decide and prefer as a memory, never how things stand.
 
-**The lead's unasked reports** (ADR 62, card #153; configuration, durable batches and transactional
-change capture built; report-run integration not yet built).
+**The lead's unasked reports** (ADR 62, card #153; built, independent review pending).
 When your word puts the last open card in Done, the project's chat gets one wrap-up: what came out
 of it, what's left and where to look. Ready, In progress and Review count as open; Backlog does not.
 Never a wrap-up for the main project. Your yes to "done?", your board move and a bot's move for your
@@ -293,16 +292,25 @@ per UTC day, eight by default, zero for none. Wrap-ups have precedence, in chang
 counts at the first slot claim, once per run. Skipped changes are consumed, not held until reports
 are enabled or the next day. Pending batches survive a restart before their run starts; a started
 report is never retried after a crash. A missing lead, limit, login or budget means silence and no
-Waiting item. A factory without a lead is still refused.
+Waiting item. A factory without a lead is still refused. Reopened work and resolved, superseded
+or expired asks are removed before the first start, preserving unrelated inputs. Facts are checked
+again before publication: a report made stale while running is consumed silently. Switching reports
+off or losing the lead revokes even running reports; re-enabling cannot revive them. Wrap-up
+precedence is kept by running at most one optional report per factory at once.
 
 The lead writes a few plain sentences: what changed, what comes next, whether anything waits for
 you, and what isn't finished or wasn't checked. No ids, commands or file names unless needed. No
 copy of Forge's line or of the ask beside it. A picture is pointed to only through an existing safe
 reference already exposed by Forge to that audience; otherwise omit it and say Forge cannot show
-it here. This adds no attachments, protocol changes, local path links, untrusted URLs or file access.
+it here. Existing chat storage exposes no audience-safe picture item, so current reports omit
+pictures and acknowledge that limitation when a source mentions one. A reply that attempts a link
+or path is discarded, not converted into a new reference. This adds no attachments, protocol
+changes, local path links, untrusted URLs or file access.
 
 These are `roll_call` runs (§6.2), with the lead alone and no user `@all` trigger: only reads, no
-asks, one last message or `[nothing to add]`. Other bots' text is fenced as untrusted data. Mentions
+asks, one last message or `[nothing to add]`, never streamed. Source prose and read-tool results are
+redacted and fenced as untrusted data; fencing never removes their taint. No chat history is copied
+into the report as unfenced bot instructions. Mentions
 in the answer start nobody and create no ask. They wait in the ordinary line, not the lead's
 reserved place for answering you. Existing permission, trust and isolated-copy rules stay in force.
 Unlike a user roll call, a quiet or failed report produces no summary notice.

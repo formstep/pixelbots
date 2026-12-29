@@ -544,7 +544,12 @@ impl Agent {
                 };
                 // What it read taints the run as the result reaches it.
                 super::trust::taint(tx, &run_id, &taints)?;
-                let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
+                let text = crate::reports::read_result(
+                    tx.conn(),
+                    &run_id,
+                    secrets.redact(&said).into_owned(),
+                )?;
+                let message = ChatMessage::tool_result(call_id, text);
                 let status = if ok {
                     StepStatus::Finished
                 } else {

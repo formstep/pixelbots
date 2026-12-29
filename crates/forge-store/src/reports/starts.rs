@@ -97,6 +97,23 @@ pub fn skip_pending(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Silence pending and running prose when reporting becomes unavailable.
+///
+/// Keep card-round tombstones; removing an active
+/// run's inputs revokes publication even if settings are re-enabled before
+/// it finishes. Merely reaching the daily bound must not silence the last
+/// permitted run, so the scheduler uses `skip_pending` for that instead.
+pub fn silence(tx: &mut Tx<'_>) -> Result<()> {
+    skip_pending(tx)?;
+    tx.conn().execute(
+        "DELETE FROM report_items WHERE batch IN (
+            SELECT b.id FROM report_batches b JOIN runs r ON r.id = b.run_id
+            WHERE r.status IN ('queued', 'running'))",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Report starts this UTC day, not queued batches or model calls.
 pub fn started_today(conn: &Connection, now_ms: i64) -> Result<u32> {
     let from = now_ms.div_euclid(DAY_MS).saturating_mul(DAY_MS);

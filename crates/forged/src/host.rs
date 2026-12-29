@@ -62,6 +62,8 @@ impl Loaded {
 
 #[derive(Debug)]
 enum Config {
+    /// Not yet loaded on this daemon start; durable batches may be valid.
+    Loading,
     Ready(Arc<Loaded>),
     /// Why the factory can't be used right now.
     Degraded(String),
@@ -143,7 +145,7 @@ impl FactoryHost {
             projects: RwLock::new(Arc::new(projects)),
             places: tokio::sync::Mutex::new(()),
             copies: Arc::default(),
-            config: RwLock::new(Config::Degraded("loading".into())),
+            config: RwLock::new(Config::Loading),
             loading: tokio::sync::Mutex::new(()),
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
@@ -251,11 +253,24 @@ impl FactoryHost {
     /// One load at a time: the next begins once this one's config is set.
     pub async fn reload(&self, daemon: &Daemon) -> Result<Arc<Loaded>, Vec<Issue>> {
         let _one_at_a_time = self.loading.lock().await;
+        // Changes made while reporting was unavailable must not be revived
+        // by a quick re-enable between scheduler ticks. A cold start differs:
+        // its still-valid pending batches deliberately survive.
+        let was_unavailable = match &*self.config.read().expect("config lock poisoned") {
+            Config::Loading => false,
+            Config::Degraded(_) => true,
+            Config::Ready(l) => {
+                !l.factory.forge.chat.reports || l.factory.forge.chat.reports_per_day == 0
+            }
+        };
+        if was_unavailable {
+            self.consume_reports(daemon).await;
+        }
         let verified = match trust::check(daemon, self).await {
             Ok(v) => v,
             Err(e) => {
                 let issues = vec![issue("forge.db", format!("checking factory files: {e}"))];
-                self.set_degraded(&issues);
+                self.set_degraded(daemon, &issues).await;
                 return Err(issues);
             }
         };
@@ -273,7 +288,7 @@ impl FactoryHost {
                     issues.retain(|issue| issue.file != left.file);
                     issues.push(left);
                 }
-                self.set_degraded(&issues);
+                self.set_degraded(daemon, &issues).await;
                 return Err(issues);
             }
         };
@@ -284,6 +299,7 @@ impl FactoryHost {
         let snap = snapshot.clone();
         let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();
         let (ignored, main) = (factory.ignored(), self.main_chat());
+        let reports_off = !factory.forge.chat.reports || factory.forge.chat.reports_per_day == 0;
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // The first load makes the lead's chat, where all are, and
@@ -292,6 +308,9 @@ impl FactoryHost {
                 // before is a new load too, also after some that couldn't
                 // be loaded.
                 snapshots::put(tx, &snap, &body)?;
+                if reports_off {
+                    forge_store::reports::silence(tx)?;
+                }
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
                 let loaded = new.then_some(snap.as_str());
                 channels::ensure_in(tx, LEAD_CHAT, "factory", loaded)?;
@@ -308,7 +327,7 @@ impl FactoryHost {
             Ok(faces) => faces,
             Err(e) => {
                 let issues = vec![issue("forge.db", e.to_string())];
-                self.set_degraded(&issues);
+                self.set_degraded(daemon, &issues).await;
                 return Err(issues);
             }
         };
@@ -365,7 +384,7 @@ impl FactoryHost {
         Err(issues)
     }
 
-    fn set_degraded(&self, issues: &[Issue]) {
+    async fn set_degraded(&self, daemon: &Daemon, issues: &[Issue]) {
         let mut why = issues
             .first()
             .map_or_else(|| "unknown problem".into(), ToString::to_string);
@@ -373,11 +392,22 @@ impl FactoryHost {
             let _ = write!(why, " (and {} more)", issues.len() - 1);
         }
         *self.config.write().expect("config lock poisoned") = Config::Degraded(why);
+        self.consume_reports(daemon).await;
+    }
+
+    async fn consume_reports(&self, daemon: &Daemon) {
+        if let Err(e) = self
+            .write(daemon.now_ms(), forge_store::reports::silence)
+            .await
+        {
+            tracing::error!(factory = %self.id, error = %e, "unavailable report batches can't be consumed");
+        }
     }
 
     /// The current config, or why there isn't one.
     pub fn loaded(&self) -> Result<Arc<Loaded>, String> {
         match &*self.config.read().expect("config lock poisoned") {
+            Config::Loading => Err("loading".into()),
             Config::Ready(l) => Ok(Arc::clone(l)),
             Config::Degraded(why) => Err(why.clone()),
         }
@@ -446,6 +476,14 @@ impl FactoryHost {
                 state: FactoryState::Ok,
                 problem: None,
                 bots: u32::try_from(l.factory.bots.len()).unwrap_or(u32::MAX),
+            },
+            Config::Loading => FactorySummary {
+                id: self.id.clone(),
+                name: self.id.clone(),
+                path,
+                state: FactoryState::Degraded,
+                problem: Some("loading".into()),
+                bots: 0,
             },
             Config::Degraded(why) => FactorySummary {
                 id: self.id.clone(),
@@ -723,6 +761,107 @@ mod tests {
         forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");
         host.reload(&daemon).await.expect("it loads now");
         assert_eq!(free(&daemon, &host).await.len(), 2);
+    }
+
+    /// A file already approved by the person, without a scheduler task:
+    /// these checks exercise transitions between ticks deterministically.
+    async fn approved_chat(
+        host: &FactoryHost,
+        daemon: &Daemon,
+        toml: &str,
+    ) -> Result<Arc<Loaded>, Vec<Issue>> {
+        forge_testkit::write(&host.path, "forge.toml", toml);
+        let approved = Version::new(toml.into());
+        host.write(daemon.now_ms(), move |tx| {
+            factory_files::trust(tx, "forge.toml", &approved, TrustSource::You)
+        })
+        .await
+        .expect("approved fixture");
+        host.reload(daemon).await
+    }
+
+    #[tokio::test]
+    async fn an_opt_out_and_reenable_between_ticks_cannot_revive_ineligible_changes() {
+        use forge_store::reports::{self, Kind};
+        let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+        host.write(10, |tx| reports::record(tx, Kind::Failed, "before", None))
+            .await
+            .unwrap();
+        let off = forge_testkit::FORGE_TOML.replace("[chat]", "[chat]\nreports = false");
+        approved_chat(&host, &daemon, &off).await.unwrap();
+        assert!(
+            host.store
+                .read(|c| reports::ready(c, i64::MAX))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        host.write(20, |tx| {
+            reports::record(tx, Kind::Failed, "while-off", None)
+        })
+        .await
+        .unwrap();
+        approved_chat(&host, &daemon, forge_testkit::FORGE_TOML)
+            .await
+            .unwrap();
+        assert!(
+            host.store
+                .read(|c| reports::ready(c, i64::MAX))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        // New, eligible work is still reported after the transition.
+        host.write(30, |tx| reports::record(tx, Kind::Failed, "after", None))
+            .await
+            .unwrap();
+        let pending = host
+            .store
+            .read(|c| reports::ready(c, i64::MAX))
+            .await
+            .unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].items[0].source, "after");
+    }
+
+    #[tokio::test]
+    async fn a_missing_lead_still_refuses_loading_and_consumes_pending_prose() {
+        use forge_store::reports::{self, Kind};
+        let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+        host.write(10, |tx| reports::record(tx, Kind::Failed, "before", None))
+            .await
+            .unwrap();
+        let absent = forge_testkit::FORGE_TOML
+            .replace("default_bot = \"lead\"", "default_bot = \"missing\"");
+        approved_chat(&host, &daemon, &absent)
+            .await
+            .expect_err("a missing lead is refused");
+        assert!(
+            host.loaded().is_err(),
+            "no fallback lead or weakened validation"
+        );
+        assert!(
+            host.store
+                .read(|c| reports::ready(c, i64::MAX))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        host.write(20, |tx| {
+            reports::record(tx, Kind::Failed, "while-unavailable", None)
+        })
+        .await
+        .unwrap();
+        approved_chat(&host, &daemon, forge_testkit::FORGE_TOML)
+            .await
+            .unwrap();
+        assert!(
+            host.store
+                .read(|c| reports::ready(c, i64::MAX))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// The other end of `pipe`, once something reads it.

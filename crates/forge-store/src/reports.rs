@@ -10,7 +10,7 @@ pub(crate) mod changes;
 mod current;
 mod starts;
 pub use current::unchanged;
-pub use starts::{for_run, in_flight, queue, skip, skip_pending, start, started_today};
+pub use starts::{for_run, in_flight, queue, silence, skip, skip_pending, start, started_today};
 
 use crate::cards::Card;
 use crate::{Connection, Result, StoreError, Tx, named};

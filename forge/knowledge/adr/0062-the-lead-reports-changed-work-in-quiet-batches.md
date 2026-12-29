@@ -1,8 +1,7 @@
 # 62. The lead reports changed work in quiet batches
 
-Status: accepted for card #153. Configuration, durable batching/start accounting and transactional
-capture of finished work, failures and new asks are built. Report-run integration and end-to-end
-safety scenarios are not yet built.
+Status: accepted for card #153; built, independent review pending. Configuration, durable change
+capture, scheduling and read-only report runs are implemented and tested with fake sessions only.
 
 ## Context
 
@@ -29,14 +28,23 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   deferred to the next day or until the setting changes.
 - Pending batches survive a crash before their run starts. Started reports are never retried.
   Limits, login failures and exhausted budgets produce no notice and no Waiting item. No lead
-  means no report; it does not relax the rule that a factory without a lead cannot load.
+  means no report; it does not relax the rule that a factory without a lead cannot load. Opt-outs
+  and unavailable configurations consume inputs in the reload transaction too, not just on a
+  scheduler tick. They revoke running report inputs, so re-enabling cannot revive old prose.
+  Cold-start loading is distinct from an unavailable factory: valid pending batches still survive.
 - Reuse mode `roll_call`, without a user `@all` trigger: read-only tools, no permission asks, one
   last message or `[nothing to add]`, no streaming and no mention routing. Use the ordinary line,
   not the lead's reserved place. Existing permissions, taint, redaction and isolated-copy rules
-  remain in force. Other bots' words are fenced as data, never part of the report's instructions.
+  remain in force. Source words and read-tool results are redacted and fenced as data, never part
+  of the report's instructions; provenance is preserved. The opening contains its batch's changed
+  facts, not ordinary chat history or the general overview. The existing overview tool stays
+  available, with its result fenced like every other read result.
 - A picture may be referenced only when Forge already exposes it safely to that audience. Local
   paths and bot-provided URLs are not safe references. Otherwise omit the picture and acknowledge
-  that Forge cannot show it here. No attachments, protocol changes or new file access are added.
+  that Forge cannot show it here. Existing chat storage has no audience-safe picture item, so
+  current reports have none to reference. The optional reply is discarded if it attempts a link,
+  image markup or path; it is not converted into an attachment or made safe by model assertion.
+  No attachments, protocol changes or new file access are added.
 
 The report is a few plain sentences, not a copy of the card log, Forge's line or the ask next to it.
 It says what remains unfinished or unchecked. Names, commands and file names are for finding the
@@ -45,8 +53,12 @@ work only when needed.
 ## Consequences
 
 The daemon needs durable batching and consumed-update bookkeeping, not a model that polls the
-board. The daily count bounds report runs, not output messages or model turns. A silent or failed
-report can lose an update, deliberately: avoiding duplicate and stale reports is more important than
+board. One optional report runs per factory at a time, preserving wrap-up precedence across slot
+contention and restarts. Before its first claim, stale card rounds and ended asks are removed while
+unrelated items remain. Before posting, every remaining fact must still hold; otherwise the report
+stays silent and is not retried. The daily count bounds report runs, not output messages or model
+turns. A silent or failed report can lose an update, deliberately: avoiding duplicate and stale
+reports is more important than
 retrying optional prose. The factual state and asks remain available independently.
 
 No new client screen or wire message is needed. Review and refusal tests still gate all changes to

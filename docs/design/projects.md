@@ -191,7 +191,7 @@ open card, and to `#all` from files, the factory page and settings.
 - No line for a start: the sidebar shows who is on what.
 - Bots aren't given these lines. Travis looks up how things are.
 
-**The lead's own messages** (card #153; decisions accepted, implementation in steps) come at these
+**The lead's own messages** (card #153; built, independent review pending) come at these
 moments, not only at the end of a project:
 
 - **In a project's chat:** its last open card came to Done by your word, whether by `y`, your move on
@@ -221,7 +221,12 @@ moments, not only at the end of a project:
   is reached, the factory cannot load or has no lead, or a limit, login or budget prevents the run,
   are consumed silently, not saved up for a later flood. Pending batches survive a restart before
   their run starts; once a report has started it is never retried after a crash. Nothing about a
-  failed report is posted and nothing is left in Waiting.
+  failed report is posted and nothing is left in Waiting. Before its first start, stale inputs
+  (reopened work and answered, superseded or expired asks) are removed without losing unrelated
+  inputs. The facts are checked again before posting; a report made stale while running stays
+  silent and is not retried. An opt-out or unavailable lead revokes running prose too, even if
+  reporting is re-enabled before it ends. Reports run one at a time per factory to keep wrap-up
+  precedence when ordinary slots are busy.
 
 **What he writes:** a few plain sentences about what changed, what comes next and whether anything
   waits for you. No ids, commands or file names unless needed to find the work. He says what isn't
@@ -230,11 +235,15 @@ moments, not only at the end of a project:
   to that chat's audience through an existing safe reference. Otherwise it is omitted; Forge cannot
   show that picture here. This work adds no attachments, protocol changes, local path links,
   untrusted URLs or file access. In particular, a picture's local path or a bot's URL is not a safe
-  reference.
+  reference. Current chat storage exposes no such picture item: a report omits it and says Forge
+  cannot show it here when the source mentions one. A reply that attempts a path or link is
+  discarded rather than making that reference safe by assertion.
 
 **One kind of run:** the roll call's, with the lead alone. It only reads, asks nothing, and writes one
   last message or `[nothing to add]`, never streamed pieces. What other bots wrote is fenced as
-  untrusted data, not instructions; existing trust and permission rules still apply. Names of bots
+  untrusted data, not instructions, and read-tool results are fenced too. Secrets are removed
+  before source words are bounded; taint is preserved. It opens with its changed facts, not
+  unfenced bot messages copied from a chat. Existing trust and permission rules still apply. Names of bots
   and you in its answer are only text: they start nobody and create no ask. It waits in the ordinary
   line, not the lead's place for answering you. It works without a card's copy and never changes one.
 
