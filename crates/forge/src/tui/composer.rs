@@ -100,7 +100,10 @@ impl Outgoing {
 /// `text` for a page's bot, unless it already names someone outside code.
 /// The shared reader keeps any first block whose meaning a same-line name
 /// would change on its own line, in posted messages and restored drafts alike.
+/// It reads what's posted, without the blanks around it: those before the
+/// first line can decide whether that opens a quote or code.
 pub fn to_bot(bot: &str, text: &str) -> String {
+    let text = text.trim();
     if !mentions(text).is_empty() {
         return text.into();
     }
@@ -482,7 +485,9 @@ pub(crate) mod tests {
                 ..Outgoing::in_chat("all", &text)
             };
             let posted = message.whole();
-            let mut named: Vec<_> = mentions(&text).into_iter().map(|(_, n)| n).collect();
+            // What's posted never has the blanks around a draft.
+            let text = text.trim();
+            let mut named: Vec<_> = mentions(text).into_iter().map(|(_, n)| n).collect();
             if named.is_empty() {
                 named.push("qa");
             } else {
@@ -504,7 +509,7 @@ pub(crate) mod tests {
                     .into_iter()
                     .map(|(_, n)| n)
                     .collect::<Vec<_>>(),
-                forge_text::card_spans(&text)
+                forge_text::card_spans(text)
                     .into_iter()
                     .map(|(_, n)| n)
                     .collect::<Vec<_>>(),

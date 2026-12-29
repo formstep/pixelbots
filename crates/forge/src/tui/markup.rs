@@ -116,8 +116,9 @@ pub struct Line {
     /// The columns before the words it wraps to the rows below.
     pub hang: usize,
     pub pieces: Vec<Piece>,
-    /// The heading level, independent of its title's inline voices.
-    pub heading: Option<usize>,
+    /// Whether it's a heading, also when no piece of its title has that
+    /// voice: one of only code or links doesn't.
+    pub heading: bool,
     pub rule: Option<Rule>,
 }
 
@@ -125,10 +126,6 @@ impl Line {
     /// Whether the bot left this line empty.
     pub fn is_blank(&self) -> bool {
         self.pieces.is_empty() && self.rule.is_none()
-    }
-
-    pub fn is_heading(&self) -> bool {
-        self.heading.is_some()
     }
 }
 
@@ -502,7 +499,7 @@ impl<'a> Reader<'a> {
             return line;
         }
         if let Some(level) = heading(words).filter(|_| !place.set_in) {
-            line.heading = Some(level);
+            line.heading = true;
             let title = words[level..].trim();
             let start = at.end - words[level..].trim_start().len();
             let look = Look {

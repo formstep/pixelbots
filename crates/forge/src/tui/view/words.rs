@@ -177,7 +177,7 @@ impl Words<'_> {
                 continue;
             }
             let code = matches!(block, Block::Fence(_)) && !literal;
-            let heading = matches!(&block, Block::Line(line) if line.is_heading()) && !literal;
+            let heading = matches!(&block, Block::Line(line) if line.heading) && !literal;
             let width = self.width.saturating_sub(marks);
             let drawn = if literal {
                 self.written_quote(quote.as_ref().expect("a quote beyond half width"))

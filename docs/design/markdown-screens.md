@@ -71,11 +71,11 @@ Reader details agreed with designer for #166:
 - A complete picture reads its alternative words and shows its whole address; incomplete syntax stays literal. A footnote mutes only its `[^label]`, retaining the colon and reading the words after it. Its inline block ends at the source newline, not a wrapped screen row: same-line comments remain literal and visible, but an unclosed comment cannot consume code on the next line (drawing and routing alike).
 - Only unescaped ASCII `<br>` breaks a table cell, outside code, comments and other tags. `\<br>` is literal `<br>`. Outerless tables need a real pipe in both the header and separator; escaped pipes and pipes in code don't divide cells.
 
-Review corrections required on #166; the new prints still await the designer's check:
+Review corrections on #166:
 - A fence opener wins over a table header even when it contains a pipe and is followed by a separator. A new quote ends an ordinary table before its pipe row. Drawing and recipient/card-reference reading share these boundaries in `forge-text`.
-- A page's fallback recipient must not change the names or card references read from your draft. Explicit names outside code win, including when an ask's draft is restored to its chat. Otherwise the shared reader puts the page bot on its own line before an opening fence, a recognized table (quoted, sparse or without outer pipes), or a literal pipe/address-definition row. It also keeps the first line of a multi-line list, quote, heading, footnote or leading comment apart: changing its identity can change code further below. Ordinary prose and email, including ordinary multi-line prose and inline code, keep `@bot ` on the same line. One-line lists and quotes without those block starters keep the same-line prefix too. The iPhone sender must follow this same separator contract; the pinned phone reader fixture is unchanged.
+- A page's fallback recipient must not change the names or card references read from your draft. Explicit names outside code win, including when an ask's draft is restored to its chat. Otherwise the shared reader puts the page bot on its own line before an opening fence, a recognized table (quoted, sparse or without outer pipes), or a literal pipe/address-definition row. It also keeps the first line of a multi-line list, quote, heading, footnote or leading comment apart: changing its identity can change code further below. Ordinary prose and email, including ordinary multi-line prose and inline code, keep `@bot ` on the same line. One-line lists and quotes without those block starters keep the same-line prefix too. Names, cards and the separator are read from the draft without the blanks around it, since that's what is posted: those before the first line can decide whether it opens a quote or code. The iPhone sender must follow this same separator contract; the pinned phone reader fixture is unchanged.
 - Heading identity does not depend on the title's inline voices: a heading made entirely of links or code still stays apart from its body in a Markdown file.
-- Compact first-sentence run summaries keep `~~` by the same rule as other compact descriptions. The selected detail omits that sentence only when its meaning stands whole in the summary.
+- Compact first-sentence run summaries keep `~~` by the same rule as other compact descriptions. A sentence never ends inside struck words. The selected detail omits that sentence only when its meaning stands whole in the summary.
 - A selected tainted memory reserves visible rows for its whole untrusted-content explanation before truncating expanded Markdown. In a tight quoted code block, reduce list indentation and spare right padding to keep a two-column character and the two-column left padding inside the available width.
 
 **Stays as written:**
@@ -236,9 +236,9 @@ cargo test -p forge --locked --bin forge markdown_files_as_drawn -- --nocapture 
 The surface states include both ends of your sample card and the reader's combined message,
 your chat and card note, `someone`, full muted About, memory and compact descriptions, an unchanged
 prompt and literal `.txt`, and loaded-empty/failed states. Review regressions also print a fence above
-a pipe separator, a quote after an ordinary table, expanded tainted memory and a struck run summary
-with its selected detail. The file states include inline-only headings and the original `AGENTS.md`,
-`DESIGN.md` and `docs/spec.md`, at the start, one page on and the end. There are 336 whole-screen prints;
+a pipe separator, a quote after an ordinary table, expanded tainted memory and struck run summaries
+with their selected detail, one of them struck in parts, both in the list and opened. The file states include inline-only headings and the original `AGENTS.md`,
+`DESIGN.md` and `docs/spec.md`, at the start, one page on and the end. There are 352 whole-screen prints;
 `markdown_narrow_code_as_drawn` adds ten-text-column code in both themes. Reader fixtures pinned for the
 iPhone are unchanged. An additive `crates/forge/tests/phone/markup-review.json` has the three new
 block-boundary examples, whole/writing blocks and completed-source mentions/cards. The examples also

@@ -82,12 +82,14 @@ fn expanded_tainted_memory() -> App {
     app
 }
 
-fn struck_run() -> App {
+/// A run whose bot said `said`, picked in the list, and `open` in full
+/// where the two don't fit beside each other.
+fn struck_run(said: &str, open: bool) -> App {
     let mut app =
         crate::tui::view::factory::tests::on(&crate::tui::factory::Item::Run(153), (120, 40));
     let mut runs = app.runs.clone();
     let run = runs.iter_mut().find(|run| run.number == 153).unwrap();
-    run.said = Some("~~Ship today~~".into());
+    run.said = Some(said.into());
     app.update(Msg::Run(Box::new(forge_proto::RunDetail {
         run: run.clone(),
         steps: Vec::new(),
@@ -96,9 +98,12 @@ fn struck_run() -> App {
         said: run.said.clone(),
     })));
     app.update(Msg::Runs(runs));
-    app.factory.open = true;
+    app.factory.open = open;
     app
 }
+
+/// Bold parts the struck words into several pieces.
+const STRUCK_IN_PARTS: &str = "~~Ship **today.** Not tomorrow.~~ Wait for review.";
 
 fn work() -> App {
     let mut app = crate::tui::work::tests::at_work();
@@ -164,8 +169,19 @@ const STATES: &[State] = &[
     ),
     (
         "A struck run summary and selected detail",
-        struck_run,
+        || struck_run("~~Ship today~~", true),
         "~~Ship today~~",
+    ),
+    (
+        "A summary struck in parts, in the list",
+        || struck_run(STRUCK_IN_PARTS, false),
+        // At 60 columns `…` stands for its end.
+        "~~Ship today. Not tomorrow.",
+    ),
+    (
+        "A summary struck in parts, the run opened",
+        || struck_run(STRUCK_IN_PARTS, true),
+        "~~Ship today. Not tomorrow.~~",
     ),
     (
         "Your card text, at the start",

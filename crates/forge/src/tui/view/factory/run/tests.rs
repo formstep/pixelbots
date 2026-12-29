@@ -163,6 +163,24 @@ fn a_run_summary_and_its_selected_detail_never_reverse_struck_words() {
     }
 }
 
+/// Beside its line, the detail starts after the struck words; alone, it has
+/// them all, struck.
+#[test]
+fn a_run_never_shows_half_of_what_was_struck_as_if_it_stood() {
+    let source = "~~Ship **today.** Not tomorrow.~~ Wait for review.";
+    let struck = "~~Ship today. Not tomorrow.~~";
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let mut app = read(153, size, Vec::new(), Some(source));
+        let mut runs = app.runs.clone();
+        runs.iter_mut().find(|run| run.number == 153).unwrap().said = Some(source.into());
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        assert_eq!(text.matches(struck).count(), 1, "{size:?}: {text}");
+        assert_eq!(text.matches("Not tomorrow").count(), 1, "{size:?}: {text}");
+        says(&text, &["Wait for review."]);
+    }
+}
+
 /// What a waiting run asks of you, so that you know before you go there.
 #[test]
 fn a_run_that_asks_you_says_what() {

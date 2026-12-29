@@ -151,13 +151,18 @@ fn pieces(pieces: &[Piece]) -> String {
 fn said(block: &Block) -> String {
     match block {
         Block::Line(line) => {
+            #[expect(
+                clippy::unneeded_field_pattern,
+                reason = "whether the app is told of a new field is decided here, not by `..`"
+            )]
             let Line {
                 quote,
                 indent,
                 hang,
                 pieces: words,
                 rule,
-                ..
+                // The pinned fixture says nothing of it.
+                heading: _,
             } = line;
             let mut said = format!("line {indent} {hang}");
             if let Some(quote) = quote {

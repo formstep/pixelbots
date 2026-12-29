@@ -35,7 +35,7 @@ pub fn gist(reply: &str) -> Option<Gist> {
         })
     };
     let said = || {
-        let said = lines().filter(|line| !line.is_heading());
+        let said = lines().filter(|line| !line.heading);
         said.flat_map(|line| sentences(reply, line))
     };
     said()
@@ -128,8 +128,13 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
 
 /// Whether a sentence ends at `at`, with more of its line after it: at a
 /// stop before a blank and what may start another. Not within a stretch
-/// that's marked up, which would cut its marks apart.
+/// that's marked up, which would cut its marks apart, and never within
+/// struck words, however many pieces they're in: the rest would read as if
+/// it stood. Their closing `~~` isn't struck itself, so one may end there.
 fn ends(drawn: &[Drawn], at: usize) -> bool {
+    if drawn[at].look.struck {
+        return false;
+    }
     let closes = |c: char| matches!(c, '"' | '\'' | ')' | '”' | '’');
     let before = drawn[..=at]
         .iter()
@@ -274,6 +279,17 @@ mod tests {
             (
                 "~~Ship today. Not tomorrow.~~ Wait for review.",
                 "~~Ship today. Not tomorrow.~~",
+                "Wait for review.",
+            ),
+            (
+                "~~Ship **today.** Not tomorrow.~~ Wait for review.",
+                "~~Ship today. Not tomorrow.~~",
+                "Wait for review.",
+            ),
+            // The address leaves its blank, which the page flows into one.
+            (
+                "~~Read [the plan.](/plan) Not `the spec`. Ship.~~ Wait for review.",
+                "~~Read the plan.  Not the spec. Ship.~~",
                 "Wait for review.",
             ),
             ("**~~Ship today~~**", "~~Ship today~~", ""),

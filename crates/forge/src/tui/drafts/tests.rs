@@ -110,17 +110,23 @@ fn restored_drafts_keep_structured_blocks_names_and_card_references() {
         "mail developer@example.test about #63".into(),
         "@lead #63\n~~~\n@developer #62\n~~~".into(),
         "| ` @lead #63` |".into(),
+        // Set in too far for a quote until the blanks before it go.
+        "    > ~~~\n> @lead #62\n> ~~~".into(),
+        "    ordinary prose about #63\n".into(),
     ]);
     for text in drafts {
         let mut app = two_asks();
         write(&mut app, &text);
+        let waiting = app.outgoing().expect("a message about the ask").whole();
         first_goes(&mut app);
         app.go_to_chat("#83", Focus::Typing);
         let posted = app
             .outgoing()
             .expect("the restored draft is a message")
             .whole();
-        let mut named: Vec<_> = forge_text::mention_spans(&text)
+        assert_eq!(posted, waiting, "as if the ask still waited");
+        let text = text.trim();
+        let mut named: Vec<_> = forge_text::mention_spans(text)
             .into_iter()
             .map(|(_, name)| name)
             .collect();
@@ -143,7 +149,7 @@ fn restored_drafts_keep_structured_blocks_names_and_card_references() {
                 .into_iter()
                 .map(|(_, n)| n)
                 .collect::<Vec<_>>(),
-            forge_text::card_spans(&text)
+            forge_text::card_spans(text)
                 .into_iter()
                 .map(|(_, n)| n)
                 .collect::<Vec<_>>(),

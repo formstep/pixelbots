@@ -82,7 +82,7 @@ fn flows(text: &str, line: &Line, at: &Range<usize>, reader: &Reader<'_>) -> boo
     let parent = reader.items.0.iter().rfind(|item| item.indent < indent);
     let extra_indent = indent >= parent.map_or(0, |item| item.hang) + SET_IN;
     !line.is_blank()
-        && !line.is_heading()
+        && !line.heading
         && line.rule.is_none()
         && !definition
         && !equals
@@ -213,7 +213,7 @@ mod tests {
                 let [Block::Line(heading), Block::Line(body)] = blocks.as_slice() else {
                     panic!("the heading consumed the body: {source:?}: {blocks:?}");
                 };
-                assert!(heading.is_heading(), "{source:?}: {heading:?}");
+                assert!(heading.heading, "{source:?}: {heading:?}");
                 assert_eq!(shown(&source, &body.pieces), "Body_continued");
             }
         }

@@ -2,9 +2,11 @@
 //! quotes one may be in, and the code between backticks in a line. How code
 //! looks is the client's to decide, not this module's.
 
+use lists::{Lists, Quoted};
 use std::collections::HashMap;
 use std::ops::Range;
 
+mod lists;
 pub mod table;
 
 /// The columns a tab that starts a line takes.
@@ -118,36 +120,14 @@ struct Block {
     marks: Marks,
 }
 
-/// Lists within consecutive lines of the same quote, independent of its
-/// outer list. Changing depth or placement ends that inner list scope.
-#[derive(Default)]
-struct Quoted {
-    place: Option<(usize, usize)>,
-    lists: Lists,
-}
-
-impl Quoted {
-    fn at(&mut self, levels: usize, column: usize) -> Option<&mut Lists> {
-        let place = (levels > 0).then_some((levels, column));
-        if self.place != place {
-            self.place = place;
-            self.lists = Lists::default();
-        }
-        place.map(|_| &mut self.lists)
-    }
-}
-
 /// Where code is in `text`, in order, with its opening and closing marks.
 ///
 /// Each code block includes its opening and closing lines. In code no name
 /// and no card's number counts (spec §6.2).
 pub fn spans(text: &str) -> Vec<Range<usize>> {
-    scan(text, &mut Lists::default())
-}
-
-fn scan(text: &str, lists: &mut Lists) -> Vec<Range<usize>> {
     let text = before_page_card(text);
     let mut spans = Vec::new();
+    let mut lists = Lists::default();
     let mut block: Option<Block> = None;
     let mut next = 0;
     let mut quoted = Quoted::default();
@@ -160,9 +140,7 @@ fn scan(text: &str, lists: &mut Lists) -> Vec<Range<usize>> {
         if at.start < table_to {
             continue;
         }
-        // An unquoted fence treats everything as code until its close. Do
-        // not resolve list placement per code line: a deeply nested opener
-        // can leave thousands of items on the retained stack.
+        // An unquoted fence treats everything as code until its close.
         if let Some(open) = &block
             && open.levels == 0
         {
@@ -205,7 +183,7 @@ fn scan(text: &str, lists: &mut Lists) -> Vec<Range<usize>> {
         );
         if readable
             && let Some(table) =
-                table::read(text, table_lines(text, at.start, levels, column, lists))
+                table::read(text, table_lines(text, at.start, levels, column, &lists))
         {
             lists.place(indent);
             if let Some(inner) = &mut inner {
@@ -300,79 +278,6 @@ fn table_lines<'a>(
         (depth == levels && (levels == 0 || lists.column(row) == column))
             .then_some(end - if levels == 0 { row.len() } else { words.len() }..end)
     })
-}
-
-/// The list items a following quote can be set in under, as the drawing
-/// keeps them: each item's indentation and its hanging column.
-#[derive(Default)]
-struct Lists(Vec<(usize, usize)>, #[cfg(test)] std::cell::Cell<usize>);
-
-impl Lists {
-    fn parent(&self, indent: usize) -> Option<usize> {
-        self.0
-            .iter()
-            .rev()
-            .find(|(at, _)| {
-                #[cfg(test)]
-                self.1.set(self.1.get() + 1);
-                *at < indent
-            })
-            .map(|(_, hang)| *hang)
-    }
-
-    /// Where the line stands, including the item it goes on from.
-    fn column(&self, line: &str) -> usize {
-        let indent = indentation(line).1;
-        let hang = self.parent(indent);
-        hang.filter(|hang| indent < hang + SET_IN).unwrap_or(indent)
-    }
-
-    fn limit(&self, line: &str) -> usize {
-        let indent = indentation(line).1;
-        self.parent(indent).map_or(SET_IN, |hang| hang + SET_IN)
-    }
-
-    fn place(&mut self, indent: usize) {
-        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
-            self.0.pop();
-        }
-    }
-
-    fn line(&mut self, line: &str) {
-        let (bytes, mut indent) = indentation(line);
-        let mut words = &line[bytes..];
-        if words.is_empty() {
-            return;
-        }
-        self.place(indent);
-        let fenced = Marks::opening(after_lists(words)).is_some();
-        while let Some(end) = marker(words) {
-            let rest = &words[end..];
-            if rest.trim().is_empty() {
-                break;
-            }
-            let spaces = rest.len() - rest.trim_start_matches(' ').len();
-            let task = &rest[spaces..];
-            let boxed = ["[ ] ", "[x] ", "[X] "]
-                .iter()
-                .any(|mark| task.starts_with(mark))
-                && !task[3..].trim().is_empty();
-            let from = if boxed { end + spaces + 3 } else { end };
-            let (blanks, columns) = if fenced {
-                indentation(&words[from..])
-            } else {
-                let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
-                (spaces, spaces)
-            };
-            let hang = indent + from + columns;
-            self.0.push((indent, hang));
-            if !fenced {
-                break;
-            }
-            words = &words[from + blanks..];
-            indent = hang;
-        }
-    }
 }
 
 /// How many quotes `line` is in, and its words right of their `>`s and the
@@ -852,23 +757,19 @@ mod tests {
         }
     }
 
+    /// Blank lines end no list, so each is placed among all the items the
+    /// first line opened. Walking those for each line takes over a minute.
     #[test]
-    fn an_open_list_fence_never_rescans_its_stack_for_code_lines() {
-        for size in [1_000, 2_000, 20_000] {
-            let text = format!(
-                "{}~~~\n{}~~~\n@lead #63",
-                "- ".repeat(size),
-                "code\n".repeat(size)
-            );
-            let mut lists = Lists::default();
-            let spans = scan(&text, &mut lists);
-            let only = 0..text.find("\n@lead").unwrap();
-            assert_eq!(spans, [only]);
-            assert!(
-                lists.1.get() <= size * 4,
-                "{} list visits for {size} nested markers and code lines",
-                lists.1.get()
-            );
+    fn lines_under_thousands_of_open_list_items_are_placed_at_once() {
+        const MANY: usize = 50_000;
+        let markers = "- ".repeat(MANY);
+        for quote in ["", "> "] {
+            let code = format!("{quote}code\n").repeat(MANY);
+            let blank = format!("{quote}\n").repeat(MANY);
+            let block = format!("{quote}{markers}~~~\n{code}{quote}~~~");
+            let text = format!("{block}\n{blank}@lead #63");
+            let only = 0..block.len();
+            assert_eq!(spans(&text), [only], "{quote:?}");
         }
     }
 
