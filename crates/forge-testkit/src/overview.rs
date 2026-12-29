@@ -1,8 +1,9 @@
 //! What the factory page and the lead's overview say alike (ADR 41, ADR 48).
 //!
 //! That's which failed run needs a look, and which sentence of a reply tells
-//! what came of it. The TUI and forged each say so by themselves, since
-//! neither can see the other's code, and each is tested against these.
+//! what came of it. The TUI and forged each say the first by themselves,
+//! since neither can see the other's code, and each is tested against these.
+//! The second forge-text says for both, and the iPhone app by itself.
 
 /// How long a failed run is looked at.
 pub const LOOKED_AT_MS: i64 = 72 * 3_600_000;
@@ -88,12 +89,14 @@ pub const TRIES: &[(Try, Try, bool)] = &[
     (ROUTINE, ASKED, true),
 ];
 
-/// A reply, and its first sentence, without its marks but for `~~`. The
-/// terminal, forged and the iPhone app are all held to these.
+/// A reply, and its first sentence, without its marks but for `~~`.
+/// forge-text, which the terminal and forged ask, and the iPhone app are both
+/// held to these.
 ///
 /// - A sentence ends at a stop before a blank and what may start another, or
 ///   where its paragraph, list item or quote does. A line's end is a blank.
-/// - It never ends within struck, bold or italic words, code or a link's words.
+/// - It never ends within struck, bold or italic words, a heading, code or a
+///   link's words.
 /// - One of a single word, as `Yes.` is, stays with those after it, up to
 ///   the first that's longer: it may be the answer.
 /// - Headings, tables and code blocks are passed over. A reply with no other
@@ -201,6 +204,7 @@ pub const FIRST_SENTENCES: &[(&str, Option<&str>)] = &[
         "Read [the plan. Not the spec.](/plan) Then ship.",
         Some("Read the plan. Not the spec."),
     ),
+    ("[Fix [P1] first.](/x) Then ship.", Some("Fix [P1] first.")),
     (
         "- [x] Fixed [the race](http://x.y)\n- Two",
         Some("Fixed the race"),
@@ -213,12 +217,20 @@ pub const FIRST_SENTENCES: &[(&str, Option<&str>)] = &[
         Some("Two findings, e.g. a race."),
     ),
     ("# All tests pass\n", Some("All tests pass")),
+    (
+        "# All good. Nothing broke.",
+        Some("All good. Nothing broke."),
+    ),
     ("- **Fixed it.** Tests pass.\n- Two", Some("Fixed it.")),
     ("1. One is big. Two isn't.", Some("One is big.")),
     ("> Quoted words. And more.", Some("Quoted words.")),
     ("```\nls -la\n```\nIt lists files", Some("It lists files")),
     (
         "| a | b |\n|---|---|\n| 1 | 2 |\n\nThe table says it.",
+        Some("The table says it."),
+    ),
+    (
+        "Suite | Tests\n---|---\nunit | 214\n\nThe table says it.",
         Some("The table says it."),
     ),
     (

@@ -1,6 +1,7 @@
 //! What a reply says first: the sentence a line about it has room for, its
 //! marks left out but for `~~`. Which words matter most isn't judged: bots say
-//! what came of their work before the rest.
+//! what came of their work before the rest (ADR 41). The terminal shows it,
+//! and forged tells it to the factory's lead.
 
 use super::{Block, Line, Look, Reply, Rule, Voice, brief, read};
 use crate::code::{indentation, quotes};
@@ -90,41 +91,49 @@ fn first<'a>(reply: &str, paragraphs: impl IntoIterator<Item = &'a Paragraph<'a>
             break;
         }
     }
-    // The last first: what's before a cut stays where it was.
-    let others = cuts
-        .iter()
-        .filter(|(_, end)| *end > 0)
-        .rev()
-        .fold(reply.to_string(), |left, (drawn, end)| {
-            without(&left, drawn, *end)
-        });
-    (!words.is_empty()).then_some(Gist { words, others })
+    if words.is_empty() {
+        return None;
+    }
+    cuts.retain(|(_, end)| *end > 0);
+    let others = without(reply, &cuts);
+    Some(Gist { words, others })
 }
 
-/// `reply` without the first `cut` characters of a paragraph, `drawn`. The
-/// marks that open its line stay with the words after them, and go with
-/// them if there are none.
-fn without(reply: &str, drawn: &[Drawn], cut: usize) -> String {
+/// `reply` without `cuts`: of each paragraph, in order, its first so many
+/// characters. The marks that open its line stay with the words after them,
+/// and go with them if there are none.
+fn without(reply: &str, cuts: &[(Vec<Drawn>, usize)]) -> String {
     /// What may open a stretch that's marked up, right before its words.
     const OPENS: [char; 8] = ['*', '_', '~', '`', '!', '[', '<', '\\'];
-    // After the blank that sets a list's marker off.
-    let first = drawn[..cut].iter().find(|d| !d.c.is_whitespace());
-    let from = first.map_or(drawn[0].from, |d| d.from);
-    if let Some(next) = drawn.get(cut) {
-        let opened = reply[..from].trim_end_matches(OPENS);
-        let next = if next.c == '\n' { next.to } else { next.from };
-        return format!("{opened}{}", reply[next..].trim_start());
+    let mut before = reply;
+    // What stays after the cuts made so far, its last character first: a
+    // reply may be thousands of single words, and each cut takes some off
+    // its start.
+    let mut after: Vec<char> = Vec::new();
+    for (drawn, cut) in cuts.iter().rev() {
+        // A list item's words begin with the blank after its marker, which
+        // stays.
+        let first = drawn[..*cut].iter().find(|d| !d.c.is_whitespace());
+        let from = first.map_or(drawn[0].from, |d| d.from);
+        if let Some(next) = drawn.get(*cut) {
+            let next = if next.c == '\n' { next.to } else { next.from };
+            after.extend(before[next..].chars().rev());
+            while after.pop_if(|c| c.is_whitespace()).is_some() {}
+            before = before[..from].trim_end_matches(OPENS);
+            continue;
+        }
+        // All its lines go, with the break that ends them and one of the two
+        // blank lines they stood between.
+        let to = drawn[*cut - 1].to;
+        let end = before[to..].find('\n').map_or(before.len(), |at| to + at);
+        after.extend(before[end..].chars().rev());
+        before = &before[..before[..from].rfind('\n').map_or(0, |at| at + 1)];
+        after.pop_if(|c| *c == '\n');
+        if before.is_empty() || before.ends_with("\n\n") {
+            after.pop_if(|c| *c == '\n');
+        }
     }
-    // All its lines go, with the break that ends them and one of the two
-    // blank lines they stood between.
-    let line = reply[..from].rfind('\n').map_or(0, |at| at + 1);
-    let to = drawn[cut - 1].to;
-    let end = reply[to..].find('\n').map_or(reply.len(), |at| to + at);
-    let (before, after) = (&reply[..line], reply[end..].trim_start_matches('\r'));
-    let after = after.strip_prefix('\n').unwrap_or_default();
-    let blank = before.is_empty() || before.ends_with("\n\n");
-    let after = after.strip_prefix('\n').filter(|_| blank).unwrap_or(after);
-    format!("{before}{after}")
+    before.chars().chain(after.into_iter().rev()).collect()
 }
 
 /// The characters of `lines` that are words of them, and the line ends
@@ -188,8 +197,9 @@ fn ends(drawn: &[Drawn], at: usize) -> bool {
         .find(|d| !(closes(d.c) || d.look.voice == Voice::Mark && d.c == '~'));
     let stops =
         before.is_some_and(|d| matches!(d.c, '.' | '!' | '?' | '…') && d.look.voice != Voice::Code);
-    let after = drawn[at + 1..].iter().find(|d| !d.c.is_whitespace());
-    stops && after.is_none_or(|d| !d.c.is_lowercase())
+    // Looked for only after a stop: a run of blanks is long at each of them.
+    let after = || drawn[at + 1..].iter().find(|d| !d.c.is_whitespace());
+    stops && after().is_none_or(|d| !d.c.is_lowercase())
 }
 
 #[cfg(test)]
@@ -331,9 +341,9 @@ mod tests {
         assert_eq!(others, "It took a day.");
     }
 
-    /// What forged tells the factory's lead of a run, too.
+    /// The iPhone app is held to the same ones.
     #[test]
-    fn the_first_sentence_is_the_one_the_lead_is_told() {
+    fn the_first_sentence_is_the_one_the_examples_say() {
         for (reply, sentence) in forge_testkit::overview::FIRST_SENTENCES {
             let words = gist(reply).map(|gist| gist.words);
             assert_eq!(words.as_deref(), *sentence, "{reply:?}");
@@ -369,6 +379,36 @@ mod tests {
         ] {
             assert_eq!(said(source), (words.into(), others.into()), "{source}");
         }
+    }
+
+    #[test]
+    fn code_in_a_quote_ends_with_it() {
+        for reply in [
+            "> ```\n> ls -la\n> ```\n> It lists files",
+            "> ```\n> ls -la\nIt lists files",
+            "```\n> ```\nls -la\n```\nIt lists files",
+            "- ```\n  ls -la\n  ```\n  It lists files",
+        ] {
+            assert_eq!(said(reply).0, "It lists files", "{reply:?}");
+        }
+    }
+
+    /// forged reads each one a bot wrote, however long.
+    #[test]
+    fn a_long_reply_is_read_once() {
+        const MANY: usize = 300_000;
+        let words = "word\n\n".repeat(MANY);
+        let (gist, others) = said(&words);
+        assert_eq!(gist.split(' ').count(), MANY);
+        assert_eq!(others, "");
+        let blanks = format!("One{}two. Three.", " ".repeat(MANY));
+        assert_eq!(said(&blanks), ("One two.".into(), "Three.".into()));
+    }
+
+    #[test]
+    fn whatever_a_bot_writes_can_be_read() {
+        let found = forge_testkit::random::card_texts().filter_map(|text| gist(&text));
+        assert!(found.count() > 1_000);
     }
 
     #[test]

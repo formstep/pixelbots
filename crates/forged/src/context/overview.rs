@@ -10,7 +10,6 @@
 
 mod known;
 
-use super::first_sentence::first_sentence;
 use super::telling::{Outside, Telling, ended, lasted, on, stands};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -30,6 +29,7 @@ use forge_store::cards::{Authors, Card, Moved};
 use forge_store::messages::Message;
 use forge_store::projects::Projects;
 use forge_store::runs::Run;
+use forge_text::markup::gist;
 use known::{Ended, Few, Going, Known, Since, Waits, Wanted};
 use serde::Deserialize;
 
@@ -399,9 +399,10 @@ impl Overview<'_> {
                 // Cleared while it's as it was written: a mark taken off, or
                 // a cut, could leave a secret nobody knows again.
                 let secrets = self.telling.secrets;
-                match first_sentence(&secrets.redact(said)) {
-                    Some(sentence) => {
+                match gist(&secrets.redact(said)) {
+                    Some(gist) => {
                         let what = format!("what run #{} said", run.number);
+                        let sentence = gist.words;
                         // One that marks in it hide from `wrote` is told
                         // without them, so that it's cleared there.
                         let bare = sentence.replace(['*', '`', '~', '\\'], "");
