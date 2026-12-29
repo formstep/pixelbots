@@ -2,17 +2,9 @@
 //! without outer pipes. How wide the columns are is the view's.
 
 use super::inline::{Scope, Words};
-use super::{Look, Piece, Quote, last_comment};
-use forge_text::code::{End, table_row};
+use super::{Align, Look, Piece, Quote, last_comment};
+use forge_text::code::{End, table, table_row};
 use std::ops::Range;
-
-/// Where a column's words stand in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Align {
-    Left,
-    Center,
-    Right,
-}
 
 /// What a cell says. An empty one has no pieces.
 pub type Cell = Vec<Piece>;
@@ -39,11 +31,6 @@ pub(super) enum Rows {
     Sparse,
 }
 
-/// The most bytes a table's headings may be repeated in, however long it is.
-const REPEATED: usize = 64 * 1024;
-/// How many times a longer table's own length they may take.
-const TIMES: usize = 16;
-
 /// Whether `line` is a table's row.
 pub(super) fn is_row(line: &str) -> bool {
     table_row(line, &(0..line.len())).is_some()
@@ -52,68 +39,26 @@ pub(super) fn is_row(line: &str) -> bool {
 /// The table the first of `lines` starts, if it does, set in by `indent`,
 /// and how many of them it takes.
 pub(super) fn read(text: &str, lines: &[Range<usize>], indent: usize) -> Option<(Rows, usize)> {
-    let [head, dashes, rest @ ..] = lines else {
-        return None;
+    let parsed = table::read(text, lines.iter().cloned())?;
+    let table::Rows::Parsed {
+        head,
+        rows,
+        columns,
+    } = parsed.rows
+    else {
+        return Some((Rows::Sparse, parsed.taken));
     };
-    if !is_row(&text[head.clone()]) || !is_row(&text[dashes.clone()]) {
-        return None;
-    }
-    let head_cells = split(text, head);
-    let mut columns: Vec<Align> = split(text, dashes)
-        .into_iter()
-        .map(|at| align(&text[at]))
-        .collect::<Option<_>>()?;
-    if head_cells.is_empty() || columns.len() != head_cells.len() {
-        return None;
-    }
-    let below = rest.iter().take_while(|at| is_row(&text[(*at).clone()]));
-    let rows: Vec<Vec<Range<usize>>> = below.map(|at| split(text, at)).collect();
-    let taken = rows.len() + 2;
-    let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
-    columns.resize(columns.len().max(widest), Align::Left);
-
-    let own = lines[taken - 1].end - head.start;
-    let repeated = rows.len().saturating_mul(head.len() + columns.len());
-    if repeated > REPEATED && repeated > own.saturating_mul(TIMES) {
-        return Some((Rows::Sparse, taken));
-    }
-    let heading = Look::BOLD;
     let table = Table {
         quote: None,
         indent,
         columns,
-        head: cells(text, head_cells, heading),
+        head: cells(text, head, Look::BOLD),
         rows: rows
             .into_iter()
             .map(|row| cells(text, row, Look::TEXT))
             .collect(),
     };
-    Some((Rows::Table(table), taken))
-}
-
-/// A row's cells, each without the spaces around it: between its `|`s,
-/// except one after a backslash or in code.
-fn split(text: &str, line: &Range<usize>) -> Vec<Range<usize>> {
-    table_row(text, line).unwrap_or_default()
-}
-
-/// What a cell of the row under the headings says: dashes, with a `:` at
-/// the side its column's words stand at.
-fn align(cell: &str) -> Option<Align> {
-    let (left, rest) = match cell.strip_prefix(':') {
-        Some(rest) => (true, rest),
-        None => (false, cell),
-    };
-    let (right, dashes) = match rest.strip_suffix(':') {
-        Some(dashes) => (true, dashes),
-        None => (false, rest),
-    };
-    let only_dashes = !dashes.is_empty() && dashes.bytes().all(|b| b == b'-');
-    only_dashes.then_some(match (left, right) {
-        (true, true) => Align::Center,
-        (false, true) => Align::Right,
-        _ => Align::Left,
-    })
+    Some((Rows::Table(table), parsed.taken))
 }
 
 /// What the cells at `all` say, in `look`.

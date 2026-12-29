@@ -37,6 +37,78 @@ fn drawn(text: &str) -> Vec<Range<usize>> {
 }
 
 #[test]
+fn a_fence_before_a_pipe_separator_routes_only_the_words_after_it() {
+    let text = "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63";
+    assert_eq!(
+        forge_text::mention_spans(text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>(),
+        ["lead"]
+    );
+    assert_eq!(
+        forge_text::card_spans(text)
+            .into_iter()
+            .map(|(_, card)| card)
+            .collect::<Vec<_>>(),
+        [63]
+    );
+    let blocks = read(text, Reply::Whole);
+    let [Block::Fence(fence), Block::Line(_)] = blocks.as_slice() else {
+        panic!("not a fence followed by words: {blocks:?}");
+    };
+    assert_eq!(
+        fence
+            .code
+            .iter()
+            .map(|at| &text[at.clone()])
+            .collect::<Vec<_>>(),
+        ["---|---", "@qa #62"]
+    );
+    for (at, _) in text.match_indices(['@', '#']) {
+        assert_eq!(
+            spans(text).iter().any(|range| range.contains(&at)),
+            drawn(text).iter().any(|range| range.contains(&at))
+        );
+    }
+}
+
+#[test]
+fn a_new_quote_ends_an_ordinary_table_before_its_literal_pipe_row() {
+    let text = "| A |\n|---|\n> | `x @qa #62` | @lead #63";
+    assert_eq!(
+        forge_text::mention_spans(text)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>(),
+        ["qa", "lead"]
+    );
+    assert_eq!(
+        forge_text::card_spans(text)
+            .into_iter()
+            .map(|(_, card)| card)
+            .collect::<Vec<_>>(),
+        [62, 63]
+    );
+    let blocks = read(text, Reply::Whole);
+    let [Block::Table(table), Block::Line(line)] = blocks.as_slice() else {
+        panic!("not a table followed by a quoted line: {blocks:?}");
+    };
+    assert!(table.rows.is_empty());
+    assert_eq!(line.quote.as_ref().unwrap().levels, 1);
+    assert_eq!(
+        super::tests::shown(text, &line.pieces),
+        "| `x @qa #62` | @lead #63"
+    );
+    for (at, _) in text.match_indices(['@', '#']) {
+        assert_eq!(
+            spans(text).iter().any(|range| range.contains(&at)),
+            drawn(text).iter().any(|range| range.contains(&at))
+        );
+    }
+}
+
+#[test]
 fn the_routing_reader_protects_exactly_the_code_drawn() {
     let mut checked = 0;
     let boundaries = [

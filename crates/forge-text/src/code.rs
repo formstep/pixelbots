@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-mod table;
+pub mod table;
 
 /// The columns a tab that starts a line takes.
 const TAB: usize = 4;
@@ -142,11 +142,14 @@ impl Quoted {
 /// Each code block includes its opening and closing lines. In code no name
 /// and no card's number counts (spec §6.2).
 pub fn spans(text: &str) -> Vec<Range<usize>> {
+    scan(text, &mut Lists::default())
+}
+
+fn scan(text: &str, lists: &mut Lists) -> Vec<Range<usize>> {
     let text = before_page_card(text);
     let mut spans = Vec::new();
     let mut block: Option<Block> = None;
     let mut next = 0;
-    let mut lists = Lists::default();
     let mut quoted = Quoted::default();
     let mut written_to = 0;
     let mut table_to = 0;
@@ -157,19 +160,27 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
         if at.start < table_to {
             continue;
         }
+        // An unquoted fence treats everything as code until its close. Do
+        // not resolve list placement per code line: a deeply nested opener
+        // can leave thousands of items on the retained stack.
+        if let Some(open) = &block
+            && open.levels == 0
+        {
+            if open.marks.closed_by(line) {
+                spans.push(open.from..at.end);
+                block = None;
+            }
+            continue;
+        }
         let (levels, words) = unquoted(line, lists.limit(line));
         let column = lists.column(line);
         let mut inner = quoted.at(levels, column);
         if let Some(open) = &block {
             // The outer list still follows indentation while a quoted
             // fence is open, including its continuation and closing lines.
-            if open.levels > 0 {
-                lists.line(line);
-            }
-            // Outside a quote, a `>` is code like the rest.
-            let its = if open.levels == 0 { line } else { words };
-            if open.levels == 0 || (open.levels == levels && open.column == column) {
-                if open.marks.closed_by(its) {
+            lists.line(line);
+            if open.levels == levels && open.column == column {
+                if open.marks.closed_by(words) {
                     spans.push(open.from..at.end);
                     block = None;
                 }
@@ -192,26 +203,27 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             || indent < lists.limit(line),
             |inner| indentation(words).1 < inner.limit(words),
         );
-        if readable
-            && let Some(table) = table::read(text, at.start, |row| {
-                let (depth, words) = unquoted(row, lists.limit(row));
-                (depth == levels && (levels == 0 || lists.column(row) == column))
-                    .then_some(if levels == 0 { row } else { words })
-            })
-        {
+        let mut row_start = at.start;
+        let rows = text[at.start..].split('\n').map_while(|row| {
+            let end = row_start + row.len();
+            row_start = end + 1;
+            let (depth, words) = unquoted(row, lists.limit(row));
+            (depth == levels && (levels == 0 || lists.column(row) == column))
+                .then_some(end - if levels == 0 { row.len() } else { words.len() }..end)
+        });
+        if readable && let Some(table) = table::read(text, rows) {
             lists.place(indent);
             if let Some(inner) = &mut inner {
                 inner.place(indentation(words).1);
             }
-            let cells = match table.rows {
-                table::Rows::Parsed(cells) => cells,
-                table::Rows::Literal => {
-                    written_to = table.end;
-                    continue;
+            match table.rows {
+                table::Rows::Parsed { head, rows, .. } => {
+                    table_to = table.end;
+                    let cells = head.into_iter().chain(rows.into_iter().flatten());
+                    spans.extend(cells.flat_map(|cell| cell_code(text, cell)));
                 }
-            };
-            table_to = table.end;
-            spans.extend(cells.into_iter().flat_map(|cell| cell_code(text, cell)));
+                table::Rows::Literal => written_to = table.end,
+            }
             continue;
         }
         // Even a quote dedented out of a list ends that list, including
@@ -257,28 +269,31 @@ pub fn comes_first(text: &str) -> bool {
 /// The list items a following quote can be set in under, as the drawing
 /// keeps them: each item's indentation and its hanging column.
 #[derive(Default)]
-struct Lists(Vec<(usize, usize)>);
+struct Lists(Vec<(usize, usize)>, #[cfg(test)] std::cell::Cell<usize>);
 
 impl Lists {
+    fn parent(&self, indent: usize) -> Option<usize> {
+        self.0
+            .iter()
+            .rev()
+            .find(|(at, _)| {
+                #[cfg(test)]
+                self.1.set(self.1.get() + 1);
+                *at < indent
+            })
+            .map(|(_, hang)| *hang)
+    }
+
     /// Where the line stands, including the item it goes on from.
     fn column(&self, line: &str) -> usize {
         let indent = indentation(line).1;
-        let hang = self
-            .0
-            .iter()
-            .rev()
-            .find(|(at, _)| *at < indent)
-            .map(|(_, hang)| *hang);
+        let hang = self.parent(indent);
         hang.filter(|hang| indent < hang + SET_IN).unwrap_or(indent)
     }
 
     fn limit(&self, line: &str) -> usize {
         let indent = indentation(line).1;
-        self.0
-            .iter()
-            .rev()
-            .find(|(at, _)| *at < indent)
-            .map_or(SET_IN, |(_, hang)| hang + SET_IN)
+        self.parent(indent).map_or(SET_IN, |hang| hang + SET_IN)
     }
 
     fn place(&mut self, indent: usize) {
@@ -731,6 +746,26 @@ mod tests {
             ("    a", &[]),
         ] {
             assert_eq!(code(text), codes, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_open_list_fence_never_rescans_its_stack_for_code_lines() {
+        for size in [1_000, 2_000, 20_000] {
+            let text = format!(
+                "{}~~~\n{}~~~\n@lead #63",
+                "- ".repeat(size),
+                "code\n".repeat(size)
+            );
+            let mut lists = Lists::default();
+            let spans = scan(&text, &mut lists);
+            let only = 0..text.find("\n@lead").unwrap();
+            assert_eq!(spans, [only]);
+            assert!(
+                lists.1.get() <= size * 4,
+                "{} list visits for {size} nested markers and code lines",
+                lists.1.get()
+            );
         }
     }
 

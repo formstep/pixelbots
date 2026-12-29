@@ -19,10 +19,11 @@ mod table;
 
 pub use brief::brief;
 pub use fence::Fence;
+pub use forge_text::code::table::Align;
 pub use gist::gist;
 pub use paragraphs::joined;
 pub use syntax::{Part, Reader as Syntax};
-pub use table::{Align, Table};
+pub use table::Table;
 
 use forge_text::code::{End, Marks, SET_IN, indentation, quotes};
 use inline::{Scope, Words};

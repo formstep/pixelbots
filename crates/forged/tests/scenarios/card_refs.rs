@@ -92,6 +92,30 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 }
 
 #[test]
+fn fence_precedence_and_quote_boundaries_keep_the_exact_recipients_and_cards() {
+    for (text, names, cards) in [
+        (
+            "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+            vec!["lead"],
+            vec![63],
+        ),
+        (
+            "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+            vec!["qa", "lead"],
+            vec![62, 63],
+        ),
+        (
+            "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
+            vec!["lead"],
+            vec![63],
+        ),
+    ] {
+        assert_eq!(forge_core::chat::mentions(text), names, "{text:?}");
+        assert_eq!(forge_core::chat::card_refs(text), cards, "{text:?}");
+    }
+}
+
+#[test]
 fn comment_covered_lines_update_list_position_without_opening_items() {
     for covered in ["-->", "ordinary\n  -->", "\n  -->", "- item\n  -->"] {
         let text = format!("1. item\n  <!--\n{covered}\n    > ```\n    > @qa #62\n@after");
