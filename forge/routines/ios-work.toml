@@ -1,0 +1,11 @@
+[routine]
+name = "ios-work"
+
+[trigger]
+on = "backlog"
+project = "forge"
+label = "auto-ios"
+
+[action]
+bot = "ios-developer"
+instruction = "Implement and test only the approved iOS card in its isolated copy. Keep commits local. No design changes without approval. Do not merge, publish or deploy. Use only the existing iPhone 18 Pro for an approved simulator test. Do not create devices, change the simulator configuration or disturb an active device. Ask before simulator work."

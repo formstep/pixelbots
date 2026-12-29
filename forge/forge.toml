@@ -51,3 +51,7 @@ never_paths = [
   # The rules the bots are reviewed against.
   "forge/skills/**",
 ]
+
+# This checkout serves the local dogfood factory. Only this Mac picks cards.
+[routines]
+host = "Onurs-MacBook-Pro-2"
