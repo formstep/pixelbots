@@ -196,6 +196,7 @@ impl Agent {
             start,
             system_prompt: &system,
             model: model.as_deref(),
+            effort: self.loaded.factory.forge.defaults.effort,
             message: &message,
         };
         seen.starting = Some(Starting::now());

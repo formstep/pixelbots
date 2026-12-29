@@ -109,6 +109,7 @@ minimum_forge_version = "0.1.0"
 
 [defaults]
 model = "sonnet"                    # optional: Claude Code's default if left out
+effort = "medium"                   # optional, the same: low | medium | high | xhigh | max
 
 [chat]
 default_bot = "po"                  # the factory's lead (§6.1); left out: the bot `lead`

@@ -45,6 +45,33 @@ pub struct FactorySection {
 pub struct Defaults {
     /// A model Claude Code knows, e.g. `sonnet`, `opus` or a full model id.
     pub model: Option<String>,
+    /// How hard the model thinks; without it, Claude Code's own default.
+    pub effort: Option<Effort>,
+}
+
+/// How hard a bot's model thinks in Claude Code. Only its own levels: the
+/// value goes on `claude`'s command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    /// Its name in `forge.toml` and in Claude Code.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
