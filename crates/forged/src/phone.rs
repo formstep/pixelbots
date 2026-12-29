@@ -25,7 +25,7 @@ use forge_proto::{
 use pairing::{AttemptId, NotOpen};
 use serving::Within;
 use starting::{Start, WontStart};
-use state::{Progress, Shared, State};
+use state::{Progress, Shared, State, errands};
 use std::sync::Arc;
 use tokio::sync::{oneshot, watch};
 
@@ -48,10 +48,9 @@ impl Phones {
     pub fn open(cfg: &DaemonConfig) -> Self {
         let name = cfg.here.name.as_deref().unwrap_or("Mac");
         let mac = name.strip_suffix(".local").unwrap_or(name).to_string();
-        let state = paired::Paired::open(&cfg.data_dir)
-            .map(|paired| State::new(cfg.secrets.clone(), paired, mac));
-        let clock = Arc::clone(&cfg.here.clock);
-        let shared = state.map(|state| Arc::new(Shared::new(state, clock)));
+        let state = paired::Paired::open(&cfg.data_dir).map(|paired| State::new(paired, mac));
+        let (secrets, clock) = (cfg.secrets.clone(), Arc::clone(&cfg.here.clock));
+        let shared = state.map(|state| Arc::new(Shared::new(state, secrets, clock)));
         Self {
             shared: shared.map_err(|why| {
                 tracing::error!("no phone is served: {why}");
@@ -76,9 +75,11 @@ impl Phones {
         let shared = self.shared()?;
         let relay = relay.map(str::parse).transpose().map_err(invalid)?;
         let typed = pass.map(pass::typed).transpose().map_err(invalid)?;
-        let is_typed = typed.is_some();
-        let may = shared.with(move |state, _| state.may_start(relay, is_typed));
+        let may = shared.with(move |state, _| state.may_start(relay));
         let relay = may.await.map_err(not_started)?;
+        if typed.is_none() {
+            shared.has_pass(&relay).await.map_err(not_started)?;
+        }
         link::is_a_relay(&relay).await.map_err(not_started)?;
         let (done, begun) = oneshot::channel();
         let start = Start { relay, typed, done };
@@ -160,8 +161,15 @@ async fn paired(mut progress: watch::Receiver<Progress>) -> Result<u32, RpcError
 pub async fn keep_connected(daemon: Arc<Daemon>) {
     if let Ok(shared) = &daemon.phones.shared {
         let (shared, within) = (Arc::clone(shared), daemon.phones.within);
-        link::keep(daemon, shared, within).await;
+        serve(daemon, shared, within).await;
     }
+}
+
+/// Neither waits for the other: a secret store that hangs doesn't hold up
+/// the connection.
+async fn serve(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Within) {
+    let errands = errands::run(Arc::clone(&shared));
+    tokio::join!(errands, link::keep(daemon, shared, within));
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]

@@ -45,6 +45,49 @@ impl Start {
     }
 }
 
+/// The pairings that are to be started, one after another.
+#[derive(Default)]
+pub(super) struct Starts {
+    /// It waits for its turn.
+    wanted: Option<Start>,
+    /// One had its turn and isn't open yet: the secret store has it, the
+    /// link, or `ready` or `taken`.
+    pub(super) is_under_way: bool,
+    /// Its way is there, for the link to go by.
+    pub(super) ready: Option<(Start, Way)>,
+    /// The relay took the pass that was typed for it, which is to be kept.
+    pub(super) taken: Option<(Start, Way)>,
+    /// The last phone was removed since it had its turn, and the keys in its
+    /// way with it.
+    pub(super) keys_gone: bool,
+}
+
+impl Starts {
+    /// `start` is next, in place of any that still waits.
+    pub(super) fn want(&mut self, start: Start) {
+        if let Some(before) = self.wanted.replace(start) {
+            before.refuse(WontStart::StillOpen);
+        }
+    }
+
+    pub(super) fn is_any(&self) -> bool {
+        self.wanted.is_some() || self.is_under_way
+    }
+
+    /// Whether one waits and nothing of the one before is left to do here.
+    pub(super) fn waits(&self) -> bool {
+        self.wanted.is_some() && !self.is_under_way
+    }
+
+    /// It's the turn of the one that waits.
+    pub(super) fn take_up(&mut self) -> Option<Start> {
+        let start = self.wanted.take()?;
+        self.is_under_way = true;
+        self.keys_gone = false;
+        Some(start)
+    }
+}
+
 /// An open pairing, for whoever started it.
 pub(super) struct Begun {
     pub(super) id: AttemptId,
@@ -82,6 +125,8 @@ pub(super) enum WontStart {
     NoId(#[from] KeyError),
     #[error("a pairing is still open; try again")]
     StillOpen,
+    #[error("the last phone was removed, and this Mac's keys with it; start again")]
+    KeysGone,
 }
 
 impl From<NotStarted> for WontStart {

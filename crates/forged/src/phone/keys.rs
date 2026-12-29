@@ -5,7 +5,7 @@
 //! pairing until the last phone is removed. The relay's pass isn't here: you
 //! type it. The store blocks, so call this off the async runtime.
 
-use super::paired::Paired;
+use super::paired::Phone;
 use crate::platform::secrets::{Store, StoreError};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -57,8 +57,8 @@ impl Keys {
 
     /// The keys to pair a phone with: those the `paired` ones know or, when
     /// there's none, new ones in place of any that were left (§4.7).
-    pub(super) fn for_pairing(store: &Store, paired: &Paired) -> Result<Self, Unusable> {
-        if !paired.phones().is_empty() {
+    pub(super) fn for_pairing(store: &Store, paired: &[Phone]) -> Result<Self, Unusable> {
+        if !paired.is_empty() {
             return Self::read(store);
         }
         let keys = Self {
@@ -74,8 +74,8 @@ impl Keys {
 }
 
 /// Delete the keys if no phone is paired any more; while one is, they stay.
-pub(super) fn forget_unused(store: &Store, paired: &Paired) -> Result<(), StoreError> {
-    if paired.phones().is_empty() {
+pub(super) fn forget_unused(store: &Store, paired: &[Phone]) -> Result<(), StoreError> {
+    if paired.is_empty() {
         forget(store)?;
     }
     Ok(())
@@ -91,7 +91,7 @@ fn forget(store: &Store) -> Result<(), StoreError> {
 /// for its test.
 #[cfg(test)]
 mod tests {
-    use super::super::paired::{Name, NewPhone};
+    use super::super::paired::{Name, NewPhone, Paired};
     use super::*;
     use crate::tools::command::given;
     use forge_core::ids::Slug;
@@ -136,7 +136,7 @@ mod tests {
         }
 
         fn for_pairing(&self) -> Result<Keys, Unusable> {
-            Keys::for_pairing(&self.store, &self.paired)
+            Keys::for_pairing(&self.store, self.paired.phones())
         }
 
         fn file(&self, account: &str) -> PathBuf {
@@ -237,12 +237,12 @@ mod tests {
     #[test]
     fn the_keys_go_with_the_last_phone_and_not_before() {
         let (mut mac, keys) = Mac::with_a_phone();
-        forget_unused(&mac.store, &mac.paired).unwrap();
+        forget_unused(&mac.store, mac.paired.phones()).unwrap();
         assert!(same(&keys, &Keys::read(&mac.store).unwrap()));
         mac.paired.remove(1).unwrap();
-        forget_unused(&mac.store, &mac.paired).unwrap();
+        forget_unused(&mac.store, mac.paired.phones()).unwrap();
         assert_eq!(mac.kept(), [None, None]);
-        forget_unused(&mac.store, &mac.paired).unwrap();
+        forget_unused(&mac.store, mac.paired.phones()).unwrap();
     }
 
     #[test]
@@ -252,7 +252,7 @@ mod tests {
             mac.paired.remove(1).unwrap();
             std::fs::remove_file(mac.file(stuck)).unwrap();
             std::fs::create_dir(mac.file(stuck)).unwrap();
-            forget_unused(&mac.store, &mac.paired).unwrap_err();
+            forget_unused(&mac.store, mac.paired.phones()).unwrap_err();
             assert_eq!(mac.store.get(other).unwrap(), None, "{other}");
         }
     }

@@ -1,6 +1,8 @@
 //! What the lock and the state do by themselves, with no link beside them.
 
 use super::*;
+use crate::phone::keys::Keys;
+use crate::phone::pass;
 use crate::phone::tests::with_phones;
 use forge_phone::keys::MacKey;
 use forge_phone::relay::{Hex, Pass, PlaceKey};
@@ -31,7 +33,15 @@ impl Clock for Told {
 
 fn state(home: &Path) -> State {
     let paired = Paired::open(home).unwrap();
-    State::new(Store::files(home), paired, "studio".into())
+    State::new(paired, "studio".into())
+}
+
+/// Run the errands there are, one after another, as the runner does.
+fn run_errands(state: &mut State, home: &Path) {
+    let store = Store::files(home);
+    while let Some(errand) = state.next_errand(at(0)) {
+        state.done(errand.run(&store), at(0));
+    }
 }
 
 /// Else a look that waited behind your yes would find the clock set back to
@@ -44,7 +54,9 @@ fn a_call_that_waited_for_the_lock_has_the_time_it_got_it_at() {
         ms: AtomicI64::new(1_000),
         read,
     });
-    let shared = Shared::new(state(home.path()), Arc::clone(&clock) as Arc<dyn Clock>);
+    let store = Store::files(home.path());
+    let clocks = Arc::clone(&clock) as Arc<dyn Clock>;
+    let shared = Shared::new(state(home.path()), store, clocks);
     let shared = Arc::new(shared);
     let waited = shared.locked(|_, _| {
         was_read.recv().expect("this call's own");
@@ -236,12 +248,59 @@ fn without_a_pass_nothing_connects() {
     let mut fresh = state(home.path());
     let (start, begins) = start(None);
     fresh.ask_for(start);
-    assert!(fresh.next_start(at(0)).is_none());
+    run_errands(&mut fresh, home.path());
+    assert!(fresh.take_ready().is_none());
     assert_eq!(not_begun(begins), needs);
 
     with_phones(home.path(), "relay.example", 1);
     let mut paired = state(home.path());
-    pass::forget(&paired.store).unwrap();
+    pass::forget(&Store::files(home.path())).unwrap();
+    assert!(matches!(paired.way(), Ok(None)), "it's looked up first");
+    run_errands(&mut paired, home.path());
     let refused = paired.way().err().expect("no way there");
     assert_eq!(refused.to_string(), needs);
+}
+
+/// Its digits would be made of a key the Mac has no more.
+#[test]
+fn a_pairing_isnt_opened_with_keys_that_went_meanwhile() {
+    for goes in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        with_phones(home.path(), "relay.example", 1);
+        let mut state = state(home.path());
+        let (start, begins) = start(None);
+        state.ask_for(start);
+        run_errands(&mut state, home.path());
+        let (start, way) = state.take_ready().expect("its way is there");
+        if goes {
+            state.removed_now(1, at(0));
+            run_errands(&mut state, home.path());
+            Keys::read(&Store::files(home.path())).expect("not deleted under it");
+        }
+        state.begin(start, way, at(0));
+        if goes {
+            run_errands(&mut state, home.path());
+            let gone = "the last phone was removed, and this Mac's keys with it; start again";
+            assert_eq!(not_begun(begins), gone);
+            Keys::read(&Store::files(home.path())).unwrap_err();
+        } else {
+            begins.blocking_recv().unwrap().expect("it's open");
+        }
+    }
+}
+
+/// What nobody needs is gone by the time you hear that no pairing came of it.
+#[test]
+fn that_no_pairing_came_is_said_once_the_keys_are_gone() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = state(home.path());
+    let (start, mut begins) = start(Some(way().pass));
+    state.ask_for(start);
+    run_errands(&mut state, home.path());
+    let (start, _) = state.take_ready().expect("its way is there");
+    state.failed(start, WontStart::PassRefused(relay()));
+    assert!(begins.try_recv().is_err(), "the keys are still there");
+    run_errands(&mut state, home.path());
+    Keys::read(&Store::files(home.path())).unwrap_err();
+    assert_eq!(not_begun(begins), "relay.example refused the pass");
 }

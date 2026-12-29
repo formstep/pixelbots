@@ -4,7 +4,6 @@
 //! The Mac's clock stands still until a test moves it, so the 2, 30 and 120
 //! seconds pass when a test says so.
 
-use super::link;
 use super::paired::{Name, NewPhone, Paired};
 use super::pairing::AttemptId;
 use super::serving::Within;
@@ -38,6 +37,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 mod away;
+mod side_by_side;
 
 const PASS: Pass = Pass(Hex([0xa1; 32]));
 const OVER: &str = "this pairing is over";
@@ -202,7 +202,11 @@ async fn boot(
     };
     let daemon = Daemon::start(cfg).await.unwrap();
     let keeping = match &daemon.phones.shared {
-        Ok(shared) => tokio::spawn(link::keep(Arc::clone(&daemon), Arc::clone(shared), within)),
+        Ok(shared) => tokio::spawn(super::serve(
+            Arc::clone(&daemon),
+            Arc::clone(shared),
+            within,
+        )),
         Err(_) => tokio::spawn(async {}),
     };
     (daemon, keeping)
@@ -279,7 +283,7 @@ pub(super) fn with_phones(home: &Path, relay: &str, count: u8) {
     let mut paired = Paired::open(home).unwrap();
     let now = "2026-12-24T10:20:00Z".parse().unwrap();
     let store = Store::files(home);
-    super::keys::Keys::for_pairing(&store, &paired).unwrap();
+    super::keys::Keys::for_pairing(&store, paired.phones()).unwrap();
     super::pass::keep(&store, &relay, &PASS).unwrap();
     for door in 1..=count {
         let phone = NewPhone {

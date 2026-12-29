@@ -1,0 +1,188 @@
+//! What the phones need of the secret store, done beside the lock and never
+//! under it: a Keychain that hangs, as when it asks you something, holds up
+//! what waits for that secret, and no phone and no channel.
+//!
+//! [`State`] says what's to do. One runner does it, one thing after another,
+//! so no key is made while the ones before are deleted.
+
+use super::{Lookup, Shared, State, blocking};
+use crate::phone::keys::{self, Keys};
+use crate::phone::paired::Phone;
+use crate::phone::pass;
+use crate::phone::starting::{Start, Way, WontStart};
+use crate::platform::secrets::Store;
+use forge_phone::relay::RelayAddress;
+use jiff::Timestamp;
+use std::sync::Arc;
+
+/// One thing to do at the secret store. The phones are those paired when it
+/// was given out.
+pub(in crate::phone) enum Errand {
+    /// Get the way for a pairing, with new keys for a first phone.
+    Prepare(Start, Vec<Phone>),
+    /// Keep the pass that was typed for a pairing.
+    KeepPass(Start, Way),
+    /// Get the paired phones' way.
+    LookUp(RelayAddress),
+    /// No phone is paired, and no pairing open: delete the keys.
+    ForgetKeys(Vec<Phone>),
+}
+
+/// What came of an [`Errand`].
+pub(in crate::phone) enum Done {
+    Prepared(Start, Result<Way, WontStart>),
+    PassKept(Start, Result<Way, WontStart>),
+    LookedUp(Result<Way, WontStart>),
+    KeysForgotten,
+}
+
+impl Errand {
+    pub(in crate::phone) fn run(self, store: &Store) -> Done {
+        match self {
+            Self::Prepare(start, phones) => {
+                let way = prepare(store, &start, &phones);
+                Done::Prepared(start, way)
+            }
+            Self::KeepPass(start, way) => {
+                let kept = pass::keep(store, &way.relay, &way.pass);
+                Done::PassKept(start, kept.map(|()| way).map_err(WontStart::from))
+            }
+            Self::LookUp(relay) => Done::LookedUp(look_up(store, relay)),
+            Self::ForgetKeys(phones) => {
+                if let Err(why) = keys::forget_unused(store, &phones) {
+                    tracing::warn!("this Mac's keys for its phones can't be deleted: {why}");
+                }
+                Done::KeysForgotten
+            }
+        }
+    }
+}
+
+fn prepare(store: &Store, start: &Start, phones: &[Phone]) -> Result<Way, WontStart> {
+    let pass = start.typed.map_or_else(|| kept(store, &start.relay), Ok)?;
+    Ok(Way {
+        relay: start.relay.clone(),
+        pass,
+        keys: Keys::for_pairing(store, phones)?,
+    })
+}
+
+fn look_up(store: &Store, relay: RelayAddress) -> Result<Way, WontStart> {
+    let pass = kept(store, &relay)?;
+    let keys = Keys::read(store)?;
+    Ok(Way { relay, pass, keys })
+}
+
+fn kept(store: &Store, relay: &RelayAddress) -> Result<forge_phone::relay::Pass, WontStart> {
+    pass::read(store, relay)?.ok_or_else(|| WontStart::NeedsPass(relay.clone()))
+}
+
+/// Do what there's to do, until forged stops.
+pub(in crate::phone) async fn run(shared: Arc<Shared>) {
+    loop {
+        let Some(errand) = shared.with(State::next_errand).await else {
+            shared.errands.notified().await;
+            continue;
+        };
+        let store = shared.store.clone();
+        let done = blocking(move || errand.run(&store)).await;
+        shared.with(move |state, now| state.done(done, now)).await;
+    }
+}
+
+impl Shared {
+    /// Whether a pass is kept for `relay`, before anything is sent there.
+    pub(in crate::phone) async fn has_pass(&self, relay: &RelayAddress) -> Result<(), WontStart> {
+        let (store, relay) = (self.store.clone(), relay.clone());
+        blocking(move || kept(&store, &relay).map(drop)).await
+    }
+}
+
+/// What's said once the keys are gone that nobody needs any more.
+pub(super) enum Word {
+    /// No pairing came of this.
+    Refused(Start, WontStart),
+    /// The open one is over, for this reason.
+    Over(String),
+}
+
+impl State {
+    /// Whether [`Self::next_errand`] has one.
+    pub(super) fn has_errand(&self) -> bool {
+        let may_start = self.starts.waits() && !self.pairing.is_only_delivering();
+        let is_asked = matches!(self.lookup, Lookup::Asked);
+        may_start || is_asked || self.starts.taken.is_some() || self.has_keys_to_forget()
+    }
+
+    /// What's to do at the secret store next.
+    pub(in crate::phone) fn next_errand(&mut self, now: Timestamp) -> Option<Errand> {
+        if let Some((start, way)) = self.starts.taken.take() {
+            return Some(Errand::KeepPass(start, way));
+        }
+        let phones = |state: &Self| state.paired.phones().to_vec();
+        if self.has_keys_to_forget() {
+            self.may_have_keys = false;
+            return Some(Errand::ForgetKeys(phones(self)));
+        }
+        if let Some(start) = self.next_start(now) {
+            self.may_have_keys = true;
+            return Some(Errand::Prepare(start, phones(self)));
+        }
+        if !matches!(self.lookup, Lookup::Asked) {
+            return None;
+        }
+        let relay = self.paired.relay().cloned();
+        if relay.is_none() {
+            self.lookup = Lookup::Idle;
+        }
+        relay.map(Errand::LookUp)
+    }
+
+    pub(in crate::phone) fn done(&mut self, done: Done, now: Timestamp) {
+        match done {
+            Done::Prepared(start, Ok(way)) => self.starts.ready = Some((start, way)),
+            Done::PassKept(start, Ok(way)) => self.open_up(start, way, now),
+            Done::Prepared(start, Err(why)) | Done::PassKept(start, Err(why)) => {
+                self.failed(start, why);
+            }
+            Done::LookedUp(way) => {
+                self.lookup = Lookup::Idle;
+                match way {
+                    // The last phone may have gone meanwhile.
+                    Ok(way) if !self.doors().is_empty() => self.way = Some(way),
+                    Ok(_) => {}
+                    Err(why) => self.lookup = Lookup::Failed(why),
+                }
+            }
+            Done::KeysForgotten => {}
+        }
+        self.speak();
+    }
+
+    /// Without a paired phone, and with no pairing open or on its way, the
+    /// Mac has no keys.
+    fn has_keys_to_forget(&self) -> bool {
+        self.may_have_keys
+            && self.paired.phones().is_empty()
+            && !self.starts.is_under_way
+            && self.doors().is_empty()
+    }
+
+    /// Say `word`, but not before the keys are gone.
+    pub(super) fn say(&mut self, word: Word) {
+        self.words.push(word);
+        self.speak();
+    }
+
+    fn speak(&mut self) {
+        if self.has_keys_to_forget() {
+            return;
+        }
+        for word in std::mem::take(&mut self.words) {
+            match word {
+                Word::Refused(start, why) => start.refuse(why),
+                Word::Over(why) => self.tell(super::Progress::Over(why)),
+            }
+        }
+    }
+}

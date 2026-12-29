@@ -118,7 +118,7 @@ impl Near {
         let now = "2026-12-24T10:20:00Z".parse().unwrap();
         paired.add(&relay.named(), new, now).unwrap();
         paired.saw(1, now).unwrap();
-        let state = State::new(Store::files(home.path()), paired, "studio".into());
+        let state = State::new(paired, "studio".into());
         let way = Way {
             relay: relay.named(),
             pass,
@@ -126,7 +126,8 @@ impl Near {
         };
         let linked = MacLink::connect(&way.relay, END, &way.pass, &way.keys.place).await;
         let mac = way.keys.mac.public_key().hash();
-        let shared = Arc::new(Shared::new(state, Arc::new(Still)));
+        let store = Store::files(home.path());
+        let shared = Arc::new(Shared::new(state, store, Arc::new(Still)));
         let daemon = Daemon::start(config(home.path())).await.unwrap();
         let within = Within::default();
         let connection = Connection::new(way, linked.unwrap(), shared, daemon, within);
@@ -255,6 +256,8 @@ async fn a_channel_isnt_served_once_its_door_is_closed() {
         answers: Vec::new(),
         paired: Vec::new(),
         starts: false,
+        is_ready: false,
+        is_looked_up: false,
         until: None,
     };
     near.connection.heed(look(vec![DOOR])).await;

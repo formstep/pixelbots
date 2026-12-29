@@ -1,19 +1,20 @@
-//! The open pairing, the paired phones and the Mac's keys behind one lock,
-//! and what follows from each thing that happens to them
-//! (docs/spec-relay.md §4.5): who's told, which phone is removed again,
-//! which doors the relay is to open.
+//! The open pairing and the paired phones behind one lock, and what follows
+//! from each thing that happens to them (docs/spec-relay.md §4.5): who's
+//! told, which phone is removed again, which doors the relay is to open.
 //!
-//! No phone is removed and no key made between a question and its answer.
-//! Much of it blocks on the disk or the secret store, so all of it runs off
-//! the async runtime ([`Shared::with`]). The socket is `link`'s.
+//! No phone is removed between a question and its answer. Some of it blocks
+//! on the disk, so all of it runs off the async runtime ([`Shared::with`]).
+//! The Mac's keys and the relay's pass are fetched and kept by [`errands`],
+//! never with the lock held. The socket is `link`'s.
+
+pub(super) mod errands;
 
 use super::away::Away;
-use super::keys::{self, Keys};
 use super::paired::{Paired, Refused};
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
-use super::pass;
-use super::starting::{Begun, Start, Way, WontStart};
+use super::starting::{Begun, Start, Starts, Way, WontStart};
 use crate::platform::secrets::Store;
+use errands::Word;
 use forge_core::Clock;
 use forge_phone::keys::{KeyError, PublicKey, Signs as _};
 use forge_phone::pairing::{PairingCode, PairingSecret};
@@ -31,16 +32,22 @@ const TRIED_AGAIN: SignedDuration = SignedDuration::from_secs(1);
 pub(super) struct Shared {
     state: Mutex<State>,
     clock: Arc<dyn Clock>,
+    /// For the [`errands`] alone: nothing done with the lock held asks it.
+    store: Store,
     /// Something changed that the link has to look at.
     pub(super) changed: Notify,
+    /// There's an errand.
+    errands: Notify,
 }
 
 impl Shared {
-    pub(super) fn new(state: State, clock: Arc<dyn Clock>) -> Self {
+    pub(super) fn new(state: State, store: Store, clock: Arc<dyn Clock>) -> Self {
         Self {
             state: Mutex::new(state),
             clock,
+            store,
             changed: Notify::new(),
+            errands: Notify::new(),
         }
     }
 
@@ -53,7 +60,7 @@ impl Shared {
     ) -> T {
         let shared = Arc::clone(self);
         blocking(move || {
-            let (done, is_changed) = shared.locked(|state, now| {
+            let (done, is_changed) = shared.act(|state, now| {
                 let before = state.for_the_link();
                 let done = what(state, now);
                 (done, state.for_the_link() != before)
@@ -69,7 +76,19 @@ impl Shared {
     /// What the link has to do now.
     pub(super) async fn look(self: &Arc<Self>) -> Look {
         let shared = Arc::clone(self);
-        blocking(move || shared.locked(State::look)).await
+        blocking(move || shared.act(State::look)).await
+    }
+
+    /// Do `what` with the lock held, and have an errand run if there's one.
+    fn act<T>(&self, what: impl FnOnce(&mut State, Timestamp) -> T) -> T {
+        let (done, has_errand) = self.locked(|state, now| {
+            let done = what(state, now);
+            (done, state.has_errand())
+        });
+        if has_errand {
+            self.errands.notify_one();
+        }
+        done
     }
 
     fn locked<T>(&self, what: impl FnOnce(&mut State, Timestamp) -> T) -> T {
@@ -147,19 +166,35 @@ pub(super) struct Look {
     pub(super) paired: Vec<u32>,
     /// Somebody wants to start a pairing.
     pub(super) starts: bool,
+    /// The way for it is there: see [`State::take_ready`].
+    pub(super) is_ready: bool,
+    /// The paired phones' way is being looked up: see [`State::way`].
+    pub(super) is_looked_up: bool,
     /// When to look again at the latest.
     pub(super) until: Option<Timestamp>,
 }
 
+/// How it stands with looking up the paired phones' way.
+enum Lookup {
+    Idle,
+    Asked,
+    /// Not said to the link yet.
+    Failed(WontStart),
+}
+
 pub(super) struct State {
-    store: Store,
     /// This Mac's name, as a phone shows it.
     mac: String,
     paired: Paired,
     pairing: Pairing,
     open: Option<Open>,
-    start: Option<Start>,
+    starts: Starts,
     way: Option<Way>,
+    lookup: Lookup,
+    /// The secret store may hold the Mac's keys.
+    may_have_keys: bool,
+    /// What's said once nothing is left to forget.
+    words: Vec<Word>,
     /// What the pairing's channels are still to be answered.
     answers: Vec<Answer>,
     /// The phones that are paired since the last [`Self::look`].
@@ -168,16 +203,18 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn new(store: Store, paired: Paired, mac: String) -> Self {
+    pub(super) fn new(paired: Paired, mac: String) -> Self {
         Self {
             away: Away::of(&paired),
-            store,
+            may_have_keys: !paired.phones().is_empty(),
             mac,
             paired,
             pairing: Pairing::default(),
             open: None,
-            start: None,
+            starts: Starts::default(),
             way: None,
+            lookup: Lookup::Idle,
+            words: Vec::new(),
             answers: Vec::new(),
             new: Vec::new(),
         }
@@ -187,34 +224,25 @@ impl State {
 
     /// The relay a pairing would go through, if one could start now. It's
     /// asked before anything is sent anywhere.
-    pub(super) fn may_start(
-        &self,
-        relay: Option<RelayAddress>,
-        is_typed: bool,
-    ) -> Result<RelayAddress, WontStart> {
+    pub(super) fn may_start(&self, relay: Option<RelayAddress>) -> Result<RelayAddress, WontStart> {
         let relay = relay.or_else(|| self.paired.relay().cloned());
         let relay = relay.ok_or(WontStart::NoRelay)?;
         self.paired.room(&relay)?;
-        if !is_typed && pass::read(&self.store, &relay)?.is_none() {
-            return Err(WontStart::NeedsPass(relay));
-        }
         Ok(relay)
     }
 
-    /// Have the link start this pairing, in place of any that waits for that.
+    /// Start this pairing next, in place of any that waits for that.
     pub(super) fn ask_for(&mut self, start: Start) {
-        if let Some(before) = self.start.replace(start) {
-            before.refuse(WontStart::StillOpen);
-        }
+        self.starts.want(start);
     }
 
-    /// The pairing to start now, and the way to the relay for it. The one
-    /// before is over then, and a phone of it that didn't come back is
-    /// removed. `None`: there's none, or an answer of the one before is
-    /// still on its way to its phone.
-    pub(super) fn next_start(&mut self, now: Timestamp) -> Option<(Start, Way)> {
+    /// The pairing to start now. The one before is over then, and a phone of
+    /// it that didn't come back is removed. `None`: there's none, one is
+    /// being started, or an answer of the one before is still on its way to
+    /// its phone.
+    pub(super) fn next_start(&mut self, now: Timestamp) -> Option<Start> {
         self.tick(now);
-        if self.start.is_none() || self.pairing.is_only_delivering() {
+        if !self.starts.waits() || self.pairing.is_only_delivering() {
             return None;
         }
         if let Some(open) = &self.open
@@ -225,34 +253,40 @@ impl State {
         // A phone from before a restart is one of the pairing before, too.
         self.away.give_up_unseen();
         self.remove_leaving(now);
-        let start = self.start.take()?;
-        match self.way_for(&start) {
-            Ok(way) => Some((start, way)),
-            Err(why) => {
-                self.failed(start, why);
-                None
-            }
-        }
-    }
-
-    fn way_for(&self, start: &Start) -> Result<Way, WontStart> {
-        if self.away.is_any_leaving() {
-            return Err(WontStart::StillThere);
-        }
+        let start = self.starts.take_up()?;
         // Before a pass is kept: the paired phones need theirs.
-        self.paired.room(&start.relay)?;
-        let kept = || pass::read(&self.store, &start.relay);
-        let pass = start.typed.map_or_else(kept, |pass| Ok(Some(pass)))?;
-        Ok(Way {
-            relay: start.relay.clone(),
-            pass: pass.ok_or_else(|| WontStart::NeedsPass(start.relay.clone()))?,
-            keys: Keys::for_pairing(&self.store, &self.paired)?,
-        })
+        let has_room = self.paired.room(&start.relay).map_err(WontStart::from);
+        let why = match has_room {
+            _ if self.away.is_any_leaving() => WontStart::StillThere,
+            Ok(()) => return Some(start),
+            Err(why) => why,
+        };
+        self.failed(start, why);
+        None
     }
 
-    /// The relay took `way`: open the pairing and give its code.
+    /// The pairing whose way is there, for the link to go by.
+    pub(super) fn take_ready(&mut self) -> Option<(Start, Way)> {
+        self.starts.ready.take()
+    }
+
+    /// The relay took `way`: open the pairing and give its code. A pass that
+    /// was typed for it is kept first.
     pub(super) fn begin(&mut self, start: Start, way: Way, now: Timestamp) {
-        match self.begun(&start, way, now) {
+        if start.typed.is_some() {
+            self.starts.taken = Some((start, way));
+        } else {
+            self.open_up(start, way, now);
+        }
+    }
+
+    fn open_up(&mut self, start: Start, way: Way, now: Timestamp) {
+        // Its keys went with the last phone: the next ones are others.
+        if self.starts.keys_gone {
+            return self.failed(start, WontStart::KeysGone);
+        }
+        self.starts.is_under_way = false;
+        match self.begun(way, now) {
             Ok(begun) => {
                 let id = begun.id;
                 // Nobody has the code then.
@@ -266,10 +300,7 @@ impl State {
         }
     }
 
-    fn begun(&mut self, start: &Start, way: Way, now: Timestamp) -> Result<Begun, WontStart> {
-        if let Some(typed) = &start.typed {
-            pass::keep(&self.store, &way.relay, typed)?;
-        }
+    fn begun(&mut self, way: Way, now: Timestamp) -> Result<Begun, WontStart> {
         let (id, secret) = (AttemptId::generate()?, PairingSecret::generate()?);
         let mac = way.keys.mac.public_key();
         let relay = way.relay.clone();
@@ -293,8 +324,8 @@ impl State {
 
     /// No pairing came of `start`.
     pub(super) fn failed(&mut self, start: Start, why: WontStart) {
-        self.forget_unused();
-        start.refuse(why);
+        self.starts.is_under_way = false;
+        self.say(Word::Refused(start, why));
     }
 
     // ------------------------------------------------------ yours to call
@@ -356,18 +387,15 @@ impl State {
 
     // ------------------------------------------------------- the link's
 
-    /// The way to the relay, while some door is to be open there.
+    /// The way to the relay, while some door is to be open there. `None`:
+    /// none is, or it's looked up first, and the link rung once it's there.
     pub(super) fn way(&mut self) -> Result<Option<Way>, WontStart> {
-        if self.way.is_none()
-            && !self.doors().is_empty()
-            && let Some(relay) = self.paired.relay()
-        {
-            let pass = pass::read(&self.store, relay)?;
-            self.way = Some(Way {
-                relay: relay.clone(),
-                pass: pass.ok_or_else(|| WontStart::NeedsPass(relay.clone()))?,
-                keys: Keys::read(&self.store)?,
-            });
+        if self.way.is_none() && !self.doors().is_empty() {
+            let before = std::mem::replace(&mut self.lookup, Lookup::Asked);
+            if let Lookup::Failed(why) = before {
+                self.lookup = Lookup::Idle;
+                return Err(why);
+            }
         }
         Ok(self.way.clone())
     }
@@ -375,8 +403,8 @@ impl State {
     fn look(&mut self, now: Timestamp) -> Look {
         self.tick(now);
         let doors = self.doors();
-        if doors.is_empty() && self.way.take().is_some() {
-            self.forget_unused();
+        if doors.is_empty() {
+            self.way = None;
         }
         let retry = self.away.is_any_leaving();
         let retry = retry.then(|| now.checked_add(TRIED_AGAIN).ok());
@@ -389,7 +417,9 @@ impl State {
                 .map(|answer| (answer.ch, self.response(answer)))
                 .collect(),
             paired: std::mem::take(&mut self.new),
-            starts: self.start.is_some(),
+            starts: self.starts.is_any(),
+            is_ready: self.starts.ready.is_some(),
+            is_looked_up: matches!(self.lookup, Lookup::Asked),
         }
     }
 
@@ -401,7 +431,8 @@ impl State {
             self.doors(),
             self.answers.len(),
             self.new.len(),
-            self.start.is_some(),
+            (self.starts.is_any(), self.starts.ready.is_some()),
+            matches!(self.lookup, Lookup::Asked),
             self.until(),
         )
     }
@@ -455,6 +486,13 @@ impl State {
     /// can.
     pub(super) fn doors_are_open(&mut self, now: Timestamp) {
         self.away.doors_are_open(now);
+    }
+
+    /// Remove phone `number` now, as a phone that didn't come back is.
+    #[cfg(test)]
+    pub(super) fn removed_now(&mut self, number: u32, now: Timestamp) {
+        self.away.didnt_come_back(number);
+        self.remove_leaving(now);
     }
 
     /// Whether phone `number` has its 30 seconds now, after a restart.
@@ -589,17 +627,12 @@ impl State {
             let is_told = self.away.removed(number);
             let step = self.pairing.removed(number, &self.paired, now);
             self.after(step);
-            self.forget_unused();
-            if is_told {
-                self.tell(Progress::Over(Over::NotBack(number).to_string()));
+            if self.paired.phones().is_empty() {
+                self.starts.keys_gone = self.starts.is_under_way;
             }
-        }
-    }
-
-    /// Without a paired phone, and with no pairing open, the Mac has no keys.
-    fn forget_unused(&self) {
-        if let Err(why) = keys::forget_unused(&self.store, &self.paired) {
-            tracing::warn!("this Mac's keys for its phones can't be deleted: {why}");
+            if is_told {
+                self.say(Word::Over(Over::NotBack(number).to_string()));
+            }
         }
     }
 }

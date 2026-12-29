@@ -70,16 +70,15 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Withi
         } else {
             let look = shared.look().await;
             tell_you(&daemon, &look);
-            if look.starts {
-                starting = shared.with(State::next_start).await;
-            }
-            if starting.is_some() {
+            if look.is_ready {
+                starting = shared.with(|state, _| state.take_ready()).await;
                 continue;
             }
+            let may_connect = !look.doors.is_empty() && !look.is_looked_up;
             tokio::select! {
                 () = shared.changed.notified() => None,
                 () = sleep_until(look_again(&shared, look.until)) => None,
-                () = sleep_until(again.at), if !look.doors.is_empty() => {
+                () = sleep_until(again.at), if may_connect => {
                     match shared.with(|state, _| state.way()).await {
                         Ok(way) => way.map(|way| (None, way)),
                         Err(why) => {
@@ -287,9 +286,10 @@ impl Connection {
                 looks = look_again(&self.shared, look.until);
                 is_wanted = look.starts || !look.doors.is_empty();
                 tell_you(&self.daemon, &look);
-                let starts = look.starts;
+                let is_ready = look.is_ready;
                 self.heed(look).await;
-                if starts && let Some((start, way)) = self.shared.with(State::next_start).await {
+                let ready = |state: &mut State, _| state.take_ready();
+                if is_ready && let Some((start, way)) = self.shared.with(ready).await {
                     if way != self.way {
                         self.link.close().await;
                         return Ended::Starts(start, Box::new(way));
