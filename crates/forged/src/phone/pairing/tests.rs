@@ -75,6 +75,7 @@ impl Mac {
         seconds: i64,
     ) -> Result<(), NotStarted> {
         let (id, secret) = (AttemptId::generate().unwrap(), PairingSecret::new(secret));
+        let relay = relay.clone();
         self.pairing
             .start(id, secret, self.key, relay, &self.paired, at(seconds))?;
         self.id = id;
@@ -154,8 +155,8 @@ impl Mac {
     }
 
     fn yes_to(&mut self, id: AttemptId, seconds: i64) -> Result<Step, NotOpen> {
-        self.pairing.yes(id, NEW_DOOR, at(seconds), |new| {
-            self.paired.add(&relay(), new, at(seconds))
+        self.pairing.yes(id, NEW_DOOR, at(seconds), |relay, new| {
+            self.paired.add(relay, new, at(seconds))
         })
     }
 
@@ -417,12 +418,25 @@ fn another_relay_is_refused_before_a_code_is_made() {
     mac.start_at(&other, SECRET, 3).unwrap();
 }
 
+/// With no phone paired yet, `Paired::add` would take any relay.
+#[test]
+fn a_phone_is_kept_with_the_relay_its_pairing_started_with() {
+    let other: RelayAddress = "other.example".parse().unwrap();
+    let mut mac = Mac::with_phones(0);
+    mac.start_at(&other, SECRET, 0).unwrap();
+    let phone = Phone::new();
+    mac.opened(1, door(), 1).unwrap();
+    nothing(&mac.line(1, &phone.hello(), &phone, 1));
+    mac.yes(2).answer.unwrap().said.unwrap();
+    assert_eq!(mac.paired.relay(), Some(&other));
+}
+
 /// Its keys are another phone's, say: it's told, and nobody is paired.
 #[test]
 fn a_phone_that_cant_be_kept_isnt_paired() {
     let (mut mac, _) = Mac::asking(1);
-    let step = mac.pairing.yes(mac.id, Hex([1; 16]), at(20), |new| {
-        mac.paired.add(&relay(), new, at(20))
+    let step = mac.pairing.yes(mac.id, Hex([1; 16]), at(20), |relay, new| {
+        mac.paired.add(relay, new, at(20))
     });
     let step = step.unwrap();
     assert!(matches!(step.over, Some(Over::NotKept(Refused::Used))));

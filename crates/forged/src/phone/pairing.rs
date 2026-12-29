@@ -188,6 +188,8 @@ struct Attempt {
     secret: PairingSecret,
     /// The Mac's key, which the digits are made of.
     mac: PublicKey,
+    /// The one the code names, and the phone is kept with.
+    relay: RelayAddress,
     good: Wait,
     stage: Stage,
 }
@@ -274,18 +276,19 @@ impl Pairing {
         id: AttemptId,
         secret: PairingSecret,
         mac: PublicKey,
-        relay: &RelayAddress,
+        relay: RelayAddress,
         paired: &Paired,
         now: Timestamp,
     ) -> Result<(), NotStarted> {
         if let Some(open) = &self.attempt {
             return Err(NotStarted::Open(open.id));
         }
-        paired.room(relay)?;
+        paired.room(&relay)?;
         self.attempt = Some(Attempt {
             id,
             secret,
             mac,
+            relay,
             good: Wait {
                 from: now,
                 most: GOOD_FOR,
@@ -418,14 +421,15 @@ impl Pairing {
     }
 
     /// You said yes to the phone that asks in the pairing `id`. `keep`
-    /// writes it down, with `door` as its own, and gives its number; it's
-    /// called only while that phone still waits.
+    /// writes it down with the relay its pairing started with and `door` as
+    /// its own, and gives its number; it's called only while that phone
+    /// still waits.
     pub(super) fn yes(
         &mut self,
         id: AttemptId,
         door: Id,
         now: Timestamp,
-        keep: impl FnOnce(NewPhone) -> Result<u32, Refused>,
+        keep: impl FnOnce(&RelayAddress, NewPhone) -> Result<u32, Refused>,
     ) -> Result<Step, NotOpen> {
         let its = self.attempt.as_mut().filter(|attempt| attempt.id == id);
         let attempt = its.ok_or(NotOpen)?;
@@ -436,12 +440,13 @@ impl Pairing {
             return Ok(Step::default());
         };
         let (ch, hello) = (by.ch, Some(asks.id));
-        let kept = keep(NewPhone {
+        let new = NewPhone {
             name: asks.name.clone(),
             key: asks.key,
             answer_key: asks.answer_key,
             door,
-        });
+        };
+        let kept = keep(&attempt.relay, new);
         let (said, over) = match kept {
             Ok(number) => {
                 let door = door.to_string();

@@ -290,7 +290,8 @@ open. Nothing calls it yet.
   a late timer lets nothing through. It's the wall clock, as that goes on while the Mac
   sleeps; a clock set back to before a wait began ends the wait.
 - **One line** from a phone. A channel that leaves before it said anything uses nothing up.
-- **Your yes** calls `keep` only while that phone still waits. The number and the door are
+- **Your yes** calls `keep` only while that phone still waits, with the relay the pairing
+  started with, so nobody supplies it a second time. The number and the door are
   in its answer; the pairing is done when the phone is back by its own door, within 30
   seconds, and otherwise says to remove it.
 - **The answer first, then the door:** the pairing door stays open until its channel is
@@ -369,6 +370,7 @@ restored:
 |---|---|
 | The gate of `phone/calls.rs` doesn't use the pairing up | `a_line_after_the_hello_ends_the_pairing_before_your_yes` |
 | A line of any channel counts while one asks | `nobody_else_comes_in_once_a_hello_was_read` |
+| `yes` keeps the phone with another relay than the pairing's | `a_phone_is_kept_with_the_relay_its_pairing_started_with` |
 
 ## Remaining R3 work and coordination
 
