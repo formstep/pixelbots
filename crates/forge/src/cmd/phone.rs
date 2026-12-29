@@ -119,14 +119,13 @@ fn page(code: &str, size: Option<(u16, u16)>) -> String {
         && rows > 0
         && let Some(qr) = qr::draw(&code)
     {
-        let needs = columns.max(qr.columns);
-        let needs = (needs, rows_needed(&code, &qr, needs));
-        if needs.0 == columns && needs.1 <= rows {
+        let wide_enough = columns.max(qr.columns);
+        let high_enough = rows_needed(&code, &qr, wide_enough);
+        if columns >= wide_enough && rows >= high_enough {
             return format!("{SCAN}\n\n{}\n\n{code}\n\n", qr.rows.join("\n"));
         }
         hint = format!(
-            "For a QR code, run it again in a window of {}×{} or more.\n\n",
-            needs.0, needs.1
+            "For a QR code, run it again in a window of {wide_enough}×{high_enough} or more.\n\n"
         );
     }
     format!("Paste this in the Forge app. Good for 2 minutes.\n\n{code}\n\n{hint}")
