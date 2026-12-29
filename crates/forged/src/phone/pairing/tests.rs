@@ -3,7 +3,7 @@
 
 use super::*;
 use forge_phone::keys::{MacKey, Signs as _};
-use forge_proto::{Notification, Request, encode, method};
+use forge_proto::{Notification, encode, method};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

@@ -10,12 +10,12 @@
 //! One lock holds this, the paired phones and the Mac's keys, so that no
 //! phone is removed and no key made between a question and its answer.
 
-use super::calls::{Call, Door, Session};
+use super::calls::{Call, Door, Hello, Session};
 use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
 use forge_phone::keys::PublicKey;
 use forge_phone::pairing::{PairingSecret, digits};
 use forge_phone::relay::{Hex, Id, RelayAddress};
-use forge_proto::{Incoming, RpcError, code, decode, phone as wire};
+use forge_proto::{Incoming, Request, RpcError, code, decode, phone as wire};
 use jiff::{SignedDuration, Timestamp};
 use std::fmt;
 
@@ -34,8 +34,8 @@ struct Wait {
 }
 
 impl Wait {
-    /// Also when the clock was set back to before it began: a wait never
-    /// gets longer that way.
+    /// Also when the clock was set back to before it began. Set back by
+    /// less, the wait gets longer by that much.
     fn is_over(self, now: Timestamp) -> bool {
         let waited = now.duration_since(self.from);
         waited.is_negative() || waited >= self.most
@@ -136,13 +136,11 @@ impl fmt::Debug for Asks {
     }
 }
 
-/// The channel that's in by the pairing door.
+/// The channel that's in by the pairing door and said nothing yet.
 #[derive(Debug)]
 struct In {
     ch: u32,
     session: Session,
-    /// Its hello was read and was right.
-    asks: Option<Asks>,
 }
 
 #[derive(Debug)]
@@ -150,6 +148,9 @@ enum Stage {
     /// The code is good. The door is open to one channel after another
     /// until one says something.
     Waiting(Option<In>),
+    /// The one hello was read and was right: the phone on channel `ch` waits
+    /// for your answer.
+    Asking { ch: u32, asks: Asks },
     /// The one hello was answered, or whatever came in its place. Over once
     /// neither is waited for.
     Answered {
@@ -216,6 +217,14 @@ impl Attempt {
     }
 }
 
+/// The pairing hello `req` is, with its id, if the gate takes it.
+fn hello(session: &mut Session, req: &Request) -> Result<(u64, Hello), RpcError> {
+    match session.check(req)? {
+        Call::Hello(hello) => Ok((req.id, hello)),
+        Call::Read(_) => Err(forbidden("a pairing channel can't read")),
+    }
+}
+
 fn forbidden(why: &str) -> RpcError {
     RpcError::new(code::FORBIDDEN, why)
 }
@@ -266,7 +275,7 @@ impl Pairing {
     /// answer: its door goes.
     pub(super) fn stop(&mut self) -> Option<Over> {
         match self.attempt.take()?.stage {
-            Stage::Waiting(_) => Some(Over::Ended),
+            Stage::Waiting(_) | Stage::Asking { .. } => Some(Over::Ended),
             Stage::Answered { back, .. } => back.map(|(number, _)| Over::NotBack(number)),
         }
     }
@@ -281,7 +290,7 @@ impl Pairing {
     fn door(&self) -> Option<Id> {
         let attempt = self.attempt.as_ref()?;
         let is_open = match &attempt.stage {
-            Stage::Waiting(_) => true,
+            Stage::Waiting(_) | Stage::Asking { .. } => true,
             Stage::Answered { delivering, .. } => delivering.is_some(),
         };
         is_open.then(|| attempt.secret.door())
@@ -291,7 +300,7 @@ impl Pairing {
     pub(super) fn until(&self) -> Option<Timestamp> {
         let attempt = self.attempt.as_ref()?;
         let waits = match &attempt.stage {
-            Stage::Waiting(_) => [Some(attempt.good), None],
+            Stage::Waiting(_) | Stage::Asking { .. } => [Some(attempt.good), None],
             Stage::Answered { delivering, back } => {
                 [delivering.map(|(_, wait)| wait), back.map(|(_, wait)| wait)]
             }
@@ -302,8 +311,8 @@ impl Pairing {
     /// The phone that asks to be paired, for your screen.
     pub(super) fn asks(&self) -> Option<&Asks> {
         match &self.attempt.as_ref()?.stage {
-            Stage::Waiting(Some(by)) => by.asks.as_ref(),
-            Stage::Waiting(None) | Stage::Answered { .. } => None,
+            Stage::Asking { asks, .. } => Some(asks),
+            Stage::Waiting(_) | Stage::Answered { .. } => None,
         }
     }
 
@@ -325,12 +334,11 @@ impl Pairing {
         }
         match &mut attempt.stage {
             // One hello was read, whatever the answer to it will be.
-            Stage::Waiting(Some(In { asks: Some(_), .. })) | Stage::Answered { .. } => None,
+            Stage::Asking { .. } | Stage::Answered { .. } => None,
             Stage::Waiting(by) => {
                 *by = Some(In {
                     ch,
                     session: Session::new(Door::Pairing),
-                    asks: None,
                 });
                 Some(Who::Pairing)
             }
@@ -344,32 +352,30 @@ impl Pairing {
         let Some(attempt) = &mut self.attempt else {
             return Step::default();
         };
-        let Stage::Waiting(Some(by)) = &mut attempt.stage else {
-            return Step::default();
-        };
-        if by.ch != ch {
-            return Step::default();
-        }
-        let (id, asks) = match decode(line) {
-            Ok(Incoming::Request(req)) => {
-                let call = by.session.check(&req);
-                let asks = call.and_then(|call| match call {
-                    Call::Hello(hello) => attempt.asks(req.id, hello.params(), key, now),
-                    Call::Read(_) => Err(forbidden("a pairing channel can't read")),
-                });
-                (Some(req.id), asks)
+        let req = decode(line).and_then(|incoming| match incoming {
+            Incoming::Request(req) => Ok(req),
+            Incoming::Notification(_) | Incoming::Response(_) => Err(RpcError::new(
+                code::HELLO_REQUIRED,
+                "say session.hello first",
+            )),
+        });
+        let id = req.as_ref().ok().map(|req| req.id);
+        let hello = match &mut attempt.stage {
+            Stage::Waiting(Some(by)) if by.ch == ch => {
+                req.and_then(|req| hello(&mut by.session, &req))
             }
-            Ok(Incoming::Notification(_) | Incoming::Response(_)) => {
-                let first = "say session.hello first";
-                (None, Err(RpcError::new(code::HELLO_REQUIRED, first)))
+            Stage::Asking { ch: its, .. } if *its == ch => req.and_then(|_second| {
+                Err(forbidden(
+                    "a pairing channel can't make calls after its hello",
+                ))
+            }),
+            Stage::Waiting(_) | Stage::Asking { .. } | Stage::Answered { .. } => {
+                return Step::default();
             }
-            Err(error) => (None, Err(error)),
         };
-        match asks {
+        match hello.and_then(|(id, hello)| attempt.asks(id, hello.params(), key, now)) {
             Ok(asks) => {
-                if let Stage::Waiting(Some(by)) = &mut attempt.stage {
-                    by.asks = Some(asks);
-                }
+                attempt.stage = Stage::Asking { ch, asks };
                 Step::default()
             }
             Err(error) => Step {
@@ -394,12 +400,7 @@ impl Pairing {
         if attempt.good.is_over(now) {
             return self.tick(now);
         }
-        let Stage::Waiting(Some(In {
-            ch,
-            asks: Some(asks),
-            ..
-        })) = &attempt.stage
-        else {
+        let Stage::Asking { ch, asks } = &attempt.stage else {
             return Step::default();
         };
         let (ch, id) = (*ch, Some(asks.id));
@@ -439,10 +440,10 @@ impl Pairing {
         };
         let is_over = |wait: &mut (u32, Wait)| wait.1.is_over(now);
         match &mut attempt.stage {
-            Stage::Waiting(_) if attempt.good.is_over(now) => {
+            Stage::Waiting(_) | Stage::Asking { .. } if attempt.good.is_over(now) => {
                 self.end("nobody confirmed on the Mac in time", Over::TimeUp, now)
             }
-            Stage::Waiting(_) => Step::default(),
+            Stage::Waiting(_) | Stage::Asking { .. } => Step::default(),
             Stage::Answered { delivering, back } => {
                 delivering.take_if(is_over);
                 let late = back.take_if(is_over);
@@ -497,7 +498,7 @@ impl Pairing {
     /// The phone that has to come back, once the hello was answered.
     fn back(&mut self) -> Option<&mut Option<(u32, Wait)>> {
         match &mut self.attempt.as_mut()?.stage {
-            Stage::Waiting(_) => None,
+            Stage::Waiting(_) | Stage::Asking { .. } => None,
             Stage::Answered { back, .. } => Some(back),
         }
     }
@@ -508,19 +509,19 @@ impl Pairing {
         let Some(attempt) = &mut self.attempt else {
             return Step::default();
         };
-        let Stage::Waiting(by) = &attempt.stage else {
-            return Step::default();
-        };
-        let asks = by
-            .as_ref()
-            .and_then(|by| Some((by.ch, by.asks.as_ref()?.id)));
-        let answer = asks.map(|(ch, id)| attempt.answer(ch, Some(id), Err(forbidden(why)), now));
-        if answer.is_none() {
-            self.attempt = None;
-        }
-        Step {
-            answer,
-            over: Some(over),
+        match &attempt.stage {
+            Stage::Waiting(_) => {
+                self.attempt = None;
+                Step::over(over)
+            }
+            Stage::Asking { ch, asks } => {
+                let (ch, id) = (*ch, Some(asks.id));
+                Step {
+                    answer: Some(attempt.answer(ch, id, Err(forbidden(why)), now)),
+                    over: Some(over),
+                }
+            }
+            Stage::Answered { .. } => Step::default(),
         }
     }
 
@@ -530,12 +531,13 @@ impl Pairing {
         };
         match &mut attempt.stage {
             Stage::Waiting(by) => {
-                let left = by.take_if(|by| is_gone(by.ch));
-                if left.is_some_and(|by| by.asks.is_some()) {
-                    self.attempt = None;
-                    return Step::over(Over::Left);
-                }
+                by.take_if(|by| is_gone(by.ch));
             }
+            Stage::Asking { ch, .. } if is_gone(*ch) => {
+                self.attempt = None;
+                return Step::over(Over::Left);
+            }
+            Stage::Asking { .. } => {}
             Stage::Answered { delivering, .. } => {
                 delivering.take_if(|(ch, _)| is_gone(*ch));
                 self.settle();
