@@ -32,6 +32,8 @@ mod browser;
 mod budgets;
 #[path = "scenarios/build_feature.rs"]
 mod build_feature;
+#[path = "scenarios/card_comments.rs"]
+mod card_comments;
 #[path = "scenarios/card_follows.rs"]
 mod card_follows;
 #[path = "scenarios/card_refs.rs"]

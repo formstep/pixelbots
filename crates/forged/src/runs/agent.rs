@@ -628,6 +628,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own | Access::ProjectFiles | Access::You => true,
+                Access::CurrentCard => self.run.card.is_some(),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
             })
@@ -677,6 +678,18 @@ impl Agent {
             }
             OwnCall::ProjectFile(call) => return self.project_file(call).await,
             OwnCall::Overview(args) => return self.overview(args).await,
+            OwnCall::CardComments(args) => {
+                let secrets = self.secrets().await;
+                let run = self.run.clone();
+                let read = self
+                    .host
+                    .store
+                    .read(move |conn| tools::card_comments::read(conn, &run, &args, &secrets));
+                return read.await.unwrap_or_else(|e| {
+                    tracing::error!(run = self.run.number, error = %e, "card comments can't be read");
+                    Outcome::refused("The card comments can't be read now; Forge logged why.")
+                });
+            }
         };
         let skills = match self.bot() {
             Ok(bot) => bot.skills.clone(),

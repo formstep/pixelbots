@@ -8,9 +8,12 @@
 
 use super::untrusted;
 use crate::runs::trust;
+use crate::tools::card_comments::hint;
+use forge_core::redact::Redactor;
 use forge_store::messages::{self, Message};
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
+use std::fmt::Write as _;
 
 /// The most characters given: as many as your longest message has. The
 /// oldest are left out for the newer.
@@ -18,6 +21,10 @@ const MOST: usize = 100_000;
 
 /// The most characters of what a bot said at once.
 const BOT_CHARS: usize = 10_000;
+
+/// The last thing this bot wrote is reserved separately from the ordinary
+/// history budget. Both bounds count redacted Unicode scalar values.
+const OWN_CHARS: usize = 100_000;
 
 /// What was said on a card, for a run to read.
 #[derive(Debug, Default)]
@@ -37,8 +44,10 @@ pub fn on_card(
     number: i64,
     within: Option<&str>,
     asked: Option<&str>,
+    bot: &str,
+    secrets: &Redactor,
 ) -> Result<Said, StoreError> {
-    let told = messages::told_of_card(conn, number)?;
+    let told = visible(conn, number, within)?;
     let of_step = |run: &Run| within.is_some() && run.workflow_run.as_deref() == within;
     let spoke = |run: &Run| {
         told.iter()
@@ -47,6 +56,12 @@ pub fn on_card(
     let mut silent = runs::of_card(conn, number)?;
     silent.retain(|run| run.status.is_terminal() && !of_step(run) && !spoke(run));
     let mut silent = silent.iter().peekable();
+    let own = told
+        .iter()
+        .rev()
+        .find(|message| message.author_kind == "bot" && message.author == bot)
+        .map(|message| message.id.as_str());
+    let mut reserved = 0;
     let mut parts = Vec::new();
     for message in &told {
         let before = |run: &&Run| run.finished_at_ms <= Some(message.ts_ms);
@@ -54,40 +69,89 @@ pub fn on_card(
             parts.push(Part::silent(run));
         }
         let run = replied(conn, message)?;
-        if run.as_ref().is_some_and(of_step) {
-            continue;
+        let is_own = own == Some(message.id.as_str());
+        let most = if is_own { OWN_CHARS } else { BOT_CHARS };
+        let part = Part {
+            stays: is_own || asked == Some(message.id.as_str()),
+            ..Part::said(run.as_ref(), message, most, number, secrets)
+        };
+        if is_own {
+            reserved = part.text.chars().count();
         }
-        parts.push(Part {
-            stays: asked == Some(message.id.as_str()),
-            ..Part::said(run.as_ref(), message)
-        });
+        parts.push(part);
     }
     parts.extend(silent.map(Part::silent));
-    let left_out = leave_out(&mut parts, MOST);
-    if parts.is_empty() {
+    let left_out = leave_out(&mut parts, MOST + reserved);
+    if parts.is_empty() && left_out == 0 {
         return Ok(Said::default());
     }
     let without = without(left_out);
     let intro = format!("What was said on the card, oldest first{without}:");
-    Ok(Said::of(intro, &parts))
+    Ok(Said::of(intro, &parts, number, left_out))
 }
 
 /// What bots said on card `number` since `run` was queued: it waited for one
 /// at work there, and its task was written before. What you wrote since is
 /// for the run that follows it.
-pub fn by_bots_since(conn: &Connection, number: i64, run: &Run) -> Result<Said, StoreError> {
+pub fn by_bots_since(
+    conn: &Connection,
+    number: i64,
+    run: &Run,
+    secrets: &Redactor,
+) -> Result<Said, StoreError> {
     let since = messages::bots_since(conn, number, &format!("run:{}", run.number))?;
+    let own = since
+        .iter()
+        .rev()
+        .find(|m| m.author_kind == "bot" && m.author == run.bot);
+    let mut reserved = 0;
     let mut parts = Vec::new();
     for message in &since {
-        parts.push(Part::said(replied(conn, message)?.as_ref(), message));
+        let is_own = own.is_some_and(|own| own.id == message.id);
+        let most = if is_own { OWN_CHARS } else { BOT_CHARS };
+        let mut part = Part::said(
+            replied(conn, message)?.as_ref(),
+            message,
+            most,
+            number,
+            secrets,
+        );
+        if is_own {
+            part.stays = true;
+            reserved = part.text.chars().count();
+        }
+        parts.push(part);
     }
-    let left_out = leave_out(&mut parts, MOST);
-    if parts.is_empty() {
+    let left_out = leave_out(&mut parts, MOST + reserved);
+    if parts.is_empty() && left_out == 0 {
         return Ok(Said::default());
     }
     let without = without(left_out);
     let intro = format!("From Forge: bots said this on the card since, oldest first{without}:");
-    Ok(Said::of(intro, &parts))
+    Ok(Said::of(intro, &parts, number, left_out))
+}
+
+/// The shared visibility rule for both the opening and the paged reader:
+/// bot-visible comments and last replies, except this workflow's replies.
+/// Its steps receive only the workflow context selected for them, never
+/// the other steps' reports through this conversation.
+pub fn visible(
+    conn: &Connection,
+    number: i64,
+    within: Option<&str>,
+) -> Result<Vec<Message>, StoreError> {
+    let mut visible = Vec::new();
+    for message in messages::told_of_card(conn, number)? {
+        let run = replied(conn, &message)?;
+        let same_workflow = within.is_some()
+            && run
+                .as_ref()
+                .is_some_and(|run| run.workflow_run.as_deref() == within);
+        if !same_workflow {
+            visible.push(message);
+        }
+    }
+    Ok(visible)
 }
 
 /// That the `left_out` oldest aren't given, if any.
@@ -107,8 +171,15 @@ fn replied(conn: &Connection, message: &Message) -> Result<Option<Run>, StoreErr
 }
 
 impl Said {
-    fn of(intro: String, parts: &[Part<'_>]) -> Self {
+    fn of(intro: String, parts: &[Part<'_>], number: i64, left_out: usize) -> Self {
         let mut text = intro;
+        if left_out > 0 {
+            let _ = write!(
+                text,
+                "\nRead the omitted comments with {}.",
+                hint(number, 1)
+            );
+        }
         for part in parts {
             text.push_str("\n\n");
             text.push_str(&part.text);
@@ -130,17 +201,25 @@ struct Part<'m> {
 
 impl<'m> Part<'m> {
     /// `message`, the last reply of `run` if it's one's.
-    fn said(run: Option<&Run>, message: &'m Message) -> Self {
+    fn said(
+        run: Option<&Run>,
+        message: &'m Message,
+        most: usize,
+        number: i64,
+        secrets: &Redactor,
+    ) -> Self {
+        // Clear the whole message before taking a prefix: even a secret
+        // crossing the cut must leave no part of itself behind.
+        let text = secrets.redact(&message.text);
+        let text = if message.author_kind == "you" {
+            text.into_owned()
+        } else {
+            cut_comment(&text, most, number)
+        };
         Self {
             text: match run {
-                Some(run) => last_words(run, &message.text),
-                None if message.author_kind == "you" => {
-                    written(&message.author, "you", &message.text)
-                }
-                None => {
-                    let text = cut(&message.text, BOT_CHARS);
-                    written(&message.author, &message.author_kind, &text)
-                }
+                Some(run) => last_words(run, &text),
+                None => written(&message.author, &message.author_kind, &text),
             },
             message: Some(message),
             stays: false,
@@ -196,7 +275,7 @@ fn last_words(run: &Run, text: &str) -> String {
         "Run #{} of the bot `{}` {how}. This is what it said last. {}",
         run.number,
         run.bot,
-        untrusted(&cut(text, BOT_CHARS))
+        untrusted(text)
     )
 }
 
@@ -206,6 +285,15 @@ pub fn written(author: &str, author_kind: &str, text: &str) -> String {
         return format!("Written by you:\n{text}");
     }
     format!("Written by the bot `{author}`. {}", untrusted(text))
+}
+
+/// A shortened comment always names a way back to the full conversation.
+fn cut_comment(text: &str, most: usize, number: i64) -> String {
+    let mut shown = cut(text, most);
+    if text.chars().count() > most {
+        let _ = write!(shown, " Read the rest with {}.", hint(number, 1));
+    }
+    shown
 }
 
 /// The first `most` characters of `text`, and that there were more.

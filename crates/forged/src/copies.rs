@@ -80,6 +80,11 @@ pub async fn placed(
         {
             return Err(format!("card #{card} needs its own copy: {why}"));
         }
+        let root = match &works {
+            Works::InCopy(copy) => Path::new(&copy.path),
+            Works::InCheckout(_) => folder.path.as_path(),
+        };
+        let secrets = crate::redaction::redactor(daemon, Some(root)).await;
         let placing = run.clone();
         let written = host.write(daemon.now_ms(), move |tx| match works {
             Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
@@ -87,7 +92,7 @@ pub async fn placed(
                 if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
                     return Ok(Placed::NotItsTurn);
                 }
-                catch_up(tx, &placing, &copy)?;
+                catch_up(tx, &placing, &copy, &secrets)?;
                 let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
                 Ok(Placed::InCopy(Box::new(placed)))
             }
@@ -110,14 +115,19 @@ pub async fn placed(
 /// Tell `run`, about to be placed in `copy` for the first time, what its
 /// conversation can't have if it has one already: it was made when the run
 /// was queued, for your checkout and before what bots said since.
-fn catch_up(tx: &mut Tx<'_>, run: &Run, copy: &Copy) -> Result<(), StoreError> {
+fn catch_up(
+    tx: &mut Tx<'_>,
+    run: &Run,
+    copy: &Copy,
+    secrets: &forge_core::redact::Redactor,
+) -> Result<(), StoreError> {
     let queued = run.workspace == WorkspaceKind::Checkout;
     if !queued || run_messages::list(tx.conn(), &run.id)?.is_empty() {
         return Ok(());
     }
     let told = ChatMessage::user(context::in_a_copy(&copy.branch));
     runs::tell(tx, &run.id, &told)?;
-    let since = context::said::by_bots_since(tx.conn(), copy.card, run)?;
+    let since = context::said::by_bots_since(tx.conn(), copy.card, run, secrets)?;
     if !since.text.is_empty() {
         runs::tell(tx, &run.id, &ChatMessage::user(since.text))?;
         runs::trust::taint(tx, &run.id, &since.sources)?;
