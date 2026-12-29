@@ -10,7 +10,7 @@ marked **Unconfirmed** where it stands, and listed with how to find out in
 [§15](#15-what-couldnt-be-confirmed).
 
 Built so far: R1 and R2 of [§12](#12-milestones), the relay alone, deployed nowhere, and
-`forge-phone` with a fake phone; forged knows no phone yet. "Today" means the code on `main` at
+`forge-phone` with a fake phone; and of R3 the pairing, after which a phone reads nothing yet. "Today" means the code on `main` at
 `9d880efa`.
 
 ---
@@ -949,6 +949,7 @@ crates/forged/src/
     ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, the channels
+    ├── state.rs        the pairing, the paired phones and the keys behind one lock (§4.5)
     ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
     ├── pairing.rs      an open pairing: the secret, the wait, the digits, your answer
@@ -1078,8 +1079,8 @@ doesn't, so:
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
 and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
-older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34; a
-client at 33 is still served.
+older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
+`phone.pair.*`, which an older forged doesn't know, made it 35; a client at 33 is still served.
 
 ### 5.4 What a phone may call
 

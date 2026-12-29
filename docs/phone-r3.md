@@ -1,8 +1,9 @@
 # R3 / card #206: isolated implementation
 
-R3 is **not complete**. Its fake-only usable-when flow has not run. Nothing here
-pairs a phone, opens a relay connection, or exposes an RPC handler. Keep #206 open;
-independent security review and Onur's review are required before any main merge.
+R3 is **not complete**. Its fake-only usable-when flow has not run. A phone can be
+paired through a relay you name, and then reads nothing yet ("The wiring", below).
+The sections before that one are as they were written, before anything was wired.
+Keep #206 open; independent security review and Onur's review are required before any main merge.
 No dogfood integration, deployment, real device or personal configuration changes.
 
 ## First step: read-only gate
@@ -157,7 +158,7 @@ the channel and its pairing, so that a later `y` does nothing (§4.5).
 ## The paired phones: `phone/paired.rs`
 
 `Paired` reads and writes `phone.toml` (spec-relay §5.1) in the folder it's given. The
-tests give it temporary folders and keys made for the test. Nothing calls it yet.
+tests give it temporary folders and keys made for the test.
 
 - **Private.** The file is made with mode 0600. One that anybody else may read or write
   is refused, and so is a link, a pipe or a folder in its place.
@@ -175,7 +176,8 @@ tests give it temporary folders and keys made for the test. Nothing calls it yet
   stands there, as that could be a door.
 
 Keys, doors and the relay's address are `forge-phone`'s checked types; there's no second
-key check. For that forged depends on `forge-phone` **without** `link`, with Onur's yes.
+key check. For that forged depended on `forge-phone` **without** `link`, with Onur's yes;
+the wiring turned `link` on.
 `cargo tree -p forged -e normal,features` before and after: the only new package is
 `forge-phone`; the only new feature of one from outside is `aws-lc-rs`'s `alloc`.
 
@@ -218,7 +220,7 @@ After review 894 of `beeca521`:
 
 The Mac's key and the place key (spec-relay §4.1) are in `platform::secrets::Store`, whose
 code is unchanged. The tests use its file store in temporary folders and keys made for the
-test, never the Keychain. Nothing calls it yet.
+test, never the Keychain.
 
 - **`Keys::for_pairing`** gives the keys the paired phones know. With no phone paired it
   makes new ones, in place of any that were left (§4.7).
@@ -249,7 +251,7 @@ Each was broken alone, its test seen failing (exit 101), and restored
 ## The relay's pass: `phone/pass.rs`
 
 `phone/relay-pass` in the same store. The tests use temporary file stores and made-up
-passes. Nothing calls it yet.
+passes.
 
 - **`typed`** reads what you typed: 64 characters in lowercase hex, with space around them
   dropped. The refusal doesn't repeat it.
@@ -279,7 +281,7 @@ restored (`phone::pass::tests::`):
 clock, file or randomness. Each call is something that happened, with its time from
 outside; what comes back is the answer to send and how the pairing ended. `line` runs the
 gate of `phone/calls.rs` itself, so a refusal on the pairing door can't leave the pairing
-open. Nothing calls it yet.
+open.
 
 - **One attempt, with an id.** `start` refuses while one is open. To start again, `stop` that
   one and first do what it says: if it says that a phone didn't come back, remove that phone.
@@ -375,30 +377,86 @@ restored:
 | A line of any channel counts while one asks | `nobody_else_comes_in_once_a_hello_was_read` |
 | `yes` keeps the phone with another relay than the pairing's | `a_phone_is_kept_with_the_relay_its_pairing_started_with` |
 
-## Remaining R3 work and coordination
+## The wiring: pairing from end to end
 
-The wiring waits until #153 and #185 are in, as they change the same files.
+`phone.rs` is what the rest of forged calls, `state.rs` the one lock, `link.rs` the task that
+owns the connection out, `serving.rs` one channel. `forge phone pair` is on top, with its steps
+in the client library (`forge::pairing`), so that a test takes the same ones.
 
-1. Asking for the relay's pass at the first pairing; `seen` written when a phone comes in.
-   Whoever pairs and removes calls `Keys::for_pairing` and `forget_unused`, one at a time.
-2. The pairing's rules on a real connection: the relay's health, the code's text, a new
-   phone's random door, the hello's answer, its timer, and removing a phone that didn't
-   come back, also after forged was restarted in those 30 seconds.
-3. A daemon-owned outward link and per-phone serving tasks using the established
-   `forge-phone` library. Unknown-door rejection, handshake/hello/silence deadlines,
-   bounded queues, Full-channel closure, newer-connection replacement and shutdown.
-4. Read dispatch through this gate and the existing RPC handlers; size and open
-   request limits, subscription replay/live filtering, delta coalescing, and all
-   refusal tests named by spec-relay §11.1. Authentication and pairing must precede
-   any reads; pairing channels never become ordinary read sessions.
-5. Mac-only pairing/status/removal RPCs and `forge phone pair|list|remove` with
-   synthetic CLI fixtures; bot-session and command-line refusals stay intact.
-6. The complete fake acceptance test: a throwaway forged with fake Claude and
+All tests use a relay on this Mac, made-up keys and passes, and temporary folders. Without a
+relay that's named, or known from a paired phone, forged connects nowhere.
+
+Where the spec left something open, the stricter reading:
+
+- **An id that isn't the open pairing's** gets "this pairing is over" and nothing more. Only a
+  call that was already waiting when it ended hears why.
+- **Before anything is sent:** no relay, no room, another relay and a missing pass are refused
+  here. `/v1/health` is asked before the pass goes out, and the pass is kept only once the relay
+  took it. The keys go again if no phone comes of it.
+- **`confirm` with a yes** answers once the phone is back and `seen` is saved. If that can't be
+  saved, its channel ends and it isn't paired; it may try again within its 30 seconds.
+- **A phone that didn't come back** loses its door at once, also while the file can't be
+  written. Removing it is tried each second, it's said once it's done, and until then no new
+  pairing starts.
+- **After a restart** the 30 seconds begin when the relay is told the doors, and go on if the
+  connection drops. Starting a new pairing removes such a phone at once.
+- **Starting again** waits until a refusal on its way has arrived, for 2 seconds at most.
+- **A paired phone** has its hello answered and every other call refused, `session.ping` too.
+- **`forge phone pair`** drops what was typed before the question, so an early `y` says nothing
+  about digits nobody had seen. An input that ends, or can't be read, is a no.
+
+Each was broken alone, its test seen failing (exit 101), and restored
+(`phone::tests::` where nothing else is said):
+
+| Broken check | Test catching it |
+|---|---|
+| A bot's session may call `phone.pair.*` | scenario `a_session_token_reaches_its_own_tools_and_nothing_else` |
+| A bot's command line may run `forge phone` | `a_line_runs_forge_only_as_one_forge_browser_command` |
+| A paired phone's reads are answered | `a_paired_phone_can_call_nothing_but_hello` |
+| Any key is right at a phone's door | `another_key_at_a_phones_door_gets_no_answer` |
+| A ninth phone is refused only after the relay was asked | `a_ninth_phone_and_another_relay_are_refused_before_anything_is_sent` |
+| Another relay's pass is kept over the paired phones' | `a_pairing_that_starts_late_leaves_the_paired_phones_their_pass` |
+| What's there isn't asked whether it's a relay | `what_isnt_a_relay_gets_no_pass` |
+| A pass is kept before the relay took it; the keys stay when no pairing came of it | `a_pass_the_relay_refuses_is_said_and_not_kept` |
+| A missing pass isn't told apart | `a_relay_without_a_pass_asks_for_one` |
+| A yes before a phone asks | `a_yes_before_a_phone_asks_does_nothing` |
+| A second answer after a yes | `a_phone_is_paired_once_its_digits_were_compared_and_its_back` |
+| A new pairing doesn't wait for the refusal before | `starting_again_lets_the_refusal_before_arrive` |
+| A phone that doesn't come back stays | `a_phone_that_doesnt_come_back_is_removed_again` |
+| It keeps its door while it can't be removed; that it's gone is said too early; it isn't tried again; a new pairing starts meanwhile | `a_phone_that_cant_be_removed_is_shut_out_and_tried_again` |
+| A phone whose coming can't be saved is paired | `a_phone_isnt_paired_before_its_coming_is_saved` |
+| After a restart, a phone without `seen` isn't waited for | `after_a_restart_a_phone_that_stays_away_is_removed` |
+| One that came back is removed after all | `after_a_restart_a_new_phone_has_30_seconds_to_come_back` |
+| A new pairing leaves it there | `starting_again_after_a_restart_removes_the_phone_before` |
+| The handshake has 60 seconds; a refused call puts off the hello's limit | `phone::serving::tests::a_channel_has_so_long_and_no_longer` |
+| Late channels aren't closed | `a_channel_that_says_nothing_is_closed_by_either_door` |
+| An answer that can't be read counts as a yes | `cmd::phone::tests::anything_but_a_yes_refuses_the_phone` in `forge` |
+| More than the code goes to an output that's no terminal | `without_a_terminal_the_output_is_the_code_alone` in `forge` |
+
+Five of these tests were too weak at first: they passed without their check, or never ended.
+They were changed until they failed.
+
+Not shown by a test:
+
+- That typed-ahead input is dropped: that takes a real terminal.
+- That the link closes a channel whose phone takes no answers. That the channel itself gives up
+  is shown (`a_channel_that_takes_no_answers_is_given_up`).
+- `State::came_in` refusing a phone that's to be removed. It's a second line: its door is gone.
+- That a camera reads the QR code as drawn. A test compares each module with the code's.
+
+## Remaining R3 work
+
+1. Read dispatch through the gate and the existing RPC handlers; size and open
+   request limits, subscription replay/live filtering, delta coalescing, and the
+   refusal tests spec-relay §11.1 names for them.
+2. `phone.status` and `phone.remove`, with `forge phone list` and `remove`; that another Mac
+   uses this place is to be told there. `phone.set` comes with the answers.
+3. The limit on failed handshakes, seeing that the Mac slept from a late timer, and ending the
+   phones' TLS on `daemon.restart { drain }`.
+4. The complete fake acceptance test: a throwaway forged with fake Claude and
    loopback relay prints a pairing code; fake phone pairs after `y`, reads a chat,
    and is cut off by removal. No live environment is needed or authorized.
 
-Before integration, coordinate `daemon.rs`, further `lib.rs` startup wiring,
-`rpc.rs`/its handlers and the CLI's registration/parser files with their owners.
-`server.rs` must keep its existing bot-session rules; coordinate before any edit
-there. #153 reports and #185's current-card tool remain independent and unexposed.
+`server.rs` keeps its bot-session rules; coordinate before any edit there.
+#153 reports and #185's current-card tool remain independent and unexposed to a phone.
 The shared progress checklist is unchanged; R3 remains unticked.
