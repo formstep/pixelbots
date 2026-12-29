@@ -21,7 +21,12 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
 - Use fixed 30-second batches from the first change. A project wrap-up replaces that card's pending
   factory update, not unrelated updates. Each card update is consumed once, including silent or
   failed reports. A later project completion can summarize the project, not repeat an already
-  consumed individual update. Reopened work can produce a new update.
+  consumed individual update. Pending facts do not consume a card update until a start or a
+  deliberate skip; pruning a resolved or expired ask leaves a later completion eligible. Starting
+  distinct card work (including Not yet, automatic follow-up, or a resumed workflow) advances
+  its work generation and invalidates old prose before claim and before publication. Reopening
+  Done advances it too, even without a bot. Resuming the same session or moving between ordinary
+  workflow steps is not new work. New work can produce a distinct update.
 - `[chat] reports` defaults to true; `reports = false` disables them. `reports_per_day` defaults to
   eight starts per factory per UTC day; zero permits none. Project wrap-ups take precedence in
   change order. Count starts once, at the first slot claim. Ineligible changes are consumed, not

@@ -290,6 +290,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn answered_or_expired_card_asks_do_not_consume_a_later_completion() {
+        use forge_core::approval::{Closed, Resolution, Said};
+        for closed in [None, Some(Closed::Expired)] {
+            let (_dir, store) = store().await;
+            let (number, _) = store
+                .write(100, |tx| {
+                    let number = make(tx, "Export", Column::InProgress)?;
+                    let own = on_card(tx, "own", number)?;
+                    question(tx, &own, "call-1")?;
+                    Ok(number)
+                })
+                .await
+                .unwrap();
+            store
+                .write(30_100, move |tx| {
+                    if let Some(closed) = closed {
+                        approvals::close(tx, 1, closed, "forge")?;
+                    } else {
+                        approvals::answer(
+                            tx,
+                            1,
+                            &Resolution::said(Said::Text("CSV".into())),
+                            "you",
+                        )?;
+                    }
+                    let id = due(tx.conn())?[0].id;
+                    assert!(reports::queue(tx, id, "empty-report")?);
+                    assert!(
+                        reports::start(
+                            tx,
+                            "empty-report",
+                            &forge_core::config::ChatSection::default()
+                        )?
+                        .is_none()
+                    );
+                    assert_eq!(reports::started_today(tx.conn(), tx.now_ms())?, 0);
+                    runs::set_status(tx, "own", RunStatus::Completed, None, None)?;
+                    let batch = due(tx.conn())?;
+                    assert_eq!(
+                        batch.len(),
+                        1,
+                        "pruning an ended ask must not swallow completion"
+                    );
+                    assert_eq!(batch[0].items[0].kind, Kind::Finished);
+                    assert_eq!(batch[0].items[0].card, Some(number));
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn starting_more_card_work_invalidates_outcomes_before_and_during_a_report() {
+        for claimed in [false, true] {
+            let (_dir, store) = store().await;
+            let (number, _) = store
+                .write(100, |tx| {
+                    let number = make(tx, "Export", Column::InProgress)?;
+                    on_card(tx, "first", number)?;
+                    runs::set_status(tx, "first", RunStatus::Completed, None, None)?;
+                    Ok(number)
+                })
+                .await
+                .unwrap();
+            store
+                .write(30_100, move |tx| {
+                    let id = due(tx.conn())?[0].id;
+                    assert!(reports::queue(tx, id, "report")?);
+                    let old = if claimed {
+                        reports::start(tx, "report", &forge_core::config::ChatSection::default())?
+                    } else {
+                        None
+                    };
+                    on_card(tx, "successor", number)?;
+                    if let Some(old) = old {
+                        assert!(
+                            !reports::unchanged(tx.conn(), &old)?,
+                            "running prose is stale"
+                        );
+                    } else {
+                        assert!(
+                            reports::start(
+                                tx,
+                                "report",
+                                &forge_core::config::ChatSection::default()
+                            )?
+                            .is_none(),
+                            "queued outcome is stale"
+                        );
+                    }
+                    runs::set_status(tx, "successor", RunStatus::Completed, None, None)?;
+                    let due = due(tx.conn())?;
+                    assert_eq!(due.len(), 1, "new work is a distinct update");
+                    assert_eq!(due[0].items[0].source, "run:successor");
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn a_new_ask_reports_once_and_keeps_no_copy_of_the_asking_text() {
         let (_dir, store) = store().await;
         let (batches, _) = store
@@ -331,6 +434,44 @@ mod tests {
                 routine: None,
             },
         )
+    }
+
+    #[tokio::test]
+    async fn resumed_workflow_work_can_report_after_its_failure_was_consumed() {
+        let (_dir, store) = store().await;
+        store
+            .write(100, |tx| {
+                flow(tx)?;
+                workflow_runs::set_status(
+                    tx,
+                    "flow",
+                    WorkflowStatus::Paused,
+                    Some("checks failed"),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store
+            .write(30_100, |tx| {
+                let id = due(tx.conn())?[0].id;
+                reports::queue(tx, id, "failure-report")?;
+                let old = reports::start(
+                    tx,
+                    "failure-report",
+                    &forge_core::config::ChatSection::default(),
+                )?
+                .unwrap();
+                workflow_runs::set_status(tx, "flow", WorkflowStatus::Running, None)?;
+                assert!(!reports::unchanged(tx.conn(), &old)?);
+                workflow_runs::set_status(tx, "flow", WorkflowStatus::Completed, None)?;
+                let next = due(tx.conn())?;
+                assert_eq!(next.len(), 1, "resumed work can finish distinctly");
+                assert_eq!(next[0].items[0].kind, Kind::Finished);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

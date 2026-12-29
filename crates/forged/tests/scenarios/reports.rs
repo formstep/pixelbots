@@ -1,6 +1,8 @@
 //! Optional lead reports through the real scheduler and tool gate. Fake
 //! sessions only; no production folders, live models or extra permissions.
 
+#[path = "reports/continued.rs"]
+mod continued;
 #[path = "reports/reads.rs"]
 mod reads;
 #[path = "reports/tokens.rs"]

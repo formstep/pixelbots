@@ -85,8 +85,18 @@ pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> R
     let (key, round) = if let Some(number) = card {
         let (round, consumed) = card_round(tx, number)?;
         if consumed {
-            // Pending prose must reflect the latest fact, not an earlier
-            // success when the work failed afterwards. Its deadline stays.
+            return Ok(());
+        }
+        // Pending facts aren't consumed updates. Replace only an unstarted
+        // card fact, preserving its fixed deadline; a wrap-up already owns
+        // the same card's update and must not grow a duplicate factory item.
+        let pending: bool = tx.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM report_items i JOIN report_batches b ON b.id = i.batch
+                WHERE i.card = ?1 AND i.card_round = ?2 AND b.closed_at IS NULL)",
+            params![number, round],
+            |r| r.get(0),
+        )?;
+        if pending {
             tx.conn().execute(
                 "UPDATE report_items SET kind = ?3, source = ?4 WHERE card = ?1 AND card_round = ?2
                     AND kind <> 'project_done' AND batch IN (SELECT id FROM report_batches
@@ -95,7 +105,6 @@ pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> R
             )?;
             return Ok(());
         }
-        consume(tx, number)?;
         (format!("card:{number}:{round}"), Some(round))
     } else {
         (format!("{}:{source}", kind.as_str()), None)
@@ -123,10 +132,7 @@ pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> R
 /// Backlog alone isn't open work and the main project never gets a wrap-up.
 pub(crate) fn after_move(tx: &mut Tx<'_>, before: &Card, after: &Card) -> Result<()> {
     if before.column == Column::Done && after.column != Column::Done {
-        tx.conn().execute(
-            "UPDATE report_cards SET round = round + 1, consumed = 0 WHERE card = ?1",
-            [after.number],
-        )?;
+        work_started(tx, after.number)?;
     }
     let open = matches!(
         before.column,
@@ -245,10 +251,28 @@ fn card_round(tx: &mut Tx<'_>, card: i64) -> Result<(i64, bool)> {
     )?)
 }
 
-fn consume(tx: &mut Tx<'_>, card: i64) -> Result<()> {
+/// Starting distinct work invalidates any earlier outcome, even without
+/// a Done transition. Workflow steps and resumed sessions aren't new work.
+pub(crate) fn work_started(tx: &mut Tx<'_>, card: i64) -> Result<()> {
+    // Historical runs can outlive their card. They have no live work to
+    // report and must not create a dangling report-card foreign key.
     tx.conn().execute(
-        "UPDATE report_cards SET consumed = 1 WHERE card = ?1",
+        "INSERT OR IGNORE INTO report_cards (card) SELECT number FROM cards WHERE number = ?1",
         [card],
+    )?;
+    tx.conn().execute(
+        "UPDATE report_cards SET round = round + 1, consumed = 0 WHERE card = ?1",
+        [card],
+    )?;
+    Ok(())
+}
+
+fn consume(tx: &mut Tx<'_>, batch: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE report_cards SET consumed = 1 WHERE EXISTS (
+            SELECT 1 FROM report_items i WHERE i.batch = ?1 AND i.card = report_cards.card
+                AND i.card_round = report_cards.round AND i.include_card = 1)",
+        [batch],
     )?;
     Ok(())
 }
@@ -276,7 +300,6 @@ fn wrap_up(tx: &mut Tx<'_>, card: &Card) -> Result<()> {
                 WHERE place = 'all' AND closed_at IS NULL)",
         params![card.number, round],
     )?;
-    consume(tx, card.number)?;
     let batch = batch(tx, &card.project)?;
     insert(
         tx,

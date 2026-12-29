@@ -203,6 +203,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             by.workflow_run(),
         ],
     )?;
+    if let StartedBy::Card { number, .. } | StartedBy::Backlog { number, .. } = by {
+        crate::reports::work_started(tx, number)?;
+    }
     let run = must_get(tx.conn(), new.id)?;
     tx.event("run.queued", &subject(&run), event_data(&run))?;
     Ok(run)

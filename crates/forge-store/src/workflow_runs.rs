@@ -182,6 +182,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             new.routine,
         ],
     )?;
+    if let Some(card) = new.card {
+        crate::reports::work_started(tx, card)?;
+    }
     let subject = format!("workflow:{number}");
     let data = json!({ "workflow": new.workflow, "run": number, "card": new.card });
     tx.event("workflow.started", &subject, data)?;
@@ -280,6 +283,9 @@ pub fn set_status(
     let ended = status.is_over().then_some(now);
     let resumed = run.status == WorkflowStatus::Paused && status == WorkflowStatus::Running;
     let round = run.round + u32::from(resumed);
+    if resumed && let Some(card) = run.card {
+        crate::reports::work_started(tx, card)?;
+    }
     tx.conn().execute(
         "UPDATE workflow_runs SET status = ?2, error = ?3, updated_at = ?4, ended_at = ?5, \
          round = ?6 WHERE id = ?1",

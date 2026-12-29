@@ -24,8 +24,8 @@ pub fn unchanged(conn: &Connection, batch: &Batch) -> Result<bool> {
 pub(super) fn prune(tx: &mut Tx<'_>, id: i64) -> Result<()> {
     for item in super::get(tx.conn(), id)?.items {
         if !holds(tx.conn(), &item)? {
-            // Card rounds remain consumed in report_cards. An approval id
-            // never becomes pending again, so neither can be re-reported.
+            // An ended pending fact consumes no card update: later work
+            // may still complete. Started/skipped updates stay consumed.
             tx.conn().execute(
                 "DELETE FROM report_items WHERE batch = ?1 AND source = ?2
                     AND kind = ?3 AND card IS ?4 AND card_round IS ?5",

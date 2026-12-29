@@ -71,6 +71,7 @@ pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Ba
         skip(tx, id)?;
         return Ok(None);
     }
+    super::consume(tx, id)?;
     tx.conn().execute(
         "UPDATE report_batches SET started_at = ?2, closed_at = ?2 WHERE id = ?1",
         params![id, tx.now_ms()],
@@ -80,6 +81,8 @@ pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Ba
 
 /// Consume a pending batch without starting a model or saying anything.
 pub fn skip(tx: &mut Tx<'_>, batch: i64) -> Result<()> {
+    super::current::prune(tx, batch)?;
+    super::consume(tx, batch)?;
     tx.conn().execute(
         "UPDATE report_batches SET closed_at = ?2 WHERE id = ?1 AND closed_at IS NULL",
         params![batch, tx.now_ms()],
@@ -90,10 +93,16 @@ pub fn skip(tx: &mut Tx<'_>, batch: i64) -> Result<()> {
 /// Consume every unstarted batch, including those queued or not yet due.
 /// Ineligible changes never wait for settings or the date to change.
 pub fn skip_pending(tx: &mut Tx<'_>) -> Result<()> {
-    tx.conn().execute(
-        "UPDATE report_batches SET closed_at = ?1 WHERE closed_at IS NULL",
-        [tx.now_ms()],
-    )?;
+    let ids = {
+        let mut stmt = tx
+            .conn()
+            .prepare_cached("SELECT id FROM report_batches WHERE closed_at IS NULL")?;
+        stmt.query_map([], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for id in ids {
+        skip(tx, id)?;
+    }
     Ok(())
 }
 
