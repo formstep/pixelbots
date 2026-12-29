@@ -6,8 +6,9 @@
 use super::untrusted;
 use forge_core::board::Who;
 use forge_core::board::columns::{BoardColumn, Columns};
-use forge_core::chat::{MAX_CARD_REFS, card_refs};
+use forge_core::chat::{MAX_CARD_REFS, Visibility, card_refs};
 use forge_store::cards::{self, Authors, Card};
+use forge_store::messages::Message;
 use forge_store::{Connection, StoreError};
 use std::fmt::Write as _;
 
@@ -45,6 +46,12 @@ pub fn card_given(card: &Card, authors: &Authors) -> String {
         ));
     }
     text
+}
+
+/// Whether the `#62`s in `message` name cards: you typed it, for bots to
+/// read.
+pub fn names_cards(message: &Message) -> bool {
+    message.author_kind == "you" && message.visibility == Visibility::All
 }
 
 /// The cards a task's person-authored title and description name, title

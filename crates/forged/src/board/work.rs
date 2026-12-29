@@ -467,7 +467,10 @@ impl Starter {
         }
         let mut named = context::task_refs(card, &authors);
         // The asking message keeps its own limit; overlap is given only once.
-        for number in asked.map_or_else(Vec::new, |m| card_refs(&m.text)) {
+        for number in asked
+            .filter(|m| context::names_cards(m))
+            .map_or_else(Vec::new, |m| card_refs(&m.text))
+        {
             if !named.contains(&number) {
                 named.push(number);
             }
@@ -520,6 +523,102 @@ mod tests {
     use forge_core::board::Priority;
     use forge_core::chat::Visibility;
     use forge_core::redact::Redactor;
+
+    /// Queue both kinds of message-started card runs and read their openings.
+    async fn journals_for_asking_message(
+        author_kind: &'static str,
+        visibility: Visibility,
+    ) -> Vec<String> {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let starter = Starter::new(&daemon, &host, Redactor::default()).expect("a starter");
+        host.write(1, move |tx| {
+            let make = |tx: &mut Tx<'_>, title| {
+                cards::create(
+                    tx,
+                    &cards::NewCard {
+                        project: FACTORY,
+                        column: Column::Backlog,
+                        column_id: None,
+                        title,
+                        description: "",
+                        priority: Priority::Normal,
+                        labels: &[],
+                        assignee: None,
+                        due: None,
+                        blocked_by: &[],
+                        run: None,
+                    },
+                    &Who::You,
+                )
+            };
+            make(tx, "Reference-only contents")?;
+            let task = make(tx, "Task without references")?;
+            let asked = messages::insert(
+                tx,
+                messages::NewMessage {
+                    id: "asked",
+                    channel: "#2",
+                    author: if author_kind == "bot" { "lead" } else { "you" },
+                    author_kind,
+                    trust: "you",
+                    text: "Read #1",
+                    run_id: None,
+                    reply: None,
+                    visibility,
+                    approval: None,
+                },
+            )?;
+            let bot = Slug::new("developer").expect("a bot");
+            let (config, place) = starter.place(FACTORY, &bot).expect("its place");
+            let mut journals = Vec::new();
+            for why in [Why::Asked(&asked), Why::Meanwhile(&asked)] {
+                let run = starter.run(tx, &task, config, &place, why)?;
+                let read = forge_store::run_messages::list(tx.conn(), &run.id)?;
+                journals.push(
+                    read.into_iter()
+                        .map(|m| m.content)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                );
+            }
+            Ok(journals)
+        })
+        .await
+        .expect("queued with openings")
+    }
+
+    #[tokio::test]
+    async fn a_hidden_asking_message_cannot_supply_card_references() {
+        for text in journals_for_asking_message("you", Visibility::Humans).await {
+            assert!(!text.contains("Reference-only contents"), "{text}");
+            assert!(!text.contains("Read #1"), "hidden message: {text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bot_asking_message_cannot_supply_card_references() {
+        for text in journals_for_asking_message("bot", Visibility::All).await {
+            assert!(!text.contains("Reference-only contents"), "{text}");
+            assert!(
+                text.contains("<untrusted>\nRead #1\n</untrusted>"),
+                "{text}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shell_asking_message_cannot_supply_card_references() {
+        for text in journals_for_asking_message("shell", Visibility::All).await {
+            assert!(!text.contains("Reference-only contents"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn your_visible_asking_message_supplies_card_references() {
+        for text in journals_for_asking_message("you", Visibility::All).await {
+            assert!(text.contains("Reference-only contents"), "{text}");
+        }
+    }
 
     #[tokio::test]
     async fn every_card_start_journals_its_references_before_they_can_change() {

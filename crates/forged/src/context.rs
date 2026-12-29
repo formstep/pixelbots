@@ -19,7 +19,7 @@ mod telling;
 pub use asked::{Failed, Step, automated, pull_given, question, requested, roll_call, said_last};
 pub use at_work::at_work;
 pub use came_back::came_back;
-pub use cards::{card_given, card_task, cards_about, cards_given, task_refs};
+pub use cards::{card_given, card_task, cards_about, cards_given, names_cards, task_refs};
 pub use recalled::{Recalled, files_there, notes_given, recalled};
 
 use forge_core::chat::Place;

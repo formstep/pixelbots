@@ -251,16 +251,10 @@ impl First {
 /// output or a bot's words.
 fn about(channel: &str, trigger: Option<&Message>) -> Vec<i64> {
     let on = Place::card_of(channel);
-    let named = trigger.filter(|m| names_cards(m)).map(|m| &m.text);
+    let named = trigger.filter(|m| context::names_cards(m)).map(|m| &m.text);
     let named = named.map_or_else(Vec::new, |text| card_refs(text));
     let named = named.into_iter().filter(|number| on != Some(*number));
     on.into_iter().chain(named).collect()
-}
-
-/// Whether the `#62`s in `message` name cards: you typed it, for bots to
-/// read.
-fn names_cards(message: &Message) -> bool {
-    message.author_kind == "you" && message.visibility == Visibility::All
 }
 
 /// The message that asked a bot in the place `channel`, if it was posted
@@ -411,9 +405,9 @@ mod tests {
     /// run no card.
     #[test]
     fn only_a_message_you_typed_for_bots_names_cards() {
-        assert!(names_cards(&message("you", Visibility::All)));
-        assert!(!names_cards(&message("shell", Visibility::All)));
-        assert!(!names_cards(&message("bot", Visibility::All)));
-        assert!(!names_cards(&message("you", Visibility::Humans)));
+        assert!(context::names_cards(&message("you", Visibility::All)));
+        assert!(!context::names_cards(&message("shell", Visibility::All)));
+        assert!(!context::names_cards(&message("bot", Visibility::All)));
+        assert!(!context::names_cards(&message("you", Visibility::Humans)));
     }
 }

@@ -7,8 +7,10 @@ use crate::harness::{
     run_detail, runs,
 };
 use forge::Client;
+use forge_core::chat::Visibility;
 use forge_llm::FakeTurn;
 use forge_proto::{CardDetail, CardInfo, method};
+use forge_store::messages::{self, NewMessage};
 use serde_json::{Value, json};
 
 async fn card(client: &Client, fields: Value) -> CardInfo {
@@ -91,6 +93,104 @@ async fn a_ready_task_and_a_requested_task_read_their_named_cards_once_without_f
     for run in all {
         assert_eq!((run.project.as_str(), run.card), (MAIN, Some(task.number)));
         assert!(!run_detail(&client, run.number).await.run.tainted);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn referenced_cards_comments_are_not_read_followed_or_used_to_taint_the_run() {
+    let mut d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "",
+                "comment_on_card",
+                &json!({ "card": 1, "text": "tainted-reference-comment #4" }),
+            ),
+            FakeTurn::text("Commented."),
+            FakeTurn::text("Read."),
+            FakeTurn::text("Read again."),
+        ],
+        |f| board_rules(f, "lead", "comment = \"always\""),
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    for title in [
+        "Referenced card without references",
+        "Visible comment's further context",
+        "Hidden comment's further context",
+        "Tainted comment's further context",
+    ] {
+        card(&client, json!({ "title": title })).await;
+    }
+    let task = card(
+        &client,
+        json!({ "title": "Read #1", "assignee": { "bot": "developer" } }),
+    )
+    .await;
+    post(&client, "#1", "@you visible-reference-comment #2").await;
+    crate::tainted::shared_output(&client, "outside words").await;
+    post(&client, "all", "@lead leave the comment").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    assert!(run_detail(&client, 1).await.run.tainted);
+
+    // Hidden comments can't be posted through the card API. Seed one in
+    // the stopped daemon's store so this boundary is covered too.
+    d.stop().await;
+    let (visible, _) = d
+        .store()
+        .write(1, |tx| {
+            messages::insert(
+                tx,
+                NewMessage {
+                    id: "hidden-reference-comment",
+                    channel: "#1",
+                    author: "you",
+                    author_kind: "you",
+                    trust: "you",
+                    text: "hidden-reference-comment #3",
+                    run_id: None,
+                    reply: None,
+                    visibility: Visibility::Humans,
+                    approval: None,
+                },
+            )?;
+            messages::for_bots(tx.conn(), "#1", 30)
+        })
+        .await
+        .expect("comments kept");
+    assert!(
+        visible
+            .iter()
+            .any(|m| m.text == "tainted-reference-comment #4" && m.tainted)
+    );
+    d.boot().await;
+    let (client, mut notes) = d.watcher().await;
+    ready(&client, &task).await;
+    event(&mut notes, "run.completed", "run:2").await;
+    post(&client, "#5", "Read #1 again").await;
+    event(&mut notes, "run.completed", "run:3").await;
+
+    let read = asked_with(&d, "it's your task now");
+    assert_eq!(read.len(), 2);
+    for text in read {
+        assert_eq!(given(&text, 1), 1, "{text}");
+        for marker in [
+            "visible-reference-comment",
+            "hidden-reference-comment",
+            "tainted-reference-comment",
+            "Visible comment's further context",
+            "Hidden comment's further context",
+            "Tainted comment's further context",
+        ] {
+            assert!(!text.contains(marker), "{marker}: {text}");
+        }
+        for number in 2..=4 {
+            assert_eq!(given(&text, number), 0, "{text}");
+        }
+    }
+    for number in [2, 3] {
+        let run = run_detail(&client, number).await.run;
+        assert!(!run.tainted, "{:?}", run.taint_sources);
+        assert!(run.taint_sources.is_empty(), "{:?}", run.taint_sources);
     }
 }
 
