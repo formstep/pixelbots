@@ -7,6 +7,7 @@
 
 mod away;
 mod calls;
+mod channels;
 mod keys;
 mod link;
 mod paired;
@@ -23,7 +24,7 @@ use forge_proto::{
     PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, RpcError, code,
 };
 use pairing::{AttemptId, NotOpen};
-use serving::Within;
+use serving::Service;
 use starting::{Start, WontStart};
 use state::{Progress, Shared, State, errands};
 use std::sync::Arc;
@@ -33,7 +34,7 @@ use tokio::sync::{oneshot, watch};
 pub struct Phones {
     /// Or why `phone.toml` can't be used: then no phone is served.
     shared: Result<Arc<Shared>, String>,
-    within: Within,
+    service: Service,
 }
 
 impl std::fmt::Debug for Phones {
@@ -56,7 +57,7 @@ impl Phones {
                 tracing::error!("no phone is served: {why}");
                 why.to_string()
             }),
-            within: Within::default(),
+            service: Service::default(),
         }
     }
 
@@ -160,16 +161,16 @@ async fn paired(mut progress: watch::Receiver<Progress>) -> Result<u32, RpcError
 /// Serve the phones until forged stops.
 pub async fn keep_connected(daemon: Arc<Daemon>) {
     if let Ok(shared) = &daemon.phones.shared {
-        let (shared, within) = (Arc::clone(shared), daemon.phones.within);
-        serve(daemon, shared, within).await;
+        let (shared, service) = (Arc::clone(shared), daemon.phones.service.clone());
+        serve(daemon, shared, service).await;
     }
 }
 
 /// Neither waits for the other: a secret store that hangs doesn't hold up
 /// the connection.
-async fn serve(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Within) {
+async fn serve(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let errands = errands::run(Arc::clone(&shared));
-    tokio::join!(errands, link::keep(daemon, shared, within));
+    tokio::join!(errands, link::keep(daemon, shared, service));
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]

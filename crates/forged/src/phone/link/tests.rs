@@ -4,12 +4,14 @@
 
 use super::*;
 use crate::phone::paired::{Name, NewPhone, Paired};
+use crate::phone::serving::{Reading, Reads};
 use crate::platform::secrets::Store;
 use crate::testing::config;
 use forge_core::Clock;
 use forge_phone::Channel;
 use forge_phone::keys::{MacKey, Signs as _};
 use forge_phone::relay::{Pass, PlaceKey};
+use forge_proto::Request;
 use forge_testkit::relay::Relay;
 use serde_json::json;
 use tempfile::TempDir;
@@ -100,6 +102,10 @@ struct Near {
 
 impl Near {
     async fn new() -> Self {
+        Self::with(Service::default()).await
+    }
+
+    async fn with(service: Service) -> Self {
         let home = tempfile::tempdir().unwrap();
         let pass = Pass(Hex([0xa1; 32]));
         let relay = Relay::start(&[pass]).await;
@@ -129,8 +135,7 @@ impl Near {
         let store = Store::files(home.path());
         let shared = Arc::new(Shared::new(state, store, Arc::new(Still)));
         let daemon = Daemon::start(config(home.path())).await.unwrap();
-        let within = Within::default();
-        let connection = Connection::new(way, linked.unwrap(), shared, daemon, within);
+        let connection = Connection::new(way, linked.unwrap(), shared, daemon, service);
         Self {
             connection,
             phone: Channel::phone(mac, Arc::new(its_key)).unwrap(),
@@ -142,17 +147,25 @@ impl Near {
     /// Bring over what the phone has to send, on channel 1.
     async fn phone_sends(&mut self) {
         while let Some(piece) = self.phone.to_send() {
-            self.connection.piece(1, &piece).await;
+            self.connection.piece(1, piece).await;
+        }
+    }
+
+    /// Bring over the next piece for it.
+    async fn phone_takes(&mut self) {
+        let next = timeout(SOON, self.connection.queue.recv()).await;
+        match next.expect("something for the phone") {
+            Some(Out::Piece(1, piece)) => self.phone.received(&piece).unwrap(),
+            out => panic!("not for the phone: {out:?}"),
         }
     }
 
     /// The phone says `line` once it's in.
     async fn says(&mut self, line: &str) {
+        self.phone_sends().await;
         while !self.phone.is_open() {
+            self.phone_takes().await;
             self.phone_sends().await;
-            while let Some(Out::Piece(1, piece)) = self.connection.next_out() {
-                self.phone.received(&piece).unwrap();
-            }
         }
         self.phone.send_line(line).unwrap();
         self.phone_sends().await;
@@ -160,41 +173,60 @@ impl Near {
 
     /// The phone says `line` once it's in, and hears what it's answered.
     async fn hears(&mut self, line: &str) -> String {
+        self.says(line).await;
         loop {
-            self.phone_sends().await;
-            while let Some(Out::Piece(1, piece)) = self.connection.next_out() {
-                self.phone.received(&piece).unwrap();
-            }
             if let Some(said) = self.phone.next_line().unwrap() {
                 return said;
             }
-            if self.phone.is_open() {
-                self.phone.send_line(line).unwrap();
-            }
+            self.phone_takes().await;
         }
     }
 
     fn channels(&self) -> Vec<u32> {
-        self.connection.served.keys().copied().collect()
+        self.connection.channels.numbers()
     }
 
-    /// The channels the relay is told to close.
-    fn closes(&self) -> Vec<u32> {
-        let out = self.connection.out.iter();
-        out.filter_map(|out| match out {
-            Out::Say(FromMac::Close { ch }) => Some(*ch),
+    /// The channels the relay is told to close: by the link, or else by the
+    /// first task that ends by itself.
+    async fn closes(&mut self) -> Vec<u32> {
+        let mut queued = Vec::new();
+        while self.connection.out.is_empty() {
+            let Connection {
+                queue, channels, ..
+            } = &mut self.connection;
+            let next = async {
+                tokio::select! {
+                    biased;
+                    Some(out) = queue.recv() => Err(out),
+                    over = channels.ended() => Ok(over),
+                }
+            };
+            match timeout(SOON, next).await.expect("a task ends") {
+                Err(out) => queued.push(out),
+                Ok(over) => {
+                    self.connection.over(&over).await;
+                    break;
+                }
+            }
+        }
+        let out = self.connection.out.iter().cloned().map(Out::Say);
+        let closes = out.chain(queued).filter_map(|out| match out {
+            Out::Say(FromMac::Close { ch }) => Some(ch),
             _ => None,
-        })
-        .collect()
+        });
+        closes.collect()
     }
 }
+
+/// For what comes at once: a test that waits longer hangs.
+const SOON: Duration = Duration::from_secs(20);
 
 #[tokio::test]
 async fn a_door_that_isnt_open_gets_no_channel() {
     let mut near = Near::new().await;
     near.connection.opened(1, Hex([9; 16])).await;
     assert_eq!(near.channels(), [0; 0]);
-    assert_eq!(near.closes(), [1]);
+    assert_eq!(near.closes().await, [1]);
 }
 
 /// Also when the relay says nothing of the older one's end.
@@ -204,7 +236,7 @@ async fn a_door_has_one_channel_the_newer() {
     near.connection.opened(1, DOOR).await;
     near.connection.opened(2, DOOR).await;
     assert_eq!(near.channels(), [2]);
-    assert_eq!(near.closes(), [1]);
+    assert_eq!(near.closes().await, [1]);
 }
 
 /// Only a relay that breaks its own numbering does that. The pairing's answer
@@ -234,10 +266,25 @@ async fn a_number_given_out_again_ends_the_channel_that_had_it() {
     let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
         "client": "forge-ios/test", "phone": 1,
         "pair": { "secret": secret.to_hex().to_string(), "name": "iPad" } } });
+    let hello = hello.to_string();
+    // A line the first channel still had to say comes after the next is in.
+    let before = near.connection.channels.own(1);
+    near.connection.opened(1, secret.door()).await;
+    let its_key = MacKey::generate().unwrap().public_key();
+    let line = hello.clone();
+    let late = move |state: &mut State, now| state.line(before, &line, its_key, now);
+    shared.with(late).await;
+    assert!(matches!(asks().await, Ok(Err(_))), "taken for the next's");
+
     let key = Arc::new(MacKey::generate().unwrap());
     let mac = near.connection.way.keys.mac.public_key().hash();
     let paired = std::mem::replace(&mut near.phone, Channel::phone(mac, key).unwrap());
-    near.says(&hello.to_string()).await;
+    near.says(&hello).await;
+    let progress = asks().await.expect("it's open");
+    if let Err(progress) = progress {
+        let went_on = timeout(SOON, crate::phone::went_on(progress)).await;
+        went_on.expect("it asks").unwrap();
+    }
     assert!(matches!(asks().await, Ok(Ok(_))), "it asks");
 
     near.phone = paired;
@@ -270,26 +317,53 @@ async fn a_channel_isnt_served_once_its_door_is_closed() {
 async fn a_channel_that_speaks_no_tls_is_closed() {
     let mut near = Near::new().await;
     near.connection.opened(1, DOOR).await;
-    near.connection.piece(1, b"GET / HTTP/1.1\r\n\r\n").await;
+    let http = b"GET / HTTP/1.1\r\n\r\n".to_vec();
+    near.connection.piece(1, http).await;
+    assert_eq!(near.closes().await, [1]);
     assert_eq!(near.channels(), [0; 0]);
-    assert_eq!(near.closes(), [1]);
 }
+
+/// A bug in one phone's call: the others are served on.
+#[tokio::test]
+async fn a_task_that_breaks_off_ends_its_channel_alone() {
+    struct Breaks;
+    impl Reads for Breaks {
+        fn answer(&self, _: u32, _: Request) -> Reading {
+            Box::pin(async { panic!("made to break") })
+        }
+    }
+    let mut near = Near::with(Service {
+        within: Within::default(),
+        reads: Arc::new(Breaks),
+    })
+    .await;
+    near.connection.opened(1, DOOR).await;
+    near.hears(HELLO).await;
+    near.says(r#"{"jsonrpc":"2.0","id":2,"method":"run.list"}"#)
+        .await;
+    assert_eq!(near.closes().await, [1]);
+    assert_eq!(near.channels(), [0; 0]);
+}
+
+const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"client":"forge-ios/test","phone":1}}"#;
 
 /// It asks on and on, and never takes an answer.
 #[tokio::test]
 async fn a_phone_that_takes_no_answers_is_closed() {
     let mut near = Near::new().await;
     near.connection.opened(1, DOOR).await;
-    let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello",
-        "params": { "client": "forge-ios/test", "phone": 1 } });
-    let said = near.hears(&hello.to_string()).await;
+    let said = near.hears(HELLO).await;
     assert!(said.contains("studio"), "{said}");
     let long = json!({ "jsonrpc": "2.0", "id": 2, "method": "x".repeat(1 << 20) });
     let long = long.to_string();
+    // One that takes them may ask as much.
+    for _ in 0..20 {
+        near.hears(&long).await;
+    }
     for _ in 0..20 {
         near.phone.send_line(&long).unwrap();
         near.phone_sends().await;
     }
     assert_eq!(near.channels(), [0; 0]);
-    assert_eq!(near.closes(), [1]);
+    assert_eq!(near.closes().await, [1]);
 }

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -34,6 +34,7 @@ const FAREWELL: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct Relay {
     address: SocketAddr,
+    cut: Arc<Notify>,
     serving: JoinHandle<()>,
 }
 
@@ -44,15 +45,36 @@ impl Relay {
         let address = listener.local_addr().expect("its address");
         let passes: Arc<[Pass]> = passes.into();
         let places = Places::default();
+        let cut = Arc::new(Notify::new());
+        let is_cut = Arc::clone(&cut);
         let serving = tokio::spawn(async move {
             // It owns the connections: they end when it does.
             let mut connections = JoinSet::new();
-            while let Ok((stream, _)) = listener.accept().await {
-                connections.spawn(serve(stream, Arc::clone(&passes), places.clone()));
-                while connections.try_join_next().is_some() {}
+            loop {
+                tokio::select! {
+                    came = listener.accept() => {
+                        let Ok((stream, _)) = came else { break };
+                        connections.spawn(serve(stream, Arc::clone(&passes), places.clone()));
+                        while connections.try_join_next().is_some() {}
+                    }
+                    () = is_cut.notified() => {
+                        connections.shutdown().await;
+                        places.lock().macs.clear();
+                    }
+                }
             }
         });
-        Self { address, serving }
+        Self {
+            address,
+            cut,
+            serving,
+        }
+    }
+
+    /// Cut every connection there is, without a word, as a network that's
+    /// gone does. Whoever comes after that is let in.
+    pub fn cut(&self) {
+        self.cut.notify_one();
     }
 
     /// Where it listens: `ws://<address>/v1/…`.

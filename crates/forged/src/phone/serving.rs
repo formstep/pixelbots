@@ -1,9 +1,10 @@
 //! One channel of a phone (docs/spec-relay.md §5.2, §5.7): its TLS, whom it
 //! has to prove to be, and how long it may take for what.
 //!
-//! It has no socket and no clock. A paired phone has its hello answered here
-//! and nothing else yet: reads and events come with R3's next step, so what
-//! the gate of `calls` lets through is refused all the same.
+//! It has no socket and no clock, and waits for nothing: that's its task's,
+//! in `channels`. A paired phone has its hello answered and nothing else
+//! yet: reads and events come with R3's next step, so what the gate of
+//! `calls` lets through is refused all the same, by [`NotYet`].
 
 use super::calls::{Call, Door, Hello, Session};
 use super::state::Expected;
@@ -12,6 +13,10 @@ use forge_phone::relay::{HANDSHAKE_WITHIN, Id};
 use forge_phone::{Channel, Error, Peer};
 use forge_proto::phone::HelloResult;
 use forge_proto::{Incoming, Request, Response, RpcError, code, decode, encode, method};
+use serde_json::Value;
+use std::future::ready;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -45,6 +50,8 @@ enum By {
 pub(super) enum Said {
     /// Its hello, to [`Served::welcome`] it by.
     Hello(u64, Hello),
+    /// A read the gate let through, to [`Served::answer`].
+    Read(Request),
     Answered,
 }
 
@@ -102,7 +109,8 @@ impl Served {
         self.until
     }
 
-    pub(super) fn is_late(&self, now: Instant) -> bool {
+    #[cfg(test)]
+    fn is_late(&self, now: Instant) -> bool {
         self.until.is_some_and(|until| now >= until)
     }
 
@@ -139,9 +147,8 @@ impl Served {
         Ok(())
     }
 
-    /// `line` came on a paired phone's channel. Everything but a hello is
-    /// answered here, with a refusal. An error means that the channel can't
-    /// go on.
+    /// `line` came on a paired phone's channel. What the gate refuses is
+    /// answered here. An error means that the channel can't go on.
     pub(super) fn line(&mut self, line: &str, now: Instant) -> Result<Said, Error> {
         let By::Phone { number, session } = &mut self.by else {
             return Ok(Said::Answered);
@@ -153,26 +160,42 @@ impl Served {
                 "a phone sends requests alone",
             )),
         });
-        let (id, refused) = match &req {
-            Ok(req) => match session.check(req) {
-                Ok(Call::Hello(hello)) => return Ok(Said::Hello(req.id, hello)),
-                Ok(Call::Read(req)) => (Some(req.id), not_served(req)),
-                Err(why) => (Some(req.id), why),
-            },
-            Err(why) => (None, why.clone()),
-        };
-        if let Ok(req) = &req {
-            // One that's no method is the phone's own words.
-            let known = method::ALL.iter().find(|name| **name == req.method);
-            let method = known.unwrap_or(&"none of forged's");
-            tracing::info!(number = *number, method, "refused a phone's call");
-        }
         // Not a line that keeps one without a hello in.
         if session.is_reading() {
             self.until = Some(now + self.within.silence);
         }
+        let (id, refused) = match req {
+            Ok(req) => match session.check(&req) {
+                Ok(Call::Hello(hello)) => return Ok(Said::Hello(req.id, hello)),
+                Ok(Call::Read(read)) => return Ok(Said::Read(read.clone())),
+                Err(why) => {
+                    log_refused(*number, &req.method);
+                    (Some(req.id), why)
+                }
+            },
+            Err(why) => (None, why),
+        };
         self.send(&Response::err(id, refused))?;
         Ok(Said::Answered)
+    }
+
+    /// Answer the read with number `id`, and count the silence from here.
+    pub(super) fn answer(
+        &mut self,
+        id: u64,
+        answer: Result<Value, RpcError>,
+        now: Instant,
+    ) -> Result<(), Error> {
+        self.is_there(now);
+        self.send(&match answer {
+            Ok(result) => Response::ok(id, result),
+            Err(why) => Response::err(Some(id), why),
+        })
+    }
+
+    /// The phone said something, though it isn't read yet.
+    pub(super) fn is_there(&mut self, now: Instant) {
+        self.until = Some(now + self.within.silence);
     }
 
     /// Answer the hello with number `id`.
@@ -196,12 +219,48 @@ impl Served {
     }
 }
 
+fn log_refused(number: u32, method: &str) {
+    // One that's no method is the phone's own words.
+    let known = method::ALL.iter().find(|name| **name == method);
+    let method = known.unwrap_or(&"none of forged's");
+    tracing::info!(number, method, "refused a phone's call");
+}
+
+/// What comes of a read, whenever it does.
+pub(super) type Reading = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
+
+/// What answers the reads that the gate of `calls` let through.
+pub(super) trait Reads: Send + Sync {
+    /// The answer to `req` of phone `number`. It may take long: that holds
+    /// up this phone alone. When the phone goes, it's dropped.
+    fn answer(&self, number: u32, req: Request) -> Reading;
+}
+
 /// What the list lets a phone call isn't served yet.
-fn not_served(req: &Request) -> RpcError {
-    RpcError::new(
-        code::FORBIDDEN,
-        format!("this Forge doesn't answer `{}` to a phone yet", req.method),
-    )
+pub(super) struct NotYet;
+
+impl Reads for NotYet {
+    fn answer(&self, number: u32, req: Request) -> Reading {
+        log_refused(number, &req.method);
+        let why = format!("this Forge doesn't answer `{}` to a phone yet", req.method);
+        Box::pin(ready(Err(RpcError::new(code::FORBIDDEN, why))))
+    }
+}
+
+/// How phones are served.
+#[derive(Clone)]
+pub(super) struct Service {
+    pub(super) within: Within,
+    pub(super) reads: Arc<dyn Reads>,
+}
+
+impl Default for Service {
+    fn default() -> Self {
+        Self {
+            within: Within::default(),
+            reads: Arc::new(NotYet),
+        }
+    }
 }
 
 /// The other end is a channel in memory, with keys made for the test.
@@ -211,7 +270,6 @@ mod tests {
     use forge_phone::keys::Signs as _;
     use forge_phone::relay::Hex;
     use serde_json::json;
-    use std::sync::Arc;
 
     const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"client":"forge-ios/test","phone":1}}"#;
 

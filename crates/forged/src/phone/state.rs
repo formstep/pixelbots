@@ -22,6 +22,7 @@ use forge_phone::relay::{Id, RelayAddress, place_id};
 use forge_proto::phone::{HelloResult, MIN_PHONE_VERSION, PHONE_VERSION};
 use forge_proto::{PhonePairAsks, Response};
 use jiff::{SignedDuration, Timestamp};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, watch};
 
@@ -38,6 +39,7 @@ pub(super) struct Shared {
     pub(super) changed: Notify,
     /// There's an errand.
     errands: Notify,
+    channels: AtomicU32,
 }
 
 impl Shared {
@@ -48,7 +50,15 @@ impl Shared {
             store,
             changed: Notify::new(),
             errands: Notify::new(),
+            channels: AtomicU32::new(0),
         }
+    }
+
+    /// A number for a channel that none had since forged started. What a
+    /// channel's task still had to say when it was ended comes late, and by
+    /// the relay's number it could be taken for a later channel's.
+    pub(super) fn next_channel(&self) -> u32 {
+        self.channels.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Do `what` with the lock held, and have the link look if it finds
@@ -482,6 +492,13 @@ impl State {
         }
     }
 
+    /// Whether phone `number` may still be answered: not once it was removed,
+    /// or is to be.
+    pub(super) fn is_paired(&self, number: u32) -> bool {
+        let mut phones = self.paired.phones().iter();
+        phones.any(|phone| phone.number == number) && !self.away.is_leaving(number)
+    }
+
     /// The relay has the doors open now: the phones that have to come back
     /// can.
     pub(super) fn doors_are_open(&mut self, now: Timestamp) {
@@ -508,8 +525,9 @@ impl State {
         open.is_some_and(|open| open.progress.receiver_count() > 0)
     }
 
-    /// The relay says channel `ch` came in by `door`: whom to expect there.
-    /// `None`: answer it with `close`, and make no `Channel`.
+    /// Channel `ch` came in by `door`: whom to expect there. `None`: answer
+    /// it with `close`, and make no `Channel`. The number is forged's own,
+    /// of [`Shared::next_channel`], here and wherever a channel is named.
     pub(super) fn opened(&mut self, ch: u32, door: Id, now: Timestamp) -> Option<Expected> {
         self.tick(now);
         if self.is_leaving(door) {

@@ -3,9 +3,11 @@
 //!
 //! One task owns the socket. It's there only while a phone is paired or a
 //! pairing open, or somebody starts one. What to do comes from
-//! [`State`]; this does it.
+//! [`State`]; this does it, and waits for no phone: each channel has a task
+//! of its own, in `channels`.
 
-use super::serving::{Said, Served, Within};
+use super::channels::{Channels, Out, Over, TooMuch};
+use super::serving::{Served, Service, Within};
 use super::starting::{Start, Way, WontStart};
 use super::state::{Expected, Look, Shared, State};
 use crate::daemon::Daemon;
@@ -13,9 +15,10 @@ use crate::platform::notify::Notice;
 use forge_phone::link::{FromRelay, LinkError, MacLink, Outbox};
 use forge_phone::relay::{FromMac, HEALTH_PATH, Hex, Id, Refusal, RelayAddress, ToMac, Why};
 use jiff::Timestamp;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
 /// What forged calls itself to a relay.
@@ -61,7 +64,7 @@ pub(super) async fn is_a_relay(relay: &RelayAddress) -> Result<(), WontStart> {
 
 /// Keep the connection as long as it's needed, and start the pairings that
 /// are asked for. It never ends by itself.
-pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Within) {
+pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let mut again = Again::default();
     let mut starting: Option<(Start, Way)> = None;
     loop {
@@ -109,7 +112,7 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Withi
         let since = Instant::now();
         let link = (link, outbox);
         let (its, whose) = (Arc::clone(&shared), Arc::clone(&daemon));
-        let connection = Connection::new(way.clone(), link, its, whose, within);
+        let connection = Connection::new(way.clone(), link, its, whose, service.clone());
         if let Some(start) = start {
             shared
                 .with(move |state, now| state.begin(start, way, now))
@@ -230,21 +233,16 @@ enum Ended {
     Starts(Start, Box<Way>),
 }
 
-/// What goes to the relay next.
-enum Out {
-    Say(FromMac),
-    Piece(u32, Vec<u8>),
-}
-
 /// A connection to the relay, with the phones that came in by it.
 struct Connection {
     way: Way,
     link: MacLink,
     outbox: Outbox,
-    served: BTreeMap<u32, Served>,
-    /// Goes out before what the channels hold: control messages, and the
-    /// last words of channels that are gone.
-    out: VecDeque<Out>,
+    channels: Channels,
+    /// What the channels' tasks have for the relay.
+    queue: mpsc::Receiver<Out>,
+    /// Control messages, which go out before that.
+    out: VecDeque<FromMac>,
     sending: Option<Out>,
     /// The doors the relay was told to have open.
     doors: Option<Vec<Id>>,
@@ -260,24 +258,36 @@ impl Connection {
         link: (MacLink, Outbox),
         shared: Arc<Shared>,
         daemon: Arc<Daemon>,
-        within: Within,
+        service: Service,
     ) -> Self {
         let (link, outbox) = link;
+        let (channels, queue) = Channels::new(Arc::clone(&shared), service.reads);
         Self {
             way,
             link,
             outbox,
-            served: BTreeMap::new(),
+            channels,
+            queue,
             out: VecDeque::new(),
             sending: None,
             doors: None,
             shared,
             daemon,
-            within,
+            within: service.within,
         }
     }
 
+    /// Serve the phones until it's over. No channel's task goes on then.
     async fn run(mut self) -> Ended {
+        let ended = self.go_on().await;
+        self.channels.end_all().await;
+        if !matches!(ended, Ended::Lost(_)) {
+            self.link.close().await;
+        }
+        ended
+    }
+
+    async fn go_on(&mut self) -> Ended {
         let mut looks = Instant::now();
         let mut is_wanted = true;
         loop {
@@ -291,24 +301,23 @@ impl Connection {
                 let ready = |state: &mut State, _| state.take_ready();
                 if is_ready && let Some((start, way)) = self.shared.with(ready).await {
                     if way != self.way {
-                        self.link.close().await;
                         return Ended::Starts(start, Box::new(way));
                     }
                     let begin = move |state: &mut State, now| state.begin(start, way, now);
                     self.shared.with(begin).await;
                 }
             }
-            self.give_up_late().await;
             if self.sending.is_none() {
-                self.sending = self.next_out();
+                self.sending = self.out.pop_front().map(Out::Say);
             }
             if !is_wanted && self.sending.is_none() {
-                self.link.close().await;
                 return Ended::Unwanted;
             }
-            let deadlines = self.served.values().filter_map(Served::until);
-            let due = deadlines.chain([looks]).min().unwrap_or(looks);
             let heard = tokio::select! {
+                Some(out) = self.queue.recv(), if self.sending.is_none() => {
+                    self.sending = Some(out);
+                    continue;
+                }
                 sent = send(&self.outbox, self.sending.as_ref()) => {
                     if let Err(why) = sent {
                         return Ended::Lost(why);
@@ -323,13 +332,17 @@ impl Connection {
                     looks = Instant::now();
                     continue;
                 }
-                () = sleep_until(due) => continue,
+                () = sleep_until(looks) => continue,
+                over = self.channels.ended() => {
+                    self.over(&over).await;
+                    continue;
+                }
                 heard = self.link.next() => heard,
             };
             match heard {
                 Ok(FromRelay::Control(ToMac::Open { ch, door })) => self.opened(ch, door).await,
-                Ok(FromRelay::Control(ToMac::Closed { ch })) => self.closed(ch).await,
-                Ok(FromRelay::Piece(ch, bytes)) => self.piece(ch, &bytes).await,
+                Ok(FromRelay::Control(ToMac::Closed { ch })) => self.channels.end(ch).await,
+                Ok(FromRelay::Piece(ch, bytes)) => self.piece(ch, bytes).await,
                 Err(why) => return Ended::Lost(why),
             }
         }
@@ -340,50 +353,24 @@ impl Connection {
         let Look { doors, answers, .. } = look;
         if self.doors.as_ref() != Some(&doors) {
             // The relay closes the sockets that came by the others.
-            self.served.retain(|_, served| doors.contains(&served.door));
-            self.doors = Some(doors.clone());
-            self.out.push_back(Out::Say(FromMac::Doors { doors }));
-        }
-        for (ch, answer) in answers {
-            if let Some(served) = self.served.get_mut(&ch)
-                && let Err(why) = served.last_answer(&answer)
-            {
-                tracing::info!("a pairing's answer wasn't sent: {why}");
-                self.end(ch).await;
+            for ch in self.channels.not_by(&doors) {
+                self.channels.end(ch).await;
             }
+            self.doors = Some(doors.clone());
+            self.out.push_back(FromMac::Doors { doors });
         }
-    }
-
-    fn next_out(&mut self) -> Option<Out> {
-        self.out.pop_front().or_else(|| {
-            let mut channels = self.served.iter_mut();
-            channels.find_map(|(ch, served)| Some(Out::Piece(*ch, served.next_piece()?)))
-        })
-    }
-
-    async fn give_up_late(&mut self) {
-        let now = Instant::now();
-        let late = self.served.iter().filter(|(_, served)| served.is_late(now));
-        let late: Vec<u32> = late.map(|(ch, _)| *ch).collect();
-        for ch in late {
-            let number = self.served.get(&ch).and_then(Served::number);
-            tracing::info!(
-                number,
-                "a phone's channel was closed: it said nothing in time"
-            );
-            self.end(ch).await;
+        for (own, answer) in answers {
+            self.channels.answer(own, answer);
         }
     }
 
     async fn opened(&mut self, ch: u32, door: Id) {
         // The newer wins, also if the relay doesn't say that the older went.
-        let same = |served: &Served| served.door == door;
-        let older = self.served.iter().filter(|(its, s)| same(s) || **its == ch);
-        let older: Vec<u32> = older.map(|(its, _)| *its).collect();
-        for its in older {
+        for its in self.channels.before(ch, door) {
             self.end(its).await;
         }
-        let opened = move |state: &mut State, now| state.opened(ch, door, now);
+        let own = self.shared.next_channel();
+        let opened = move |state: &mut State, now| state.opened(own, door, now);
         let who = self.shared.with(opened).await;
         let served = who.and_then(|who: Expected| {
             let mac = &self.way.keys.mac;
@@ -393,91 +380,30 @@ impl Connection {
                 .ok()
         });
         match served {
-            Some(served) => drop(self.served.insert(ch, served)),
-            None => self.out.push_back(Out::Say(FromMac::Close { ch })),
+            Some(served) => self.channels.serve(ch, own, served),
+            None => self.out.push_back(FromMac::Close { ch }),
         }
     }
 
-    /// The relay says that channel `ch` is gone.
-    async fn closed(&mut self, ch: u32) {
-        if let Some(served) = self.served.remove(&ch) {
-            left(&self.shared, ch, served).await;
-        }
-    }
-
-    /// End channel `ch` from here, with its last words.
+    /// End channel `ch` from here.
     async fn end(&mut self, ch: u32) {
-        let Some(mut served) = self.served.remove(&ch) else {
-            return;
-        };
-        while let Some(piece) = served.next_piece() {
-            self.out.push_back(Out::Piece(ch, piece));
-        }
-        self.out.push_back(Out::Say(FromMac::Close { ch }));
-        left(&self.shared, ch, served).await;
+        self.channels.end(ch).await;
+        self.out.push_back(FromMac::Close { ch });
     }
 
-    async fn piece(&mut self, ch: u32, bytes: &[u8]) {
-        let Some(served) = self.served.get_mut(&ch) else {
-            return;
-        };
-        let is_new = served.received(bytes, Instant::now());
-        if is_new && let Some(number) = served.number() {
-            let came_in = move |state: &mut State, now| state.came_in(number, now);
-            if !self.shared.with(came_in).await {
-                return self.end(ch).await;
-            }
-            tracing::info!(number, "a phone connected");
+    /// A channel's task ended by itself.
+    async fn over(&mut self, over: &Over) {
+        if !over.is_told {
+            self.out.push_back(FromMac::Close { ch: over.ch });
         }
-        while let Some(served) = self.served.get_mut(&ch) {
-            let line = match served.next_line() {
-                Ok(Some(line)) => line,
-                Ok(None) => return,
-                Err(why) => {
-                    if served.proven().is_none() {
-                        let number = served.number();
-                        tracing::info!(number, "a phone's handshake failed: {why}");
-                    }
-                    return self.end(ch).await;
-                }
-            };
-            if let Err(why) = self.line(ch, line).await {
-                // Too much waits: a line is never left out instead.
-                tracing::warn!("a phone's channel was dropped: {why}");
-                if let Some(served) = self.served.remove(&ch) {
-                    self.out.push_back(Out::Say(FromMac::Close { ch }));
-                    left(&self.shared, ch, served).await;
-                }
-            }
-        }
+        self.channels.forget(over).await;
     }
 
-    async fn line(&mut self, ch: u32, line: String) -> Result<(), forge_phone::Error> {
-        let Some(served) = self.served.get_mut(&ch) else {
-            return Ok(());
-        };
-        let Some(number) = served.number() else {
-            if let Some(key) = served.proven() {
-                served.has_asked();
-                let said = move |state: &mut State, now| state.line(ch, &line, key, now);
-                self.shared.with(said).await;
-            }
-            return Ok(());
-        };
-        if let Said::Hello(id, hello) = served.line(&line, Instant::now())? {
-            let answer = self.shared.with(move |state, _| state.hello(number)).await;
-            served.welcome(id, &hello, &answer, Instant::now())?;
+    async fn piece(&mut self, ch: u32, bytes: Vec<u8>) {
+        if let Err(TooMuch) = self.channels.piece(ch, bytes) {
+            tracing::warn!("a phone's channel was closed: it sent too much at once");
+            self.end(ch).await;
         }
-        Ok(())
-    }
-}
-
-/// What was served on channel `ch` isn't any more.
-async fn left(shared: &Arc<Shared>, ch: u32, served: Served) {
-    match served.number() {
-        Some(number) if served.proven().is_some() => tracing::info!(number, "a phone left"),
-        Some(_) => {}
-        None => shared.with(move |state, _| state.closed(ch)).await,
     }
 }
 

@@ -6,7 +6,7 @@
 
 use super::paired::{Name, NewPhone, Paired};
 use super::pairing::AttemptId;
-use super::serving::Within;
+use super::serving::{NotYet, Reads, Service, Within};
 use super::starting::Start;
 use super::state::{Shared, State};
 use crate::daemon::{Daemon, DaemonConfig};
@@ -61,6 +61,7 @@ struct Mac {
     keeping: JoinHandle<()>,
     told: Notices,
     noticed: UnboundedReceiver<Notice>,
+    reads: Arc<dyn Reads>,
     home: tempfile::TempDir,
 }
 
@@ -71,13 +72,22 @@ impl Mac {
 
     /// One whose home `setup` changed first.
     async fn with(setup: impl FnOnce(&Path)) -> Self {
+        Self::reading(Arc::new(NotYet), setup).await
+    }
+
+    /// One where `reads` answers a phone's reads.
+    async fn reading(reads: Arc<dyn Reads>, setup: impl FnOnce(&Path)) -> Self {
         let home = tempfile::tempdir().unwrap();
         setup(home.path());
         let relay = Relay::start(&[PASS]).await;
         let clock = Arc::new(At(AtomicI64::new(1_800_000_000_000)));
         let (to, noticed) = unbounded_channel();
         let told = Notices::Told(to);
-        let (daemon, keeping) = boot(home.path(), &clock, &told, Within::default()).await;
+        let service = Service {
+            within: Within::default(),
+            reads: Arc::clone(&reads),
+        };
+        let (daemon, keeping) = boot(home.path(), &clock, &told, service).await;
         Self {
             relay,
             clock,
@@ -85,6 +95,7 @@ impl Mac {
             keeping,
             told,
             noticed,
+            reads,
             home,
         }
     }
@@ -93,7 +104,9 @@ impl Mac {
     async fn restart(&mut self, within: Within) {
         self.keeping.abort();
         let _ = (&mut self.keeping).await;
-        let started = boot(self.home.path(), &self.clock, &self.told, within).await;
+        let reads = Arc::clone(&self.reads);
+        let service = Service { within, reads };
+        let started = boot(self.home.path(), &self.clock, &self.told, service).await;
         (self.daemon, self.keeping) = started;
     }
 
@@ -132,11 +145,16 @@ impl Mac {
     }
 
     async fn paired(&self) -> FakePhone {
+        self.paired_as(1).await
+    }
+
+    /// One that's paired now, as phone `number`.
+    async fn paired_as(&self, number: u32) -> FakePhone {
         let (started, asking, _) = self.asked("iPhone 15").await;
         let yes = self.yes(&started.id);
         let phone = asking.wait().await.unwrap();
         phone.connect().await.unwrap();
-        assert_eq!(came_of(yes).await, Ok(Some(1)));
+        assert_eq!(came_of(yes).await, Ok(Some(number)));
         phone
     }
 
@@ -189,7 +207,7 @@ async fn boot(
     home: &Path,
     clock: &Arc<At>,
     notices: &Notices,
-    within: Within,
+    service: Service,
 ) -> (Arc<Daemon>, JoinHandle<()>) {
     let cfg = DaemonConfig {
         here: Here {
@@ -205,7 +223,7 @@ async fn boot(
         Ok(shared) => tokio::spawn(super::serve(
             Arc::clone(&daemon),
             Arc::clone(shared),
-            within,
+            service,
         )),
         Err(_) => tokio::spawn(async {}),
     };
