@@ -81,6 +81,12 @@ impl Run {
     pub fn unattended(&self) -> bool {
         self.routine.is_some() || self.workflow_run.is_some()
     }
+
+    /// Whether it's the lead's optional report ([`StartedBy::Report`]): a
+    /// roll call that no message of yours called.
+    pub fn is_report(&self) -> bool {
+        self.mode == RunMode::RollCall && self.trigger_message.is_none()
+    }
 }
 
 /// Everything needed to create a run; it starts `queued`.

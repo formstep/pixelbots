@@ -119,7 +119,7 @@ pub async fn claim(
     run: &Run,
     loaded: Option<&Arc<Loaded>>,
 ) -> Result<Claim, StoreError> {
-    if run.mode != RunMode::RollCall || run.trigger_message.is_some() {
+    if !run.is_report() {
         return Ok(Claim::NotReport);
     }
     let (id, loaded) = (run.id.clone(), loaded.cloned());

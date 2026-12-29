@@ -615,7 +615,7 @@ impl Agent {
     /// message or workspace; user roll calls retain the workspace redactor,
     /// including other factories' checkouts of the same repository.
     async fn secrets(&self) -> Redactor {
-        if self.run.mode == RunMode::RollCall && self.run.trigger_message.is_none() {
+        if self.run.is_report() {
             redaction::for_factory(&self.daemon, &self.host).await
         } else {
             redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await

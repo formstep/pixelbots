@@ -109,7 +109,10 @@ async fn your_no_at_a_gate_is_not_reported_as_a_failure() {
         let paused = until(&client, 1, WorkflowStatus::Paused).await;
         assert_eq!(paused.error.as_deref(), Some("you stopped it at `approve`"));
         let told = waiting(&d).await;
-        assert!(!told.contains(&reports::Kind::Failed), "{on_card}: {told:?}");
+        assert!(
+            !told.contains(&reports::Kind::Failed),
+            "{on_card}: {told:?}"
+        );
 
         // The same run, held up past its gate by a real fault, is the
         // positive control.
