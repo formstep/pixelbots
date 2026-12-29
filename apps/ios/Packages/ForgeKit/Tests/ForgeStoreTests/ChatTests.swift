@@ -237,6 +237,49 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         }
     }
 
+    /// A factory remembers its own front page when you switch to another.
+    /// Reaching the Mac or recovering that factory must not start its bots.
+    @Test(arguments: [false, true], [false, true])
+    func aHeldMessageNeedsTheShownFactory(reconnect: Bool, switchAway: Bool) async throws {
+        let (world, store) = try await world()
+        if reconnect {
+            world.link.lose(.macAway)
+            try await world.until { !world.session.isOpen }
+        } else {
+            world.link.answer(.factoryList, """
+                [{"id":"acme","name":"acme","state":"degraded","problem":"Invalid config"},
+                 {"id":"notes-app","name":"Notes","state":"ok"}]
+                """)
+            try await world.happen("factory.loaded", "factory")
+        }
+        try #require(!store.isConnected)
+        try #require(await store.send("Go", to: .lead) == .held)
+        if switchAway { world.session.choose("notes-app") }
+        try #require(world.session.shown?.id == (switchAway ? "notes-app" : "acme"))
+        _ = world.link.asked()
+        let calls: [String]
+        if reconnect {
+            try await world.connect()
+            calls = world.link.asked()
+        } else {
+            world.link.answer(.factoryList, """
+                [{"id":"acme","name":"acme","state":"ok"},
+                 {"id":"notes-app","name":"Notes","state":"ok"}]
+                """)
+            calls = try await world.happen("factory.loaded", "factory")
+        }
+        try #require(store.isConnected)
+        let chat = store.chat(.lead)
+        if switchAway {
+            #expect(chat.outgoing.map(\.state) == [.held])
+        } else {
+            try await world.until { chat.outgoing.isEmpty }
+            #expect(chat.messages.last?.text == "Go")
+        }
+        let posts = (calls + world.link.asked()).filter { $0.hasPrefix("channel.post ") }
+        #expect(posts == (switchAway ? [] : ["channel.post acme all"]))
+    }
+
     @Test func aRunIsStoppedOnlyWhileTheMacIsReached() async throws {
         let (world, store) = try await world()
         let run = try #require(store.runs(in: .card(86)).first { $0.isActive })

@@ -191,7 +191,7 @@ public final class Session {
                 store.isCatchingUp = false
                 store.isConnected = true
                 store.startOver(isShown: store.id == shown?.id)
-                store.sendHeld()
+                if store === shown { store.sendHeld() }
             }
             if let shown, !isLoaded(shown.id) {
                 shown.startOver(isShown: true)
@@ -258,7 +258,7 @@ public final class Session {
                     if recovered.id != store.id {
                         recovered.startOver(isShown: recovered.id == shown?.id)
                     }
-                    recovered.sendHeld()
+                    if recovered === shown { recovered.sendHeld() }
                 }
                 store.startOver(isShown: store.id == shown?.id)
             }
