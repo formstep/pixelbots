@@ -2,7 +2,7 @@
 //! messages that exercise code, mentions and card references.
 
 use super::{Block, Piece, Reply, Voice, read};
-use forge_text::code::spans;
+use crate::code::spans;
 use std::ops::Range;
 
 fn inline(pieces: &[Piece], code: &mut Vec<Range<usize>>) {
@@ -40,14 +40,14 @@ fn drawn(text: &str) -> Vec<Range<usize>> {
 fn a_fence_before_a_pipe_separator_routes_only_the_words_after_it() {
     let text = "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63";
     assert_eq!(
-        forge_text::mention_spans(text)
+        crate::mention_spans(text)
             .into_iter()
             .map(|(_, name)| name)
             .collect::<Vec<_>>(),
         ["lead"]
     );
     assert_eq!(
-        forge_text::card_spans(text)
+        crate::card_spans(text)
             .into_iter()
             .map(|(_, card)| card)
             .collect::<Vec<_>>(),
@@ -77,14 +77,14 @@ fn a_fence_before_a_pipe_separator_routes_only_the_words_after_it() {
 fn a_new_quote_ends_an_ordinary_table_before_its_literal_pipe_row() {
     let text = "| A |\n|---|\n> | `x @qa #62` | @lead #63";
     assert_eq!(
-        forge_text::mention_spans(text)
+        crate::mention_spans(text)
             .into_iter()
             .map(|(_, name)| name)
             .collect::<Vec<_>>(),
         ["qa", "lead"]
     );
     assert_eq!(
-        forge_text::card_spans(text)
+        crate::card_spans(text)
             .into_iter()
             .map(|(_, card)| card)
             .collect::<Vec<_>>(),

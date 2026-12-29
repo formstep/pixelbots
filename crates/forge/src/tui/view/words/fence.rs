@@ -2,9 +2,10 @@
 //! words. The surrounding quote and blank rows belong to the block layout.
 
 use super::{Cell, Laid, Words, after, cells, flow};
-use crate::tui::markup::{Fence, Line, Part, Reply, Syntax};
 use crate::tui::spots::Broken;
+use crate::tui::syntax::{Part, Reader as Syntax};
 use crate::tui::view::rows::Row;
+use forge_text::markup::{Fence, Line, Reply};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;

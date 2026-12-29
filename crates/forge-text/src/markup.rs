@@ -1,5 +1,6 @@
 //! Markdown in messages, card texts and files, whoever wrote them: headings,
 //! quotes, lists, tables and inline marks, each with where it came from.
+//!
 //! Anything else, and any mark that doesn't close, stays as written. Each
 //! line stays a line. Asks are never read this way. How a piece looks on
 //! screen is the view's to decide, not this module's.
@@ -14,18 +15,15 @@ mod link;
 mod paragraphs;
 #[cfg(test)]
 mod phone;
-mod syntax;
 mod table;
 
 pub use brief::brief;
 pub use fence::Fence;
-pub use forge_text::code::table::Align;
-pub use gist::gist;
+pub use gist::{Gist, gist};
 pub use paragraphs::joined;
-pub use syntax::{Part, Reader as Syntax};
-pub use table::Table;
+pub use table::{Cell, Table};
 
-use forge_text::code::{End, Marks, SET_IN, indentation, quotes};
+use crate::code::{End, Marks, SET_IN, indentation, quotes};
 use inline::{Scope, Words};
 use std::ops::Range;
 

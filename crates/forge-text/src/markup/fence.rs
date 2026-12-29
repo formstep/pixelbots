@@ -2,7 +2,7 @@
 //! they are.
 
 use super::{Line, Quote};
-use forge_text::code::{Marks, SET_IN, after_lists};
+use crate::code::{Marks, SET_IN, after_lists};
 use std::ops::Range;
 
 /// A code block.

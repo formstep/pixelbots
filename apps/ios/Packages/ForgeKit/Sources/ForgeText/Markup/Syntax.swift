@@ -1,4 +1,4 @@
-// A port of crates/forge/src/tui/markup/syntax.rs, which its fixture,
+// A port of crates/forge/src/tui/syntax.rs, which its fixture,
 // crates/forge/tests/phone/syntax.json, keeps the same.
 
 /// What the words of a code block are, for their color. It knows a language

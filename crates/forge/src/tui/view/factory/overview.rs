@@ -5,7 +5,6 @@
 
 use super::{Line, Lines, limits, setup, usage, work};
 use crate::tui::factory::{Group, Grouped, Item};
-use crate::tui::markup::gist;
 use crate::tui::view::text::{cell, tail_cut};
 use forge::cards::word;
 use forge::columns::wide;
@@ -13,6 +12,7 @@ use forge::routines::starts;
 use forge::text::{clean, flowing};
 use forge::when::{lasted, near};
 use forge_proto::{RunStatus, RunSummary, Standing};
+use forge_text::markup::gist;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
