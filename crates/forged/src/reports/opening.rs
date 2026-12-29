@@ -142,15 +142,14 @@ impl Facts {
         } else if let Some(id) = source.strip_prefix("workflow:")
             && let Some(flow) = workflow_runs::get(conn, id)?
         {
-            if flow.error.is_some() {
+            // Formatting into a String cannot fail.
+            let _ = writeln!(self.text, "Its workflow run is {}.", flow.status);
+            if let Some(error) = &flow.error {
                 // Workflow errors have no provenance of their own.
                 self.sources
                     .push("workflow failure text with unknown sources".into());
+                self.words(error, secrets);
             }
-            self.words(
-                flow.error.as_deref().unwrap_or("Workflow completed."),
-                secrets,
-            );
             let last = workflow_runs::last_word(conn, &flow)?;
             if let Some(run) = last.map(|id| runs::get(conn, &id)).transpose()?.flatten() {
                 self.run(conn, &run, secrets)?;
@@ -189,6 +188,57 @@ impl Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::forged_with_factory;
+    use forge_core::authz::Authorization;
+    use forge_core::workflow::WorkflowStatus;
+    use workflow_runs::NewWorkflowRun;
+
+    /// A report says a workflow run completed only of one that did.
+    #[tokio::test]
+    async fn a_workflow_runs_outcome_goes_by_its_status() {
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let told = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            let number = workflow_runs::number(tx)?;
+            let new = NewWorkflowRun {
+                id: "w",
+                number,
+                workflow: "ship",
+                version: 1,
+                config_snapshot: "snap",
+                inputs: &serde_json::Value::Null,
+                channel: "all",
+                project: "app",
+                card: None,
+                worktree: None,
+                authorization: Authorization::YouConfirmed,
+                chain: None,
+                budget_tokens: 1000,
+                routine: None,
+            };
+            workflow_runs::insert(tx, new)?;
+            let mut told = Vec::new();
+            for status in [
+                WorkflowStatus::Running,
+                WorkflowStatus::WaitingGate,
+                WorkflowStatus::Completed,
+            ] {
+                workflow_runs::set_status(tx, "w", status, None)?;
+                let mut facts = Facts::default();
+                facts.outcome(tx.conn(), "workflow:w", &Redactor::new([]))?;
+                told.push(facts.text);
+            }
+            Ok(told)
+        });
+        assert_eq!(
+            told.await.unwrap(),
+            [
+                "Its workflow run is running.\n",
+                "Its workflow run is waiting_gate.\n",
+                "Its workflow run is completed.\n",
+            ]
+        );
+    }
 
     #[test]
     fn source_words_are_redacted_before_their_length_is_bounded() {

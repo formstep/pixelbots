@@ -890,7 +890,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // 52: optional lead reports (ADR 62). Pending batches survive a restart;
     // consumed card rounds and report starts prevent repeated updates. What
     // each card's work came to last is its first round's outcome, so that a
-    // card finished before this upgrade still has one to tell when done.
+    // card finished before this upgrade still has one to tell when done:
+    // its bot's run, or its workflow run, whichever began later. A workflow
+    // run that still goes, waits at a gate or is held up by you has none.
     r"
     CREATE TABLE report_batches (
         id         INTEGER PRIMARY KEY,
@@ -909,11 +911,21 @@ pub(super) const MIGRATIONS: &[&str] = &[
         outcome  TEXT
     );
     INSERT INTO report_cards (card, outcome)
-        SELECT card, CASE mode WHEN 'workflow_step' THEN 'workflow:' || workflow_run
-                ELSE 'run:' || id END
-            FROM runs WHERE status IN ('completed', 'failed')
-                AND number IN (SELECT MAX(number) FROM runs GROUP BY card)
-                AND card IN (SELECT number FROM cards);
+        SELECT card, 'run:' || id FROM runs
+            WHERE status IN ('completed', 'failed') AND card IN (SELECT number FROM cards)
+                AND number IN (SELECT MAX(number) FROM runs
+                    WHERE mode <> 'workflow_step' GROUP BY card)
+                AND NOT EXISTS (SELECT 1 FROM workflow_runs AS later
+                    WHERE later.card = runs.card AND later.started_at > runs.created_at);
+    INSERT INTO report_cards (card, outcome)
+        SELECT card, 'workflow:' || id FROM workflow_runs
+            WHERE (status IN ('completed', 'failed') OR (status = 'paused'
+                    AND error <> 'you paused it' AND error NOT LIKE 'you stopped %'))
+                AND card IN (SELECT number FROM cards)
+                AND number IN (SELECT MAX(number) FROM workflow_runs GROUP BY card)
+                AND NOT EXISTS (SELECT 1 FROM runs AS later
+                    WHERE later.card = workflow_runs.card AND later.mode <> 'workflow_step'
+                        AND later.created_at >= workflow_runs.started_at);
     CREATE TABLE report_items (
         key          TEXT PRIMARY KEY,
         batch        INTEGER NOT NULL REFERENCES report_batches(id),
