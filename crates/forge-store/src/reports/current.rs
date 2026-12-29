@@ -28,7 +28,7 @@ pub(super) fn prune(tx: &mut Tx<'_>, id: i64) -> Result<()> {
             // may still complete. Started/skipped updates stay consumed.
             tx.conn().execute(
                 "DELETE FROM report_items WHERE batch = ?1 AND source = ?2
-                    AND kind = ?3 AND card IS ?4 AND card_round IS ?5",
+                    AND kind = ?3 AND card IS ?4 AND round IS ?5",
                 params![id, item.source, item.kind.as_str(), item.card, item.round],
             )?;
         }
@@ -77,16 +77,18 @@ fn holds(conn: &Connection, item: &Item) -> Result<bool> {
         }));
     }
     if let Some(id) = item.source.strip_prefix("workflow:") {
-        return Ok(
-            workflow_runs::get(conn, id)?.is_some_and(|run| match item.kind {
-                Kind::Finished => run.status == WorkflowStatus::Completed,
-                Kind::Failed => {
-                    run.status == WorkflowStatus::Failed
-                        || (run.status == WorkflowStatus::Paused && run.error.is_some())
-                }
-                _ => false,
-            }),
-        );
+        let Some(run) = workflow_runs::get(conn, id)? else {
+            return Ok(false);
+        };
+        // On a card, resuming it advanced the card's round, checked above.
+        if item.card.is_none() && item.round != Some(i64::from(run.round)) {
+            return Ok(false);
+        }
+        return match item.kind {
+            Kind::Finished => Ok(run.status == WorkflowStatus::Completed),
+            Kind::Failed => workflow_runs::failed(conn, &run),
+            _ => Ok(false),
+        };
     }
     // record also accepts source identities supplied by in-process callers;
     // the daemon gives prose only the sources it can resolve itself.

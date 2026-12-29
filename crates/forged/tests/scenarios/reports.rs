@@ -11,6 +11,8 @@ mod priority;
 mod reads;
 #[path = "reports/tokens.rs"]
 mod tokens;
+#[path = "reports/workflows.rs"]
+mod workflows;
 
 use crate::harness::{
     Daemon, MAIN, all_approvals, asked, bot_toml, call, event, eventually, held, history,

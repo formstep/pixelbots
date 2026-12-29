@@ -59,8 +59,19 @@ pub struct Item {
     pub card: Option<i64>,
     /// A wrap-up must not repeat a card's already reported individual update.
     pub include_card: bool,
-    /// The card's work generation at this change; continued work advances it.
+    /// The card's work generation at this change; continued work advances
+    /// it. Of a workflow run on no card, its own round. None of the rest.
     pub round: Option<i64>,
+}
+
+/// Whose work a fact is of, and so which later work makes it stale.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Of {
+    Card(i64),
+    /// This round of a workflow run on no card: resuming begins the next.
+    Round(u32),
+    /// Nothing that goes on: each source is a fact once.
+    Nothing,
 }
 
 /// Changes destined for one chat, with one fixed deadline.
@@ -77,37 +88,29 @@ pub struct Batch {
 /// subsequent changes collapse into its one pending update. Non-card
 /// sources are consumed once by kind and id.
 pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> Result<()> {
+    record_of(tx, kind, source, card.map_or(Of::Nothing, Of::Card))
+}
+
+/// [`record`], naming the round of a workflow run that's on no card.
+pub(crate) fn record_of(tx: &mut Tx<'_>, kind: Kind, source: &str, of: Of) -> Result<()> {
     if kind == Kind::ProjectDone {
         return Err(StoreError::Conflict(
             "a project report requires its last open card to come to Done".into(),
         ));
     }
-    let (key, round) = if let Some(number) = card {
-        let (round, consumed) = card_round(tx, number)?;
-        if consumed {
-            return Ok(());
+    let (key, card, round) = match of {
+        Of::Card(number) => {
+            let (round, consumed) = card_round(tx, number)?;
+            if consumed || replace_pending(tx, number, round, kind, source)? {
+                return Ok(());
+            }
+            (format!("card:{number}:{round}"), Some(number), Some(round))
         }
-        // Pending facts aren't consumed updates. Replace only an unstarted
-        // card fact, preserving its fixed deadline; a wrap-up already owns
-        // the same card's update and must not grow a duplicate factory item.
-        let pending: bool = tx.conn().query_row(
-            "SELECT EXISTS (SELECT 1 FROM report_items i JOIN report_batches b ON b.id = i.batch
-                WHERE i.card = ?1 AND i.card_round = ?2 AND b.closed_at IS NULL)",
-            params![number, round],
-            |r| r.get(0),
-        )?;
-        if pending {
-            tx.conn().execute(
-                "UPDATE report_items SET kind = ?3, source = ?4 WHERE card = ?1 AND card_round = ?2
-                    AND kind <> 'project_done' AND batch IN (SELECT id FROM report_batches
-                        WHERE closed_at IS NULL)",
-                params![number, round, kind.as_str(), source],
-            )?;
-            return Ok(());
+        Of::Round(round) => {
+            let key = format!("{}:{source}:{round}", kind.as_str());
+            (key, None, Some(i64::from(round)))
         }
-        (format!("card:{number}:{round}"), Some(round))
-    } else {
-        (format!("{}:{source}", kind.as_str()), None)
+        Of::Nothing => (format!("{}:{source}", kind.as_str()), None, None),
     };
     if has(tx.conn(), &key)? {
         return Ok(());
@@ -124,8 +127,36 @@ pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> R
             include_card: card.is_some(),
             round,
         },
-        round,
     )
+}
+
+/// Whether a pending update of `card` takes this fact in, and is there.
+///
+/// Pending facts aren't consumed updates. Replace only an unstarted card
+/// fact, preserving its fixed deadline; a wrap-up already owns the same
+/// card's update and must not grow a duplicate factory item.
+fn replace_pending(
+    tx: &mut Tx<'_>,
+    card: i64,
+    round: i64,
+    kind: Kind,
+    source: &str,
+) -> Result<bool> {
+    let pending: bool = tx.conn().query_row(
+        "SELECT EXISTS (SELECT 1 FROM report_items i JOIN report_batches b ON b.id = i.batch
+            WHERE i.card = ?1 AND i.round = ?2 AND b.closed_at IS NULL)",
+        params![card, round],
+        |r| r.get(0),
+    )?;
+    if pending {
+        tx.conn().execute(
+            "UPDATE report_items SET kind = ?3, source = ?4 WHERE card = ?1 AND round = ?2
+                AND kind <> 'project_done' AND batch IN (SELECT id FROM report_batches
+                    WHERE closed_at IS NULL)",
+            params![card, round, kind.as_str(), source],
+        )?;
+    }
+    Ok(pending)
 }
 
 /// Record a checked move in its own transaction, after the card was moved.
@@ -191,7 +222,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Batch> {
         },
     )?;
     let mut stmt = conn.prepare_cached(
-        "SELECT kind, source, card, include_card, card_round FROM report_items WHERE batch = ?1
+        "SELECT kind, source, card, include_card, round FROM report_items WHERE batch = ?1
          ORDER BY created_at, rowid",
     )?;
     batch.items = stmt
@@ -271,17 +302,26 @@ fn consume(tx: &mut Tx<'_>, batch: i64) -> Result<()> {
     tx.conn().execute(
         "UPDATE report_cards SET consumed = 1 WHERE EXISTS (
             SELECT 1 FROM report_items i WHERE i.batch = ?1 AND i.card = report_cards.card
-                AND i.card_round = report_cards.round AND i.include_card = 1)",
+                AND i.round = report_cards.round AND i.include_card = 1)",
         [batch],
     )?;
     Ok(())
 }
 
-fn insert(tx: &mut Tx<'_>, batch: i64, key: &str, item: &Item, round: Option<i64>) -> Result<()> {
+fn insert(tx: &mut Tx<'_>, batch: i64, key: &str, item: &Item) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO report_items (key, batch, kind, source, card, card_round, include_card, created_at)
+        "INSERT INTO report_items (key, batch, kind, source, card, round, include_card, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![key, batch, item.kind.as_str(), item.source, item.card, round, item.include_card, tx.now_ms()],
+        params![
+            key,
+            batch,
+            item.kind.as_str(),
+            item.source,
+            item.card,
+            item.round,
+            item.include_card,
+            tx.now_ms()
+        ],
     )?;
     Ok(())
 }
@@ -295,7 +335,7 @@ fn wrap_up(tx: &mut Tx<'_>, card: &Card) -> Result<()> {
     // Only this card's pending factory update is replaced, including one
     // whose run is queued but hasn't started. Started reports are immutable.
     let replaced = tx.conn().execute(
-        "DELETE FROM report_items WHERE card = ?1 AND card_round = ?2
+        "DELETE FROM report_items WHERE card = ?1 AND round = ?2
             AND kind <> 'project_done' AND batch IN (SELECT id FROM report_batches
                 WHERE place = 'all' AND closed_at IS NULL)",
         params![card.number, round],
@@ -312,7 +352,6 @@ fn wrap_up(tx: &mut Tx<'_>, card: &Card) -> Result<()> {
             include_card: !consumed || replaced > 0,
             round: Some(round),
         },
-        Some(round),
     )
 }
 

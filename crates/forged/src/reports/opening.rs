@@ -115,31 +115,50 @@ impl Facts {
                 facts
                     .text
                     .push_str("An answer is still pending. Do not restate its ask.\n");
-            } else if let Some(id) = item.source.strip_prefix("run:") {
-                if let Some(run) = runs::get(conn, id)? {
-                    facts.run(conn, &run, secrets)?;
+            } else if item.kind == Kind::ProjectDone {
+                if let Some(n) = item.card
+                    && let Some(run) = runs::of_card(conn, n)?.last()
+                {
+                    facts.run(conn, run, secrets)?;
                 }
-            } else if let Some(id) = item.source.strip_prefix("workflow:") {
-                if let Some(flow) = workflow_runs::get(conn, id)? {
-                    if flow.error.is_some() {
-                        // Workflow errors have no provenance of their own.
-                        facts
-                            .sources
-                            .push("workflow failure text with unknown sources".into());
-                    }
-                    facts.words(
-                        flow.error.as_deref().unwrap_or("Workflow completed."),
-                        secrets,
-                    );
-                }
-            } else if item.kind == Kind::ProjectDone
-                && let Some(n) = item.card
-                && let Some(run) = runs::of_card(conn, n)?.last()
-            {
-                facts.run(conn, run, secrets)?;
+            } else {
+                facts.outcome(conn, &item.source, secrets)?;
             }
         }
         Ok(facts)
+    }
+
+    /// How the work that `source` names came out: a run, or a workflow run
+    /// with the last of its bots to work on it.
+    fn outcome(
+        &mut self,
+        conn: &Connection,
+        source: &str,
+        secrets: &Redactor,
+    ) -> Result<(), StoreError> {
+        if let Some(id) = source.strip_prefix("run:") {
+            if let Some(run) = runs::get(conn, id)? {
+                self.run(conn, &run, secrets)?;
+            }
+        } else if let Some(id) = source.strip_prefix("workflow:")
+            && let Some(flow) = workflow_runs::get(conn, id)?
+        {
+            if flow.error.is_some() {
+                // Workflow errors have no provenance of their own.
+                self.sources
+                    .push("workflow failure text with unknown sources".into());
+            }
+            self.words(
+                flow.error.as_deref().unwrap_or("Workflow completed."),
+                secrets,
+            );
+            let attempts = workflow_runs::attempts(conn, id)?;
+            let last = attempts.iter().rev().find_map(|a| a.run_id.as_deref());
+            if let Some(run) = last.map(|id| runs::get(conn, id)).transpose()?.flatten() {
+                self.run(conn, &run, secrets)?;
+            }
+        }
+        Ok(())
     }
 
     fn run(&mut self, conn: &Connection, run: &Run, secrets: &Redactor) -> Result<(), StoreError> {

@@ -911,7 +911,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
         kind         TEXT NOT NULL CHECK (kind IN ('finished', 'failed', 'needs_you', 'project_done')),
         source       TEXT NOT NULL,
         card         INTEGER REFERENCES cards(number),
-        card_round   INTEGER,
+        round        INTEGER,
         include_card INTEGER NOT NULL CHECK (include_card IN (0, 1)),
         created_at   INTEGER NOT NULL
     );

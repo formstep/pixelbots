@@ -41,6 +41,32 @@ pub struct WorkflowRun {
     pub routine: Option<String>,
 }
 
+/// Why a workflow run you paused is paused, as its `error` says: it tells
+/// a run you paused from one whose step asks you.
+pub const YOU_PAUSED: &str = "you paused it";
+
+impl WorkflowRun {
+    /// Whether it's paused because you paused it, not because a step asks
+    /// you.
+    pub fn you_paused(&self) -> bool {
+        self.status == WorkflowStatus::Paused && self.error.as_deref() == Some(YOU_PAUSED)
+    }
+}
+
+/// Whether something failed `run`, or holds it up until you look. What you
+/// did yourself is no failure: your pause, or your stop of its step's run,
+/// on which it paused in this round.
+pub fn failed(conn: &Connection, run: &WorkflowRun) -> Result<bool> {
+    match run.status {
+        WorkflowStatus::Failed => Ok(true),
+        WorkflowStatus::Paused if run.error.is_some() && !run.you_paused() => {
+            let stopped = |a: &Attempt| a.status == AttemptStatus::Stopped && a.round == run.round;
+            Ok(!attempts(conn, &run.id)?.last().is_some_and(stopped))
+        }
+        _ => Ok(false),
+    }
+}
+
 /// A workflow run to start.
 #[derive(Debug, Clone, Copy)]
 pub struct NewWorkflowRun<'a> {

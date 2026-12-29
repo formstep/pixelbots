@@ -3,37 +3,42 @@
 //! These hooks run with the change, never from a later snapshot. They keep
 //! source identities, not prose, and answer-only runs never feed reports.
 
-use super::{Kind, record};
+use super::{Kind, Of, record_of};
 use crate::approvals::Approval;
 use crate::runs::Run;
-use crate::workflow_runs::WorkflowRun;
+use crate::workflow_runs::{self, WorkflowRun};
 use crate::{Result, Tx, cards, runs};
 use forge_core::approval::Ask;
 use forge_core::board::Column;
 use forge_core::chat::Place;
-use forge_core::run::RunStatus;
+use forge_core::run::{RunMode, RunStatus};
 use forge_core::workflow::WorkflowStatus;
 
+/// A workflow step's run is an attempt, which the workflow may retry: how
+/// the work stands is the workflow run's to say, once it ends or pauses.
 pub(crate) fn run(tx: &mut Tx<'_>, run: &Run) -> Result<()> {
-    if run.mode.only_answers() {
+    if run.mode.only_answers() || run.mode == RunMode::WorkflowStep {
         return Ok(());
     }
     let kind = match run.status {
         RunStatus::Failed => Kind::Failed,
-        RunStatus::Completed if run.card.is_some() && run.workflow_run.is_none() => Kind::Finished,
+        RunStatus::Completed if run.card.is_some() => Kind::Finished,
         _ => return Ok(()),
     };
-    known(tx, kind, &format!("run:{}", run.id), run.card)
+    let of = run.card.map_or(Of::Nothing, Of::Card);
+    known(tx, kind, &format!("run:{}", run.id), of)
 }
 
 pub(crate) fn workflow(tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<()> {
-    let kind = match run.status {
-        WorkflowStatus::Failed => Kind::Failed,
-        WorkflowStatus::Paused if run.error.is_some() => Kind::Failed,
-        WorkflowStatus::Completed if run.card.is_some() => Kind::Finished,
-        _ => return Ok(()),
+    let kind = if workflow_runs::failed(tx.conn(), run)? {
+        Kind::Failed
+    } else if run.status == WorkflowStatus::Completed && run.card.is_some() {
+        Kind::Finished
+    } else {
+        return Ok(());
     };
-    known(tx, kind, &format!("workflow:{}", run.id), run.card)
+    let of = run.card.map_or(Of::Round(run.round), Of::Card);
+    known(tx, kind, &format!("workflow:{}", run.id), of)
 }
 
 pub(crate) fn asked(tx: &mut Tx<'_>, ask: &Approval) -> Result<()> {
@@ -54,13 +59,14 @@ pub(crate) fn asked(tx: &mut Tx<'_>, ask: &Approval) -> Result<()> {
     let card = run
         .and_then(|r| r.card)
         .or_else(|| ask.channel.as_deref().and_then(Place::card_of));
-    known(tx, Kind::NeedsYou, &format!("approval:{}", ask.id), card)
+    let of = card.map_or(Of::Nothing, Of::Card);
+    known(tx, Kind::NeedsYou, &format!("approval:{}", ask.id), of)
 }
 
 /// A stale card reference isn't current work to report. A card already
 /// in Done has no new finished work to announce.
-fn known(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> Result<()> {
-    if let Some(number) = card {
+fn known(tx: &mut Tx<'_>, kind: Kind, source: &str, of: Of) -> Result<()> {
+    if let Of::Card(number) = of {
         let Some(found) = cards::get(tx.conn(), number)? else {
             return Ok(());
         };
@@ -68,7 +74,7 @@ fn known(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> Result
             return Ok(());
         }
     }
-    record(tx, kind, source, card)
+    record_of(tx, kind, source, of)
 }
 
 #[cfg(test)]
@@ -78,10 +84,10 @@ mod tests {
     use crate::reports::{self, Batch};
     use crate::runs::{self, NewRun, StartedBy};
     use crate::testing::{insert_run, store};
-    use crate::{Connection, approvals, workflow_runs};
+    use crate::{Connection, approvals};
     use forge_core::approval::{GateAsk, QuestionAsk};
     use forge_core::authz::Authorization;
-    use forge_core::run::{RunMode, WorkspaceKind};
+    use forge_core::run::WorkspaceKind;
     use serde_json::json;
 
     fn due(conn: &Connection) -> Result<Vec<Batch>> {
@@ -414,26 +420,7 @@ mod tests {
 
     fn flow(tx: &mut Tx<'_>) -> Result<WorkflowRun> {
         let card = make(tx, "Export", Column::InProgress)?;
-        let number = workflow_runs::number(tx)?;
-        workflow_runs::insert(
-            tx,
-            workflow_runs::NewWorkflowRun {
-                id: "flow",
-                number,
-                workflow: "ship",
-                version: 1,
-                config_snapshot: "snap",
-                inputs: &json!({}),
-                channel: &format!("#{card}"),
-                project: "shop",
-                card: Some(card),
-                worktree: None,
-                authorization: Authorization::System,
-                chain: None,
-                budget_tokens: 1000,
-                routine: None,
-            },
-        )
+        flow_of(tx, Some(card))
     }
 
     #[tokio::test]
@@ -558,6 +545,168 @@ mod tests {
                 .unwrap();
             assert_eq!(batches.len(), reports, "{error:?}: {batches:?}");
         }
+    }
+
+    /// A workflow run on `card`, or on none, with no step begun yet.
+    fn flow_of(tx: &mut Tx<'_>, card: Option<i64>) -> Result<WorkflowRun> {
+        let number = workflow_runs::number(tx)?;
+        workflow_runs::insert(
+            tx,
+            workflow_runs::NewWorkflowRun {
+                id: "flow",
+                number,
+                workflow: "ship",
+                version: 1,
+                config_snapshot: "snap",
+                inputs: &json!({}),
+                channel: &card.map_or_else(|| "shop".into(), |n| format!("#{n}")),
+                project: "shop",
+                card,
+                worktree: None,
+                authorization: Authorization::System,
+                chain: None,
+                budget_tokens: 1000,
+                routine: None,
+            },
+        )
+    }
+
+    /// Attempt `attempt` at its one step, by a bot's run that ends so.
+    fn try_step(
+        tx: &mut Tx<'_>,
+        workflow: &WorkflowRun,
+        attempt: u32,
+        ends: RunStatus,
+    ) -> Result<()> {
+        use crate::workflow_runs::Ended;
+        let id = format!("step-{attempt}");
+        runs::insert(
+            tx,
+            NewRun {
+                id: &id,
+                bot: "developer",
+                channel: &workflow.channel,
+                authorization: Authorization::Workflow,
+                mode: RunMode::WorkflowStep,
+                workspace: WorkspaceKind::None,
+                started_by: StartedBy::Step(workflow),
+                config_snapshot: "snap",
+                budget_tokens: 1000,
+                project: "shop",
+                workspace_path: None,
+                budget: None,
+            },
+        )?;
+        workflow_runs::start_attempt(tx, workflow, "build", attempt, Some(&id))?;
+        runs::set_status(tx, &id, RunStatus::Running, None, None)?;
+        runs::set_status(tx, &id, ends, None, None)?;
+        let ended = match ends {
+            RunStatus::Completed => Ended::Passed(&serde_json::Value::Null),
+            RunStatus::Cancelled => Ended::Stopped("you stopped it"),
+            _ => Ended::Failed("it broke"),
+        };
+        workflow_runs::end_attempt(tx, workflow, "build", attempt, ended)
+    }
+
+    #[tokio::test]
+    async fn a_step_that_failed_and_passed_when_retried_is_no_failure() {
+        for on_card in [true, false] {
+            let (_dir, store) = store().await;
+            store
+                .write(100, move |tx| {
+                    let card = if on_card {
+                        Some(make(tx, "Export", Column::InProgress)?)
+                    } else {
+                        None
+                    };
+                    let workflow = flow_of(tx, card)?;
+                    try_step(tx, &workflow, 1, RunStatus::Failed)?;
+                    assert!(due(tx.conn())?.is_empty(), "the workflow goes on");
+                    try_step(tx, &workflow, 2, RunStatus::Completed)?;
+                    workflow_runs::set_status(tx, "flow", WorkflowStatus::Completed, None)?;
+                    let kinds: Vec<_> = due(tx.conn())?
+                        .iter()
+                        .flat_map(|b| b.items.iter().map(|i| i.kind))
+                        .collect();
+                    let finished: &[Kind] = if on_card { &[Kind::Finished] } else { &[] };
+                    assert_eq!(kinds, finished, "on a card: {on_card}");
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_workflow_on_no_card_reports_each_rounds_failure_once() {
+        for reported in [true, false] {
+            let (_dir, store) = store().await;
+            store
+                .write(100, |tx| {
+                    flow_of(tx, None)?;
+                    let failed = Some("checks failed");
+                    workflow_runs::set_status(tx, "flow", WorkflowStatus::Paused, failed)?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .write(30_100, move |tx| {
+                    let settings = forge_core::config::ChatSection::default();
+                    let id = due(tx.conn())?[0].id;
+                    reports::queue(tx, id, "first-report")?;
+                    let old = if reported {
+                        reports::start(tx, "first-report", &settings)?
+                    } else {
+                        None
+                    };
+                    workflow_runs::set_status(tx, "flow", WorkflowStatus::Running, None)?;
+                    let failed = Some("checks failed again");
+                    workflow_runs::set_status(tx, "flow", WorkflowStatus::Paused, failed)?;
+                    if let Some(old) = old {
+                        assert!(
+                            !reports::unchanged(tx.conn(), &old)?,
+                            "the first failure isn't the one that holds it up now"
+                        );
+                    } else {
+                        assert!(
+                            reports::start(tx, "first-report", &settings)?.is_none(),
+                            "only the second failure is left to report"
+                        );
+                    }
+                    let left = due(tx.conn())?;
+                    assert_eq!(left.len(), 1, "a distinct failure");
+                    assert_eq!(left[0].items.len(), 1);
+                    assert_eq!(left[0].items[0].source, "workflow:flow");
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn your_pause_or_your_stop_of_a_step_is_no_failure() {
+        let (_dir, store) = store().await;
+        store
+            .write(100, |tx| {
+                let workflow = flow_of(tx, None)?;
+                let paused = WorkflowStatus::Paused;
+                workflow_runs::set_status(tx, "flow", paused, Some("you paused it"))?;
+                assert!(due(tx.conn())?.is_empty(), "you paused it");
+                workflow_runs::set_status(tx, "flow", WorkflowStatus::Running, None)?;
+                let workflow = workflow_runs::get(tx.conn(), &workflow.id)?.unwrap();
+                try_step(tx, &workflow, 1, RunStatus::Cancelled)?;
+                workflow_runs::set_status(tx, "flow", paused, Some("you stopped step `build`"))?;
+                assert!(due(tx.conn())?.is_empty(), "you stopped its step");
+                // A step stopped in an earlier round excuses no later failure.
+                workflow_runs::set_status(tx, "flow", WorkflowStatus::Running, None)?;
+                workflow_runs::set_status(tx, "flow", paused, Some("its tokens are used up"))?;
+                assert_eq!(due(tx.conn())?[0].items[0].kind, Kind::Failed);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

@@ -13,7 +13,7 @@ mod control;
 pub mod gate;
 mod work;
 
-pub use control::{Control, YOU_PAUSED, control};
+pub use control::{Control, control};
 
 use crate::board::{self, Starter};
 use crate::context::{self, Failed, Work, said};
