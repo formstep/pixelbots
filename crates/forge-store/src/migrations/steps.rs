@@ -887,8 +887,38 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN limit_reset_said INTEGER
         CHECK (limit_reset_said IN (0, 1));
     ",
+    // 52: optional lead reports (ADR 62). Pending batches survive a restart;
+    // consumed card rounds and report starts prevent repeated updates.
+    r"
+    CREATE TABLE report_batches (
+        id         INTEGER PRIMARY KEY,
+        place      TEXT NOT NULL,
+        opened_at  INTEGER NOT NULL,
+        ready_at   INTEGER NOT NULL,
+        run_id     TEXT UNIQUE,
+        started_at INTEGER,
+        closed_at  INTEGER
+    );
+    CREATE INDEX report_batches_pending ON report_batches(closed_at, ready_at);
+    CREATE TABLE report_cards (
+        card     INTEGER PRIMARY KEY REFERENCES cards(number),
+        round    INTEGER NOT NULL DEFAULT 0,
+        consumed INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1))
+    );
+    CREATE TABLE report_items (
+        key          TEXT PRIMARY KEY,
+        batch        INTEGER NOT NULL REFERENCES report_batches(id),
+        kind         TEXT NOT NULL CHECK (kind IN ('finished', 'failed', 'needs_you', 'project_done')),
+        source       TEXT NOT NULL,
+        card         INTEGER REFERENCES cards(number),
+        card_round   INTEGER,
+        include_card INTEGER NOT NULL CHECK (include_card IN (0, 1)),
+        created_at   INTEGER NOT NULL
+    );
+    CREATE INDEX report_items_batch ON report_items(batch);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 51;
+pub const SCHEMA_VERSION: u32 = 52;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

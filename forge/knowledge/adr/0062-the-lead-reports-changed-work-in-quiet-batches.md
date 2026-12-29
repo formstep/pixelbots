@@ -1,6 +1,7 @@
 # 62. The lead reports changed work in quiet batches
 
-Status: accepted for card #153; implementation in steps, not yet complete.
+Status: accepted for card #153. Configuration and durable batching/start accounting are built;
+report-run integration and end-to-end safety scenarios are not yet built.
 
 ## Context
 
