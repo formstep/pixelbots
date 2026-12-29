@@ -97,7 +97,9 @@ async fn taint_source(d: &Daemon, card: i64) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scheduled_report_is_read_only_fences_source_words_and_routes_no_mentions() {
     let d = Daemon::start_with([FakeTurn::text(SOURCE)], every_permission).await;
-    let calls = calls_that_do_more();
+    let mut calls = calls_that_do_more();
+    // A report works on no card, so it reads no card's comments either.
+    calls.push(("read_card_comments", json!({ "card": 1, "part": 1 })));
     d.fake.push(
         calls
             .iter()
