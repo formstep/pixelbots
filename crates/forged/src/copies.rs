@@ -72,40 +72,41 @@ pub async fn placed(
             return as_it_is();
         }
         let works = of_card(daemon, host, card, &folder).await?;
-        // A routine claiming its own card must never fall back to editing
-        // a shared checkout if the folder changed after the scheduling look.
-        if run.mode == forge_core::run::RunMode::Automated
-            && run.card.is_some()
-            && let Works::InCheckout(why) = &works
-        {
-            return Err(format!("card #{card} needs its own copy: {why}"));
-        }
-        let root = match &works {
-            Works::InCopy(copy) => Path::new(&copy.path),
-            Works::InCheckout(_) => folder.path.as_path(),
-        };
-        let secrets = crate::redaction::for_factory_in(daemon, host, Some(root)).await;
-        let placing = run.clone();
-        let written = host.write(daemon.now_ms(), move |tx| match works {
-            Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
-            Works::InCopy(copy) => {
-                if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
-                    return Ok(Placed::NotItsTurn);
-                }
-                catch_up(tx, &placing, &copy, &secrets)?;
-                let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
-                Ok(Placed::InCopy(Box::new(placed)))
+        let copy = match works {
+            Works::InCopy(copy) => copy,
+            // A routine claiming its own card must never fall back to editing
+            // a shared checkout if the folder changed after the scheduling
+            // look.
+            Works::InCheckout(why)
+                if run.mode == forge_core::run::RunMode::Automated && run.card.is_some() =>
+            {
+                return Err(format!("card #{card} needs its own copy: {why}"));
             }
             Works::InCheckout(why) => {
-                if placing.card == Some(card) {
-                    card_copies::in_checkout(tx, card, &why)?;
+                if run.card == Some(card) {
+                    let begins = move |tx: &mut Tx<'_>| card_copies::in_checkout(tx, card, &why);
+                    let written = host.write(daemon.now_ms(), begins).await;
+                    written.map_err(said)?;
                 }
-                Ok(Placed::AsItIs)
+                return as_it_is();
             }
+        };
+        let root = Path::new(&copy.path);
+        let secrets = crate::redaction::for_factory_in(daemon, host, Some(root)).await;
+        let placing = run.clone();
+        let written = host.write(daemon.now_ms(), move |tx| {
+            if is_taken(tx.conn(), card)? {
+                return Ok(Placed::Taken);
+            }
+            if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
+                return Ok(Placed::NotItsTurn);
+            }
+            catch_up(tx, &placing, &copy, &secrets)?;
+            let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
+            Ok(Placed::InCopy(Box::new(placed)))
         });
         match written.await.map_err(said)? {
             Placed::InCopy(placed) => return Ok(Some(*placed)),
-            Placed::AsItIs => return as_it_is(),
             Placed::NotItsTurn => return Ok(None),
             Placed::Taken => {}
         }
@@ -138,7 +139,6 @@ fn catch_up(
 /// What came of placing a run.
 enum Placed {
     InCopy(Box<Run>),
-    AsItIs,
     /// A merge came into the copy's files meanwhile.
     Taken,
     /// Another run has its turn in the copy.
