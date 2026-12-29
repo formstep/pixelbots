@@ -169,8 +169,10 @@ func aLongLineOfOpenMarksIsReadOnce(_ mark: String) {
         == "read 2 files, edited 1, ran 1 command")
     #expect(steps(["edit_file", "write_file"]).summed() == "edited 2 files")
     #expect(steps(["ask_bot"]).summed() == "1 other step")
-    #expect(steps(["read_card_comments", "list_kept_files", "read_kept_file"]).summed()
-        == "read 3 files")
+    #expect(steps(["list_kept_files", "read_kept_file"]).summed() == "read 2 files")
+    #expect(steps(["read_card_comments", "read_card_comments"]).summed() == "read comments")
+    #expect(steps(["run_command", "read_card_comments", "edit_file", "read_file"]).summed()
+        == "read 1 file, edited 1, read comments, ran 1 command")
     // What it writes for the project is no edit of the project's folder.
     #expect(steps(["write_kept_file", "remove_kept_file", "ask_you"]).summed() == "3 other steps")
     #expect(steps(["read_file"]).summed(earlier: 3) == "3 earlier messages, read 1 file")

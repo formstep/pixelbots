@@ -10,7 +10,7 @@ public struct Step: Hashable, Sendable {
 
     /// What a line that sums steps up counts apart.
     enum Sort: CaseIterable {
-        case read, edited, ran, other
+        case read, edited, comments, ran, other
     }
 
     /// `summary` is the step's line in the journal: the tool's name first,
@@ -24,9 +24,10 @@ public struct Step: Hashable, Sendable {
         (verb, self.on) = Self.words(tool, on)
         sort =
             switch tool {
-            case "read_file", "list_files", "search_files", "read_card_comments",
-                "list_kept_files", "read_kept_file":
+            case "read_file", "list_files", "search_files", "list_kept_files", "read_kept_file":
                 .read
+            // No file, and no count: a long card is read in parts.
+            case "read_card_comments": .comments
             // One that writes a project's file is no edit, as on the Mac:
             // that's of the project's folder.
             case "write_file", "edit_file", "delete_file": .edited
@@ -105,6 +106,7 @@ extension [Step] {
                 let verb = sort == .read ? "read" : "edited"
                 parts.append("\(verb) \(saysFiles ? "\(count)" : counted(count, "file"))")
                 saysFiles = true
+            case .comments: parts.append("read comments")
             case .ran: parts.append("ran \(counted(count, "command"))")
             case .other: parts.append(counted(count, "other step"))
             }
