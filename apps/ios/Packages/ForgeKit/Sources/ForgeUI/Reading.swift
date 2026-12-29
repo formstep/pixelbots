@@ -107,7 +107,7 @@ struct ChatRow: Identifiable {
     }
 
     /// How many lines of text high it is at least, with the room under it.
-    fileprivate var leastHeight: Int {
+    var leastHeight: Int {
         if let reading { return reading.leastHeight(of: piece) + (isFirst ? 2 : 0) }
         return switch line {
         case .yours(let message), .forges(let message): 2 + message.text.utf8.count / 60
