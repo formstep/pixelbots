@@ -101,6 +101,11 @@ pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Ba
         "UPDATE report_batches SET started_at = ?2, closed_at = ?2 WHERE id = ?1",
         params![id, tx.now_ms()],
     )?;
+    // Consume excess with the final permitted start, not on a later tick:
+    // that tick may fall after UTC midnight. Do not revoke this started run.
+    if started_today(tx.conn(), tx.now_ms())? >= chat.reports_per_day {
+        skip_pending(tx)?;
+    }
     Ok(Some(batch))
 }
 
@@ -277,6 +282,62 @@ mod tests {
             .write(86_430_000, move |tx| {
                 assert!(queue(tx, third, "report-3")?);
                 assert!(start(tx, "report-3", &ChatSection::default())?.is_some());
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_last_permitted_start_consumes_excess_before_a_midnight_tick() {
+        let (_dir, store) = store().await;
+        let (first, _) = store
+            .write(DAY_MS - 100_000, |tx| pending(tx, "first"))
+            .await
+            .unwrap();
+        let (second, _) = store
+            .write(DAY_MS - 70_000, |tx| {
+                reports::record(tx, Kind::Failed, "excess", None)?;
+                Ok(reports::ready(tx.conn(), DAY_MS - 40_000)?[1].id)
+            })
+            .await
+            .unwrap();
+        store
+            .write(DAY_MS - 1, move |tx| {
+                let settings = ChatSection {
+                    reports_per_day: 1,
+                    ..ChatSection::default()
+                };
+                assert!(queue(tx, first, "last-start")?);
+                assert!(queue(tx, second, "excess")?);
+                let last = start(tx, "last-start", &settings)?.unwrap();
+                assert!(
+                    reports::unchanged(tx.conn(), &last)?,
+                    "last start stays valid"
+                );
+                // No scheduler tick and no claim of the excess on this UTC day.
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store
+            .write(DAY_MS, |tx| {
+                assert_eq!(started_today(tx.conn(), tx.now_ms())?, 0);
+                assert!(
+                    start(tx, "excess", &ChatSection::default())?.is_none(),
+                    "yesterday's excess cannot escape into today's allowance"
+                );
+                assert!(reports::ready(tx.conn(), i64::MAX)?.is_empty());
+                pending(tx, "new-day")?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store
+            .write(DAY_MS + reports::BATCH_MS, |tx| {
+                let fresh = reports::ready(tx.conn(), tx.now_ms())?[0].id;
+                assert!(queue(tx, fresh, "fresh")?);
+                assert!(start(tx, "fresh", &ChatSection::default())?.is_some());
                 Ok(())
             })
             .await
