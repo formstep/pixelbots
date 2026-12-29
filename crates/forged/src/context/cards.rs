@@ -1,10 +1,12 @@
 //! Cards as a run is given them (spec §10.1, §6.2): the one it works on, the
-//! one it's asked on, and those your message names. What a bot wrote of one is fenced off as
-//! untrusted (spec §16.1), and the fence can't be closed from inside.
+//! one it's asked on, and those your message or task names. What a bot wrote
+//! of one is fenced off as untrusted (spec §16.1), and the fence can't be
+//! closed from inside.
 
 use super::untrusted;
 use forge_core::board::Who;
 use forge_core::board::columns::{BoardColumn, Columns};
+use forge_core::chat::{MAX_CARD_REFS, card_refs};
 use forge_store::cards::{self, Authors, Card};
 use forge_store::{Connection, StoreError};
 use std::fmt::Write as _;
@@ -45,6 +47,33 @@ pub fn card_given(card: &Card, authors: &Authors) -> String {
     text
 }
 
+/// The cards a task's person-authored title and description name, title
+/// first, with one message's limit across both fields. As with messages,
+/// a bot's words don't supply cards, even when someone approved the task.
+/// The task itself counts towards the limit but isn't given a second time.
+/// Only the task is scanned: references in fetched cards aren't followed.
+pub fn task_refs(card: &Card, authors: &Authors) -> Vec<i64> {
+    let fields = [
+        (&card.title, &authors.title),
+        (&card.description, &authors.description),
+    ];
+    let mut named = Vec::new();
+    for number in fields
+        .into_iter()
+        .filter(|(_, by)| **by == Who::You)
+        .flat_map(|(text, _)| card_refs(text))
+    {
+        if named.len() == MAX_CARD_REFS {
+            break;
+        }
+        if !named.contains(&number) {
+            named.push(number);
+        }
+    }
+    named.retain(|number| *number != card.number);
+    named
+}
+
 /// The cards `numbers` names that there are, each with who wrote its title
 /// and description.
 pub fn cards_about(
@@ -61,8 +90,8 @@ pub fn cards_about(
 }
 
 /// The cards a run is asked about (spec §6.2), as it's given them when it
-/// starts: the one it's asked `on`, if it is, and those your message names
-/// as `#62`.
+/// starts: the one it's asked `on`, if it is, and those your message or
+/// task names as `#62`.
 ///
 /// Each card's state, title and description, what a bot wrote fenced as with
 /// [`card_task`], which gives a run the card it works on. `None` when it's
@@ -80,7 +109,7 @@ pub fn cards_given<'a>(
             "forge: You're asked on card #{number}: what's written above is written on it, and \
              so is your answer."
         ),
-        None => "forge: Your message names these cards on the board.".into(),
+        None => "forge: Your task or message names these cards on the board.".into(),
     };
     for (card, authors) in cards {
         let column = columns(&card.project).shown(&card.spot());
@@ -150,6 +179,80 @@ mod tests {
             updated_at: 0,
             tainted: false,
             workflow: None,
+        }
+    }
+
+    #[test]
+    fn task_references_share_the_message_limit_in_title_then_description_order() {
+        let task = card("Read #3 #2 #3", "Then #2 #1 #4 #5 #6");
+        let you = Authors {
+            title: Who::You,
+            description: Who::You,
+        };
+        assert_eq!(task_refs(&task, &you), [3, 2, 1, 4, 5]);
+    }
+
+    #[test]
+    fn the_task_itself_counts_towards_the_limit_without_being_given_twice() {
+        let task = card("Read #61 #1 #2", "Then #3 #4 #5");
+        let you = Authors {
+            title: Who::You,
+            description: Who::You,
+        };
+        assert_eq!(task_refs(&task, &you), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn task_references_use_the_message_parser_on_each_field() {
+        let you = Authors {
+            title: Who::You,
+            description: Who::You,
+        };
+        for text in [
+            "`#1` **#2** \\#3 #1234567890123",
+            "```log\n#1\n```\n#2",
+            "#2\n```log\n#1",
+        ] {
+            assert_eq!(task_refs(&card(text, "Read #4"), &you), [2, 4], "{text}");
+            assert_eq!(task_refs(&card("Read #4", text), &you), [4, 2], "{text}");
+        }
+    }
+
+    #[test]
+    fn only_person_authored_fields_supply_task_references() {
+        let bot = Who::Bot(forge_core::Slug::new("lead").expect("a bot"));
+        let task = card("Read #1", "Read #2");
+        for not_you in [bot, Who::Forge] {
+            assert_eq!(
+                task_refs(
+                    &task,
+                    &Authors {
+                        title: not_you.clone(),
+                        description: Who::You
+                    }
+                ),
+                [2]
+            );
+            assert_eq!(
+                task_refs(
+                    &task,
+                    &Authors {
+                        title: Who::You,
+                        description: not_you.clone()
+                    }
+                ),
+                [1]
+            );
+            assert!(
+                task_refs(
+                    &task,
+                    &Authors {
+                        title: not_you.clone(),
+                        description: not_you,
+                    }
+                )
+                .is_empty()
+            );
         }
     }
 
@@ -226,7 +329,7 @@ mod tests {
         ];
         let said = cards_given(&named, None, |_| Columns::five()).expect("cards");
         assert!(
-            said.starts_with("forge: Your message names these"),
+            said.starts_with("forge: Your task or message names these"),
             "{said}"
         );
         assert!(

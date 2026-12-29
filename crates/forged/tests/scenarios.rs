@@ -36,6 +36,8 @@ mod build_feature;
 mod card_follows;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
+#[path = "scenarios/card_task_refs.rs"]
+mod card_task_refs;
 #[path = "scenarios/card_work.rs"]
 mod card_work;
 #[path = "scenarios/card_workflows.rs"]

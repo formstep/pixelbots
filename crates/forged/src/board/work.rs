@@ -424,7 +424,7 @@ impl Starter {
     }
 
     /// What a card's own run starts from: the card as it is now, what was
-    /// said on it, and the other cards that the message starting it names.
+    /// said on it, and the other cards its task or the message starting it names.
     fn opening(
         &self,
         conn: &Connection,
@@ -465,7 +465,13 @@ impl Starter {
         if let Some(missed) = yes.and_then(|yes| yes.missed) {
             opening.push(ChatMessage::user(context::came_back(&missed)));
         }
-        let named = asked.map_or_else(Vec::new, |m| card_refs(&m.text));
+        let mut named = context::task_refs(card, &authors);
+        // The asking message keeps its own limit; overlap is given only once.
+        for number in asked.map_or_else(Vec::new, |m| card_refs(&m.text)) {
+            if !named.contains(&number) {
+                named.push(number);
+            }
+        }
         let others = named.into_iter().filter(|n| *n != card.number);
         let others = context::cards_about(conn, others)?;
         if let Some(text) = context::cards_given(&others, None, |p| self.columns(p)) {
@@ -505,4 +511,107 @@ fn read_from(conn: &Connection, bot: &Slug, ended: Ended<'_>) -> Result<String, 
         Some(run) => format!("run:{}", run.number),
         None => format!("workflow:{}", workflow.number),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{FACTORY, forged_with_factory};
+    use forge_core::board::Priority;
+    use forge_core::chat::Visibility;
+    use forge_core::redact::Redactor;
+
+    #[tokio::test]
+    async fn every_card_start_journals_its_references_before_they_can_change() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let starter = Starter::new(&daemon, &host, Redactor::default()).expect("a starter");
+        let queued = host
+            .write(1, move |tx| {
+                let make = |tx: &mut Tx<'_>, title, description| {
+                    cards::create(
+                        tx,
+                        &cards::NewCard {
+                            project: FACTORY,
+                            column: Column::Backlog,
+                            column_id: None,
+                            title,
+                            description,
+                            priority: Priority::Normal,
+                            labels: &[],
+                            assignee: None,
+                            due: None,
+                            blocked_by: &[],
+                            run: None,
+                        },
+                        &Who::You,
+                    )
+                };
+                let reference = make(tx, "Original reference", "As it was queued")?;
+                let card = make(tx, "Read #1", "Task")?;
+                let asked = messages::insert(
+                    tx,
+                    messages::NewMessage {
+                        id: "asked",
+                        channel: "#2",
+                        author: "you",
+                        author_kind: "you",
+                        trust: "you",
+                        text: "Read #1 too",
+                        run_id: None,
+                        reply: None,
+                        visibility: Visibility::All,
+                        approval: None,
+                    },
+                )?;
+                let bot = Slug::new("developer").expect("a bot");
+                let (config, place) = starter.place(FACTORY, &bot).expect("its place");
+                let mut queued = Vec::new();
+                for why in [
+                    Why::Ready,
+                    Why::Asked(&asked),
+                    Why::Meanwhile(&asked),
+                    Why::CameBack,
+                    Why::Backlog {
+                        routine: "pick",
+                        brief: "A backlog pick",
+                    },
+                ] {
+                    queued.push(starter.run(tx, &card, config, &place, why)?);
+                }
+                cards::edit(
+                    tx,
+                    reference.number,
+                    reference.version,
+                    &cards::Edit {
+                        title: Some("Changed after queueing".into()),
+                        description: Some("Not the queued description".into()),
+                        ..cards::Edit::default()
+                    },
+                    cards::By::You,
+                )?;
+                Ok(queued)
+            })
+            .await
+            .expect("queued and changed");
+        for run in queued {
+            let read = host
+                .store
+                .read(move |conn| forge_store::run_messages::list(conn, &run.id))
+                .await
+                .expect("journaled");
+            let text = read
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(text.matches("Card #1 is on project").count(), 1, "{text}");
+            assert!(
+                text.contains("Its title, written by you:\nOriginal reference"),
+                "{text}"
+            );
+            assert!(text.contains("As it was queued"), "{text}");
+            assert!(!text.contains("Changed after queueing"), "{text}");
+            assert!(!text.contains("Not the queued description"), "{text}");
+        }
+    }
 }

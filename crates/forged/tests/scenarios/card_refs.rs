@@ -598,7 +598,7 @@ async fn only_what_you_type_names_a_card() {
     assert_eq!(asked.runs[0].card, None);
     assert_eq!(asked_with(&d, "abc123 Fix #1 export").len(), 1, "it's read");
     assert_eq!(
-        asked_with(&d, "Your message names these cards"),
+        asked_with(&d, "Your task or message names these cards"),
         [] as [String; 0]
     );
     assert_eq!(runs(&client).await.len(), 1, "no run from the bot's words");
