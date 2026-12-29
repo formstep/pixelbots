@@ -87,10 +87,10 @@ impl Resets {
             }
         }
         if let Some(notice) = notice(&asks).filter(|_| news) {
-            if let Err(e) = daemon.cfg.notices.show(notice).await {
-                tracing::warn!(error = %e, "a notification wasn't shown");
+            match daemon.cfg.notices.show(notice).await {
+                Ok(()) => self.told(now_ms).await,
+                Err(e) => tracing::warn!(error = %e, "a notification wasn't shown"),
             }
-            self.told(now_ms).await;
         }
         Ok(())
     }
@@ -332,6 +332,74 @@ mod tests {
         assert!(mac.told().await.is_some(), "of the next one");
     }
 
+    /// Hold the writer after display, then stop the background task as a
+    /// clean restart does. The new notifier must not read an older receipt.
+    #[test]
+    fn a_clean_restart_waits_for_the_displayed_resets_receipt() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .expect("a runtime with one writer thread");
+        runtime.block_on(async {
+            let mut mac = Mac::new().await;
+            for run in [(FACTORY, "a"), ("zeta", "b")] {
+                mac.stops(run, RESET - HOUR, RESET).await;
+                mac.is_at(RESET + MINUTE);
+                mac.asks(run, RESET).await;
+            }
+            let (entered, blocked) = tokio::sync::oneshot::channel();
+            let (release, until) = std::sync::mpsc::channel();
+            let writer = tokio::task::spawn_blocking(move || {
+                entered.send(()).expect("the test waits for the writer");
+                // Dropping release also frees the thread if an assertion fails.
+                let _ = until.recv();
+            });
+            blocked.await.expect("the only writer thread is held");
+
+            let telling = crate::notifier::start(Arc::clone(&mac.daemon));
+            assert_eq!(
+                mac.shown.recv().await,
+                Some(says(
+                    "test-factory, zeta",
+                    "May 2 runs go on? Open Forge to answer."
+                ))
+            );
+            mac.daemon.drain(std::time::Duration::ZERO).await;
+            let mut stopping = std::pin::pin!(telling.stop());
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                assert!(
+                    stopping.as_mut().poll(cx).is_pending(),
+                    "shutdown waits for the receipt"
+                );
+                std::task::Poll::Ready(())
+            })
+            .await;
+            assert_eq!(
+                Resets::open(mac.home.path()).told_at_ms,
+                None,
+                "the displayed receipt is still queued"
+            );
+            release.send(()).expect("let the receipt be written");
+            writer.await.expect("the writer is free");
+            stopping.await;
+            assert_eq!(
+                Resets::open(mac.home.path()).told_at_ms,
+                Some(RESET + MINUTE),
+                "kept before shutdown finishes"
+            );
+            mac.resets = Resets::open(mac.home.path());
+            assert_eq!(mac.told().await, None, "you were told before");
+
+            let after = RESET + 5 * HOUR;
+            mac.stops((FACTORY, "next"), RESET + HOUR, after).await;
+            mac.is_at(after + MINUTE);
+            mac.asks((FACTORY, "next"), after).await;
+            assert!(mac.told().await.is_some(), "a genuine later reset");
+        });
+    }
+
     #[tokio::test]
     async fn a_said_reset_exactly_an_hour_away_isnt_an_estimate() {
         let mut mac = Mac::new().await;
@@ -509,6 +577,60 @@ mod tests {
         let cancelled = mac.host(FACTORY).write(RESET + MINUTE, cancel).await;
         cancelled.expect("cancelled");
         assert_eq!(mac.told().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_failed_display_isnt_recorded_and_can_be_shown_later() {
+        let mut mac = Mac::new().await;
+        let run = (FACTORY, "a");
+        mac.stops(run, RESET - HOUR, RESET).await;
+        mac.is_at(RESET + MINUTE);
+        mac.asks(run, RESET).await;
+        mac.shown.close();
+        assert_eq!(mac.told().await, None, "the sink refused it");
+        assert_eq!(mac.resets.told_at_ms, None, "not delivered");
+        assert_eq!(Resets::open(mac.home.path()).told_at_ms, None);
+        assert!(!mac.home.path().join(FILE).exists(), "no premature receipt");
+
+        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+        Arc::get_mut(&mut mac.daemon)
+            .expect("only the test owns forged")
+            .cfg
+            .notices = Notices::Told(to);
+        mac.shown = shown;
+        assert!(mac.told().await.is_some(), "shown when the sink recovers");
+        mac.resets = Resets::open(mac.home.path());
+        assert_eq!(mac.told().await, None, "now delivered");
+    }
+
+    /// A write or rename failure cannot undo display. Suppress duplicates
+    /// in memory, but prefer another notice on restart to losing one.
+    #[tokio::test]
+    async fn a_failed_receipt_holds_until_restart_and_doesnt_hide_the_next_reset() {
+        for blocked in [FILE, "limit_told.toml.tmp"] {
+            let mut mac = Mac::new().await;
+            let run = (FACTORY, "a");
+            mac.stops(run, RESET - HOUR, RESET).await;
+            mac.is_at(RESET + MINUTE);
+            mac.asks(run, RESET).await;
+            let path = mac.home.path().join(blocked);
+            std::fs::create_dir(&path).expect("block writing or renaming the receipt");
+            assert!(mac.told().await.is_some(), "display despite {blocked}");
+            assert_eq!(mac.told().await, None, "once while forged is running");
+            assert_eq!(Resets::open(mac.home.path()).told_at_ms, None);
+
+            std::fs::remove_dir(path).expect("the receipt can be written again");
+            mac.resets = Resets::open(mac.home.path());
+            assert!(mac.told().await.is_some(), "restart without a receipt");
+            mac.resets = Resets::open(mac.home.path());
+            assert_eq!(mac.told().await, None, "now kept");
+
+            let after = RESET + 5 * HOUR;
+            mac.stops(("zeta", "next"), RESET + HOUR, after).await;
+            mac.is_at(after + MINUTE);
+            mac.asks(("zeta", "next"), after).await;
+            assert!(mac.told().await.is_some(), "a genuine later reset");
+        }
     }
 
     /// Telling you twice is better than not at all.

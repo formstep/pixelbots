@@ -16,6 +16,8 @@ use forge_core::approval::{ApprovalStatus, Ask};
 use forge_store::{StoreError, approvals, events, runs, workflow_runs};
 use reset::Resets;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 /// The notifier's place in the event log.
 const CONSUMER: &str = "notifier";
@@ -26,13 +28,45 @@ const ASKED: &str = "approval.requested";
 /// The most asks read at once.
 const ASKS: u32 = 1000;
 
+/// Owned separately from the background work that shutdown aborts: a
+/// displayed notice's receipt must finish before another forged reads it.
+#[derive(Debug)]
+pub struct Telling {
+    stop: CancellationToken,
+    work: JoinHandle<()>,
+}
+
 /// Look in every factory for asks to tell of, until forged stops.
-pub async fn keep_telling(daemon: Arc<Daemon>) {
+pub fn start(daemon: Arc<Daemon>) -> Telling {
+    let stop = CancellationToken::new();
+    let work = tokio::spawn(keep_telling(daemon, stop.clone()));
+    Telling { stop, work }
+}
+
+impl Telling {
+    /// Stop selecting new notices, but finish any display and receipt
+    /// already under way. The daemon lock is held until this returns.
+    pub async fn stop(self) {
+        self.stop.cancel();
+        if let Err(e) = self.work.await {
+            tracing::error!(error = %e, "the notifier stopped unexpectedly");
+        }
+    }
+}
+
+async fn keep_telling(daemon: Arc<Daemon>, stop: CancellationToken) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut resets = Resets::open(&daemon.cfg.data_dir);
-    while !daemon.is_draining() {
-        ticks.tick().await;
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => break,
+            _ = ticks.tick() => {}
+        }
+        if daemon.is_draining() {
+            break;
+        }
         for host in daemon.hosts() {
             if let Err(e) = look(&daemon, &host).await {
                 tracing::error!(factory = %host.id, error = %e, "asks can't be told of");
