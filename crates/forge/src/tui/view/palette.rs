@@ -6,6 +6,7 @@
 
 use super::Theme;
 use super::avatar;
+use super::cursor::Cursor;
 use super::rows::{Row, note_targets, paint};
 use super::text::{cell, tail_cut};
 use crate::tui::app::App;
@@ -22,6 +23,8 @@ use ratatui::widgets::Clear;
 /// Blank columns inside the panel, left and right: its text starts on
 /// the edge the messages' and the composer's text is on.
 const PAD: u16 = 2;
+/// The mark of the line Enter takes, in the first of them: under the pages'.
+const MARK: &str = "›";
 /// The column a command's words start in, after its name and arguments.
 const NAME: usize = 25;
 /// Columns between the two columns of groups.
@@ -136,7 +139,8 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
                 ]);
                 let row = Row::new(PAD, spans).on(Target::Offer(item.insert.clone()));
                 if picked {
-                    row.fill(0, width, t.picked)
+                    row.marked(MARK, Cursor::Lit.mark(t))
+                        .fill(0, width, Cursor::Lit.ground(t))
                 } else {
                     row
                 }
@@ -285,12 +289,15 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
     let right = lines(right, p, t, column);
     let mut picked = None;
     for i in 0..left.len().max(right.len()) {
-        let mut row = Row::new(PAD, Vec::new());
+        let mut row = Row::new(0, Vec::new());
         for (at, side) in [(PAD, left.get(i)), (PAD + column + GAP, right.get(i))] {
             let Some(line) = side else { continue };
             let used: usize = row.line.spans.iter().map(|s| wide(&s.content)).sum();
-            let to = usize::from(at).saturating_sub(used);
+            let to = usize::from(at - PAD).saturating_sub(used);
             row.line.spans.push(Span::raw(" ".repeat(to)));
+            let mark = if line.picked { MARK } else { "" };
+            let mark = format!("{mark:<pad$}", pad = usize::from(PAD));
+            row.line.spans.push(Span::styled(mark, Cursor::Lit.mark(t)));
             row.line.spans.extend(line.spans.clone());
             // Across its column and the space beside it.
             let (from, across) = (at - PAD, column + PAD * 2);
@@ -299,7 +306,7 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
                 row = row.on_part(from, across, offer);
             }
             if line.picked {
-                row = row.fill(from, across, t.picked);
+                row = row.fill(from, across, Cursor::Lit.ground(t));
                 picked = Some(rows.len());
             }
         }
@@ -414,7 +421,7 @@ mod tests {
             "forge",
             "/workflow card workflow",
             "/git [restore snapshot]",
-            "↑/↓ select",
+            "↑/↓ pick",
             "tab fill in",
             "⏎ run",
             "esc close",

@@ -30,36 +30,43 @@ fn a_narrow_header_is_the_sketchs() {
     let [views, under] = header(&app, 60);
     assert_eq!(
         views,
-        "   shop   board  chat  files  about        ◆ 3 waiting ^o"
+        "   shop › board   chat   files   about     ◆ 3 waiting ^o"
     );
-    assert!(under.starts_with("──────────━━━━━──────"), "{under}");
+    assert_eq!(under, "─".repeat(60));
     let [views, _] = header(&app, 80);
     let right = "◆ 3 waiting ^o";
-    assert!(views.starts_with("   shop   board  chat  files  about   "));
+    assert!(views.starts_with("   shop  › board    chat    files    about   "));
     assert!(views.ends_with(right) && wide(&views) == 77, "{views}");
 }
 
-/// The key goes first, then the word, then a cell between the views, and
+/// A cell between the names goes first, then the key, then the word, and
 /// then the name, which the page says instead. The number never goes.
 #[test]
-fn a_header_too_narrow_leaves_out_the_key_then_the_word_then_a_gap_then_the_name() {
+fn a_header_too_narrow_leaves_out_a_cell_then_the_key_then_the_word_then_the_name() {
     let mut app = on_shop();
     let right = |app: &App, width| {
         let [views, _] = header(app, width);
         views[views.find('◆').expect("a count")..].to_string()
     };
-    assert_eq!(right(&app, 54), "◆ 3 waiting ^o");
-    assert_eq!(right(&app, 53), "◆ 3 waiting");
-    assert_eq!(right(&app, 50), "◆ 3 ^o", "the key has the word's room");
-    assert_eq!(right(&app, 45), "◆ 3");
-    assert!(header(&app, 43)[0].starts_with("   shop   board  chat  "));
-    assert_eq!(left_out(&app, 43), None);
-    let narrow = header(&app, 42)[0].clone();
-    assert!(narrow.starts_with("   shop   board chat "), "{narrow}");
-    let gone = header(&app, 39)[0].clone();
-    assert!(gone.starts_with("   board  chat  files  about"), "{gone}");
+    assert!(header(&app, 61)[0].starts_with("   shop  › board    chat"));
+    assert_eq!(right(&app, 57), "◆ 3 waiting ^o");
+    assert_eq!(right(&app, 56), "◆ 3 waiting");
+    assert_eq!(right(&app, 53), "◆ 3 ^o", "the key has the word's room");
+    assert_eq!(right(&app, 48), "◆ 3");
+    assert!(header(&app, 46)[0].starts_with("   shop › board   chat   files"));
+    assert_eq!(left_out(&app, 46), None);
+    let gone = header(&app, 45)[0].clone();
+    assert!(
+        gone.starts_with(" › board   chat   files   about"),
+        "{gone}"
+    );
     assert!(gone.contains("◆ 3"), "{gone}");
-    assert_eq!(left_out(&app, 39).as_deref(), Some("shop"));
+    assert_eq!(left_out(&app, 45).as_deref(), Some("shop"));
+    let least = header(&app, 36)[0].clone();
+    assert!(
+        least.ends_with("about  ◆ 3"),
+        "the margin goes last: {least}"
+    );
     app.update(Msg::Asks(Vec::new()));
     assert!(!header(&app, 80)[0].contains('◆'), "nothing waits");
 }
@@ -82,11 +89,10 @@ fn beside_the_sidebar_only_the_views_stand_there() {
     });
     let [views, under] = header(&app, 120);
     assert!(
-        views.ends_with("│   board   chat   files   about"),
+        views.ends_with("│ › board    chat    files    about"),
         "{views}"
     );
-    let under: String = under.chars().skip(30).collect();
-    assert!(under.starts_with("───━━━━━────"), "{under}");
+    assert!(under.ends_with(&"─".repeat(90)), "{under}");
     // Waiting has none, so its page starts on the first row.
     app.go_to_place(&Place::Waiting, Focus::Within);
     assert!(!header(&app, 120)[1].contains("────"));
@@ -97,7 +103,33 @@ fn a_click_on_a_view_or_on_the_count_has_the_cells_around_it() {
     let app = on_shop();
     header(&app, 80);
     let at = |x| app.spots.at(Position::new(x, 0));
-    assert_eq!(at(15), Some(Target::View(View::Board)), "a cell after it");
-    assert_eq!(at(16), Some(Target::View(View::Chat)), "and one before");
+    let [board, chat] = [View::Board, View::Chat].map(|view| Some(Target::View(view)));
+    assert_eq!(at(8), board, "from the cell before its mark");
+    assert_eq!(at(16), board, "to the one after its name");
+    assert_eq!(at(17), chat);
     assert_eq!(at(70), Some(Target::Waiting));
+}
+
+/// `←` and `→` go to another view while the keys are on the views or among
+/// the places, and the mark is yours then. Only on the views alone is the
+/// view what's lit.
+#[test]
+fn the_mark_of_the_view_says_whether_the_arrows_change_it() {
+    let t = Theme::color();
+    let mark = |app: &App, width: u16| {
+        let drawn = buffer(app, &t, width, 24);
+        let at = (0..width).rfind(|x| drawn[(*x, 0)].symbol() == "›");
+        let cell = &drawn[(at.expect("a mark"), 0)];
+        (Some(cell.fg), Some(cell.bg))
+    };
+    let mut app = on_shop();
+    for (width, lit) in [(80, t.picked.bg), (120, t.canvas.bg)] {
+        app.update(Msg::Resized { width, height: 24 });
+        app.put_keys(Focus::Navigating);
+        assert_eq!(mark(&app, width), (t.accent.fg, lit), "{width}");
+        for away in [Focus::Within, Focus::Typing] {
+            app.put_keys(away);
+            assert_eq!(mark(&app, width), (t.muted.fg, t.canvas.bg), "{width}");
+        }
+    }
 }

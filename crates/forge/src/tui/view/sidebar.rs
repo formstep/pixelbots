@@ -3,10 +3,12 @@
 //! page; in a terminal too narrow for that (`Panes::has_sidebar`) the same
 //! rows have the whole screen once you ask for them.
 
+use super::cursor::Cursor;
 use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
-use super::{MARGIN, PICKED, Theme, avatar};
+use super::{MARGIN, Theme, avatar};
 use crate::tui::app::{App, Connection};
+use crate::tui::focus::KeysOn;
 use crate::tui::places::Place;
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
@@ -141,7 +143,7 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
     all.filter(|group| !group.is_empty()).collect()
 }
 
-/// The row of `place`, lit if you're in it.
+/// The row of `place`; the one you're in is what the places are on.
 fn line(app: &App, t: &Theme, place: Place) -> Line {
     let lit = app.place_lit() == place;
     let name = if lit { t.strong } else { t.text };
@@ -171,15 +173,7 @@ fn line(app: &App, t: &Theme, place: Place) -> Line {
     };
     let mut row = Row::new(MARGIN, spans).on(Target::Place(place.clone()));
     if lit {
-        row = row.marked(PICKED, t.accent);
-        // Without color the mark and the bold name light it; reversed, it
-        // says that the keys are here.
-        let style = if app.settings.colored() || !app.out_of_the_page() {
-            t.panel
-        } else {
-            t.picked
-        };
-        row = row.fill(0, WIDTH, style);
+        row = Cursor::of(app, KeysOn::Places).row(t, row, WIDTH);
     }
     Line {
         row,

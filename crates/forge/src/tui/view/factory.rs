@@ -5,12 +5,13 @@
 //! The lines are `overview`'s and `setup`'s, what's picked is drawn by
 //! `picked`; the runs and the log on their own pages by `runs` and `log`.
 
+use super::cursor::Cursor;
 use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::reading::Reading;
 use super::rows::{Row, paint_targets};
 use super::runs::place as place_of;
 use super::text::{cell, wrap};
-use super::{MARGIN, PICKED, Theme, inside};
+use super::{MARGIN, Theme, inside};
 use crate::tui::app::{App, Part, Screen};
 use crate::tui::factory::Item;
 use crate::tui::spots::{List, Listed, Pane, Target};
@@ -279,10 +280,10 @@ impl<'a> Lines<'a> {
         let on = Listed::Factory(item.clone());
         if self.picked.as_ref() == Some(&item) {
             self.list.picked = rows;
-            own[0] = own[0].clone().marked(PICKED, t.accent);
-            let fill = |row: Row| row.fill(0, self.width, t.picked);
-            own = own.into_iter().map(fill).collect();
-            self.list.cut = Some(fill(Row::text(words_at, "…", t.muted)).on(on.clone()));
+            let cursor = Cursor::on_page(self.app);
+            own = cursor.rows(t, own, self.width);
+            let cut = Row::text(words_at, "…", t.muted).fill(0, self.width, cursor.ground(t));
+            self.list.cut = Some(cut.on(on.clone()));
         }
         let own = own.into_iter().map(|row| row.on(on.clone()));
         self.list.rows.extend(own);

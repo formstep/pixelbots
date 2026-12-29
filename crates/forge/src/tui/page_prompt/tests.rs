@@ -235,13 +235,7 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
                 hint_line(&app)
             );
             press(&mut app, KeyCode::Esc);
-            // From a card it leads to its project, which has another draft.
-            let on_card = screen == Screen::Card;
-            let back = if on_card { Screen::Project } else { screen };
-            assert_eq!((app.screen, app.focus()), (back, Focus::Within), "{name}");
-            if on_card {
-                app.open_card(64);
-            }
+            assert_eq!((app.screen, app.focus()), (screen, Focus::Within), "{name}");
             assert_eq!(app.composer.text(), "q r 1", "{name}: it stays a draft");
         }
     }

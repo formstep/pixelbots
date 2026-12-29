@@ -51,6 +51,7 @@ fn each_card_and_the_project_keep_what_you_began_there() {
         enter(&mut app, card);
         assert_eq!(app.composer.text(), "", "a card's prompt is its own");
         write(&mut app, &format!("{card} says this"));
+        press(&mut app, KeyCode::Esc);
         assert_eq!(app.composer.text(), "for shop", "its page is the chat's");
     }
     for (place, draft) in [

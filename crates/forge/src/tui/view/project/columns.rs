@@ -6,9 +6,10 @@
 //! view; its mark hangs left of the text, so choosing a card moves no word.
 
 use super::super::avatar::Look;
+use super::super::cursor::Cursor;
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{left_out, tail_cut, tail_cut_whole, wrap};
-use super::super::{MARGIN, Theme, avatar, inside, lit};
+use super::super::{MARGIN, Theme, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::cards::{State, column as column_name, state};
@@ -162,13 +163,15 @@ fn column(app: &App, t: &Theme, at: usize, place: Rect, pad: usize) -> Vec<Row> 
     let mut rows = vec![Row::new(MARGIN, name.into())];
     rows.extend(vec![Row::blank(); pad]);
 
-    let chosen = app.card_at();
-    let at = cards.iter().position(|card| Some(card.number) == chosen);
+    let chosen = app.board.current().map(|card| card.number);
+    // Only the keys move the column to the card they're on.
+    let keys_at = app.card_at();
+    let at = keys_at.and_then(|at| cards.iter().position(|card| card.number == at));
     let draw = |most: usize| -> Vec<Vec<Row>> {
         let drawn = |card: &&CardInfo| {
             let rows = card_rows(app, card, t, text(place.width), most);
             if Some(card.number) == chosen {
-                lit(app, t, rows, place.width)
+                Cursor::on_page(app).rows(t, rows, place.width)
             } else {
                 rows
             }

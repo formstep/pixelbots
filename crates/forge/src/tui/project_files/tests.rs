@@ -157,13 +157,13 @@ fn shows(app: &App, words: &str) -> bool {
 #[test]
 fn the_view_is_there_once_a_project_has_files_and_the_arrows_stop_on_it() {
     let mut app = forty();
-    let without = "   shop   board  chat  about\n";
+    let without = "   shop  › board    chat    about\n";
     assert!(shows(&app, without));
     listed(&mut app, Vec::new());
     assert!(shows(&app, without));
 
     listed(&mut app, four());
-    assert!(shows(&app, "   shop   board  chat  files  about\n"));
+    assert!(shows(&app, "   shop  › board    chat    files    about\n"));
     app.put_keys(Focus::Navigating);
     let screens = [Screen::Chat, Screen::ProjectFiles, Screen::About];
     for screen in screens {
@@ -357,7 +357,7 @@ fn files_that_cant_be_listed_say_why_until_they_can() {
     let mut app = forty();
     app.now_ms = NOW;
     unlisted(&mut app, "the database is busy");
-    assert!(shows(&app, "   shop   board  chat  files  about\n"));
+    assert!(shows(&app, "   shop  › board    chat    files    about\n"));
     assert_eq!(open(&mut app), [list_of("shop")], "it tries again");
     assert!(shows(
         &app,

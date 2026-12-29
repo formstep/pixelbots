@@ -51,7 +51,7 @@ impl Parts {
         // Blank rows only where the page has its own beside them. What you
         // write doesn't decide it, so your text stays where it is as you
         // write on.
-        let pad = u16::from(body.height >= super::ROOMY + PADDED);
+        let pad = u16::from(super::counted(app, body) >= super::ROOMY + PADDED);
         let tall = compose::rows(app, inside(body).width, body.height) + 2 * pad;
         let [page, rule, composer] = Layout::vertical([
             Constraint::Min(0),

@@ -272,11 +272,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, the keys out of the page",
         80,
-        "   shop   board  chat  about
-──────────━━━━━─────────────────────────────────────────────────────────────────
+        "   shop  › board    chat    about
+────────────────────────────────────────────────────────────────────────────────
    ‹ backlog 11                                                     done 21 ›
    ready 3                    in progress 4              review 1
-   #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
+   #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of
    ▚▄▞ waits for #83              commas                     an order
    #90 Unpair a lost phone    ▚▄▞ ● working              ▚▀▞ ◆ finished
    ▙█▟ waits for #86          #84 Retry a failed
@@ -300,8 +300,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, a card lit",
         60,
-        "   shop   board  chat  about               ◆ 1 waiting ^o
-──────────━━━━━─────────────────────────────────────────────
+        "   shop  › board    chat    about          ◆ 1 waiting ^o
+────────────────────────────────────────────────────────────
    ‹ backlog 11 · ready 3                       done 21 ›
    in progress 4                 review 1
    #83 Semicolons, not commas    #80 Refund a part of an
@@ -369,8 +369,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "What it's about",
         80,
-        "   shop   board  chat  about
-───────────────────────━━━━━────────────────────────────────────────────────────
+        "   shop    board    chat  › about
+────────────────────────────────────────────────────────────────────────────────
    folder   /code/shop
    bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer
             ▙█▟ ios-developer

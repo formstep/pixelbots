@@ -149,7 +149,7 @@ mod tests {
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::LoadLog("cargo".into()))]
         );
-        let keys = "↑/↓ move · tab ask · f find · esc clear search";
+        let keys = "↑/↓ line · tab ask · f find · esc clear search";
         assert_eq!(hint_line(&app), keys);
         assert_eq!(press(&mut app, KeyCode::Esc), [all]);
         assert_eq!(app.factory.part, Part::Log, "it only ends the search");

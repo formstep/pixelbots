@@ -9,7 +9,7 @@ use forge_proto::RunStatus;
 
 /// `shop` and `checkout` and two bots, on `shop`'s board in a terminal
 /// `width` wide, the keys out of the page.
-fn on_shop(width: u16) -> App {
+pub(super) fn on_shop(width: u16) -> App {
     let mut app = with_bots();
     app.board.visit();
     app.update(listed(vec![project("checkout", &[]), shop(&[])]));

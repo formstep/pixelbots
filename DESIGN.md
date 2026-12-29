@@ -57,7 +57,7 @@ then here.
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its face and its hue. Space does the work that boxes and
-lines do elsewhere. A gray background means "you act here": what's picked, an ask, and a list or a
+lines do elsewhere. A gray background means "you act here": the row the keys are on, an ask, and a list or a
 box open over the page. Nothing else has one: not a side pane, a message, code, the prompt or a
 form's field.
 
@@ -128,7 +128,11 @@ Space is counted in cells across and rows down.
 
 - **One left edge.** Every screen has 3 blank cells at its left and right, the header and the footer
   too, and a pane's text starts on that column (`view::MARGIN`).
-- **A list's selected row** is lit from edge to edge of its pane. Its mark `›` stands in the margin, 1
+- **Where the keys are,** one row of the screen is lit, and no other: from edge to edge of its pane, its mark `›` in
+  the accent. Every other list's selected row, and the place and the view you're in, have a muted `›` and no
+  background: that's where you come back to, never the cursor. In the prompt the cursor blinks, so nothing is lit.
+  Without color what's lit is reversed. `view/cursor.rs` has the rule, and every page calls it.
+- **A list's selected row** has its mark `›` in the margin, 1
   cell in, never against the lit edge. In a panel (an ask) the marks stand on
   the text's edge instead, and what isn't marked keeps their 2 cells blank.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
@@ -136,7 +140,7 @@ Space is counted in cells across and rows down.
   Without color the characters are all there is, and they stay.
 - **The sidebar** is 29 cells and its line, at the left from 110 columns; the page has the rest. Its marks are in
   cell 1, its words start in cell 3, and what stands at the right ends in cell 27. One blank row stands between
-  its groups while all of it fits. The place you're on is on the panel's color with `›`, its name in bold. Under
+  its groups while all of it fits. The place you're on has its `›`, its name in bold. Under
   110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `bots`, `routines` and `used`. A routine too long for its row breaks after a `·` and goes on 2 cells
@@ -149,8 +153,8 @@ Space is counted in cells across and rows down.
   so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Write to shop for a first card`. An open card's facts name only what it has: no
   priority while it's normal, no missing description.
 - **Waiting** has the asks under each other, oldest first, a blank row between them. Each is whole, or its first row
-  alone where it doesn't fit under the lit one. Only the lit one is on a panel and has its answers' keys in the
-  accent. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
+  alone where it doesn't fit under the lit one. Only the lit one is on a panel, under its first row, and has its answers' keys in the
+  accent; none is while the keys are elsewhere. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
   at any size.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
@@ -159,7 +163,7 @@ Space is counted in cells across and rows down.
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why.
 - **Two panes side by side,** where the page has 110 columns: a list with what's selected in it beside it. Space is
-  the edge between them, and the row picked is lit up to it. Without color it's a line.
+  the edge between them, and a lit row is lit up to it. Without color it's a line.
 - **The chat** has a margin of 3 cells on each side. A chat shorter than its page ends at the
   prompt, with the blank rows above it; a card's page starts at the top. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
@@ -177,9 +181,10 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under what stands at its top too. Every page but
-  a chat, a card's and the settings then has a blank first row, on both sides where it has two panes, and
-  `activity` has one between its groups. The prompt has one
+  and in the chat an ask that needs it has the blank row under what stands at its top too. Every page under a header but
+  a chat then has a blank first row, on both sides where it has two panes, and
+  `activity` has one between its groups. One stands over the header and the sidebar too, so nothing touches the
+  terminal's edge; a page without a header starts on the sidebar's first row. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24.
@@ -195,10 +200,12 @@ column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** the views of the place you're on, 3 cells between them, the current one over a `━` in the accent. A
+- **Header:** the views of the place you're on, 4 cells between them, the current one in bold with a `›` 2 cells
+  before it. That's lit where the keys are on the views alone, and in the accent among the places too, as `←/→`
+  change the view from there. A
   place without views has none beside the sidebar. Where the sidebar is hidden the place's name stands first, in
-  bold, the views have 2 cells between them, and **◆ N waiting** is at the right with a muted `^o`. Where it doesn't
-  all fit, these go in this order: `^o`, the word `waiting`, one of the two cells between views, the name, which
+  bold, and **◆ N waiting** is at the right with a muted `^o`. Where it doesn't
+  all fit, these go in this order: one of the cells between the names, `^o`, the word `waiting`, the name, which
   the page then says in its first row. The number never goes.
 - **Footer:** one row across the terminal, the keys that work now, how to move first, then how Forge is doing:
   `● Forge is on`, or `● on` where the keys need the room. It names no key that what's selected
@@ -229,9 +236,9 @@ column, so nothing a bot wrote starts a row where a name does.
   commands picks one; `⏎` runs it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
-  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or
-  `· 9 steps · 1 failed` where that doesn't fit. A run that has ended stands as its last message, and
-  the line under it counts the others too: `· 6 earlier messages · 4 edits · 1 failed`. Opened, all
+  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · × 1 failed`, or
+  `· 9 steps · × 1 failed` where that doesn't fit. A run that has ended stands as its last message, and
+  the line under it counts the others too: `· 6 earlier messages · 4 edits · × 1 failed`. Opened, all
   of it stands above that line, which keeps its row. A click on the line shows that run's calls above
   it, each under the message it followed and set in by 2 cells, and another folds them; the line
   stays where it is. A project file a run wrote is named first in the folded line, underlined in the
@@ -266,7 +273,7 @@ column, so nothing a bot wrote starts a row where a name does.
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
   words at the left are cut first. It names no place, since the sidebar or the header does. What a key on a card came to stands at the left too,
   until the next key. A project's file has
-  no number there: its row stays lit while you write. On a card's own page it isn't there: the title
+  no number there: its row keeps its `›` while you write. On a card's own page it isn't there: the title
   says it. In the chat, `↓ newer messages` stands on the same rule, and left of it `↑ previous
   message`, which goes to your own message before what's on screen. It has a place of its own, so
   neither moves when the other goes. It's there whole or not at all, and at the newest message only
@@ -324,7 +331,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Form:** a title that says the whole action and names what it changes, at most a line or two
   on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
   empty or takes more than one, and a field or a list under it. The line the keys are on is marked
-  `›`; a choice is lit too, a field isn't.
+  `›`; a choice is lit too, a field isn't: the cursor blinks in it.
 - **A field in a form** shows up to 4 rows, 2 where the box wouldn't fit. One that's cut counts the
   rows out of view after its name, muted: `↑ 8 ↓ 3`. `↑/↓` move by its rows before they leave it.
 - **A form's last line** says what it does with what you've filled in (`make #releases`) and is always

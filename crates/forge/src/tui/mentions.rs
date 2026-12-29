@@ -227,7 +227,7 @@ mod tests {
     /// Whether message `seq`'s head is the first row of the messages.
     fn assert_on_top(app: &App, seq: i64, size: (u16, u16)) {
         let rows = rows(app, size);
-        let first = if size.1 >= 30 { 3 } else { 2 };
+        let first = if size.1 >= 30 { 4 } else { 2 };
         let said = format!("│ message {seq}");
         let head = beside(&rows[first]).trim();
         assert_eq!(head, "▚▄▞ developer", "{}", rows.join("\n"));

@@ -35,6 +35,14 @@ impl App {
         Some(used.as_ref().map_err(String::as_str))
     }
 
+    /// Whether forged said all that the page shows, or why it can't: nothing
+    /// more comes that would make it longer.
+    pub fn about_is_here(&self) -> bool {
+        self.projects.named(&self.current).is_some()
+            && (self.routines.list.is_some() || self.routines.unlisted().is_some())
+            && self.use_of_project().is_some()
+    }
+
     /// What the page shows, as it is now. With Forge off the footer says so,
     /// and it's asked for once it's back.
     pub(super) fn load_about(&self) -> Vec<Effect> {

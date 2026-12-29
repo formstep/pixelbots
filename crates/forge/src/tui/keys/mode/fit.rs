@@ -17,7 +17,7 @@ use crate::tui::project::tests::forty;
 use crate::tui::settings::lines::tests::{on_factory, project};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::{buffer, composer_area};
+use crate::tui::view::tests::{buffer, composer_area, first_row};
 use forge_proto::ArtifactInfo;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -111,13 +111,10 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .chunks(usize::from(WIDTH))
         .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
         .collect();
-    // The line under the open view covers the mark of one that starts there:
-    // it runs down to the mark at its end, as the edge of a message doesn't.
-    let ends = |at: usize| {
-        let mut down = rows[2..].iter().map(|row| row[at].as_str());
-        rows[2][at] == "│" && down.find(|cell| *cell != "│") == Some("┴")
-    };
-    let starts = |at: &usize| rows[1][*at] == "┬" || (rows[1][*at] == "━" && ends(*at));
+    // The header's rule, and the page under it.
+    let rule = first_row(height) + 1;
+    let top = rule + 1;
+    let starts = |at: &usize| rows[rule][*at] == "┬";
     let dividers: Vec<usize> = (0..usize::from(WIDTH)).filter(starts).collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
@@ -133,8 +130,8 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     }
     let prompt = composer_area(app, WIDTH, height).map(|area| usize::from(area.y) - 1);
     let (body, prompt) = match prompt {
-        Some(rule) => (&rows[2..rule], &rows[rule..rows.len() - 2]),
-        None => (&rows[2..rows.len() - 2], &rows[..0]),
+        Some(rule) => (&rows[top..rule], &rows[rule..rows.len() - 2]),
+        None => (&rows[top..rows.len() - 2], &rows[..0]),
     };
     if app.screen == Screen::Project {
         // Its columns scroll each by itself: what's beside a card isn't its.
@@ -177,7 +174,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
 fn normal(row: &str) -> String {
     let words: Vec<&str> = row
         .split(|c: char| c.is_whitespace() || "›‹▍▌│".contains(c))
-        .filter(|w| !w.is_empty() && !w.chars().all(|c| "─━┄═".contains(c)))
+        .filter(|w| !w.is_empty() && !w.chars().all(|c| "─┄═".contains(c)))
         .collect();
     words.join(" ")
 }

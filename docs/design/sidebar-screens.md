@@ -44,34 +44,51 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 - **No projects or no bots:** the heading isn't there either.
 - **Without a factory** only `factory` and `settings` are there. Forge starts on `factory`, with the form that makes one
   in the page and no views over it: `⏎` puts the keys in the form, `esc` takes them out and keeps what's filled in.
-- **Styles:** headings and the factory's name `muted`. The lit row has the `panel` background over its 29
-  cells, `›` in the accent and its name `strong`. The number and `◆ asks you` are in the accent. The line is
+- **Styles:** headings and the factory's name `muted`. The place you're in has its name `strong` and a `›`.
+  While the keys are here it's lit over its 29 cells. The number and `◆ asks you` are in the accent. The line is
   drawn as the edge between two panes is today.
 
 ## The header
 
 - **It's there where the place has views:** a project `board · chat · files · about`, a bot `work ·
   instructions · permissions · skills · memory`, the factory `chat · activity · used`. Waiting, knowledge and
-  settings have none, so with the sidebar their page starts at the top.
+  settings have none, so with the sidebar their page starts on its first row, beside `◆ waiting`.
 - **A view that isn't built isn't named.** `files` is there once the project has some.
-- **With the sidebar** it doesn't say whose the views are, since that's lit beside it. There are 3 cells
-  between two views.
-- **Without it** the place's name stands first, `strong`, then 3 cells, then the views with 2 cells between
-  them, and at the right `◆ 3 waiting ^o`. Where that doesn't fit, these go in this order: `^o`, the word
-  `waiting`, one of the two cells between views, the name. `^o` comes back where the word left it room.
-  The number never goes.
+- **With the sidebar** it doesn't say whose the views are, since that's lit beside it.
+- **Without it** the place's name stands first, `strong`, then the views, and at the right `◆ 3 waiting ^o`. Where
+  that doesn't fit, these go in this order: one of the cells between the names, `^o`, the word `waiting`, the name.
+  `^o` comes back where the word left it room. The number never goes; the margin beside it does, once nothing else
+  can.
+- **4 cells between two names,** and the current view's `›` two cells before its own, so it stands nearer to that
+  than to the one before.
 - **Where the name went,** the page's first row says it, with the face (a bot's page at 60).
-- **Styles:** the view you're on is `text` over a `━` in the accent, the others are `muted`.
+- **Styles:** the view you're on is `strong`, the others are `muted`. Its `›` and what's lit follow the one rule
+  below.
+- **A blank row over it,** and over the sidebar, from 30 rows up. Under that every row is the page's.
+
+## Where the keys are
+
+One thing on the screen is lit, and it's what the arrows move: its `›` in the accent, and the `picked` background
+(reversed without color). Wherever else a list is on a row, that row has a `›` too, `muted` and on no background:
+you find it again when you come back, and it can't pass for the cursor.
+
+| The keys are | Lit | On what they were on: a quiet `›` |
+|---|---|---|
+| in the sidebar | the place | the view's `›` in the accent, since `←/→` change it from here; the page's card, ask, file or row |
+| on a page's views, under 110 columns | the view | the page's card, ask, file or row |
+| in the page | the card, ask, file or row | the place, the view |
+| in the prompt | nothing: the cursor blinks there | the place, the view, and the card, ask, file or row you may write about |
+| in a list over the prompt, an ask or a form | its row | all of the page's |
 
 ## 1. A project's board
 
 60×20
 ```
-   shop   board  chat  files  about        ◆ 3 waiting ^o
-──────────━━━━━─────────────────────────────────────────────
+   shop › board   chat   files   about     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────
    ‹ backlog 11 · ready 3                       done 21 ›
    in progress 4                 review 1
-   #83 Semicolons, not commas    #80 Refund a part of an
+ › #83 Semicolons, not commas    #80 Refund a part of an
    ▙█▟ ● working                     order
    #84 Retry a failed payment    ▜█▛ ◆ finished
    ▙█▟ × failed
@@ -90,11 +107,11 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 80×24
 ```
-   shop   board  chat  files  about                            ◆ 3 waiting ^o
-──────────━━━━━─────────────────────────────────────────────────────────────────
+   shop  › board    chat    files    about                     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────────────────────────
    ‹ backlog 11                                                     done 21 ›
    ready 3                    in progress 4              review 1
-   #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
+   #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of
    ▙█▟ waits for #83              commas                     an order
    #90 Unpair a lost phone    ▙█▟ ● working              ▜█▛ ◆ finished
    ▚█▞ waits for #86          #84 Retry a failed
@@ -117,14 +134,15 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 120×32
 ```
-   ◆ waiting               3 │   board   chat   files   about
-                             ├───━━━━━──────────────────────────────────────────────────────────────────────────────────
+                             │
+   ◆ waiting               3 │ › board    chat    files    about
+                             ├──────────────────────────────────────────────────────────────────────────────────────────
    projects                  │
  › shop           ◆ asks you │   ‹ backlog 11                                                               done 21 ›
    checkout       ◆ asks you │
    mobile till               │   ready 3                       in progress 4                 review 1
                              │
-   bots                      │   #88 Tax rates for 2026        #83 Semicolons, not commas    #80 Refund a part of an
+   bots                      │   #88 Tax rates for 2026      › #83 Semicolons, not commas    #80 Refund a part of an
    ▟█▙ lead                  │   ▙█▟ waits for #83             ▙█▟ ● working                     order
    ▙█▟ developer             │                                                               ▜█▛ ◆ finished
    ▚█▞ mobile                │   #90 Unpair a lost phone       #84 Retry a failed payment
@@ -144,7 +162,6 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │
                              │
                              │
-                             │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to shop · @ a bot · / commands
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
@@ -152,12 +169,13 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 164×44. Rows left out are blank and counted in brackets, here and below:
 ```
-   ◆ waiting               3 │   board   chat   files   about
-                             ├───━━━━━──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                             │
+   ◆ waiting               3 │ › board    chat    files    about
+                             ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
    projects                  │
  › shop           ◆ asks you │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
    checkout       ◆ asks you │
-   mobile till               │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
+   mobile till               │   #97 Gift cards             #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
                              │   ▛▀▜ designer               ▙█▟ waits for #83              commas                     order                      /orders
    bots                      │                                                         ▙█▟ ● working              ▜█▛ ◆ finished             ▙█▟ developer
    ▟█▙ lead                  │   #98 Dark mode for the      #90 Unpair a lost phone
@@ -186,10 +204,9 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
                              │        printer                                                                                                #13 Long done
                              │   ▚█▞ mobile                                                                                                  unassigned
                              │
-                             │   #106 An idea                                                                                                #12 Long done
-                             │   unassigned                                                                                                  unassigned
+                             │   ↓ 3 more                                                                                                    ↓ 12 more
                              │
-                             │   ↓ 2 more                                                                                                    ↓ 11 more
+                             │
                              ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                              │
                              │ ❯ Write to shop · @ a bot · / commands
@@ -213,8 +230,8 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 
 60×20
 ```
-   shop   board  chat  files  about        ◆ 3 waiting ^o
-─────────────────━━━━───────────────────────────────────────
+   shop   board › chat   files   about     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────
    ▟█▙ lead
      │ Semicolons are on #83 now, and #88 waits for it.
 
@@ -236,8 +253,8 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 80×24
 ```
-   shop   board  chat  files  about                            ◆ 3 waiting ^o
-─────────────────━━━━───────────────────────────────────────────────────────────
+   shop    board  › chat    files    about                     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────────────────────────
      │ #84 failed: the payment sandbox answered 503 three times. I stopped
      │ there, and nothing was charged.
        · 1 edit · 4 commands · × 1 failed
@@ -263,25 +280,25 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ```
 120×32
 ```
-   ◆ waiting               3 │   board   chat   files   about
-                             ├───────────━━━━───────────────────────────────────────────────────────────────────────────
+                             │
+   ◆ waiting               3 │   board  › chat    files    about
+                             ├──────────────────────────────────────────────────────────────────────────────────────────
    projects                  │
  › shop           ◆ asks you │
-   checkout       ◆ asks you │
-   mobile till               │   ▜█▛ reviewer
-                             │     │ #80 reads well and its tests pass. One note on rounding is on the card. It's
-   bots                      │     │ finished if you say so.
-   ▟█▙ lead                  │       · 14 reads · 1 command
-   ▙█▟ developer             │
-   ▚█▞ mobile                │   ▙█▟ developer
-   ▛█▜ qa                    │     │ #84 failed: the payment sandbox answered 503 three times. I stopped there, and
-   ▜█▛ reviewer              │     │ nothing was charged.
-   ▛▀▜ designer              │       · 1 edit · 4 commands · × 1 failed
-                             │
-   knowledge                 │   ▟█▙ lead
-   factory              acme │     │ Semicolons are on #83 now, and #88 waits for it.
-   settings                  │
-                             │     ▌ you
+   checkout       ◆ asks you │   ▜█▛ reviewer
+   mobile till               │     │ #80 reads well and its tests pass. One note on rounding is on the card. It's
+                             │     │ finished if you say so.
+   bots                      │       · 14 reads · 1 command
+   ▟█▙ lead                  │
+   ▙█▟ developer             │   ▙█▟ developer
+   ▚█▞ mobile                │     │ #84 failed: the payment sandbox answered 503 three times. I stopped there, and
+   ▛█▜ qa                    │     │ nothing was charged.
+   ▜█▛ reviewer              │       · 1 edit · 4 commands · × 1 failed
+   ▛▀▜ designer              │
+                             │   ▟█▙ lead
+   knowledge                 │     │ Semicolons are on #83 now, and #88 waits for it.
+   factory              acme │
+   settings                  │     ▌ you
                              │     ▌ Does the export still open in Excel after that?
                              │
                              │   ▟█▙ lead
@@ -299,9 +316,10 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 164×44. From here on only what stands right of the sidebar's 29 cells is drawn at this size. The sidebar is
 the board's, with its `›` on the place, and the footer goes on under it as at 120.
 ```
-│   board   chat   files   about
-├───────────━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[15 blank rows]
+│
+│   board  › chat    files    about
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[14 blank rows]
 │   ▜█▛ reviewer
 │     │ #80 reads well and its tests pass. One note on rounding is on the card. It's finished if you say so.
 │       · 14 reads · 1 command
@@ -346,11 +364,11 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 
 60×20
 ```
-   work  instructions  permissions  skills  memory    ◆ 3
-───━━━━─────────────────────────────────────────────────────
+ › work   instructions   permissions   skills   memory  ◆ 3
+────────────────────────────────────────────────────────────
    ▙█▟ developer
    shop
-   #83 Semicolons, not commas                   ● working
+ › #83 Semicolons, not commas                   ● working
    │ The export writes semicolons now. The tests for the
    │ import are next.
      · 3 edits · 14 reads · 2 commands
@@ -369,10 +387,10 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 80×24
 ```
-   developer   work  instructions  permissions  skills  memory    ◆ 3 waiting
-───────────────━━━━─────────────────────────────────────────────────────────────
+   developer › work   instructions   permissions   skills   memory     ◆ 3 ^o
+────────────────────────────────────────────────────────────────────────────────
    █ ▄▄ █  shop
-    ▀▀▀▀   #83 Semicolons, not commas                               ● working
+    ▀▀▀▀ › #83 Semicolons, not commas                               ● working
            │ The export writes semicolons now. The tests for the import are
            │ next.
              · 3 edits · 14 reads · 2 commands
@@ -396,11 +414,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 120×32
 ```
-   ◆ waiting               3 │   work   instructions   permissions   skills   memory
-                             ├───━━━━───────────────────────────────────────────────────────────────────────────────────
+                             │
+   ◆ waiting               3 │ › work    instructions    permissions    skills    memory
+                             ├──────────────────────────────────────────────────────────────────────────────────────────
    projects                  │
    shop           ◆ asks you │   █ ▄▄ █  shop
-   checkout       ◆ asks you │    ▀▀▀▀   #83 Semicolons, not commas                                         ● working
+   checkout       ◆ asks you │    ▀▀▀▀ › #83 Semicolons, not commas                                         ● working
    mobile till               │           │ The export writes semicolons now. The tests for the import are next.
                              │             · 3 edits · 14 reads · 2 commands
    bots                      │             $ cargo test -p shop-export
@@ -423,7 +442,6 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              │           #41 A second address                                           waits for #40
                              │
                              │
-                             │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to developer in the factory's chat · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
@@ -431,11 +449,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 164×44, right of the sidebar
 ```
-│   work   instructions   permissions   skills   memory
-├───━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+│
+│ › work    instructions    permissions    skills    memory
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
 │   █ ▄▄ █  shop
-│    ▀▀▀▀   #83 Semicolons, not commas                                                                 ● working
+│    ▀▀▀▀ › #83 Semicolons, not commas                                                                 ● working
 │           │ The export writes semicolons now. The tests for the import are next.
 │             · 3 edits · 14 reads · 2 commands
 │             $ cargo test -p shop-export
@@ -455,7 +474,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 │
 │           checkout
 │           #41 A second address                                                                   waits for #40
-[14 blank rows]
+[13 blank rows]
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
 │ ❯ Write to developer in the factory's chat · it reads it when its run ends · @ another bot
@@ -542,25 +561,25 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 120×32
 ```
- › ◆ waiting               3 │
-                             │ › ▛█▜ qa · shop · #85 Check the file in Excel
-   projects                  │       ◆ wants to run a command
-   shop           ◆ asks you │       $ cargo test --workspace --locked
-   checkout       ◆ asks you │       in       ~/code/shop
-   mobile till               │       reason   check the export
-                             │       as       you, on this Mac
-   bots                      │         1  allow once
-   ▟█▙ lead                  │         2  allow for this run · recommended
-   ▙█▟ developer             │         3  always allow `cargo test …` for qa, on this Mac
-   ▚█▞ mobile                │         4  always allow, and share with the team · proposes qa's bot.toml
-   ▛█▜ qa                    │         n  deny · say why if you like
-   ▜█▛ reviewer              │         e  edit the command first
-   ▛▀▜ designer              │
-                             │   ▜█▛ reviewer · shop · #80 Refund a part of an order
-   knowledge                 │       ◆ finished. Is it done?
-   factory              acme │       │ It reads well and its tests pass. One note on rounding is on the card.
-   settings                  │       changed  src/refund.rs  +84 -3
-                             │                tests/refund.rs  +41 -2
+                             │
+ › ◆ waiting               3 │ › ▛█▜ qa · shop · #85 Check the file in Excel
+                             │       ◆ wants to run a command
+   projects                  │       $ cargo test --workspace --locked
+   shop           ◆ asks you │       in       ~/code/shop
+   checkout       ◆ asks you │       reason   check the export
+   mobile till               │       as       you, on this Mac
+                             │         1  allow once
+   bots                      │         2  allow for this run · recommended
+   ▟█▙ lead                  │         3  always allow `cargo test …` for qa, on this Mac
+   ▙█▟ developer             │         4  always allow, and share with the team · proposes qa's bot.toml
+   ▚█▞ mobile                │         n  deny · say why if you like
+   ▛█▜ qa                    │         e  edit the command first
+   ▜█▛ reviewer              │
+   ▛▀▜ designer              │   ▜█▛ reviewer · shop · #80 Refund a part of an order
+                             │       ◆ finished. Is it done?
+   knowledge                 │       │ It reads well and its tests pass. One note on rounding is on the card.
+   factory              acme │       changed  src/refund.rs  +84 -3
+   settings                  │                tests/refund.rs  +41 -2
                              │         y  done · brings it into main if `cargo test` passes
                              │            your files in ~/code/shop change with it
                              │         n  not yet · say what's missing, and reviewer works on
@@ -587,8 +606,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   interrupted run with `r` and `d`, runs that may go on after a limit with `y`.
 - **An ask's first row** says who, in which project and on which card. The rows under it start 4 cells further
   in, the answers 2 more, and under 80 columns the answers don't.
-- **The lit ask** has `›` in the page's margin, the `panel` background from its first row to its last and at most
-  102 cells wide, and its answers' keys in the accent. Only its keys act. The others' keys are `muted`.
+- **The lit ask** has `›` in the page's margin, its first row lit as any list's is, the `panel` background from
+  there to its last row and at most 102 cells wide, and its answers' keys in the accent. Only its keys act. The others' keys are `muted`.
 - **Every ask is whole or only its first row.** One that doesn't fit below the lit one stands as its first row
   alone, and opens whole once lit. Those without room for that are counted: `↓ 2 more`, `↑ 1 more`.
 - **A lit ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
@@ -600,8 +619,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the
   sidebar a digit does nothing. A new ask in the place of one that went takes no key for a moment, as today.
-- **While the keys are in the sidebar** no ask is lit: no `›`, no panel, the answers' keys `muted`, and the footer says
-  `⏎ answer`.
+- **While the keys are in the sidebar or the prompt** no ask is lit: the `›` of the one they come back to is quiet, there
+  is no panel, and the answers' keys are `muted`. In the sidebar the footer says `⏎ answer`.
 - **`⏎`** opens the lit ask's card, or the chat it stands in: `⏎ open shop's chat`. It gives no answer.
 - **The prompt** writes where the ask stands, and Forge puts `@qa` before your words unless you name another bot:
   `Write to qa about #85 · @ another bot`, and without a card `Write to qa in shop's chat · @ another bot`. What
@@ -617,8 +636,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 
 60×20
 ```
-   factory   chat  activity  used          ◆ 3 waiting ^o
-─────────────━━━━───────────────────────────────────────────
+   factory  › chat    activity    used     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────
 
 
    ▟█▙ lead
@@ -640,8 +659,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 80×24
 ```
-   factory   chat  activity  used                              ◆ 3 waiting ^o
-─────────────━━━━───────────────────────────────────────────────────────────────
+   factory  › chat    activity    used                         ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────────────────────────
 
 
 
@@ -667,8 +686,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 120×32
 ```
-   ◆ waiting               3 │   chat   activity   used
-                             ├───━━━━───────────────────────────────────────────────────────────────────────────────────
+                             │
+   ◆ waiting               3 │ › chat    activity    used
+                             ├──────────────────────────────────────────────────────────────────────────────────────────
    projects                  │
    shop           ◆ asks you │
    checkout       ◆ asks you │
@@ -683,9 +703,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    ▛▀▜ designer              │
                              │
    knowledge                 │
- › factory              acme │
-   settings                  │   ▟█▙ lead
-                             │     │ mobile till has two cards left, both with mobile. Nothing there waits for you.
+ › factory              acme │   ▟█▙ lead
+   settings                  │     │ mobile till has two cards left, both with mobile. Nothing there waits for you.
                              │
                              │     ▌ you
                              │     ▌ Customers ask for gift cards. Can we do that?
@@ -702,9 +721,10 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
 164×44, right of the sidebar
 ```
-│   chat   activity   used
-├───━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[26 blank rows]
+│
+│ › chat    activity    used
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[25 blank rows]
 │   ▟█▙ lead
 │     │ mobile till has two cards left, both with mobile. Nothing there waits for you.
 │
@@ -795,7 +815,7 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 | `↑/↓` | another place, and its page shows | nothing | card, ask, file or row | your text's rows |
 | `←/→` | another view | another view | the column, on the board; else nothing | the cursor |
 | `⏎` | into the page: `cards`, `write`, `answer`, `files`, `documents`, `settings` | the same | opens what's lit | sends |
-| `esc` | nothing, and it isn't named | the places | out by one step | out, and keeps your draft |
+| `esc` | nothing, and it isn't named | the places | out by one step | to the page over it, from a chat out; your draft stays |
 | `tab` | to the prompt | to the prompt | to the prompt | fills in a name |
 | `pgup/pgdn` | read | read | read | read |
 
@@ -803,8 +823,8 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
   knowledge and settings have no views, so `⏎` on them goes straight into the page and `esc` straight back.
 - **A chat's `⏎`** puts the keys in its prompt. So does `tab`. A letter in the sidebar does nothing.
 - **A card opened** from the board, from a bot's page or from Waiting stands under its project's header with
-  `board` underlined, and its project is lit. Its line of facts no longer names the project. `esc` goes to that
-  board, `^o` to what waits.
+  `board` as the current view, and its project is the sidebar's. Its line of facts no longer names the project. `esc`
+  goes to that board, from the card's prompt to the card first, and `^o` to what waits.
 - **Everywhere:** `^o` what waits, `v` details (`/details` in a chat), `⇧tab` hides the prompt, `/`, `!`, `^c`, `^q`.
 - **A click** on a place or a view goes there. The wheel over the sidebar scrolls it.
 - **The terminal gets narrower or wider:** the keys stay on the step they're on. From the sidebar that's the page's
@@ -830,8 +850,11 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 - **In the sidebar and on a page's views** the footer has the hints drawn here and no others. `alt+⏎` and
   `↑ reuse…` are only in `/help`. In the page it has the page's keys, without `←/→ screens`, `⇧tab hide`, `/`, `!` and
   `^q`; `esc` is always there: `esc projects and bots` from 110 columns, `esc back` under that.
+- **`↑/↓` say what they go through** where that has a name: `card`, `ask`, `file`, `memory`. Where it has none, as
+  in the list over the prompt or among an ask's answers, they `pick`; in a form they `move`.
 - **`⏎` says what it goes into,** by the page: `cards`, `write`, `answer`, `files`, `documents`, `settings`,
-  `memories`, `activity`, and `read` where a text doesn't fit. Where there's nothing to go into it isn't named.
+  `memories`, `activity`, and `read` where a text doesn't fit. A page that's here with nothing to do in it isn't
+  gone into, and `⏎` isn't named there. While a page loads, or can't be read, it's named and goes in.
 - **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right
   after `⏎ send to …`, while there's something to stop.
 - **What a key on a card came to** is left on the prompt's rule until the next key: `── #64 · ready ──` in `muted`,
@@ -839,8 +862,10 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 
 ## Without colour
 
-- The lit place keeps `›` and bold, and is reversed while the keys are in the sidebar. The sidebar's line is `│`.
-- The view you're on has its `━`. The lit ask has `›`, and its card gets the `│` edge an ask has without colour.
+- What's lit is reversed, and nothing else is: that says where the keys are. A quiet `›` isn't. The sidebar's line is
+  `│`.
+- The place and the view you're in keep their `›` and bold. The lit ask's card gets the `│` edge an ask has without
+  colour.
 - Faces are told apart by their shapes, and in the sidebar and in chats by the name beside them. On a card of
   the board only the shape says who: real shapes that can't be told apart without colour aren't good enough.
 

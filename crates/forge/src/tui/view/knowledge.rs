@@ -5,13 +5,14 @@
 //! screen's details (spec §17.1).
 
 use super::chrome::{edge, hrule};
+use super::cursor::Cursor;
 use super::links::note_links;
 use super::panes::{Listing, Shown};
 use super::reading::{Reading, Whole};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, whole_parts, wrap, wrap_under, wrap_whole};
 use super::words::Words;
-use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
+use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::knowledge::{Group, kind_name, placed};
@@ -59,10 +60,10 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
 }
 
 /// The list, what stands beside or under it, and the selected document, in
-/// the screen's `area`, under a blank row where the terminal is tall.
+/// the screen's `area`, under the blank row a page has under a header.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let tab = &app.knowledge;
-    let pad = Constraint::Length(u16::from(super::airy(app, area)));
+    let pad = Constraint::Length(super::over_page(app, area));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
@@ -116,8 +117,8 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
         if Some(a.id) == selected {
             picked = own;
             let row = line(name, &made, t.strong, t.muted, width);
-            let row = row.marked(PICKED, t.accent).on(Listed::Document(a.id));
-            rows.push(row.fill(0, across, t.picked));
+            let row = row.on(Listed::Document(a.id));
+            rows.push(Cursor::on_page(app).row(t, row, across));
         } else {
             let row = line(name, &made, t.text, t.muted, width);
             rows.push(row.on(Listed::Document(a.id)));
@@ -354,7 +355,7 @@ mod tests {
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 80, 24);
         assert!(shot.contains("its specs show here once it has"), "{shot}");
-        assert!(!shot.contains("↑/↓ documents"), "no key of a list: {shot}");
+        assert!(!shot.contains("↑/↓ document"), "no key of a list: {shot}");
     }
 
     #[test]
@@ -381,7 +382,7 @@ mod tests {
             "CSV export",
             "decision",
             "One writer thread.",
-            "↑/↓ documents",
+            "↑/↓ document",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -404,7 +405,7 @@ mod tests {
 
         let shot = screen(&app, 164, 40);
         for said in [
-            "↑/↓ documents",
+            "↑/↓ document",
             "space unpin",
             "pgup/pgdn read",
             "t by folder",
