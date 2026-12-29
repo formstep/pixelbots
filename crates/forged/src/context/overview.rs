@@ -398,9 +398,15 @@ impl Overview<'_> {
                 let tainted = trust::of_run(run);
                 // Cleared while it's as it was written: a mark taken off, or
                 // a cut, could leave a secret nobody knows again.
-                match first_sentence(&self.telling.secrets.redact(said)) {
+                let secrets = self.telling.secrets;
+                match first_sentence(&secrets.redact(said)) {
                     Some(sentence) => {
                         let what = format!("what run #{} said", run.number);
+                        // One that marks in it hide from `wrote` is told
+                        // without them, so that it's cleared there.
+                        let bare = sentence.replace(['*', '`', '~', '\\'], "");
+                        let hides = secrets.holds_secret(&bare);
+                        let sentence = if hides { bare } else { sentence };
                         self.telling.wrote(&what, &sentence, tainted)
                     }
                     None => "",

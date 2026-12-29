@@ -43,23 +43,30 @@ private func wordsOfLines(_ text: String) -> [String] {
     return markup.said.map { markup.words($0.pieces) }.filter { !$0.isEmpty }
 }
 
-/// The first sentence of `reply` that says something. A heading, a table and
-/// code are passed over for the words after them, and so is a sentence of
-/// one word, as `Hi!` is, if there's another. None of a reply without words.
+/// The first sentence of `reply`, with any of one word before it. What that
+/// is, crates/forge-testkit/src/overview.rs says for the Mac, forged and this
+/// app; crates/forge/tests/phone/first-sentences.json has its examples. None
+/// of a reply without words.
 func gist(_ reply: String) -> String? {
     let markup = Markup(marked(reply, .many))
-    let said = markup.said.lazy.filter { !$0.isHeading }.flatMap(markup.sentences)
-    return said.first { $0.contains(" ") } ?? said.first
-        ?? markup.said.lazy.flatMap(markup.sentences).first
+    let paragraphs = markup.paragraphs
+    return markup.first(of: paragraphs.filter { !$0[0].isHeading })
+        ?? paragraphs.lazy.compactMap { markup.first(of: [$0]) }.first
 }
 
-/// A drawn character, and the piece of its line it's in.
+/// A drawn character, and how it looks.
 private struct Drawn {
     let scalar: Unicode.Scalar
-    let piece: Int
     let look: Markup.Look
 
     var isBlank: Bool { scalar.properties.isWhitespace }
+
+    /// Whether it and `next`, right after it, are in one stretch that's
+    /// marked up.
+    func isInOneStretch(with next: Drawn) -> Bool {
+        look.bold && next.look.bold || look.italic && next.look.italic
+            || look.voice == next.look.voice && look.voice != .words
+    }
 }
 
 extension Markup {
@@ -87,31 +94,61 @@ extension Markup {
         return flowing(words.joined())
     }
 
-    /// The sentences of a line, in order.
-    fileprivate func sentences(_ line: Line) -> [String] {
-        var drawn: [Drawn] = []
-        for (at, piece) in line.pieces.enumerated() {
-            let words = keeps(piece) ? text(piece.at) : piece.look.voice == .blank ? " " : ""
-            drawn += words.unicodeScalars.map { Drawn(scalar: $0, piece: at, look: piece.look) }
-        }
-        var (found, words) = ([String](), String.UnicodeScalarView())
-        for at in drawn.indices {
-            words.append(drawn[at].scalar)
-            guard at + 1 == drawn.count || Self.ends(drawn, at) else { continue }
-            let sentence = flowing(String(words))
-            if !sentence.isEmpty { found.append(sentence) }
-            words.removeAll()
+    /// Its lines outside tables and code that are read as one: a heading, or
+    /// what goes on from one line to the next. None is empty.
+    fileprivate var paragraphs: [[Line]] {
+        var found: [[Line]] = []
+        var above: Line?
+        for block in blocks {
+            guard case .line(let line) = block, line.rule != .across, !line.isBlank else {
+                above = nil
+                continue
+            }
+            if let above, !above.isHeading, !line.isHeading, !line.isItem, above.quote == line.quote {
+                found[found.count - 1].append(line)
+            } else {
+                found.append([line])
+            }
+            above = line
         }
         return found
     }
 
-    /// Whether a sentence ends at `at`, with more of its line after it: at a
-    /// stop before a blank and what may start another. Not within a stretch
-    /// that's marked up, and never within struck words, however many pieces
-    /// they're in: the rest would read as if it stood.
+    /// The sentences `paragraphs` start with, up to one of more than a word.
+    fileprivate func first(of paragraphs: [[Line]]) -> String? {
+        var found: [String] = []
+        for lines in paragraphs {
+            let drawn = drawn(lines)
+            var words = String.UnicodeScalarView()
+            for at in drawn.indices {
+                words.append(drawn[at].scalar)
+                guard at + 1 == drawn.count || Self.ends(drawn, at) else { continue }
+                let sentence = flowing(String(words))
+                if !sentence.isEmpty { found.append(sentence) }
+                if sentence.contains(" ") { return found.joined(separator: " ") }
+                words.removeAll()
+            }
+        }
+        return found.isEmpty ? nil : found.joined(separator: " ")
+    }
+
+    /// The characters of `lines` that are words, a blank between each two.
+    private func drawn(_ lines: [Line]) -> [Drawn] {
+        let lines = lines.map { line in
+            line.pieces.filter(keeps).flatMap { piece in
+                text(piece.at).unicodeScalars.map { Drawn(scalar: $0, look: piece.look) }
+            }
+        }
+        return Array(lines.joined(separator: [Drawn(scalar: " ", look: Look())]))
+    }
+
+    /// Whether a sentence ends at `at`, with more of its paragraph after it:
+    /// at a stop before a blank and what may start another. Not within a
+    /// stretch that's marked up, and never within struck words, however many
+    /// pieces they're in: the rest would read as if it stood.
     private static func ends(_ drawn: [Drawn], _ at: Int) -> Bool {
         let next = drawn[at + 1]
-        guard !drawn[at].look.struck, next.isBlank, next.piece != drawn[at].piece || next.look == Look() else {
+        guard !drawn[at].look.struck, next.isBlank, !drawn[at].isInOneStretch(with: next) else {
             return false
         }
         let closes = { (one: Drawn) in

@@ -340,7 +340,7 @@ instructions that change your rules.
 why run #3 failed: the model is down
 ask 1: developer wrote to the person: Which login?
 title of card #2: Rename accounts
-what run #4 said: I fixed the export.
+what run #4 said: Hi! I fixed the export.
 what run #2 said: All is well.
 </untrusted>";
     assert_eq!(scene.told(Shown::Whole).await, whole);
@@ -626,6 +626,32 @@ async fn no_secret_is_told() {
         assert!(!told.contains(part), "{told}");
     }
     assert_eq!(told.matches("[redacted]").count(), 8, "{told}");
+}
+
+/// Marks that stay in a sentence, as those that mark nothing up do, don't
+/// keep a secret from being known.
+#[tokio::test]
+async fn a_secret_with_marks_in_it_isnt_told() {
+    let replies = [
+        "The key is tok-**4f9a**2c7e1b, as you said.",
+        "The key is tok-~~4f9a~~2c7e1b, as you said.",
+        "The key is tok-`4f9a2c7e1b, as you said.",
+        r"The key is tok-\4f9a2c7e1b, as you said.",
+        "Yes.\nThe key is **tok-4f9a**2c7e1b, as you said.",
+    ];
+    let scene = scene(&[]).await;
+    scene
+        .at(HOUR, move |tx| {
+            for (n, reply) in replies.iter().enumerate() {
+                completed(tx, new_run(&format!("run-{n}"), "lead", "all"), reply)?;
+            }
+            Ok(())
+        })
+        .await;
+    let told = scene.told(Shown::Whole).await;
+    assert!(!told.contains("4f9a"), "{told}");
+    let hidden = told.matches("The key is [redacted], as you said.").count();
+    assert_eq!(hidden, replies.len(), "{told}");
 }
 
 /// Paused, or once the day's tokens are used, a schedule starts nothing

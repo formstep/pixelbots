@@ -236,6 +236,19 @@ fn reviewed_block_boundaries_have_an_additive_phone_fixture() {
     forge_testkit::phone::fixture(file.as_ref(), &cases.into());
 }
 
+/// The examples the terminal and forged are tested with, for the app's test.
+#[test]
+fn the_iphone_app_finds_the_same_first_sentence() {
+    let cases = forge_testkit::overview::FIRST_SENTENCES
+        .iter()
+        .map(|(text, sentence)| serde_json::json!({ "text": text, "sentence": sentence }));
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/phone/first-sentences.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+}
+
 #[test]
 fn the_iphone_app_reads_a_message_the_same() {
     let given = TEXTS.iter().map(ToString::to_string);
