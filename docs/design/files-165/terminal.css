@@ -1,0 +1,55 @@
+/* #165 static drawings. Theme roles copied from crates/forge/src/tui/theme.rs.
+   System fonts only; no imports, downloads, scripts or image protocols. */
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101114; color: #d9dbe0; }
+body { margin: 24px; }
+a { color: inherit; text-decoration: underline; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+p { max-width: 100ch; }
+.caption, details { font: 14px/1.5 system-ui, sans-serif; margin: 0 0 18px; max-width: 110ch; }
+main { width: max-content; margin-bottom: 24px; }
+.terminal { font-family: ui-monospace, Menlo, 'DejaVu Sans Mono', Consolas, monospace; font-size: 14px;
+  line-height: 20px; font-variant-ligatures: none; width: calc(var(--cols) * 1ch); height: calc(var(--rows) * 20px);
+  background: #101114; color: #d9dbe0; outline: 1px solid #24272d; }
+.line { display: block; white-space: pre; height: 20px; }
+.line span { display: inline-block; height: 20px; vertical-align: top; white-space: pre; }
+.text { color: #d9dbe0; }
+.muted { color: #8e929b; }
+.strong { color: #d9dbe0; font-weight: 700; }
+.accent { color: #d9a55b; }
+.good { color: #86c79a; }
+.bad { color: #e39187; }
+.rule { color: #24272d; }
+.theirs { color: #24272d; }
+.picked { background: #24272d; }
+.sidebar-picked, .panel { background: #1b1d22; }
+.action, .selected-action { color: #d9a55b; text-decoration: underline; text-underline-offset: 2px; }
+.selected-action { font-weight: 700; }
+.heading { color: #a4b4f4; font-weight: 700; }
+.code { color: #8ccbda; }
+.bot-lead { color: #7fb4e0; }
+.bot-developer { color: #b79be8; }
+.bot-mobile { color: #6fc7c1; }
+.bot-qa { color: #e59bc0; }
+.bot-reviewer { color: #b5c86a; }
+.bot-designer { color: #d97fd9; }
+/* A representative plain terminal using system default foreground/background.
+   No hue or selected background except the required reversed-video selection. */
+body.no-color { color-scheme: light; background: Canvas; color: CanvasText; }
+.terminal.no-color { background: transparent; color: inherit; outline-color: currentColor; }
+.no-color .line span { color: inherit; background: transparent; }
+.no-color .line .picked, .no-color .line .sidebar-picked { color: Canvas; background: CanvasText; }
+.index { max-width: 160ch; font-size: 14px; line-height: 1.5; }
+table { border-collapse: collapse; }
+th, td { border-bottom: 1px solid #24272d; text-align: left; padding: 12px; vertical-align: top; }
+td:last-child { min-width: 40ch; }
+/* Explicitly separate Mac system stand-ins: illustrative, not TUI theme roles. */
+.system-sheet { color-scheme: light; color: #1b1d22; background: #eceef2; }
+.system-window { margin: 24px 0; width: 760px; border: 1px solid #8e929b; border-radius: 10px; background: white; }
+.system-title { background: #eceef2; padding: 16px; border-radius: 10px 10px 0 0; font-weight: 600; }
+.preview { display: flex; align-items: center; justify-content: center; height: 460px; background: #d9dbe0; }
+.preview img { display: block; width: 580px; height: 420px; object-fit: contain; }
+.finder { display: grid; grid-template-columns: 180px 1fr; min-height: 320px; }
+.finder aside { padding: 24px; background: #eceef2; }
+.finder > div { padding: 8px 24px; }
+.finder-selected { background: #2f6fde; color: white; border-radius: 4px; padding: 6px; }
+.system-note { color: #555a65; font-size: 13px; }
