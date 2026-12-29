@@ -281,8 +281,11 @@ outside; what comes back is the answer to send and how the pairing ended. `line`
 gate of `phone/calls.rs` itself, so a refusal on the pairing door can't leave the pairing
 open. Nothing calls it yet.
 
-- **One attempt.** `start` refuses while one is open. To start again, `stop` that one and
-  first do what it says: if it says that a phone didn't come back, remove that phone.
+- **One attempt, with an id.** `start` refuses while one is open. To start again, `stop` that
+  one and first do what it says: if it says that a phone didn't come back, remove that phone.
+  `asks`, `yes`, `no` and `stop` name the attempt by its random `AttemptId`. With any other
+  they change nothing and give `NotOpen`, "this pairing is over" (review 910: a `y` typed
+  under one phone's digits paired the phone that asked next).
 - **120 seconds** from the start, your answer included. Each call checks the time itself, so
   a late timer lets nothing through. It's the wall clock, as that goes on while the Mac
   sleeps; a clock set back to before a wait began ends the wait.
@@ -302,7 +305,25 @@ open. Nothing calls it yet.
 **For the wiring:** one lock around `Pairing`, `Paired` and the keys, held off the async
 runtime. After removing a phone, call `Pairing::removed`, then `forget_unused`. After each
 call send the relay `doors` if they changed, and drop the pairing's `Channel` once its door
-is gone. `came_in` is for a phone whose handshake proved its key, not for an `open`.
+is gone. `came_in` is for a phone whose handshake proved its key, not for an `open`. And:
+
+- **The relay before its pass.** Ask `Paired::room` with the relay that was named before
+  `pass::keep`. Otherwise a pairing that's refused leaves the other relay's pass in place of
+  the one the paired phones need.
+- **The ids.** `phone.pair.wait` is `asks`, and `phone.pair.cancel` is `no`, not `stop`: a
+  phone that asks is told. `stop` is only for starting again, with the id in
+  `NotStarted::Open`. That id is never given to the client that wanted to start.
+- **`stop` soon after a refusal** would close the door before the refusal arrived, which
+  spec-relay §11.1 forbids. Before starting again, let it finish: until its channel is
+  closed or its 2 seconds are over.
+- **Removing the last phone** closes the relay connection (§4.6), but only once `doors` is
+  empty. A phone that asked would otherwise never get its refusal.
+- **`NotBack`** is said once, and the attempt is forgotten with it. If removing that phone
+  then fails, try again, or it stays paired.
+- **forged restarting within the 30 seconds after a `y`** forgets the attempt and keeps the
+  phone. Such a phone has no `seen` in `phone.toml`. So write `seen` when it comes in, before
+  saying that it's paired, and at the start wait 30 seconds again for each phone without one,
+  from when its door is open. Then remove it as after `NotBack`.
 
 Broken in four rounds, each check failing its own test at its own line (exit 101), and
 restored (`phone::pairing::tests::`):
@@ -330,6 +351,15 @@ restored (`phone::pairing::tests::`):
 | A new phone's removal isn't seen | `a_new_phone_removed_before_its_back_ends_its_pairing` |
 | The last phone's removal isn't seen | `removing_the_last_phone_ends_an_open_pairing` |
 | The digits are in the `Debug` output | `the_secret_the_digits_and_the_doors_are_in_no_log` |
+| `yes` takes any id | `a_yes_to_the_pairing_before_pairs_nobody` |
+| `no` and `asks` take any id (one check for both) | `a_no_to_the_pairing_before_refuses_nobody`, `waiting_on_the_pairing_before_shows_no_other_phone` |
+| `stop` takes any id | `stopping_the_pairing_before_leaves_the_open_one` |
+| An attempt isn't forgotten when its phone leaves | `the_id_of_a_pairing_that_ended_does_nothing`, `a_yes_after_the_phone_left_does_nothing` |
+| The id is always the same | `every_id_is_another` and the four tests of an earlier id |
+
+When "a phone asks" became a stage of its own, five of these were broken again in the new code:
+a second line, a second channel, a line of another channel, a phone that left, and the 120
+seconds. Each made its test above fail.
 
 ## Remaining R3 work and coordination
 
