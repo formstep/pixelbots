@@ -168,9 +168,7 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 
 /// Writing in the composer.
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
-    let out = if app.screen == Screen::Card {
-        hint::way_out("back")
-    } else if app.has_page_prompt() {
+    let out = if app.has_page_prompt() {
         hint::way_out("back to the page").or("back")
     } else if app.panes.has_sidebar() {
         hint::way_out("then ↑/↓ project or bot, ←/→ view").or("back")

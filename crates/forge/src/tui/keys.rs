@@ -268,9 +268,8 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // Out of the card or the chat; out of any other prompt to the page
-            // over it.
-            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
+            // To the page over the prompt; a chat is no list to be in, so
+            // there it's out of the page.
             KeyCode::Esc => self.put_keys(Focus::Within),
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),

@@ -815,7 +815,7 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 | `↑/↓` | another place, and its page shows | nothing | card, ask, file or row | your text's rows |
 | `←/→` | another view | another view | the column, on the board; else nothing | the cursor |
 | `⏎` | into the page: `cards`, `write`, `answer`, `files`, `documents`, `settings` | the same | opens what's lit | sends |
-| `esc` | nothing, and it isn't named | the places | out by one step | out, and keeps your draft |
+| `esc` | nothing, and it isn't named | the places | out by one step | to the page over it, from a chat out; your draft stays |
 | `tab` | to the prompt | to the prompt | to the prompt | fills in a name |
 | `pgup/pgdn` | read | read | read | read |
 
@@ -823,8 +823,8 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
   knowledge and settings have no views, so `⏎` on them goes straight into the page and `esc` straight back.
 - **A chat's `⏎`** puts the keys in its prompt. So does `tab`. A letter in the sidebar does nothing.
 - **A card opened** from the board, from a bot's page or from Waiting stands under its project's header with
-  `board` as the current view, and its project is the sidebar's. Its line of facts no longer names the project. `esc` goes to that
-  board, `^o` to what waits.
+  `board` as the current view, and its project is the sidebar's. Its line of facts no longer names the project. `esc`
+  goes to that board, from the card's prompt to the card first, and `^o` to what waits.
 - **Everywhere:** `^o` what waits, `v` details (`/details` in a chat), `⇧tab` hides the prompt, `/`, `!`, `^c`, `^q`.
 - **A click** on a place or a view goes there. The wheel over the sidebar scrolls it.
 - **The terminal gets narrower or wider:** the keys stay on the step they're on. From the sidebar that's the page's
