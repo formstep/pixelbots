@@ -25,7 +25,9 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
 - `[chat] reports` defaults to true; `reports = false` disables them. `reports_per_day` defaults to
   eight starts per factory per UTC day; zero permits none. Project wrap-ups take precedence in
   change order. Count starts once, at the first slot claim. Ineligible changes are consumed, not
-  deferred to the next day or until the setting changes.
+  deferred to the next day or until the setting changes. Reports also share the factory's
+  daily-token budget with routines (the same local-day token calculation). Check both before
+  scheduling and again at the ordinary-slot claim; exhaustion silently consumes pending inputs.
 - Pending batches survive a crash before their run starts. Started reports are never retried.
   Limits, login failures and exhausted budgets produce no notice and no Waiting item. No lead
   means no report; it does not relax the rule that a factory without a lead cannot load. Opt-outs
@@ -39,7 +41,10 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   of the report's instructions; provenance is preserved. Redact each complete source before
   clipping its redacted text and then fencing it: clipping first can expose a known secret's
   prefix. Final replies and run/workflow errors share the 4,000-character excerpt bound. Card
-  titles and descriptions are redacted together in full, without clipping, then fenced.
+  titles and descriptions are redacted together in full, without clipping, then fenced. Read
+  tools use the factory-wide redactor too, including linked and formerly linked folders' `.env`
+  values even though reports have no workspace. Tools receive that redactor before selecting a
+  part of a kept file; fencing the resulting data preserves its original taint.
   The opening contains its batch's changed
   facts, not ordinary chat history or the general overview. The existing overview tool stays
   available, with its result fenced like every other read result.

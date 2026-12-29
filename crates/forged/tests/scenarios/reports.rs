@@ -1,6 +1,11 @@
 //! Optional lead reports through the real scheduler and tool gate. Fake
 //! sessions only; no production folders, live models or extra permissions.
 
+#[path = "reports/reads.rs"]
+mod reads;
+#[path = "reports/tokens.rs"]
+mod tokens;
+
 use crate::harness::{
     Daemon, MAIN, all_approvals, asked, bot_toml, call, event, eventually, held, history,
     make_project, next_ask_of, post, resolve, runs, tool_results,

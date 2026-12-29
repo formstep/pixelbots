@@ -34,6 +34,7 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
     let loaded = host.loaded().ok();
     let ids = Arc::clone(&daemon.ids);
     let project = host.main_chat();
+    let today = daemon.cfg.here.day_began(daemon.now_ms());
     let queued = host
         .write(daemon.now_ms(), move |tx| {
             let Some(loaded) = loaded.filter(|l| eligible(l)) else {
@@ -42,6 +43,7 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
             };
             if reports::started_today(tx.conn(), tx.now_ms())?
                 >= loaded.factory.forge.chat.reports_per_day
+                || !within_tokens(tx, &loaded, today)?
             {
                 reports::skip_pending(tx)?;
                 return Ok(Vec::new());
@@ -95,6 +97,13 @@ fn eligible(loaded: &Loaded) -> bool {
         && loaded.factory.bots.contains_key(loaded.factory.team().lead)
 }
 
+/// The factory token budget uses the same local-day accounting as routines,
+/// independently of the UTC-day report-start allowance.
+fn within_tokens(tx: &Tx<'_>, loaded: &Loaded, today: i64) -> Result<bool, StoreError> {
+    Ok(forge_store::routines::all_tokens_since(tx.conn(), today)?
+        < loaded.factory.forge.budgets.daily_tokens)
+}
+
 /// Decided only after the queued run has its ordinary slot.
 #[derive(Debug)]
 pub enum Claim {
@@ -114,6 +123,7 @@ pub async fn claim(
     }
     let (id, loaded) = (run.id.clone(), loaded.cloned());
     let bot = run.bot.clone();
+    let today = daemon.cfg.here.day_began(daemon.now_ms());
     host.write(daemon.now_ms(), move |tx| {
         let Some(batch) = reports::for_run(tx.conn(), &id)? else {
             return Ok(Claim::NotReport);
@@ -123,6 +133,10 @@ pub async fn claim(
             reports::skip(tx, batch.id)?;
             return Ok(Claim::Skipped);
         };
+        if !within_tokens(tx, &loaded, today)? {
+            reports::skip_pending(tx)?;
+            return Ok(Claim::Skipped);
+        }
         Ok(match reports::start(tx, &id, &loaded.factory.forge.chat)? {
             Some(batch) => Claim::Ready(batch),
             None => Claim::Skipped,

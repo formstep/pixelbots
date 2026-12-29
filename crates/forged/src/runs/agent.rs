@@ -611,9 +611,14 @@ impl Agent {
 
     /// What to remove from text this run shows: secrets forged knows and
     /// the project's `.env` values. Built again each time, since a command
-    /// may have changed a `.env` file.
+    /// may have changed a `.env` file. Roll calls read factory-wide data
+    /// without a workspace; their tools must redact before excerpting too.
     async fn secrets(&self) -> Redactor {
-        redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        if self.run.mode == RunMode::RollCall {
+            redaction::for_factory(&self.daemon, &self.host).await
+        } else {
+            redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        }
     }
 
     /// The tools offered: the file and command tools only with a project
