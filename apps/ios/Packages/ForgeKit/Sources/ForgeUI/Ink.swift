@@ -81,16 +81,28 @@ struct Ink {
     /// address right after its words, or to its words, if they're that: then
     /// it's bare. Never to one further on, which is another link's.
     private func address(of at: Int, in pieces: [Markup.Piece]) -> (URL?, isBare: Bool) {
-        var rest = pieces[at...].drop { [.link, .code, .ticks, .mark].contains($0.look.voice) }
-        // A picture in the link's words has its own address right after them.
-        if isPictures(at, in: pieces), let its = rest.firstIndex(where: { $0.look.voice == .address }) {
-            rest = rest[(its + 1)...].drop { [.link, .code, .ticks, .mark].contains($0.look.voice) }
+        // A picture in the link's words has its own address right after its
+        // words, before the link's.
+        var pictures = isPictures(at, in: pieces) ? 1 : 0
+        var hasPicture = pictures > 0
+        let own = Self.web(markup.text(pieces[at].at))
+        var its: Markup.Piece?
+        var next = at + 1
+        while next < pieces.count, its == nil {
+            switch pieces[next].look.voice {
+            case .link, .code, .ticks, .mark: break
+            case .picture: (pictures, hasPicture) = (pictures + 1, true)
+            // The reader has a link's words after a picture as plain ones.
+            case .words where hasPicture && own == nil: break
+            case .blank where next + 1 < pieces.count && pieces[next + 1].look.voice == .address:
+                next += 1
+                if pictures == 0 { its = pieces[next] } else { pictures -= 1 }
+            default: next = pieces.count
+            }
+            next += 1
         }
-        let isApart = rest.first?.look.voice == .blank
-        let next = isApart ? rest.dropFirst().first : nil
-        let its = next?.look.voice == .address ? next : nil
-        let words = its.map { String(markup.text($0.at).dropFirst().dropLast()) }
-        return (Self.web(words ?? markup.text(pieces[at].at)), its == nil)
+        guard let its else { return (own, true) }
+        return (Self.web(String(markup.text(its.at).dropFirst().dropLast())), false)
     }
 
     private static func web(_ address: String) -> URL? {

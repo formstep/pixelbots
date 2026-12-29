@@ -21,52 +21,58 @@ struct DayLine: View {
 /// Your words, read as a bot's are, with the bots you name standing out. The
 /// Mac has them as you wrote them, and so has Copy.
 struct Bubble: View {
-    let text: String
+    let reading: Reading
     let bots: Set<String>
     /// When it was written. None before the Mac has it.
     var time: String?
     /// How wide the screen's text is.
     let wide: CGFloat
+    /// Opens the whole of one that's cut.
+    let showAll: () -> Void
 
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let reading = Reading(text)
         // Code and tables need the room.
         let isWide = reading.parts.contains { if case .line = $0.block { false } else { true } }
-        let bubble = bubble(reading, isWide: isWide)
+        let bubble = bubble(isWide: isWide)
             .frame(maxWidth: .infinity, alignment: .trailing)
         // What can be tapped or scrolled in it is heard on its own.
-        if isWide || reading.hasLinks {
+        if isWide || reading.hasLinks || reading.cutFrom != nil {
             bubble
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Text(verbatim: who))
         } else {
             bubble
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(who), \(spoken(reading))"))
+                .accessibilityLabel(Text(verbatim: "\(who), \(spoken)"))
         }
     }
 
-    private func bubble(_ reading: Reading, isWide: Bool) -> some View {
+    private func bubble(isWide: Bool) -> some View {
         Narrowed(width: isWide ? wide : wide * Fixed.bubbleShare) {
-            MarkdownPiece(
-                reading: reading, parts: 0..<reading.parts.count, style: .yours(naming: bots),
-                isWide: isWide
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                MarkdownPiece(
+                    reading: reading, parts: 0..<reading.parts.count,
+                    style: .yours(naming: bots, hasMenu: true), isWide: isWide
+                )
                 .equatable()
-                // Offered its whole height at once, it would cut the lines
-                // that need more than their share of it.
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, Fixed.bubbleWords)
-                .padding(.horizontal, Space.l)
-                .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-                .lifts(as: .rect(cornerRadius: Corner.bubble))
-                .contextMenu {
-                    CopyButton(words: text)
-                    if let time { Section(time) {} }
+                if let count = reading.cutFrom {
+                    ShowAllCharacters(count: count, open: showAll)
                 }
+            }
+            // Offered its whole height at once, it would cut the lines
+            // that need more than their share of it.
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, Fixed.bubbleWords)
+            .padding(.horizontal, Space.l)
+            .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+            .lifts(as: .rect(cornerRadius: Corner.bubble))
+            .contextMenu {
+                CopyButton(words: reading.text)
+                if let time { Section(time) {} }
+            }
         }
     }
 
@@ -75,7 +81,7 @@ struct Bubble: View {
     }
 
     /// Its lines, without their marks.
-    private func spoken(_ reading: Reading) -> String {
+    private var spoken: String {
         let ink = Ink(markup: reading.markup, cards: [], measures: measures, scheme: scheme)
         return reading.parts.compactMap { part in
             guard case .line(let line) = part.block, line.rule != .across else { return nil }
@@ -98,10 +104,13 @@ extension Reading {
 /// A message of yours that isn't the Mac's yet, and how it's doing.
 struct OutgoingView: View {
     let message: Outgoing
+    /// Its words.
+    let reading: Reading
     let bots: Set<String>
     let wide: CGFloat
     /// With the Mac away nothing can be sent.
     let isConnected: Bool
+    let showAll: () -> Void
     let send: () -> Void
     let delete: () -> Void
 
@@ -109,7 +118,7 @@ struct OutgoingView: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.s) {
-            Bubble(text: message.text, bots: bots, wide: wide)
+            Bubble(reading: reading, bots: bots, wide: wide, showAll: showAll)
             switch message.state {
             case .going: EmptyView()
             case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)

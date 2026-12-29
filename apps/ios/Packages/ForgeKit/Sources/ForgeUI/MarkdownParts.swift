@@ -140,10 +140,11 @@ private struct OpenItems {
             var (hang, own) = (prefix.indent, [Marker]())
             // Each marker, and then the spaces after it.
             for piece in prefix.pieces {
-                hang += piece.at.count
                 if piece.look.voice == .marker {
+                    hang += piece.at.count
                     own.append(Marker(markup.text(piece.at)))
                 } else if let last = own.last {
+                    hang += markup.columns(piece.at)
                     items.append((hang, last))
                 }
             }

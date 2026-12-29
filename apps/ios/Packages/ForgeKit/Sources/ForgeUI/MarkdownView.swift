@@ -14,16 +14,20 @@ struct MarkdownStyle: Hashable {
     var isColored = true
     /// The bots whose names stand out.
     var bots: Set<String> = []
-    /// Whether it stands in your bubble, which has a menu of its own.
     var isYours = false
+    /// Whether it stands in your bubble, where a long press opens the menu:
+    /// then none of its words can be selected.
+    var hasMenu = false
 
     /// A bot's, or a project's instructions.
     static let read = MarkdownStyle(face: .reading)
     /// What a bot is for, beside its face.
     static let muted = MarkdownStyle(face: .subheadline, paint: .muted)
 
-    static func yours(naming bots: Set<String>) -> MarkdownStyle {
-        MarkdownStyle(face: .body, code: .raised, isColored: false, bots: bots, isYours: true)
+    static func yours(naming bots: Set<String>, hasMenu: Bool) -> MarkdownStyle {
+        MarkdownStyle(
+            face: .body, code: .raised, isColored: false, bots: bots, isYours: true,
+            hasMenu: hasMenu)
     }
 }
 
@@ -225,12 +229,11 @@ private struct LineView: View {
         .accessibilityAddTraits(line.isHeading ? .isHeader : [])
     }
 
-    /// In your bubble a long press opens its menu, so nothing is selected.
     @ViewBuilder
     private func still(_ words: AttributedString) -> some View {
         let text = Text(tapping: words).foregroundStyle(style.paint)
         let isBare = words.runs.contains { $0[Bare.self] != nil }
-        if style.isYours {
+        if style.hasMenu {
             text.reached(isBare)
         } else {
             text.textSelection(.enabled).reached(isBare)

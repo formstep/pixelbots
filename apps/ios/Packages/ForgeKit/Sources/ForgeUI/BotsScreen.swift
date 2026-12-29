@@ -88,7 +88,7 @@ extension Seen {
         }
         let first = works.min { ($0.turn, -$0.atMs) < ($1.turn, -$1.atMs) }
         guard let first else {
-            return SecondLine(.words(brief(bot.description) ?? flowing(bot.description)))
+            return SecondLine(.words(briefOrWritten(bot.description)))
         }
         return SecondLine(.status(first.state), what: first.what)
     }

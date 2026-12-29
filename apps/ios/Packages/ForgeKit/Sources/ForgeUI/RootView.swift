@@ -112,7 +112,9 @@ struct PushedScreen: View {
             case .card(let number): chat(.card(number), store)
             case .old(let bot): chat(.bot(bot), store)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
-            case .message(let talk, let id): MessageScreen(store: store, talk: talk, id: id)
+            case .message(let talk, let id):
+                MessageScreen(store: store, text: store.longText(id, in: talk))
+            case .asked(let card): MessageScreen(store: store, text: store.longText(ofCard: card))
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             case .run, .routine, .routines, .runs: NotBuilt()

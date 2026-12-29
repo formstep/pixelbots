@@ -10,6 +10,11 @@ public func brief(_ text: String) -> String? {
     return words.isEmpty ? nil : words
 }
 
+/// The same, or `text` as it's written if it has no words.
+public func briefOrWritten(_ text: String) -> String {
+    brief(text) ?? flowing(text)
+}
+
 /// The first line of `text` that has words, without its marks.
 func firstLine(of text: String) -> String? {
     wordsOfLines(text).first

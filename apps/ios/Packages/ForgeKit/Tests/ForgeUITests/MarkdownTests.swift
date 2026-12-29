@@ -28,6 +28,13 @@ import Testing
         #expect(all.map(\.gap) == [0, Space.m, Space.s])
     }
 
+    /// The reader counts a tab as four columns.
+    @Test func whatFollowsCodeAfterATabStaysUnderItsItem() {
+        let all = parts("- \t1. ```sh\n\t   ls\n\t   ```\n      more\n- b")
+        #expect(all.map(\.own) == [[.bullet, .number("1.")], [], [.bullet]])
+        #expect(all.map(\.under) == [[], [.bullet], []], "more is under the first, not the second")
+    }
+
     @Test func aQuotesLinesGoOnThroughTheGapsInIt() {
         let all = parts("- a\n  > b\n  >\n  > ```\n  > c\n  > ```\n  > > - d\n  > > > > > e\nf")
         #expect(all.map(\.quotes) == [0, 1, 1, 2, 3, 0])
@@ -75,6 +82,19 @@ import Testing
         #expect(
             links("[![a](https://x.y/p.png)](https://x.y/a)")
                 == ["a > https://x.y/a", "https://x.y/p.png > https://x.y/p.png"])
+        #expect(
+            links("[See ![p](https://x.y/p.png) here](https://x.y/a)")
+                == [
+                    "See  > https://x.y/a", "p > https://x.y/a",
+                    "https://x.y/p.png > https://x.y/p.png",
+                ])
+        // Never the next link's.
+        #expect(
+            links("https://x.y/b ![p](https://x.y/p.png) or [c](https://x.y/c)")
+                == [
+                    "https://x.y/b > https://x.y/b", "https://x.y/p.png > https://x.y/p.png",
+                    "c > https://x.y/c",
+                ])
         // Only what Safari opens is a link.
         for text in ["![a](/b)", "![a](file:///b)", "[a](javascript:b)", "`https://x.y`", "ftp://x.y"] {
             #expect(links(text) == [], "\(text)")
@@ -91,7 +111,7 @@ import Testing
     /// In yours the bots you name stand out, and in code none do.
     @Test func aBotYouNameStandsOut() {
         let measures = Measures(.large)
-        let yours = words("Ask @qa and @nobody, not `@qa`", .yours(naming: ["qa"]))
+        let yours = words("Ask @qa and @nobody, not `@qa`", .yours(naming: ["qa"], hasMenu: true))
         let strong = yours.runs.filter { $0.font == measures.strong(.body) }
         #expect(strong.map { String(yours[$0.range].characters) } == ["@qa"])
         #expect(yours.runs.contains { $0.backgroundColor == Paint.raised.color(.dark) })
@@ -211,33 +231,280 @@ import Testing
         #expect(!heard.contains { $0.contains("**") || $0.contains("```") || $0.contains("☐") })
     }
 
-    /// A bare address is as high to hit as a button: over each of its lines
-    /// and under it, a tap does what the system does with one on its words.
-    /// A test's process can't tap: a click ends it.
-    @Test func aBareAddressIsEasyToHit() async throws {
-        let address = "https://docs.example.com/" + String(repeating: "a", count: 60)
-        let markup = Markup("See \(address) and [this](https://x.y).")
-        guard case .line(let line)? = markup.blocks.first else { return }
+    /// Where a text's addresses, its lines and the areas added to the
+    /// addresses are.
+    private struct Laid {
+        var addresses: [AddressLine] = []
+        var lines: [CGRect] = []
+        var added: [CGRect] = []
+        var room = CGRect.zero
+    }
+
+    private func laid(_ text: String, isSelectable: Bool) async throws -> Laid {
+        let markup = Markup(text)
+        guard case .line(let line)? = markup.blocks.first else { return Laid() }
         let ink = Ink(markup: markup, cards: [], measures: Measures(.large), scheme: .dark)
+        let words = Text(tapping: ink.words(of: line))
+        var laid = Laid()
+        let drawn = Group {
+            if isSelectable { words.textSelection(.enabled) } else { words }
+        }
+        .frame(minHeight: Space.tap)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+            GeometryReader { room in
+                let _ = {
+                    laid.room = CGRect(origin: .zero, size: room.size)
+                    laid.addresses = AddressLine.all(layouts, room)
+                    laid.added = laid.addresses.flatMap { $0.overAndUnder(in: laid.room) }
+                    laid.lines = layouts.flatMap { one in
+                        let origin = room[one.origin]
+                        return one.layout.map {
+                            $0.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                        }
+                    }
+                }()
+                Color.clear
+            }
+        }
+        _ = try await Stage(drawn, of: Demo().session)
+        return laid
+    }
+
+    /// A bare address on a line of its own is as high to hit as a button.
+    /// Over and under it a tap does what the system does with one on its
+    /// words. A test's process can't tap: a click ends it.
+    @Test func aBareAddressIsEasyToHit() async throws {
         for isSelectable in [false, true] {
-            var found: [(url: URL, rect: CGRect)] = []
-            let words = Text(tapping: ink.words(of: line))
-            let text = Group {
-                if isSelectable { words.textSelection(.enabled) } else { words }
-            }.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-                GeometryReader { room in
-                    let _ = found = ReachOfAddresses.lines(layouts, room)
-                    Color.clear
+            let one = try await laid("https://x.y/a", isSelectable: isSelectable)
+            let line = try #require(one.addresses.first)
+            #expect(one.addresses.count == 1 && line.url.absoluteString == "https://x.y/a")
+            #expect(line.rect.height > 10 && line.rect.height < Space.tap)
+            #expect(one.added.count == 2, "over it and under it")
+            let high = line.rect.height + one.added.reduce(0) { $0 + $1.height }
+            #expect(abs(high - Space.tap) < 1, "\(high)")
+        }
+    }
+
+    /// What's added covers no other line of the text and nothing beside it:
+    /// a tap on a link over an address opens that link.
+    @Test func aBareAddressLeavesItsNeighborsAlone() async throws {
+        let address = "https://docs.example.com/" + String(repeating: "a", count: 60)
+        for isSelectable in [false, true] {
+            for text in [
+                "[The guide that says how this all works](https://x.y) \(address)",
+                "\(address) and then [the guide that says how this all works](https://x.y)",
+                "See https://x.y/a and [the guide that says how this all works, whole](https://x.y)",
+            ] {
+                let laid = try await laid(text, isSelectable: isSelectable)
+                #expect(laid.lines.count > 1 && !laid.addresses.isEmpty, "\(text)")
+                for area in laid.added {
+                    #expect(laid.room.contains(area), "\(text): \(area)")
+                    for line in laid.lines {
+                        let shared = area.intersection(line)
+                        #expect(shared.isEmpty || shared.height < 0.5, "\(text): \(area), \(line)")
+                    }
                 }
             }
-            _ = try await Stage(text, of: Demo().session)
-            #expect(found.count > 1, "it's more than a line wide")
-            #expect(found.allSatisfy { $0.url.absoluteString == address })
-            #expect(found.allSatisfy { $0.rect.height > 10 && $0.rect.height < Space.tap })
         }
-        let area = OverAndUnder(middle: 24).path(in: CGRect(x: 0, y: 0, width: 80, height: 44))
-        #expect([4, 40].allSatisfy { area.contains(CGPoint(x: 40, y: $0)) })
-        #expect(!area.contains(CGPoint(x: 40, y: 22)), "the words are the system's to tap")
+        // With room around them, only the outer lines of an address grow.
+        let url = try #require(URL(string: "https://x.y"))
+        let rect = CGRect(x: 0, y: 40, width: 80, height: 20)
+        let room = CGRect(x: 0, y: 0, width: 80, height: 100)
+        let grown = { (isFirst: Bool, isLast: Bool) in
+            AddressLine(url: url, rect: rect, isFirst: isFirst, isLast: isLast)
+                .overAndUnder(in: room).map(\.minY)
+        }
+        #expect(grown(true, false) == [0] && grown(false, true) == [60])
+        #expect(grown(false, false) == [] && grown(true, true) == [0, 60])
+    }
+
+    /// As many as fit in what a chat shows of a message, all on one line.
+    @Test func aThousandAddressesAreDrawn() async throws {
+        let text = (0..<1_000).map { "http://a.b/\($0 % 10)" }.joined(separator: " ")
+        #expect(text.count > 11_000 && text.count < 12_000 + 1_000)
+        for author in ["you", "developer"] {
+            let stage = try await stage(author, text, .dark)
+            #expect(try stage.picture().has(.markLink, .dark), "\(author)")
+        }
+    }
+
+    // MARK: A long message of yours
+
+    /// A pasted log of 17,400 characters.
+    private static let log = String(
+        (1...400).map { "10:46:01 INFO row \($0) of the export is written" }
+            .joined(separator: "\n").prefix(17_400))
+
+    private func open(_ place: Place, _ link: StagedLink, _ setting: Setting) async throws -> Stage {
+        let session = try await Demo(link: link).session
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.projects)
+        return try await Stage(
+            PushedScreen(session: session, place: place, tab: .projects), of: session,
+            setting, whereabouts, at: place)
+    }
+
+    private func json(_ text: String) throws -> String {
+        try String(decoding: JSONEncoder().encode(text), as: UTF8.self)
+    }
+
+    /// #83 with what it asks for, by you or by a bot.
+    private func card(_ text: String, by author: String) throws -> StagedLink {
+        StagedLink(answers: [
+            .cardShow: """
+            {"card": {"number": 83, "column": "ready", "title": "Semicolons, not commas",
+                      "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
+                      "description": \(try json(text)),
+                      "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000},
+             "description_by": \(author)}
+            """,
+            .channelHistory: "[]", .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+    }
+
+    /// It's cut in its bubble, and the way to the rest stands in it.
+    @Test func aLongMessageOfYoursIsCutInItsBubble() async throws {
+        #expect(Self.log.count == 17_400)
+        for setting in [Setting.dark, .light, .narrow] {
+            let stage = try await stage("you", Self.log, setting)
+            let heard = try await stage.heard()
+            let all = try #require(heard.first { $0.label == "Show all 17,400 characters" })
+            #expect(all.role == "AXButton" && all.frame.height >= Space.tap)
+            #expect(all.frame.minX > Space.margin + Space.l, "in the bubble")
+            #expect(!heard.contains { $0.label.contains("row 390 of") }, "only as far as it's shown")
+            let drawn = try stage.picture()
+            #expect(drawn.has(.panel, in: all.frame, setting.scheme))
+            try drawn.keep("chat-markdown-long-\(setting.name)")
+        }
+    }
+
+    /// One that isn't sent yet opens too.
+    @Test func aLongMessageThatIsntSentOpens() async throws {
+        let link = StagedLink(answers: [
+            .channelHistory: "[]", .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        link.refuse(.channelPost, "try in a moment")
+        _ = await demo.store.send(Self.log, to: .project("shop"))
+        let outgoing = try #require(demo.store.chat(.project("shop")).outgoing.first)
+        let text = demo.store.longText(outgoing.id.uuidString, in: .project("shop"))
+        #expect(text == LongText(words: Self.log, isYours: true))
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.projects)
+        let stage = try await Stage(
+            PushedScreen(session: demo.session, place: .chat("shop"), tab: .projects),
+            of: demo.session, .dark, whereabouts, at: .chat("shop"))
+        try #require(
+            try await stage.heard().first { $0.label == "Show all 17,400 characters" }).press()
+        #expect(
+            whereabouts.open[.projects] == [.message(.project("shop"), outgoing.id.uuidString)])
+    }
+
+    /// Your words stay yours on their page: on the bubble's ground, from
+    /// margin to margin, with all of them there.
+    @Test func aLongMessageOfYoursHasItsPage() async throws {
+        let link = StagedLink(answers: [
+            .channelHistory: """
+            [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1798109000000, "author": "you",
+              "author_kind": "you", "approval": null, "text": \(try json(Self.log))}]
+            """, .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+        for (name, place, link) in [
+            ("message-yours", Place.message(.project("shop"), "m"), link),
+            ("card-asked", .asked(card: 83), try card(Self.log, by: #""you""#)),
+        ] {
+            // What a chat or a card reads as it opens, its page has.
+            let demo = try await Demo(link: link)
+            demo.store.show([.chat(.project("shop")), .card(83)])
+            await demo.session.settled()
+            for setting in [Setting.dark, .light, .narrow] {
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    of: demo.session, setting, whereabouts, at: place)
+                let top = try stage.picture()
+                try top.keep("\(name)-\(setting.name)")
+                let edge = CGRect(
+                    x: Space.margin + 2, y: setting.screen.height / 2, width: Space.s, height: 40)
+                #expect(top.isOnly(.panel, in: edge, setting.scheme), "\(name), \(setting.name)")
+                #expect(try await stage.heard().contains { $0.label.contains("row 1 of") })
+                try await stage.scroll()
+                #expect(try await stage.heard().contains { $0.label.contains("row 370 of") })
+                try stage.picture().keep("\(name)-end-\(setting.name)")
+            }
+        }
+        #expect(barTitle(.asked(card: 83), factory: "acme") == "#83")
+    }
+
+    @Test func aLongCardIsCutWhoeverWroteIt() async throws {
+        for author in [#""you""#, #"{"bot": "lead"}"#] {
+            let stage = try await open(.card(83), try card(Self.log, by: author), .dark)
+            // It opens at what it asks for, and ends with the way to the rest.
+            try await stage.scroll()
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label == "Show all 17,400 characters" }, "\(author)")
+        }
+    }
+
+    // MARK: Where else Markdown stands
+
+    private static let instructions = """
+        ## How we work
+        Amounts are in **cents**, never in `float`.
+
+        - A file for bookkeeping has semicolons
+        - Run the tests before you say it's done:
+          ```sh
+          cargo test --workspace
+          ```
+
+        See [the guide](https://docs.example.com/guide).
+        """
+
+    @Test func instructionsAndDescriptionsAreDrawnAsMarkdown() async throws {
+        let description =
+            "Writes the **code** and its tests, runs `cargo test`, and follows "
+            + "[the guide](https://docs.example.com/guide)."
+        let link = StagedLink(answers: [
+            .botList: """
+            [{"id": "developer", "name": "developer", "description": \(try json(description)),
+              "face": {"shape": 3, "hue": 4}, "status": "idle", "run": null, "notes": 0}]
+            """
+        ])
+        let demo = try await Demo(link: link)
+        var project = try #require(demo.store.project("shop"))
+        project.about = Self.instructions
+        for setting in [Setting.dark, .light, .narrow] {
+            let about = ScrollView {
+                About(project: project, leader: demo.store.leader).padding(Space.margin)
+            }
+            let whereabouts = Whereabouts()
+            whereabouts.tap(.projects)
+            let instructions = try await Stage(
+                about, of: demo.session, setting, whereabouts, at: .quiet)
+            let drawn = try instructions.picture()
+            #expect(drawn.has(.markLink, setting.scheme) && drawn.has(.panel, setting.scheme))
+            try drawn.keep("project-about-markdown-\(setting.name)")
+            let bot = try await Stage(
+                PushedScreen(session: demo.session, place: .bot("developer"), tab: .bots),
+                of: demo.session, setting, Whereabouts(), at: .bot("developer"))
+            #expect(try await bot.heard().contains { $0.label.contains("Writes the code and its") })
+            let page = try bot.picture()
+            #expect(page.has(.markLink, setting.scheme), "\(setting.name)")
+            try page.keep("bot-markdown-\(setting.name)")
+        }
+    }
+
+    @Test func aCardsTextOfYoursIsDrawnAsMarkdown() async throws {
+        for setting in [Setting.dark, .light, .narrow] {
+            let stage = try await open(.card(83), try card(Self.mine, by: #""you""#), setting)
+            let drawn = try stage.picture()
+            #expect(drawn.has(.panel, setting.scheme) && drawn.has(.raised, setting.scheme))
+            try drawn.keep("card-markdown-\(setting.name)")
+            try await stage.scroll()
+            try stage.picture().keep("card-markdown-end-\(setting.name)")
+        }
     }
 
     @Test func aLineWithABareAddressHasRoomForIt() async throws {

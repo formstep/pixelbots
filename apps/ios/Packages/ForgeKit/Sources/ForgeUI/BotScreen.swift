@@ -177,7 +177,7 @@ extension Seen {
             }
             line = SecondLine(.status(state), since.map(SecondLine.Part.words))
             if [.known(.working), .known(.failed)].contains(card.standing) {
-                words = run?.said.map { brief($0) ?? flowing($0) }
+                words = run?.said.map(briefOrWritten)
             }
         } else {
             line = SecondLine()

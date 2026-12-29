@@ -211,7 +211,8 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 - **What you're asked to OK is never cut and never scrolls sideways**
   ([§6.1](#61-what-every-ask-keeps)).
 - **A message, a description** is shown whole up to 12,000 characters; past that it
-  ends with a row "Show all 48,210 characters", which opens it on a screen of its own. A code
+  ends with a row "Show all 48,210 characters", which opens it on a screen of its own. In your
+  bubble that row stands under the words, and on the screen they stay yours: Body on `panel`. A code
   block longer than 40 lines shows 40 and "Show all 212 lines". Code wraps inside its
   block, and where a line goes on it's set in by two characters. Nothing in a chat scrolls
   sideways but a table wider than the screen.
@@ -1311,7 +1312,8 @@ heading, tags and `&amp;` show as written, and `__init__` is a name.
   run, is its first sentence, as on the Mac; of one that's all code, or a table, the first line of that.
 - Code is colored by a port of `markup/syntax.rs`, for the languages it knows.
 - **A link** shows its address beside its text, as on the Mac, and an address that stands for itself is
-  one too. A tap asks first, with the whole
+  one too, 44 points high to tap on a line of its own. In a paragraph what's added to it never covers
+  another line. A tap asks first, with the whole
   address: "Open https://example.org/docs/export?", **Open in Safari**, **Cancel**.
 - **The app loads nothing a message names:** no picture from an address, no preview of a link. A
   picture is the word "picture", its words and its address, which asks first as a link does.

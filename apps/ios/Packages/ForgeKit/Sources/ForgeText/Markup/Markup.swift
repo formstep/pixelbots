@@ -157,6 +157,11 @@ public struct Markup: Hashable, Sendable {
     public func text(_ at: Range<Int>) -> String {
         source.text(at)
     }
+
+    /// The columns the blanks at `at` take.
+    public func columns(_ at: Range<Int>) -> Int {
+        source.indentation(at).columns
+    }
 }
 
 /// A line this many columns past its list item's words keeps its own spaces:

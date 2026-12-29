@@ -15,8 +15,10 @@ private struct BareMark: TextAttribute {
 extension AttributedString {
     /// The addresses it opens, in order.
     var addresses: [URL] {
-        runs.compactMap(\.link).filter { Ink.card(of: $0) == nil }
-            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        var found: Set<URL> = []
+        return runs.compactMap(\.link).filter {
+            Ink.card(of: $0) == nil && found.insert($0).inserted
+        }
     }
 }
 
@@ -27,23 +29,31 @@ extension Text {
             self.init(words)
             return
         }
-        self = words.runs[Bare.self].reduce(Text(verbatim: "")) { line, run in
-            let (url, range) = run
+        let parts = words.runs[Bare.self].map { url, range in
             let part = Text(AttributedString(words[range]))
-            return Text("\(line)\(url.map { part.customAttribute(BareMark(url: $0)) } ?? part)")
+            return url.map { part.customAttribute(BareMark(url: $0)) } ?? part
         }
+        self = Self.joined(parts[...])
+    }
+
+    /// In halves: one text in another for each of a thousand addresses would
+    /// be that deep.
+    private static func joined(_ parts: ArraySlice<Text>) -> Text {
+        guard parts.count > 1 else { return parts.first ?? Text(verbatim: "") }
+        let half = parts.startIndex + parts.count / 2
+        return Text("\(joined(parts[..<half]))\(joined(parts[half...]))")
     }
 }
 
 extension View {
-    /// Makes a bare address at least as high to hit as a button. The words
-    /// themselves are the system's to tap; what's added is over and under
-    /// them.
+    /// Makes a bare address on a line of its own as high to hit as a button.
+    /// The words themselves are the system's to tap; what's added is over and
+    /// under them, in the text's own room.
     @ViewBuilder
     func reached(_ isBare: Bool) -> some View {
         if isBare {
-            overlayPreferenceValue(Text.LayoutKey.self) { ReachOfAddresses(layouts: $0) }
-                .frame(minHeight: Space.tap)
+            frame(minHeight: Space.tap)
+                .overlayPreferenceValue(Text.LayoutKey.self) { ReachOfAddresses(layouts: $0) }
         } else {
             self
         }
@@ -57,44 +67,57 @@ struct ReachOfAddresses: View {
 
     var body: some View {
         GeometryReader { room in
-            ForEach(Array(Self.lines(layouts, room).enumerated()), id: \.offset) { _, line in
-                let high = max(Space.tap, line.rect.height)
+            let bounds = CGRect(origin: .zero, size: room.size)
+            let areas = AddressLine.all(layouts, room).flatMap { line in
+                line.overAndUnder(in: bounds).map { (url: line.url, rect: $0) }
+            }
+            ForEach(Array(areas.enumerated()), id: \.offset) { _, area in
                 Color.clear
-                    .contentShape(OverAndUnder(middle: line.rect.height))
-                    .onTapGesture { openURL(line.url) }
-                    .frame(width: max(Space.tap, line.rect.width), height: high)
-                    .position(x: line.rect.midX, y: line.rect.midY)
+                    .contentShape(.rect)
+                    .onTapGesture { openURL(area.url) }
+                    .frame(width: area.rect.width, height: area.rect.height)
+                    .position(x: area.rect.midX, y: area.rect.midY)
             }
         }
         .accessibilityHidden(true)
     }
+}
 
-    /// Where each line of an address stands.
-    static func lines(
-        _ layouts: Text.LayoutKey.Value, _ room: GeometryProxy
-    ) -> [(url: URL, rect: CGRect)] {
+/// Where a line of a bare address stands in its text.
+struct AddressLine {
+    let url: URL
+    let rect: CGRect
+    /// Whether the text has no line over it, and none under it.
+    let isFirst: Bool
+    let isLast: Bool
+
+    /// The room its text has over it and under it, up to `bounds`. Never
+    /// where another line is, nor outside: a tap there would open this
+    /// address in place of the one that's seen.
+    func overAndUnder(in bounds: CGRect) -> [CGRect] {
+        let over = isFirst ? rect.minY - bounds.minY : 0
+        let under = isLast ? bounds.maxY - rect.maxY : 0
+        return [(bounds.minY, over), (rect.maxY, under)].filter { $0.1 > 0 }.map {
+            CGRect(x: rect.minX, y: $0, width: rect.width, height: $1)
+        }
+    }
+
+    static func all(_ layouts: Text.LayoutKey.Value, _ room: GeometryProxy) -> [AddressLine] {
         layouts.flatMap { anchored in
             let origin = room[anchored.origin]
-            return anchored.layout.flatMap { line in
-                line.compactMap { run in
-                    run[BareMark.self].map {
-                        ($0.url, run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y))
-                    }
+            return anchored.layout.enumerated().flatMap { at, line in
+                let high = line.typographicBounds.rect
+                return line.compactMap { run -> AddressLine? in
+                    guard let mark = run[BareMark.self] else { return nil }
+                    let wide = run.typographicBounds.rect
+                    let rect = CGRect(
+                        x: wide.minX, y: high.minY, width: wide.width, height: high.height)
+                    return AddressLine(
+                        url: mark.url, rect: rect.offsetBy(dx: origin.x, dy: origin.y),
+                        isFirst: at == 0, isLast: at == anchored.layout.count - 1)
                 }
             }
         }
-    }
-}
-
-/// All of an area but its middle.
-struct OverAndUnder: Shape {
-    let middle: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let high = max(0, (rect.height - middle) / 2)
-        var path = Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: high))
-        path.addRect(CGRect(x: rect.minX, y: rect.maxY - high, width: rect.width, height: high))
-        return path
     }
 }
 

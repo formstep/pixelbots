@@ -70,7 +70,7 @@ extension ProjectInfo {
 
     /// Its instructions in the line or two of the row that opens them.
     public var words: String {
-        brief(about) ?? flowing(about)
+        briefOrWritten(about)
     }
 
     /// The bots that work in it, the lead first.

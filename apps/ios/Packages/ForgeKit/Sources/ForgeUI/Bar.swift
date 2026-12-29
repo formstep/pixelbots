@@ -40,7 +40,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
     switch place {
     case .project(let name), .chat(let name): inALine(name)
     case .factorysChat: inALine(factory)
-    case .card(let number): "#\(number)"
+    case .card(let number), .asked(let number): "#\(number)"
     case .quiet: "Quiet projects"
     case .activity: "Activity"
     case .used: "Used"
