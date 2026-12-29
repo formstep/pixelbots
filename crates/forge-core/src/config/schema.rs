@@ -73,12 +73,26 @@ impl Default for Budgets {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ChatSection {
     /// The factory's lead (spec §6.1): in every project, and who a message
     /// of yours that names no bot is for. The bot `lead` if absent.
     pub default_bot: Option<Slug>,
+    /// Whether the lead reports changed work without being asked (§6.1).
+    pub reports: bool,
+    /// Report starts per factory per UTC day. Zero permits none.
+    pub reports_per_day: u32,
+}
+
+impl Default for ChatSection {
+    fn default() -> Self {
+        Self {
+            default_bot: None,
+            reports: true,
+            reports_per_day: 8,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -374,6 +388,43 @@ pub struct PolicyToml {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_default_to_on_and_eight_starts_a_day() {
+        let chat: ChatSection = toml::from_str("").unwrap();
+        let value = serde_json::to_value(chat).unwrap();
+        assert_eq!(value["reports"], true);
+        assert_eq!(value["reports_per_day"], 8);
+    }
+
+    #[test]
+    fn reports_can_be_switched_off_or_given_a_different_bound() {
+        for (text, enabled, per_day) in [
+            ("reports = false", false, 8),
+            ("reports_per_day = 0", true, 0),
+            ("reports = true\nreports_per_day = 3", true, 3),
+        ] {
+            let chat: ChatSection = toml::from_str(text).unwrap();
+            let value = serde_json::to_value(chat).unwrap();
+            assert_eq!(value["reports"], enabled, "{text}");
+            assert_eq!(value["reports_per_day"], per_day, "{text}");
+        }
+    }
+
+    #[test]
+    fn report_settings_refuse_misspellings_and_wrong_types() {
+        for refused in [
+            "report = false",
+            "reports_per_days = 3",
+            "reports = 0",
+            "reports = \"false\"",
+            "reports_per_day = -1",
+            "reports_per_day = 1.5",
+            "reports_per_day = 4294967296",
+        ] {
+            toml::from_str::<ChatSection>(refused).expect_err(refused);
+        }
+    }
 
     #[test]
     fn a_bots_board_rules_name_only_the_board_actions() {

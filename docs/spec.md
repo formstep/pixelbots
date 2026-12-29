@@ -112,6 +112,8 @@ model = "sonnet"                    # optional: Claude Code's default if left ou
 
 [chat]
 default_bot = "po"                  # the factory's lead (§6.1); left out: the bot `lead`
+reports = true                      # unasked reports (§6.1); false switches them off
+reports_per_day = 8                  # report starts per factory per UTC day; zero permits none
 
 [budgets]
 max_concurrent_runs = 4
@@ -272,9 +274,41 @@ There are three places to write in: the factory's chat, a project's chat and a c
 - **`factory_overview`** gives the lead the whole of it, or one part (`board`, `runs`, `waiting`, `next`), as it is then. It changes nothing and asks nothing, so a roll call and an answer to another bot may use it too. It's offered to the lead alone, and refused to any other bot that calls it, whatever its rules say.
 - **What it's told to do with it,** by Forge, after its own instructions: answer you first, in a few sentences, from the overview; ask at most two bots where only they know, and answer in its own words; say whom to ask where it's one bot's work, or make the card if you asked for the work; never guess, but say what it doesn't know and who does; and save what you decide and prefer as a memory, never how things stand.
 
+**The lead's unasked reports** (ADR 62, card #153; configuration built, scheduling not yet built).
+When your word puts the last open card in Done, the project's chat gets one wrap-up: what came out
+of it, what's left and where to look. Ready, In progress and Review count as open; Backlog does not.
+Never a wrap-up for the main project. Your yes to "done?", your board move and a bot's move for your
+typed request count alike. Work opened later and done again gives a new project completion.
+
+The factory's chat gets reports of finished cards, failures and changes that need your answer,
+across all projects, including the main one's small cards. No change means no report; elapsed time
+is never a trigger. Changes close together share a fixed 30-second batch from the first change, not
+a sliding delay. A wrap-up replaces the same card's update in a pending factory batch, keeping
+unrelated cards. An individual card update is never repeated, including after a silent or failed
+report. A later distinct project completion can summarize the project, not repeat that update.
+
+`[chat] reports = false` switches these runs off; `reports_per_day` bounds their starts per factory
+per UTC day, eight by default, zero for none. Wrap-ups have precedence, in change order. A start
+counts at the first slot claim, once per run. Skipped changes are consumed, not held until reports
+are enabled or the next day. Pending batches survive a restart before their run starts; a started
+report is never retried after a crash. A missing lead, limit, login or budget means silence and no
+Waiting item. A factory without a lead is still refused.
+
+The lead writes a few plain sentences: what changed, what comes next, whether anything waits for
+you, and what isn't finished or wasn't checked. No ids, commands or file names unless needed. No
+copy of Forge's line or of the ask beside it. A picture is pointed to only through an existing safe
+reference already exposed by Forge to that audience; otherwise omit it and say Forge cannot show
+it here. This adds no attachments, protocol changes, local path links, untrusted URLs or file access.
+
+These are `roll_call` runs (§6.2), with the lead alone and no user `@all` trigger: only reads, no
+asks, one last message or `[nothing to add]`. Other bots' text is fenced as untrusted data. Mentions
+in the answer start nobody and create no ask. They wait in the ordinary line, not the lead's
+reserved place for answering you. Existing permission, trust and isolated-copy rules stay in force.
+Unlike a user roll call, a quiet or failed report produces no summary notice.
+
 **Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat.
 
-**Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in the factory's. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
+**Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in the factory's, except for the lead's reports above. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
 
 ### 6.2 Mentions
 
