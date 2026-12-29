@@ -3,11 +3,13 @@
 //! result, in one transaction; whether the run had read untrusted content
 //! by then is read in that transaction and marks the note. A note never
 //! holds a secret (§16.2), and the bot it's for reads it as a bot's words.
+//! What a card's run leaves the lead is a finding, for the lead to pass on
+//! once that run has ended (see [`crate::findings`]).
 
 use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
-use forge_store::notes::{self, Full, MAX_WAITING, NewNote};
+use forge_store::notes::{self, Full, MAX_WAITING, NewNote, findings};
 use forge_store::{StoreError, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +28,8 @@ pub struct NoteSend {
     pub to_bot: String,
     pub run_id: String,
     pub body: String,
+    /// Whether it's a finding, for the lead to pass on.
+    pub finding: bool,
 }
 
 /// What the model is told about `leave_note`.
@@ -54,6 +58,9 @@ pub struct Sender<'a> {
     pub run_id: &'a str,
     /// The factory's bots, by id.
     pub bots: Vec<&'a str>,
+    /// The factory's lead, if the run works on a card: what it leaves the
+    /// lead is a finding.
+    pub finds_for: Option<&'a str>,
 }
 
 /// Check a note: refused for yourself, a bot that isn't in the factory,
@@ -81,6 +88,7 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
         to_bot: to.to_string(),
         run_id: by.run_id.to_string(),
         body,
+        finding: by.finds_for == Some(to),
     }))
 }
 
@@ -98,6 +106,15 @@ pub fn put(tx: &mut Tx<'_>, n: &NoteSend) -> Result<(String, bool), StoreError> 
         },
     )?;
     Ok(match sent {
+        Ok(note) if n.finding => {
+            findings::set_aside(tx, note.id)?;
+            let (id, to) = (note.id, &n.to_bot);
+            let said = format!(
+                "Left note {id} for {to}, which passes on what others should know once this run \
+                 has ended."
+            );
+            (said, true)
+        }
         Ok(note) => (
             format!(
                 "Left note {} for {}: it's delivered into {}'s next run.",
@@ -127,6 +144,7 @@ mod tests {
             bot: "domain-expert",
             run_id: "r",
             bots: vec!["domain-expert", "qa"],
+            finds_for: None,
         };
         let left = |bot: &str, text: &str| {
             let args = LeaveNoteArgs {
@@ -142,6 +160,7 @@ mod tests {
                 to_bot: "qa".into(),
                 run_id: "r".into(),
                 body: "Say account, not customer.".into(),
+                finding: false,
             }))
         );
         for (bot, text, why) in [
@@ -158,6 +177,31 @@ mod tests {
             let refused = left(bot, text);
             assert!(!refused.ok && refused.write.is_none(), "{why}");
             assert!(refused.text.contains(why), "{why}: {}", refused.text);
+        }
+    }
+
+    #[test]
+    fn only_what_a_cards_run_leaves_the_lead_is_a_finding() {
+        let secrets = Redactor::new([]);
+        for (finds_for, to, finding) in [
+            (Some("lead"), "@lead", true),
+            (Some("lead"), "qa", false),
+            (None, "lead", false),
+        ] {
+            let by = Sender {
+                bot: "developer",
+                run_id: "r",
+                bots: vec!["developer", "lead", "qa"],
+                finds_for,
+            };
+            let args = LeaveNoteArgs {
+                bot: to.into(),
+                text: "Exports need semicolons.".into(),
+            };
+            let Some(Write::Note(sent)) = leave(&args, &by, &secrets).write else {
+                panic!("no note to {to}");
+            };
+            assert_eq!(sent.finding, finding, "{finds_for:?} to {to}");
         }
     }
 }

@@ -503,7 +503,7 @@ impl Agent {
         // tool from what it read, before Forge's words went around that.
         let secrets = self.secrets().await;
         let cleared = outcome.cleared;
-        let number = self.run.number;
+        let (run, number) = (self.run.clone(), self.run.number);
         let (run_id, subject, project) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
@@ -550,7 +550,11 @@ impl Agent {
                     Cleared::WhenStored => secrets.redact(&said).into_owned(),
                     Cleared::BeforeWrapped => said,
                 };
-                let said = crate::reports::read_result(tx.conn(), &run_id, said)?;
+                // What came of a write is Forge's own word.
+                let said = match &write {
+                    Some(_) => said,
+                    None => crate::reports::read_result(&run, said),
+                };
                 let message = ChatMessage::tool_result(call_id, said);
                 let status = if ok {
                     StepStatus::Finished
@@ -613,11 +617,12 @@ impl Agent {
 
     /// What to remove from text this run shows: secrets forged knows and
     /// the project's `.env` values. Built again each time, since a command
-    /// may have changed a `.env` file. Automatic reports have no triggering
-    /// message or workspace; user roll calls retain the workspace redactor,
-    /// including other factories' checkouts of the same repository.
+    /// may have changed a `.env` file. The lead's reports and its runs that
+    /// pass findings on have no triggering message or workspace, and tell of
+    /// any project; user roll calls retain the workspace redactor, including
+    /// other factories' checkouts of the same repository.
     async fn secrets(&self) -> Redactor {
-        if self.run.is_report() {
+        if self.run.unasked() {
             redaction::for_factory(&self.daemon, &self.host).await
         } else {
             redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
@@ -652,7 +657,7 @@ impl Agent {
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
             })
-            .filter(|t| tools::answering::refused(self.run.mode, Some(*t)).is_none())
+            .filter(|t| tools::answering::kept_from(&self.run, Some(*t)).is_none())
             .map(|t| t.spec(columns))
             .collect();
         // A roll call asks you nothing, not about a server either.
@@ -683,16 +688,12 @@ impl Agent {
             }
             OwnCall::LeaveNote(args) => {
                 let secrets = self.secrets().await;
+                let factory = &self.loaded.factory;
                 let by = tools::notes::Sender {
                     bot: &self.run.bot,
                     run_id: &self.run.id,
-                    bots: self
-                        .loaded
-                        .factory
-                        .bots
-                        .keys()
-                        .map(forge_core::Slug::as_str)
-                        .collect(),
+                    bots: factory.bots.keys().map(forge_core::Slug::as_str).collect(),
+                    finds_for: self.run.card.map(|_| factory.team().lead.as_str()),
                 };
                 return tools::notes::leave(&args, &by, &secrets);
             }
