@@ -7,9 +7,10 @@
 //! Much of it blocks on the disk or the secret store, so all of it runs off
 //! the async runtime ([`Shared::with`]). The socket is `link`'s.
 
+use super::away::Away;
 use super::keys::{self, Keys};
 use super::paired::{Paired, Refused};
-use super::pairing::{Answer, AttemptId, NotOpen, NotStarted, Over, Pairing, Step, Wait, Who};
+use super::pairing::{Answer, AttemptId, NotOpen, NotStarted, Over, Pairing, Step, Who};
 use super::pass;
 use crate::platform::secrets::{Store, StoreError};
 use forge_core::Clock;
@@ -19,7 +20,6 @@ use forge_phone::relay::{Id, Pass, RelayAddress, place_id};
 use forge_proto::phone::{HelloResult, MIN_PHONE_VERSION, PHONE_VERSION};
 use forge_proto::{PhonePairAsks, Response};
 use jiff::{SignedDuration, Timestamp};
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, oneshot, watch};
 
@@ -242,21 +242,13 @@ pub(super) struct State {
     answers: Vec<Answer>,
     /// The phones that are paired since the last [`Self::look`].
     new: Vec<u32>,
-    /// Paired by a forged that stopped before they came back, each with its
-    /// wait once its door is open.
-    unseen: BTreeMap<u32, Option<Wait>>,
-    /// Didn't come back, and nobody lets them in any more. Each stays here
-    /// until it's out of the file, with whether the log says why it isn't.
-    leaving: BTreeMap<u32, bool>,
-    /// The one of them whose pairing is told so once it's removed.
-    not_back: Option<u32>,
+    away: Away,
 }
 
 impl State {
     pub(super) fn new(store: Store, paired: Paired, mac: String) -> Self {
-        let unseen = paired.phones().iter().filter(|phone| phone.seen.is_none());
         Self {
-            unseen: unseen.map(|phone| (phone.number, None)).collect(),
+            away: Away::of(&paired),
             store,
             mac,
             paired,
@@ -266,8 +258,6 @@ impl State {
             way: None,
             answers: Vec::new(),
             new: Vec::new(),
-            leaving: BTreeMap::new(),
-            not_back: None,
         }
     }
 
@@ -311,8 +301,7 @@ impl State {
             self.ended(over);
         }
         // A phone from before a restart is one of the pairing before, too.
-        let unseen = std::mem::take(&mut self.unseen);
-        self.leaving.extend(unseen.into_keys().map(|n| (n, false)));
+        self.away.give_up_unseen();
         self.remove_leaving(now);
         let start = self.start.take()?;
         match self.way_for(&start) {
@@ -325,7 +314,7 @@ impl State {
     }
 
     fn way_for(&self, start: &Start) -> Result<Way, WontStart> {
-        if !self.leaving.is_empty() {
+        if self.away.is_any_leaving() {
             return Err(WontStart::StillThere);
         }
         // Before a pass is kept: the paired phones need theirs.
@@ -467,7 +456,8 @@ impl State {
         if doors.is_empty() && self.way.take().is_some() {
             self.forget_unused();
         }
-        let retry = (!self.leaving.is_empty()).then(|| now.checked_add(TRIED_AGAIN).ok());
+        let retry = self.away.is_any_leaving();
+        let retry = retry.then(|| now.checked_add(TRIED_AGAIN).ok());
         let until = self.until().into_iter().chain(retry.flatten());
         Look {
             until: until.min(),
@@ -496,8 +486,8 @@ impl State {
 
     /// When the first wait ends.
     fn until(&self) -> Option<Timestamp> {
-        let unseen = self.unseen.values().flatten().map(|wait| wait.until());
-        unseen.chain(self.pairing.until()).min()
+        let away = self.away.until().into_iter();
+        away.chain(self.pairing.until()).min()
     }
 
     fn doors(&self) -> Vec<Id> {
@@ -509,7 +499,7 @@ impl State {
     /// Whether `door` is one of a phone that didn't come back in time.
     fn is_leaving(&self, door: Id) -> bool {
         let mut phones = self.paired.phones().iter();
-        phones.any(|phone| phone.door == door && self.leaving.contains_key(&phone.number))
+        phones.any(|phone| phone.door == door && self.away.is_leaving(phone.number))
     }
 
     fn response(&self, answer: Answer) -> Response {
@@ -542,15 +532,13 @@ impl State {
     /// The relay has the doors open now: the phones that have to come back
     /// can.
     pub(super) fn doors_are_open(&mut self, now: Timestamp) {
-        for wait in self.unseen.values_mut() {
-            wait.get_or_insert(Wait::for_a_phone(now));
-        }
+        self.away.doors_are_open(now);
     }
 
     /// Whether phone `number` has its 30 seconds now, after a restart.
     #[cfg(test)]
     pub(super) fn is_waited_for(&self, number: u32) -> bool {
-        self.unseen.get(&number).is_some_and(Option::is_some)
+        self.away.is_waited_for(number)
     }
 
     /// Whether somebody waits for what comes of the pairing.
@@ -580,7 +568,7 @@ impl State {
     pub(super) fn came_in(&mut self, number: u32, now: Timestamp) -> bool {
         self.tick(now);
         let phone = self.paired.phones().iter().find(|p| p.number == number);
-        let Some(phone) = phone.filter(|_| !self.leaving.contains_key(&number)) else {
+        let Some(phone) = phone.filter(|_| !self.away.is_leaving(number)) else {
             return false;
         };
         let (is_new, name) = (phone.seen.is_none(), phone.name.clone());
@@ -590,7 +578,7 @@ impl State {
                 return false;
             }
         }
-        self.unseen.remove(&number);
+        self.away.came_back(number);
         if is_new {
             tracing::info!(number, name = name.as_str(), "a phone was paired");
             self.new.push(number);
@@ -629,14 +617,7 @@ impl State {
     fn tick(&mut self, now: Timestamp) {
         let step = self.pairing.tick(now);
         self.after(step);
-        let leaving = &mut self.leaving;
-        self.unseen.retain(|number, wait| {
-            let is_late = wait.is_some_and(|wait| wait.is_over(now));
-            if is_late {
-                leaving.insert(*number, false);
-            }
-            !is_late
-        });
+        self.away.tick(now);
         self.remove_leaving(now);
     }
 
@@ -650,10 +631,7 @@ impl State {
     fn ended(&mut self, over: Over) {
         match over {
             // Said once it's removed, and not before.
-            Over::NotBack(number) => {
-                self.leaving.insert(number, false);
-                self.not_back = Some(number);
-            }
+            Over::NotBack(number) => self.away.didnt_come_back(number),
             Over::Paired(number) => self.tell(Progress::Paired(number)),
             over => {
                 let why = over.to_string();
@@ -672,8 +650,7 @@ impl State {
     /// Take the phones that didn't come back out of the file. One that can't
     /// be stays shut out, and is tried again.
     fn remove_leaving(&mut self, now: Timestamp) {
-        let numbers: Vec<u32> = self.leaving.keys().copied().collect();
-        for number in numbers {
+        for number in self.away.leaving() {
             match self.paired.remove(number) {
                 Ok(phone) => {
                     let name = phone.name.as_str();
@@ -681,18 +658,17 @@ impl State {
                 }
                 Err(Refused::NotPaired(_)) => {}
                 Err(why) => {
-                    let is_said = self.leaving.insert(number, true);
-                    if is_said != Some(true) {
+                    if self.away.cant_be_removed(number) {
                         tracing::warn!(number, "a phone can't be removed yet: {why}");
                     }
                     continue;
                 }
             }
-            self.leaving.remove(&number);
+            let is_told = self.away.removed(number);
             let step = self.pairing.removed(number, &self.paired, now);
             self.after(step);
             self.forget_unused();
-            if self.not_back.take_if(|its| *its == number).is_some() {
+            if is_told {
                 self.tell(Progress::Over(Over::NotBack(number).to_string()));
             }
         }

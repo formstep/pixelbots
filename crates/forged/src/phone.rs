@@ -5,6 +5,7 @@
 //! paired or you're pairing one. A paired phone gets its hello answered and
 //! can't call anything yet: reads and events are R3's next step (card #206).
 
+mod away;
 mod calls;
 mod keys;
 mod link;
