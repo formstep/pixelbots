@@ -2,13 +2,20 @@
 //!
 //! This owns no transport or daemon access. The channel's server must use
 //! it before dispatch, and mark a hello answered only after queuing its
-//! successful reply. Pairing and method-specific params are not checked here.
+//! successful reply. Pairing hellos never open reads; the pairing credentials
+//! and other methods' params belong to the future server.
 
 use forge_proto::{Request, RpcError, code, method, phone};
 
 /// A hello checked for this phone surface, not an authenticated phone.
 #[derive(Debug)]
-pub(super) struct Hello(phone::HelloParams);
+pub(super) struct Hello(HelloKind);
+
+#[derive(Debug)]
+enum HelloKind {
+    Regular(phone::HelloParams),
+    Pairing(phone::HelloParams),
+}
 
 impl Hello {
     fn read(params: &serde_json::Value) -> Result<Self, RpcError> {
@@ -18,6 +25,18 @@ impl Hello {
             return Err(RpcError::new(
                 code::FORBIDDEN,
                 "a phone can't be a bot's session",
+            ));
+        }
+        if !params.is_object() {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "a phone hello's params must be an object",
+            ));
+        }
+        if params.get("request_id").is_some() {
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "only a write has a request_id",
             ));
         }
         if params.get("protocol").is_some() {
@@ -39,7 +58,11 @@ impl Hello {
                 "the Forge on your Mac is older than this app; update Forge on the Mac",
             )
         } else {
-            return Ok(Self(params));
+            return Ok(Self(if params.pair.is_some() {
+                HelloKind::Pairing(params)
+            } else {
+                HelloKind::Regular(params)
+            }));
         };
         Err(
             RpcError::new(code::VERSION_MISMATCH, message).with_data(phone::Mismatch {
@@ -51,7 +74,9 @@ impl Hello {
     }
 
     pub(super) fn params(&self) -> &phone::HelloParams {
-        &self.0
+        match &self.0 {
+            HelloKind::Regular(params) | HelloKind::Pairing(params) => params,
+        }
     }
 }
 
@@ -67,6 +92,7 @@ enum State {
     #[default]
     AwaitingHello,
     Reading,
+    PairingAnswered,
 }
 
 #[derive(Debug, Default)]
@@ -76,6 +102,13 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) fn check<'a>(&self, req: &'a Request) -> Result<Call<'a>, RpcError> {
+        // Pairing ends this channel, even after a successful answer (§4.5).
+        if matches!(self.state, State::PairingAnswered) {
+            return Err(RpcError::new(
+                code::FORBIDDEN,
+                "a pairing channel can't make calls after its hello",
+            ));
+        }
         if req.method == method::HELLO {
             return Hello::read(&req.params).map(Call::Hello);
         }
@@ -95,8 +128,11 @@ impl Session {
         }
     }
 
-    pub(super) fn hello_answered(&mut self, _hello: Hello) {
-        self.state = State::Reading;
+    pub(super) fn hello_answered(&mut self, hello: Hello) {
+        self.state = match (&self.state, hello.0) {
+            (State::PairingAnswered, _) | (_, HelloKind::Pairing(_)) => State::PairingAnswered,
+            (_, HelloKind::Regular(_)) => State::Reading,
+        };
     }
 }
 
@@ -119,6 +155,7 @@ pub(super) fn event(kind: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::workflow::{AttemptStatus, WorkflowStatus};
     use serde_json::{Value, json};
 
     fn hello() -> Request {
@@ -127,6 +164,14 @@ mod tests {
             method::HELLO,
             json!({"client": "forge-ios/test", "phone": 1}),
         )
+    }
+
+    fn pairing_hello() -> Request {
+        let params: Value = serde_json::from_str(include_str!(
+            "../../../forge-proto/tests/phone/v1/params/session.hello-pairing.json"
+        ))
+        .unwrap();
+        Request::new(1, method::HELLO, params)
     }
 
     fn reading() -> Session {
@@ -169,6 +214,52 @@ mod tests {
             panic!("a listed read must reach the server after the hello");
         };
         assert_eq!(checked, &req);
+    }
+
+    #[test]
+    fn an_answered_pairing_hello_never_opens_reads() {
+        let mut session = Session::default();
+        let Call::Hello(hello) = session.check(&pairing_hello()).unwrap() else {
+            panic!("the reviewed pairing fixture must be checked as a hello");
+        };
+        session.hello_answered(hello);
+        for name in phone::READS
+            .iter()
+            .copied()
+            .filter(|name| *name != method::HELLO)
+        {
+            let req = Request::new(2, name, json!({}));
+            assert_eq!(
+                session.check(&req).unwrap_err().code,
+                code::FORBIDDEN,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pairing_channel_cannot_restart_with_a_regular_hello() {
+        let mut session = Session::default();
+        let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
+            panic!("the reviewed pairing fixture must be checked as a hello");
+        };
+        session.hello_answered(pairing);
+        assert_eq!(session.check(&hello()).unwrap_err().code, code::FORBIDDEN);
+    }
+
+    #[test]
+    fn an_earlier_checked_hello_cannot_reopen_an_answered_pairing_session() {
+        let mut session = Session::default();
+        let Call::Hello(regular) = session.check(&hello()).unwrap() else {
+            panic!("the regular hello must be checked");
+        };
+        let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
+            panic!("the pairing hello must be checked");
+        };
+        session.hello_answered(pairing);
+        session.hello_answered(regular);
+        let req = Request::new(2, method::CHANNEL_HISTORY, json!({}));
+        assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN);
     }
 
     #[test]
@@ -254,6 +345,7 @@ mod tests {
             for params in [
                 json!({"client": "forge-ios/test", "phone": 1, "session": value}),
                 json!({"session": value, "phone": "bad"}),
+                json!({"session": value, "protocol": 1, "request_id": null}),
             ] {
                 let req = Request::new(1, method::HELLO, params);
                 let error = session.check(&req).unwrap_err();
@@ -293,6 +385,64 @@ mod tests {
             assert_eq!(error.code, code::INVALID_PARAMS);
             let req = Request::new(2, method::PING, json!({}));
             assert_eq!(session.check(&req).unwrap_err().code, code::HELLO_REQUIRED);
+        }
+    }
+
+    #[test]
+    fn a_hello_requires_object_params_even_when_an_array_would_deserialize() {
+        let session = Session::default();
+        for params in [
+            Value::Null,
+            json!(false),
+            json!(1),
+            json!("hello"),
+            json!([]),
+            json!(["forge-ios/test", 1]),
+            json!(["forge-ios/test", 1, null]),
+            json!(["forge-ios/test", 1, pairing_hello().params["pair"]]),
+        ] {
+            let req = Request::new(1, method::HELLO, params);
+            assert_eq!(
+                session.check(&req).unwrap_err().code,
+                code::INVALID_PARAMS,
+                "{req:?}"
+            );
+            assert_eq!(
+                session
+                    .check(&Request::new(2, method::PING, json!({})))
+                    .unwrap_err()
+                    .code,
+                code::HELLO_REQUIRED
+            );
+        }
+    }
+
+    #[test]
+    fn a_hello_cannot_have_a_request_id_even_when_it_is_null() {
+        let session = Session::default();
+        for id in [
+            json!("00000000-0000-4000-8000-000000000001"),
+            Value::Null,
+            json!(false),
+            json!(1),
+            json!([]),
+            json!({}),
+        ] {
+            for mut req in [hello(), pairing_hello()] {
+                req.params["request_id"] = id.clone();
+                assert_eq!(
+                    session.check(&req).unwrap_err().code,
+                    code::INVALID_PARAMS,
+                    "{req:?}"
+                );
+                assert_eq!(
+                    session
+                        .check(&Request::new(2, method::PING, json!({})))
+                        .unwrap_err()
+                        .code,
+                    code::HELLO_REQUIRED
+                );
+            }
         }
     }
 
@@ -390,6 +540,28 @@ mod tests {
             "",
         ] {
             assert!(!event(kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn permission_decisions_never_reach_a_phone() {
+        assert!(!event("permission.decided"));
+    }
+
+    #[test]
+    fn every_workflow_status_event_is_refused() {
+        for status in WorkflowStatus::ALL {
+            let kind = format!("workflow.{status}");
+            assert!(!event(&kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn every_workflow_step_event_is_refused() {
+        assert!(!event("workflow.step.started"));
+        for status in AttemptStatus::ALL {
+            let kind = format!("workflow.step.{status}");
+            assert!(!event(&kind), "{kind}");
         }
     }
 
