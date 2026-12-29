@@ -269,8 +269,12 @@ impl App {
                 self.composer.unconfirm();
             }
             // To the page over the prompt; a chat is no list to be in, so
-            // there it's out of the page.
-            KeyCode::Esc => self.put_keys(Focus::Within),
+            // there it's out of the page. An answer picked before you wrote is
+            // no answer to the `⏎` after this.
+            KeyCode::Esc => {
+                self.asks.unpick();
+                self.put_keys(Focus::Within);
+            }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
