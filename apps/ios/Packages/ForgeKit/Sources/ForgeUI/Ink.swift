@@ -35,6 +35,7 @@ struct Ink {
         _ pieces: [Markup.Piece], trims: Bool = false, in face: Typeface? = nil
     ) -> AttributedString {
         let face = face ?? style.face
+        let targets = targets(in: pieces)
         var out = AttributedString()
         for (at, piece) in pieces.enumerated() {
             var text = markup.text(piece.at)
@@ -56,9 +57,9 @@ struct Ink {
             case .link:
                 part.underlineStyle = .single
                 part.foregroundColor = color(.markLink)
-                let (url, isBare) = address(of: at, in: pieces)
-                part.link = url
-                if isBare { part[Bare.self] = url }
+                let target = targets[at]
+                part.link = target?.url
+                if target?.isBare == true { part[Bare.self] = target?.url }
             case .code:
                 part.font = measures.mono(face, share: Fixed.codeShare)
                 part.backgroundColor = color(style.code)
@@ -77,32 +78,40 @@ struct Ink {
         return look.italic && face.isSerif ? font.italic() : font
     }
 
-    /// Where the link that `at` is of points, if Safari can open it: to the
-    /// address right after its words, or to its words, if they're that: then
-    /// it's bare. Never to one further on, which is another link's.
-    private func address(of at: Int, in pieces: [Markup.Piece]) -> (URL?, isBare: Bool) {
-        // A picture in the link's words has its own address right after its
-        // words, before the link's.
-        var pictures = isPictures(at, in: pieces) ? 1 : 0
-        var hasPicture = pictures > 0
-        let own = Self.web(markup.text(pieces[at].at))
-        var its: Markup.Piece?
-        var next = at + 1
-        while next < pieces.count, its == nil {
-            switch pieces[next].look.voice {
-            case .link, .code, .ticks, .mark: break
-            case .picture: (pictures, hasPicture) = (pictures + 1, true)
-            // The reader has a link's words after a picture as plain ones.
-            case .words where hasPicture && own == nil: break
-            case .blank where next + 1 < pieces.count && pieces[next + 1].look.voice == .address:
-                next += 1
-                if pictures == 0 { its = pieces[next] } else { pictures -= 1 }
-            default: next = pieces.count
+    /// Where a link's words point, if Safari can open it.
+    private struct Target {
+        let url: URL?
+        /// Whether they say it themselves, and no address follows them.
+        let isBare: Bool
+    }
+
+    /// Where each link among `pieces` points, by its place: to the address
+    /// after its words, or to its words, if they're that. Never to one
+    /// further on, which is another link's.
+    private func targets(in pieces: [Markup.Piece]) -> [Int: Target] {
+        var targets: [Int: Target] = [:]
+        // The pieces of the link being read, whose address is still to come.
+        var open: [Int] = []
+        var end = 0
+        for (at, piece) in pieces.enumerated() {
+            // The bracket a link opens with is in none of its pieces.
+            if end < piece.at.lowerBound, markup.text(end..<piece.at.lowerBound).contains("[") {
+                open = []
             }
-            next += 1
+            end = piece.at.upperBound
+            switch piece.look.voice {
+            case .link:
+                targets[at] = Target(url: Self.web(markup.text(piece.at)), isBare: true)
+                open.append(at)
+            // A picture in the link's words has its own before the link's.
+            case .address where !isPictures(at, in: pieces):
+                let url = Self.web(String(markup.text(piece.at).dropFirst().dropLast()))
+                for link in open { targets[link] = Target(url: url, isBare: false) }
+                open = []
+            default: break
+            }
         }
-        guard let its else { return (own, true) }
-        return (Self.web(String(markup.text(its.at).dropFirst().dropLast())), false)
+        return targets
     }
 
     private static func web(_ address: String) -> URL? {

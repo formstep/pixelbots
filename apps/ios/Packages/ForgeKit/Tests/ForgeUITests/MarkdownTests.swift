@@ -95,6 +95,11 @@ import Testing
                     "https://x.y/b > https://x.y/b", "https://x.y/p.png > https://x.y/p.png",
                     "c > https://x.y/c",
                 ])
+        #expect(links("[/b](/b)![p](/p) or [c](https://x.y/c)") == ["c > https://x.y/c"])
+        // All of a link's words point to its address.
+        #expect(
+            links("[a **b** `c` d](https://x.y/a)")
+                == ["a b  > https://x.y/a", " d > https://x.y/a"])
         // Only what Safari opens is a link.
         for text in ["![a](/b)", "![a](file:///b)", "[a](javascript:b)", "`https://x.y`", "ftp://x.y"] {
             #expect(links(text) == [], "\(text)")
@@ -430,11 +435,85 @@ import Testing
                 #expect(top.isOnly(.panel, in: edge, setting.scheme), "\(name), \(setting.name)")
                 #expect(try await stage.heard().contains { $0.label.contains("row 1 of") })
                 try await stage.scroll()
-                #expect(try await stage.heard().contains { $0.label.contains("row 370 of") })
-                try stage.picture().keep("\(name)-end-\(setting.name)")
+                let heard = try await stage.heard()
+                #expect(heard.contains { $0.label.contains("row 370 of") })
+                let end = try stage.picture()
+                try end.keep("\(name)-end-\(setting.name)")
+                try expectFade(end, setting, name)
+                // The bubble's foot, between its corners.
+                let tabs = try #require(heard.first { $0.label.hasPrefix("Projects") }).frame
+                let foot = CGRect(
+                    x: setting.screen.width / 2, y: tabs.minY - Space.xxl, width: Space.s,
+                    height: Space.xxl)
+                #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
+                let over = foot.offsetBy(dx: 0, dy: -Space.s)
+                #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")
             }
         }
         #expect(barTitle(.asked(card: 83), factory: "acme") == "#83")
+    }
+
+    /// Nothing of what's scrolled away stands beside the bar's title, and
+    /// right under the bar it's nearly gone.
+    private func expectFade(_ drawn: Drawn, _ setting: Setting, _ name: String) throws {
+        let bar = setting.head + Stage.bar - Stage.statusBar
+        let wide = setting.screen.width - 2 * Space.margin
+        // Under the back button and the title, which are the system's.
+        let under = CGRect(x: Space.margin, y: bar - Space.xs, width: wide, height: Space.xs)
+        #expect(drawn.isOnly(.canvas, in: under, setting.scheme), "\(name), \(setting.name)")
+        let below = CGRect(x: Space.margin, y: bar, width: wide, height: Space.xs)
+        #expect(!drawn.has(.text, in: below, setting.scheme), "\(name), \(setting.name)")
+    }
+
+    /// A bot's long text has the same page. A card it names past the cut is a
+    /// link there: in its chat nobody sees it.
+    @Test func aBotsLongMessageHasItsPage() async throws {
+        let words = String(
+            repeating: "Twelve words that go on and on until the message is long.\n\n", count: 250)
+        let text = "\(words)The rest is on #86."
+        #expect(words.count > 12_000)
+        let link = StagedLink(answers: [
+            .channelHistory: """
+            [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1798109000000, "author": "lead",
+              "author_kind": "bot", "approval": null, "text": \(try json(text))}]
+            """, .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+        for (name, place, link) in [
+            ("message-bots", Place.message(.project("shop"), "m"), link),
+            ("card-asked-bots", .asked(card: 83), try card(text, by: #"{"bot": "lead"}"#)),
+        ] {
+            let demo = try await Demo(link: link)
+            demo.store.show([.chat(.project("shop")), .card(83)])
+            await demo.session.settled()
+            for setting in [Setting.dark, .light, .narrow] {
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    of: demo.session, setting, whereabouts, at: place)
+                try await stage.scroll()
+                let end = try stage.picture()
+                try end.keep("\(name)-end-\(setting.name)")
+                try expectFade(end, setting, name)
+                #expect(end.has(.markLink, setting.scheme), "\(name), \(setting.name)")
+            }
+        }
+    }
+
+    /// What a tap on a link of a chat, or of its long text, does. The tap
+    /// itself can't be made here.
+    @Test func aCardsNumberOpensItsCard() throws {
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.projects)
+        let opens = { (address: String) in
+            OpensCards.open(
+                try #require(URL(string: address)), from: .card(83), on: whereabouts)
+        }
+        #expect(try opens("forge-card:86"))
+        #expect(whereabouts.open[.projects] == [.card(86)])
+        #expect(try opens("forge-card:83"), "you're on it")
+        #expect(try !opens("https://x.y/86"), "the system's")
+        #expect(whereabouts.open[.projects] == [.card(86)])
     }
 
     @Test func aLongCardIsCutWhoeverWroteIt() async throws {

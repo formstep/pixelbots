@@ -14,6 +14,8 @@ struct MarkdownStyle: Hashable {
     var isColored = true
     /// The bots whose names stand out.
     var bots: Set<String> = []
+    /// Whether you wrote it. It's then on a bubble's ground, and its tables
+    /// stay within that.
     var isYours = false
     /// Whether it stands in your bubble, where a long press opens the menu:
     /// then none of its words can be selected.

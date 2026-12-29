@@ -1,9 +1,9 @@
 import ForgeText
 import SwiftUI
 
-/// A bot's words or yours, read once, and cut into the pieces a list makes one at a
-/// time. A long message laid out whole stops the app for as long as that
-/// takes.
+/// A bot's words or yours, read once, and cut into the pieces a list makes
+/// one at a time. A long message laid out whole stops the app for as long as
+/// that takes.
 struct Reading: Equatable {
     /// All of it, also where only its beginning is read.
     let text: String
