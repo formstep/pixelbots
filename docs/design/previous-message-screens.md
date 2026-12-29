@@ -200,6 +200,6 @@ with longer words there:
 - **A pill over the text, as in the Claude app:** it would cover words, and the rule is there already.
 - **Other keys:** `^↑` is macOS's Mission Control, and I don't trust macOS Terminal to send `⌥↑` or `⇧↑` as keys of their own.
 - **Tried in a pseudo-terminal only:** the operator pressed `^p` three times and `^n` once in the build of `3535ca41` at 80×24, with `scripts/drive_tui.py`. They went where they should, and a draft stayed as it was. macOS Terminal itself and tmux are not tried; developer expects both to pass the keys on. Zellij takes both for itself, so there you'd click.
-- **iPhone:** ios-designer agrees on what counts and when it shows. Its plan is an arrow button without words, which VoiceOver reads as "To your previous message", and no step down.
+- **iPhone:** card #162's drawing proposal is a labeled Previous message capsule in a clear top lane, no step down, and the existing To newest at the foot. The earlier arrow-only note was a verbal plan. The iPhone proposal, including dark/light/large-text pictures, waits for Onur's visual yes.
 
 I took the real screens' layout from the test that prints them and counted the widths with a script. The long answers in the sketches are made up.

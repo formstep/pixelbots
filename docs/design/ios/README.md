@@ -131,6 +131,17 @@ How to write a page is in the designer's skill,
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
 | [picture](picture.html) | A picture, whole |
 | [picture-outside](picture-outside.html) | A picture made after reading content from outside |
+| [chat-previous](chat-previous.html), [chat-previous-landed](chat-previous-landed.html) | Previous message before and after landing: top lane, separate To newest, fold and ask unobscured |
+| [factory-chat-previous](factory-chat-previous.html), [card-previous](card-previous.html) | The same control in the factory and on a card |
+| [chat-previous-looking](chat-previous-looking.html), [chat-previous-failed](chat-previous-failed.html) | Older-page search and a failed page, with the current message preserved |
+| [chat-previous-more](chat-previous-more.html), [chat-previous-none](chat-previous-none.html) | Search bound reached versus known beginning of history |
+| [chat-previous-away](chat-previous-away.html) | Mac away; kept messages can still be reached |
+| [chat-previous-down](chat-previous-down.html), [chat-previous-newest](chat-previous-newest.html) | Capsule fades on downward scroll; at newest the navigation lanes are absent |
+| [chat-previous-writing](chat-previous-writing.html) | Draft/keyboard preserved, with the existing no-readable-chat fallback |
+| [chat-markdown-mine](chat-markdown-mine.html), [chat-markdown-mine-end](chat-markdown-mine-end.html) | Your list, code, table and bare address in one full-width bubble, top/end |
+| [chat-markdown-bot](chat-markdown-bot.html), [chat-markdown-bot-end](chat-markdown-bot-end.html) | Code on a bullet's line, code in a quote, text after it, image placeholder and footnote |
+| [chat-markdown-quote-table](chat-markdown-quote-table.html) | A table in a quote and three visible quote-level rules |
+| [chat-markdown-link](chat-markdown-link.html) | System link confirmation, whole destination, Open in Safari and Cancel |
 
 ### Asks, as sheets
 
