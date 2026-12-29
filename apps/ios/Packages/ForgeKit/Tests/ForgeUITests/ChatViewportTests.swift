@@ -136,7 +136,8 @@ extension ChatScroll {
     }
 
     @Test func theMessageUnderTheDayIsHeldWhenOlderOnesTakeTheDayAlong() {
-        for (dayAt, isHeld) in [(80.0, true), (40, false)] {
+        // Lower than a chat's first line rests, a card's head is over it.
+        for (dayAt, isHeld) in [(80.0, true), (40, false), (108, true), (140, false)] {
             let scroll = viewport()
             scroll.browse()
             scroll.laysOut(ChatOrder(rows: ["day", "m51", "m52"], began: "m51"))
@@ -147,6 +148,28 @@ extension ChatScroll {
                 rows: ["day", "m50", "m51", "m52"], groups: ["m51": group, "m52": group], began: "m50"))
             #expect((scroll.position.viewID(type: ChatAnchor.self) == group) == isHeld)
         }
+    }
+
+    @Test func theFadeUnderTheLaneGrowsWithWhatHasGoneOfTheMessage() {
+        let scroll = viewport()
+        scroll.laysOut(ChatOrder(rows: ["a", "a 1", "b"], later: ["a 1"]))
+        let steps: [(CGFloat, CGFloat)] = [(110, 0), (100, 0), (96, 0.25), (92, 0.5), (84, 1), (0, 1)]
+        for (y, faded) in steps {
+            scroll.measures("a", frame: CGRect(x: 0, y: y, width: 400, height: 300))
+            #expect(scroll.fadedUnderLane == faded, "\(y)")
+        }
+        // Its next piece starts right under the lane, and it's still gone on.
+        scroll.measures("a", frame: CGRect(x: 0, y: -200, width: 400, height: 300))
+        scroll.measures("a 1", frame: CGRect(x: 0, y: 100, width: 400, height: 100))
+        #expect(scroll.fadedUnderLane == 1)
+        // Only the room under it is left, which `b` ends.
+        scroll.measures("a", frame: nil)
+        scroll.measures("a 1", frame: CGRect(x: 0, y: 17, width: 400, height: 100))
+        scroll.measures("b", frame: frame(y: 117))
+        #expect(scroll.fadedUnderLane == 1)
+        scroll.measures("a 1", frame: CGRect(x: 0, y: 16, width: 400, height: 100))
+        scroll.measures("b", frame: frame(y: 116))
+        #expect(scroll.fadedUnderLane == 0)
     }
 
     private func viewport(high: CGFloat = 1_000) -> ChatScroll {

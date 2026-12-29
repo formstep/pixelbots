@@ -29,10 +29,12 @@ struct ChatBrowsing: ViewModifier {
 
     private var chat: ChatStore { store.chat(talk) }
 
+    /// After a failure nothing is asked by itself. Once trying again took it
+    /// away, or the Mac is reached again, what was wanted still is.
     private var top: Top {
         Top(
             isWanted: scroll.isNearTop && (scroll.browses || scroll.fits) && chat.hasOlder
-                && !previous.ownsPaging,
+                && !previous.ownsPaging && chat.problem == nil && store.isConnected,
             seq: chat.messages.first?.seq)
     }
 

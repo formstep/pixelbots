@@ -67,6 +67,50 @@ struct ChatScrollTests {
         #expect(scroll.showsPrevious, "nobody moved it")
     }
 
+    /// Nothing tells of it but the geometry.
+    @Test func aScrollWithoutAPhaseBrowsesAndComesBack() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        #expect(!scroll.follows && scroll.browses && scroll.showsPrevious)
+        #expect(scroll.position.edge == nil, "it isn't pulled back")
+        scroll.stands(geometry(at: 400), startsAtTop: false)
+        #expect(scroll.browses && !scroll.showsPrevious, "down again")
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        #expect(scroll.follows && !scroll.browses)
+    }
+
+    @Test func aJumpsLastStepIsNoScrollOfTheReaders() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.toMessage("a", isStill: true)
+        scroll.lands()
+        scroll.stands(geometry(at: 240), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 280), startsAtTop: false)
+        #expect(!scroll.showsPrevious, "now it's the reader")
+        // Told in time, there's nothing left of it.
+        scroll.toMessage("a", isStill: true)
+        scroll.stands(geometry(at: 240), startsAtTop: false)
+        scroll.lands()
+        scroll.stands(geometry(at: 280), startsAtTop: false)
+        #expect(!scroll.showsPrevious)
+    }
+
+    @Test func whatMovesByItselfIsNoScroll() {
+        // A reply grows, a guess of what's above is corrected, the prompt
+        // grows or the keyboard comes, and the last line goes.
+        for (now, what) in [
+            (geometry(at: 600, high: 1_260), "a reply"), (geometry(at: 500, high: 1_100), "a guess"),
+            (geometry(at: 500, view: 300), "the keyboard"), (geometry(at: 560, high: 1_160), "a line"),
+        ] {
+            let scroll = ChatScroll()
+            scroll.stands(geometry(at: 600), startsAtTop: false)
+            scroll.stands(now, startsAtTop: false)
+            #expect(scroll.follows && !scroll.browses, "\(what)")
+        }
+    }
+
     @Test func aCardThatStartsAtItsDescriptionDoesNotJumpToItsEnd() {
         let scroll = ChatScroll()
         scroll.stands(geometry(at: 0), startsAtTop: true)
@@ -78,9 +122,11 @@ struct ChatScrollTests {
         #expect(scroll.faded == 1)
     }
 
-    private func geometry(at y: CGFloat, high: CGFloat = 1_200) -> ScrollGeometry {
+    private func geometry(
+        at y: CGFloat, high: CGFloat = 1_200, view: CGFloat = 600
+    ) -> ScrollGeometry {
         ScrollGeometry(
             contentOffset: CGPoint(x: 0, y: y), contentSize: CGSize(width: 400, height: high),
-            contentInsets: .init(), containerSize: CGSize(width: 400, height: 600))
+            contentInsets: .init(), containerSize: CGSize(width: 400, height: view))
     }
 }

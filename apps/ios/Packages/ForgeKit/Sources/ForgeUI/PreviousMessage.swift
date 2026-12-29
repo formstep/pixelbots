@@ -26,6 +26,10 @@ final class PreviousMessage {
     }
 
     static let description = "card description"
+    /// A long one of a bot's is laid out in pieces.
+    static func description(piece: Int) -> String {
+        piece == 0 ? description : "\(description) \(piece)"
+    }
     /// How many older pages one tap reads.
     private static let mostPages = 5
 
@@ -144,10 +148,18 @@ final class PreviousMessage {
         guard isReadable else { return cancel() }
         let ticket = generation
         scroll.onMeasure = { [weak self, weak scroll] measured in
-            guard let self, let scroll, generation == ticket, destination == id,
-                measured == nil || measured == id
-            else { return }
-            if scroll.hasArrived(at: id) { lands(on: id) } else { scroll.alignMessage(id) }
+            guard let scroll else { return }
+            guard let self, generation == ticket, destination == id else {
+                scroll.onMeasure = nil
+                return
+            }
+            guard measured == nil || measured == id else { return }
+            if scroll.hasArrived(at: id) {
+                scroll.lands()
+                lands(on: id)
+            } else {
+                scroll.alignMessage(id)
+            }
         }
         // The group first: the row in it may not be laid out yet.
         if let group = order.groups[id] {

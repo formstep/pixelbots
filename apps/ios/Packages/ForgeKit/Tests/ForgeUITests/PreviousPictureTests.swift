@@ -277,6 +277,122 @@ struct PreviousPictures {
         link.release()
     }
 
+    /// A bot wrote it, as it does most.
+    private static let asksFor = "The export writes semicolons between"
+
+    @Test(arguments: [true, false])
+    func aCardsHeadKeepsTheDescriptionInViewWhenOlderMessagesCome(_ isStill: Bool) async throws {
+        let link = HistoryLink(total: 100, yours: [75], channel: "#83")
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, .dark.with { $0.isStill = isStill }, place: .card(83))
+        let head = try #require(try await stage.heard().first {
+            $0.role == "AXButton" && $0.label.contains("Semicolons, not commas")
+        })
+        head.press()
+        let heard = try await stage.heard()
+        #expect(link.older.first?.before == 51)
+        let asks = try #require(
+            heard.first { $0.label.hasPrefix(Self.asksFor) }, "\(heard.map { ($0.label, $0.frame) })")
+        #expect(asks.frame.minY > head.frame.maxY && asks.frame.maxY < 500)
+        #expect(heard.contains { $0.label == "Message 1." })
+    }
+
+    @Test func aDescriptionYouScrolledToStaysWhenALateOlderPageComes() async throws {
+        let link = HistoryLink(total: 100, yours: [75], channel: "#83")
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, place: .card(83))
+        link.hold()
+        // Lazy rows' heights are guessed until they're there.
+        for _ in 0..<3 { try await stage.scrollUp(by: 100_000) }
+        try #require(link.isHolding)
+        let before = try #require(try await stage.heard().first { $0.label.hasPrefix(Self.asksFor) })
+        link.release()
+        try await until { demo.store.chat(.card(83)).messages.first?.seq == 1 }
+        let heard = try await stage.heard()
+        let after = try #require(
+            heard.first { $0.label == before.label }, "\(heard.map { ($0.label, $0.frame) })")
+        #expect(abs(after.frame.minY - before.frame.minY) < 1)
+    }
+
+    @Test func tryAgainReadsTheOlderMessagesOfAChatThatFits() async throws {
+        let link = HistoryLink(total: 60, yours: [5], channel: "#79", run: "01JFW6ZK3T0000000000000141")
+        link.fail(before: 11, words: "the factory is being loaded again; try in a moment")
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, place: .card(79))
+        let failed = try await stage.heard()
+        #expect(link.older.map(\.before) == [11], "it doesn't ask again by itself")
+        let retry = try #require(failed.first { $0.label == "Try again" }, "\(failed.map(\.label))")
+        link.fail(before: nil, words: nil)
+        retry.press()
+        try await until { demo.store.chat(.card(79)).messages.first?.seq == 1 }
+        #expect(try await stage.heard().contains { $0.label.contains("Message 5.") })
+    }
+
+    @Test(arguments: [100, 300, 700])
+    func aScrollThatIsNoFingersLeavesTheNewestMessage(_ points: Int) async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
+        let stage = try await stage(demo.session)
+        let newest = try #require(try await stage.heard().first { $0.label == "Message 100." })
+        try await stage.scrollUp(by: CGFloat(points), byFinger: false)
+        let away = try await stage.heard()
+        #expect(away.contains { $0.label == "To your previous message" }, "\(away.map(\.label))")
+        #expect(away.contains { $0.label == "To the newest message" })
+        // The lane takes its room over the messages.
+        if let moved = away.first(where: { $0.label == newest.label }) {
+            let down = CGFloat(points) + Space.tap + Space.m
+            #expect(abs(moved.frame.minY - newest.frame.minY - down) < 1)
+        }
+        // And back, the same way.
+        // The lane and To newest's slot took their room, and give it back.
+        try await stage.scrollUp(by: -CGFloat(points) - 2 * Space.tap - 3 * Space.m, byFinger: false)
+        let back = try await stage.heard()
+        #expect(!back.contains { ["To your previous message", "To the newest message"].contains($0.label) })
+        demo.store.take(RunDelta(
+            factory: "acme", run: 901, runId: "stream", reply: 0, bot: "lead", channel: "all",
+            text: String(repeating: "Words that make this reply longer. ", count: 45) + "\n\nThe end."))
+        let followed = try await stage.heard()
+        let prompt = try #require(followed.first { $0.role == "AXTextField" })
+        #expect(try #require(followed.first { $0.label == "The end." }).frame.maxY < prompt.frame.minY)
+    }
+
+    /// With motion, as most people have it.
+    @Test func animatedJumpsLandToo() async throws {
+        let link = HistoryLink(total: 100, yours: [35, 65, 75])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, .dark.with { $0.isStill = false })
+        try await stage.scrollUp(by: 300)
+        for number in [75, 65, 35] { try await expectJump(stage, to: number) }
+        #expect(link.older.map(\.before) == [51])
+        try #require(try await stage.heard().first { $0.label == "To the newest message" }).press()
+        let newest = try await stage.heard()
+        #expect(!newest.contains { ["To your previous message", "To the newest message"].contains($0.label) })
+        let prompt = try #require(newest.first { $0.role == "AXTextField" })
+        #expect(try #require(newest.first { $0.label == "Message 100." }).frame.maxY < prompt.frame.minY)
+    }
+
+    @Test(arguments: [Setting.dark, .light])
+    func aMessageCutByTheLaneFadesOutUnderIt(_ setting: Setting) async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
+        let stage = try await stage(demo.session, setting)
+        try await stage.scrollUp(by: 300)
+        let browsing = try await stage.heard()
+        let button = try #require(browsing.first { $0.label == "To your previous message" })
+        let top = button.frame.maxY + Space.m
+        let cut = try #require(browsing.first {
+            $0.label.hasPrefix("Message ") && $0.frame.minY > top + Space.l
+        }, "\(browsing.map { ($0.label, $0.frame) })")
+        // Up last, so that the button is there too.
+        try await stage.scrollUp(by: top - cut.frame.midY - 40)
+        try await stage.scrollUp(by: 40)
+        let there = try #require(try await stage.heard().first { $0.label == cut.label })
+        try #require(abs(there.frame.midY - top) < 1)
+        let picture = try stage.picture()
+        let below = { CGRect(x: cut.frame.minX, y: top, width: cut.frame.width, height: $0) }
+        #expect(!picture.has(.text, in: below(Space.xs), setting.scheme))
+        #expect(!picture.isOnly(.canvas, in: below(Space.l), setting.scheme), "it fades, and isn't gone")
+        try picture.keep("previous-cut-\(setting.name)")
+    }
+
     private func expectJump(_ stage: Stage, to number: Int) async throws {
         let heard = try await stage.heard()
         let button = try #require(heard.first { $0.label == "To your previous message" },

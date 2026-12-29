@@ -181,7 +181,7 @@ struct ChatScreen: View {
         .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
         .padding(.top, room.head)
         .overlay(alignment: .top) {
-            TopEdge(faded: previous.hasLane ? 0 : scroll.faded) {
+            ChatTopEdge(scroll: scroll, previous: previous) {
                 ChatChrome(room: room.screen, candidate: $room.chrome) {
                     top(seen, isPinned: isPinned, isReadable: isReadable)
                 }
@@ -253,11 +253,10 @@ struct ChatScreen: View {
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
             if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
-            let pages = ChatPage.all(rows[..<from], starts: scroll.starts(with: rows)) + [
+            let pages = ChatPage.all(rows[..<from], starts: scroll.starts) + [
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
-            let order = ChatOrder(
-                pages, description: descriptionIsYours ? PreviousMessage.description : nil)
+            let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
             ChatHistory(pages: pages) { row in
                 view(row, lines, messages, seen)
             } newest: {
@@ -314,9 +313,14 @@ struct ChatScreen: View {
     }
 
     private var descriptionIsYours: Bool {
-        guard let card, !(card.card.description?.isEmpty ?? true) else { return false }
-        if case .you = card.descriptionBy { return true }
-        return false
+        if case .you = card?.descriptionBy { true } else { false }
+    }
+
+    /// The rows of what the card asks for, as `asksFor` tracks them.
+    private var descriptionRows: [String] {
+        guard let words = card?.card.description, !words.isEmpty else { return [] }
+        let count = descriptionIsYours ? 1 : readings.of("asks for", words).pieces.count
+        return (0..<count).map(PreviousMessage.description(piece:))
     }
 
     /// The first message of a card is what it asks for.
@@ -330,15 +334,19 @@ struct ChatScreen: View {
                         .apart(), id: PreviousMessage.description)
             } else {
                 let reading = readings.of("asks for", words)
-                ForEach(reading.pieces, id: \.self) { parts in
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
-                            Who(name: inALine(bot), look: seen.looks[bot],
-                                time: detail.card.createdAtMs.map(seen.moment.when))
+                // The pieces of a text are its places in it: none ever moves.
+                ForEach(reading.pieces.indices, id: \.self) { piece in
+                    tracked(
+                        VStack(alignment: .leading, spacing: Space.m) {
+                            if piece == 0, case .bot(let bot) = detail.descriptionBy {
+                                Who(name: inALine(bot), look: seen.looks[bot],
+                                    time: detail.card.createdAtMs.map(seen.moment.when))
+                            }
+                            MarkdownPiece(reading: reading, parts: reading.pieces[piece], cards: cards)
+                                .equatable()
                         }
-                        MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
-                    }
-                    .apart(parts == reading.pieces.last)
+                        .apart(piece == reading.pieces.count - 1),
+                        id: PreviousMessage.description(piece: piece))
                 }
             }
         }

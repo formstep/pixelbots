@@ -634,6 +634,8 @@ anchored at the bottom.
 
 **Message viewport bottom:** `.chat-scroll` fades to canvas over its final space-2xl, before the separate navigation slot. Its bottom padding is space-2xl so the final line or control can scroll wholly above the fade. Reduce Transparency uses a solid cutoff instead. Neither navigation button nor search feedback is faded.
 
+**Message viewport top, under the lane:** messages fade to canvas over the first `space-l` below the lane. There's no fade while the message at the top starts below the lane, so one you've just jumped to has its full color. The fade grows as that message scrolls away and is whole once `space-l` of it has gone. It follows the message, not the pieces a long one is laid out in, so it never flickers inside one. The lane and its capsule are never faded, and nothing runs behind them. Reduce Transparency uses a solid cutoff.
+
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone, has real column headers, and wraps a cell that is wider than the available text area. A bare address (`.md-link`) is underlined mark-link, at least tap to hit; its system confirmation shows the whole destination. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
 ### A card's head (`.place-head.card`)
