@@ -37,11 +37,18 @@ forge folder list
 Linking `shop` again with another path says that it has moved. Don't link the factory's folder:
 bots never change files there.
 
-Work on a card happens in [a copy of its own](board-and-routines.md#where-a-cards-work-is). What Git
-ignores isn't in a copy, so name what a card's bot needs, or switch copies off for the folder:
+Work on a card happens in [a copy of its own](board-and-routines.md#where-a-cards-work-is). To
+include files that Git ignores, name the ones the bot needs with `--bring`.
 
 ```sh
 forge folder change shop --bring node_modules,.env
+```
+
+Keep copies on for automatic backlog picks. With copies off, cards you start manually can
+work in your checkout at the same time. They share files and staged changes. Finish one
+before starting another. Cards that already have a copy keep using it.
+
+```sh
 forge folder change shop --copies off
 ```
 

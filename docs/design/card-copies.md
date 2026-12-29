@@ -36,7 +36,9 @@ says about them goes before this page: no key opens the changes, and the phrase 
 | Something you ask in a chat (`@developer fix the typo`) | Your checkout, as today |
 | A routine that only reads | A snapshot of the commit, as today |
 
-**Where there are no copies,** cards run one at a time in your checkout as today, and the card's page says so:
+**Where there are no copies,** automatic backlog picks skip the folder. Cards started manually
+can run at the same time in your checkout, sharing files and staged changes. Each card says
+why it has no copy.
 
 - the folder isn't the top of a Git repository, or has no commit yet;
 - it uses Git LFS or submodules, as Forge runs no filter a repository names and would leave files out;
