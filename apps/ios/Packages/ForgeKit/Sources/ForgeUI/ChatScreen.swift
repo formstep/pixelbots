@@ -12,23 +12,11 @@ struct ChatScreen: View {
 
     /// The folds that are open, by their message.
     @State private var opened: Set<String> = []
-    @State private var position = ScrollPosition()
-    @State private var isAtEnd = true
-    /// Whether it stays at its newest line as that moves: until you scroll
-    /// up, and again once you're back.
-    @State private var follows = true
-    @State private var isMoving = false
-    /// Whether it's on its own way back to the end. It's corrected once it's
-    /// there.
-    @State private var isReturning = false
-    @State private var isNearTop = false
+    @State private var scroll = ChatScroll()
     @State private var isWriting = false
     /// How much of the top the reach line and a card's head take, and how
     /// much of the fade under them there is.
     @State private var head: CGFloat = 0
-    @State private var faded: CGFloat = 0
-    /// The first row of those laid out whole.
-    @State private var opensWith: ChatRow.ID?
     @State private var readings = Readings()
     /// How wide the text is.
     @State private var wide: CGFloat = 0
@@ -135,40 +123,35 @@ struct ChatScreen: View {
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
         .defaultScrollAnchor(.top, for: .alignment)
-        .scrollPosition($position)
+        .scrollPosition($scroll.position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
         // All of it in one: while a long chat opens SwiftUI drops some of
         // several changes in a frame, and a value of its own that then stays
         // the same is never told again.
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { stands($1) }
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: {
+            scroll.stands($1, startsAtTop: startsAtTop)
+        }
         .onScrollPhaseChange { _, phase, context in
-            isMoving = phase != .idle
-            switch phase {
-            case .interacting: follows = false
-            case .idle:
-                follows = follows || context.geometry.isAtEnd
-                keepsEnd(context.geometry.offEnd)
-            default: break
-            }
+            scroll.moves(phase, in: context.geometry, startsAtTop: startsAtTop)
         }
         // Coming near the top reads what's before it.
-        .onChange(of: Top(isNear: isNearTop, seq: chat.messages.first?.seq), initial: true) { _, top in
+        .onChange(of: Top(isNear: scroll.isNearTop, seq: chat.messages.first?.seq), initial: true) { _, top in
             if top.isNear, chat.hasOlder { Task { await store.readOlder(in: talk) } }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             wide = $0 - Space.margin - Space.margin
         }
         .overlay(alignment: .bottom) {
-            if !isAtEnd {
-                NewestButton(act: toEnd)
+            if !scroll.isAtEnd {
+                NewestButton { scroll.toEnd(isStill: isStill) }
                     .padding(.bottom, Space.m)
                     .transition(.opacity)
             }
         }
-        .animation(isStill ? nil : Motion.fade, value: isAtEnd)
+        .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
         .safeAreaInset(edge: .top, spacing: 0) {
-            TopEdge(faded: faded) { top(seen, isPinned: isPinned) }
+            TopEdge(faded: scroll.faded) { top(seen, isPinned: isPinned) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
         }
         .docked(hint, writer, under: head, isWriting: $isWriting)
@@ -178,52 +161,13 @@ struct ChatScreen: View {
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
             // What you just wrote is what you want to see.
-            if new != nil, new != old { toEnd() }
+            if new != nil, new != old { scroll.toEnd(isStill: isStill) }
         }
-    }
-
-    /// Told at each step of a scroll, so it writes only what's new.
-    private func stands(_ now: ScrollGeometry) {
-        if faded != now.faded { faded = now.faded }
-        if isAtEnd != now.isAtEnd { isAtEnd = now.isAtEnd }
-        if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
-        // The rows it hasn't drawn yet have a guessed height: where that was
-        // wrong it would stand past its end, or before it.
-        if !isMoving, !isReturning { keepsEnd(now.offEnd) }
-    }
-
-    /// At once, whatever else moves: a scroll that's animated while the chat
-    /// opens has been seen to stop at the top and never say that it's over.
-    private func keepsEnd(_ off: CGFloat) {
-        guard follows, !startsAtTop, abs(off) > 1 else { return }
-        jumpToEnd()
-    }
-
-    private func jumpToEnd() {
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) { position.scrollTo(edge: .bottom) }
     }
 
     private struct Top: Equatable {
         let isNear: Bool
         let seq: Int?
-    }
-
-    private func toEnd() {
-        follows = true
-        if isStill { return jumpToEnd() }
-        isReturning = true
-        // Removed and not only complete: before that the scroll still moves,
-        // and a jump has no effect.
-        withAnimation(.default, completionCriteria: .removed) {
-            position.scrollTo(edge: .bottom)
-        } completion: {
-            isReturning = false
-            // The system's scroll ends up to three points short, and the end
-            // may have moved meanwhile.
-            if follows { jumpToEnd() }
-        }
     }
 
     @ViewBuilder
@@ -241,7 +185,7 @@ struct ChatScreen: View {
             // It goes while you write, as the tabs do.
             if isPinned, !isWriting, let card, !isGone {
                 Button {
-                    withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .top) }
+                    scroll.toTop(isStill: isStill)
                 } label: {
                     cardHead(card, seen)
                 }
@@ -271,7 +215,7 @@ struct ChatScreen: View {
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
             let rows = ChatRow.all(lines) { reading($0, seen) }
-            let recent = rows.firstIndex { $0.id == opensWith } ?? rows.opening
+            let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
             if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
@@ -293,7 +237,7 @@ struct ChatScreen: View {
             }
             // They stay the same ones while it's open, so that nothing moves.
             .onChange(of: rows.indices.contains(recent) ? rows[recent].id : nil, initial: true) {
-                opensWith = $1
+                scroll.opensWith = $1
             }
         }
     }
@@ -587,25 +531,6 @@ extension Array {
     /// The last of them that are all so.
     fileprivate func suffix(while isSo: (Element) -> Bool) -> ArraySlice<Element> {
         self[(lastIndex { !isSo($0) }.map { $0 + 1 } ?? startIndex)...]
-    }
-}
-
-extension ScrollGeometry {
-    /// How far the end of what's shown is past the last line. Nothing where
-    /// all of it fits.
-    fileprivate var offEnd: CGFloat {
-        guard contentSize.height > containerSize.height else { return 0 }
-        return visibleRect.maxY - contentInsets.bottom - contentSize.height
-    }
-
-    /// Within a screen of the first line.
-    fileprivate var isNearTop: Bool {
-        contentOffset.y + contentInsets.top < containerSize.height
-    }
-
-    /// Whether the last line is in view, or nearly.
-    fileprivate var isAtEnd: Bool {
-        visibleRect.maxY - contentInsets.bottom >= contentSize.height - Space.tap
     }
 }
 
