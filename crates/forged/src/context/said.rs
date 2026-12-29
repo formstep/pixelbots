@@ -70,7 +70,7 @@ pub fn on_card(
     });
     let telling = Telling {
         intro: "What was said on the card, oldest first",
-        number,
+        its_card: Some(number),
         bot,
         asked,
         secrets,
@@ -95,7 +95,7 @@ pub fn by_bots_since(
     })?;
     let telling = Telling {
         intro: "From Forge: bots said this on the card since, oldest first",
-        number,
+        its_card: run.card.filter(|card| *card == number),
         bot: &run.bot,
         asked: None,
         secrets,
@@ -103,12 +103,14 @@ pub fn by_bots_since(
     Ok(telling.of(&since, &[]))
 }
 
-/// How a run of `bot` is told what was said on card `number`: what a run
-/// starts from and what a waiting one catches up on are held to the same
-/// bounds here.
+/// How a run of `bot` is told what was said on a card: what a run starts
+/// from and what a waiting one catches up on are held to the same bounds
+/// here.
 struct Telling<'a> {
     intro: &'static str,
-    number: i64,
+    /// The card, if it's the run's own: one that's only asked there can't
+    /// read the rest of what was said on it.
+    its_card: Option<i64>,
     bot: &'a str,
     asked: Option<&'a str>,
     secrets: &'a Redactor,
@@ -118,10 +120,16 @@ impl Telling<'_> {
     /// `told`, each with the run it's the last reply of, and the runs that
     /// were `silent`, in the order they came.
     fn of(&self, told: &[(Message, Option<CardReply>)], silent: &[Run]) -> Said {
-        let room = self.room(told.len() + silent.len());
         let mut newest = told.iter().rev().map(|(message, _)| message);
         let own = newest.find(|m| m.author_kind == "bot" && m.author == self.bot);
         let own = own.map(|m| m.id.as_str());
+        let stays = |message: &Message| match Some(message.id.as_str()) {
+            id if id == own => Stays::Own,
+            id if id == self.asked => Stays::Asked,
+            _ => Stays::IfRoom,
+        };
+        let others = told.iter().filter(|(m, _)| stays(m) == Stays::IfRoom);
+        let room = self.room(others.count() + silent.len());
         let mut silent = silent.iter().peekable();
         let mut parts = Vec::new();
         for (message, reply) in told {
@@ -129,13 +137,7 @@ impl Telling<'_> {
             while let Some(run) = silent.next_if(before) {
                 parts.push(Part::silent(run));
             }
-            let id = Some(message.id.as_str());
-            let stays = match id {
-                id if id == own => Stays::Own,
-                id if id == self.asked => Stays::Asked,
-                _ => Stays::IfRoom,
-            };
-            parts.push(self.part(message, reply.as_ref(), stays, room));
+            parts.push(self.part(message, reply.as_ref(), stays(message), room));
         }
         parts.extend(silent.map(Part::silent));
         self.within_bounds(parts)
@@ -159,22 +161,32 @@ impl Telling<'_> {
         } else {
             BOT_CHARS
         };
-        let most = match stays {
-            Stays::Own => OWN_CHARS,
-            // It's never left out, so what stands around it counts here.
-            Stays::Asked => {
-                let around = [&attributed(""), BETWEEN, CUT, &self.rest()];
-                let around: usize = around.iter().map(|text| text.chars().count()).sum();
-                usual.min(room.saturating_sub(around))
-            }
-            Stays::IfRoom => usual,
-        };
         // Secrets go before anything is cut: no part of one is left at the
         // end. Only what was said is cleared: a bot can write the `.env` a
         // value is from, and it takes no label or fence of Forge's away.
         let said = self.secrets.redact(&message.text);
+        let length = said.chars().count();
+        let most = match stays {
+            Stays::Own => OWN_CHARS,
+            // It's never left out, so what stands around it counts here, and
+            // how to read the rest only where it's cut.
+            Stays::Asked => {
+                let beside = |around: &[&str]| {
+                    let around: usize = around.iter().map(|text| text.chars().count()).sum();
+                    usual.min(room.saturating_sub(around))
+                };
+                let label = attributed("");
+                let whole = beside(&[&label, BETWEEN]);
+                if length > whole {
+                    beside(&[&label, BETWEEN, CUT, &self.rest()])
+                } else {
+                    whole
+                }
+            }
+            Stays::IfRoom => usual,
+        };
         let mut text = cut(&said, most);
-        if said.chars().count() > most {
+        if length > most {
             text.push_str(&self.rest());
         }
         Part {
@@ -192,7 +204,8 @@ impl Telling<'_> {
         }
         let own = parts.iter().filter(|part| part.stays == Stays::Own);
         let own: usize = own.map(Part::chars).sum();
-        let room = self.room(parts.len());
+        let others = parts.iter().filter(|part| part.stays == Stays::IfRoom);
+        let room = self.room(others.count());
         let left_out = leave_out(&mut parts, room + own);
         let mut text = self.heading(left_out);
         for part in &parts {
@@ -205,10 +218,10 @@ impl Telling<'_> {
         }
     }
 
-    /// The characters there are for `parts` things said, besides the bot's
-    /// own last words: what the longest heading they can get leaves.
-    fn room(&self, parts: usize) -> usize {
-        MOST.saturating_sub(self.heading(parts).chars().count())
+    /// The characters there are besides the bot's own last words, where
+    /// `others` may be left out: what the longest heading leaves.
+    fn room(&self, others: usize) -> usize {
+        MOST.saturating_sub(self.heading(others).chars().count())
     }
 
     /// What stands above it all: that the `left_out` oldest aren't given, if
@@ -220,15 +233,21 @@ impl Telling<'_> {
             1 => "without the oldest, which is too much to give you".to_string(),
             n => format!("without the {n} oldest, which are too much to give you"),
         };
-        format!(
-            "{intro}, {without}:\nRead the omitted comments with {}.",
-            hint(self.number, 1)
-        )
+        let how = self.how_to_read("\n", "the omitted comments");
+        format!("{intro}, {without}:{how}")
     }
 
     /// Said where a text was cut: how to read the rest.
     fn rest(&self) -> String {
-        format!(" Read the rest with {}.", hint(self.number, 1))
+        self.how_to_read(" ", "the rest")
+    }
+
+    /// After `gap`, how the run reads `what` it isn't given; empty if it
+    /// can't.
+    fn how_to_read(&self, gap: &str, what: &str) -> String {
+        self.its_card.map_or_else(String::new, |card| {
+            format!("{gap}Read {what} with {}.", hint(card, 1))
+        })
     }
 }
 
@@ -390,7 +409,7 @@ mod tests {
     fn telling(secrets: &Redactor) -> Telling<'_> {
         Telling {
             intro: "What was said on the card, oldest first",
-            number: 1,
+            its_card: Some(1),
             bot: "developer",
             asked: Some("asked"),
             secrets,
@@ -438,6 +457,65 @@ mod tests {
             said.text
                 .ends_with(" […] Read the rest with read_card_comments({\"card\":1,\"part\":1}).")
         );
+    }
+
+    /// It's cut where it would go over the bound, and not a character sooner.
+    #[test]
+    fn the_message_that_asks_is_whole_up_to_the_bound() {
+        let secrets = Redactor::default();
+        let around = "What was said on the card, oldest first:\n\nWritten by you:\n";
+        let fits = MOST - around.chars().count();
+        for (length, is_cut) in [(fits, false), (fits + 1, true)] {
+            let told = [message("asked", "you", "界".repeat(length))];
+            let said = telling(&secrets).of(&told, &[]).text;
+            assert_eq!(said.contains("Read the rest with"), is_cut, "{length}");
+            let given = said.matches('界').count();
+            assert_eq!(given == length, !is_cut, "{given} of {length}");
+            assert!(said.chars().count() <= MOST);
+        }
+    }
+
+    /// A run asked on a card that isn't its own is refused its comments, so
+    /// it isn't sent there for the rest.
+    #[tokio::test]
+    async fn only_a_run_of_the_card_is_told_how_to_read_the_rest() {
+        use crate::testing::{card, forged_with_factory, new_run};
+        use forge_store::messages::NewMessage;
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let made = host.write(1, |tx| {
+            card(tx)?;
+            let asked = runs::insert(tx, new_run("asked", "developer", "#1"))?;
+            for n in 0..12 {
+                let new = NewMessage {
+                    id: &format!("m{n}"),
+                    channel: "#1",
+                    author: "qa",
+                    author_kind: "bot",
+                    trust: "bot",
+                    text: &"界".repeat(12_000),
+                    run_id: None,
+                    reply: None,
+                    visibility: forge_core::chat::Visibility::All,
+                    approval: None,
+                };
+                messages::insert(tx, new)?;
+            }
+            let its_own = Run {
+                card: Some(1),
+                ..asked.clone()
+            };
+            let secrets = Redactor::default();
+            let told = |run: &Run| by_bots_since(tx.conn(), 1, run, &secrets);
+            Ok([told(&asked)?.text, told(&its_own)?.text])
+        });
+        let [asked, its_own] = made.await.expect("told");
+        for told in [&asked, &its_own] {
+            assert!(told.contains("oldest, which are too much to give you:"));
+            assert!(told.contains(CUT));
+        }
+        assert!(!asked.contains("read_card_comments"), "it's refused that");
+        assert!(its_own.contains("Read the omitted comments with read_card_comments"));
+        assert!(its_own.contains("Read the rest with read_card_comments"));
     }
 
     #[test]
