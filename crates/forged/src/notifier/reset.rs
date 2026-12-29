@@ -6,28 +6,35 @@
 //! (`limit_told.toml`): a run of the same reset that asks later, or after a
 //! restart, tells you nothing new.
 
+mod receipt;
+
 use crate::daemon::Daemon;
 use crate::platform::notify::Notice;
 use crate::runs;
 use forge_store::StoreError;
 use forge_store::runs::at_limit;
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use receipt::Receipt;
+use std::path::Path;
+use tokio_util::sync::CancellationToken;
 
-/// The file, in forged's folder.
-const FILE: &str = "limit_told.toml";
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LimitToldToml {
-    told_at_ms: i64,
-}
+/// A failing notification sink is tried at most once per five minutes for
+/// the same reset. A genuinely later reset needn't wait for this retry.
+const RETRY_AFTER_MS: i64 = 5 * 60_000;
 
 /// When you were last told of a reset.
 #[derive(Debug)]
 pub(super) struct Resets {
-    path: PathBuf,
-    told_at_ms: Option<i64>,
+    receipt: Receipt,
+    /// An attempted display is not a delivery receipt, including on disk.
+    failed: Option<Failed>,
+}
+
+/// Failed delivery of the resets selected at `from_ms`. Selection or the
+/// display itself may be slow, so the retry is timed from the failure.
+#[derive(Debug)]
+struct Failed {
+    from_ms: i64,
+    retry_at_ms: i64,
 }
 
 /// A run that asks whether it may go on.
@@ -42,30 +49,57 @@ impl Resets {
     /// Read `limit_told.toml` in `dir`. One that doesn't read costs you a
     /// second notification at most (said in the log).
     pub(super) fn open(dir: &Path) -> Self {
-        let path = dir.join(FILE);
-        let told_at_ms = match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str::<LimitToldToml>(&text)
-                .inspect_err(|e| tracing::warn!("limit_told.toml doesn't read: {e}"))
-                .ok()
-                .map(|file| file.told_at_ms),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                tracing::warn!("limit_told.toml can't be read: {e}");
-                None
-            }
-        };
-        Self { path, told_at_ms }
+        Self {
+            receipt: Receipt::open(dir),
+            failed: None,
+        }
     }
 
     /// Tell of the runs that ask, in every factory, if one of them is of a
     /// reset you weren't told of. With the switch on none is told of: what
     /// asks then is about to go on.
-    pub(super) async fn look(&mut self, daemon: &Daemon) -> Result<(), StoreError> {
-        let goes_on = daemon.after_limit.held().await;
-        if *goes_on {
-            return Ok(());
-        }
+    pub(super) async fn look(
+        &mut self,
+        daemon: &Daemon,
+        stop: &CancellationToken,
+    ) -> Result<(), StoreError> {
         let now_ms = daemon.now_ms();
+        let selecting = async {
+            let goes_on = daemon.after_limit.held().await;
+            let notice = if *goes_on {
+                None
+            } else {
+                self.select(daemon, now_ms).await?
+            };
+            Ok::<_, StoreError>((goes_on, notice))
+        };
+        // Only selection is cancellable. Once display starts, its receipt
+        // must finish while forged still holds the daemon lock.
+        let (_goes_on, notice) = tokio::select! {
+            biased;
+            () = stop.cancelled() => return Ok(()),
+            selected = selecting => selected?,
+        };
+        if let Some(notice) = notice.filter(|_| !stop.is_cancelled()) {
+            match daemon.cfg.notices.show(notice).await {
+                Ok(()) => {
+                    self.failed = None;
+                    self.receipt.told(now_ms).await;
+                }
+                Err(e) => {
+                    self.failed = Some(Failed {
+                        from_ms: now_ms,
+                        retry_at_ms: daemon.now_ms().saturating_add(RETRY_AFTER_MS),
+                    });
+                    tracing::warn!(error = %e, "a notification wasn't shown");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Choose the account-wide notice while holding the after-limit switch.
+    async fn select(&self, daemon: &Daemon, now_ms: i64) -> Result<Option<Notice>, StoreError> {
         let (mut asks, mut news) = (Vec::new(), false);
         for host in daemon.hosts() {
             let read = |c: &_| Ok((runs::asking(c)?, at_limit::waiting_for_reset(c)?));
@@ -75,10 +109,14 @@ impl Resets {
             let due = waiting.iter().any(|(_, over_at_ms)| *over_at_ms <= now_ms);
             let just_asked = asking.iter().any(|(run, _)| run.updated_at_ms > now_ms);
             if due || just_asked {
-                return Ok(());
+                return Ok(None);
             }
             for (run, told_from_ms) in asking {
-                news |= self.told_at_ms.is_none_or(|told| told < told_from_ms);
+                let untold = self.receipt.at_ms().is_none_or(|told| told < told_from_ms);
+                let retry = self.failed.as_ref().is_none_or(|failed| {
+                    failed.from_ms < told_from_ms || now_ms >= failed.retry_at_ms
+                });
+                news |= untold && retry;
                 asks.push(Asks {
                     factory: host.id.clone(),
                     bot: run.bot,
@@ -86,33 +124,8 @@ impl Resets {
                 });
             }
         }
-        if let Some(notice) = notice(&asks).filter(|_| news) {
-            if let Err(e) = daemon.cfg.notices.show(notice).await {
-                tracing::warn!(error = %e, "a notification wasn't shown");
-            }
-            self.told(now_ms).await;
-        }
-        Ok(())
+        Ok(notice(&asks).filter(|_| news))
     }
-
-    /// You were told at `now_ms`. If that can't be kept, it holds until
-    /// forged stops.
-    async fn told(&mut self, now_ms: i64) {
-        self.told_at_ms = Some(now_ms);
-        let path = self.path.clone();
-        let kept = tokio::task::spawn_blocking(move || write(&path, now_ms)).await;
-        if let Err(e) = kept.map_err(std::io::Error::other).flatten() {
-            tracing::error!(error = %e, "that you were told of a reset isn't kept");
-        }
-    }
-}
-
-/// Keep `told_at_ms` in `path`, written beside it and renamed over it.
-fn write(path: &Path, told_at_ms: i64) -> std::io::Result<()> {
-    let text = toml::to_string(&LimitToldToml { told_at_ms }).map_err(std::io::Error::other)?;
-    let next = path.with_extension("toml.tmp");
-    std::fs::write(&next, text)?;
-    std::fs::rename(&next, path)
 }
 
 /// One notification for all of `asks`, which are in the order of their
@@ -152,6 +165,7 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use tokio::sync::mpsc::UnboundedReceiver;
 
+    const FILE: &str = "limit_told.toml";
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     /// When the limit of these tests resets.
@@ -180,16 +194,7 @@ mod tests {
         async fn new() -> Self {
             let home = tempfile::tempdir().expect("a home");
             let clock = Arc::new(At(AtomicI64::new(RESET - HOUR)));
-            let (to, shown) = tokio::sync::mpsc::unbounded_channel();
-            let daemon = Daemon::start(DaemonConfig {
-                notices: Notices::Told(to),
-                here: Here {
-                    clock: Arc::clone(&clock) as Arc<dyn Clock>,
-                    ..Here::default()
-                },
-                ..config(home.path())
-            });
-            let daemon = daemon.await.expect("forged starts");
+            let (daemon, shown) = Self::start(home.path(), &clock).await;
             after_limit::switch(&daemon, false).await.expect("off");
             for id in [FACTORY, "zeta"] {
                 let factory = home.path().join(id);
@@ -198,6 +203,43 @@ mod tests {
                 forge_testkit::write(&factory, "forge.toml", &toml);
                 daemon.register(id, &factory).await.expect("registered");
             }
+            let resets = Resets::open(home.path());
+            Self {
+                home,
+                clock,
+                daemon,
+                shown,
+                resets,
+            }
+        }
+
+        async fn start(home: &Path, clock: &Arc<At>) -> (Arc<Daemon>, UnboundedReceiver<Notice>) {
+            let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+            let daemon = Daemon::start(DaemonConfig {
+                notices: Notices::Told(to),
+                here: Here {
+                    clock: Arc::clone(clock) as Arc<dyn Clock>,
+                    ..Here::default()
+                },
+                ..config(home)
+            })
+            .await
+            .expect("forged starts");
+            (daemon, shown)
+        }
+
+        /// Open the registered factories in a fresh, non-draining daemon.
+        async fn restarted(self) -> Self {
+            let Self {
+                home,
+                clock,
+                daemon,
+                ..
+            } = self;
+            daemon.drain(std::time::Duration::ZERO).await;
+            drop(daemon);
+            let (daemon, shown) = Self::start(home.path(), &clock).await;
+            assert!(!daemon.is_draining(), "a fresh daemon");
             let resets = Resets::open(home.path());
             Self {
                 home,
@@ -253,7 +295,10 @@ mod tests {
 
         /// What a look has you told.
         async fn told(&mut self) -> Option<Notice> {
-            self.resets.look(&self.daemon).await.expect("looked");
+            self.resets
+                .look(&self.daemon, &CancellationToken::new())
+                .await
+                .expect("looked");
             let notice = self.shown.try_recv().ok();
             assert!(self.shown.try_recv().is_err(), "one at most");
             notice
@@ -322,7 +367,7 @@ mod tests {
         mac.stops(late, RESET + MINUTE, RESET).await;
         mac.asks(late, RESET).await;
         assert_eq!(mac.told().await, None, "of the same reset");
-        mac.resets = Resets::open(mac.home.path());
+        mac = mac.restarted().await;
         assert_eq!(mac.told().await, None, "after a restart");
 
         let (next, after) = ((FACTORY, "next"), RESET + 5 * HOUR);
@@ -330,6 +375,232 @@ mod tests {
         mac.is_at(after + MINUTE);
         mac.asks(next, after).await;
         assert!(mac.told().await.is_some(), "of the next one");
+    }
+
+    /// A read queued behind another store operation must not hold shutdown
+    /// open, display in either factory, or consume either factory's asks.
+    #[tokio::test]
+    async fn draining_cancels_selection_without_consuming_either_factorys_asks() {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let mut mac = Mac::new().await;
+        for factory in [FACTORY, "zeta"] {
+            mac.host(factory)
+                .write(RESET, |tx| {
+                    forge_store::approvals::ask_done(
+                        tx,
+                        forge_core::approval::DoneAsk {
+                            card: 1,
+                            version: 1,
+                            title: "Finished".into(),
+                            workflow: None,
+                            said: None,
+                            tainted: false,
+                            edited: Vec::new(),
+                            branch: None,
+                            after: forge_core::approval::AfterDone::default(),
+                            changed: None,
+                            agreed: None,
+                            missed: None,
+                        },
+                        None,
+                    )
+                    .map(drop)
+                })
+                .await
+                .expect("an ask in each factory");
+        }
+        let first = mac.host(FACTORY);
+        let (entered, blocked) = tokio::sync::oneshot::channel();
+        let (release, until) = std::sync::mpsc::channel();
+        let held = Arc::clone(&first);
+        let read = tokio::spawn(async move {
+            held.store
+                .read(move |_| {
+                    entered.send(()).expect("the test waits for selection");
+                    let _ = until.recv();
+                    Ok(())
+                })
+                .await
+        });
+        blocked.await.expect("the first store is held");
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut cycle = std::pin::pin!(crate::notifier::tell(&mac.daemon, &stop, &mut mac.resets));
+        poll_fn(|cx| {
+            assert!(cycle.as_mut().poll(cx).is_pending(), "selection is blocked");
+            Poll::Ready(())
+        })
+        .await;
+        stop.cancel();
+        mac.daemon.drain(std::time::Duration::ZERO).await;
+        poll_fn(|cx| {
+            assert!(
+                cycle.as_mut().poll(cx).is_ready(),
+                "selection must finish without releasing the store"
+            );
+            Poll::Ready(())
+        })
+        .await;
+        release.send(()).expect("free the store");
+        read.await.expect("reader joined").expect("read finished");
+        assert!(
+            mac.shown.try_recv().is_err(),
+            "no new display after draining"
+        );
+        for factory in [FACTORY, "zeta"] {
+            let offset = mac
+                .daemon
+                .host(factory)
+                .expect("factory")
+                .store
+                .read(|c| forge_store::events::offset(c, crate::notifier::CONSUMER))
+                .await
+                .expect("offset");
+            assert_eq!(offset, 0, "{factory}'s skipped asks are not consumed");
+        }
+    }
+
+    #[tokio::test]
+    async fn draining_cancels_reset_selection_and_releases_the_switch() {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let mut mac = Mac::new().await;
+        for run in [(FACTORY, "a"), ("zeta", "b")] {
+            mac.stops(run, RESET - HOUR, RESET).await;
+            mac.is_at(RESET + MINUTE);
+            mac.asks(run, RESET).await;
+        }
+        let first = mac.host(FACTORY);
+        let second = mac.host("zeta");
+        let (entered, blocked) = tokio::sync::oneshot::channel();
+        let (release, until) = std::sync::mpsc::channel();
+        let held = Arc::clone(&second);
+        let read = tokio::spawn(async move {
+            held.store
+                .read(move |_| {
+                    entered.send(()).expect("the test waits for selection");
+                    let _ = until.recv();
+                    Ok(())
+                })
+                .await
+        });
+        blocked.await.expect("the second store is held");
+        let stop = CancellationToken::new();
+        {
+            let mut look = std::pin::pin!(mac.resets.look(&mac.daemon, &stop));
+            poll_fn(|cx| {
+                assert!(look.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            first
+                .store
+                .read(|_| Ok(()))
+                .await
+                .expect("first selection finished");
+            poll_fn(|cx| {
+                assert!(
+                    look.as_mut().poll(cx).is_pending(),
+                    "blocked on the second factory"
+                );
+                Poll::Ready(())
+            })
+            .await;
+            stop.cancel();
+            mac.daemon.drain(std::time::Duration::ZERO).await;
+            poll_fn(|cx| {
+                assert!(
+                    matches!(look.as_mut().poll(cx), Poll::Ready(Ok(()))),
+                    "cancelled before the second factory is free"
+                );
+                Poll::Ready(())
+            })
+            .await;
+        };
+        assert!(
+            !mac.daemon.after_limit.goes_on().await,
+            "the switch was released"
+        );
+        release.send(()).expect("free the store");
+        read.await.expect("reader joined").expect("read finished");
+        assert!(
+            mac.shown.try_recv().is_err(),
+            "no reset display after draining"
+        );
+        assert!(
+            !mac.home.path().join(FILE).exists(),
+            "no receipt for a skipped reset"
+        );
+    }
+
+    /// Probe the receipt future after stopping starts: abort-and-join would
+    /// close the probe, even if a detached blocking write could finish later.
+    #[tokio::test]
+    async fn a_clean_restart_waits_for_the_displayed_resets_receipt() {
+        let mut mac = Mac::new().await;
+        for run in [(FACTORY, "a"), ("zeta", "b")] {
+            mac.stops(run, RESET - HOUR, RESET).await;
+            mac.is_at(RESET + MINUTE);
+            mac.asks(run, RESET).await;
+        }
+        let mut resets = Resets::open(mac.home.path());
+        let barrier = resets.receipt.hold();
+        let stop = CancellationToken::new();
+        let work = tokio::spawn(crate::notifier::keep_telling(
+            Arc::clone(&mac.daemon),
+            stop.clone(),
+            resets,
+        ));
+        let telling = crate::notifier::Telling { stop, work };
+        assert_eq!(
+            mac.shown.recv().await,
+            Some(says(
+                "test-factory, zeta",
+                "May 2 runs go on? Open Forge to answer."
+            ))
+        );
+        barrier
+            .waiting
+            .await
+            .expect("the displayed receipt is held");
+        telling.cancel();
+        mac.daemon.drain(std::time::Duration::ZERO).await;
+        let mut stopping = std::pin::pin!(telling.stop());
+        let (reply, alive) = tokio::sync::oneshot::channel();
+        barrier
+            .probe
+            .send(reply)
+            .expect("the receipt hasn't been cancelled");
+        tokio::select! {
+            biased;
+            () = &mut stopping => panic!("shutdown abandoned the receipt"),
+            result = alive => result.expect("the receipt is still alive after stopping starts"),
+        }
+        assert_eq!(
+            Receipt::open(mac.home.path()).at_ms(),
+            None,
+            "not yet written"
+        );
+        barrier
+            .release
+            .send(())
+            .expect("let the receipt be written");
+        stopping.await;
+        assert_eq!(
+            Receipt::open(mac.home.path()).at_ms(),
+            Some(RESET + MINUTE),
+            "kept before shutdown finishes"
+        );
+        mac = mac.restarted().await;
+        assert_eq!(mac.told().await, None, "you were told before");
+
+        let after = RESET + 5 * HOUR;
+        mac.stops((FACTORY, "next"), RESET + HOUR, after).await;
+        mac.is_at(after + MINUTE);
+        mac.asks((FACTORY, "next"), after).await;
+        assert!(mac.told().await.is_some(), "a genuine later reset");
     }
 
     #[tokio::test]
@@ -451,7 +722,8 @@ mod tests {
         .await;
         blocked.await.expect("the second factory's store is held");
 
-        let mut look = std::pin::pin!(mac.resets.look(&daemon));
+        let stop = CancellationToken::new();
+        let mut look = std::pin::pin!(mac.resets.look(&daemon, &stop));
         poll_fn(|cx| {
             assert!(look.as_mut().poll(cx).is_pending());
             Poll::Ready(())
@@ -511,13 +783,157 @@ mod tests {
         assert_eq!(mac.told().await, None);
     }
 
-    /// Telling you twice is better than not at all.
-    #[test]
-    fn a_file_that_doesnt_read_tells_you_again() {
-        let dir = tempfile::tempdir().expect("a folder");
-        for broken in ["", "told_at_ms = \"noon\"", "[[["] {
-            std::fs::write(dir.path().join(FILE), broken).expect("written");
-            assert_eq!(Resets::open(dir.path()).told_at_ms, None, "{broken}");
+    #[tokio::test]
+    async fn a_failed_display_isnt_recorded_and_can_be_shown_later() {
+        let mut mac = Mac::new().await;
+        let run = (FACTORY, "a");
+        mac.stops(run, RESET - HOUR, RESET).await;
+        mac.is_at(RESET + MINUTE);
+        mac.asks(run, RESET).await;
+        mac.shown.close();
+        assert_eq!(mac.told().await, None, "the sink refused it");
+        assert_eq!(mac.resets.receipt.at_ms(), None, "not delivered");
+        assert_eq!(Resets::open(mac.home.path()).receipt.at_ms(), None);
+        assert!(!mac.home.path().join(FILE).exists(), "no premature receipt");
+
+        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+        Arc::get_mut(&mut mac.daemon)
+            .expect("only the test owns forged")
+            .cfg
+            .notices = Notices::Told(to);
+        mac.shown = shown;
+        for ms in [
+            RESET + MINUTE,
+            RESET + MINUTE + 5_000,
+            RESET + 6 * MINUTE - 1,
+        ] {
+            mac.is_at(ms);
+            assert_eq!(mac.told().await, None, "no retry before five minutes");
+        }
+        mac.is_at(RESET + 6 * MINUTE);
+        mac.shown.close();
+        assert_eq!(mac.told().await, None, "the retry also fails");
+        assert_eq!(
+            Resets::open(mac.home.path()).receipt.at_ms(),
+            None,
+            "still no successful receipt"
+        );
+        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+        Arc::get_mut(&mut mac.daemon)
+            .expect("test owns forged")
+            .cfg
+            .notices = Notices::Told(to);
+        mac.shown = shown;
+        mac.is_at(RESET + 6 * MINUTE + 5_000);
+        assert_eq!(mac.told().await, None, "the second failure backs off too");
+        mac.is_at(RESET + 11 * MINUTE);
+        assert!(
+            mac.told().await.is_some(),
+            "shown after recovery and backoff"
+        );
+        mac = mac.restarted().await;
+        assert_eq!(mac.told().await, None, "now delivered");
+    }
+
+    #[tokio::test]
+    async fn a_failed_display_backs_off_from_failure_not_the_start_of_selection() {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let mut mac = Mac::new().await;
+        mac.stops((FACTORY, "a"), RESET - HOUR, RESET).await;
+        mac.is_at(RESET + MINUTE);
+        mac.asks((FACTORY, "a"), RESET).await;
+        mac.shown.close();
+        {
+            let switch = mac.daemon.after_limit.held().await;
+            let stop = CancellationToken::new();
+            let mut look = std::pin::pin!(mac.resets.look(&mac.daemon, &stop));
+            poll_fn(|cx| {
+                assert!(
+                    look.as_mut().poll(cx).is_pending(),
+                    "selection waits for the switch"
+                );
+                Poll::Ready(())
+            })
+            .await;
+            mac.clock.0.store(RESET + 6 * MINUTE, Ordering::SeqCst);
+            drop(switch);
+            look.await.expect("the display failed after slow selection");
+        };
+        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+        Arc::get_mut(&mut mac.daemon)
+            .expect("test owns forged")
+            .cfg
+            .notices = Notices::Told(to);
+        mac.shown = shown;
+        assert_eq!(mac.told().await, None, "not immediately after failure");
+        mac.is_at(RESET + 11 * MINUTE);
+        assert!(mac.told().await.is_some(), "five minutes after the failure");
+    }
+
+    #[tokio::test]
+    async fn a_failed_display_doesnt_delay_a_genuine_later_reset() {
+        let mut mac = Mac::new().await;
+        mac.stops((FACTORY, "a"), RESET - HOUR, RESET).await;
+        mac.is_at(RESET + MINUTE);
+        mac.asks((FACTORY, "a"), RESET).await;
+        mac.shown.close();
+        assert_eq!(mac.told().await, None, "first display failed");
+
+        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+        Arc::get_mut(&mut mac.daemon)
+            .expect("test owns forged")
+            .cfg
+            .notices = Notices::Told(to);
+        mac.shown = shown;
+        let after = RESET + 2 * MINUTE;
+        mac.stops(("zeta", "next"), RESET + MINUTE, after).await;
+        mac.is_at(after + MINUTE);
+        mac.asks(("zeta", "next"), after).await;
+        assert_eq!(
+            mac.told().await,
+            Some(says(
+                "test-factory, zeta",
+                "May 2 runs go on? Open Forge to answer."
+            )),
+            "a new reset bypasses the previous failure's backoff"
+        );
+        mac.is_at(RESET + 11 * MINUTE);
+        assert_eq!(
+            mac.told().await,
+            None,
+            "success clears the failed attempt, not its receipt"
+        );
+    }
+
+    /// A write or rename failure cannot undo display. Suppress duplicates
+    /// in memory, but prefer another notice on restart to losing one.
+    #[tokio::test]
+    async fn a_failed_receipt_holds_until_restart_and_doesnt_hide_the_next_reset() {
+        for blocked in [FILE, "limit_told.toml.tmp"] {
+            let mut mac = Mac::new().await;
+            let run = (FACTORY, "a");
+            mac.stops(run, RESET - HOUR, RESET).await;
+            mac.is_at(RESET + MINUTE);
+            mac.asks(run, RESET).await;
+            let path = mac.home.path().join(blocked);
+            std::fs::create_dir(&path).expect("block writing or renaming the receipt");
+            assert!(mac.told().await.is_some(), "display despite {blocked}");
+            assert_eq!(mac.told().await, None, "once while forged is running");
+            assert_eq!(Resets::open(mac.home.path()).receipt.at_ms(), None);
+
+            std::fs::remove_dir(path).expect("the receipt can be written again");
+            mac = mac.restarted().await;
+            assert!(mac.told().await.is_some(), "restart without a receipt");
+            mac = mac.restarted().await;
+            assert_eq!(mac.told().await, None, "now kept");
+
+            let after = RESET + 5 * HOUR;
+            mac.stops(("zeta", "next"), RESET + HOUR, after).await;
+            mac.is_at(after + MINUTE);
+            mac.asks(("zeta", "next"), after).await;
+            assert!(mac.told().await.is_some(), "a genuine later reset");
         }
     }
 }
