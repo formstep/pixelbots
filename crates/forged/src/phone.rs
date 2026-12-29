@@ -13,6 +13,7 @@ mod paired;
 mod pairing;
 mod pass;
 mod serving;
+mod starting;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -23,7 +24,8 @@ use forge_proto::{
 };
 use pairing::{AttemptId, NotOpen};
 use serving::Within;
-use state::{Progress, Shared, Start, State, WontStart};
+use starting::{Start, WontStart};
+use state::{Progress, Shared, State};
 use std::sync::Arc;
 use tokio::sync::{oneshot, watch};
 

@@ -10,18 +10,19 @@
 use super::away::Away;
 use super::keys::{self, Keys};
 use super::paired::{Paired, Refused};
-use super::pairing::{Answer, AttemptId, NotOpen, NotStarted, Over, Pairing, Step, Who};
+use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
 use super::pass;
-use crate::platform::secrets::{Store, StoreError};
+use super::starting::{Begun, Start, Way, WontStart};
+use crate::platform::secrets::Store;
 use forge_core::Clock;
 use forge_phone::keys::{KeyError, PublicKey, Signs as _};
-use forge_phone::pairing::{NoRandomness, PairingCode, PairingSecret};
-use forge_phone::relay::{Id, Pass, RelayAddress, place_id};
+use forge_phone::pairing::{PairingCode, PairingSecret};
+use forge_phone::relay::{Id, RelayAddress, place_id};
 use forge_proto::phone::{HelloResult, MIN_PHONE_VERSION, PHONE_VERSION};
 use forge_proto::{PhonePairAsks, Response};
 use jiff::{SignedDuration, Timestamp};
 use std::sync::{Arc, Mutex};
-use tokio::sync::{Notify, oneshot, watch};
+use tokio::sync::{Notify, watch};
 
 /// How soon removing a phone that didn't come back is tried again.
 const TRIED_AGAIN: SignedDuration = SignedDuration::from_secs(1);
@@ -92,86 +93,6 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
             // The runtime is stopping, and this with it.
             Err(_) => std::future::pending().await,
         },
-    }
-}
-
-/// What opens this Mac's place at a relay, and proves it to a phone there.
-#[derive(Clone)]
-pub(super) struct Way {
-    pub(super) relay: RelayAddress,
-    pub(super) pass: Pass,
-    pub(super) keys: Keys,
-}
-
-/// The same place, opened with the same pass.
-impl PartialEq for Way {
-    fn eq(&self, other: &Self) -> bool {
-        let of = |way: &Self| (way.relay.clone(), way.pass, way.keys.place);
-        of(self) == of(other)
-    }
-}
-
-/// A pairing somebody wants to start.
-pub(super) struct Start {
-    pub(super) relay: RelayAddress,
-    /// The pass that was typed for it. `None`: the one that's kept.
-    pub(super) typed: Option<Pass>,
-    pub(super) done: oneshot::Sender<Result<Begun, WontStart>>,
-}
-
-impl Start {
-    fn refuse(self, why: WontStart) {
-        // Who asked may have gone.
-        let _ = self.done.send(Err(why));
-    }
-}
-
-/// An open pairing, for whoever started it.
-pub(super) struct Begun {
-    pub(super) id: AttemptId,
-    pub(super) code: PairingCode,
-    pub(super) until: Timestamp,
-}
-
-/// Why no pairing was started.
-#[derive(Debug, thiserror::Error)]
-pub(super) enum WontStart {
-    #[error("no relay yet; name one with forge phone pair --relay <address>")]
-    NoRelay,
-    #[error(transparent)]
-    NoRoom(#[from] Refused),
-    #[error("{0} takes a Mac by its pass, and none is kept for it here")]
-    NeedsPass(RelayAddress),
-    #[error("{0} refused the pass that's kept for it")]
-    KeptPassRefused(RelayAddress),
-    #[error("{0} refused the pass")]
-    PassRefused(RelayAddress),
-    /// With what went wrong, in the link's words.
-    #[error("{0} doesn't answer as a relay: {1}")]
-    NoAnswer(RelayAddress, String),
-    #[error(transparent)]
-    Keys(#[from] keys::Unusable),
-    #[error(transparent)]
-    Pass(#[from] pass::Unusable),
-    #[error(transparent)]
-    Store(#[from] StoreError),
-    #[error("the phone that didn't come back can't be removed yet; try again")]
-    StillThere,
-    #[error(transparent)]
-    NoRandomness(#[from] NoRandomness),
-    #[error(transparent)]
-    NoId(#[from] KeyError),
-    #[error("a pairing is still open; try again")]
-    StillOpen,
-}
-
-impl From<NotStarted> for WontStart {
-    fn from(why: NotStarted) -> Self {
-        match why {
-            // Its id is for forged alone.
-            NotStarted::Open(_) => Self::StillOpen,
-            NotStarted::NoRoom(why) => Self::NoRoom(why),
-        }
     }
 }
 

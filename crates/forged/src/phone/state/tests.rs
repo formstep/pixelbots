@@ -3,7 +3,7 @@
 use super::*;
 use crate::phone::tests::with_phones;
 use forge_phone::keys::MacKey;
-use forge_phone::relay::{Hex, PlaceKey};
+use forge_phone::relay::{Hex, Pass, PlaceKey};
 use serde_json::json;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt as _;
@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
+use tokio::sync::oneshot;
 
 /// A clock that stands still, and tells when it's read.
 #[derive(Debug)]

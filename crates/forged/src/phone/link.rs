@@ -6,7 +6,8 @@
 //! [`State`]; this does it.
 
 use super::serving::{Said, Served, Within};
-use super::state::{Expected, Look, Shared, Start, State, Way, WontStart};
+use super::starting::{Start, Way, WontStart};
+use super::state::{Expected, Look, Shared, State};
 use crate::daemon::Daemon;
 use crate::platform::notify::Notice;
 use forge_phone::link::{FromRelay, LinkError, MacLink, Outbox};
