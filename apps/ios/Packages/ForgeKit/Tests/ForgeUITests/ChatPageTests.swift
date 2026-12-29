@@ -63,6 +63,21 @@ struct ChatPageTests {
         }
     }
 
+    /// SwiftUI holds the top of the group you read. Rows that came into it
+    /// from above would push yours down.
+    @Test func aPrependNeverFillsAGroupThatIsThereAlready() {
+        let day = ChatRow(line: .day("Today"))
+        let initial = (51...62).map { row("m\($0)", height: 3) }
+        let older = (1...50).map { row("m\($0)", height: 3) }
+        let before = ChatPage.all(([day] + initial)[...], starts: ["m51"])
+        #expect(before.map { $0.rows.count } == [1, 4, 8], "the day moves up with what comes before")
+        let after = ChatPage.all(([day] + older + initial)[...], starts: ["m1", "m51"])
+        #expect(after.suffix(2).map { $0.rows.map(\.id) } == before.suffix(2).map { $0.rows.map(\.id) })
+        #expect(after.suffix(2).map(\.id) == before.suffix(2).map(\.id))
+        #expect(Set(after.map(\.id)).count == after.count)
+        #expect(after.flatMap(\.rows).map(\.id) == ([day] + older + initial).map(\.id))
+    }
+
     private func row(_ id: String, height: Int) -> ChatRow {
         ChatRow(line: .yours(MessageInfo(
             seq: 0, id: id, author: "you", authorKind: .known(.you),

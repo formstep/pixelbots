@@ -47,6 +47,26 @@ struct ChatScrollTests {
         #expect(scroll.follows)
     }
 
+    /// The guessed height of the whole can change in the same step, and the
+    /// offset with it.
+    @Test func theRowsTellWhichWayAFingerMovesThem() {
+        let scroll = ChatScroll()
+        let row = { (y: CGFloat) in CGRect(x: 0, y: y, width: 400, height: 40) }
+        scroll.laysOut(ChatOrder(rows: ["a"]))
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.measures("a", frame: row(300))
+        scroll.moves(.interacting, in: geometry(at: 200), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 600, high: 1_600), startsAtTop: false)
+        scroll.measures("a", frame: row(220))
+        #expect(!scroll.showsPrevious)
+        scroll.measures("a", frame: row(240))
+        #expect(scroll.showsPrevious)
+        scroll.moves(.idle, in: geometry(at: 580, high: 1_600), startsAtTop: false)
+        scroll.measures("a", frame: row(200))
+        #expect(scroll.showsPrevious, "nobody moved it")
+    }
+
     @Test func aCardThatStartsAtItsDescriptionDoesNotJumpToItsEnd() {
         let scroll = ChatScroll()
         scroll.stands(geometry(at: 0), startsAtTop: true)
@@ -58,9 +78,9 @@ struct ChatScrollTests {
         #expect(scroll.faded == 1)
     }
 
-    private func geometry(at y: CGFloat) -> ScrollGeometry {
+    private func geometry(at y: CGFloat, high: CGFloat = 1_200) -> ScrollGeometry {
         ScrollGeometry(
-            contentOffset: CGPoint(x: 0, y: y), contentSize: CGSize(width: 400, height: 1_200),
+            contentOffset: CGPoint(x: 0, y: y), contentSize: CGSize(width: 400, height: high),
             contentInsets: .init(), containerSize: CGSize(width: 400, height: 600))
     }
 }

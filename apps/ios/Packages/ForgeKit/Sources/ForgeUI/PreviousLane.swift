@@ -5,12 +5,9 @@ import SwiftUI
 struct PreviousLane: View {
     let state: PreviousMessage.State
     let showsButton: Bool
-    let isReadable: Bool
     let canFind: Bool
     let isAway: Bool
     let find: () -> Void
-
-    @Environment(\.measures) private var measures
 
     var body: some View {
         VStack(spacing: Space.s) {
@@ -18,19 +15,14 @@ struct PreviousLane: View {
             case .failed(let words):
                 FailureLine(words: words, retryLabel: "Try finding your previous message again", retry: find)
             case .none:
-                note("No earlier message of yours here.")
-            case .more(let count):
-                Text("None in \(count.formatted(.number.locale(Forges.english))) older messages.")
-                    .type(.footnote)
-                    .foregroundStyle(Paint.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                note
+            case .more:
+                note
                 jump("Look further back", label: "Look further back for a message you wrote")
                     .disabled(!canFind)
             case .idle, .looking:
                 jump(state == .looking ? "Looking…" : "Previous message", label: "To your previous message")
-                    .opacity(isReadable && showsButton ? 1 : 0)
-                    .allowsHitTesting(isReadable && showsButton)
-                    .accessibilityHidden(!isReadable || !showsButton)
+                    .shown(showsButton)
                     .disabled(state == .looking || !canFind)
             }
         }
@@ -38,8 +30,8 @@ struct PreviousLane: View {
         .padding(.bottom, Space.m)
     }
 
-    private func note(_ words: LocalizedStringKey) -> some View {
-        Text(words)
+    private var note: some View {
+        Text(verbatim: state.words ?? "")
             .type(.footnote)
             .foregroundStyle(Paint.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -67,7 +59,7 @@ struct PreviousLane: View {
             .background(Paint.raised, in: .capsule)
             .contentShape(.capsule)
         }
-        .buttonStyle(AsDrawn())
+        .buttonStyle(FaintWhenOff())
         .accessibilityLabel(label)
         .accessibilityHint(isAway && !canFind ? "Connect to look further back" : "Shows the earlier message you wrote")
     }

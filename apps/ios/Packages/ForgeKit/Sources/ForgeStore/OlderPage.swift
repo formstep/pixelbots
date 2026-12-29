@@ -3,7 +3,6 @@
 public enum OlderPage: Equatable, Sendable {
     case read(Int)
     case ended
-    case busy
     case failed(String)
     case cancelled
 }

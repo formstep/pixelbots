@@ -160,8 +160,13 @@ struct PreviousPictures {
         let prompt = try #require(heard.first { $0.role == "AXTextField" })
         #expect(up.frame.minY >= Stage.bar + setting.head - Stage.statusBar)
         #expect(up.frame.width >= Space.tap && up.frame.height >= Space.tap)
-        #expect(down.frame.maxY <= prompt.frame.minY - Space.m)
-        try stage.picture().keep("previous-landed-\(setting.name)")
+        // The prompt's outline stands over its first line of words.
+        let outline = prompt.frame.minY - Fixed.promptWords - (Fixed.prompt - Space.tap) / 2
+        #expect(abs(outline - down.frame.maxY - Space.m) < 1, "\(down.frame) over \(outline)")
+        let picture = try stage.picture()
+        let foot = CGRect(x: down.frame.minX, y: down.frame.midY + Space.xs, width: Space.tap, height: Space.s)
+        #expect(picture.has(.text, in: foot, setting.scheme), "the arrow's lower half isn't faded")
+        try picture.keep("previous-landed-\(setting.name)")
         down.press()
         let newest = try await stage.heard()
         #expect(!newest.contains { ["To your previous message", "To the newest message"].contains($0.label) })
@@ -182,6 +187,94 @@ struct PreviousPictures {
         let newest = try await stage.heard()
         #expect(!newest.contains { ["To your previous message", "To the newest message"].contains($0.label) })
         #expect(newest.contains { $0.label == "Message 100." })
+    }
+
+    @Test func aCardsHeadGoesToTheTopAfterAJumpNearIt() async throws {
+        let demo = try await Demo(link: HistoryLink(total: 20, yours: [2], channel: "#83"))
+        let stage = try await stage(demo.session, place: .card(83))
+        try await stage.scrollUp(by: 300)
+        try await expectJump(stage, to: 2)
+        let heard = try await stage.heard()
+        let head = try #require(
+            heard.first { $0.role == "AXButton" && $0.label.contains("Semicolons, not commas") },
+            "\(heard.map { ($0.role, $0.label) })")
+        head.press()
+        let top = try await stage.heard()
+        let first = try #require(top.first { $0.label == "Message 1." })
+        let asks = try #require(top.first { $0.label.hasPrefix("The export writes semicolons between") })
+        #expect(asks.frame.minY > head.frame.maxY && asks.frame.maxY < first.frame.minY)
+    }
+
+    @Test func aScrollThatIsNoFingersStaysAfterAJump() async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 300)
+        try await expectJump(stage, to: 75)
+        let before = try #require(try await stage.heard().first { $0.label == "Message 80." })
+        // VoiceOver and the system move the list without a live scroll.
+        #expect(abs(try await stage.scroll(by: 120) - 120) < 1)
+        let after = try #require(try await stage.heard().first { $0.label == "Message 80." })
+        #expect(abs(before.frame.minY - after.frame.minY - 120) < 1)
+    }
+
+    @Test func draggingUpAfterALandingNearTheTopReadsWhatIsBefore() async throws {
+        let link = HistoryLink(total: 100, yours: [51])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 300)
+        try await expectJump(stage, to: 51)
+        #expect(link.older.isEmpty)
+        let before = try #require(try await stage.heard().first { $0.label == "Message 53." })
+        try await stage.scrollUp(by: 20)
+        #expect(link.older.first?.before == 51)
+        // The day moved up to the older ones. The message it stood over is at
+        // the top, so what you read moved by less than that line.
+        let heard = try await stage.heard()
+        let after = try #require(
+            heard.first { $0.label == before.label }, "\(heard.map { ($0.label, $0.frame.minY) })")
+        #expect(abs(after.frame.minY - before.frame.minY) < 1, "\(before.frame) \(after.frame)")
+    }
+
+    @Test func aCardThatFitsReadsItsOlderMessages() async throws {
+        // What an ended run wrote on its way is one reply with a fold.
+        let link = HistoryLink(total: 60, yours: [5], channel: "#79", run: "01JFW6ZK3T0000000000000141")
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, place: .card(79))
+        let heard = try await stage.heard()
+        #expect(link.older.map(\.before) == [11])
+        #expect(heard.contains { $0.label.contains("Message 5.") }, "\(heard.map(\.label))")
+        #expect(heard.contains { $0.label == "Message 60." })
+    }
+
+    @Test func aSearchThatFindsNothingLeavesWhatYouReadInItsPlace() async throws {
+        let demo = try await Demo(link: HistoryLink(total: 80, yours: []))
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 300)
+        let browsing = try await stage.heard()
+        let read = try #require(browsing.first { $0.label == "Message 72." }, "\(browsing.map(\.label))")
+        try #require(browsing.first { $0.label == "To your previous message" }).press()
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "No earlier message of yours here." })
+        let stayed = try #require(heard.first { $0.label == read.label })
+        #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
+    }
+
+    @Test(arguments: [Setting.dark, .light])
+    func theCapsuleIsFaintWhileItLooks(_ setting: Setting) async throws {
+        let link = HistoryLink(total: 100, yours: [35])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session, setting)
+        try await stage.scrollUp(by: 300)
+        let ready = try #require(try await stage.heard().first { $0.label == "To your previous message" })
+        #expect(try stage.picture().has(.text, in: ready.frame, setting.scheme))
+        link.hold()
+        ready.press()
+        let looking = try #require(try await stage.heard().first { $0.label == "To your previous message" })
+        #expect(!looking.isOn)
+        let picture = try stage.picture()
+        #expect(!picture.has(.text, in: looking.frame, setting.scheme), "off is 40%")
+        try picture.keep("previous-looking-\(setting.name)")
+        link.release()
     }
 
     private func expectJump(_ stage: Stage, to number: Int) async throws {

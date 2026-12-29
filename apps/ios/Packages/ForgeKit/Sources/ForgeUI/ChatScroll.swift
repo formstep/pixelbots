@@ -12,6 +12,14 @@ final class ChatScroll {
     /// The first row of those laid out whole. Keep the same group while the
     /// chat is open, even when new rows arrive before or after it.
     var opensWith: ChatRow.ID?
+    /// The rows that each began the chat, under the day.
+    @ObservationIgnored private var starts: Set<ChatRow.ID> = []
+
+    /// Those there have been, with the one there is now.
+    func starts(with rows: [ChatRow]) -> Set<ChatRow.ID> {
+        if let first = rows.first(where: { !$0.line.isDay }) { starts.insert(first.id) }
+        return starts
+    }
 
     /// Until you scroll up, and again once you're back at the newest line.
     private(set) var follows = true
@@ -22,51 +30,87 @@ final class ChatScroll {
     private var isManual = false
     private(set) var browses = false
     private(set) var showsPrevious = false
-    private(set) var firstVisible: String?
-    private(set) var startsAbove = false
+    private(set) var firstVisible: VisibleRow?
+    /// Whether every message is in view, as they're laid out and not as
+    /// they're guessed: nobody can scroll back in such a chat.
+    private(set) var fits = false
+    /// Told after a row was measured, by its id, and after anything else that
+    /// changes where the rows stand. A jump finishes with it.
+    @ObservationIgnored var onMeasure: ((String?) -> Void)?
     @ObservationIgnored private var frames: [String: CGRect] = [:]
+    /// None before there are any lines to lay out.
+    @ObservationIgnored private var rows: [String]?
+    @ObservationIgnored private var began: String?
     @ObservationIgnored private var ranks: [String: Int] = [:]
     @ObservationIgnored private var geometry: ScrollGeometry?
     @ObservationIgnored private var viewport: CGRect?
 
     func viewport(_ frame: CGRect) {
         viewport = frame
-        locateFirst()
+        locate()
+        onMeasure?(nil)
     }
 
-    /// Rows report their frames in the scroll view's own coordinates, so
-    /// top chrome and a partial first message are both measured, not guessed.
+    /// The frames of the rows and of the viewport are all on the screen, so
+    /// what stands over them and a message that starts above are both
+    /// measured, not guessed.
     func measures(_ id: String, frame: CGRect?) {
-        // A disappearing or replaced row may report late. Only the current
-        // order can contribute a frame, and disappearance drops it at once.
-        let kept = ranks[id] == nil ? nil : frame
-        guard frames[id] != kept else { return }
-        frames[id] = kept
-        locateFirst()
+        // A row may report before the order it's in is known, and then never
+        // again. So it's kept, and only those in the order count.
+        let before = frames[id]
+        guard before != frame else { return }
+        frames[id] = frame
+        // The rows tell which way a finger moves them. The scroll's offset
+        // doesn't, as it changes with the guessed heights too.
+        if isManual, let before, let frame, abs(frame.minY - before.minY) > Space.hair {
+            let goesBack = frame.minY > before.minY
+            if showsPrevious != goesBack { showsPrevious = goesBack }
+        }
+        locate()
+        onMeasure?(id)
     }
 
     /// Rebuild rank only when reading order changes, not during scrolling.
-    func laysOut(_ rows: [String]) {
-        ranks = Dictionary(rows.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
-        frames = frames.filter { ranks[$0.key] != nil }
-        locateFirst()
+    func laysOut(_ order: ChatOrder) {
+        let under = began != order.began && seesDayOverBeginning ? began : nil
+        (rows, began) = (order.rows, order.began)
+        ranks = Dictionary(
+            order.rows.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+        locate()
+        // SwiftUI holds the first thing in view. That's the day, which older
+        // messages take along to the top: the one it stood over is held.
+        if !follows, let group = under.flatMap({ order.groups[$0] }) {
+            position = ScrollPosition(id: group, anchor: .top)
+        }
     }
 
-    private func locateFirst() {
-        guard let geometry else { return }
-        // Rows and the proposed viewport are measured in the same global
-        // space. containerSize already excludes both insets; it is not the
-        // full screen's height.
-        let top = viewport?.minY ?? geometry.contentInsets.top
-        let bottom = top + (viewport?.height ?? geometry.containerSize.height)
-        // The work of one geometry callback depends only on tracked
-        // frames, never on how many older pages have been loaded.
-        let first = frames.lazy.filter { _, frame in
-            frame.maxY > top && frame.minY < bottom
-        }.min { ranks[$0.key, default: .max] < ranks[$1.key, default: .max] }?.key
-        if firstVisible != first { firstVisible = first }
-        let above = first.flatMap { frames[$0]?.minY }.map { $0 < top - Space.hair } ?? false
-        if startsAbove != above { startsAbove = above }
+    private var seesDayOverBeginning: Bool {
+        guard let at = began.flatMap({ ranks[$0] }), let first = firstVisible else { return false }
+        return ranks[first.id] == at - 1
+    }
+
+    /// The work of one geometry callback depends only on tracked frames,
+    /// never on how many older pages have been loaded.
+    private func locate() {
+        guard let viewport else { return }
+        let first = frames.lazy.filter { [ranks] id, frame in
+            ranks[id] != nil && frame.maxY > viewport.minY + Space.hair && frame.minY < viewport.maxY
+        }.min { ranks[$0.key, default: .max] < ranks[$1.key, default: .max] }
+        let visible = first.map {
+            VisibleRow(id: $0.key, startsAbove: $0.value.minY < viewport.minY - Space.hair)
+        }
+        if firstVisible != visible { firstVisible = visible }
+        let isWhole = showsAll(in: viewport)
+        if fits != isWhole { fits = isWhole }
+    }
+
+    private func showsAll(in viewport: CGRect) -> Bool {
+        guard let rows, let geometry, geometry.fits else { return false }
+        guard let first = rows.first, let last = rows.last else { return true }
+        // While a chat opens, the geometry is still that of what stood
+        // there before. The rows' own frames aren't.
+        guard let first = frames[first], let last = frames[last] else { return false }
+        return first.minY >= viewport.minY - Space.hair && last.maxY <= viewport.maxY + Space.hair
     }
 
     func isAtStart(of id: String) -> Bool {
@@ -74,9 +118,17 @@ final class ChatScroll {
         return abs(frame.minY - viewport.minY) <= Space.hair
     }
 
+    /// Whether a jump to a message is over: it stands at the top, or as near
+    /// it as the chat's end lets it, and nothing moves any more.
+    func hasArrived(at id: String) -> Bool {
+        guard !isMoving, let frame = frames[id], let viewport, let geometry else { return false }
+        return isAtStart(of: id)
+            || frame.minY > viewport.minY && geometry.offEnd >= -Space.hair
+    }
+
     /// Finish a jump using the target's actual frame, after the lazy
     /// estimates and reserved chrome have settled. No timer or row-count
-    /// estimate decides arrival. The screen cancels this on any manual move.
+    /// estimate decides arrival.
     func alignMessage(_ id: String) {
         guard !isMoving, frames[id] != nil else { return }
         var atOnce = Transaction()
@@ -95,23 +147,16 @@ final class ChatScroll {
 
     /// Told at each step of a scroll, so it writes only what's new.
     func stands(_ now: ScrollGeometry, startsAtTop: Bool) {
-        if isManual, let geometry,
-            geometry.contentSize == now.contentSize,
-            geometry.containerSize == now.containerSize,
-            geometry.contentInsets == now.contentInsets {
-            let before = geometry.contentOffset.y
-            if now.contentOffset.y < before - Space.hair { showsPrevious = true }
-            if now.contentOffset.y > before + Space.hair { showsPrevious = false }
-        }
-        if isManual, !now.isAtEnd { browses = true }
+        if isManual, !now.isAtEnd, !browses { browses = true }
         geometry = now
-        locateFirst()
+        locate()
         if faded != now.faded { faded = now.faded }
         if isAtEnd != now.isAtEnd { isAtEnd = now.isAtEnd }
         if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
         // Rows not drawn yet have guessed heights. Correct only while the
         // reader follows, never while a finger or an animation moves them.
         if !isMoving, !isReturning { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
+        onMeasure?(nil)
     }
 
     func moves(_ phase: ScrollPhase, in geometry: ScrollGeometry, startsAtTop: Bool) {
@@ -129,6 +174,7 @@ final class ChatScroll {
             follows = follows || (!isLanding && geometry.isAtEnd)
             if follows, geometry.isAtEnd { browses = false; showsPrevious = false }
             keepsEnd(geometry.offEnd, startsAtTop: startsAtTop)
+            onMeasure?(nil)
         default: break
         }
     }
@@ -174,9 +220,8 @@ final class ChatScroll {
     /// cannot turn a deliberate landing into a return to the end.
     func toMessage<ID: Hashable & Sendable>(_ id: ID, isStill: Bool) {
         browse()
-        // Start a fresh request even if a prepend expanded the group last
-        // visited. Reusing the old position can resolve to the chat's start
-        // instead of the newly inserted row in that same group.
+        // A fresh request each time. Reusing the old position can resolve to
+        // the chat's start once older rows came.
         withAnimation(isStill ? nil : .default) { position = ScrollPosition(id: id, anchor: .top) }
     }
 }
@@ -185,9 +230,11 @@ extension ScrollGeometry {
     /// How far the end of what's shown is past the last line. Nothing where
     /// all of it fits.
     fileprivate var offEnd: CGFloat {
-        guard contentSize.height > containerSize.height else { return 0 }
+        guard !fits else { return 0 }
         return visibleRect.maxY - contentInsets.bottom - contentSize.height
     }
+
+    fileprivate var fits: Bool { contentSize.height <= containerSize.height }
 
     /// Within a screen of the first line.
     fileprivate var isNearTop: Bool {

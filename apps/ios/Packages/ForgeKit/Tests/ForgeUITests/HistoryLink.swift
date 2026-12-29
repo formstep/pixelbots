@@ -14,6 +14,8 @@ final class HistoryLink: Link {
     let yours: Set<Int>
     let largest: Int
     let channel: String
+    /// The run that wrote every bot's message, where one did.
+    let run: String?
 
     private struct Hand {
         var older: [HistoryParams] = []
@@ -23,8 +25,11 @@ final class HistoryLink: Link {
     }
     private let hand = Mutex(Hand())
 
-    init(total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all") {
+    init(
+        total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all", run: String? = nil
+    ) {
         (self.total, self.yours, self.largest, self.channel) = (total, yours, largest, channel)
+        self.run = run
     }
 
     func connect() { demo.connect() }
@@ -80,10 +85,11 @@ final class HistoryLink: Link {
         guard first <= last else { return Data("[]".utf8) }
         let messages = (first...last).map { seq in
             let own = yours.contains(seq)
+            let its = own ? nil : run.map { "\"\($0)\"" }
             return """
                 {"seq": \(seq), "id": "m\(seq)", "channel": "\(channel)", "ts_ms": 1798109000000,
                  "author": "\(own ? "you" : "lead")", "author_kind": "\(own ? "you" : "bot")",
-                 "text": "Message \(seq)."}
+                 "run_id": \(its ?? "null"), "text": "Message \(seq)."}
                 """
         }
         return Data("[\(messages.joined(separator: ","))]".utf8)

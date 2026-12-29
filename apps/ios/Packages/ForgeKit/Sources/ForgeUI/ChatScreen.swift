@@ -14,16 +14,9 @@ struct ChatScreen: View {
     @State private var opened: Set<String> = []
     @State private var scroll = ChatScroll()
     @State private var previous = PreviousMessage()
-    @State private var reservesLane = false
-    @State private var viewportRoom = CGFloat.infinity
-    @State private var chromeRoom = CGFloat.infinity
-    @State private var candidateHead: CGFloat = 0
-    @State private var landing: String?
+    @State private var room = ChatRoom()
     @AccessibilityFocusState private var focusedMessage: String?
     @State private var isWriting = false
-    /// How much of the top the reach line and a card's head take, and how
-    /// much of the fade under them there is.
-    @State private var head: CGFloat = 0
     @State private var readings = Readings()
     /// How wide the text is.
     @State private var wide: CGFloat = 0
@@ -113,22 +106,6 @@ struct ChatScreen: View {
 
     private var cards: Set<Int> { Set((store.boards.value ?? []).flatMap(\.numbers)) }
 
-    /// Evaluate the unsuppressed candidate, even when chrome has to scroll
-    /// or navigation is invisible. Suppression cannot make itself oscillate.
-    private var hasReadableRoom: Bool {
-        viewportRoom - max(0, candidateHead - head) >= measures.scale(.reading).line + Space.l + Space.xxl
-    }
-
-    private var canFindPrevious: Bool {
-        if let candidate = previous.candidate,
-            candidate != PreviousMessage.description || !chat.hasOlder { return true }
-        return chat.hasOlder && store.isConnected
-    }
-
-    private var needsLane: Bool {
-        scroll.browses && (previous.candidate != nil || chat.hasOlder || previous.state != .idle)
-    }
-
     private func findPrevious() {
         scroll.browse()
         previous.find(in: store, talk: talk)
@@ -136,14 +113,20 @@ struct ChatScreen: View {
 
     private func toNewest() {
         previous.cancel()
-        landing = nil
         scroll.toEnd(isStill: isStill)
+    }
+
+    private func toTop() {
+        previous.cancel()
+        scroll.toTop(isStill: isStill)
     }
 
     // MARK: The screen
 
     private func screen(_ seen: Seen) -> some View {
         let isPinned = !size.isAccessibilitySize
+        let isReadable = room.isReadable(measures)
+        let showsNewest = !scroll.isAtEnd && !scroll.follows
         return ScrollView {
             // Each thing has the room to the next under it, as the pieces of
             // a long message have none between them.
@@ -154,16 +137,13 @@ struct ChatScreen: View {
             .scrollTargetLayout()
             .padding(.horizontal, Space.margin)
             .padding(.top, Space.s)
-            .opacity(hasReadableRoom ? 1 : 0)
-            .allowsHitTesting(hasReadableRoom)
-            .accessibilityHidden(!hasReadableRoom)
+            .shown(isReadable)
         }
         // Insets have already reduced the proposed view size here; taking
         // them off again would hide readable chats on smaller phones.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-            viewportRoom = $0.height
+            room.viewport = $0.height
             scroll.viewport($0)
-            if let landing { finishLanding(landing) }
         }
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
@@ -176,48 +156,40 @@ struct ChatScreen: View {
         // the same is never told again.
         .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: {
             scroll.stands($1, startsAtTop: startsAtTop)
-            if let landing { finishLanding(landing) }
         }
         .onScrollPhaseChange { _, phase, context in
-            if phase == .interacting {
-                previous.cancel()
-                landing = nil
-            }
+            if phase == .interacting { previous.cancel() }
             scroll.moves(phase, in: context.geometry, startsAtTop: startsAtTop)
-            if phase == .idle, let landing { finishLanding(landing) }
         }
-        // Coming near the top reads what's before it.
-        .onChange(of: Top(isNear: scroll.browses && scroll.isNearTop, seq: chat.messages.first?.seq), initial: true) { _, top in
-            if top.isNear, scroll.browses, chat.hasOlder, !previous.ownsPaging {
-                Task { await store.readOlder(in: talk) }
-            }
-        }
+        .modifier(ChatBrowsing(
+            store: store, talk: talk, scroll: scroll, previous: previous, isReadable: isReadable,
+            focus: $focusedMessage))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             wide = $0 - Space.margin - Space.margin
         }
         .overlay(alignment: .bottom) { ChatFade() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !scroll.isAtEnd, !scroll.follows {
+            if showsNewest {
                 NewestButton(act: toNewest)
-                    .padding(.top, Space.m)
-                    .opacity(hasReadableRoom ? 1 : 0)
-                    .allowsHitTesting(hasReadableRoom)
-                    .accessibilityHidden(!hasReadableRoom)
+                    .padding(.vertical, Space.m)
+                    .shown(isReadable)
                     .frame(maxWidth: .infinity)
                     .background(Paint.canvas)
                     .transition(.opacity)
             }
         }
         .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
-        .padding(.top, head)
+        .padding(.top, room.head)
         .overlay(alignment: .top) {
-            TopEdge(faded: reservesLane ? 0 : scroll.faded) {
-                ChatChrome(room: chromeRoom, candidate: $candidateHead) { top(seen, isPinned: isPinned) }
+            TopEdge(faded: previous.hasLane ? 0 : scroll.faded) {
+                ChatChrome(room: room.screen, candidate: $room.chrome) {
+                    top(seen, isPinned: isPinned, isReadable: isReadable)
+                }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.head = $0 }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chromeRoom = $0 }
-        .docked(hint, writer, under: head, isWriting: $isWriting)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
+        .docked(hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .background(Paint.canvas)
         .modifier(OpensCards(talk: talk))
         .environment(\.isMacAway, seen.isAway)
@@ -226,20 +198,11 @@ struct ChatScreen: View {
             // What you just wrote is what you want to see.
             if new != nil, new != old { toNewest() }
         }
-        .onChange(of: needsLane) { if needsLane { reservesLane = true } }
-        .onChange(of: scroll.browses) { if !scroll.browses { reservesLane = false } }
         .animation(isStill ? nil : Motion.fade, value: scroll.showsPrevious)
-        .onChange(of: previous.state) { announceSearch($1) }
-        .onDisappear { previous.cancel(); landing = nil }
-    }
-
-    private struct Top: Equatable {
-        let isNear: Bool
-        let seq: Int?
     }
 
     @ViewBuilder
-    private func top(_ seen: Seen, isPinned: Bool) -> some View {
+    private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let reach = session.reach {
                 ChatReach(reach: reach, calendar: session.clock.calendar)
@@ -252,35 +215,18 @@ struct ChatScreen: View {
             }
             // It goes while you write, as the tabs do.
             if isPinned, !isWriting, let card, !isGone {
-                Button {
-                    previous.cancel()
-                    scroll.toTop(isStill: isStill)
-                } label: {
-                    cardHead(card, seen)
-                }
-                .buttonStyle(.plain)
+                Button(action: toTop) { cardHead(card, seen) }
+                    .buttonStyle(.plain)
             }
-            if reservesLane {
+            if previous.hasLane {
+                let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
                 PreviousLane(
                     state: previous.state,
-                    showsButton: scroll.showsPrevious && (canFindPrevious || chat.hasOlder),
-                    isReadable: hasReadableRoom, canFind: canFindPrevious,
-                    isAway: session.reach != nil, find: findPrevious)
+                    showsButton: isReadable && scroll.showsPrevious && (canFind || chat.hasOlder),
+                    canFind: canFind, isAway: session.reach != nil, find: findPrevious)
             }
         }
         .padding(.horizontal, Space.margin)
-    }
-
-    private func announceSearch(_ state: PreviousMessage.State) {
-        let words: String
-        switch state {
-        case .idle: return
-        case .looking: words = String(localized: "Looking for your previous message")
-        case .none: words = String(localized: "No earlier message of yours here.")
-        case .more(let count): words = String(localized: "None in \(count.formatted(.number.locale(Forges.english))) older messages.")
-        case .failed(let why): words = why
-        }
-        AccessibilityNotification.Announcement(words).post()
     }
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
@@ -303,21 +249,15 @@ struct ChatScreen: View {
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
             let rows = ChatRow.all(lines) { reading($0, seen) }
-            let hasDescription = !(card?.card.description?.isEmpty ?? true)
-            let ids = (hasDescription ? [PreviousMessage.description] : []) + rows.map(\.id)
-            let yours = Set(rows.compactMap { row in
-                if case .yours = row.line { row.id } else { nil as String? }
-            }).union(descriptionIsYours ? [PreviousMessage.description] : [])
-            let readingPosition = ChatReadingPosition(
-                rows: ids, yours: yours, first: scroll.firstVisible, startsAbove: scroll.startsAbove)
-            let ready = previous.destination.flatMap { ids.contains($0) ? $0 : nil }
             let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
             if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
-            let pages = ChatPage.all(rows[..<from]) + [
+            let pages = ChatPage.all(rows[..<from], starts: scroll.starts(with: rows)) + [
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
+            let order = ChatOrder(
+                pages, description: descriptionIsYours ? PreviousMessage.description : nil)
             ChatHistory(pages: pages) { row in
                 view(row, lines, messages, seen)
             } newest: {
@@ -331,21 +271,9 @@ struct ChatScreen: View {
                     }
                 }
             }
-            .onChange(of: ids, initial: true) { scroll.laysOut($1) }
-            .onChange(of: readingPosition, initial: true) { _, position in
-                previous.sees(position.rows, yours: position.yours, first: position.first,
-                              startsAbove: position.startsAbove)
-            }
-            .onChange(of: ready, initial: true) { _, id in
-                guard let id, landing != id else { return }
-                // Returning room must not itself initiate a delayed landing.
-                guard hasReadableRoom else { previous.cancel(); return }
-                landing = id
-                if let page = pages.first(where: { $0.rows.contains(where: { $0.id == id }) }) {
-                    scroll.toMessage(page.id, isStill: isStill)
-                } else {
-                    scroll.toMessage(id, isStill: isStill)
-                }
+            .onChange(of: order, initial: true) {
+                scroll.laysOut($1)
+                previous.laysOut($1)
             }
             // They stay the same ones while it's open, so that nothing moves.
             .onChange(of: rows.indices.contains(recent) ? rows[recent].id : nil, initial: true) {
@@ -449,22 +377,9 @@ struct ChatScreen: View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 scroll.measures(id, frame: $0)
-                finishLanding(id)
             }
             .onDisappear { scroll.measures(id, frame: nil) }
             .id(id)
-    }
-
-    private func finishLanding(_ id: String) {
-        guard landing == id, hasReadableRoom else { return }
-        guard scroll.isAtStart(of: id) else { scroll.alignMessage(id); return }
-        // Focus may itself ask the system to reveal a slightly different
-        // part of the row. Keep its measured start until a deliberate scroll
-        // or another navigation action, but move accessibility focus once.
-        if previous.destination == id {
-            previous.lands(on: id)
-            focusedMessage = id
-        }
     }
 
     /// Some of what a bot wrote: over the first who it is, under the last how
@@ -680,7 +595,7 @@ extension Array {
 }
 
 extension ChatLine {
-    fileprivate var isDay: Bool {
+    var isDay: Bool {
         if case .day = self { true } else { false }
     }
 

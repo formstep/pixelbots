@@ -38,20 +38,39 @@ extension FactoryStore {
         }
     }
 
-    /// Reads one older page. An oversized answer is retried at the same
-    /// boundary with half the limit, down to one (spec-ios §4.6). No code
-    /// uniquely identifies that refusal yet; only the spec's exact sentence
-    /// authorizes this retry, never another refusal or an unreadable answer.
+    /// Reads one older page. Whoever asks while one is read waits for that
+    /// one. If it was given up they read it themselves.
     @discardableResult
     public func readOlder(in talk: Talk, quietly: Bool = false) async -> OlderPage {
         let chat = chat(talk)
-        guard !chat.isReadingOlder else { return .busy }
+        while let reading = chat.readingOlder {
+            let page = await reading.value
+            guard page == .cancelled, !Task.isCancelled else { return page }
+        }
         guard chat.hasOlder, let before = chat.messages.first?.seq else { return .ended }
-        chat.isReadingOlder = true
-        defer { chat.isReadingOlder = false }
+        let reading = Task {
+            defer { chat.readingOlder = nil }
+            return await older(than: before, in: chat)
+        }
+        chat.readingOlder = reading
+        let page = await withTaskCancellationHandler {
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+        if !quietly, case .failed(let words) = page { chat.problem = words }
+        return page
+    }
+
+    /// An oversized answer is retried at the same boundary with half the
+    /// limit, down to one (spec-ios §4.6). No code uniquely identifies that
+    /// refusal yet; only the spec's exact sentence authorizes this retry,
+    /// never another refusal or an unreadable answer.
+    private func older(than before: Int, in chat: ChatStore) async -> OlderPage {
         var limit = Self.page
         while true {
-            let params = HistoryParams(factory: id, channel: talk.source, before: before, limit: limit)
+            let params = HistoryParams(
+                factory: id, channel: chat.talk.source, before: before, limit: limit)
             do {
                 try Task.checkCancellation()
                 let messages: [MessageInfo] = try await link.call(.channelHistory, params)
@@ -71,7 +90,6 @@ extension FactoryStore {
                 limit = max(1, limit / 2)
             } catch {
                 guard !Task.isCancelled, let words = Self.words(for: error) else { return .cancelled }
-                if !quietly { chat.problem = words }
                 return .failed(words)
             }
         }

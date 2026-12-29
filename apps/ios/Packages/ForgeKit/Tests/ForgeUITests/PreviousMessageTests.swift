@@ -6,7 +6,71 @@ import Testing
 @testable import ForgeStore
 @testable import ForgeUI
 
+extension PreviousMessage {
+    fileprivate func sees(_ rows: [String], yours: Set<String>, first: String, startsAbove: Bool) {
+        laysOut(ChatOrder(rows: rows, yours: yours))
+        sees(VisibleRow(id: first, startsAbove: startsAbove))
+    }
+}
+
 @MainActor struct PreviousMessageTests {
+    @Test func scrollingAwayFromALandingByAnyMeansEndsTheJump() {
+        let previous = PreviousMessage()
+        previous.sees(["first", "bot", "second"], yours: ["first", "second"], first: "second", startsAbove: true)
+        previous.lands(on: "second")
+        previous.sees(VisibleRow(id: "second"))
+        #expect(previous.landed == "second" && previous.ownsPaging)
+        previous.sees(VisibleRow(id: "bot", startsAbove: true))
+        #expect(previous.landed == nil && !previous.ownsPaging)
+        #expect(previous.candidate == "first")
+    }
+
+    @Test func theLaneStaysUntilYouAreBackAtTheEnd() {
+        let previous = PreviousMessage()
+        previous.keepsLane(browses: false, hasOlder: true)
+        #expect(!previous.hasLane)
+        previous.keepsLane(browses: true, hasOlder: false)
+        #expect(!previous.hasLane, "nothing of yours is above")
+        previous.keepsLane(browses: true, hasOlder: true)
+        previous.keepsLane(browses: true, hasOlder: false)
+        #expect(previous.hasLane)
+        previous.keepsLane(browses: false, hasOlder: true)
+        #expect(!previous.hasLane)
+    }
+
+    @Test func aSearchWaitsForThePageThatIsAlreadyRead() async throws {
+        let link = HistoryLink(total: 200, yours: [120])
+        let demo = try await Demo(link: link)
+        await demo.store.loadChat(.lead)
+        link.hold()
+        let paging = Task { await demo.store.readOlder(in: .lead) }
+        try await until { link.isHolding }
+        let previous = PreviousMessage()
+        previous.find(in: demo.store, talk: .lead)
+        link.release()
+        await previous.settled()
+        #expect(await paging.value == .read(50))
+        #expect(link.older.map(\.before) == [151])
+        #expect(previous.destination == "m120")
+    }
+
+    @Test func pagingGoesOnAfterASearchThatWasGivenUp() async throws {
+        let link = HistoryLink(total: 200, yours: [])
+        let demo = try await Demo(link: link)
+        await demo.store.loadChat(.lead)
+        link.hold()
+        let previous = PreviousMessage()
+        previous.find(in: demo.store, talk: .lead)
+        try await until { link.isHolding }
+        previous.cancel()
+        let paging = Task { await demo.store.readOlder(in: .lead) }
+        await Task.yield()
+        link.release()
+        #expect(await paging.value == .read(50))
+        #expect(link.older.map(\.before) == [151, 151])
+        #expect(demo.store.chat(.lead).messages.first?.seq == 101)
+    }
+
     @Test func onlyYourMessagesAboveTheViewportCount() {
         let previous = PreviousMessage()
         previous.sees(["first", "bot", "second", "forge", "third"], yours: ["first", "second", "third"],

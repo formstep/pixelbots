@@ -1,0 +1,67 @@
+import ForgeStore
+import SwiftUI
+
+/// What scrolling back in a chat leads to: older pages, the lane of the
+/// button to your previous message, and its jump. It reads where the chat
+/// stands, so that the messages aren't built anew at each row that passes.
+struct ChatBrowsing: ViewModifier {
+    let store: FactoryStore
+    let talk: Talk
+    let scroll: ChatScroll
+    let previous: PreviousMessage
+    let isReadable: Bool
+    let focus: AccessibilityFocusState<String?>.Binding
+
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    private struct Top: Equatable {
+        /// Whether what's before it is wanted.
+        let isWanted: Bool
+        let seq: Int?
+    }
+
+    private struct Lane: Equatable {
+        let browses: Bool
+        let hasOlder: Bool
+        let hasCandidate: Bool
+        let state: PreviousMessage.State
+    }
+
+    private var chat: ChatStore { store.chat(talk) }
+
+    private var top: Top {
+        Top(
+            isWanted: scroll.isNearTop && (scroll.browses || scroll.fits) && chat.hasOlder
+                && !previous.ownsPaging,
+            seq: chat.messages.first?.seq)
+    }
+
+    private var lane: Lane {
+        Lane(
+            browses: scroll.browses, hasOlder: chat.hasOlder,
+            hasCandidate: previous.candidate != nil, state: previous.state)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: scroll.firstVisible, initial: true) { previous.sees($1) }
+            .onChange(of: lane, initial: true) {
+                previous.keepsLane(browses: $1.browses, hasOlder: $1.hasOlder)
+            }
+            // Coming near the top reads what's before it.
+            .onChange(of: top, initial: true) {
+                if $1.isWanted { Task { await store.readOlder(in: talk) } }
+            }
+            .onChange(of: previous.ready) {
+                previous.goes(in: scroll, isReadable: isReadable, isStill: isStill)
+            }
+            // Once, so that nobody who reads on is pulled back.
+            .onChange(of: previous.landed) { _, id in
+                if let id, isReadable { focus.wrappedValue = id }
+            }
+            .onChange(of: previous.state) {
+                if let words = $1.words { AccessibilityNotification.Announcement(words).post() }
+            }
+            .onDisappear { previous.cancel() }
+    }
+}
