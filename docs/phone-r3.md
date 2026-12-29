@@ -436,11 +436,8 @@ Each was broken alone, its test seen failing (exit 101), and restored
 For five of these checks the test was too weak at first: it passed without the check, or never
 ended. Those tests were changed until they failed.
 
-Not shown by a test:
-
-- That the link closes a channel whose phone takes no answers. That the channel itself gives up
-  is shown (`a_channel_that_takes_no_answers_is_given_up`).
-- That a camera reads the QR code as drawn. A test compares each module with the code's.
+Not shown by a test: that a camera reads the QR code as drawn. A test compares each module with
+the code's.
 
 After review 937 of `7ace3515`:
 
@@ -470,6 +467,65 @@ In the third, the phone came in once before, so its `seen` is in the file. For o
 in, the check can't be told apart by a test: what keeps it from being removed, a file that can't be
 written, also keeps its coming from being saved, and that alone refuses it.
 
+### Every refusal once more, after review 944 of `3d64e137`
+
+Each refusal in `crates/forged/src/phone.rs`, `crates/forged/src/phone/` and
+`crates/forge/src/cmd/phone.rs` was looked up in the tables above. The ones in the first table here
+had no test that failed without them, but for two: the time in `came_in`, which the first test
+noticed in passing, and another number, where `what_isnt_a_relay_gets_no_pass` has none at all. The
+tests are new, but for the first, which got a second call. No rule changed. They were broken in
+three rounds, several at once, each failing its own test (exit 101), and restored.
+
+| Broken check | Test catching it (`phone::`) |
+|---|---|
+| `State::opened` lets in a phone that's to be removed | `state::tests::a_phone_thats_to_be_removed_isnt_let_in` |
+| `came_in`, or `opened`, doesn't look at the time itself, so a late timer lets a late phone in | `state::tests::a_phone_that_comes_back_too_late_isnt_let_in` and `…_too_late_after_a_restart_isnt_let_in` |
+| `asks` doesn't, and shows digits after 120 seconds | `state::tests::digits_arent_shown_once_the_time_is_up` |
+| An answer outlives its connection, and could go to another phone on the next one | `state::tests::an_answer_goes_with_the_connection_it_was_for` |
+| A pairing stays open though whoever started it left before its code | `state::tests::a_pairing_nobody_waits_for_isnt_open` |
+| The first of two that want to start isn't told | `state::tests::of_two_that_want_to_start_the_first_is_refused` |
+| A kept pass that's gone meanwhile is made up, for a pairing or for the paired phones | `state::tests::without_a_pass_nothing_connects` |
+| A second hello is taken for a read | `calls::tests::a_second_hello_is_checked_as_the_first` |
+| A relay's address may answer with an error; with another number; with more than a relay says | `link::tests::only_what_says_that_its_a_relay_is_one` |
+| It may take as long as it wants | `link::tests::a_relay_that_says_nothing_is_given_up` |
+| An `open` nobody is expected by gets no `close` | `link::tests::a_door_that_isnt_open_gets_no_channel` |
+| The older channel by a door goes on beside the newer | `link::tests::a_door_has_one_channel_the_newer` |
+| A channel is served after its door is closed | `link::tests::a_channel_isnt_served_once_its_door_is_closed` |
+| One that speaks no TLS isn't closed | `link::tests::a_channel_that_speaks_no_tls_is_closed` |
+| One that takes no answers isn't | `link::tests::a_phone_that_takes_no_answers_is_closed` |
+
+These had a test already and stood in no table. They were broken in the same rounds:
+
+| Broken check | Test catching it |
+|---|---|
+| The link goes on with a phone `came_in` refused | `phone::tests::a_phone_isnt_paired_before_its_coming_is_saved` |
+| What's no request is passed over, by a phone's door | `phone::serving::tests::a_line_that_is_no_request_is_refused` |
+| The same by the pairing's | `phone::pairing::tests::any_line_but_the_right_hello_ends_the_pairing`, `a_line_after_the_hello_ends_the_pairing_before_your_yes` |
+| The page's rows, or its columns, aren't looked at, in the code as it is now | `cmd::phone::tests::a_qr_code_is_drawn_only_where_the_whole_page_fits` in `forge` |
+
+These can't be left out, as there's no value to go on with; each has a test of what's said:
+
+| Refusal | Its test |
+|---|---|
+| `phone.toml` that can't be used, for `phone.pair.*` | `phone::tests::a_phone_toml_that_doesnt_read_pairs_nobody` |
+| No relay; an address that's none | `phone::tests::without_a_relay_nothing_starts_and_no_key_is_made` |
+| A typed pass that's none | `phone::tests::a_relay_without_a_pass_asks_for_one` |
+| An id that's none | `phone::tests::an_answer_names_the_open_pairing_or_does_nothing` |
+| `saw`, or `remove`, of a phone that isn't paired | `phone::paired::tests::that_a_phone_came_in_is_kept_for_that_phone_alone`, `removing_forgets_that_phone_and_no_other` |
+| A phone that `Paired::add` refuses after your yes | `phone::pairing::tests::a_phone_that_cant_be_kept_isnt_paired` |
+
+**No test can fail without these,** as nothing gets to them. They stay as a second line:
+
+- `pairing::hello` refuses a read. The gate gives a pairing channel none.
+- `Served::line` does nothing for a pairing's channel. The link gives those lines to `State::line`.
+- `State::begun` passes on that a pairing is open, or that there's no room. `next_start` has just
+  stopped the one before and asked for room, and only the link's one task gets there. The rules
+  themselves are tested in `phone::pairing::tests::`.
+
+**And no test makes these happen:** the system has no randomness for a key, an id or a secret; TLS
+can't be set up for a channel; a pairing's answer can't be put in its channel. Each ends the
+pairing or the channel, or starts none.
+
 ## Remaining R3 work
 
 **First, before any read is served** (review 937, point 6):
@@ -479,8 +535,10 @@ written, also keeps its coming from being saved, and that alone refuses it.
 - **Fair turns among them.** `next_out` always takes the lowest channel first, so one phone's long
   answer holds up the others.
 
-`phone/tests.rs` is near the 1000 lines at which it must be split, so the reads' tests go into a
-file of their own.
+- **Modules of their own** for the reads, `phone.status` and `phone.remove` (review 944, point 3),
+  with their tests beside them. `state.rs` has 687 lines and `pairing.rs` 630, past the 600 at
+  which the house rules want a look, and `phone/tests.rs` has 938 of the 1000 at which it must be
+  split.
 
 1. Read dispatch through the gate and the existing RPC handlers; size and open
    request limits, subscription replay/live filtering, delta coalescing, and the
