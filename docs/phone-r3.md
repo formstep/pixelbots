@@ -28,7 +28,7 @@ No dogfood integration, deployment, real device or personal configuration change
   their coalescing and actual event forwarding are not implemented yet.
 
 `Hello` proves only that the params passed these checks, **not** that a phone is
-paired or authenticated. Pairing-door restrictions, pairing-secret/key checks,
+paired or authenticated. Pairing-secret/key checks
 and constructing a hello response belong to the later server. The module is
 private and not wired to the daemon; its non-test dead-code expectation is
 explicitly temporary until that wiring. No Unix socket, report or bot-tool gates
@@ -125,15 +125,87 @@ tests; its roughly 150-line production surface remains cohesive and unwired.
 This is not independent acceptance or the pre-merge `scripts/check.sh` gate.
 No acceptance, live, relay or external-network testing was added in this correction.
 
-**Before integration:** Onur still needs to add both phone paths to
-`forge/forge.toml`'s `never_paths` (spec-relay §13.3). No configuration or permission
-changes are authorized here. Independent reviewer acceptance is required before
-any further fake-only R3 implementation; this correction is not R3 acceptance.
+Review run 869 accepted this correction (`3964ae68`) for the unwired gate. The two
+`never_paths` entries it asked for are approved and on a branch of the operator's;
+they aren't added here.
+
+## The door a hello came in by (after review 869)
+
+`Session::new` takes the `Door`: a paired phone's own, or the pairing's. The two
+share no state, so there is no step from a pairing channel to `Reading`.
+
+- A pairing door takes only a hello with a `pair`; missing or null is `FORBIDDEN`.
+- A paired phone's door refuses a hello with a `pair`, and stays closed to reads.
+- A pairing channel has **one line**. It's used up by whatever comes first, also by
+  one that's refused (malformed, too old, no hello at all), and while the
+  confirmation waits. Commit `b41eb627`, saved when run 872 failed, still took a
+  second pairing hello there; its own test showed it.
+- A hello checked on another channel opens nothing on this one.
+
+**For the server:** the door comes from the relay's `open` and the key the handshake
+proved, never from the hello. After any refusal on the pairing door the server ends
+the channel and its pairing, so that a later `y` does nothing (§4.5).
+
+| Broken check | Test catching it (`phone::calls::tests::`) |
+|---|---|
+| The first line doesn't use the pairing up | `a_pairing_door_refuses_every_second_line_while_confirmation_is_pending` and three more |
+| Only an accepted line uses it up | `a_refused_first_line_uses_up_the_pairing_door` |
+| A regular hello on the pairing door | `a_pairing_door_refuses_a_missing_or_null_pair` |
+| A pairing hello on a phone's door | `a_regular_door_refuses_a_pairing_hello_and_stays_closed` |
+| An answered regular hello opens any session | `a_hello_checked_on_another_channel_opens_no_reads_on_a_pairing_door` |
+| An answered hello of any kind opens reads | `a_pairing_hello_opens_no_reads_on_a_paired_phones_channel` |
+
+## The paired phones: `phone/paired.rs`
+
+`Paired` reads and writes `phone.toml` (spec-relay §5.1) in the folder it's given. The
+tests give it temporary folders and keys made for the test. Nothing calls it yet.
+
+- **Private.** The file is made with mode 0600. One that anybody else may read or write
+  is refused, and so is a link, a pipe or a folder in its place.
+- **Replaced, never written into:** a new file beside it, on the disk, then renamed. An
+  error means that nothing changed, in memory or in the file. If only the folder doesn't
+  reach the disk after the rename, the change holds and the log says so.
+- **Numbers** come from `next`, which only grows, also when every phone is removed.
+- **Eight phones.** A ninth is refused with the spec's words, and a file with nine too.
+- **One key and one door for each phone.** A key or door that's there already is refused,
+  and an answer key that's also a connection key, which signs without Face ID.
+- **Another relay** is refused while a phone is paired (moving is R12).
+- **A file that doesn't read** is an error for the phones alone, and is left as it is. A
+  field it doesn't know counts too. So R11's `push` and R12's `relay_before` and `moved`
+  have to be added here with those steps. The error says the line and never what
+  stands there, as that could be a door.
+
+Keys, doors and the relay's address are `forge-phone`'s checked types; there's no second
+key check. For that forged depends on `forge-phone` **without** `link`, with Onur's yes.
+`cargo tree -p forged -e normal,features` before and after: the only new package is
+`forge-phone`; the only new feature of one from outside is `aws-lc-rs`'s `alloc`.
+
+Each was broken alone, its test seen failing (exit 101), and restored
+(`phone::paired::tests::`):
+
+| Broken check | Test catching it |
+|---|---|
+| The group's access isn't looked at | `a_file_others_may_read_or_write_is_refused` |
+| Not only a file is read; a link is followed | `a_link_a_pipe_or_a_folder_is_refused` |
+| Nine phones, a number twice, `next = 0`, a number not given out, a key or door twice, in the file | `a_file_that_contradicts_itself_is_refused` |
+| A field it doesn't know, of the file or of a phone; a name not as forged keeps it | `a_file_that_doesnt_read_is_refused_and_left_as_it_is` |
+| The parser's own words in the error | `a_refusal_says_nothing_the_file_holds` |
+| A ninth phone is added | `a_ninth_phone_is_refused_until_one_is_removed` |
+| A used key or door is added; answer keys aren't compared; doors aren't compared | `a_key_or_a_door_of_another_phone_is_refused` |
+| Another relay is taken | `another_relay_waits_until_no_phone_is_paired` |
+| The last number is given again | `the_last_number_isnt_given_again` |
+| The number is the highest plus one | `a_number_is_never_given_twice` |
+| Memory changes before the file | `a_change_that_cant_take_the_files_place_changes_nothing` |
+| The file is written into | `a_change_replaces_the_file_and_never_writes_into_it` |
+| The new file has mode 0644 | `the_file_is_private_also_in_place_of_one_that_wasnt` |
+
+Not shown by a test: that the bytes reach the disk before the rename (a power cut), and
+`O_NONBLOCK`, without which the pipe's test would hang instead of failing.
 
 ## Remaining R3 work and coordination
 
-1. Private `phone.toml` persistence, isolated secret-store keys, phone numbering,
-   public connection/answer keys, and corruption/permission refusal tests.
+1. The Mac's key and the place key in the secret store, made at the first pairing and
+   deleted with the last phone; `seen` written when a phone comes in.
 2. Pairing lifecycle: one attempt/120 seconds, your confirmation, one pairing
    hello, refusal delivery before door closure, reconnect within 30 seconds,
    eight-phone cap, and removal/revocation including while offline.
