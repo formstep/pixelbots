@@ -213,7 +213,10 @@ moments, not only at the end of a project:
   summarize the project without repeating an individual card report already claimed. Reopened work
   can have a new update. Pending facts alone consume no update: removing an answered or expired
   ask must not swallow a later completion. Not yet, an automatic follow-up and a resumed workflow
-  invalidate earlier outcomes even without a Done transition. No change means no run and no message.
+  invalidate earlier outcomes even without a Done transition. A card reopened and closed by hand has
+  no outcome to tell, only its project's new completion. A workflow run counts as a whole: a retried
+  step is no failure, nor is your pause or your stop of a step; what holds it up is one, once each
+  time you resume it. No change means no run and no message.
 
 **The daily bound is eight report starts per factory per UTC day by default.** Under `[chat]` in
   `forge.toml`, `reports = false` switches these runs off and `reports_per_day` changes the bound;
@@ -221,7 +224,8 @@ moments, not only at the end of a project:
   take precedence, then the factory batch, in change order. A start is counted when the queued run
   first claims a slot, not for every model call. Changes skipped because reports are off, the bound
   is reached, the factory cannot load or has no lead, or a limit, login or budget prevents the run,
-  are consumed silently, not saved up for a later flood. Pending batches survive a restart before
+  are consumed silently, not saved up for a later flood: with the day's last start, and with the
+  load that switches reports on, in the same write. Pending batches survive a restart before
   their run starts; once a report has started it is never retried after a crash. Nothing about a
   failed report is posted and nothing is left in Waiting. Before its first start, stale inputs
   (reopened work and answered, superseded or expired asks) are removed without losing unrelated

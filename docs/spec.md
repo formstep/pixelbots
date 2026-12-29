@@ -285,12 +285,18 @@ across all projects, including the main one's small cards. No change means no re
 is never a trigger. Changes close together share a fixed 30-second batch from the first change, not
 a sliding delay. A wrap-up replaces the same card's update in a pending factory batch, keeping
 unrelated cards. An individual card update is never repeated, including after a silent or failed
-report. A later distinct project completion can summarize the project, not repeat that update.
+report. A later distinct project completion can summarize the project, not repeat that update: a card
+reopened and closed by hand, with no new work on it, brings no outcome of its earlier work.
+
+A workflow run counts as a whole: a step that fails and passes when it's retried is no failure, and
+one that holds the run up is, once each time you resume it. Your pause, and your stop of its step,
+are no failure.
 
 `[chat] reports = false` switches these runs off; `reports_per_day` bounds their starts per factory
 per UTC day, eight by default, zero for none. Wrap-ups have precedence, in change order. A start
 counts at the first slot claim, once per run. Skipped changes are consumed, not held until reports
-are enabled or the next day. Pending batches survive a restart before their run starts; a started
+are enabled or the next day: the day's last start consumes what else is pending, and the load that
+switches reports on what changed up to then. Pending batches survive a restart before their run starts; a started
 report is never retried after a crash. A missing lead, limit, login or budget means silence and no
 Waiting item. The factory's daily-token budget is checked before scheduling and at slot claim,
 using the same local-day accounting as routines. A factory without a lead is still refused.

@@ -26,18 +26,28 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   distinct card work (including Not yet, automatic follow-up, or a resumed workflow) advances
   its work generation and invalidates old prose before claim and before publication. Reopening
   Done advances it too, even without a bot. Resuming the same session or moving between ordinary
-  workflow steps is not new work. New work can produce a distinct update.
+  workflow steps is not new work. New work can produce a distinct update. What the work came to is
+  kept with its generation: a card reopened and closed by hand has none to tell, so the project's
+  new wrap-up doesn't repeat the old one.
+- A workflow run reports as a whole. A step's run is an attempt, which the workflow may retry, and is
+  never a fact by itself. A workflow run on no card is told apart by its round, which resuming
+  advances: a second failure is reported, and the first goes stale. A run you paused, or paused by
+  your stop of its step, is no failure; `workflow_runs::failed` is the one place that decides it.
 - `[chat] reports` defaults to true; `reports = false` disables them. `reports_per_day` defaults to
   eight starts per factory per UTC day; zero permits none. Project wrap-ups take precedence in
   change order. Count starts once, at the first slot claim. Ineligible changes are consumed, not
   deferred to the next day or until the setting changes. Reports also share the factory's
   daily-token budget with routines (the same local-day token calculation). Check both before
   scheduling and again at the ordinary-slot claim; exhaustion silently consumes pending inputs.
+  The day's last permitted start consumes the rest in its own transaction, since the next look may
+  come after midnight.
 - Pending batches survive a crash before their run starts. Started reports are never retried.
   Limits, login failures and exhausted budgets produce no notice and no Waiting item. No lead
   means no report; it does not relax the rule that a factory without a lead cannot load. Opt-outs
   and unavailable configurations consume inputs in the reload transaction too, not just on a
-  scheduler tick. They revoke running report inputs, so re-enabling cannot revive old prose.
+  scheduler tick. They revoke running report inputs, so re-enabling cannot revive old prose. The load
+  that makes reports available again does the same, in the write that takes the new config: checking
+  and reading the files takes a while, and what changes meanwhile isn't reported.
   Changing the lead's identity revokes pending and running inputs in the same reload transaction,
   even when both leads are valid and the previous lead is restored before the run finishes.
   Cold-start loading is distinct from an unavailable factory: valid pending batches still survive.
@@ -48,8 +58,8 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   of the report's instructions; provenance is preserved. Redact each complete source before
   clipping its redacted text and then fencing it: clipping first can expose a known secret's
   prefix. Final replies and run/workflow errors share the 4,000-character excerpt bound. Card
-  titles and descriptions are redacted together in full, without clipping, then fenced. Read
-  tools use the factory-wide redactor too, including linked and formerly linked folders' `.env`
+  titles and descriptions are redacted together in full, without clipping, then fenced. Its read
+  tools (not a user roll call's, which keep their workspace's redactor) use the factory-wide redactor too, including linked and formerly linked folders' `.env`
   values even though reports have no workspace. Tools receive that redactor before selecting a
   part of a kept file; fencing the resulting data preserves its original taint.
   The opening contains its batch's changed
