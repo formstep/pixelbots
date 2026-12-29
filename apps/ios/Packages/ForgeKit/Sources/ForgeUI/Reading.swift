@@ -110,7 +110,10 @@ struct ChatRow: Identifiable {
     fileprivate var leastHeight: Int {
         if let reading { return reading.leastHeight(of: piece) + (isFirst ? 2 : 0) }
         return switch line {
-        case .yours(let message), .forges(let message): 2 + message.text.utf8.count / 60
+        case .yours(let message):
+            // Its beginning is enough to say that it fills a screen.
+            Reading(message.text, most: 4_000).parts.reduce(2) { $0 + $1.leastHeight }
+        case .forges(let message): 2 + message.text.utf8.count / 60
         default: 1
         }
     }

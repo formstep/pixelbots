@@ -1,18 +1,43 @@
 import ForgeText
 import SwiftUI
 
-// A bot's message as the Mac's reader reads it (docs/spec-ios.md §8.6): each
-// line, code block and table is a view of its own.
+// Markdown as the Mac's reader reads it (docs/spec-ios.md §8.6): each line,
+// code block and table is a view of its own.
 
-/// A bot's words, whole. They're read anew only when they change.
+/// Whose words they are, and so what they're set in.
+struct MarkdownStyle: Hashable {
+    let face: Typeface
+    var paint = Paint.text
+    /// The ground of code.
+    var code = Paint.panel
+    /// Whether a code block has its language's colors.
+    var isColored = true
+    /// The bots whose names stand out.
+    var bots: Set<String> = []
+    /// Whether it stands in your bubble, which has a menu of its own.
+    var isYours = false
+
+    /// A bot's, or a project's instructions.
+    static let read = MarkdownStyle(face: .reading)
+    /// What a bot is for, beside its face.
+    static let muted = MarkdownStyle(face: .subheadline, paint: .muted)
+
+    static func yours(naming bots: Set<String>) -> MarkdownStyle {
+        MarkdownStyle(face: .body, code: .raised, isColored: false, bots: bots, isYours: true)
+    }
+}
+
+/// A text, whole. It's read anew only when it changes.
 struct MarkdownView: View, Equatable {
     let text: String
     /// The cards it may name, which open.
     var cards: Set<Int> = []
+    var style = MarkdownStyle.read
 
     var body: some View {
         let reading = Reading(text)
-        MarkdownPiece(reading: reading, parts: 0..<reading.parts.count, cards: cards)
+        MarkdownPiece(
+            reading: reading, parts: 0..<reading.parts.count, cards: cards, style: style)
     }
 }
 
@@ -22,15 +47,17 @@ struct MarkdownPiece: View, Equatable {
     let reading: Reading
     let parts: Range<Int>
     var cards: Set<Int> = []
+    var style = MarkdownStyle.read
+    /// Whether it takes all the width it's given.
+    var isWide = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts, id: \.self) { at in
                 view(reading.parts[at], hasCaret: at == reading.caret)
-                    .padding(.top, reading.parts[at].gap)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: isWide ? .infinity : nil, alignment: .leading)
     }
 
     @ViewBuilder
@@ -38,9 +65,19 @@ struct MarkdownPiece: View, Equatable {
         let markup = reading.markup
         switch part.block {
         case .line(let line):
-            LineView(markup: markup, line: line, level: part.level, cards: cards, hasCaret: hasCaret)
-        case .fence(let fence): CodeBlock(markup: markup, fence: fence, hasCaret: hasCaret)
-        case .table(let table): TableView(markup: markup, table: table, cards: cards)
+            LineView(
+                markup: markup, line: line, part: part, cards: cards, style: style,
+                hasCaret: hasCaret)
+        case .fence(let fence):
+            Hung(part: part, style: style) {
+                CodeBlock(markup: markup, fence: fence, hasCaret: hasCaret, style: style)
+            }
+        case .table(let table):
+            Hung(part: part, style: style, alignment: .top) {
+                TableView(
+                    markup: markup, table: table, cards: cards, style: style,
+                    runsToEdge: !style.isYours && !part.isSetIn)
+            }
         }
     }
 }
@@ -51,38 +88,102 @@ extension Markup.Block {
     }
 }
 
-/// A block, with how far it stands from the one over it and how deep in the
-/// lists around it.
+/// What hangs before a list item's words.
+enum Marker: Hashable {
+    case bullet
+    /// As it's written, with its stop.
+    case number(String)
+    case task(isDone: Bool)
+    /// The `>`s of a quote deeper than there are lines for.
+    case deeper(Int)
+
+    var drawn: String {
+        switch self {
+        case .bullet: "•"
+        case .number(let written): "\(written) "
+        case .task(let isDone): isDone ? "☑" : "☐"
+        case .deeper(let levels): String(repeating: "> ", count: levels)
+        }
+    }
+
+    /// A bullet says nothing, so it isn't heard. A number is.
+    var spoken: String? {
+        switch self {
+        case .bullet: nil
+        case .number, .deeper: drawn
+        case .task(let isDone): isDone ? "completed" : "not completed"
+        }
+    }
+
+    fileprivate init(_ written: String) {
+        self = ["-", "*", "+"].contains(written) ? .bullet : .number(written)
+    }
+}
+
+/// A block, with where it stands: in which lists and quotes, and how far
+/// from the block over it.
 struct MarkdownPart: Hashable {
     let block: Markup.Block
     var gap: CGFloat = 0
-    var level = 0
+    /// How many quotes it's drawn in, and how many of their lines go on
+    /// through the gap over it.
+    var quotes = 0
+    var quotesOver = 0
+    /// The markers of the items its quote is in, whose room it keeps.
+    var around: [Marker] = []
+    /// Those of the items it's in itself, and then its own.
+    var under: [Marker] = []
+    var own: [Marker] = []
+
+    static let mostQuotes = 3
+    /// How many items' room is kept: a list set in further has no room left
+    /// for its words.
+    fileprivate static let mostItems = 8
+
+    var isSetIn: Bool { quotes > 0 || !under.isEmpty || !own.isEmpty }
 
     /// The blank lines between blocks are room, not blocks.
     static func all(of markup: Markup) -> [MarkdownPart] {
         var parts: [MarkdownPart] = []
-        var hangs: [Int] = []
-        var wasBlank = false
+        var (items, quoted) = (OpenItems(), OpenItems())
+        var quote: Markup.Quote?
+        var (wasBlank, quotesOver) = (false, 0)
         for block in markup.blocks {
             var part = MarkdownPart(block: block)
-            if case .line(let line) = block {
-                if line.isBlank {
-                    wasBlank = true
-                    continue
-                }
-                // A marker's own column says which items it's in; a line that
-                // goes on stands under its item's words.
-                while let last = hangs.last, last > line.indent { hangs.removeLast() }
-                part.level = hangs.count
-                if line.isItem { hangs.append(line.hang) }
+            let levels = block.quote?.levels ?? 0
+            part.quotes = min(levels, mostQuotes)
+            // The quote's list, if it's another quote, is another list.
+            let isSameQuote = block.quote == quote
+            if !isSameQuote { quoted = OpenItems() }
+            quotesOver = block.quote?.indent == quote?.indent ? min(quotesOver, part.quotes) : 0
+            quote = block.quote
+            if case .line(let line) = block, line.isBlank {
+                wasBlank = true
+                continue
+            }
+            if let its = block.quote {
+                part.around = items.around(its.indent)
+                (part.under, part.own) = quoted.take(block, in: markup)
+                if levels > mostQuotes { part.under.insert(.deeper(levels - mostQuotes), at: 0) }
+            } else {
+                (part.under, part.own) = items.take(block, in: markup)
             }
             if let before = parts.last {
-                part.gap = wasBlank || before.isApart || part.isApart ? Space.m : 0
+                part.gap = wasBlank ? Space.m : part.gap(after: before, isSameQuote: isSameQuote)
+                part.quotesOver = quotesOver
             }
-            wasBlank = false
+            (wasBlank, quotesOver) = (false, part.quotes)
             parts.append(part)
         }
         return parts
+    }
+
+    private func gap(after before: MarkdownPart, isSameQuote: Bool) -> CGFloat {
+        if !isSameQuote || before.isApart || isApart { return Space.m }
+        let isList = !before.under.isEmpty || !before.own.isEmpty
+        guard let marker = own.last else { return isList && under.isEmpty ? Space.m : 0 }
+        if case .task = marker { return Space.m }
+        return isList ? Space.s : Space.m
     }
 
     /// Code, a table, a heading and a rule always stand apart.
@@ -91,8 +192,162 @@ struct MarkdownPart: Hashable {
     }
 }
 
+/// The list items that a line may go on in.
+private struct OpenItems {
+    private var items: [(hang: Int, marker: Marker)] = []
+
+    /// The markers of the items that what's set in by `indent` is in. A
+    /// marker's own column says that; a line that goes on stands under its
+    /// item's words.
+    mutating func around(_ indent: Int) -> [Marker] {
+        while let last = items.last, last.hang > indent { items.removeLast() }
+        return items.prefix(MarkdownPart.mostItems).map(\.marker)
+    }
+
+    /// The markers `block` is under, and its own, whose items it opens.
+    mutating func take(
+        _ block: Markup.Block, in markup: Markup
+    ) -> (under: [Marker], own: [Marker]) {
+        switch block {
+        case .table(let table): return (around(table.indent), [])
+        case .line(let line):
+            let under = around(line.indent)
+            guard let marker = line.marker(in: markup) else { return (under, []) }
+            items.append((line.hang, marker))
+            return (under, [marker])
+        case .fence(let fence):
+            guard let prefix = fence.prefix else { return (around(fence.indent), []) }
+            let under = around(prefix.indent)
+            var (hang, own) = (prefix.indent, [Marker]())
+            // Each marker, and then the spaces after it.
+            for piece in prefix.pieces {
+                hang += piece.at.count
+                if piece.look.voice == .marker {
+                    own.append(Marker(markup.text(piece.at)))
+                } else if let last = own.last {
+                    items.append((hang, last))
+                }
+            }
+            return (under, own)
+        }
+    }
+}
+
 extension Markup.Line {
-    fileprivate var isItem: Bool { pieces.first?.look.voice == .marker }
+    fileprivate func marker(in markup: Markup) -> Marker? {
+        guard isItem, let first = pieces.first else { return nil }
+        if let isDone = isDone(in: markup) { return .task(isDone: isDone) }
+        return Marker(markup.text(first.at))
+    }
+
+    /// Whether the task it is was done. None if it's no task.
+    private func isDone(in markup: Markup) -> Bool? {
+        guard pieces.count > 2, pieces[2].look.voice == .mark else { return nil }
+        return switch markup.text(pieces[2].at) {
+        case "[ ]": false
+        case "[x]", "[X]": true
+        default: nil
+        }
+    }
+
+    /// Its words, without the marker that hangs before them.
+    fileprivate func words(in markup: Markup) -> ArraySlice<Markup.Piece> {
+        isItem ? pieces.dropFirst(isDone(in: markup) == nil ? 1 : 3) : pieces[...]
+    }
+}
+
+// MARK: Where a block stands
+
+/// A block in its quotes and lists: a line for each quote, and its marker
+/// hanging before it. What's under an item keeps its marker's room, so it
+/// stands under the item's words at every text size.
+private struct Hung<Content: View>: View {
+    let part: MarkdownPart
+    let style: MarkdownStyle
+    var alignment = VerticalAlignment.firstTextBaseline
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if part.quotes == 0 {
+            row.padding(.top, part.gap)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    room(part.around)
+                    QuoteLines(levels: part.quotesOver)
+                }
+                .frame(height: part.gap)
+                HStack(alignment: alignment, spacing: 0) {
+                    room(part.around)
+                    row
+                        .padding(
+                            .leading, CGFloat(part.quotes) * (QuoteLines.width + Space.m))
+                        .overlay(alignment: .leading) { QuoteLines(levels: part.quotes) }
+                }
+            }
+            .set(in: style)
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: alignment, spacing: 0) {
+            room(part.under)
+            ForEach(Array(part.own.enumerated()), id: \.offset) { _, marker in
+                column(marker)
+                    .accessibilityLabel(Text(verbatim: marker.spoken ?? ""))
+                    .accessibilityHidden(marker.spoken == nil)
+            }
+            content
+        }
+        .set(in: style)
+    }
+
+    private func room(_ markers: [Marker]) -> some View {
+        ForEach(Array(markers.enumerated()), id: \.offset) { _, marker in
+            if case .deeper = marker { column(marker) } else { column(marker).hidden() }
+        }
+    }
+
+    private func column(_ marker: Marker) -> some View {
+        Text(verbatim: marker.drawn)
+            .foregroundStyle(Paint.muted)
+            .fixedSize()
+            .padding(.trailing, marker.isTask ? Space.s : 0)
+            .frame(minWidth: marker.isDeeper ? 0 : Space.xl, alignment: .leading)
+    }
+}
+
+extension Marker {
+    fileprivate var isTask: Bool {
+        if case .task = self { true } else { false }
+    }
+
+    fileprivate var isDeeper: Bool {
+        if case .deeper = self { true } else { false }
+    }
+}
+
+/// A line for each quote, as high as what stands in it.
+private struct QuoteLines: View {
+    let levels: Int
+
+    static let width = 2 * Space.hair
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            ForEach(0..<levels, id: \.self) { _ in
+                Rectangle().fill(Paint.muted).frame(width: Self.width)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func set(in style: MarkdownStyle) -> some View {
+        if style.isYours { reads() } else { type(style.face) }
+    }
 }
 
 // MARK: A line
@@ -100,8 +355,9 @@ extension Markup.Line {
 private struct LineView: View {
     let markup: Markup
     let line: Markup.Line
-    let level: Int
+    let part: MarkdownPart
     let cards: Set<Int>
+    let style: MarkdownStyle
     let hasCaret: Bool
 
     // Never the whole environment: something in it changes at each turn of
@@ -110,69 +366,152 @@ private struct LineView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let words = words(Ink(markup: markup, cards: cards, measures: measures, scheme: scheme))
+        let ink = Ink(
+            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style)
+        let words = ink.words(of: line)
         // A question on every line would cost a long chat more than its words.
         if words.runs.contains(where: { $0.link != nil }) {
-            line(words).modifier(AsksToOpen())
+            hung(words).modifier(AsksToOpen(addresses: words.addresses))
         } else {
-            line(words)
+            hung(words)
         }
     }
 
-    private func line(_ words: AttributedString) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if let marker {
-                Text(verbatim: marker)
-                    .foregroundStyle(Paint.muted)
-                    .frame(minWidth: Space.xl, alignment: .leading)
-                    .accessibilityHidden(marker == Self.bullet)
-            }
+    private func hung(_ words: AttributedString) -> some View {
+        Hung(part: part, style: style) {
             if line.rule == .across {
                 Rectangle()
                     .fill(Paint.muted)
                     .frame(height: Space.hair)
                     .accessibilityHidden(true)
-            } else {
-                let paint = line.quote == nil ? Paint.text : .muted
+            } else if hasCaret {
                 // What's still being written can't be selected: the caret
                 // would be copied, and heard, with it.
-                if hasCaret {
-                    Text(words).withCaret(measures.body.size)
-                        .foregroundStyle(paint)
-                        .accessibilityRepresentation { Text(words) }
-                } else {
-                    Text(words).foregroundStyle(paint).textSelection(.enabled)
-                }
+                Text(words).withCaret(measures.scale(style.face).size)
+                    .foregroundStyle(style.paint)
+                    .accessibilityRepresentation { Text(words) }
+            } else {
+                still(words)
             }
         }
-        .type(.reading)
         .tint(Paint.markLink)
-        .padding(.leading, CGFloat(level) * Space.xl)
-        .padding(.leading, CGFloat(line.quote?.levels ?? 0) * Space.m)
-        .overlay(alignment: .leading) {
-            if line.quote != nil {
-                Rectangle().fill(Paint.edge).frame(width: Space.hair)
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(line.isHeading ? .isHeader : [])
     }
 
-    /// It says nothing, so it isn't heard. A number is.
-    private static let bullet = "•"
-
-    /// A bullet for a dash, and a number as it's written.
-    private var marker: String? {
-        guard let first = line.pieces.first, first.look.voice == .marker else { return nil }
-        let written = markup.text(first.at)
-        return ["-", "*", "+"].contains(written) ? Self.bullet : "\(written) "
-    }
-
-    private func words(_ ink: Ink) -> AttributedString {
-        let pieces = marker == nil ? line.pieces : Array(line.pieces.dropFirst())
-        return ink.words(pieces, trims: marker != nil)
+    /// In your bubble a long press opens its menu, so nothing is selected.
+    @ViewBuilder
+    private func still(_ words: AttributedString) -> some View {
+        let text = Text(tapping: words).foregroundStyle(style.paint)
+        let isBare = words.runs.contains { $0[Bare.self] != nil }
+        if style.isYours {
+            text.reached(isBare)
+        } else {
+            text.textSelection(.enabled).reached(isBare)
+        }
     }
 }
+
+// MARK: A bare address
+
+/// On an address that stands for itself, which is to be hit like a button.
+private enum Bare: AttributedStringKey {
+    typealias Value = URL
+    static let name = "forge.bare"
+}
+
+/// The same, where the text is laid out.
+private struct BareMark: TextAttribute {
+    let url: URL
+}
+
+extension AttributedString {
+    /// The addresses it opens, in order.
+    fileprivate var addresses: [URL] {
+        runs.compactMap(\.link).filter { Ink.card(of: $0) == nil }
+            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+}
+
+extension Text {
+    /// `words`, with each bare address marked where it's laid out.
+    init(tapping words: AttributedString) {
+        guard words.runs.contains(where: { $0[Bare.self] != nil }) else {
+            self.init(words)
+            return
+        }
+        self = words.runs[Bare.self].reduce(Text(verbatim: "")) { line, run in
+            let (url, range) = run
+            let part = Text(AttributedString(words[range]))
+            return Text("\(line)\(url.map { part.customAttribute(BareMark(url: $0)) } ?? part)")
+        }
+    }
+}
+
+extension View {
+    /// Makes a bare address at least as high to hit as a button. The words
+    /// themselves are the system's to tap; what's added is over and under
+    /// them.
+    @ViewBuilder
+    func reached(_ isBare: Bool) -> some View {
+        if isBare {
+            overlayPreferenceValue(Text.LayoutKey.self) { ReachOfAddresses(layouts: $0) }
+                .frame(minHeight: Space.tap)
+        } else {
+            self
+        }
+    }
+}
+
+struct ReachOfAddresses: View {
+    let layouts: Text.LayoutKey.Value
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        GeometryReader { room in
+            ForEach(Array(Self.lines(layouts, room).enumerated()), id: \.offset) { _, line in
+                let high = max(Space.tap, line.rect.height)
+                Color.clear
+                    .contentShape(OverAndUnder(middle: line.rect.height))
+                    .onTapGesture { openURL(line.url) }
+                    .frame(width: max(Space.tap, line.rect.width), height: high)
+                    .position(x: line.rect.midX, y: line.rect.midY)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Where each line of an address stands.
+    static func lines(
+        _ layouts: Text.LayoutKey.Value, _ room: GeometryProxy
+    ) -> [(url: URL, rect: CGRect)] {
+        layouts.flatMap { anchored in
+            let origin = room[anchored.origin]
+            return anchored.layout.flatMap { line in
+                line.compactMap { run in
+                    run[BareMark.self].map {
+                        ($0.url, run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// All of an area but its middle.
+struct OverAndUnder: Shape {
+    let middle: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let high = max(0, (rect.height - middle) / 2)
+        var path = Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: high))
+        path.addRect(CGRect(x: rect.minX, y: rect.maxY - high, width: rect.width, height: high))
+        return path
+    }
+}
+
+// MARK: Its words
 
 extension Text {
     /// A caret after what's written, held to the last character, so it never
@@ -203,26 +542,43 @@ struct Ink {
     let cards: Set<Int>
     let measures: Measures
     let scheme: ColorScheme
+    var style = MarkdownStyle.read
 
     /// What a tap on a card's number opens, as an address.
-    private static let card = "forge-card"
+    private nonisolated static let card = "forge-card"
 
     /// The card an address made here is of.
-    static func card(of url: URL) -> Int? {
+    nonisolated static func card(of url: URL) -> Int? {
         url.scheme == card ? Int(url.absoluteString.dropFirst(card.count + 1)) : nil
     }
 
     private func color(_ paint: Paint) -> Color { paint.color(scheme) }
 
+    /// A line's, without the marker that hangs before them.
+    func words(of line: Markup.Line) -> AttributedString {
+        words(Array(line.words(in: markup)), trims: line.isItem)
+    }
+
+    /// The same, as they're read aloud.
+    func spoken(_ words: AttributedString) -> String {
+        String(words.characters).replacing("\u{2060}", with: "")
+    }
+
     /// `trims` drops the space after a list item's marker.
     func words(
-        _ pieces: [Markup.Piece], trims: Bool = false, in face: Typeface = .reading
+        _ pieces: [Markup.Piece], trims: Bool = false, in face: Typeface? = nil
     ) -> AttributedString {
+        let face = face ?? style.face
         var out = AttributedString()
         for (at, piece) in pieces.enumerated() {
             var text = markup.text(piece.at)
             if trims, at == 0 { text = String(text.drop { $0 == " " }) }
-            if piece.look.voice == .blank { text = " " }
+            switch piece.look.voice {
+            case .blank: text = " "
+            case .picture: text = "picture "
+            case .lineBreak: text = "\n"
+            default: break
+            }
             // The marks around code and struck words are seen by how those
             // look.
             if piece.look.voice == .ticks || text == "~~" { continue }
@@ -230,16 +586,19 @@ struct Ink {
             part.font = font(face, piece.look)
             if piece.look.struck { part.strikethroughStyle = .single }
             switch piece.look.voice {
-            case .words, .heading: part = naming(part, in: text)
+            case .words, .heading: part = naming(part, in: text, face)
             case .link:
                 part.underlineStyle = .single
                 part.foregroundColor = color(.markLink)
-                part.link = address(after: at, in: pieces)
+                let (url, isBare) = address(of: at, in: pieces)
+                part.link = url
+                if isBare { part[Bare.self] = url }
             case .code:
                 part.font = measures.mono(face, share: Fixed.codeShare)
-                part.backgroundColor = color(.panel)
-            case .marker, .mark, .address: part.foregroundColor = color(.muted)
-            case .blank, .ticks: break
+                part.backgroundColor = color(style.code)
+            case .address where isPictures(at, in: pieces): part = opening(part)
+            case .marker, .mark, .address, .picture: part.foregroundColor = color(.muted)
+            case .blank, .ticks, .lineBreak: break
             }
             out += part
         }
@@ -253,22 +612,61 @@ struct Ink {
     }
 
     /// Where the link that `at` is of points, if Safari can open it: to the
-    /// address right after its words, or to its words, if they're that.
-    /// Never to one further on, which is another link's.
-    private func address(after at: Int, in pieces: [Markup.Piece]) -> URL? {
-        let rest = pieces[at...].drop { [.link, .code, .ticks, .mark].contains($0.look.voice) }
+    /// address right after its words, or to its words, if they're that: then
+    /// it's bare. Never to one further on, which is another link's.
+    private func address(of at: Int, in pieces: [Markup.Piece]) -> (URL?, isBare: Bool) {
+        var rest = pieces[at...].drop { [.link, .code, .ticks, .mark].contains($0.look.voice) }
+        // A picture in the link's words has its own address right after them.
+        if isPictures(at, in: pieces), let its = rest.firstIndex(where: { $0.look.voice == .address }) {
+            rest = rest[(its + 1)...].drop { [.link, .code, .ticks, .mark].contains($0.look.voice) }
+        }
         let isApart = rest.first?.look.voice == .blank
         let next = isApart ? rest.dropFirst().first : nil
         let its = next?.look.voice == .address ? next : nil
         let words = its.map { String(markup.text($0.at).dropFirst().dropLast()) }
-        let url = URL(string: words ?? markup.text(pieces[at].at))
+        return (Self.web(words ?? markup.text(pieces[at].at)), its == nil)
+    }
+
+    private static func web(_ address: String) -> URL? {
+        let url = URL(string: address)
         return ["https", "http"].contains(url?.scheme?.lowercased() ?? "") ? url : nil
     }
 
-    /// The cards it names open.
-    private func naming(_ part: AttributedString, in text: String) -> AttributedString {
-        guard text.contains("#") else { return part }
+    /// Whether the address at `at` is a picture's: that's where it opens.
+    private func isPictures(_ at: Int, in pieces: [Markup.Piece]) -> Bool {
+        let before = pieces[..<at].last { [.address, .picture].contains($0.look.voice) }
+        return before?.look.voice == .picture
+    }
+
+    /// A picture's address, in its parentheses. Nothing is loaded from it.
+    private func opening(_ part: AttributedString) -> AttributedString {
         var part = part
+        part.foregroundColor = color(.muted)
+        guard part.characters.count > 2, let url = Self.web(
+            String(part.characters.dropFirst().dropLast()).replacing("\u{2060}", with: ""))
+        else { return part }
+        let ends = part.characters
+        let its = ends.index(after: ends.startIndex)..<ends.index(before: ends.endIndex)
+        part[its].link = url
+        part[its][Bare.self] = url
+        part[its].underlineStyle = .single
+        part[its].foregroundColor = color(.markLink)
+        return part
+    }
+
+    /// The cards it names open, and in your words a bot's name stands out.
+    private func naming(
+        _ part: AttributedString, in text: String, _ face: Typeface
+    ) -> AttributedString {
+        var part = part
+        if !style.bots.isEmpty {
+            for found in held(text).matches(of: /(?:^|[\s(])(@([\w-]+))/)
+            where style.bots.contains(String(found.2)) {
+                guard let range = part.range(of: found.1, from: found.range) else { continue }
+                part[range].font = measures.strong(face)
+            }
+        }
+        guard text.contains("#") else { return part }
         for found in held(text).matches(of: /(?:^|[^\w&\/])(#([0-9]+))\b/) {
             guard let number = Int(found.2), cards.contains(number),
                 let range = part.range(of: found.1, from: found.range)
@@ -292,13 +690,28 @@ extension AttributedString {
 }
 
 /// Asks before an address in it is opened, with the whole address, by what
-/// was tapped (docs/spec-ios.md §8.6).
-private struct AsksToOpen: ViewModifier {
+/// was tapped (docs/spec-ios.md §8.6). VoiceOver says so, and has each
+/// address as an action.
+struct AsksToOpen: ViewModifier {
+    let addresses: [URL]
+
+    static func question(_ url: URL) -> String { "Open \(url.absoluteString)?" }
+
     @State private var asked: URL?
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
         content
+            .accessibilityHint(Text(verbatim: addresses.isEmpty ? "" : "Asks before opening"))
+            .accessibilityActions {
+                ForEach(addresses, id: \.self) { url in
+                    Button {
+                        asked = url
+                    } label: {
+                        Text(verbatim: "Open \(url.absoluteString)")
+                    }
+                }
+            }
             .environment(
                 \.openURL,
                 OpenURLAction { url in
@@ -307,7 +720,7 @@ private struct AsksToOpen: ViewModifier {
                 }
             )
             .confirmationDialog(
-                Text(verbatim: "Open \(asked?.absoluteString ?? "")?"),
+                Text(verbatim: asked.map(Self.question) ?? ""),
                 isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
                 titleVisibility: .visible, presenting: asked
             ) { url in
@@ -326,6 +739,7 @@ struct CodeBlock: View {
     let fence: Markup.Fence
     /// Whether more of it comes.
     let hasCaret: Bool
+    var style = MarkdownStyle.read
 
     @State private var isWhole = false
     @Environment(\.measures) private var measures
@@ -360,7 +774,7 @@ struct CodeBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, Space.m)
             .padding(.horizontal, Space.l)
-            .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
+            .background(style.code, in: .rect(cornerRadius: Corner.box))
             .accessibilityElement(children: .combine)
             .contextMenu { CopyButton(words: whole) }
             if count > lines.count {
@@ -386,7 +800,8 @@ struct CodeBlock: View {
             var out = AttributedString()
             for stretch in syntax.line(markup.text(at)) {
                 var part = AttributedString(String(decoding: line[stretch.at], as: UTF8.self))
-                part.foregroundColor = Paint(stretch.part).color(scheme)
+                let paint = style.isColored ? Paint(stretch.part) : .text
+                part.foregroundColor = paint.color(scheme)
                 out += part
             }
             // A line with nothing on it is as high as the others.
@@ -449,12 +864,15 @@ struct ShowAll: View {
 
 // MARK: Tables
 
-/// A cell is one line, unless it's wider than the screen's text. A table
-/// wider than that runs to the screen's edge and scrolls by itself.
+/// A cell is one line, unless it's wider than the text around the table. A
+/// table wider than that scrolls by itself, and runs to the screen's edge
+/// where it stands in nothing.
 private struct TableView: View {
     let markup: Markup
     let table: Markup.Table
     let cards: Set<Int>
+    let style: MarkdownStyle
+    let runsToEdge: Bool
 
     @State private var wide: CGFloat = 0
     @Environment(\.measures) private var measures
@@ -463,7 +881,7 @@ private struct TableView: View {
     var body: some View {
         ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: Space.l, verticalSpacing: 0) {
-                row(table.head)
+                row(table.head, isHead: true)
                 Rectangle()
                     .fill(Paint.muted)
                     .frame(height: Space.hair)
@@ -474,30 +892,49 @@ private struct TableView: View {
                     row(cells)
                 }
             }
-            .padding(.horizontal, Space.margin)
+            .padding(.horizontal, side)
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .padding(.horizontal, -Space.margin)
+        .padding(.horizontal, -side)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         .type(.subheadline)
         .foregroundStyle(Paint.text)
         .tint(Paint.markLink)
     }
 
-    private func row(_ cells: [Markup.Cell]) -> some View {
-        let ink = Ink(markup: markup, cards: cards, measures: measures, scheme: scheme)
+    private var side: CGFloat { runsToEdge ? Space.margin : 0 }
+
+    private func row(_ cells: [Markup.Cell], isHead: Bool = false) -> some View {
+        let ink = Ink(
+            markup: markup, cards: cards, measures: measures, scheme: scheme, style: style)
         return GridRow {
             ForEach(Array(table.columns.enumerated()), id: \.offset) { at, align in
-                Narrowed(width: max(wide - Space.margin - Space.margin, 0)) {
-                    Text(ink.words(at < cells.count ? cells[at] : [], in: .subheadline))
-                }
-                .modifier(AsksToOpen())
-                .padding(.vertical, Fixed.cell)
-                .gridColumnAlignment(HorizontalAlignment(align))
+                let words = ink.words(at < cells.count ? cells[at] : [], in: .subheadline)
+                let head = !isHead && at < table.head.count
+                    ? ink.spoken(ink.words(table.head[at], in: .subheadline)) : ""
+                cell(words, spoken: (head.isEmpty ? "" : "\(head): ") + ink.spoken(words))
+                    .accessibilityAddTraits(isHead ? .isHeader : [])
+                    .padding(.vertical, Fixed.cell)
+                    .gridColumnAlignment(HorizontalAlignment(align))
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    /// It's heard with its column's name, in the order of its row.
+    @ViewBuilder
+    private func cell(_ words: AttributedString, spoken: String) -> some View {
+        let cell = Narrowed(width: max(wide - side - side, 0)) {
+            Text(words).fixedSize(horizontal: false, vertical: true)
+        }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: spoken))
+            .accessibilityHidden(words.characters.isEmpty)
+        if words.runs.contains(where: { $0.link != nil }) {
+            cell.modifier(AsksToOpen(addresses: words.addresses))
+        } else {
+            cell
+        }
     }
 }
 
