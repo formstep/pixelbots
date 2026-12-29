@@ -73,6 +73,33 @@ fn memory() -> App {
     app
 }
 
+fn expanded_tainted_memory() -> App {
+    let mut app = in_shop();
+    app.open_memory("developer");
+    let mut memory = crate::tui::memory::tests::memory(1, "# One\n# Two\n# Three\n# Four\n# Five");
+    memory.tainted = true;
+    app.update(crate::tui::memory::tests::listed(vec![memory]));
+    app
+}
+
+fn struck_run() -> App {
+    let mut app =
+        crate::tui::view::factory::tests::on(&crate::tui::factory::Item::Run(153), (120, 40));
+    let mut runs = app.runs.clone();
+    let run = runs.iter_mut().find(|run| run.number == 153).unwrap();
+    run.said = Some("~~Ship today~~".into());
+    app.update(Msg::Run(Box::new(forge_proto::RunDetail {
+        run: run.clone(),
+        steps: Vec::new(),
+        config_snapshot: "a1c4e02".into(),
+        workspace: None,
+        said: run.said.clone(),
+    })));
+    app.update(Msg::Runs(runs));
+    app.factory.open = true;
+    app
+}
+
 fn work() -> App {
     let mut app = crate::tui::work::tests::at_work();
     let mut run = run(8, "shop", RunStatus::Running);
@@ -120,6 +147,26 @@ fn bot_preview() -> App {
 }
 
 const STATES: &[State] = &[
+    (
+        "A fence before a pipe separator",
+        || said("~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63"),
+        "@lead #63",
+    ),
+    (
+        "An ordinary table ends at a new quote",
+        || said("| A |\n|---|\n> | `x @qa #62` | @lead #63"),
+        "| `x @qa #62` | @lead #63",
+    ),
+    (
+        "Expanded Markdown with a visible taint explanation",
+        expanded_tainted_memory,
+        "! Saved after its run read untrusted content",
+    ),
+    (
+        "A struck run summary and selected detail",
+        struck_run,
+        "~~Ship today~~",
+    ),
     (
         "Your card text, at the start",
         || card_by(Actor::You),
@@ -193,6 +240,32 @@ const STATES: &[State] = &[
     ),
     ("An empty chat", empty_chat, "Nothing here yet."),
 ];
+
+#[test]
+fn markdown_narrow_code_as_drawn() {
+    let text = "> > 1. ~~~\n> > 日 日\t日\n> > ~~~";
+    for (t, name) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
+        let words = crate::tui::view::words::Words {
+            text,
+            links: Vec::new(),
+            you: Vec::new(),
+            t: &t,
+            width: 10,
+        };
+        let rows = words.page();
+        println!("\n== Twice-quoted numbered code, 10 text columns, {name}\n");
+        for row in &rows {
+            println!("{}", row.line);
+            assert!(row.line.width() <= 10);
+        }
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.line.to_string().matches('日').count())
+                .sum::<usize>(),
+            3
+        );
+    }
+}
 
 #[test]
 fn markdown_surfaces_as_drawn() {

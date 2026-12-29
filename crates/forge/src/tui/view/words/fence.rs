@@ -18,8 +18,17 @@ impl Words<'_> {
     /// A code block's literal lines, with the language's syntax colors.
     pub(super) fn fence(&self, fence: &Fence, reply: Reply, width: usize) -> Vec<Row> {
         let t = self.t;
-        let indent = fence.indent.min(width / 2);
-        let room = width.saturating_sub(indent + PAD * 2);
+        // Leave room for one wide character after the left padding. In a
+        // tight quote, reduce list indentation and then the spare right pad,
+        // rather than letting the code overflow or dropping its character.
+        let indent = fence
+            .indent
+            .min(width / 2)
+            .min(width.saturating_sub(PAD + 2));
+        let room = width
+            .saturating_sub(indent + PAD * 2)
+            .max(2)
+            .min(width.saturating_sub(indent + PAD));
         let first = if fence.closing.is_none() && reply == Reply::Whole {
             &fence.opening
         } else {

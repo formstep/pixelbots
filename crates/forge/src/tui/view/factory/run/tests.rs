@@ -145,6 +145,24 @@ fn a_done_run_goes_on_where_its_line_stops() {
     );
 }
 
+#[test]
+fn a_run_summary_and_its_selected_detail_never_reverse_struck_words() {
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let source = "~~Ship today~~";
+        let mut app = read(153, size, Vec::new(), Some(source));
+        let mut runs = app.runs.clone();
+        runs.iter_mut().find(|run| run.number == 153).unwrap().said = Some(source.into());
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        assert!(text.contains(source), "{size:?}: {text}");
+        assert_eq!(
+            text.matches("Ship today").count(),
+            1,
+            "the list and detail complement each other: {text}"
+        );
+    }
+}
+
 /// What a waiting run asks of you, so that you know before you go there.
 #[test]
 fn a_run_that_asks_you_says_what() {

@@ -65,13 +65,20 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         lines: (0..all.len()).map(|at| at..at + 1).collect(),
         ..Listing::unpicked(Vec::new())
     };
-    // The page always has a row for the picked line.
-    let mut full = detail(t, selected, width, level, &listing.shown(1));
+    // Two rows stand over the list. Keep its picked line and the blank
+    // before the detail; the body must leave room for the taint explanation.
+    let height = usize::from(page.height).saturating_sub(rows.len() + 2);
+    let mut full = detail(
+        t,
+        selected,
+        width,
+        level,
+        &listing.shown(1),
+        height.saturating_sub(2),
+    );
     if !full.is_empty() {
         full.insert(0, Row::blank());
     }
-    // Two rows are still to come over the list.
-    let height = usize::from(page.height).saturating_sub(rows.len() + 2);
     let shown = height.saturating_sub(full.len()).max(1).min(all.len());
     // How many there are, the list says, unless too few of its rows show to
     // count the others.
@@ -172,7 +179,27 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
 /// What the selected memory's line hasn't `shown` whole: its text, where it
 /// came from, and what its `!` means; with details, its id, its tags and when
 /// it was last used too.
-fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) -> Vec<Row> {
+fn detail(
+    t: &Theme,
+    m: &MemoryInfo,
+    width: usize,
+    level: Level,
+    shown: &Shown,
+    room: usize,
+) -> Vec<Row> {
+    let warning: Vec<_> = if m.tainted {
+        wrap(
+            "! Saved after its run read untrusted content; a run given it counts as having \
+             read it too.",
+            width,
+        )
+        .into_iter()
+        .map(|line| Row::text(MARGIN, line, t.accent))
+        .collect()
+    } else {
+        Vec::new()
+    };
+    let limit = TEXT_ROWS.min(room.saturating_sub(warning.len()));
     let mut rows: Vec<Row> = Vec::new();
     let text = clean(&m.text);
     let preview = preview(m);
@@ -185,8 +212,8 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
             width,
         };
         let mut text = words.page();
-        if text.len() > TEXT_ROWS {
-            text.truncate(TEXT_ROWS);
+        if text.len() > limit {
+            text.truncate(limit);
             if let Some(last) = text.last_mut() {
                 ellipsis(last, width, t);
             }
@@ -197,17 +224,7 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
         );
     }
     // Before what's only good to know: a small window cuts from the end.
-    if m.tainted {
-        rows.extend(
-            wrap(
-                "! Saved after its run read untrusted content; a run given it counts as having \
-                 read it too.",
-                width,
-            )
-            .into_iter()
-            .map(|l| Row::text(MARGIN, l, t.accent)),
-        );
-    }
+    rows.extend(warning);
     let details = level == Level::Details;
     let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
     about.extend(Some(source(m, level)).filter(|source| !shown.says(source)));
@@ -263,7 +280,7 @@ mod tests {
         let m = memory(1, text);
         assert_eq!(preview(&m), "Seed the database. checked ~~do not ship~~");
         let t = Theme::color();
-        let rows = detail(&t, &m, 60, Level::Overview, &Shown::default());
+        let rows = detail(&t, &m, 60, Level::Overview, &Shown::default(), usize::MAX);
         let said = rows
             .iter()
             .map(|row| row.line.to_string())
@@ -282,7 +299,14 @@ mod tests {
         assert_eq!(seed.style, t.strong);
         assert_eq!(m.text, text, "the memory that bots receive is unchanged");
         let long = memory(1, &format!("**{}end**", "long words ".repeat(300)));
-        let rows = detail(&t, &long, 20, Level::Overview, &Shown::default());
+        let rows = detail(
+            &t,
+            &long,
+            20,
+            Level::Overview,
+            &Shown::default(),
+            usize::MAX,
+        );
         let words = &rows[..TEXT_ROWS];
         assert!(words.last().unwrap().line.to_string().ends_with('…'));
         assert!(
@@ -313,7 +337,7 @@ mod tests {
                 picked: 0..1,
                 ..Listing::unpicked(vec![line(&t, &m, true, 100, Level::Overview)])
             };
-            let rows = detail(&t, &m, 90, Level::Overview, &listing.shown(1));
+            let rows = detail(&t, &m, 90, Level::Overview, &listing.shown(1), usize::MAX);
             assert_eq!(!rows.is_empty(), repeated, "{source}");
             if source.starts_with("[guide]") {
                 assert!(
@@ -341,6 +365,43 @@ mod tests {
             let shot = screen(&app, width, height);
             let said = "! Saved after its run read untrusted content";
             assert!(shot.contains(said), "{width}×{height}: {shot}");
+        }
+    }
+
+    #[test]
+    fn expanded_markdown_cannot_push_the_taint_explanation_offscreen() {
+        for t in [Theme::color(), Theme::plain()] {
+            for details in [Level::Overview, Level::Details] {
+                let mut app = with_bots();
+                app.open_memory("developer");
+                app.details = details;
+                app.update(crate::tui::app::Msg::Resized {
+                    width: 60,
+                    height: 20,
+                });
+                let mut tainted = memory(2, "# One\n# Two\n# Three\n# Four\n# Five");
+                tainted.tainted = true;
+                app.update(listed(vec![tainted]));
+                let shown = buffer(&app, &t, 60, 20);
+                let shot = shown
+                    .content()
+                    .chunks(60)
+                    .map(|row| {
+                        row.iter()
+                            .map(ratatui::buffer::Cell::symbol)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                for said in [
+                    "! Saved after its run read untrusted content",
+                    "a run",
+                    "given it counts as having read it too.",
+                ] {
+                    assert!(shot.contains(said), "{details:?}: {shot}");
+                }
+                assert!(shot.contains('…'), "the body is visibly truncated: {shot}");
+            }
         }
     }
 

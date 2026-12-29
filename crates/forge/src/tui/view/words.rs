@@ -572,6 +572,44 @@ mod tests {
     }
 
     #[test]
+    fn twice_quoted_numbered_code_keeps_wide_characters_within_ten_columns() {
+        for t in [Theme::color(), Theme::plain()] {
+            for code in ["日", "日日日日", "日 日\t日"] {
+                let text = format!("> > 1. ~~~\n> > {code}\n> > ~~~");
+                for width in 10..=20 {
+                    let rows = words(&text, &t, width).page();
+                    let shown: Vec<_> = rows.iter().map(|row| row.line.to_string()).collect();
+                    for row in &rows {
+                        assert!(row.line.width() <= width, "{width}: {shown:?}");
+                    }
+                    let joined = shown.join("");
+                    assert_eq!(
+                        joined.matches('日').count(),
+                        code.matches('日').count(),
+                        "{width}: {shown:?}"
+                    );
+                    assert_eq!(joined.matches("1.").count(), 1, "{width}: {shown:?}");
+                    let mut literal = String::new();
+                    for row in rows {
+                        assert!(row.line.to_string().starts_with("▎ ▎ "));
+                        let pad = row
+                            .line
+                            .spans
+                            .iter()
+                            .position(|span| span.content == t.edge && span.style == t.muted)
+                            .unwrap();
+                        assert_eq!(row.line.spans[pad].width(), 2, "code's left padding");
+                        for span in &row.line.spans[pad + 1..] {
+                            literal.push_str(&span.content);
+                        }
+                    }
+                    assert_eq!(literal, code.replace('\t', "    "), "{width}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_codes_surrounding_blanks_stay_in_its_quote() {
         for (text, expected) in [
             (

@@ -71,6 +71,12 @@ Reader details agreed with designer for #166:
 - A complete picture reads its alternative words and shows its whole address; incomplete syntax stays literal. A footnote mutes only its `[^label]`, retaining the colon and reading the words after it. Its inline block ends at the source newline, not a wrapped screen row: same-line comments remain literal and visible, but an unclosed comment cannot consume code on the next line (drawing and routing alike).
 - Only unescaped ASCII `<br>` breaks a table cell, outside code, comments and other tags. `\<br>` is literal `<br>`. Outerless tables need a real pipe in both the header and separator; escaped pipes and pipes in code don't divide cells.
 
+Review corrections required on #166; the new prints still await the designer's check:
+- A fence opener wins over a table header even when it contains a pipe and is followed by a separator. A new quote ends an ordinary table before its pipe row. Drawing and recipient/card-reference reading share these boundaries in `forge-text`.
+- Heading identity does not depend on the title's inline voices: a heading made entirely of links or code still stays apart from its body in a Markdown file.
+- Compact first-sentence run summaries keep `~~` by the same rule as other compact descriptions. The selected detail omits that sentence only when its meaning stands whole in the summary.
+- A selected tainted memory reserves visible rows for its whole untrusted-content explanation before truncating expanded Markdown. In a tight quoted code block, reduce list indentation and spare right padding to keep a two-column character and the two-column left padding inside the available width.
+
 **Stays as written:**
 - **Links by reference, `[a][b]`:** developer calls them the costliest and riskiest, and I found none in `forge/knowledge`. The address on their `[b]:` line does become a link.
 - **`&amp;`, tags and comments:** hiding them would hide text.
@@ -228,6 +234,12 @@ cargo test -p forge --locked --bin forge markdown_files_as_drawn -- --nocapture 
 
 The surface states include both ends of your sample card and the reader's combined message,
 your chat and card note, `someone`, full muted About, memory and compact descriptions, an unchanged
-prompt and literal `.txt`, and loaded-empty/failed states. The file states include the original `AGENTS.md`,
-`DESIGN.md` and `docs/spec.md`, at the start, one page on and the end. Reader fixtures pinned for the
-iPhone are unchanged by these extra surfaces and file-only joining.
+prompt and literal `.txt`, and loaded-empty/failed states. Review regressions also print a fence above
+a pipe separator, a quote after an ordinary table, expanded tainted memory and a struck run summary
+with its selected detail. The file states include inline-only headings and the original `AGENTS.md`,
+`DESIGN.md` and `docs/spec.md`, at the start, one page on and the end. There are 336 whole-screen prints;
+`markdown_narrow_code_as_drawn` adds ten-text-column code in both themes. Reader fixtures pinned for the
+iPhone are unchanged. An additive `crates/forge/tests/phone/markup-review.json` has the three new
+block-boundary examples, whole/writing blocks and completed-source mentions/cards. The examples also
+stand in `forge-testkit::random::card_texts`. Swift reading and sender parity on #168 and #220 still
+require their own checks; no Swift files or pinned `markup.json` expectations were changed.

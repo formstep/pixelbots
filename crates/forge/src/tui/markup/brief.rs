@@ -1,7 +1,16 @@
 //! Words for a compact description, without recognized Markdown syntax.
 //! The caller owns its row limit; first-sentence summaries belong to gist.
 
-use super::{Block, Reply, Rule, Voice, read};
+use super::{Block, Piece, Reply, Rule, Voice, read};
+
+/// Inline words shared by compact descriptions and first-sentence summaries.
+/// Strike marks carry meaning; task boxes and other syntax do not.
+pub(super) fn keeps(piece: &Piece, source: &str) -> bool {
+    matches!(
+        piece.look.voice,
+        Voice::Words | Voice::Heading | Voice::Link | Voice::Code
+    ) || (piece.look.voice == Voice::Mark && source == "~~")
+}
 
 /// All readable lines, in order, without tables, code blocks or addresses
 /// that follow a link's label. Struck words keep their `~~`.
@@ -13,17 +22,11 @@ pub fn brief(text: &str) -> String {
             continue;
         }
         for piece in line.pieces {
-            let source = &text[piece.at];
-            match piece.look.voice {
-                Voice::Words | Voice::Heading | Voice::Link | Voice::Code => words.push_str(source),
-                Voice::Break => words.push(' '),
-                Voice::Mark if source == "~~" => words.push_str(source),
-                Voice::Ticks
-                | Voice::Marker
-                | Voice::Mark
-                | Voice::Address
-                | Voice::Blank
-                | Voice::Picture => {}
+            let source = &text[piece.at.clone()];
+            if keeps(&piece, source) {
+                words.push_str(source);
+            } else if piece.look.voice == Voice::Break {
+                words.push(' ');
             }
         }
         words.push(' ');

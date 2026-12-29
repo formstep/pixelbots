@@ -157,6 +157,7 @@ fn said(block: &Block) -> String {
                 hang,
                 pieces: words,
                 rule,
+                ..
             } = line;
             let mut said = format!("line {indent} {hang}");
             if let Some(quote) = quote {
@@ -204,6 +205,30 @@ fn said(block: &Block) -> String {
             format!("{said}: {head} / {}", rows.join(" / "))
         }
     }
+}
+
+#[test]
+fn reviewed_block_boundaries_have_an_additive_phone_fixture() {
+    let texts = [
+        "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+        "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+        "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
+    ];
+    let cases: Vec<_> = texts.into_iter().map(|text| {
+        let blocks = |reply| read(text, reply).iter().map(said).collect::<Vec<_>>();
+        serde_json::json!({
+            "text": text,
+            "whole": blocks(Reply::Whole),
+            "writing": blocks(Reply::Writing),
+            "mentions": forge_text::mention_spans(text).into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
+            "cards": forge_text::card_spans(text).into_iter().map(|(_, number)| number).collect::<Vec<_>>(),
+        })
+    }).collect();
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/phone/markup-review.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.into());
 }
 
 #[test]

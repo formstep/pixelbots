@@ -116,6 +116,8 @@ pub struct Line {
     /// The columns before the words it wraps to the rows below.
     pub hang: usize,
     pub pieces: Vec<Piece>,
+    /// The heading level, independent of its title's inline voices.
+    pub heading: Option<usize>,
     pub rule: Option<Rule>,
 }
 
@@ -126,8 +128,7 @@ impl Line {
     }
 
     pub fn is_heading(&self) -> bool {
-        let heads = |piece: &Piece| piece.look.voice == Voice::Heading;
-        self.rule == Some(Rule::Under) || self.pieces.iter().any(heads)
+        self.heading.is_some()
     }
 }
 
@@ -501,6 +502,7 @@ impl<'a> Reader<'a> {
             return line;
         }
         if let Some(level) = heading(words).filter(|_| !place.set_in) {
+            line.heading = Some(level);
             let title = words[level..].trim();
             let start = at.end - words[level..].trim_start().len();
             let look = Look {

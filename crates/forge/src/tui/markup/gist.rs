@@ -1,8 +1,8 @@
 //! What a reply says first: the sentence a line about it has room for, its
-//! marks left out. Which words of a reply matter most isn't judged: bots say
+//! marks left out but for `~~`. Which words matter most isn't judged: bots say
 //! what came of their work before the rest.
 
-use super::{Block, Line, Look, Reply, Rule, Voice, read};
+use super::{Block, Line, Look, Reply, Rule, Voice, brief, read};
 use std::ops::Range;
 
 /// The first sentence of a reply that says something.
@@ -113,21 +113,14 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
             piece,
             look: p.look,
         };
-        match p.look.voice {
-            Voice::Words | Voice::Heading | Voice::Link | Voice::Code => {
-                let chars = reply[p.at.clone()].char_indices();
-                drawn.extend(chars.map(|(i, c)| {
-                    let from = p.at.start + i;
-                    of(from, from + c.len_utf8(), c)
-                }));
-            }
-            Voice::Blank => drawn.push(of(p.at.start, p.at.end, ' ')),
-            Voice::Ticks
-            | Voice::Marker
-            | Voice::Mark
-            | Voice::Address
-            | Voice::Picture
-            | Voice::Break => {}
+        let source = &reply[p.at.clone()];
+        if brief::keeps(p, source) {
+            drawn.extend(source.char_indices().map(|(i, c)| {
+                let from = p.at.start + i;
+                of(from, from + c.len_utf8(), c)
+            }));
+        } else if p.look.voice == Voice::Blank {
+            drawn.push(of(p.at.start, p.at.end, ' '));
         }
     }
     drawn
@@ -138,7 +131,10 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
 /// that's marked up, which would cut its marks apart.
 fn ends(drawn: &[Drawn], at: usize) -> bool {
     let closes = |c: char| matches!(c, '"' | '\'' | ')' | '”' | '’');
-    let before = drawn[..=at].iter().rev().find(|d| !closes(d.c));
+    let before = drawn[..=at]
+        .iter()
+        .rev()
+        .find(|d| !(closes(d.c) || d.look.voice == Voice::Mark && d.c == '~'));
     let stops =
         before.is_some_and(|d| matches!(d.c, '.' | '!' | '?' | '…') && d.look.voice != Voice::Code);
     let next = &drawn[at + 1];
@@ -263,6 +259,27 @@ mod tests {
         for (reply, sentence) in forge_testkit::overview::FIRST_SENTENCES {
             let words = gist(reply).map(|gist| gist.words);
             assert_eq!(words.as_deref(), *sentence, "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn a_struck_sentence_keeps_its_meaning_and_balanced_marks() {
+        for (source, words, others) in [
+            ("~~Ship today~~", "~~Ship today~~", ""),
+            (
+                "~~Ship today.~~ Ship tomorrow.",
+                "~~Ship today.~~",
+                "Ship tomorrow.",
+            ),
+            (
+                "~~Ship today. Not tomorrow.~~ Wait for review.",
+                "~~Ship today. Not tomorrow.~~",
+                "Wait for review.",
+            ),
+            ("**~~Ship today~~**", "~~Ship today~~", ""),
+            ("- [x] ~~Ship today~~", "~~Ship today~~", ""),
+        ] {
+            assert_eq!(said(source), (words.into(), others.into()), "{source}");
         }
     }
 

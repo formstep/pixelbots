@@ -367,6 +367,34 @@ mod tests {
     }
 
     #[test]
+    fn a_pipe_in_a_fence_cannot_replace_the_explicit_recipient_with_the_page_bot() {
+        let text = "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63";
+        let message = Outgoing {
+            bot: Some("qa".into()),
+            ..Outgoing::in_chat("all", text)
+        };
+        let posted = message.whole();
+        assert_eq!(
+            posted, text,
+            "an explicit name outside code wins without rewriting the draft"
+        );
+        assert_eq!(
+            mentions(&posted)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect::<Vec<_>>(),
+            ["lead"]
+        );
+        assert_eq!(
+            forge_text::card_spans(&posted)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect::<Vec<_>>(),
+            [63]
+        );
+    }
+
+    #[test]
     fn the_composer_has_one_mode_and_reads_a_shell_command_as_enter_does() {
         let mut c = Composer::default();
         assert_eq!(c.mode(), ComposerMode::Empty);

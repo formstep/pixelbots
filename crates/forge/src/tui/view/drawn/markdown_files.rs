@@ -27,6 +27,10 @@ fn file(name: &str, source: &str) -> App {
 fn markdown_files_as_drawn() {
     let cases = [
         (
+            "inline-headings.md",
+            "## [Guide](guide.md)\nBody\ncontinued\n\n## `Code title`\nAnother body\ncontinued",
+        ),
+        (
             "paragraph.md",
             "A paragraph broken\nby hand, with **bold words**.\n\n- A list item\n  with a continuation\n- Another item",
         ),

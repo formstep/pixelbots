@@ -200,6 +200,26 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_of_only_inline_marks_never_joins_the_body_below() {
+        for title in [
+            "[Guide](guide.md)",
+            "`Guide`",
+            "![Guide](guide.png)",
+            "**Guide**",
+        ] {
+            for level in 1..=6 {
+                let source = format!("{} {title}\nBody\ncontinued", "#".repeat(level));
+                let blocks = joined(&source);
+                let [Block::Line(heading), Block::Line(body)] = blocks.as_slice() else {
+                    panic!("the heading consumed the body: {source:?}: {blocks:?}");
+                };
+                assert!(heading.is_heading(), "{source:?}: {heading:?}");
+                assert_eq!(shown(&source, &body.pieces), "Body_continued");
+            }
+        }
+    }
+
+    #[test]
     fn joining_does_not_consume_tables_code_or_new_list_items() {
         let source = "- first\n  continued\n\n  ```sh\n  one\n  two\n  ```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n- second\n  continued";
         let before = read(source, Reply::Whole);
