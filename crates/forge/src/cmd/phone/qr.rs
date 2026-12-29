@@ -9,14 +9,18 @@ const MARGIN: usize = 2;
 const BLACK_ON_WHITE: &str = "\u{1b}[38;5;16;48;5;231m";
 const RESET: &str = "\u{1b}[0m";
 
-/// `text` as a QR code's lines. `None` if they don't fit in a terminal of so
-/// many columns and rows.
-pub fn lines(text: &str, (columns, rows): (u16, u16)) -> Option<Vec<String>> {
+/// A QR code as it's drawn.
+#[derive(Debug)]
+pub struct Drawn {
+    pub rows: Vec<String>,
+    /// How wide each of them is.
+    pub columns: usize,
+}
+
+/// `text` as a QR code. `None` if it's too long for one.
+pub fn draw(text: &str) -> Option<Drawn> {
     let code = QrCode::with_error_correction_level(text, EcLevel::L).ok()?;
     let side = code.width() + 2 * MARGIN;
-    if side > usize::from(columns) || side.div_ceil(2) > usize::from(rows) {
-        return None;
-    }
     let is_dark = |x: usize, y: usize| {
         let inside = MARGIN..MARGIN + code.width();
         inside.contains(&x) && inside.contains(&y) && code[(x - MARGIN, y - MARGIN)] == Color::Dark
@@ -30,7 +34,10 @@ pub fn lines(text: &str, (columns, rows): (u16, u16)) -> Option<Vec<String>> {
         });
         format!("{BLACK_ON_WHITE}{}{RESET}", halves.collect::<String>())
     };
-    Some((0..side).step_by(2).map(line).collect())
+    Some(Drawn {
+        rows: (0..side).step_by(2).map(line).collect(),
+        columns: side,
+    })
 }
 
 #[cfg(test)]
@@ -43,16 +50,14 @@ mod tests {
         format!("FORGE1:{}", "A".repeat((bytes * 8).div_ceil(5)))
     }
 
-    /// The sizes docs/spec-relay.md §4.4 gives.
+    /// The sizes docs/spec-relay.md §4.4 gives. Where one fits is `page`'s.
     #[test]
-    fn a_code_is_drawn_where_it_fits_and_nowhere_else() {
+    fn a_code_has_the_size_the_spec_gives() {
         for (address, columns, rows) in [(40, 45, 23), (100, 53, 27)] {
-            let text = code(address);
-            let drawn = lines(&text, (columns, rows)).expect("it fits");
-            assert_eq!(drawn.len(), usize::from(rows));
-            assert_eq!(lines(&text, (columns - 1, rows)), None);
-            assert_eq!(lines(&text, (columns, rows - 1)), None);
+            let drawn = draw(&code(address)).expect("a code");
+            assert_eq!((drawn.columns, drawn.rows.len()), (columns, rows));
         }
+        assert!(draw(&"A".repeat(5000)).is_none());
     }
 
     /// Read back what's drawn: every module where the code has it, and
@@ -61,9 +66,9 @@ mod tests {
     fn whats_drawn_is_the_code() {
         let text = code(40);
         let code = QrCode::with_error_correction_level(&text, EcLevel::L).expect("a code");
-        let drawn = lines(&text, (80, 50)).expect("it fits");
+        let drawn = draw(&text).expect("a code");
         let mut dark = Vec::new();
-        for (row, line) in drawn.iter().enumerate() {
+        for (row, line) in drawn.rows.iter().enumerate() {
             let line = line.strip_prefix(BLACK_ON_WHITE).expect("its colors");
             let line = line.strip_suffix(RESET).expect("and no further");
             assert_eq!(line.chars().count(), 45);

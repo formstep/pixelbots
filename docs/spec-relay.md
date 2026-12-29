@@ -950,6 +950,7 @@ crates/forged/src/
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, the channels
     ├── state.rs        the pairing, the paired phones and the keys behind one lock (§4.5)
+    ├── away.rs         the phones that haven't come back yet, or are to be removed for it
     ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
     ├── pairing.rs      an open pairing: the secret, the wait, the digits, your answer
@@ -1223,6 +1224,24 @@ When its output isn't a terminal, `pair` prints the code's line alone and reads 
 input, which is how the tests and the fake phone use it. With no relay kept and no `--relay`, it
 says "no relay yet; name one with forge phone pair --relay <address>". The client draws the QR code with the
 `qrcode` crate from the text forged gives it.
+
+**The QR code is drawn only if the whole page fits,** as one whose top is out of view can't be
+scanned. The page is the first sentence, the QR code, the code's text, `Waiting for a phone…`, the
+three blank rows between them and the cursor's row, with the sentence and the text counted as they
+wrap. With an address of 40 characters that's 32 rows at 80 columns. In a smaller window the text
+stands alone, with the size that would do: the window's columns, or the QR code's if it's wider,
+and the rows the page needs at that width. A terminal that doesn't say its size gets no such line.
+
+```text
+$ forge phone pair
+Paste this in the Forge app. Good for 2 minutes.
+
+FORGE1:AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGA…
+
+For a QR code, run it again in a window of 80×32 or more.
+
+Waiting for a phone…
+```
 
 **The methods behind them** are a new group on the Mac's socket, yours alone:
 

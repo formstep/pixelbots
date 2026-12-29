@@ -4,6 +4,7 @@ mod qr;
 
 use clap::Subcommand;
 use forge::Client;
+use forge::columns::wide;
 use forge::pairing::{Person, pair};
 use forge::text::clean;
 use forge_proto::PhonePairAsks;
@@ -98,24 +99,45 @@ fn line(input: &mut impl BufRead) -> io::Result<String> {
     Ok(line.trim().to_string())
 }
 
-/// The code for a phone, in a terminal of `size` columns and lines; `None`:
-/// the output isn't one, and gets the code's line alone.
+/// What stands above a code that can be scanned.
+const SCAN: &str = "Scan this with the Forge app, or paste the line under it. Good for 2 minutes.";
+
+/// The code for a phone, in a terminal of `size` columns and rows (0 if it
+/// doesn't say); `None`: the output isn't one, and gets the code's line
+/// alone.
+///
+/// The QR code is there only if all of the page fits, with the wait under
+/// it: one whose top is out of view can't be scanned.
 fn page(code: &str, size: Option<(u16, u16)>) -> String {
     let code = clean(code);
-    let Some(size) = size else {
+    let Some((columns, rows)) = size else {
         return format!("{code}\n");
     };
-    let Some(qr) = qr::lines(&code, size) else {
-        return format!(
-            "Paste this in the Forge app. Good for 2 minutes. A larger window shows it as a \
-             QR code.\n\n{code}\n\n"
+    let (columns, rows) = (usize::from(columns), usize::from(rows));
+    let mut hint = String::new();
+    if columns > 0
+        && rows > 0
+        && let Some(qr) = qr::draw(&code)
+    {
+        let needs = columns.max(qr.columns);
+        let needs = (needs, rows_needed(&code, &qr, needs));
+        if needs.0 == columns && needs.1 <= rows {
+            return format!("{SCAN}\n\n{}\n\n{code}\n\n", qr.rows.join("\n"));
+        }
+        hint = format!(
+            "For a QR code, run it again in a window of {}×{} or more.\n\n",
+            needs.0, needs.1
         );
-    };
-    format!(
-        "Scan this with the Forge app, or paste the line under it. Good for 2 minutes.\n\n\
-         {}\n\n{code}\n\n",
-        qr.join("\n")
-    )
+    }
+    format!("Paste this in the Forge app. Good for 2 minutes.\n\n{code}\n\n{hint}")
+}
+
+/// How many rows the page with `qr` takes in a terminal so many `columns`
+/// wide, which breaks a line that's longer.
+fn rows_needed(code: &str, qr: &qr::Drawn, columns: usize) -> usize {
+    let wrapped = |line: &str| wide(line).div_ceil(columns);
+    // Three blank rows, the wait, and the row the cursor is in then.
+    wrapped(SCAN) + qr.rows.len() + wrapped(code) + 5
 }
 
 /// Its name is the phone's own words.
@@ -290,13 +312,110 @@ mod tests {
         assert_eq!(page(CODE, None), format!("{CODE}\n"));
         let small = page(CODE, Some((20, 10)));
         assert!(small.starts_with("Paste this in the Forge app."), "{small}");
-        assert!(small.ends_with(&format!("\n\n{CODE}\n\n")), "{small}");
+        assert!(
+            small.contains(&format!("\n\n{CODE}\n\nFor a QR")),
+            "{small}"
+        );
         let large = page(CODE, Some((80, 50)));
         assert!(large.starts_with(
             "Scan this with the Forge app, or paste the line under it. Good for 2 minutes.\n\n"
         ));
         assert!(large.ends_with(&format!("\n\n{CODE}\n\n")), "{large}");
         assert!(large.contains('▀'), "{large}");
+    }
+
+    /// A pairing code whose relay's address has `length` characters.
+    fn code_for(length: usize) -> String {
+        let bytes = 65 + length;
+        format!("FORGE1:{}", "A".repeat((bytes * 8).div_ceil(5)))
+    }
+
+    fn has_qr(page: &str) -> bool {
+        page.contains('▀')
+    }
+
+    /// Both sides of each limit, for an address as they usually are and for
+    /// the longest there is.
+    #[test]
+    fn a_qr_code_is_drawn_only_where_the_whole_page_fits() {
+        let limits = [
+            (40, 80, 32),
+            (40, 120, 31),
+            (40, 45, 34),
+            (100, 80, 37),
+            (100, 53, 40),
+        ];
+        for (address, columns, rows) in limits {
+            let code = code_for(address);
+            let at = format!("{address}: {columns}×{rows}");
+            let fits = page(&code, Some((columns, rows)));
+            assert!(has_qr(&fits), "{at}");
+            // With `Waiting for a phone…` and the cursor's row.
+            let wrapped = fits.lines().map(|line| {
+                let line = line.replace("\u{1b}[38;5;16;48;5;231m", "");
+                let line = line.replace("\u{1b}[0m", "");
+                line.chars().count().div_ceil(columns.into()).max(1)
+            });
+            assert_eq!(wrapped.sum::<usize>() + 2, usize::from(rows), "{at}");
+            assert!(!has_qr(&page(&code, Some((columns, rows - 1)))), "{at}");
+        }
+        for (address, columns) in [(40, 45), (100, 53)] {
+            let code = code_for(address);
+            assert!(has_qr(&page(&code, Some((columns, 200)))));
+            assert!(!has_qr(&page(&code, Some((columns - 1, 200)))));
+        }
+    }
+
+    #[test]
+    fn a_smaller_window_is_told_the_size_that_draws_the_qr_code() {
+        let code = code_for(40);
+        let hints = [
+            ((80, 24), (80, 32)),
+            ((80, 31), (80, 32)),
+            ((120, 30), (120, 31)),
+            ((60, 20), (60, 33)),
+            ((30, 50), (45, 34)),
+        ];
+        for (size, (columns, rows)) in hints {
+            let small = page(&code, Some(size));
+            assert_eq!(
+                small,
+                format!(
+                    "Paste this in the Forge app. Good for 2 minutes.\n\n{code}\n\n\
+                     For a QR code, run it again in a window of {columns}×{rows} or more.\n\n"
+                )
+            );
+            assert!(has_qr(&page(&code, Some((columns, rows)))), "{size:?}");
+        }
+    }
+
+    /// Prints the page as terminals of these sizes get it.
+    #[test]
+    fn the_pairing_page_as_drawn() {
+        let sizes = [
+            ((80, 24), false),
+            ((80, 32), true),
+            ((120, 30), false),
+            ((120, 31), true),
+            ((60, 20), false),
+            ((0, 0), false),
+        ];
+        for (size, is_scanned) in sizes {
+            let page = page(&code_for(40), Some(size));
+            println!("\n== {}×{}\n{page}Waiting for a phone…", size.0, size.1);
+            assert_eq!(has_qr(&page), is_scanned, "{size:?}");
+        }
+    }
+
+    /// No size can be named then that would help.
+    #[test]
+    fn a_terminal_that_doesnt_say_its_size_gets_the_text_alone() {
+        for size in [(0, 0), (80, 0), (0, 24)] {
+            assert_eq!(
+                page(CODE, Some(size)),
+                format!("Paste this in the Forge app. Good for 2 minutes.\n\n{CODE}\n\n")
+            );
+        }
     }
 
     /// What a phone calls itself is its own to say.
