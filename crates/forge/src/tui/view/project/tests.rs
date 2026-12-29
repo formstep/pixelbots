@@ -8,6 +8,7 @@ use crate::tui::board::tests::{card, five, running, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::press;
+use crate::tui::stands;
 use forge::faces::{Characters, Eyes, Shape};
 use forge_proto::{
     Actor, BoardColumn, BoardInfo, CardColumn, CardInfo, CardWorkflowRun, ColumnInfo, RunStatus,
@@ -15,13 +16,14 @@ use forge_proto::{
 };
 use ratatui::crossterm::event::KeyCode;
 
-/// [`on_board`], where developer is at work on #61's run 152, and its status
-/// is that of a newer run, queued behind it.
+/// [`on_board`], where developer is at work on #61's run 152, and stands as
+/// a newer run does, queued behind it.
 fn at_work() -> App {
     let mut app = on_board();
     for bot in &mut app.bots {
         if bot.id == "developer" {
             bot.status = forge_proto::BotStatus::Queued;
+            bot.standing = stands::bot(bot.status);
             bot.run = Some(153);
         }
     }
@@ -39,7 +41,7 @@ fn cards_are(app: &mut App, cards: Vec<forge_proto::CardInfo>) {
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: "shop".into(),
         columns: five(),
-        cards,
+        cards: stands::cards(cards),
     })));
 }
 
@@ -193,6 +195,7 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
         workflow: "feature".into(),
         status: WorkflowStatus::Paused,
         you_paused: true,
+        standing: forge_proto::Standing::Paused,
     });
     let yours = CardInfo {
         assignee: Some(Actor::You),
@@ -242,10 +245,18 @@ fn a_card_that_waits_for_claude_still_says_that_an_older_run_asks_you() {
         card.run.as_mut().expect("a run").wait_reason = Some(forge_proto::WaitReason::Provider);
         card
     };
-    cards_are(&mut app, vec![limited(1), limited(2)]);
+    // Which of them forged says asks you, by the older run.
+    let mut cards = stands::cards(vec![limited(1), limited(2)]);
+    cards[0].standing = Some(forge_proto::Standing::AsksYou);
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: "shop".into(),
+        columns: five(),
+        cards,
+    })));
     let older = |number, card, why| forge_proto::RunSummary {
         card: Some(card),
         wait_reason: why,
+        standing: stands::run(RunStatus::Waiting, why),
         ..crate::tui::keys::tests::run(number, "all", RunStatus::Waiting)
     };
     app.update(Msg::Runs(vec![
@@ -282,6 +293,7 @@ fn a_card_whose_run_ended_is_finished_until_its_done() {
         files: forge_proto::YourFiles::Along,
         now: forge_proto::ComingNow::Merging { again: false },
     });
+    board.cards = stands::cards(board.cards);
     app.update(Msg::Board(BoardMsg::Loaded(board)));
     let shown = screen(&app, 164, 44);
     assert!(shown.contains("● comes in…"), "{shown}");

@@ -59,32 +59,47 @@ fn waits(app: &App) -> Option<Hint> {
     waits.then(|| Hint::new("^o", "what waits").going(Goes::First))
 }
 
-/// What `⏎` goes into; nothing where there's nothing to do in the page.
-fn into(app: &App) -> Option<&'static str> {
+/// What `⏎` goes into, which the footer says and the key goes by. Nothing once
+/// the page is here and has nothing to do in it. What it has while it loads,
+/// or when its list can't be read, isn't known: `⏎` goes in there.
+pub(super) fn into(app: &App) -> Option<&'static str> {
     if app.connection == Connection::NoFactory && app.screen == Screen::Chat {
         return Some("make a factory");
     }
     if app.nothing_to_show() {
         return None;
     }
-    let (what, there_is) = match app.screen {
-        Screen::Project => ("cards", !app.board.filled().is_empty()),
-        Screen::Card => ("the card", true),
-        Screen::Chat => ("write", true),
-        Screen::ProjectFiles => ("files", app.lit_file().is_some()),
-        Screen::About => ("read", !view::about_reading(app).fits()),
-        Screen::Work => ("cards", app.has_work()),
-        Screen::Memory => ("memories", true),
-        Screen::Waiting => ("answer", app.waiting() > 0),
-        Screen::Knowledge => ("documents", app.knowledge.current().is_some()),
-        Screen::Settings => ("settings", true),
+    let (what, nothing) = match app.screen {
+        Screen::Project => {
+            let empty = app.board.filled().is_empty();
+            ("cards", app.board.is_here() && empty)
+        }
+        Screen::Card => ("the card", false),
+        Screen::Chat => ("write", false),
+        // They're a view only once the project has some.
+        Screen::ProjectFiles => ("files", false),
+        Screen::About => {
+            let read = app.about_is_here() && view::about_reading(app).fits();
+            ("read", read)
+        }
+        Screen::Work => ("cards", app.board.is_here() && !app.has_work()),
+        Screen::Memory => ("memories", false),
+        Screen::Waiting => ("answer", app.waiting() == 0),
+        Screen::Knowledge => {
+            let list = app.knowledge.list.as_ref();
+            ("documents", list.is_some_and(Vec::is_empty))
+        }
+        Screen::Settings => ("settings", false),
         Screen::Factory => match app.factory.part {
-            Part::Used => (
-                "read",
-                view::factory_reading(app).is_some_and(|reading| !reading.fits()),
-            ),
-            part => (part.name(), true),
+            Part::Used => {
+                let more = view::factory_reading(app).is_some_and(|reading| !reading.fits());
+                ("read", app.factory.use_is_here() && !more)
+            }
+            part => (part.name(), false),
         },
     };
-    there_is.then_some(what)
+    (!nothing).then_some(what)
 }
+
+#[cfg(test)]
+mod tests;

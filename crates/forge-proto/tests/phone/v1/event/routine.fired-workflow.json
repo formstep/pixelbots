@@ -1,0 +1,14 @@
+{
+  "seq": 4244,
+  "factory": "acme",
+  "ts_ms": 1798377010000,
+  "kind": "routine.fired",
+  "subject": "routine:heal",
+  "data": {
+    "routine": "heal",
+    "event_key": "schedule:1798333200",
+    "outcome": "started",
+    "run_id": null,
+    "workflow_run_id": "0193e0c2-2012-7a10-9c3e-5b1f0a6d2f12"
+  }
+}

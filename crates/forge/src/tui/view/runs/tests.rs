@@ -2,7 +2,8 @@ use super::super::tests::{app, buffer, detail, flat, screen, step};
 use super::{Theme, Window};
 use crate::tui::app::{Msg, Part};
 use crate::tui::keys::tests::{hint_line, press, run};
-use crate::tui::view::tests::beside;
+use crate::tui::stands;
+use crate::tui::view::tests::{beside, first_row};
 use forge_proto::{RunStatus, StepKind, StepStatus, WaitReason};
 use ratatui::buffer::Cell;
 use ratatui::crossterm::event::KeyCode;
@@ -17,7 +18,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     interrupted.tainted = true;
     interrupted.taint_sources = vec!["shell output in the factory's chat".into()];
     let mut asking = run(5, "all", RunStatus::Waiting);
-    asking.wait_reason = Some(WaitReason::Question);
+    stands::now(&mut asking, RunStatus::Waiting, Some(WaitReason::Question));
     let effects = app.update(Msg::Runs(vec![
         interrupted.clone(),
         run(6, "all", RunStatus::Completed),
@@ -33,7 +34,8 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         } else {
             "◆ waiting               1"
         };
-        assert!(text.lines().next().unwrap().contains(counted), "{text}");
+        let first = text.lines().nth(first_row(height)).unwrap();
+        assert!(first.contains(counted), "{text}");
         assert!(text.contains("   activity · runs"), "{text}");
         assert!(
             text.contains("run #7    developer       ■ interrupted"),
@@ -289,7 +291,7 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     let (text, lines) = lines_of(80, 40);
     let rule = lines
         .iter()
-        .skip(5)
+        .skip(6)
         .position(|l| l.starts_with('─'))
         .unwrap();
     assert_eq!(rule, 14, "half of the page's 28 rows: {text}");
@@ -641,7 +643,7 @@ fn a_run_that_waits_for_claude_has_no_mark() {
     let mut app = app();
     app.open_part(Part::Runs);
     let mut limited = run(5, "all", RunStatus::Waiting);
-    limited.wait_reason = Some(WaitReason::Provider);
+    stands::now(&mut limited, RunStatus::Waiting, Some(WaitReason::Provider));
     app.update(Msg::Runs(vec![limited]));
     let text = screen(&app, 80, 40);
     let row = "run #5    developer         waiting";

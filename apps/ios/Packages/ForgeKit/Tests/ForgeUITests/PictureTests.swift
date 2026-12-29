@@ -140,86 +140,6 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
     }
 
-    /// docs/design/ios/bots-states.html: each bot by what it works on, in
-    /// every state there is.
-    @Test func theBotsInEveryState() async throws {
-        // As docs/design/ios/bots-states.html has them.
-        let faces = [
-            "lead": (9, 0), "developer": (3, 4), "mobile": (10, 2), "qa": (5, 3), "reviewer": (2, 5),
-            "designer": (4, 1), "writer": (8, 7), "support": (11, 10), "retro-bot": (6, 9),
-        ]
-        let bot = { (id: String, does: String, status: String, run: Int?) in
-            let (shape, hue) = faces[id] ?? (0, 0)
-            return """
-            {"id": "\(id)", "name": "\(id)", "description": "\(does)",
-             "face": {"shape": \(shape), "hue": \(hue)}, "status": "\(status)",
-             "run": \(run.map { "\($0)" } ?? "null"), "notes": 0}
-            """
-        }
-        let bots = [
-            bot("lead", "Plans the work and writes the cards", "idle", nil),
-            bot("developer", "Writes the code", "running", 1), bot("mobile", "Builds it", "queued", 2),
-            bot("qa", "Tests it", "waiting", 3), bot("reviewer", "Reads it", "interrupted", nil),
-            bot("designer", "Draws it", "waiting", 40), bot("writer", "Writes the docs", "running", 4),
-            bot("support", "Helps", "idle", nil), bot("retro-bot", "Looks back after finished work", "idle", nil),
-        ]
-        let card = { (number: Int, title: String, bot: String, status: String, reason: String) in
-            """
-            {"number": \(number), "column": "in_progress", "title": "\(title)", "priority": "normal",
-             "project": "shop", "assignee": {"bot": "\(bot)"}, "updated_at_ms": 0,
-             "run": {"number": \(number), "bot": "\(bot)", "status": "\(status)", "wait_reason": \(reason)}}
-            """
-        }
-        let cards = [
-            card(83, "Semicolons, not commas", "developer", "running", "null"),
-            card(86, "Pair on the same network", "mobile", "queued", "null"),
-            card(80, "Refund a part of an order", "reviewer", "interrupted", "null"),
-            card(40, "Apple Pay on the web", "designer", "waiting", "\"provider\""),
-            card(84, "Retry a failed payment", "support", "failed", "null"),
-        ]
-        let run = { (number: Int, bot: String, status: String, more: String) in
-            """
-            {"id": "r\(number)", "number": \(number), "bot": "\(bot)", "status": "\(status)", "channel": "all",
-             "created_at_ms": 1798109000000, "updated_at_ms": 1798109000000, \(more)}
-            """
-        }
-        let runs = [
-            run(1, "developer", "running", "\"card\": 83"), run(2, "mobile", "queued", "\"card\": 86"),
-            run(3, "qa", "waiting", "\"wait_reason\": \"permission\""),
-            run(4, "writer", "running", "\"routine\": \"nightly-notes\""),
-            run(40, "designer", "waiting", "\"card\": 40, \"wait_reason\": \"provider\""),
-        ]
-        let link = StagedLink(answers: [
-            .botList: "[\(bots.joined(separator: ","))]", .runList: "[\(runs.joined(separator: ","))]",
-            .boardShow: """
-            {"columns": [{"column": "in_progress"}], "cards": [\(cards.joined(separator: ","))]}
-            """, .channelHistory: "[]",
-            .projectList: Self.oneProject,
-        ])
-        let session = try await Demo(link: link).session
-        for setting in Setting.drawn {
-            let stage = try await stage(.bots, session, setting)
-            let heard = try await stage.heard()
-            if setting.size == .large, setting.name != "375" {
-                let said = heard.filter { $0.role == "AXButton" }.map(\.label)
-                #expect(
-                    said.prefix(9) == [
-                        "Chat, Ask for a project, or anything else",
-                        "lead, Plans the work and writes the cards",
-                        "developer, card 83, Semicolons, not commas, working",
-                        "mobile, card 86, Pair on the same network, queued",
-                        "qa, The factory's chat, asks you",
-                        "reviewer, card 80, Refund a part of an order, interrupted",
-                        "designer, card 40, Apple Pay on the web, waits for Claude",
-                        "writer, nightly-notes, working",
-                        "support, card 84, Retry a failed payment, failed",
-                    ])
-                #expect(said.contains("retro-bot, Looks back after finished work"), "behind the prompt")
-            }
-            try stage.picture().keep("bots-states-\(setting.name)")
-        }
-    }
-
     /// However long a card's title, how it stands is never cut.
     @Test func whatABotWorksOnGivesWayToHowItStands() throws {
         let line = SecondLineView(
@@ -869,11 +789,11 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let line = Measures(size).subheadline.line
         // The room beside the lead of a row, on the narrowest phone.
         let narrowest = 375 - 2 * Space.margin - Space.lead - Space.m
-        let states: [(WaitReason, Paint, Bool)] = [
-            (.permission, .accentFill, true), (.start, .badSoft, false),
+        let states: [(Stands, Paint, Bool)] = [
+            (.asksYou, .accentFill, true), (.notStarting, .badSoft, false),
         ]
-        for (reason, paint, isWhole) in states {
-            let standing = Standing.of(run: .known(.waiting), waits: .known(reason))
+        for (word, paint, isWhole) in states {
+            let standing = Standing.of(.known(word))
             for bot in ["qa", "designer"] {
                 for width in stride(from: narrowest, through: 640, by: 5) {
                     let words = SecondLineView(line: SecondLine(.words(bot), .status(standing)))
@@ -946,7 +866,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     /// a point higher on a Mac than one of the system's was.
     private static let leftFree: CGFloat = 28
 
-    private static let oneProject = """
+    static let oneProject = """
         [{"name": "shop", "about": "The web shop", "bots": [], "answers": "lead", "open": 0,
           "waits": false, "last_at_ms": 0, "quiet": false, "main": true}]
         """
@@ -974,7 +894,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         return whereabouts
     }
 
-    private func stage(_ scene: Scene, _ session: Session, _ setting: Setting) async throws -> Stage {
+    func stage(_ scene: Scene, _ session: Session, _ setting: Setting) async throws -> Stage {
         if let place = scene.place {
             return try await Stage(
                 PushedScreen(session: session, place: place, tab: scene.tab), of: session, setting,

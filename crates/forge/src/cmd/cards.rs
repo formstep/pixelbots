@@ -515,7 +515,7 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{BoardColumn, CardColumn, CardRun, ColumnInfo, RunStatus, Starts};
+    use forge_proto::{BoardColumn, CardColumn, CardRun, ColumnInfo, RunStatus, Standing, Starts};
 
     fn edit_args(assignee: &str, due: &str, blocked_by: &str) -> EditArgs {
         EditArgs {
@@ -565,6 +565,7 @@ mod tests {
             number,
             project: "shop".into(),
             column,
+            standing: None,
             place: None,
             title: title.into(),
             description: String::new(),
@@ -598,9 +599,12 @@ mod tests {
             bot: "developer".into(),
             status: RunStatus::Running,
             wait_reason: None,
+            standing: Standing::Working,
         });
+        started.standing = Some(Standing::Working);
         let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");
         waiting.waits_for = vec![61];
+        waiting.standing = Some(Standing::WaitsForCards);
         let text = board_text(&BoardInfo {
             project: "shop".into(),
             columns: CardColumn::ALL.iter().map(|c| (*c).into()).collect(),
@@ -710,6 +714,7 @@ mod tests {
     #[test]
     fn a_card_whose_work_comes_in_says_what_forge_does_with_it() {
         let mut coming = card(80, CardColumn::InProgress, "Export");
+        coming.standing = Some(Standing::ComingIn);
         coming.coming = Some(forge_proto::CardComing {
             onto: "main".into(),
             folder: "/code/shop".into(),
@@ -751,7 +756,9 @@ mod tests {
             bot: "developer".into(),
             status: RunStatus::Running,
             wait_reason: None,
+            standing: Standing::Working,
         });
+        theirs.standing = Some(Standing::Working);
         let text = found_text(&[ours, theirs]);
         let rows: Vec<&str> = text.lines().collect();
         assert_eq!(rows.len(), 2, "{text}");

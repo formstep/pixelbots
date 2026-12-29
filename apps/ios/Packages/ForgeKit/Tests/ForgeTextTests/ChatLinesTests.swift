@@ -25,8 +25,8 @@ private func run(
     _ status: RunStatus, error: String? = nil, id: String = "r", after ms: Int = 0
 ) -> RunSummary {
     var run = RunSummary(
-        number: 1, bot: "qa", channel: "#1", status: .known(status), createdAtMs: now + ms,
-        updatedAtMs: now, error: error)
+        number: 1, bot: "qa", channel: "#1", status: .known(status), standing: .other("x"),
+        createdAtMs: now + ms, updatedAtMs: now, error: error)
     run.id = id
     return run
 }
@@ -198,6 +198,25 @@ func onACardThatAsksTheLineSaysWhatYourWordsAnswer(
     #expect(
         says("x", .card(card, bot: nil), preview([("lead", nil)], named: false))
             == "\(begins): lead works on with what you write")
+}
+
+/// How forged says a card stands comes before its column, and its run's
+/// status tells nothing: a workflow may go on after a run has ended.
+@Test(arguments: CardColumn.allCases, [nil] + Stands.allCases.map(Optional.some))
+func whatWritingToACardDoesComesFromHowItStands(column: CardColumn, standing: Stands?) {
+    let card = CardInfo(
+        number: 1, column: .known(column), title: "x", priority: .known(.normal), updatedAtMs: 0,
+        standing: standing.map(Word.known),
+        run: CardRun(number: 1, bot: "qa", status: .known(.completed)))
+    let expected: Writing.Card =
+        switch standing {
+        case .didntComeIn: .missed
+        case .finished: .finished
+        case nil: [.review, .done].contains(column) ? .finished : .open
+        default: .open
+        }
+    #expect(card.writing(isAsked: false) == expected)
+    #expect(card.writing(isAsked: true) == (standing == .didntComeIn ? .missed : .finished))
 }
 
 @Test func whatGoesWithoutSayingIsntSaid() {

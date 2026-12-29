@@ -208,8 +208,11 @@ extension FactoryStore {
         let request = stopping[run.id] ?? UUID()
         stopping[run.id] = request
         do {
-            let _: Taken = try await link.call(
+            let stopped: RunSummary = try await link.call(
                 .runCancel, RunParams(factory: id, run: run.number, requestId: request))
+            guard stopped.number == run.number, stopped.id == run.id else {
+                throw LinkError.unreadable
+            }
             stopping[run.id] = nil
             chat(Talk(place: run.channel, leader)).stopped[run.id] = now
             return nil

@@ -11,9 +11,8 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{at_place, clean};
-use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary};
+use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary, Standing};
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,7 +233,7 @@ impl App {
             .bots
             .iter()
             .filter(|b| inside(&b.id) && asked(b))
-            .map(|b| bot(b, clean(&b.description)))
+            .map(|b| bot(b, super::markup::brief(&clean(&b.description))))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         let away = "not in this project; reads only this message";
@@ -347,9 +346,10 @@ pub fn resumable_runs(app: &App, before: &[&str]) -> Vec<Item> {
         return Vec::new();
     }
     runs(app, |r| {
-        r.status == RunStatus::Interrupted
-            || waits_for_claude(r.status, r.wait_reason)
-            || asks_to_go_on(r.status, r.wait_reason)
+        matches!(
+            r.standing,
+            Standing::Interrupted | Standing::WaitsForClaude | Standing::CanGoOn
+        )
     })
 }
 
@@ -409,7 +409,7 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
             from: 0,
             insert: format!("{} ", b.id),
             label: b.id.clone(),
-            about: clean(&b.description),
+            about: super::markup::brief(&clean(&b.description)),
             kind: Kind::Bot,
         })
         .collect()
@@ -512,7 +512,7 @@ mod tests {
         let mut app = with_ops();
         let mut team = app.bots.clone();
         team[0].name = "Travis\u{1b}".into();
-        team[0].description = "Turns requests into specs".into();
+        team[0].description = "**Turns** requests into [specs](https://example.com)".into();
         for (id, name) in [("triage", "Bo"), ("domain-expert", "Domain expert")] {
             let mut bot = team[1].clone();
             (bot.id, bot.name) = (id.into(), name.into());
@@ -524,6 +524,11 @@ mod tests {
             items.into_iter().map(|i| (i.label, i.about)).collect()
         };
         let offer = |label: &str, about: &str| (label.to_string(), about.to_string());
+        assert_eq!(a_bot(&app, &[])[0].about, "Turns requests into specs");
+        assert!(
+            app.bots[0].description.contains("**Turns**"),
+            "only the preview changes"
+        );
         let travis = "Travis · Turns requests into specs";
         type_text(&mut app, "@TR");
         let found = [offer("@triage", "Bo"), offer("@lead", travis)];
@@ -683,6 +688,7 @@ mod tests {
         let mut app = with_ops();
         let waits = |number, why| RunSummary {
             wait_reason: Some(why),
+            standing: crate::tui::stands::run(RunStatus::Waiting, Some(why)),
             ..run(number, "all", RunStatus::Waiting)
         };
         app.update(Msg::Runs(vec![

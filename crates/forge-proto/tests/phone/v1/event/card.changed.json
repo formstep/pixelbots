@@ -1,0 +1,15 @@
+{
+  "seq": 4196,
+  "factory": "acme",
+  "ts_ms": 1798376540000,
+  "kind": "card.changed",
+  "subject": "card:81",
+  "data": {
+    "number": 81,
+    "changed": ["title", "description", "assignee"],
+    "assignee": "bot:developer",
+    "was": { "title": "Dates", "description": "As 2026-12-27." },
+    "by": "bot:lead",
+    "run": "0193e0c2-1150-7a10-9c3e-5b1f0a6d2e50"
+  }
+}

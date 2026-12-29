@@ -16,6 +16,8 @@ final class HistoryLink: Link {
     let channel: String
     /// The run that wrote every bot's message, where one did.
     let run: String?
+    /// The messages that are longer than a chat shows.
+    let long: Set<Int>
 
     private struct Hand {
         var older: [HistoryParams] = []
@@ -26,10 +28,11 @@ final class HistoryLink: Link {
     private let hand = Mutex(Hand())
 
     init(
-        total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all", run: String? = nil
+        total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all", run: String? = nil,
+        long: Set<Int> = []
     ) {
         (self.total, self.yours, self.largest, self.channel) = (total, yours, largest, channel)
-        self.run = run
+        (self.run, self.long) = (run, long)
     }
 
     func connect() { demo.connect() }
@@ -48,11 +51,9 @@ final class HistoryLink: Link {
         hand.withLock { $0.failure = before.flatMap { before in words.map { (before, $0) } } }
     }
 
-    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
-        _ method: ForgeWire.Method, _ params: P
-    ) async throws -> R {
+    func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
         guard method == .channelHistory else { return try await demo.call(method, params) }
-        let history = try Wire.decode(HistoryParams.self, from: Wire.encode(params))
+        let history = try Wire.decode(HistoryParams.self, from: params)
         guard history.channel == channel else { return try await demo.call(method, params) }
         if let before = history.before {
             hand.withLock { $0.older.append(history) }
@@ -72,7 +73,7 @@ final class HistoryLink: Link {
                     code: 3, message: "the answer is too long for a phone; ask for less"))
             }
         }
-        return try Wire.decode(R.self, from: data(before: history.before, limit: history.limit))
+        return data(before: history.before, limit: history.limit)
     }
 
     func newest(_ count: Int) throws -> [MessageInfo] {
@@ -86,10 +87,11 @@ final class HistoryLink: Link {
         let messages = (first...last).map { seq in
             let own = yours.contains(seq)
             let its = own ? nil : run.map { "\"\($0)\"" }
+            let more = long.contains(seq) ? String(repeating: "\\n\\nMore of a long message.", count: 600) : ""
             return """
                 {"seq": \(seq), "id": "m\(seq)", "channel": "\(channel)", "ts_ms": 1798109000000,
                  "author": "\(own ? "you" : "lead")", "author_kind": "\(own ? "you" : "bot")",
-                 "run_id": \(its ?? "null"), "text": "Message \(seq)."}
+                 "run_id": \(its ?? "null"), "text": "Message \(seq).\(more)"}
                 """
         }
         return Data("[\(messages.joined(separator: ","))]".utf8)

@@ -148,12 +148,12 @@ impl Agent {
         }
     }
 
-    /// Start or resume the run's session and follow it to its end.
-    async fn session(&mut self) -> Result<Ended, StoreError> {
-        let start = self.start.clone();
-        let model = self.model();
-        let codex = crate::models::codex(model.as_deref());
-        let message = match &start {
+    /// What the session is told first. Codex starts over on a resume, so
+    /// it's told the task again.
+    async fn opening(&mut self, start: &Start) -> Result<String, StoreError> {
+        let codex = crate::models::codex(self.selected_model.as_deref());
+        Ok(match start {
+            Start::New(_) => self.seed_message(),
             Start::Resume(_) if codex => format!(
                 "{}\n{}",
                 self.seed_message(),
@@ -164,8 +164,15 @@ impl Agent {
                 self.journal(ChatMessage::user(note.clone())).await?;
                 note
             }
-            Start::New(_) => self.seed_message(),
-        };
+        })
+    }
+
+    /// Start or resume the run's session and follow it to its end.
+    async fn session(&mut self) -> Result<Ended, StoreError> {
+        let start = self.start.clone();
+        let model = self.model();
+        let codex = crate::models::codex(model.as_deref());
+        let message = self.opening(&start).await?;
         let mut seen = Seen {
             turn: Some(self.start_turn().await?),
             ..Seen::default()
@@ -196,6 +203,7 @@ impl Agent {
             start,
             system_prompt: &system,
             model: model.as_deref(),
+            effort: self.loaded.factory.forge.defaults.effort,
             message: &message,
         };
         seen.starting = Some(Starting::now());
@@ -892,12 +900,15 @@ impl Agent {
             _ => None,
         };
         let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
+        let current = self.host.loaded().ok();
         let starter = self.goes_on_with_its_card().await;
         let left = copies::left::completing(&self.daemon, &self.host, &run).await?;
         let (follows, left) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
-                if let Some(text) = &answer {
+                if let Some(text) = &answer
+                    && crate::reports::may_post(tx, &run, current.as_deref(), text)?
+                {
                     let id = ids.new_uuid().to_string();
                     messages::insert(tx, reply_of(&run, &id, text, 0))?;
                 }

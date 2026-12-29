@@ -1,0 +1,8 @@
+{
+  "seq": 4205,
+  "factory": "acme",
+  "ts_ms": 1798376630000,
+  "kind": "channel.created",
+  "subject": "channel:@qa",
+  "data": { "name": "@qa", "source": "bot", "snapshot": "9f2c4e1ab07d" }
+}

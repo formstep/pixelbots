@@ -1,0 +1,15 @@
+{
+  "seq": 4237,
+  "factory": "acme",
+  "ts_ms": 1798376940000,
+  "kind": "card.created",
+  "subject": "card:83",
+  "data": {
+    "number": 83,
+    "title": "Print a receipt twice",
+    "assignee": null,
+    "by": "you",
+    "run": null,
+    "column": "backlog"
+  }
+}

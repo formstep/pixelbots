@@ -1,0 +1,19 @@
+{
+  "seq": 4228,
+  "factory": "acme",
+  "ts_ms": 1798376850000,
+  "kind": "run.suspended",
+  "subject": "run:153",
+  "data": {
+    "run": 153,
+    "id": "0193e0c2-1153-7a10-9c3e-5b1f0a6d2e53",
+    "bot": "qa",
+    "channel": "@qa",
+    "status": "suspended",
+    "wait_reason": null,
+    "authorization": "standing_policy",
+    "error": null,
+    "card": null,
+    "routine": "nightly"
+  }
+}

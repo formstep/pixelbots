@@ -3,7 +3,7 @@ use crate::tui::app::{Msg, Screen};
 use crate::tui::board::tests::{arrives, card, five, running};
 use crate::tui::keys::tests::{press, run, with_bots};
 use crate::tui::projects::tests::{listed, project, shop};
-use forge_proto::{ALL, BoardInfo, LEAD_CHAT};
+use forge_proto::{ALL, BoardInfo, LEAD_CHAT, RunStatus};
 
 fn of(mut card: CardInfo, bot: &str, project: &str) -> CardInfo {
     card.assignee = Some(Actor::Bot(bot.into()));
@@ -102,27 +102,27 @@ fn a_card_it_only_answers_on_is_a_row_while_it_does() {
 /// written, and how the card stands after that.
 #[test]
 fn an_answer_on_a_card_of_its_own_adds_no_row() {
-    let standing = |app: &App| {
+    let part = |app: &App| {
         let places = app.work_of_bot();
         let tasks: Vec<_> = places.iter().flat_map(|place| &place.tasks).collect();
         let its = tasks.iter().filter(|task| task.item() == Item::Card(88));
-        its.map(|task| task.standing()).collect::<Vec<_>>()
+        its.map(|task| task.part()).collect::<Vec<_>>()
     };
     let mut app = at_work();
-    assert_eq!(standing(&app), [Standing::Ready]);
+    assert_eq!(part(&app), [Part::Ready]);
     let two = [21, 20].map(|n| answers(n, 88, RunStatus::Running));
     app.update(Msg::Runs(two.into()));
-    assert_eq!(standing(&app), [Standing::AtWork], "one row");
+    assert_eq!(part(&app), [Part::AtWork], "one row");
     app.update(Msg::Runs(vec![answers(20, 88, RunStatus::Interrupted)]));
-    assert_eq!(standing(&app), [Standing::Stopped]);
+    assert_eq!(part(&app), [Part::Stopped]);
     app.update(Msg::Runs(vec![answers(20, 88, RunStatus::Failed)]));
-    assert_eq!(standing(&app), [Standing::Ready], "it's over");
+    assert_eq!(part(&app), [Part::Ready], "it's over");
 
     // While it works on the card itself that's what the row says.
     app.update(Msg::Runs(vec![answers(20, 41, RunStatus::Interrupted)]));
     let first = app.work_of_bot()[0].tasks[0];
-    let expected = (Item::Card(41), Standing::AtWork);
-    assert_eq!((first.item(), first.standing()), expected);
+    let expected = (Item::Card(41), Part::AtWork);
+    assert_eq!((first.item(), first.part()), expected);
 }
 
 /// The board may be on its way still, or not have the card yet.
@@ -173,11 +173,15 @@ fn a_roll_call_is_no_work_of_a_bots() {
 #[test]
 fn enter_opens_a_card_and_the_rest_of_what_is_done() {
     let mut app = at_work();
-    assert_eq!(app.work_at(), Some(Item::Card(41)), "the top one");
+    assert_eq!(app.work_lit(), Some(Item::Card(41)), "the top one");
     press(&mut app, KeyCode::End);
-    assert_eq!(app.work_at(), Some(Item::Done("shop".into())));
+    assert_eq!(app.work_lit(), Some(Item::Done("shop".into())));
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.work_at(), Some(Item::Card(73)), "the first of the rest");
+    assert_eq!(
+        app.work_lit(),
+        Some(Item::Card(73)),
+        "the first of the rest"
+    );
     press(&mut app, KeyCode::Home);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.screen, Screen::Card);
@@ -188,11 +192,12 @@ fn enter_opens_a_card_and_the_rest_of_what_is_done() {
 fn the_keys_stay_on_a_card_that_moves() {
     let mut app = at_work();
     app.step_work(2);
-    assert_eq!(app.work_at(), Some(Item::Card(88)));
+    assert_eq!(app.work_lit(), Some(Item::Card(88)));
     let mut board = app.board.info.clone().expect("a board");
     board.cards.retain(|card| card.number != 84);
     arrives(&mut app, board);
-    assert_eq!(app.work_at(), Some(Item::Card(88)));
+    assert_eq!(app.work_lit(), Some(Item::Card(88)));
     press(&mut app, KeyCode::Esc);
-    assert_eq!(app.work_at(), None, "out of the page none is lit");
+    let still = "out of the page it's what the keys come back to";
+    assert_eq!(app.work_lit(), Some(Item::Card(88)), "{still}");
 }

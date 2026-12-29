@@ -8,13 +8,15 @@ use crate::tui::card_page::tests::{
     BIG, SMALL, asks_for, at, at_work, change, detailed, in_backlog, resize, row_of, rows,
 };
 use crate::tui::keys::tests::{hint_line, press};
-use forge_proto::{CardRun, CardWorkflowRun, WaitReason};
+use crate::tui::stands;
+use crate::tui::view::tests::first_row;
+use forge_proto::{CardRun, CardWorkflowRun, RunStatus, WaitReason, WorkflowStatus};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
 /// The rows of the title and the facts.
 fn top(app: &App, size: (u16, u16)) -> Vec<String> {
-    let rows = rows(app, size).into_iter().skip(2);
+    let rows = rows(app, size).into_iter().skip(first_row(size.1) + 2);
     let rows = rows.skip_while(String::is_empty);
     let rows = rows.take_while(|row| !row.is_empty() && !row.contains("what it asks for"));
     rows.map(|row| row.trim_start().to_string()).collect()
@@ -113,6 +115,7 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 workflow: "feature".into(),
                 status,
                 you_paused,
+                standing: stands::workflow(status, you_paused),
             });
         });
         assert_eq!(line, format!("▚▄▞ developer · {says}"));
@@ -131,12 +134,14 @@ fn the_facts_say_who_it_is_for_and_how_its_workflow_goes() {
                 bot: "developer".into(),
                 status: RunStatus::Waiting,
                 wait_reason: Some(why),
+                standing: stands::run(RunStatus::Waiting, Some(why)),
             });
             card.workflow_run = Some(CardWorkflowRun {
                 number: 3,
                 workflow: "feature".into(),
                 status,
                 you_paused: false,
+                standing: stands::workflow(status, false),
             });
         });
         assert_eq!(line, format!("▚▄▞ developer · workflow feature{says}"));
@@ -221,7 +226,7 @@ fn what_a_card_asks_for_is_drawn_as_a_message_of_who_wrote_it() {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::You);
-    for row in ["     ▌ you", "     ▌ Shops *need* it."] {
+    for row in ["     ▌ you", "     ▌ Shops need it."] {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::Forge);
@@ -245,7 +250,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     };
     load(&mut app, &card);
     detailed(&mut app, &card, Vec::new());
-    shows(&app, "     ▌ **Push** to main.");
+    shows(&app, "     ▌ Push to main.");
     // Changed since, by whom isn't known yet.
     (card.version, card.description) = (2, "**Push** to prod.".into());
     load(&mut app, &card);
@@ -269,7 +274,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     let mut moved = card.clone();
     moved.version = 3;
     load(&mut app, &moved);
-    shows(&app, "     ▌ **Push** to prod.");
+    shows(&app, "     ▌ Push to prod.");
     // Another text is whose it isn't known.
     moved.description = "**Force** it.".into();
     load(&mut app, &moved);

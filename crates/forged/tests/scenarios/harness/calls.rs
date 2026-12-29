@@ -1,7 +1,7 @@
 //! What you do through the client, and what it answers: each call the
 //! scenarios make often, failing with what forged said when it's refused.
 
-use super::Daemon;
+use super::{Daemon, phone};
 use forge::client::{Client, ClientError};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
@@ -221,7 +221,7 @@ pub async fn stored_asks(d: &mut Daemon) -> Vec<String> {
 
 /// Every event in the log so far, oldest first.
 pub async fn events(client: &Client) -> Vec<EventRecord> {
-    client
+    let events: Vec<EventRecord> = client
         .call(
             method::EVENT_QUERY,
             EventQueryParams {
@@ -234,7 +234,9 @@ pub async fn events(client: &Client) -> Vec<EventRecord> {
             },
         )
         .await
-        .expect("event.query")
+        .expect("event.query");
+    events.iter().for_each(phone::is_as_recorded);
+    events
 }
 
 /// Call `method`, for a call no helper here makes; it must work.

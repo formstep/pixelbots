@@ -59,6 +59,9 @@ const PIECES: &[&str] = &[
 /// random texts, including lists, tabs, comments and deep indentation.
 pub fn card_texts() -> impl Iterator<Item = String> {
     let fixed = [
+        "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+        "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+        "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
         "| ` @qa #62` |",
         "[a]: /url ` @qa #62`",
         "[^a]: note ` @qa #62`",

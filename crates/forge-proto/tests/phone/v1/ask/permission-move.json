@@ -1,0 +1,38 @@
+{
+  "id": 805,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "move_card",
+    "target": {
+      "kind": "move",
+      "card": 80,
+      "project": "shop",
+      "from": "in_progress",
+      "to": { "id": "shipped", "name": "Shipped", "as": "done" },
+      "title": "Export CSV",
+      "description": "One row per order.",
+      "labels": ["api", "export"],
+      "priority": "high",
+      "assignee": { "bot": "developer" },
+      "starts": [
+        {
+          "card": 81,
+          "title": "Dates in the export",
+          "bot": "developer",
+          "starts": "a run of developer",
+          "after": [79]
+        }
+      ],
+      "sets_off": [{ "routine": "draft", "starts": "writer" }],
+      "tainted": true
+    },
+    "reason": "it's finished",
+    "keep": { "rules": ["board.ready_card"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

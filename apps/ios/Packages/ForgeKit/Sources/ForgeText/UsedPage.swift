@@ -13,6 +13,11 @@ public struct KnownLimits: Hashable, Sendable {
     public init(_ limits: UsageLimits, goesOn: Bool? = nil) {
         (self.limits, self.goesOn) = (limits, goesOn)
     }
+
+    /// Whether the Mac is at its first read, and has them in a moment.
+    public var isComing: Bool {
+        limits.providers.contains { $0.read == nil && $0.unread == nil }
+    }
 }
 
 /// One provider's limits: `Your Claude limits`.
@@ -102,9 +107,7 @@ public struct LimitsPart: Hashable, Sendable {
     }
 
     private static func waiting(_ runs: [RunSummary], goesOn: Bool?) -> String? {
-        let waiting = runs.filter {
-            $0.status == .known(.waiting) && $0.waitReason == .known(.provider)
-        }
+        let waiting = runs.filter { $0.standing == .known(.waitsForClaude) }
         guard let goesOn, let first = waiting.first else { return nil }
         let isOne = waiting.count == 1
         let what = isOne ? "run #\(first.number)" : "\(waiting.count) runs"

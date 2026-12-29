@@ -1,8 +1,8 @@
 //! What a reply says first: the sentence a line about it has room for, its
-//! marks left out. Which words of a reply matter most isn't judged: bots say
+//! marks left out but for `~~`. Which words matter most isn't judged: bots say
 //! what came of their work before the rest.
 
-use super::{Block, Line, Look, Reply, Rule, Voice, read};
+use super::{Block, Line, Look, Reply, Rule, Voice, brief, read};
 use std::ops::Range;
 
 /// The first sentence of a reply that says something.
@@ -35,7 +35,7 @@ pub fn gist(reply: &str) -> Option<Gist> {
         })
     };
     let said = || {
-        let said = lines().filter(|line| !line.is_heading());
+        let said = lines().filter(|line| !line.heading);
         said.flat_map(|line| sentences(reply, line))
     };
     said()
@@ -113,16 +113,14 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
             piece,
             look: p.look,
         };
-        match p.look.voice {
-            Voice::Words | Voice::Heading | Voice::Link | Voice::Code => {
-                let chars = reply[p.at.clone()].char_indices();
-                drawn.extend(chars.map(|(i, c)| {
-                    let from = p.at.start + i;
-                    of(from, from + c.len_utf8(), c)
-                }));
-            }
-            Voice::Blank => drawn.push(of(p.at.start, p.at.end, ' ')),
-            Voice::Ticks | Voice::Marker | Voice::Mark | Voice::Address => {}
+        let source = &reply[p.at.clone()];
+        if brief::keeps(p, source) {
+            drawn.extend(source.char_indices().map(|(i, c)| {
+                let from = p.at.start + i;
+                of(from, from + c.len_utf8(), c)
+            }));
+        } else if p.look.voice == Voice::Blank {
+            drawn.push(of(p.at.start, p.at.end, ' '));
         }
     }
     drawn
@@ -130,10 +128,18 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
 
 /// Whether a sentence ends at `at`, with more of its line after it: at a
 /// stop before a blank and what may start another. Not within a stretch
-/// that's marked up, which would cut its marks apart.
+/// that's marked up, which would cut its marks apart, and never within
+/// struck words, however many pieces they're in: the rest would read as if
+/// it stood. Their closing `~~` isn't struck itself, so one may end there.
 fn ends(drawn: &[Drawn], at: usize) -> bool {
+    if drawn[at].look.struck {
+        return false;
+    }
     let closes = |c: char| matches!(c, '"' | '\'' | ')' | '”' | '’');
-    let before = drawn[..=at].iter().rev().find(|d| !closes(d.c));
+    let before = drawn[..=at]
+        .iter()
+        .rev()
+        .find(|d| !(closes(d.c) || d.look.voice == Voice::Mark && d.c == '~'));
     let stops =
         before.is_some_and(|d| matches!(d.c, '.' | '!' | '?' | '…') && d.look.voice != Voice::Code);
     let next = &drawn[at + 1];
@@ -258,6 +264,38 @@ mod tests {
         for (reply, sentence) in forge_testkit::overview::FIRST_SENTENCES {
             let words = gist(reply).map(|gist| gist.words);
             assert_eq!(words.as_deref(), *sentence, "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn a_struck_sentence_keeps_its_meaning_and_balanced_marks() {
+        for (source, words, others) in [
+            ("~~Ship today~~", "~~Ship today~~", ""),
+            (
+                "~~Ship today.~~ Ship tomorrow.",
+                "~~Ship today.~~",
+                "Ship tomorrow.",
+            ),
+            (
+                "~~Ship today. Not tomorrow.~~ Wait for review.",
+                "~~Ship today. Not tomorrow.~~",
+                "Wait for review.",
+            ),
+            (
+                "~~Ship **today.** Not tomorrow.~~ Wait for review.",
+                "~~Ship today. Not tomorrow.~~",
+                "Wait for review.",
+            ),
+            // The address leaves its blank, which the page flows into one.
+            (
+                "~~Read [the plan.](/plan) Not `the spec`. Ship.~~ Wait for review.",
+                "~~Read the plan.  Not the spec. Ship.~~",
+                "Wait for review.",
+            ),
+            ("**~~Ship today~~**", "~~Ship today~~", ""),
+            ("- [x] ~~Ship today~~", "~~Ship today~~", ""),
+        ] {
+            assert_eq!(said(source), (words.into(), others.into()), "{source}");
         }
     }
 

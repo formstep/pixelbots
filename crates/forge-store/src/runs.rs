@@ -81,6 +81,12 @@ impl Run {
     pub fn unattended(&self) -> bool {
         self.routine.is_some() || self.workflow_run.is_some()
     }
+
+    /// Whether it's the lead's optional report ([`StartedBy::Report`]): a
+    /// roll call that no message of yours called.
+    pub fn is_report(&self) -> bool {
+        self.mode == RunMode::RollCall && self.trigger_message.is_none()
+    }
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -203,6 +209,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             by.workflow_run(),
         ],
     )?;
+    if let StartedBy::Card { number, .. } | StartedBy::Backlog { number, .. } = by {
+        crate::reports::work_started(tx, number)?;
+    }
     let run = must_get(tx.conn(), new.id)?;
     tx.event("run.queued", &subject(&run), event_data(&run))?;
     Ok(run)
@@ -332,6 +341,7 @@ pub fn set_status(
     if to.is_terminal() {
         crate::approvals::expire_for_run(tx, id)?;
         crate::notes::run_ended(tx, id, run.number, to == RunStatus::Completed)?;
+        crate::reports::changes::run(tx, &run)?;
     }
     Ok(run)
 }

@@ -79,8 +79,8 @@ struct ChatPageTests {
     }
 
     private func row(_ id: String, height: Int) -> ChatRow {
-        ChatRow(line: .yours(MessageInfo(
-            seq: 0, id: id, author: "you", authorKind: .known(.you),
+        ChatRow(line: .forges(MessageInfo(
+            seq: 0, id: id, author: "forge", authorKind: .known(.forge),
             text: String(repeating: "x", count: (height - 2) * 60), tsMs: 0)))
     }
 

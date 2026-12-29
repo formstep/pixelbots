@@ -158,6 +158,7 @@ mod tests {
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::{in_shop, press, type_text, with_bots};
     use crate::tui::mouse::tests::click;
+    use crate::tui::project::tests::resize;
     use crate::tui::projects::tests::{listed, shop};
     use crate::tui::theme::Theme;
     use crate::tui::view::tests::{buffer, composer_area, cursor};
@@ -296,9 +297,14 @@ mod tests {
     fn your_text_has_a_blank_row_over_it_and_under_it_where_theres_room() {
         let mut app = with_bots();
         let empty = "Write to lead · @ another bot · / commands";
-        assert_eq!(composer(&app, TALL), ["", empty, ""]);
-        assert_eq!(composer(&app, (100, 38)), ["", empty, ""]);
-        assert_eq!(composer(&app, (100, 37)), [empty], "a row fewer");
+        for (size, rows) in [
+            ((100, 37), [empty].as_slice()),
+            ((100, 38), &["", empty, ""]),
+            (TALL, &["", empty, ""]),
+        ] {
+            resize(&mut app, size);
+            assert_eq!(composer(&app, size), rows, "{size:?}");
+        }
         type_text(&mut app, "one");
         assert_eq!(composer(&app, TALL), ["", "one", ""]);
         app.paste("\ntwo\nthree");

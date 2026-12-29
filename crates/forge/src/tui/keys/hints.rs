@@ -23,9 +23,8 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{card_of, clean, place};
-use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
+use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, Standing};
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -47,7 +46,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                     Some(Control::Cancel) => "cancel",
                     _ => "select",
                 };
-                let mut keys = fixed(&[("↑/↓", "choose"), ("⏎", select), ("esc", "cancel")]);
+                let mut keys = fixed(&[("↑/↓", "move"), ("⏎", select), ("esc", "cancel")]);
                 if app.panes.width >= 80 && crate::tui::view::model_error_overflows(app) {
                     keys.push(Hint::new("pgup/pgdn", "error"));
                 }
@@ -158,7 +157,7 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
         What::Commands | What::Arguments | What::Shell => "run",
         What::Mentions | What::References => opens.as_ref().map_or("complete", Named::opens),
     };
-    let mut keys = fixed(&[("↑/↓", "select"), ("tab", "fill in"), ("⏎", enter)]);
+    let mut keys = fixed(&[("↑/↓", "pick"), ("tab", "fill in"), ("⏎", enter)]);
     keys.push(match opens {
         // What `⏎` does then is said nowhere else, so it stays the longest.
         Some(_) => Hint::new("esc", "close"),
@@ -169,9 +168,7 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 
 /// Writing in the composer.
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
-    let out = if app.screen == Screen::Card {
-        hint::way_out("back")
-    } else if app.has_page_prompt() {
+    let out = if app.has_page_prompt() {
         hint::way_out("back to the page").or("back")
     } else if app.panes.has_sidebar() {
         hint::way_out("then ↑/↓ project or bot, ←/→ view").or("back")
@@ -250,7 +247,7 @@ fn memory(app: &App) -> Vec<Hint> {
     } else {
         "least used first"
     };
-    let mut keys = vec![("↑/↓", "memories")];
+    let mut keys = vec![("↑/↓", "memory")];
     if app.memory.current().is_some() {
         keys.extend([("e", "edit"), ("d", "delete")]);
     }
@@ -273,11 +270,10 @@ fn settings(app: &App) -> Vec<Hint> {
     }
     let mut hints = fixed(&[("↑/↓", "setting")]);
     // Without a factory there's nobody to write to.
-    if app.has_page_prompt() {
-        hints.push(hint::to_prompt(app));
-    }
+    let ask = app.has_page_prompt().then(|| hint::to_prompt(app));
     // Nothing acts on a line you've read past.
     if !crate::tui::view::settings_picked_shown(app) {
+        hints.extend(ask);
         hints.push(hint::out(app));
         return hints;
     }
@@ -316,7 +312,11 @@ fn settings(app: &App) -> Vec<Hint> {
         (_, Some(SecretItem::Server(_))) => keys.push(("⏎", "connect")),
         _ => {}
     }
-    hints.extend(fixed(&keys));
+    let mut keys = fixed(&keys).into_iter();
+    // What the lit line does stays longer than the way to the prompt.
+    hints.extend(keys.next());
+    hints.extend(ask);
+    hints.extend(keys);
     hints.push(hint::out(app));
     hints
 }
@@ -404,7 +404,7 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
             keys
         }
         Step::Picking => {
-            let mut keys = fixed(&[("↑/↓", "bots"), ("space", "tick"), ("p", "permissions")]);
+            let mut keys = fixed(&[("↑/↓", "bot"), ("space", "tick"), ("p", "permissions")]);
             if form.held().is_none() {
                 let n = form.ticked().count();
                 let bots = if n == 1 { "bot" } else { "bots" };
@@ -425,7 +425,7 @@ fn knowledge(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let current = app.knowledge.current();
     if current.is_some() {
-        keys.push(Hint::new("↑/↓", "documents"));
+        keys.push(Hint::new("↑/↓", "document"));
     }
     keys.push(hint::to_prompt(app));
     if let Some(document) = current {
@@ -488,13 +488,12 @@ fn list(app: &App) -> Vec<Hint> {
     if app.can_pause() {
         keys.push(("p", "pause all"));
     }
-    if page && !app.factory.open {
-        keys.push(("esc", Part::Overview.name()));
-    }
     hints.extend(fixed(&keys));
-    if !page && !app.factory.open {
-        hints.push(hint::out(app));
-    }
+    hints.extend(match (app.factory.open, page) {
+        (true, _) => None,
+        (false, true) => Some(hint::way_out(Part::Overview.name())),
+        (false, false) => Some(hint::out(app)),
+    });
     hints
 }
 
@@ -527,9 +526,10 @@ fn log(app: &App) -> Vec<Hint> {
     } else {
         "clear search"
     };
-    let mut keys = fixed(&[("↑/↓", "move")]);
+    let mut keys = fixed(&[("↑/↓", "line")]);
     keys.push(hint::to_prompt(app));
-    keys.extend(fixed(&[("f", "find"), ("esc", esc)]));
+    keys.push(Hint::new("f", "find"));
+    keys.push(hint::way_out(esc));
     keys
 }
 
@@ -540,24 +540,24 @@ fn runs(app: &App) -> Vec<Hint> {
         keys.push(Hint::new("pgup/pgdn", "steps"));
     }
     keys.push(hint::to_prompt(app));
-    match app.selected_run().map(|run| (run.status, run.wait_reason)) {
-        Some((RunStatus::Interrupted, _)) => {
+    match app.selected_run().map(|run| (run.standing, run.status)) {
+        Some((Standing::Interrupted, _)) => {
             keys.extend(fixed(&[("r", "resume"), ("d", "discard")]));
         }
         // Both outlast the keys that only move, beside a footer that says
         // you're at the limit.
-        Some((status, wait)) if waits_for_claude(status, wait) => {
+        Some((Standing::WaitsForClaude, _)) => {
             let both = fixed(&[("r", "go on now"), ("^c", "stop")]).into_iter();
             keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
         }
-        Some((status, wait)) if asks_to_go_on(status, wait) => {
+        Some((Standing::CanGoOn, _)) => {
             let both = fixed(&[("r", "go on"), ("^c", "stop")]).into_iter();
             keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
         }
-        Some((status, _)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
+        Some((_, status)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
         _ => {}
     }
-    keys.push(Hint::new("esc", app.factory.back.name()));
+    keys.push(hint::way_out(app.factory.back.name()));
     keys
 }
 
@@ -763,6 +763,7 @@ mod tests {
         ] {
             app.update(Msg::Runs(vec![RunSummary {
                 wait_reason,
+                standing: crate::tui::stands::run(status, wait_reason),
                 ..run(1, "all", status)
             }]));
             let all = format!("↑/↓ run · tab ask · {keys}esc activity");

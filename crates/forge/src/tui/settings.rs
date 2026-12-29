@@ -672,31 +672,31 @@ pub(crate) mod tests {
         let rows = [
             (
                 Line::Mac(Setting::Details),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc back",
+                "↑/↓ setting   ⏎ switch on   tab ask   esc back",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc back",
+                "↑/↓ setting   ⏎ switch off   tab ask   esc back",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   tab ask   ⏎ give it back   esc back",
+                "↑/↓ setting   ⏎ give it back   tab ask   esc back",
             ),
             (
                 Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   tab ask   ⏎ switch off   esc back",
+                "↑/↓ setting   ⏎ switch off   tab ask   esc back",
             ),
             (
                 Line::Routine("heal-incident".into()),
-                "↑/↓ setting   tab ask   ⏎ switch on   esc back",
+                "↑/↓ setting   ⏎ switch on   tab ask   esc back",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   tab ask   ⏎ replace   d delete   esc back",
+                "↑/↓ setting   ⏎ replace   tab ask   d delete   esc back",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   tab ask   ⏎ connect   esc back",
+                "↑/↓ setting   ⏎ connect   tab ask   esc back",
             ),
         ];
         for (line, footer) in rows {
@@ -708,15 +708,15 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ take it   esc back"
+            "↑/↓ setting   ⏎ take it   tab ask   esc back"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
-        assert_eq!(hint_line(&app), "↑/↓ setting   tab ask   ⏎ set   esc back");
+        assert_eq!(hint_line(&app), "↑/↓ setting   ⏎ set   tab ask   esc back");
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   esc back"
+            "↑/↓ setting   ⏎ connect again   tab ask   d disconnect   esc back"
         );
     }
 }

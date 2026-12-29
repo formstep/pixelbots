@@ -361,7 +361,7 @@ fn the_lead_goes_by_its_id_wherever_a_bot_is_named() {
 const SKETCHES: &[(&str, &str)] = &[
     (
         "An `@` in the factory's chat",
-        "     ▚▄▞ @developer   writes and fixes the code
+        "   › ▚▄▞ @developer   writes and fixes the code
      ▞▀▚ @qa          writes and fixes the code
      ▚▀▞ @reviewer    writes and fixes the code
      ▜█▛ @designer    writes and fixes the code
@@ -384,8 +384,8 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "A project's chat, nothing said yet",
-        "   ios-pairing   board  chat  about
-────────────────────────━━━━────────────────────────────────────────────────────
+        "   ios-pairing    board  › chat    about
+────────────────────────────────────────────────────────────────────────────────
 ",
     ),
     (

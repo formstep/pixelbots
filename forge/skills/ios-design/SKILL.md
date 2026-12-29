@@ -125,7 +125,7 @@ How the pages and the stylesheet work, with a page to copy from:
 - An icon is `<i class="sym ph-…">`, with Phosphor's name. A new one needs a line in DESIGN.md's
   table of symbols, and its character in `ios.css` and `Symbol.swift`, from Phosphor's own
   `style.css`. A stand-in for one of the system's own symbols is `<i class="sym sf-…">`.
-- A face is `<span class="face f-developer bot-teal">`. Where it stands decides its size.
+- A face is `<span class="face f-developer bot-lime">`. Where it stands decides its size.
 - Add the file to `docs/design/ios/README.md` and to DESIGN.md's table of screens.
 
 ## 8. Look at it
@@ -185,6 +185,9 @@ Your answer, in this order:
 - **Rows boxed into cards,** which makes a list read as a web page.
 - **A face or a hue the app picked itself.** Both come from the Mac.
 - **A face whose pixel isn't a whole number of points,** which blurs its edges.
+- **A bot's light hue on the black stage.** The ground behind a whole picture is black in light
+  too, so a hue there always has its dark value. Render `picture` and `picture-outside` in light
+  when a bot's hue changes.
 - **A state as a colored dot alone.**
 - **"Connected" said anywhere.** Only being away is said.
 - **Half a line showing at the prompt's edge or behind a bar's title.**

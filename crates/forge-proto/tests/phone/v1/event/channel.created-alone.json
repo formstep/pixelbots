@@ -1,0 +1,8 @@
+{
+  "seq": 4243,
+  "factory": "acme",
+  "ts_ms": 1798377000000,
+  "kind": "channel.created",
+  "subject": "channel:@reviewer",
+  "data": { "name": "@reviewer", "source": "bot" }
+}

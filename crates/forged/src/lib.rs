@@ -30,6 +30,7 @@ mod permits;
 mod platform;
 pub mod reader;
 mod redaction;
+mod reports;
 mod requests;
 mod routines;
 mod rpc;
@@ -112,7 +113,8 @@ async fn serve_on(
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
     daemon.in_background(routines::keep_looking(Arc::clone(&daemon)));
-    daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
+    daemon.in_background(reports::keep_looking(Arc::clone(&daemon)));
+    let telling = notifier::start(Arc::clone(&daemon));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
     daemon.in_background(board::held::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(copies::arriving::keep_looking(Arc::clone(&daemon)));
@@ -124,8 +126,12 @@ async fn serve_on(
         () = daemon.stopped() => tracing::info!("restart requested: shutting down"),
     }
 
+    // Only a display already under way may keep its receipt alive after
+    // draining. Don't keep serving RPCs during that additional wait.
+    telling.cancel();
     daemon.drain(DRAIN_GRACE).await;
     server.abort();
+    telling.stop().await;
     tracing::info!("forged stopped");
     Ok(())
 }

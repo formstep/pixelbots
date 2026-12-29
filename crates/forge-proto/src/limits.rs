@@ -51,7 +51,6 @@ pub struct UsageLimit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::method;
     use crate::testing::{on_the_wire, refused};
     use serde_json::json;
 
@@ -106,16 +105,5 @@ mod tests {
             provider[more] = json!("x");
             refused::<ProviderLimits>(provider);
         }
-    }
-
-    /// A paired phone may call what the relay's spec lists (§5.4) and is
-    /// refused the rest. This one isn't there until Onur says so.
-    #[test]
-    fn a_paired_phone_may_not_ask_for_your_limits_yet() {
-        let listed = crate::testing::what_a_phone_may_call();
-        for may in [method::USAGE_SUMMARY, method::RUN_CANCEL] {
-            assert!(listed.contains(&may), "the list is read: {listed:?}");
-        }
-        assert!(!listed.contains(&method::USAGE_LIMITS), "{listed:?}");
     }
 }

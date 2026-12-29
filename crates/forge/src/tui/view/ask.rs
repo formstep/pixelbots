@@ -19,6 +19,7 @@ use super::rows::Row;
 use super::text::{wrap_styled, wrap_whole};
 use crate::tui::app::App;
 use crate::tui::asks::answers_shown;
+use crate::tui::focus::KeysOn;
 use crate::tui::spots::Broken;
 use crate::tui::waiting::Item;
 use fit::Part;
@@ -734,7 +735,7 @@ fn built<'t>(
     let lit = || app.waiting_selected() == Some(Item::Ask(a.id));
     card.keys = match says.page {
         _ if !app.ask_has_keys() => Keys::Wait,
-        Page::Waiting if lit() => Keys::Lit,
+        Page::Waiting if lit() && app.keys_on() == KeysOn::Page => Keys::Lit,
         Page::Waiting => Keys::Wait,
         Page::Chat(_) => Keys::Work,
     };

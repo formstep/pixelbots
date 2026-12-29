@@ -1,0 +1,5 @@
+{
+  "code": 3,
+  "message": "the factory's files have a problem",
+  "data": [{ "file": "bots/writer/bot.toml", "message": "unknown field `modle`" }]
+}

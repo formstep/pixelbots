@@ -268,10 +268,13 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // Out of the card or the chat; out of any other prompt to the page
-            // over it.
-            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
-            KeyCode::Esc => self.put_keys(Focus::Within),
+            // To the page over the prompt; a chat is no list to be in, so
+            // there it's out of the page. An answer picked before you wrote is
+            // no answer to the `⏎` after this.
+            KeyCode::Esc => {
+                self.asks.unpick();
+                self.put_keys(Focus::Within);
+            }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
@@ -430,6 +433,7 @@ pub(crate) mod tests {
                 description: String::new(),
                 face: crate::tui::view::tests::face_of(id),
                 status: BotStatus::Idle,
+                standing: None,
                 run: None,
                 card: None,
                 notes: 0,
@@ -455,6 +459,7 @@ pub(crate) mod tests {
             channel: channel.into(),
             status,
             wait_reason: None,
+            standing: crate::tui::stands::run(status, None),
             authorization: "you_confirmed".into(),
             mode: "interactive".into(),
             created_at_ms: 0,

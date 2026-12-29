@@ -11,14 +11,28 @@ enum End {
     case open
 }
 
+/// What words are of. Only a table's cell has `<br>`, and only a line can
+/// say where a link points.
+enum Scope {
+    case line, cell
+}
+
 /// A mark in a line that may mean something.
 struct Token: Equatable {
     enum Kind {
-        case stars, tildes, bracket, bracketEnd, parenthesis, parenthesisEnd
+        case stars, underscores, tildes
+        case bracket, bracketEnd, parenthesis, parenthesisEnd
+        /// A backslash before a mark it keeps as written.
+        case escape
+        /// Where a bare address may start.
+        case address
+        /// A `<br>` in a cell.
+        case lineBreak
 
         init?(_ byte: UInt8) {
             switch byte {
             case UInt8(ascii: "*"): self = .stars
+            case UInt8(ascii: "_"): self = .underscores
             case UInt8(ascii: "~"): self = .tildes
             case UInt8(ascii: "["): self = .bracket
             case UInt8(ascii: "]"): self = .bracketEnd
@@ -27,6 +41,9 @@ struct Token: Equatable {
             default: return nil
             }
         }
+
+        /// Whether as many as stand there are one mark.
+        var isRun: Bool { self == .stars || self == .underscores || self == .tildes }
     }
 
     let at: Int
@@ -35,6 +52,8 @@ struct Token: Equatable {
     /// Whether something may open here: at the line's start or after a
     /// space, an opening mark or other marks that may open.
     let isClear: Bool
+    /// Where the last space before underscores ends: they need one inside.
+    var space = 0
 
     var range: Range<Int> { at..<at + length }
     var end: Int { at + length }
@@ -45,8 +64,8 @@ private enum Emphasis {
 
     init?(_ token: Token) {
         switch (token.kind, token.length) {
-        case (.stars, 1): self = .italic
-        case (.stars, 2): self = .bold
+        case (.stars, 1), (.underscores, 1): self = .italic
+        case (.stars, 2), (.underscores, 2): self = .bold
         case (.stars, 3): self = .boldItalic
         case (.tildes, 2): self = .struck
         default: return nil
@@ -77,14 +96,21 @@ private enum Act {
     case code(Code)
     /// Nothing in it is read.
     case written
+    /// A footnote's `[^1]`.
+    case label
     /// The bracket before a link's words.
     case opens
+    /// The `![` before a picture's.
+    case picture
     case hidden
     /// What follows a link's words, when they say their address.
     case closes
     /// One blank column, between a link's words and its address.
     case blank
     case address
+    /// An address without words of its own.
+    case bare
+    case lineBreak
     case start(Emphasis)
     case stop(Emphasis)
 }
@@ -96,6 +122,7 @@ struct Words {
     /// How they look where nothing in them says otherwise.
     let look: Markup.Look
     let end: End
+    let scope: Scope
     /// Where the last `-->` a comment here may end with ends; 0 if there's
     /// none. And the same for a comment these words start with.
     let comments: Int
@@ -106,15 +133,32 @@ struct Words {
     /// Adds their pieces to `pieces`. Gives where the last comment that
     /// starts in them ends, which may be lines below; 0 if none does.
     func read(_ pieces: inout [Markup.Piece]) -> Int {
-        let codes = source.codes(at, end)
+        // In a line that says where `[a]` points, only an address is read.
+        let definition = scope == .line ? source.definition(at) : nil
+        let codes = definition == nil ? source.codes(at, end) : []
         let (tokens, comments) = tokens(codes)
-        let found = source.links(tokens)
+        var found = definition == nil ? source.links(tokens) : FoundLinks()
         var acts: [Stretch] = codes.map { ($0.at, .code($0)) }
+        if let label = source.footnote(at) { acts.append((label, .label)) }
         acts += comments.map { ($0.lowerBound..<min($0.upperBound, at.upperBound), .written) }
-        acts += emphasis(tokens, found)
+        let bare = addresses(tokens, found, from: definition ?? at.lowerBound)
+        acts += bare.map { ($0, .bare) }
+        found.written += bare
+        if definition == nil {
+            acts += emphasis(tokens, found)
+            acts += tokens.compactMap { token in
+                switch token.kind {
+                case .escape: (token.at..<token.at + 1, .hidden)
+                case .lineBreak: (token.range, .lineBreak)
+                default: nil
+                }
+            }
+        }
         for link in found.links {
             let close = link.words.upperBound
-            acts.append((link.open..<link.open + 1, .opens))
+            acts.append(
+                link.isPicture
+                    ? (link.open - 1..<link.open + 1, .picture) : (link.open..<link.open + 1, .opens))
             if link.saysItsAddress(source) {
                 acts.append((link.words, .written))
                 acts.append((close..<link.address.upperBound, .closes))
@@ -129,7 +173,7 @@ struct Words {
             ($0.element.at.lowerBound, $0.offset) < ($1.element.at.lowerBound, $1.offset)
         }
         draw(ordered.map(\.element), &pieces)
-        return comments.last?.upperBound ?? 0
+        return definition == nil ? comments.last?.upperBound ?? 0 : 0
     }
 
     /// The marks outside `codes`, tags and comments, and where the comments
@@ -141,6 +185,7 @@ struct Words {
         var hasTags = true
         var left = codes[...]
         var place = at.lowerBound
+        var (searched, space) = (at.lowerBound, at.lowerBound)
         while place < at.upperBound {
             while let code = left.first, code.at.lowerBound <= place {
                 // One that starts in a comment isn't code.
@@ -150,24 +195,34 @@ struct Words {
             guard place < at.upperBound else { break }
             let byte = source.bytes[place]
             var length = 1
+            var kind = Token.Kind(byte)
             if byte == UInt8(ascii: "\\") {
                 let next = source.byte(place + 1, before: at.upperBound)
-                length += next.map(Ascii.isPunctuation) == true ? 1 : 0
+                if let next, "*_~[]<>#\\|`".utf8.contains(next) { (kind, length) = (.escape, 2) }
+            } else if byte == UInt8(ascii: "h") {
+                if startsAnAddress(place) { kind = .address }
             } else if byte == UInt8(ascii: "<") {
-                if let end = comment(place) {
+                if scope == .cell, source.starts(place..<at.upperBound, with: "<br>") {
+                    (kind, length) = (.lineBreak, 4)
+                } else if let end = comment(place) {
                     comments.append(place..<end)
                     length = end - place
                 } else if hasTags, namesATag(place) {
                     if let end = tagEnd(place, left) { length = end - place } else { hasTags = false }
                 }
-            } else if let kind = Token.Kind(byte) {
-                if kind == .stars || kind == .tildes {
+            }
+            if let kind {
+                if kind.isRun {
                     length = source.count(place..<at.upperBound) { $0 == byte }
+                }
+                if kind == .underscores {
+                    space = source.lastSpace(in: searched..<place) ?? space
+                    searched = place
                 }
                 tokens.append(
                     Token(
                         at: place, length: length, kind: kind,
-                        isClear: isClear(place, after: tokens.last)))
+                        isClear: isClear(place, after: tokens.last), space: space))
             }
             place += length
         }
@@ -178,6 +233,35 @@ struct Words {
         if let last, last.end == place, Emphasis(last) != nil { return last.isClear }
         guard let before = source.last(at.lowerBound..<place)?.scalar else { return true }
         return before.properties.isWhitespace || "([\"'".unicodeScalars.contains(before)
+    }
+
+    /// Whether the `h` at `place` may be a bare address's, and not in a word.
+    private func startsAnAddress(_ place: Int) -> Bool {
+        guard source.starts(place..<at.upperBound, with: "http") else { return false }
+        guard let before = source.last(at.lowerBound..<place)?.scalar else { return true }
+        return !before.isWordly && before != "_" && before != "/"
+    }
+
+    /// The bare addresses outside what's `found`, after `from`. Each is read
+    /// once, also where it has another in it.
+    private func addresses(_ tokens: [Token], _ found: FoundLinks, from: Int) -> [Range<Int>] {
+        guard tokens.contains(where: { $0.kind == .address }) else { return [] }
+        let unread = found.written + found.links.map { $0.open..<$0.address.upperBound }
+        var left = unread.sorted { $0.lowerBound < $1.lowerBound }[...]
+        var until = from
+        var bare: [Range<Int>] = []
+        for token in tokens where token.kind == .address {
+            while let next = left.first, next.lowerBound <= token.at {
+                until = max(until, next.upperBound)
+                left.removeFirst()
+            }
+            guard token.at >= until, let address = source.address(token.at..<at.upperBound) else {
+                continue
+            }
+            until = address.upperBound
+            bare.append(address)
+        }
+        return bare
     }
 
     /// Where the comment that starts at `place` ends, if one does.
@@ -225,14 +309,23 @@ struct Words {
         for (token, leads) in runs {
             guard let emphasis = Emphasis(token) else { continue }
             let closes = closes(token)
-            if closes, let from = open.firstIndex(where: { $0.emphasis == emphasis }) {
+            if closes,
+                let from = open.firstIndex(where: {
+                    $0.emphasis == emphasis && $0.token.kind == token.kind
+                })
+            {
                 // What opened in it and didn't close stays as written.
-                acts.append((open[from].token.range, .start(emphasis)))
-                acts.append((token.range, .stop(emphasis)))
+                let start = open[from].token
                 open.removeSubrange(from...)
+                // `__init__` is a name: underscores need a space inside.
+                if token.kind == .underscores, token.space <= start.end { continue }
+                acts.append((start.range, .start(emphasis)))
+                acts.append((token.range, .stop(emphasis)))
             } else if closes, emphasis == .boldItalic,
-                let bold = open.firstIndex(where: { $0.emphasis == .bold }),
-                let italic = open.firstIndex(where: { $0.emphasis == .italic })
+                let bold = open.firstIndex(where: { $0.token.kind == .stars && $0.emphasis == .bold }),
+                let italic = open.firstIndex(where: {
+                    $0.token.kind == .stars && $0.emphasis == .italic
+                })
             {
                 for each in [open[bold], open[italic]] {
                     acts.append((each.token.range, .start(each.emphasis)))
@@ -251,13 +344,15 @@ struct Words {
             acts.append((waiting.range, .hidden))
         }
         if end == .open {
-            acts += open.map { ($0.token.range, .start($0.emphasis)) }
+            // Underscores may still turn out to be a name's.
+            acts += open.filter { $0.token.kind != .underscores }
+                .map { ($0.token.range, .start($0.emphasis)) }
         }
         return acts
     }
 
-    /// The `*`s and `~`s among `tokens` that are read, each with whether
-    /// words that may be emphasized follow it.
+    /// The `*`s, `_`s and `~`s among `tokens` that are read, each with
+    /// whether words that may be emphasized follow it.
     private func runs(_ tokens: [Token], _ found: FoundLinks) -> [(token: Token, leads: Bool)] {
         var unread = found.written
         for link in found.links {
@@ -273,9 +368,7 @@ struct Words {
                 until = max(until, next.upperBound)
                 left.removeFirst()
             }
-            if token.at >= until, token.kind == .stars || token.kind == .tildes {
-                runs.append((token, false))
-            }
+            if token.at >= until, token.kind.isRun { runs.append((token, false)) }
         }
         let opens = Set(found.links.map(\.open))
         var after: (at: Int, leads: Bool)?
@@ -286,8 +379,9 @@ struct Words {
                 if let after, after.at == token.end {
                     leads = after.leads
                 } else if let next = source.first(token.end..<at.upperBound)?.scalar {
-                    leads = next.isWordly || "`#@\"'(".unicodeScalars.contains(next)
-                        || opens.contains(token.end)
+                    // `**/*.rs` and `*.rs` are paths.
+                    leads = !next.properties.isWhitespace
+                        && !"*_~/\\.".unicodeScalars.contains(next) || opens.contains(token.end)
                 }
             }
             runs[place].leads = leads
@@ -329,13 +423,20 @@ struct Words {
                 add(start..<end, Markup.Look(voice: .code, struck: now.struck), &pieces)
                 add(end..<at.upperBound, Markup.Look(voice: .ticks), &pieces)
             case .written: add(at, now, &pieces)
+            case .label: add(at, Markup.Look(voice: .mark), &pieces)
             case .opens: now.voice = .link
+            case .picture: add(at, Markup.Look(voice: .picture), &pieces)
             case .hidden: break
             case .closes: now.voice = look.voice
             case .blank:
                 now.voice = look.voice
                 add(at, Markup.Look(voice: .blank), &pieces)
             case .address: add(at, Markup.Look(voice: .address), &pieces)
+            case .bare:
+                var link = now
+                link.voice = .link
+                add(at, link, &pieces)
+            case .lineBreak: add(at, Markup.Look(voice: .lineBreak), &pieces)
             case .start(let emphasis): turn(emphasis, isOn: true, at, &now, &pieces)
             case .stop(let emphasis): turn(emphasis, isOn: false, at, &now, &pieces)
             }
@@ -357,6 +458,16 @@ struct Words {
 }
 
 extension Source {
+    /// Where the last space in `at` ends.
+    fileprivate func lastSpace(in at: Range<Int>) -> Int? {
+        var end = at.upperBound
+        while let before = last(at.lowerBound..<end) {
+            if before.scalar.properties.isWhitespace { return end }
+            end -= before.length
+        }
+        return nil
+    }
+
     /// The code in the line at `at`: from some backticks to the next as
     /// many, and in a line that's still open, from some that don't close to
     /// its end.

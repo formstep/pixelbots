@@ -1,0 +1,16 @@
+{
+  "id": 810,
+  "status": "rejected",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "proposal",
+    "bot": "developer",
+    "file": "bots/developer/bot.toml",
+    "rules": ["npx playwright test …"],
+    "from_approval": 801
+  },
+  "answer": "deny",
+  "created_at_ms": 1798376470000
+}

@@ -19,6 +19,9 @@ struct Page<Name: View, Content: View>: View {
     let isRead: Bool
     /// Whether the list's rows have a lead.
     let hasLead: Bool
+    /// What the screen shows beside its needs, read again with them when the
+    /// list is pulled down or what failed is tried again.
+    let alsoReads: (@MainActor () async -> Void)?
     /// Set while the prompt stands on the keyboard.
     @Binding var isWriting: Bool
     /// Set while the list is scrolled to its end, where a screen asks for it.
@@ -34,6 +37,7 @@ struct Page<Name: View, Content: View>: View {
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
         writer: Writer? = nil, problems: [String?], isRead: Bool, hasLead: Bool = true,
+        alsoReads: (@MainActor () async -> Void)? = nil,
         isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool>? = nil,
         @ViewBuilder name: @escaping (Seen) -> Name,
         @ViewBuilder content: @escaping (Seen) -> Content
@@ -43,6 +47,7 @@ struct Page<Name: View, Content: View>: View {
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         self.hasLead = hasLead
+        self.alsoReads = alsoReads
         _isWriting = isWriting
         self.isAtEnd = isAtEnd
         self.name = name
@@ -59,7 +64,10 @@ struct Page<Name: View, Content: View>: View {
             ) {
                 name(seen).environment(\.isPageLate, isLoading && isLate)
                 if let problem {
-                    FailureLine(words: problem) { session.retry(needs) }
+                    FailureLine(words: problem) {
+                        session.retry(needs)
+                        if let alsoReads { Task { await alsoReads() } }
+                    }
                 }
                 if isRead {
                     content(seen)
@@ -70,7 +78,7 @@ struct Page<Name: View, Content: View>: View {
             .animation(Motion.fade, value: isRead)
         }
         .late($isLate, while: isLoading)
-        .refreshable { await session.pull(needs) }
+        .refreshable { await session.pull(needs, alsoReads: alsoReads) }
         .modifier(KeptUp(store: store, needs: needs))
     }
 

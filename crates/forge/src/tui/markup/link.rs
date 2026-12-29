@@ -1,5 +1,5 @@
-//! Links in a line: `[words](address)`. What only looks like one, an image
-//! and `[a][b]` are found too, as they stay as written.
+//! Links and pictures in a line: their words and whole address. Reference
+//! links stay as written; definitions are recognized, never resolved.
 
 use super::inline::{Kind, Token};
 use std::ops::Range;
@@ -9,6 +9,7 @@ const IN_AN_ADDRESS: [char; 4] = ['/', '.', ':', '#'];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Link {
+    pub picture: bool,
     /// Its words, between the brackets.
     pub words: Range<usize>,
     /// Its address, the parentheses too: right after the closing bracket.
@@ -24,7 +25,7 @@ impl Link {
     /// Whether its words are its address, so one of them says both.
     pub(super) fn says_its_address(&self, text: &str) -> bool {
         let address = self.address.start + 1..self.address.end - 1;
-        text[self.words.clone()] == text[address]
+        !self.picture && text[self.words.clone()] == text[address]
     }
 }
 
@@ -33,7 +34,7 @@ impl Link {
 #[derive(Debug, Default)]
 pub(super) struct Found {
     pub links: Vec<Link>,
-    /// Images and `[a][b]`: nothing in them is read.
+    /// Reference links: nothing in them is read.
     pub written: Vec<Range<usize>>,
 }
 
@@ -82,15 +83,19 @@ pub(super) fn read(text: &str, tokens: &[Token]) -> Found {
             .and(closes.get(next).copied().flatten());
         if let Some(close) = address {
             let link = Link {
+                picture: text[..opening.at].ends_with('!'),
                 words: opening.at + 1..token.at,
                 address: brackets.end..tokens[close].at + 1,
             };
-            if text[..opening.at].ends_with('!') {
-                found.write(opening.at - 1..link.address.end);
+            if link.picture {
+                while found.links.last().is_some_and(|l| l.open() >= opening.at) {
+                    found.links.pop();
+                }
+                found.links.push(link);
                 next = close + 1;
             } else if opening.clear
                 && link.address.end > searched
-                && has_words(text, &link, found.links.last())
+                && has_words(text, &link, found.links.last().filter(|l| !l.picture))
             {
                 if text[link.address.clone()].contains(IN_AN_ADDRESS) {
                     found.links.push(link);
@@ -104,6 +109,7 @@ pub(super) fn read(text: &str, tokens: &[Token]) -> Found {
         }
         before = Some(brackets);
     }
+    found.links.sort_by_key(Link::open);
     found
 }
 
@@ -134,8 +140,42 @@ fn parentheses(tokens: &[Token]) -> Vec<Option<usize>> {
     closes
 }
 
-/// Whether `words` say where `[a]` elsewhere points, or are a footnote:
-/// `[a]: https://…`, `[^1]: …`.
+/// A bare HTTP address starting at `from`, without sentence punctuation.
+/// Balanced brackets belong to it; an unmatched closing one ends it.
+pub(super) fn address(text: &str, from: usize, end: usize) -> Option<Range<usize>> {
+    let rest = &text[from..end];
+    let scheme = ["https://", "http://"]
+        .into_iter()
+        .find(|scheme| rest.starts_with(scheme))?;
+    let mut brackets = [0usize; 3];
+    let mut to = from;
+    for (i, c) in rest.char_indices() {
+        if c.is_whitespace() || "<>\"'`*\\".contains(c) {
+            break;
+        }
+        if let Some(i) = "([{".find(c) {
+            brackets[i] += 1;
+        }
+        if let Some(i) = ")]}".find(c) {
+            if brackets[i] == 0 {
+                break;
+            }
+            brackets[i] -= 1;
+        }
+        to = from + i + c.len_utf8();
+    }
+    let words = text[from..to].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    (words.len() > scheme.len()).then_some(from..from + words.len())
+}
+
+/// The label of a footnote definition, without its colon.
+pub(super) fn footnote(words: &str) -> Option<usize> {
+    let rest = words.strip_prefix("[^")?;
+    let (label, _) = rest.split_once("]:")?;
+    (!label.is_empty() && !label.contains(['[', ']'])).then_some(label.len() + 3)
+}
+
+/// Whether `words` define a reference link: `[a]: https://…`.
 pub(super) fn defines(words: &str) -> bool {
     let Some((label, rest)) = words
         .strip_prefix('[')
@@ -146,7 +186,8 @@ pub(super) fn defines(words: &str) -> bool {
     let address = rest.split_whitespace().next().unwrap_or_default();
     !label.is_empty()
         && !label.contains(['[', ']'])
-        && (label.starts_with('^') || address.contains(IN_AN_ADDRESS))
+        && !label.starts_with('^')
+        && address.contains(IN_AN_ADDRESS)
 }
 
 #[cfg(test)]
@@ -177,6 +218,92 @@ mod tests {
     }
 
     #[test]
+    fn bare_http_addresses_are_links_without_sentence_punctuation() {
+        use super::super::{Block, Reply, Voice, read};
+        let linked = |text: &str| -> Vec<String> {
+            read(text, Reply::Whole)
+                .into_iter()
+                .filter_map(|block| match block {
+                    Block::Line(line) => Some(line),
+                    _ => None,
+                })
+                .flat_map(|line| line.pieces)
+                .filter(|piece| piece.look.voice == Voice::Link)
+                .map(|piece| text[piece.at].to_string())
+                .collect()
+        };
+        for (text, addresses) in [
+            (
+                "Format: https://docs.example.com/csv.",
+                vec!["https://docs.example.com/csv"],
+            ),
+            (
+                "(https://x/a_(b)), http://x/y!?",
+                vec!["https://x/a_(b)", "http://x/y"],
+            ),
+            (
+                "**https://x/y** and https://例.jp/道#part",
+                vec!["https://x/y", "https://例.jp/道#part"],
+            ),
+            ("[ref]: https://x/a", vec!["https://x/a"]),
+            ("`https://x/y` <https://x/y> <!-- https://x/y -->", vec![]),
+            ("[words](https://x/y) ![pic](https://x/y)", vec!["words"]),
+            ("xhttps://x/y ftp://x/y https://", vec![]),
+        ] {
+            assert_eq!(linked(text), addresses, "{text:?}");
+            if !text.contains(['*', '[', '`']) {
+                assert_eq!(look(text), text, "punctuation and spaces stay");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_says_what_it_is_and_keeps_its_words_and_address() {
+        for (text, shown) in [
+            (
+                "![Export](https://x/a.png)",
+                "picture Export_(https://x/a.png)",
+            ),
+            ("![an *image*](/a.png)", "picture an /image/_(/a.png)"),
+            ("**![a](/b)**", "picture <a>_(/b)"),
+            ("![](/b)", "picture _(/b)"),
+            ("![same](same)", "picture same_(same)"),
+            ("[![a *b*](/c.png)](/d)", "picture a /b/_(/c.png)_(/d)"),
+        ] {
+            assert_eq!(look(text), shown, "{text:?}");
+        }
+        assert_eq!(
+            look("![Export](https://x/a.png"),
+            "![Export](https://x/a.png"
+        );
+    }
+
+    #[test]
+    fn a_footnotes_label_is_muted_and_its_words_are_read() {
+        assert_eq!(look("[^1]: a **note**"), "{[^1]}: a <note>");
+        assert_eq!(
+            look("[^long]: *note* `code`"),
+            "{[^long]}: /note/ {`}code{`}"
+        );
+        assert_eq!(look("[^1] and [a][b]"), "[^1] and [a][b]");
+    }
+
+    #[test]
+    fn a_footnotes_comment_cannot_consume_the_next_source_line() {
+        for prefix in ["", "> "] {
+            let text = format!("{prefix}[^a]: note <!--\n{prefix}`@qa #62`\n{prefix}-->");
+            assert_eq!(
+                look(&text),
+                format!("{prefix}{{[^a]}}: note <!--\n{prefix}{{`}}@qa #62{{`}}\n{prefix}-->")
+            );
+        }
+        assert_eq!(
+            look("[^a]: note <!-- *literal* --> **read**"),
+            "{[^a]}: note <!-- *literal* --> <read>"
+        );
+    }
+
+    #[test]
     fn a_link_that_says_its_address_shows_it_once() {
         assert_eq!(look("[https://a/b](https://a/b)."), "https://a/b.");
         assert_eq!(look("[/a/*b*](/a/*b*)"), "/a/*b*", "nothing read in it");
@@ -194,20 +321,16 @@ mod tests {
             "[a] (https://x/y)",
             "[a](https://x/y",
             "[a](https://x\n/y)",
-            "![an *image*](https://x/y.png)",
-            "**![a](/b)**",
             "[a *b*][c]",
             "[^1] and [a]",
             "[a *b*]: https://x/*y*",
-            "[^1]: *a* note",
             "<https://x/*y*>",
-            "\\[a](/b)",
             "`[a](/b",
         ] {
             assert_eq!(look(text), text, "{text:?}");
         }
-        assert_eq!(look("[![a *b*](/c.png)](/d)"), "![a *b*](/c.png)_(/d)");
-        assert_eq!(look("![a [b](/c)](/d)"), "![a [b](/c)](/d)");
+        assert_eq!(look("![a [b](/c)](/d)"), "picture a [b](/c)_(/d)");
+        assert_eq!(look("\\[a](/b)"), "[a](/b)");
         assert_eq!(look("[a [b](/c) d](/e)"), "[a b_(/c) d](/e)");
         assert_eq!(look("[note]: **read** it"), "[note]: <read> it");
     }

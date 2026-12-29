@@ -850,8 +850,8 @@ of a port and a dot at the end of the name are refused too.
    ```json
    {"jsonrpc":"2.0","id":1,"result":{
      "daemon_version":"0.1.0","phone":1,"min_phone":1,
-     "mac":"studio","relay":"forge-relay.example.workers.dev","signed_answers":true,"push":false,
-     "paired":{"number":1,"door":"<32 hex>"}}}
+     "mac":"studio","relay":"forge-relay.example.workers.dev","signed_answers":true,"number":1,
+     "push":false,"paired":{"number":1,"door":"<32 hex>"}}}
    ```
 
    Then it ends the channel's TLS and closes the pairing door once the relay says the channel is
@@ -1023,8 +1023,7 @@ refused with `FORBIDDEN`, "a phone can't be a bot's session". The answer:
 | `push` | whether forged holds a device token for this phone ([§9.4](#94-phonepush)) |
 | `paired` | only at pairing: `{ number, door }` |
 
-`forge-proto` gets `phone.rs` with these types, `PHONE_VERSION: u32 = 1` and
-`MIN_PHONE_VERSION: u32 = 1`.
+`forge_proto::phone` has these types, `PHONE_VERSION: u32 = 1` and `MIN_PHONE_VERSION: u32 = 1`.
 
 **When they can't speak** the answer is `VERSION_MISMATCH` and says which of the two to update, in
 `data` and in words the app shows:
@@ -1040,9 +1039,9 @@ words above. A change that can't be added makes both one more, with fixtures of 
 the version's before. `phone/compat.rs` doesn't exist yet. Points 1, 2 and 5 below hold from the
 first step that serves a phone, 3 and 4 from I12 on.
 
-**How 12 months are kept,** from I12 on. Today a forged serves one protocol version
-(`MIN_PROTOCOL_VERSION == PROTOCOL_VERSION == 21`), which works because the TUI ships with it. An
-app doesn't, so:
+**How 12 months are kept,** from I12 on. Today a forged serves the last few protocol versions at most
+(`MIN_PROTOCOL_VERSION` to `PROTOCOL_VERSION`), which works because the TUI ships with it. An app
+doesn't, so:
 
 1. **The phone surface is frozen within a version:** the params and results of the methods of
    [§5.4](#54-what-a-phone-may-call), the `event` and `run.delta` notifications, every shape inside
@@ -1052,9 +1051,13 @@ app doesn't, so:
    `PROTOCOL_VERSION` rises for the Mac's clients.
 2. **Fixtures prove it.** `crates/forge-proto/tests/phone/v1/` holds one recorded params and one
    result for each method of the list, one of each event kind a phone is sent, one ask of each
-   kind, and each error. A test reads every fixture with today's types, writes it again, and fails
-   unless each field of the fixture is there again with the same value. Fixtures are added and
-   never edited.
+   kind, and each error. A test (`tests/phone.rs`) reads every fixture with today's types, writes it
+   again, and fails unless each field of the fixture is there again with the same value. It fails
+   too on a file it has no type for, and on a method, a kind or an error without a file. An event's
+   data has no type for most kinds, so forged's scenarios hold each event they're sent against the
+   fixtures of its kind: one has the same fields, no more and no fewer, and what each field holds,
+   null too, is in one of them. What the relay's later steps add to a line (`signed`, `shown`) gets its fixtures with
+   them. Fixtures are added and never edited.
 3. **A change that can't be added** makes `PHONE_VERSION` one more. forged goes on serving the
    earlier ones: `phone/compat.rs` rewrites what leaves forged for a phone of an older version, and
    what comes from one, and that version's fixtures are run through it.
@@ -1065,26 +1068,26 @@ app doesn't, so:
    on the Mac.
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
-and `MIN_PROTOCOL_VERSION` go to 22 with this work, as an older TUI can't read an ask of kind
-`question` ([§7](#7-ask_you)).
+and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
+older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34; a
+client at 33 is still served.
 
 ### 5.4 What a phone may call
 
-The list is ADR 42's:
-
-| | Methods |
-|---|---|
-| Read | `session.hello`, `session.subscribe`, `session.unsubscribe`, `session.ping`, `factory.list`, `me.get`, `bot.list`, `channel.list`, `channel.history`, `channel.preview`, `board.list`, `board.show`, `card.show`, `card.search`, `card.comment_preview`, `run.list`, `run.get`, `routine.list`, `routine.get`, `routine.history`, `usage.summary`, `approval.list`, `approval.get`, `artifact.list`, `artifact.get`, `image.get` |
-| Write | `channel.post`, `card.comment`, `image.put`, `question.answer`, `run.cancel`, `approval.resolve`, `phone.push` |
+**The list is `forge_proto::phone`,** `READS` and `WRITES`: the methods the app's spec names (its §3), and
+for the page that shows your limits `usage.limits` and `settings.get`, which holds whether work goes on
+by itself after one and nothing else. `image.get`, `image.put`, `question.answer` and `phone.push` join it
+with the step that builds each ([§12](#12-milestones)), and any other method with the card that shows it on
+the phone. Whoever adds one adds it to the test beside the list too.
 
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
 1. Before a hello was answered, only `session.hello` is read (`HELLO_REQUIRED` else, as today).
-2. The method is on the list, or the answer is `FORBIDDEN`, "a phone can't call `<method>`". The
-   list is a `match` over the constants of `forge_proto::methods` whose last arm refuses, so a
-   method added later is refused before anyone thinks of it. A test says so for each one:
-   `forge_proto::methods` gets `ALL`, every method's name, and the test asserts that each name not
-   on the list is refused on a phone's channel.
+2. `forge_proto::phone::access` says whether the method reads or writes, or the answer is
+   `FORBIDDEN`, "a phone can't call `<method>`". It knows the methods on the list and no others, so
+   one added later is refused before anyone thinks of it. A test beside the list walks
+   `forge_proto::method::ALL`, every method's name, and another asserts that each name not on the
+   list is refused on a phone's channel.
 3. The limits on that method's params for a phone (below, [§6](#6-answers-from-a-phone),
    [§8](#8-pictures)).
 4. For a write, its `request_id` ([§5.5](#55-a-write-is-done-once)).
@@ -1110,7 +1113,7 @@ yours: the bot then does what it may do when you ask.
 
 ### 5.5 A write is done once
 
-Each of the seven writes carries `request_id` in its params: a UUID as 36 lowercase characters. The
+Each of the six writes carries `request_id` in its params: a UUID as 36 lowercase characters. The
 app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a
@@ -1152,7 +1155,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | Connections | one; the newer wins | the older channel is closed |
 | Requests not yet answered | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |
-| Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 8): "too many requests; wait a minute" |
+| Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 9): "too many requests; wait a minute" |
 | `image.get` of a `whole` picture | 60 a minute | `TOO_MANY` |
 | Subscriptions | one for each factory, and as far behind as a client on the Mac may be | as on the Mac's socket |
 | Silence | 60 seconds without a line | the channel is closed (4408). The app sends `session.ping` every 20 seconds while it's in front, and forged answers each at once |
@@ -2125,7 +2128,7 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
    [§3.6](#36-what-it-answers-when-somethings-wrong), of which only 4403 stops it from trying
    again; drop its keys when a pairing's hello gets no answer.
 10. **New words:** place, door, relay pass, pairing code, phone surface, signed answer.
-11. **A new error code,** `TOO_MANY` (8), and forged holding the Mac awake on mains power while an
+11. **A new error code,** `TOO_MANY` (9), and forged holding the Mac awake on mains power while an
     ask a phone may answer waits ([§16](#16-settled-questions)).
 
 ---

@@ -523,7 +523,7 @@ mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{beside, composer_area, in_shop, screen};
+    use crate::tui::view::tests::{beside, composer_area, first_row, in_shop, screen};
     use forge::faces::{Characters, Eyes, Shape};
     use forge_proto::{RunDelta, RunStatus};
 
@@ -541,7 +541,9 @@ mod tests {
         let composer = composer_area(app, 120, 32).expect("a composer");
         let above = text.lines().take(usize::from(composer.y) - 1);
         // Under the header, beside the sidebar.
-        let rows = above.skip(2).map(|row| beside(row).trim_end());
+        let rows = above
+            .skip(first_row(32) + 2)
+            .map(|row| beside(row).trim_end());
         let rows = rows.skip_while(|row| row.is_empty()).map(String::from);
         let mut rows: Vec<String> = rows.collect();
         while rows.last().is_some_and(String::is_empty) {

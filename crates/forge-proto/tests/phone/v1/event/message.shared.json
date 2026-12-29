@@ -1,0 +1,24 @@
+{
+  "seq": 4209,
+  "factory": "acme",
+  "ts_ms": 1798376660000,
+  "kind": "message.shared",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2205,
+    "id": "0193e0c2-0005-7a10-9c3e-5b1f0a6d2e05",
+    "channel": "#80",
+    "author": "you",
+    "author_kind": "shell",
+    "trust": "external",
+    "text": "$ ls\nCargo.toml\nsrc",
+    "run_id": null,
+    "reply": null,
+    "ts_ms": 1798376490000,
+    "visibility": "all",
+    "approval": null,
+    "tainted": false,
+    "news": null,
+    "limit_resets_at_ms": null
+  }
+}

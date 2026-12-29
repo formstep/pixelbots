@@ -1,8 +1,8 @@
 import Foundation
 
 /// The methods the app calls. Each is on the list of what a phone may call
-/// (docs/spec-relay.md §5.4, ADR 42 as ADR 46 changed it); a test reads this
-/// file against it.
+/// (docs/spec-relay.md §5.4); a test holds this file against the fixtures,
+/// which have a result of each.
 public enum Method: String, Sendable, CaseIterable {
     case factoryList = "factory.list"
     case subscribe = "session.subscribe"
@@ -20,6 +20,8 @@ public enum Method: String, Sendable, CaseIterable {
     case cardShow = "card.show"
     case routineList = "routine.list"
     case usageSummary = "usage.summary"
+    case usageLimits = "usage.limits"
+    case settingsGet = "settings.get"
 }
 
 /// forged's answer to a call it didn't take.
@@ -48,14 +50,68 @@ public struct FactoryParams: Codable, Hashable, Sendable {
     }
 }
 
-/// For `run.list` and `approval.list`.
-public struct ListParams: Codable, Hashable, Sendable {
+/// For `run.list`.
+public struct RunsParams: Codable, Hashable, Sendable {
     public var factory: String
     public var limit: Int
 
     public init(factory: String, limit: Int) {
         self.factory = factory
         self.limit = limit
+    }
+}
+
+/// For `approval.list`.
+public struct ApprovalsParams: Codable, Hashable, Sendable {
+    public var factory: String
+    /// Also those that were answered.
+    public var all: Bool
+    public var limit: Int
+
+    public init(factory: String, all: Bool = false, limit: Int) {
+        (self.factory, self.all, self.limit) = (factory, all, limit)
+    }
+}
+
+/// For `approval.get`.
+public struct ApprovalParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var id: Int
+
+    public init(factory: String, id: Int) {
+        self.factory = factory
+        self.id = id
+    }
+}
+
+/// For `approval.resolve`.
+public struct AnswerParams: Codable, Hashable, Sendable {
+    /// All that a phone can answer (docs/spec-relay.md §6).
+    public enum Answer: String, Codable, Sendable, CaseIterable {
+        case once, deny
+    }
+
+    public var factory: String
+    public var id: Int
+    public var answer: Answer
+    /// Why not, or what's missing.
+    public var words: String?
+    public var requestId: String
+
+    public init(factory: String, id: Int, answer: Answer, words: String? = nil, requestId: UUID) {
+        (self.factory, self.id, self.answer) = (factory, id, answer)
+        (self.words, self.requestId) = (words, requestId.onTheWire)
+    }
+}
+
+/// For `routine.history`.
+public struct RoutineParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var name: String
+    public var limit: Int
+
+    public init(factory: String, name: String, limit: Int) {
+        (self.factory, self.name, self.limit) = (factory, name, limit)
     }
 }
 
@@ -131,11 +187,6 @@ public struct CardParams: Codable, Hashable, Sendable {
     }
 }
 
-/// An answer the app has nothing to read of.
-public struct Taken: Decodable, Hashable, Sendable {
-    public init(from decoder: any Decoder) throws {}
-}
-
 public struct SubscribeParams: Codable, Hashable, Sendable {
     public var factory: String
     public var sinceSeq: Int?
@@ -146,6 +197,12 @@ public struct SubscribeParams: Codable, Hashable, Sendable {
         self.sinceSeq = sinceSeq
         self.deltas = deltas
     }
+}
+
+/// The answer to `session.ping`.
+public struct Pong: Decodable, Hashable, Sendable {
+    /// The Mac's clock.
+    public var nowMs: Int
 }
 
 public struct SubscribeResult: Codable, Hashable, Sendable {

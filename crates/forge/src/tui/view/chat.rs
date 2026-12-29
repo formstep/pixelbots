@@ -15,6 +15,7 @@ mod steps;
 mod talk;
 
 use super::ask::{self, Room, Start, card_in_chat};
+use super::cursor::Cursor;
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
@@ -24,6 +25,7 @@ use super::rows::{Row, paint_targets};
 use super::words::{HANG, UNDER};
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
+use crate::tui::focus::KeysOn;
 use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
@@ -276,11 +278,17 @@ impl Parts {
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        let mut head = vec![Row::blank(); usize::from(pad)];
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
         let form = app.install_form().is_some() || app.launch_form().is_some();
         let ask = app.card().filter(|_| !form);
+        // A card's page starts on the row every page does, but an ask on it
+        // has that row before it's blank.
+        let over = match (app.card_page(), ask) {
+            (Some(_), None) => super::over_page(app, area),
+            _ => pad,
+        };
+        let mut head = vec![Row::blank(); usize::from(over)];
         if let Some(card) = app.card_page() {
             head.extend(card::title(app, t, card, width));
             // An ask that needs their rows to be whole has them.
@@ -291,7 +299,7 @@ impl Parts {
             }
         }
         // Messages stand apart from what's over them, if anything is.
-        let apart = u16::from(head.len() > usize::from(pad));
+        let apart = u16::from(head.len() > usize::from(over));
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
@@ -302,7 +310,10 @@ impl Parts {
             cursor,
         } = match (app.install_form(), app.launch_form()) {
             (Some(form), _) => install::window(form, body.width, most, t).into(),
-            (None, Some(form)) => first_launch::window(form, body.width, most, t),
+            (None, Some(form)) => {
+                let picked = Cursor::of(app, KeysOn::Over);
+                first_launch::window(form, body.width, most, t, picked)
+            }
             (None, None) => ask
                 .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
@@ -437,7 +448,7 @@ mod tests {
     use crate::tui::project::tests::resize;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, beside, buffer, composer_area, in_shop, screen};
+    use crate::tui::view::tests::{app, beside, buffer, composer_area, first_row, in_shop, screen};
     use forge::faces::{Characters, Eyes, Shape};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
@@ -642,7 +653,7 @@ mod tests {
                     parts.asked.len(),
                     "{at}"
                 );
-                let pad = u16::from(height >= 30);
+                let pad = u16::from(height >= super::super::ROOMY);
                 assert_eq!(parts.head_area.height, title + pad, "{at}");
                 // Only the blank rows around the card give way to it, the
                 // one under the title last.
@@ -701,7 +712,8 @@ mod tests {
             let rows: Vec<&str> = text.lines().collect();
             assert_eq!(rows.len(), usize::from(height));
             for said in ["board", "chat", "about"] {
-                assert!(rows[0].contains(said), "{width}: {}", rows[0]);
+                let views = rows[first_row(height)];
+                assert!(views.contains(said), "{width}: {views}");
             }
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");

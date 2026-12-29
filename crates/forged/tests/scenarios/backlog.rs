@@ -122,6 +122,9 @@ async fn a_busy_owner_keeps_their_card_while_an_idle_peer_takes_independent_work
         ("developer", "question")
     );
     let brief = crate::harness::asked(&d, 1);
+    assert!(brief.contains("No recorded blockers."), "{brief}");
+    assert!(brief.contains("No declared area conflict"), "{brief}");
+    assert!(!brief.contains("check the board"), "{brief}");
     assert!(
         brief.contains("#1 (developer)") && brief.contains("ask_bot"),
         "{brief}"
@@ -180,6 +183,13 @@ async fn a_batch_keeps_the_specialist_free_and_advances_only_after_done() {
     })
     .await;
     let requests = crate::harness::asked_with(&d, "Other work on this board");
+    for request in &requests {
+        assert!(request.contains("Name the files and behavior"), "{request}");
+        assert!(
+            request.contains("A reply cannot override a blocker"),
+            "{request}"
+        );
+    }
     assert!(
         requests.iter().any(|s| s.contains("#1 (second)")),
         "{requests:?}"
@@ -200,6 +210,12 @@ async fn a_batch_keeps_the_specialist_free_and_advances_only_after_done() {
         (run.status == RunStatus::Completed).then_some(())
     })
     .await;
+    let brief = crate::harness::asked(&d, 2);
+    assert!(
+        brief.contains("All recorded blockers were Done (#2)."),
+        "{brief}"
+    );
+    assert!(brief.contains("No declared area conflict"), "{brief}");
     move_to(&client, pool.number, "backlog").await;
     d.restart().await;
     let (client, _) = d.watcher().await;

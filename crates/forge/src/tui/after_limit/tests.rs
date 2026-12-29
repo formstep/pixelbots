@@ -32,6 +32,7 @@ pub(crate) fn asks_you() -> Msg {
 pub(crate) fn may(number: u64, channel: &str) -> RunSummary {
     RunSummary {
         wait_reason: Some(WaitReason::GoOn),
+        standing: Standing::CanGoOn,
         ..run(number, channel, RunStatus::Waiting)
     }
 }

@@ -3,8 +3,8 @@
 //! (`waiting_gate`), all in one transaction, so a forged that stops and
 //! starts again finds the run waiting and the ask open. Only your answer
 //! moves it: a pause, a resume or a look don't. A yes passes the step and
-//! the run goes on; a no fails it, and the run pauses for you, so resuming
-//! it asks again.
+//! the run goes on; a no stops it, which is no failure, and the run pauses
+//! for you, so resuming it asks again.
 
 use super::{pause, say, work};
 use forge_core::IdGen;
@@ -87,7 +87,7 @@ pub fn answer(
         }
         YesNo::No => {
             let why = format!("you stopped it at `{step}`");
-            workflow_runs::end_attempt(tx, &run, step, gate.attempt, Ended::Failed(&why))?;
+            workflow_runs::end_attempt(tx, &run, step, gate.attempt, Ended::Stopped(&why))?;
             pause(tx, ids, &run, &why)?;
         }
     }

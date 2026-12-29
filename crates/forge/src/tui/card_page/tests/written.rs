@@ -67,6 +67,7 @@ fn the_prompt_says_what_a_message_does_before_and_while_you_write_it() {
                 bot: "developer".into(),
                 status,
                 wait_reason: None,
+                standing: stands::run(status, None),
             });
         });
         assert_shows(&app, SMALL, &format!("\n ❯ {says}\n"));
@@ -184,6 +185,7 @@ fn at_status(card: &mut CardInfo, status: WorkflowStatus) {
         workflow: "feature".into(),
         status,
         you_paused: false,
+        standing: stands::workflow(status, false),
     });
 }
 
@@ -194,6 +196,7 @@ fn newest(card: &mut CardInfo, bot: &str, status: RunStatus) {
         bot: bot.into(),
         status,
         wait_reason: None,
+        standing: stands::run(status, None),
     });
 }
 

@@ -1,0 +1,15 @@
+{
+  "id": 808,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "budget",
+    "budget": "tool_calls",
+    "reached": "its tool-call budget (150 calls)",
+    "more": "150 more tool calls"
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

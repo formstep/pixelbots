@@ -1,9 +1,9 @@
 import ForgeText
 import SwiftUI
 
-/// A bot's words, read once, and cut into the pieces a list makes one at a
-/// time. A long message laid out whole stops the app for as long as that
-/// takes.
+/// A bot's words or yours, read once, and cut into the pieces a list makes
+/// one at a time. A long message laid out whole stops the app for as long as
+/// that takes.
 struct Reading: Equatable {
     /// All of it, also where only its beginning is read.
     let text: String
@@ -49,9 +49,9 @@ struct Reading: Equatable {
         one.isWriting == other.isWriting && one.cutFrom == other.cutFrom && one.text == other.text
     }
 
-    /// How many lines of text high a piece is at least.
-    func leastHeight(of piece: Int) -> Int {
-        parts[pieces[piece]].reduce(0) { $0 + $1.leastHeight }
+    /// How many lines of text high some of its parts are at least.
+    func leastHeight(of some: Range<Int>) -> Int {
+        parts[some].reduce(0) { $0 + $1.leastHeight }
     }
 }
 
@@ -87,30 +87,36 @@ final class Readings {
 /// A line of a chat, or a piece of one that's long.
 struct ChatRow: Identifiable {
     let line: ChatLine
-    /// A bot's words. None in a line of another kind.
+    /// A bot's words, or yours. None in a line of another kind.
     var reading: Reading?
     var piece = 0
+    /// Which of the reading's parts it has.
+    var parts = 0..<0
 
     /// The first has the line's own, so that a reply's message takes its
     /// place.
     var id: String { piece == 0 ? line.id : "\(line.id) \(piece)" }
     var isFirst: Bool { piece == 0 }
-    var isLast: Bool { piece == (reading?.pieces.count ?? 1) - 1 }
+    var isLast: Bool { parts.upperBound == reading?.parts.count ?? 0 }
 
     static func all(
         _ lines: [ChatLine], reading: (ChatLine) -> Reading?
     ) -> [ChatRow] {
         lines.flatMap { line in
             guard let reading = reading(line) else { return [ChatRow(line: line)] }
-            return reading.pieces.indices.map { ChatRow(line: line, reading: reading, piece: $0) }
+            // Yours is one bubble, however long: it's cut before it's too much.
+            let pieces = line.isYours ? [0..<reading.parts.count] : reading.pieces
+            return pieces.enumerated().map {
+                ChatRow(line: line, reading: reading, piece: $0, parts: $1)
+            }
         }
     }
 
     /// How many lines of text high it is at least, with the room under it.
     var leastHeight: Int {
-        if let reading { return reading.leastHeight(of: piece) + (isFirst ? 2 : 0) }
+        if let reading { return reading.leastHeight(of: parts) + (isFirst ? 2 : 0) }
         return switch line {
-        case .yours(let message), .forges(let message): 2 + message.text.utf8.count / 60
+        case .forges(let message): 2 + message.text.utf8.count / 60
         default: 1
         }
     }
@@ -121,6 +127,12 @@ struct ChatRow: Identifiable {
         case .yours, .forges, .bots, .writing: true
         case .day, .live, .asks, .ended: false
         }
+    }
+}
+
+extension ChatLine {
+    var isYours: Bool {
+        if case .yours = self { true } else { false }
     }
 }
 

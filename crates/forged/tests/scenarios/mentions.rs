@@ -100,6 +100,7 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         description: String::new(),
         face: forge_proto::Face { shape: 0, hue: 0 },
         status: forge_proto::BotStatus::Idle,
+        standing: None,
         run: None,
         card: None,
         notes: 0,

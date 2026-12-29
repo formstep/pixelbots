@@ -17,10 +17,12 @@ use crate::tui::mouse::tests::at;
 use crate::tui::places::View;
 use crate::tui::project::tests::{SMALL, SMALLEST};
 use crate::tui::projects::tests::{listed as projects, shop};
+use crate::tui::stands;
 use crate::tui::theme::Theme;
+use crate::tui::view::cursor::Cursor;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::tests::bot;
-use crate::tui::view::{MARGIN, avatar, draw, lit};
+use crate::tui::view::{MARGIN, avatar, draw};
 use forge::faces::Characters;
 use forge_proto::{BoardInfo, BotStatus, Face, LEAD_CHAT, ProjectInfo, RunStatus, WaitReason};
 use ratatui::Terminal;
@@ -237,7 +239,7 @@ fn every_face(app: &App, t: &Theme) -> Buffer {
     };
     let on_panel = rows(app).into_iter().map(|row| row.over(width, t.panel));
     let on_panel: Vec<Row> = on_panel.collect();
-    let all = [rows(app), on_panel, lit(app, t, rows(app), width)].concat();
+    let all = [rows(app), on_panel, Cursor::Lit.rows(t, rows(app), width)].concat();
     let height = u16::try_from(all.len()).expect("a few rows");
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a terminal");
     let paint_all = |frame: &mut ratatui::Frame<'_>| {
@@ -380,6 +382,7 @@ fn works(app: &mut App) {
     let developer = bots.iter_mut().find(|bot| bot.id == "developer");
     let developer = developer.expect("developer");
     (developer.status, developer.run) = (BotStatus::Queued, Some(151));
+    developer.standing = stands::bot(developer.status);
     app.update(Msg::Bots(bots));
 }
 
@@ -428,7 +431,11 @@ fn the_big_face_moves_in_quadrants_too() {
         works(&mut app);
         assert!(moves(&mut app, characters), "{characters:?}, at work");
         let mut asks_a_bot = run(150, "shop", RunStatus::Waiting);
-        asks_a_bot.wait_reason = Some(WaitReason::Question);
+        stands::now(
+            &mut asks_a_bot,
+            RunStatus::Waiting,
+            Some(WaitReason::Question),
+        );
         app.update(Msg::Runs(vec![asks_a_bot]));
         assert!(moves(&mut app, characters), "{characters:?}, still at work");
     }

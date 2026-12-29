@@ -167,13 +167,16 @@ pub fn is_over(status: WorkflowStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{CardComing, CardPriority, CardRun, ComingNow, RunStatus, YourFiles};
+    use forge_proto::{
+        CardComing, CardPriority, CardRun, ComingNow, RunStatus, Standing, YourFiles,
+    };
 
     fn card(column: CardColumn, run: Option<RunStatus>) -> CardInfo {
         CardInfo {
             number: 80,
             project: "shop".into(),
             column,
+            standing: None,
             place: None,
             title: "Export".into(),
             description: String::new(),
@@ -191,6 +194,7 @@ mod tests {
                 bot: "developer".into(),
                 status,
                 wait_reason: None,
+                standing: Standing::Working,
             }),
             waits_for: Vec::new(),
             workflow: None,

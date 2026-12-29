@@ -11,6 +11,8 @@ use std::path::Path;
 mod steps;
 #[cfg(test)]
 mod to_projects;
+#[cfg(test)]
+mod to_reports;
 
 use steps::MIGRATIONS;
 pub use steps::SCHEMA_VERSION;

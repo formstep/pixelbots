@@ -73,9 +73,14 @@ forge card folder 41
 `folder` prints where the copy is, so you can run what was built. A copy that nothing ran in for 7 days
 goes, and is made again when work goes on.
 
-Cards work in your checkout, and each says why, if the project's folder isn't the top of a Git
-repository, or the repository has no commit yet or uses Git LFS, submodules or another filter. If your
-checkout is on no branch, a card stays in Ready and starts once it's on one.
+Forge can't make a copy if the folder isn't the top of a Git repository, or if the repository
+has no commit yet or uses Git LFS, submodules or another filter. You can also
+[switch copies off](connections.md#folders).
+
+Without copies, automatic backlog picks skip the folder. Cards you start manually work in
+your checkout and each says why. Start one at a time to keep their changes apart.
+
+If a card needs a copy and your checkout is on no branch, it stays in Ready until you're on one.
 
 ### Your yes brings the work in
 

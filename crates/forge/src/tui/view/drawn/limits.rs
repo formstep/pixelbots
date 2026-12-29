@@ -9,6 +9,7 @@
 use super::{buffer, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{limits, noon as now, on};
 use crate::tui::view::tests::flat;
@@ -43,8 +44,7 @@ const STATES: &[State] = &[
             let mut runs = app.runs.clone();
             let run = runs.iter_mut().find(|run| run.number == 152);
             let run = run.expect("listed");
-            run.status = RunStatus::Waiting;
-            run.wait_reason = Some(WaitReason::Provider);
+            stands::now(run, RunStatus::Waiting, Some(WaitReason::Provider));
             app.update(Msg::Runs(runs));
         },
         &[

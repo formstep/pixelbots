@@ -3,7 +3,9 @@
 //! a run that has read untrusted content may ask too.
 
 use crate::context::fenced;
+use crate::tools::Outcome;
 use forge_core::approval::{ApprovalStatus, Ask, MAX_QUESTIONS, Said};
+use forge_core::redact::Redactor;
 use forge_store::approvals::{Approval, Questions};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,15 +71,19 @@ pub fn may_ask(so_far: Questions) -> Result<(), String> {
 
 /// What the bot is told you answered `asked`, a question of its own; `None`
 /// where you didn't. A choice is said in its own words: they're the bot's.
-/// Yours are fenced, so what you quote in them reads as nothing else.
-pub fn told(asked: &Approval) -> Option<String> {
+/// Yours are fenced, so what you quote in them reads as nothing else, once
+/// they're cleared of `secrets`.
+pub fn told(asked: &Approval, secrets: &Redactor) -> Option<Outcome> {
     let (ApprovalStatus::Approved, Ask::Question(question)) = (asked.status, &asked.ask) else {
         return None;
     };
-    match asked.resolution.as_ref()?.said.as_ref()? {
-        Said::Choice(n) => Some(format!("They picked: {}", question.choice(*n)?)),
-        Said::Text(words) => Some(format!("They answered:\n{}", fenced("answer", words))),
-    }
+    Some(match asked.resolution.as_ref()?.said.as_ref()? {
+        Said::Choice(n) => Outcome::done(format!("They picked: {}", question.choice(*n)?), None),
+        Said::Text(words) => {
+            let words = fenced("answer", &secrets.redact(words));
+            Outcome::wrapped(format!("They answered:\n{words}"))
+        }
+    })
 }
 
 #[cfg(test)]

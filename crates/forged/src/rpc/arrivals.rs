@@ -2,13 +2,12 @@
 //! the card's messages and in its ask; and `card.take_back`, which ends a
 //! yes that isn't through (spec §10.1).
 
-use super::{Failure, admitting, board, host, stored, waits_for_you, wire};
+use super::{Failure, admitting, board, host, run_standing, stored, wire};
 use crate::board::{Again, Starter};
 use crate::copies::{left, outlook};
 use crate::daemon::Daemon;
 use crate::redaction;
 use forge_core::arrival::{Arrived, Cause, Missed, News, YourFiles};
-use forge_core::run::RunStatus;
 use forge_proto::{CardComing, CardInfo, CardNews, CardParams, ComingNow, DidntComeIn, NotInWhy};
 use forge_store::card_arrivals::{self, Arrival, Step};
 use forge_store::{Connection, StoreError, card_copies};
@@ -62,10 +61,8 @@ pub(super) fn coming_info(
         (Step::Merging { again: true }, None) => ComingNow::Merging { again: true },
         (_, None) => {
             let there = left::working_in(conn, &copy)?;
-            let asks = |run: &&forge_store::runs::Run| {
-                run.status == RunStatus::Waiting && run.wait_reason.is_some_and(waits_for_you)
-            };
-            let asking: Vec<_> = there.iter().filter(asks).collect();
+            let asks = there.iter().filter(|run| run_standing(run).waits_for_you());
+            let asking: Vec<_> = asks.collect();
             let asks = !asking.is_empty();
             let named = if asks { asking } else { there.iter().collect() };
             let mut bots: Vec<String> = Vec::new();

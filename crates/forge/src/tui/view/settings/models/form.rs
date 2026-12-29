@@ -1,7 +1,7 @@
 //! Model drafts use the ordinary Settings rows. Choices and failures have
 //! independent viewports so neither can displace the explicit actions.
 
-use super::super::{EDGE, Page, VALUE};
+use super::super::{EDGE, Page, VALUE, ground};
 use crate::tui::app::App;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::models::{Choice, Control, Form, Status};
@@ -18,16 +18,8 @@ struct Choices {
 
 fn control(page: &Page, form: &Form, t: &Theme, on: &Control, name: &str, value: &str) -> Vec<Row> {
     let picked = form.at == *on;
-    page.laid(t, name, &[(value.into(), t.text)], picked)
-        .into_iter()
-        .map(|row| {
-            if picked {
-                row.fill(0, u16::try_from(page.width).unwrap_or(u16::MAX), t.picked)
-            } else {
-                row
-            }
-        })
-        .collect()
+    let rows = page.laid(t, name, &[(value.into(), t.text)], picked);
+    if picked { page.on_them(t, rows) } else { rows }
 }
 
 fn choices(page: &Page, form: &Form, t: &Theme) -> Choices {
@@ -223,8 +215,8 @@ struct Layout {
 
 fn layout(app: &App, t: &Theme, area: Rect) -> Option<Layout> {
     let form = app.settings.models.form.as_ref()?;
-    let page = Page::new(usize::from(area.width), Line::Models);
-    let height = usize::from(area.height);
+    let page = Page::new(app, usize::from(area.width), Line::Models);
+    let height = usize::from(ground(app, area).height);
     let mut rows = page.said("Change this factory's models", t.strong);
     rows.extend(page.said(
         "Use :model @bot to check individual model overrides.",
@@ -314,7 +306,7 @@ pub(in crate::tui::view::settings) fn draw(
     area: Rect,
 ) {
     if let Some(layout) = layout(app, t, area) {
-        paint_targets(frame, &app.spots, area, &layout.rows);
+        paint_targets(frame, &app.spots, ground(app, area), &layout.rows);
     }
 }
 

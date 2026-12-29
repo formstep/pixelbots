@@ -11,7 +11,7 @@ use crate::tui::view::text::{tail_cut, wrap};
 use forge::columns::wide;
 use forge::text::flowing;
 use forge::when::near;
-use forge_proto::{ProviderLimits, RunStatus, UsageLimit, WaitReason};
+use forge_proto::{ProviderLimits, Standing, UsageLimit};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -211,9 +211,7 @@ impl Said<'_> {
 /// What becomes of the runs that wait for a limit to reset, if any do: as
 /// your switch in Settings is now, and nothing until that's known.
 fn waiting(app: &App) -> Option<String> {
-    let waits = |run: &&forge_proto::RunSummary| {
-        run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Provider)
-    };
+    let waits = |run: &&forge_proto::RunSummary| run.standing == Standing::WaitsForClaude;
     let runs: Vec<u64> = app.runs.iter().filter(waits).map(|r| r.number).collect();
     let all = runs.len();
     let then = match (runs.as_slice(), &app.after_limit.switch) {

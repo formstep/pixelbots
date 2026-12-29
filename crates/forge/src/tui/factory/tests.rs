@@ -4,6 +4,7 @@ use crate::tui::keys::tests::{hint_line, press, with_bots};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::{SecretCall, SecretsMsg};
+use crate::tui::stands;
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::{detail, screen};
 use forge_proto::{RoutineList, RoutineSwitch, RunStatus, RunSummary};
@@ -173,7 +174,7 @@ fn a_picked_run_is_loaded_stopped_and_asked_about() {
     assert_eq!(app.key(stop), [Effect::Request(Request::Cancel(152))]);
     // Once it's done, it's still the one that's picked.
     let mut runs = app.runs.clone();
-    runs[1].status = RunStatus::Completed;
+    stands::now(&mut runs[1], RunStatus::Completed, None);
     let effects = app.update(Msg::Runs(runs));
     assert_eq!(effects, [steps(152)], "what it came to is read");
     assert_eq!(app.factory_item(), Some(Item::Run(152)));
@@ -195,7 +196,7 @@ fn the_key_that_stops_a_run_never_stops_the_next_one() {
     app.update(Msg::Runs(runs.clone()));
     let first = app.selected_run().expect("a run").number;
     let ended = runs.iter_mut().find(|r| r.number == first);
-    ended.expect("listed").status = RunStatus::Completed;
+    stands::now(ended.expect("listed"), RunStatus::Completed, None);
     app.update(Msg::Runs(runs));
     assert_eq!(app.factory_item(), Some(Item::Run(first)));
     let stop = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);

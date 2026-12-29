@@ -189,6 +189,35 @@ struct PreviousPictures {
         #expect(newest.contains { $0.label == "Message 100." })
     }
 
+    /// It's many times as high as SwiftUI guessed from the others.
+    @Test(arguments: [61, 69, 75, 83])
+    func aChatWithALongMessageOfYoursOpensAtItsLastLine(_ long: Int) async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [long], long: [long]))
+        let heard = try await stage(demo.session).heard()
+        let prompt = try #require(heard.first { $0.role == "AXTextField" })
+        withKnownIssue("#162, open: the chat opens empty, as the groups of history lead SwiftUI's guess astray") {
+            let last = try #require(heard.first { $0.label == "Message 100." })
+            #expect(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
+        }
+    }
+
+    /// One that's cut is heard in parts, and a jump still begins at its first.
+    /// On the narrow phone, as on the others such a chat opens empty.
+    @Test func aJumpLandsOnTheBeginningOfAMessageThatIsCut() async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75], long: [65]))
+        let stage = try await stage(demo.session, .narrow)
+        try await stage.scrollUp(by: 300)
+        try await expectJump(stage, to: 75)
+        try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
+        let heard = try await stage.heard()
+        let button = try #require(heard.last { $0.label.hasPrefix("To your previous message") })
+        let bubble = try #require(
+            heard.first { $0.label.hasPrefix("You, ") }, "\(heard.map { ($0.label, $0.frame) })")
+        let first = try #require(heard.first { $0.label == "Message 65." })
+        #expect(abs(bubble.frame.minY - button.frame.maxY - Space.m) < 1, "\(bubble.frame)")
+        #expect(first.frame.minY >= bubble.frame.minY && first.frame.maxY < bubble.frame.minY + Space.tap)
+    }
+
     @Test func aCardsHeadGoesToTheTopAfterAJumpNearIt() async throws {
         let demo = try await Demo(link: HistoryLink(total: 20, yours: [2], channel: "#83"))
         let stage = try await stage(demo.session, place: .card(83))
@@ -311,8 +340,9 @@ struct PreviousPictures {
         }
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "None in 250 older messages." })
-        withKnownIssue("after more than one page the chat keeps its offset, not what you read") {
-            #expect(heard.contains { $0.label == read.label })
+        withKnownIssue("#234: a page of more than about 32 older messages loses the place") {
+            let stayed = try #require(heard.first { $0.label == read.label })
+            #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
         }
     }
 

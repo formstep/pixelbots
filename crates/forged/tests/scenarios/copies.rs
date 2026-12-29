@@ -609,6 +609,7 @@ async fn a_card_starts_once_your_checkout_is_on_a_branch() {
     let folder = folder.display().to_string();
     assert_eq!(held.column, CardColumn::Ready);
     assert_eq!(held.on_no_branch.as_deref(), Some(&*folder));
+    assert_eq!(held.standing, Some(forge_proto::Standing::OnNoBranch));
     let says =
         format!("card #1 can't start: {folder} is on no branch. It starts once it's on one.");
     let told = texts(&client, &held.project).await;

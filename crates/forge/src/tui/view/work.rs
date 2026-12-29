@@ -5,15 +5,16 @@
 
 use super::avatar::Look;
 use super::chat::told;
+use super::cursor::Cursor;
 use super::panes::Listing;
 use super::project::{state_now, style_of, unread};
 use super::rows::{Row, paint};
 use super::text::{tail_cut, wrap};
 use super::words::{EDGE, HANG};
-use super::{MARGIN, Theme, airy, avatar, lit};
+use super::{MARGIN, Theme, airy, avatar};
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
-use crate::tui::work::{Item, Standing, Task, of_run};
+use crate::tui::work::{Item, Part, Task, of_run};
 use forge::cards::{State, column};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -80,7 +81,7 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
         t,
         text: text.into(),
     };
-    let at = app.work_at();
+    let at = app.work_lit();
     listing.spare = 1;
     let put = |listing: &mut Listing, item: Item, times: usize, rows: Vec<Row>| {
         let from = listing.rows.len();
@@ -88,7 +89,7 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
         listing.lines.extend(vec![own; times]);
         let is_lit = at.as_ref() == Some(&item);
         let rows = if is_lit {
-            lit(app, t, rows, width)
+            Cursor::on_page(app).rows(t, rows, width)
         } else {
             rows
         };
@@ -105,8 +106,8 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
         let mut above = None;
         for task in &place.tasks {
             let rows = drawn.task(*task);
-            let this = (part(task.standing()), rows.len() > 1);
-            let apart = above.is_some_and(|(part, tall)| part != this.0 || tall || this.1);
+            let this = (together(task.part()), rows.len() > 1);
+            let apart = above.is_some_and(|(with, tall)| with != this.0 || tall || this.1);
             listing.rows.extend(apart.then(Row::blank));
             above = Some(this);
             put(listing, task.item(), 1, rows);
@@ -134,12 +135,12 @@ fn nothing(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     lines.map(|line| Row::text(MARGIN, line, t.muted)).collect()
 }
 
-/// The parts of a project's list that a blank row stands between.
-fn part(standing: Standing) -> u8 {
-    match standing {
-        Standing::AtWork | Standing::Stopped => 0,
-        Standing::Ready | Standing::Backlog => 1,
-        Standing::Done => 2,
+/// Which parts of a project's list no blank row stands between.
+fn together(part: Part) -> u8 {
+    match part {
+        Part::AtWork | Part::Stopped => 0,
+        Part::Ready | Part::Backlog => 1,
+        Part::Done => 2,
     }
 }
 
@@ -157,13 +158,13 @@ impl Drawn<'_> {
             return rows;
         };
         let stopped = matches!(run.status, RunStatus::Failed | RunStatus::Interrupted);
-        match task.standing() {
-            Standing::AtWork => {
+        match task.part() {
+            Part::AtWork => {
                 rows.extend(self.said(run));
                 rows.extend(self.did(run));
                 rows.extend(self.command(run));
             }
-            Standing::Stopped if stopped => {
+            Part::Stopped if stopped => {
                 rows.extend(self.said(run));
                 rows.extend(self.did(run));
             }
@@ -196,7 +197,7 @@ impl Drawn<'_> {
         };
         let number = number.map(|number| format!("#{number}"));
         let number = number.unwrap_or_default();
-        let done = task.standing() == Standing::Done;
+        let done = task.part() == Part::Done;
         let words = if done { t.muted } else { t.text };
         let (says, style) = match (&state, task) {
             (Some(state), _) => (self.says(state), style_of(state, t)),
@@ -232,12 +233,12 @@ impl Drawn<'_> {
     fn said(&self, run: &RunSummary) -> Vec<Row> {
         let t = self.t;
         let said = run.said.as_deref().map(clean).unwrap_or_default();
-        let words: Vec<&str> = said.split_whitespace().collect();
-        if words.is_empty() {
+        let said = crate::tui::markup::brief(&said);
+        if said.is_empty() {
             return Vec::new();
         }
         let room = self.text.saturating_sub(2).max(1);
-        let mut lines = wrap(&words.join(" "), room);
+        let mut lines = wrap(&said, room);
         if lines.len() > SAID {
             lines.truncate(SAID);
             let last = lines.pop().unwrap_or_default();

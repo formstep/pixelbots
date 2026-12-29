@@ -489,7 +489,9 @@ fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
     approvals::close_done(tx, number)?;
     card_arrivals::take_back(tx, number)?;
     held::let_go(tx, number)?;
-    found(tx.conn(), number)
+    let after = found(tx.conn(), number)?;
+    crate::reports::after_move(tx, &card, &after)?;
+    Ok(after)
 }
 
 /// The events subject of a card.

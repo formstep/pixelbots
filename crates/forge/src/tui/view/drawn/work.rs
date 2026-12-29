@@ -13,8 +13,9 @@ use crate::tui::board::tests::{arrives, running};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::places::View;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST};
+use crate::tui::stands;
 use crate::tui::work::tests::answers;
-use forge_proto::{ALL, Actor, CardColumn, LEAD_CHAT, RunStatus, RunSummary};
+use forge_proto::{ALL, Actor, CardColumn, LEAD_CHAT, RunStatus, RunSummary, WaitReason};
 use ratatui::crossterm::event::KeyCode;
 
 const SIZES: [(u16, u16); 4] = [SMALLEST, SMALL, (120, 40), BIG];
@@ -62,7 +63,7 @@ fn stopped() -> App {
         card.column = column;
         *card = running(card.clone(), card.number, status);
         let run = app.runs.iter_mut().find(|run| run.number == card.number);
-        run.expect("its run").status = status;
+        stands::now(run.expect("its run"), status, None);
     }
     arrives(&mut app, cards);
     app
@@ -104,6 +105,28 @@ const STATES: &[State] = &[
             app
         },
         &["nightly-e2e ■ interrupted", "│ Half are done."],
+    ),
+    (
+        "Stopped at the limit without a card",
+        || {
+            let at_limit = |number, why| {
+                let mut run = talks(number, LEAD_CHAT, RunStatus::Waiting, "Half are done.");
+                stands::now(&mut run, RunStatus::Waiting, Some(why));
+                run
+            };
+            let mut app = page_of("developer");
+            app.update(Msg::Runs(vec![
+                at_limit(123, WaitReason::Provider),
+                at_limit(122, WaitReason::GoOn),
+            ]));
+            // Its cards would leave them no room in a small window.
+            let mut cards = board(ALL);
+            let developer = Some(Actor::Bot("developer".into()));
+            cards.cards.retain(|card| card.assignee != developer);
+            arrives(&mut app, cards);
+            app
+        },
+        &["chat waits for Claude", "chat ◆ can go on"],
     ),
     (
         "One asks you, one is finished",

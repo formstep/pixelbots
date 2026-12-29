@@ -1,13 +1,15 @@
 //! The header ("The header" in docs/design/sidebar-screens.md): the views of
-//! the place you're in, the current one over a rule in the accent. Beside the
+//! the place you're in, the current one with a `›` before it. Beside the
 //! sidebar that's all, as the sidebar says which place it is and what waits.
 //! Without it the place's name stands first, and at the right how many things
 //! wait and the key that goes there.
 
 use super::chrome::{hrule, part};
+use super::cursor::{Cursor, MARK};
 use super::text::tail_cut;
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
+use crate::tui::focus::KeysOn;
 use crate::tui::places::{Place, View};
 use crate::tui::spots::Target;
 use forge::columns::wide;
@@ -17,11 +19,11 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// The blank cells between two views beside the sidebar.
-const APART: usize = 3;
-/// The blank cells after a place's name, and between two views after it.
-const AFTER_NAME: usize = 3;
-const APART_NARROW: usize = 2;
+/// The cells between two names, blank but for the current view's mark, which
+/// stands nearer to its own name than to the one before it.
+const APART: usize = 4;
+/// The same in a terminal too narrow for that.
+const APART_NARROW: usize = 3;
 /// The fewest blank cells before the count.
 const BEFORE_COUNT: usize = 2;
 /// The key that goes to what waits, after the count.
@@ -57,9 +59,9 @@ pub(super) fn alone(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, rul
         let name = tail_cut(&name(&place), width.saturating_sub(2 * at));
         let wide = wide(&name);
         frame.render_widget(Line::styled(name, t.strong), part(line, at, wide));
-        at += wide + AFTER_NAME;
+        at += wide + fitted.apart;
     }
-    views(frame, app, t, [line, rule], at, fitted.apart);
+    let end = views(frame, app, t, [line, rule], at, fitted.apart);
     if app.waiting() == 0 {
         return;
     }
@@ -68,7 +70,9 @@ pub(super) fn alone(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, rul
         right.push(Span::styled(TO_WAITING, t.muted));
     }
     let taken: usize = right.iter().map(Span::width).sum();
+    // Where nothing more can go, it's the margin that gives way.
     let from = width.saturating_sub(taken + usize::from(MARGIN));
+    let from = from.max(end + BEFORE_COUNT);
     let spot = part(line, from, taken);
     frame.render_widget(Line::from(right), spot);
     app.spots.note(spot, Target::Waiting);
@@ -95,8 +99,11 @@ fn name(place: &Place) -> String {
     }
 }
 
-/// The views of the place you're in from cell `at` on, `apart` cells between
-/// two of them, and the rule in the accent under the current one.
+/// The views of the place you're in from cell `at` on, so many cells `apart`,
+/// and the cell they end before. The current one has the mark before it, as
+/// the row a list is on, and is lit where the keys are on the views alone.
+/// Among the places `←` and `→` change it too, so there its mark is in the
+/// accent, beside the place that's lit.
 fn views(
     frame: &mut Frame<'_>,
     app: &App,
@@ -104,27 +111,35 @@ fn views(
     [line, rule]: [Rect; 2],
     mut at: usize,
     apart: usize,
-) {
-    let both = Rect { height: 2, ..line };
-    // A click counts on the cells beside a name too, half of those between.
-    let around = apart / 2;
-    let lit = app.view_lit();
+) -> usize {
+    let both = line.union(rule);
+    let cursor = Cursor::of(app, KeysOn::Views);
+    let mark = match app.keys_on() {
+        KeysOn::Places => t.accent,
+        KeysOn::Views | KeysOn::Page | KeysOn::Over => cursor.mark(t),
+    };
+    let current = app.view_lit();
+    let mut end = at;
     for view in app.views_of(&app.place_lit()) {
-        let current = Some(view) == lit;
         let wide = wide(view.name());
-        let style = if current { t.text } else { t.muted };
+        // From the blank cell before the mark to the one after the name.
+        let (from, across) = (at - usize::from(MARGIN), usize::from(MARGIN) + wide + 1);
+        let style = if Some(view) == current {
+            frame.render_widget(Span::styled(MARK, mark), part(line, from, across));
+            t.strong
+        } else {
+            t.muted
+        };
         frame.render_widget(Line::styled(view.name(), style), part(line, at, wide));
-        if current {
-            let under = part(rule, at, wide);
-            let bar = "━".repeat(usize::from(under.width));
-            frame.render_widget(Span::styled(bar, t.accent), under);
+        if Some(view) == current {
+            let lit = part(line, from, across);
+            frame.buffer_mut().set_style(lit, cursor.ground(t));
         }
-        app.spots.note(
-            part(both, at - around, wide + 2 * around),
-            Target::View(view),
-        );
-        at += wide + apart;
+        app.spots.note(part(both, from, across), Target::View(view));
+        end = at + wide;
+        at = end + apart;
     }
+    end
 }
 
 /// Whether the count says what it counts.
@@ -148,26 +163,27 @@ fn count(app: &App, word: Word, t: &Theme, style: Style) -> Vec<Span<'static>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Fitted {
     name: bool,
-    /// The cells between two views.
+    /// The cells between it and the views, and between two views.
     apart: usize,
     word: Word,
     key: bool,
 }
 
 impl Fitted {
-    /// The first of the ways to say it all that fits `width` cells: the key
-    /// goes first, then the word after the count, then one of the two cells
-    /// between the views, and then the place's name. What went leaves room
-    /// for what's less than it to come back. The number never goes.
+    /// The first of the ways to say it all that fits `width` cells: a cell
+    /// between any two names goes first, then the key, then the word after
+    /// the count, and then the place's name.
+    /// What went leaves room for what's less than it to come back. The number
+    /// never goes.
     fn of(app: &App, width: usize) -> Self {
         let views: Vec<View> = app.views_of(&app.place_lit());
-        let named = wide(&name(&app.place_lit()));
+        let place = wide(&name(&app.place_lit()));
         let waits = app.waiting() > 0;
         let takes = |way: &Self| {
             let words: usize = views.iter().map(|view| wide(view.name())).sum();
-            let gaps = way.apart * views.len().saturating_sub(1);
-            let after = if views.is_empty() { 0 } else { AFTER_NAME };
-            let name = if way.name { named + after } else { 0 };
+            let names = views.len() + usize::from(way.name);
+            let gaps = way.apart * names.saturating_sub(1);
+            let name = if way.name { place } else { 0 };
             let count: usize = count(app, way.word, &Theme::plain(), Style::new())
                 .iter()
                 .map(Span::width)
@@ -176,35 +192,30 @@ impl Fitted {
             let right = if waits { BEFORE_COUNT + count + key } else { 0 };
             usize::from(MARGIN) * 2 + name + words + gaps + right
         };
-        let rights = [
+        let counted = [
             (Word::Said, true),
             (Word::Said, false),
             (Word::Left, true),
             (Word::Left, false),
         ];
-        let way = |name, apart| {
-            rights.map(|(word, key)| Self {
+        let narrow = |name| {
+            counted.map(|(word, key)| Self {
                 name,
-                apart,
+                apart: APART_NARROW,
                 word,
                 key,
             })
         };
-        let last = Self {
-            name: views.is_empty(),
-            apart: 1,
-            word: Word::Left,
-            key: false,
+        let [named_whole, .., named_least] = narrow(true);
+        let whole = Self {
+            apart: APART,
+            ..named_whole
         };
-        let ways = [
-            way(true, APART_NARROW).to_vec(),
-            // The word doesn't come back for a cell.
-            vec![Self { name: true, ..last }],
-            way(false, APART_NARROW).to_vec(),
-        ];
-        let mut ways = ways.concat().into_iter();
-        ways.find(|way| (way.name || !views.is_empty()) && takes(way) <= width)
-            .unwrap_or(last)
+        let nameless = narrow(false).into_iter().filter(|_| !views.is_empty());
+        let least = nameless.clone().next_back().unwrap_or(named_least);
+        let ways = [whole].into_iter().chain(narrow(true)).chain(nameless);
+        let mut ways = ways.filter(|way| takes(way) <= width);
+        ways.next().unwrap_or(least)
     }
 }
 

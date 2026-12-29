@@ -1,0 +1,21 @@
+[
+  {
+    "project": "shop",
+    "cards": [
+      { "column": "backlog", "cards": 0 },
+      { "column": "ready", "cards": 2 },
+      { "column": "in_progress", "cards": 1 },
+      { "column": "review", "cards": 1 },
+      { "column": "done", "cards": 0 }
+    ],
+    "numbers": [79, 80, 81, 82]
+  },
+  {
+    "project": "prospects",
+    "cards": [
+      { "column": { "id": "found", "name": "Found", "as": "backlog" }, "cards": 2 },
+      { "column": { "id": "sent", "name": "Sent", "as": "done" }, "cards": 0 }
+    ],
+    "numbers": [90, 91]
+  }
+]

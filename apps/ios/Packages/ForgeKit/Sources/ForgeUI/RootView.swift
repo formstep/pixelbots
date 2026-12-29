@@ -112,7 +112,14 @@ struct PushedScreen: View {
             case .card(let number): chat(.card(number), store)
             case .old(let bot): chat(.bot(bot), store)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
-            case .message(let talk, let id): MessageScreen(store: store, talk: talk, id: id)
+            case .message(let talk, let id):
+                MessageScreen(
+                    session: session, store: store, tab: tab, talk: talk,
+                    text: store.longText(id, in: talk))
+            case .asked(let card):
+                MessageScreen(
+                    session: session, store: store, tab: tab, talk: .card(card),
+                    text: store.longText(ofCard: card))
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             case .run, .routine, .routines, .runs: NotBuilt()
@@ -169,7 +176,18 @@ private struct SettingsSheet: View {
 
     var body: some View {
         Sheet(session: session, title: Text("Settings")) {
-            EmptyLine("This screen isn't built yet.")
+            if let factory = session.shownFactory, let store = session.shown {
+                SectionLabel(name: factory.name, isFirst: true)
+                NavigationLink {
+                    ModelsDestination(session: session, store: store, name: factory.name)
+                } label: {
+                    Row(hasLead: false) {} main: {
+                        RowText(title: Text("Models"), second: SecondLine(.words("Default provider and model")))
+                    } tail: {}
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Models, default provider and model for this factory, button"))
+            }
         }
     }
 }

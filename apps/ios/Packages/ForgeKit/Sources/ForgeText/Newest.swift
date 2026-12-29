@@ -7,9 +7,9 @@ import ForgeWire
 public func newest(of messages: [MessageInfo]) -> String? {
     let said = messages.reversed().lazy.compactMap { message -> String? in
         switch message.authorKind {
-        case .known(.you): start(of: message.text).map { "You: \($0)" }
+        case .known(.you): beginning(of: message.text).map { "You: \($0)" }
         case .known(.bot):
-            start(of: message.text).map { "\(inALine(message.author)): \($0)" }
+            beginning(of: message.text).map { "\(inALine(message.author)): \($0)" }
         case .known(.forge), .known(.shell), .other: nil
         }
     }

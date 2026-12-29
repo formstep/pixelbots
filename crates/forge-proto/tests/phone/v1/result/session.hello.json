@@ -1,0 +1,10 @@
+{
+  "daemon_version": "0.1.0",
+  "phone": 1,
+  "min_phone": 1,
+  "mac": "studio",
+  "relay": "forge-relay.example.workers.dev",
+  "signed_answers": true,
+  "number": 1,
+  "push": false
+}

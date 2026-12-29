@@ -135,9 +135,9 @@ public enum Work: Hashable, Sendable {
     case card(Int, title: String?)
     case words(String)
 
-    public init(_ run: RunSummary, _ leader: Leader, title: (Int) -> String?) {
+    public init(_ run: RunSummary, _ leader: Leader) {
         if let card = run.card {
-            self = .card(card, title: title(card).map(inALine))
+            self = .card(card, title: run.cardTitle.map(inALine))
         } else if let routine = run.routine {
             self = .words(inALine(routine))
         } else if let asked = Self.asked(run) {
@@ -171,11 +171,11 @@ extension RunSummary {
     /// otherwise says nothing of that.
     public var outcome: String? {
         guard status == .known(.completed), let said else { return nil }
-        return start(of: said)
+        return beginning(of: said)
     }
 }
 
-/// The first line of `text` that has words.
+/// The first line of `text` that has words, as it's written.
 func start(of text: String) -> String? {
     let lines = text.split(whereSeparator: \.isNewline).lazy.map { flowing(String($0)) }
     return lines.first { !$0.isEmpty }

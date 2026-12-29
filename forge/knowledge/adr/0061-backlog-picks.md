@@ -1,6 +1,6 @@
 # 61. Let idle developers take independent cards
 
-Proposed for local testing. The installed factory needs separate approval.
+Enabled in the local dogfood factory. Other factories opt in separately.
 
 ## Why
 
@@ -70,6 +70,9 @@ dependency orders work. Peer answers are read-only and cannot release a hold.
   simultaneous work in the same folder is serialized. A project without files
   coordinates on its board. Projects sharing a linked folder share its areas.
   Labels express intended scope. Forge cannot infer all file or API conflicts.
+- Give the worker the result of the board check at pickup, including the
+  numbers of completed blockers. The lead's overview and other bots need
+  not expose those fields. Ask peers about specific overlapping work.
 - File work requires an isolated card copy. A pick uses `standing_policy`,
   including the existing restrictions on unattended work. Completion still
   asks for Done. Nobody automatically accepts a merge or changes deployment.

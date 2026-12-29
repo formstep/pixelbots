@@ -1,0 +1,24 @@
+{
+  "id": 803,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "create_card",
+    "target": {
+      "kind": "card",
+      "project": "shop",
+      "title": "Dates in the export",
+      "description": "As 2026-12-27.",
+      "labels": ["export"],
+      "priority": "high",
+      "ready": { "assignee": "developer", "starts": "workflow feature" }
+    },
+    "reason": "found while I wrote the export",
+    "keep": { "rules": ["board.create_card"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

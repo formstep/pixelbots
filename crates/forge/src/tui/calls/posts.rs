@@ -83,18 +83,85 @@ mod tests {
         assert_eq!(posted.note.as_deref(), Some("it waits on #80"));
     }
 
+    #[test]
+    fn the_bot_page_posts_only_the_fallback_name_without_changing_card_references() {
+        use crate::tui::keys::tests::type_text;
+        use crate::tui::places::View;
+
+        for text in crate::tui::composer::tests::structured_drafts() {
+            let mut app = crate::tui::project::tests::forty();
+            app.go_to_bot("qa", View::Work);
+            app.put_keys(crate::tui::app::Focus::Typing);
+            type_text(&mut app, &text);
+            let outgoing = app.outgoing().expect("a message from qa's page");
+            let sent = params(None, &outgoing);
+            assert_eq!(sent.text, format!("@qa\n{text}"));
+            assert_eq!(
+                forge_text::mention_spans(&sent.text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                ["qa"],
+                "{text:?}"
+            );
+            assert_eq!(
+                forge_text::card_spans(&sent.text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                forge_text::card_spans(&text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_leading_table_never_posts_its_code_name_or_card_as_a_recipient() {
+        for text in [
+            "| A |\n|---|\n| ` @developer #62` |",
+            "> | A |\n> |---|\n> | ` @developer #62` |",
+        ] {
+            assert!(forge_text::mention_spans(text).is_empty());
+            assert!(forge_text::card_spans(text).is_empty());
+            let outgoing = Outgoing {
+                bot: Some("qa".into()),
+                ..Outgoing::in_chat("all", text)
+            };
+            let sent = params(None, &outgoing);
+            assert_eq!(sent.text, format!("@qa\n{text}"));
+            assert_eq!(
+                forge_text::mention_spans(&sent.text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                ["qa"]
+            );
+            assert!(
+                forge_text::card_spans(&sent.text).is_empty(),
+                "{}",
+                sent.text
+            );
+        }
+    }
+
     /// `params` makes both calls, so what forged was asked about is what
     /// it's sent, the line that says where it's from too.
     #[test]
     fn forged_gets_the_whole_message_for_the_chat_it_goes_to() {
         let message = Outgoing {
             channel: "all".into(),
-            text: "split it".into(),
+            text: "**split** it\n- `literal`\n\n```sh\n@developer #61\n```".into(),
             about: Some(About::Project(Some(61))),
             bot: None,
         };
         let params = params(Some("acme".into()), &message);
         assert_eq!(params.channel, "all");
-        assert_eq!(params.text, "split it\nfrom projects · #61");
+        assert_eq!(
+            params.text,
+            "**split** it\n- `literal`\n\n```sh\n@developer #61\n```\nfrom projects · #61"
+        );
     }
 }

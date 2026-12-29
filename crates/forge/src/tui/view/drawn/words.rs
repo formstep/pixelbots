@@ -3,6 +3,110 @@
 
 use super::*;
 
+/// List code and quoted blocks from markdown-screens.md, at each requested
+/// width, with color and without. The remaining reader marks have their own
+/// fixtures when they are built.
+#[test]
+fn list_code_and_quoted_blocks_as_drawn() {
+    let cases = [
+        (
+            "Code opened on an item's line",
+            "- ```sh\n  cargo test export\n  ```\nAfter.",
+            "•",
+        ),
+        (
+            "Code under an item",
+            "- [ ] check\n  ```sh\n  cargo test export\n  ```\nAfter.",
+            "[ ] check",
+        ),
+        (
+            "Code inside a quote",
+            "> The log says:\n> ```\n> 2 passed\n> ```\n> after",
+            "▎",
+        ),
+        (
+            "A source blank takes code's quote level",
+            "outside\n\n> ```\n> 2 passed\n> ```\n\noutside",
+            "▎",
+        ),
+        (
+            "Adjacent code in different quote levels",
+            "> ```\n> 2 passed\n> ```\n> > ```\n> > 3 passed\n> > ```",
+            "▎ ▎",
+        ),
+        (
+            "A table inside a quote",
+            "> | Country | Separator |\n> |---|---|\n> | Norway | `;` |",
+            "▎",
+        ),
+    ];
+    for (name, text, mark) in cases {
+        for size in [(60, 20), (80, 24), (120, 40), (164, 40)] {
+            for shown in super::sidebar::print(name, &mut said(text), size) {
+                assert!(
+                    shown.iter().any(|row| row.contains(mark)),
+                    "{name}, {size:?}"
+                );
+                assert!(
+                    shown.iter().all(|row| !row.contains("```")),
+                    "{name}, {size:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The rest of the reader rows in markdown-screens.md, small enough to
+/// inspect whole at every size, including a quoted outerless table.
+#[test]
+fn remaining_reader_cases_as_drawn() {
+    for (name, text, expected) in [
+        (
+            "Symbols and spaced underscores",
+            "**✓ Done**, **“Export”**, _two words_, __two words__.\n__init__, 2 * 3 and *.rs stay.",
+            "✓ Done",
+        ),
+        (
+            "Backslash escapes",
+            r"\*stars\*, \# hash, \| pipe, \`tick\`, and \! stays.",
+            "*stars*, # hash, | pipe",
+        ),
+        (
+            "Bare addresses and reference definitions",
+            "Format: https://docs.example.com/csv.\n[guide]: https://docs.example.com/a_(b)",
+            "Format: https://docs.example.com/csv.",
+        ),
+        (
+            "Pictures and footnotes",
+            "![Export button](https://docs.example.com/a.png)\n[^1]: a **note**, with its marks read",
+            "picture Export button",
+        ),
+        (
+            "Outerless tables with cell breaks",
+            "Country | Separator\n---|---\nNorway<br>Germany | `;`\nall others | `,`",
+            "Germany",
+        ),
+        (
+            "Quoted outerless tables with cell breaks",
+            "> Country | Separator\n> ---|---\n> Norway<br>Germany | `;`",
+            "▎ Germany",
+        ),
+    ] {
+        for size in [(60, 20), (80, 24), (120, 40), (164, 40)] {
+            for shown in super::sidebar::print(name, &mut said(text), size) {
+                assert!(
+                    shown.iter().any(|row| row.contains(expected)),
+                    "{name}, {size:?}"
+                );
+                assert!(
+                    shown.iter().all(|row| !row.contains("<br>")),
+                    "{name}, {size:?}"
+                );
+            }
+        }
+    }
+}
+
 /// Drawn in time with the square of its length, this would take minutes.
 #[test]
 fn a_letter_with_thousands_of_marks_is_drawn_whole() {

@@ -1,0 +1,8 @@
+{
+  "seq": 4211,
+  "factory": "acme",
+  "ts_ms": 1798376680000,
+  "kind": "routine.switched",
+  "subject": "routine:nightly",
+  "data": { "routine": "nightly", "to": "off" }
+}

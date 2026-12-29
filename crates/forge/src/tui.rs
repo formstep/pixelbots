@@ -55,6 +55,8 @@ mod settings;
 mod settling;
 mod shell;
 mod spots;
+#[cfg(test)]
+pub(crate) mod stands;
 mod team;
 mod theme;
 mod to_card;

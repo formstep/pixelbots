@@ -62,6 +62,12 @@ impl Board {
         self.picked == info.project
     }
 
+    /// Whether the board to show is the one that's shown, as it was loaded
+    /// last.
+    pub fn is_here(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| self.wants(info))
+    }
+
     /// Card `number`, if it's among those on the shown board.
     pub(super) fn among_shown(&self, number: u64) -> Option<&CardInfo> {
         let cards = self.info.iter().flat_map(|board| &board.cards);

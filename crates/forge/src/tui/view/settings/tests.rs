@@ -74,7 +74,7 @@ pub(in crate::tui::view) fn idle_servers() -> App {
 /// The page `app` shows, row by row as text without the selection's mark,
 /// and the rows of it on screen.
 fn page_text(app: &App) -> (Vec<String>, std::ops::Range<usize>) {
-    let room = crate::tui::view::page(app);
+    let room = super::ground(app, crate::tui::view::page(app));
     let (page, top) = super::shown(app, &Theme::plain(), super::size(room));
     let rows = page.rows.iter().map(|row| {
         let text = row.line.to_string().replace('›', " ");

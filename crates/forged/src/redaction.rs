@@ -10,6 +10,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
+use crate::worktrees;
 use forge_core::redact::Redactor;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -24,25 +25,69 @@ const MAX_DOTENV: u64 = 256 * 1024;
 /// but its commands can read your checkout's: those values too, also once
 /// that checkout is unlinked.
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
+    let root = root.map(Path::to_path_buf);
+    let folders = linked_roots(daemon);
+    with_dotenv(daemon, move || workspace_roots(root.as_deref(), folders)).await
+}
+
+/// The workspace and linked checkouts of the same repository, even once
+/// unlinked: a copy's commands can still read their ignored `.env` files.
+fn workspace_roots(root: Option<&Path>, folders: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = root.map(Path::to_path_buf).into_iter().collect();
     if let Some(repo) = root.and_then(walled::shared) {
-        let hosts = daemon.hosts().into_iter();
-        let folders = hosts.flat_map(|h| h.local.once_worked_in());
         let shares =
             |at: &PathBuf| root != Some(at.as_path()) && walled::shared(at).as_ref() == Some(&repo);
-        roots.extend(folders.filter(shares));
+        roots.extend(folders.into_iter().filter(shares));
     }
-    with_dotenv(daemon, roots).await
+    roots
+}
+
+/// Every folder bots work in or have worked in here, of any factory. It's
+/// read from memory: looking at the folders themselves is blocking work.
+fn linked_roots(daemon: &Daemon) -> Vec<PathBuf> {
+    daemon
+        .hosts()
+        .into_iter()
+        .flat_map(|h| h.local.once_worked_in())
+        .collect()
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
 /// memories: with the `.env` values of every folder linked to it here, now
-/// or before, since what bots wrote then stays.
+/// or before, since what bots wrote then stays, and of every worktree Forge
+/// made for its runs, a card's copy included.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
-    with_dotenv(daemon, host.local.once_worked_in()).await
+    for_factory_in(daemon, host, None).await
 }
 
-async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
+/// Factory-wide text read in a workspace, such as stored card comments.
+/// Keep both scopes before clipping or paging: a copy can have `.env`
+/// values of its own, beyond those of the factory's linked checkouts.
+pub async fn for_factory_in(daemon: &Daemon, host: &FactoryHost, root: Option<&Path>) -> Redactor {
+    let root = root.map(Path::to_path_buf);
+    let folders = linked_roots(daemon);
+    let factory = host.local.once_worked_in();
+    // What a run starts from is written before it's placed in its card's
+    // copy or its workflow run's worktree: the values there have to be known
+    // without its root.
+    let made = worktrees::folder(daemon, host);
+    with_dotenv(daemon, move || {
+        let mut roots = workspace_roots(root.as_deref(), folders);
+        roots.extend(factory);
+        roots.extend(worktrees::all_in(&made));
+        roots.sort();
+        roots.dedup();
+        roots
+    })
+    .await
+}
+
+/// What forged holds, and the `.env` values in `roots`, which is called
+/// where it may block.
+async fn with_dotenv(
+    daemon: &Daemon,
+    roots: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
+) -> Redactor {
     let mut kept = daemon.cfg.secrets.seen();
     let login = daemon.login_env().await;
     kept.extend(
@@ -58,11 +103,8 @@ async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
             .map(|(_, v)| v),
     );
     let secrets = Redactor::new(kept);
-    if roots.is_empty() {
-        return secrets;
-    }
     let found = tokio::task::spawn_blocking(move || {
-        roots
+        roots()
             .iter()
             .flat_map(|r| dotenv_values(r))
             .collect::<Vec<_>>()
@@ -218,6 +260,51 @@ fn parse_dotenv(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn factory_text_in_a_workspace_keeps_both_sets_of_secrets() {
+        let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+        let linked = tempfile::tempdir().expect("linked checkout");
+        let workspace = tempfile::tempdir().expect("unlinked workspace");
+        host.local
+            .link(
+                forge_core::Slug::new("other").expect("folder name"),
+                linked.path().to_path_buf(),
+            )
+            .expect("linked");
+        forge_testkit::write(linked.path(), ".env", "TOKEN=dummy-linked-value\n");
+        forge_testkit::write(workspace.path(), ".env", "TOKEN=dummy-workspace-value\n");
+        let secrets = for_factory_in(&daemon, &host, Some(workspace.path())).await;
+        assert_eq!(
+            secrets.redact("before dummy-linked-value / dummy-workspace-value after"),
+            "before [redacted] / [redacted] after"
+        );
+        let factory = for_factory(&daemon, &host).await;
+        assert_eq!(
+            factory.redact("before dummy-linked-value / dummy-workspace-value after"),
+            "before [redacted] / dummy-workspace-value after",
+            "the workspace's value is not already in the factory scope"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn path_discovery_and_dotenv_reads_run_off_the_async_thread() {
+        let (_home, daemon, _host) = crate::testing::forged_with_factory().await;
+        let folder = tempfile::tempdir().expect("synthetic root");
+        forge_testkit::write(folder.path(), ".env", "TOKEN=dummy-worker-value\n");
+        let root = folder.path().to_path_buf();
+        let calling_thread = std::thread::current().id();
+        let secrets = with_dotenv(&daemon, move || {
+            assert_ne!(
+                std::thread::current().id(),
+                calling_thread,
+                "root discovery must not block Tokio"
+            );
+            workspace_roots(Some(&root), Vec::new())
+        })
+        .await;
+        assert_eq!(secrets.redact("dummy-worker-value"), "[redacted]");
+    }
 
     #[test]
     fn dotenv_values_are_read_as_written() {

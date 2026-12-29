@@ -1,0 +1,19 @@
+{
+  "seq": 4231,
+  "factory": "acme",
+  "ts_ms": 1798376880000,
+  "kind": "run.cancelled",
+  "subject": "run:154",
+  "data": {
+    "run": 154,
+    "id": "0193e0c2-1154-7a10-9c3e-5b1f0a6d2e54",
+    "bot": "qa",
+    "channel": "@qa",
+    "status": "cancelled",
+    "wait_reason": null,
+    "authorization": "standing_policy",
+    "error": "stopped at its tool-call budget",
+    "card": null,
+    "routine": "nightly"
+  }
+}

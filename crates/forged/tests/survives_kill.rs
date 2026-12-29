@@ -13,6 +13,8 @@ mod copies;
 mod done;
 #[path = "survives_kill/folder.rs"]
 mod folder;
+#[path = "survives_kill/reports.rs"]
+mod reports;
 #[path = "survives_kill/workflow_chaos.rs"]
 mod workflow_chaos;
 

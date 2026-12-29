@@ -9,8 +9,8 @@ use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::{flat, screen};
 use crate::tui::waiting::Item;
 use forge_proto::{
-    ApprovalInfo, ApprovalStatus, Ask, AskedFolder, GrantScope, RunStartAsk, RunStatus, Trust,
-    WaitReason,
+    ApprovalInfo, ApprovalStatus, Ask, AskedFolder, GrantScope, RunStartAsk, RunStatus, Standing,
+    Trust,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -277,7 +277,7 @@ fn every_ask_is_whole_or_its_first_row() {
 fn forges_own_words_give_way_and_the_keys_never_do() {
     let interrupted = |n| run(n, "all", RunStatus::Interrupted);
     let mut not_started = run(5, "all", RunStatus::Waiting);
-    not_started.wait_reason = Some(WaitReason::Start);
+    not_started.standing = Standing::NotStarting;
     let kinds: [(_, _, _, &[&str], _); 2] = [
         (
             interrupted(5),
@@ -355,7 +355,7 @@ fn a_click_on_the_count_goes_on() {
 fn a_run_whose_claude_code_doesnt_start_says_where_to_look() {
     let mut app = waiting(Vec::new(), &[]);
     let mut held = run(113, "all", RunStatus::Waiting);
-    held.wait_reason = Some(WaitReason::Start);
+    held.standing = Standing::NotStarting;
     app.update(Msg::Runs(vec![held]));
     for (width, height) in [(120, 40), (80, 24), (60, 20)] {
         let shown = words(&mut app, width, height);

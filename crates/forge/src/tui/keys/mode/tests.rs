@@ -185,6 +185,7 @@ pub(crate) fn worked() -> App {
         description: String::new(),
         face: face_of(id),
         status,
+        standing: crate::tui::stands::bot(status),
         run: Some(run),
         card: None,
         notes: 0,
@@ -274,10 +275,10 @@ fn mentioned(messages: i64, id: &str) -> App {
     app
 }
 
-pub(super) type Fixture = (&'static str, fn() -> App);
+pub(in crate::tui) type Fixture = (&'static str, fn() -> App);
 
 /// An app in every mode the keys can be in, and on every screen.
-pub(super) const FIXTURES: &[Fixture] = &[
+pub(in crate::tui) const FIXTURES: &[Fixture] = &[
     (
         "a warning",
         crate::tui::dialog::tests::discarding_by_command,

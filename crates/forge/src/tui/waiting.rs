@@ -227,8 +227,8 @@ mod tests {
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use crate::tui::not_done::tests::done_ask;
     use forge_proto::{
-        ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
-        WaitReason,
+        ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Standing,
+        Trust,
     };
 
     fn request(id: u64, at: i64) -> ApprovalInfo {
@@ -311,7 +311,7 @@ mod tests {
     fn a_run_whose_claude_code_doesnt_start_waits_on_you_until_it_does() {
         let mut app = waiting_on(Vec::new(), &[9]);
         let mut held = run(8, "all", RunStatus::Waiting);
-        held.wait_reason = Some(WaitReason::Start);
+        held.standing = Standing::NotStarting;
         app.update(Msg::Runs(vec![
             held.clone(),
             run(9, "all", RunStatus::Interrupted),
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(app.to_stop(), Some(Stops::Run(8)));
         press(&mut app, KeyCode::Down);
         assert_eq!(app.to_stop(), None, "an interrupted run is discarded");
-        held.wait_reason = Some(WaitReason::Provider);
+        held.standing = Standing::WaitsForClaude;
         app.update(Msg::Runs(vec![held]));
         let waits = app.waiting_items();
         assert_eq!(waits, [], "a usage limit resets by itself");
