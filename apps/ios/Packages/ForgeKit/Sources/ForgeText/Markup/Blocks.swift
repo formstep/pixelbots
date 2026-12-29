@@ -1,4 +1,4 @@
-// Code blocks and tables, as crates/forge/src/tui/markup/fence.rs and
+// Code blocks and tables, as crates/forge-text/src/markup/fence.rs and
 // crates/forge-text/src/code/table.rs read them.
 
 /// The marks that open a code block, which as many close.

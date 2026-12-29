@@ -5,9 +5,9 @@
 //! rows look like is [`words`](super::super::words)'s to say.
 
 use super::Theme;
-use crate::tui::markup::Reply;
 use crate::tui::view::rows::Row;
 use crate::tui::view::words::Words;
+use forge_text::markup::Reply;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;

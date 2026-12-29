@@ -233,7 +233,7 @@ impl Drawn<'_> {
     fn said(&self, run: &RunSummary) -> Vec<Row> {
         let t = self.t;
         let said = run.said.as_deref().map(clean).unwrap_or_default();
-        let said = crate::tui::markup::brief(&said);
+        let said = forge_text::markup::brief(&said);
         if said.is_empty() {
             return Vec::new();
         }

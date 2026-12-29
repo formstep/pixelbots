@@ -846,7 +846,7 @@ Ten crates, not sixteen:
 | Crate | Contents | Depends on |
 |---|---|---|
 | `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
-| `forge-text` | reading names, card numbers and code in messages (ADR 60); recipient resolution stays with its callers | no dependencies or I/O |
+| `forge-text` | reading names, card numbers and code in messages (ADR 60), their Markdown and first sentence; recipient resolution, colors and layout stay with its callers | no dependencies or I/O |
 | `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, a run's conversation (messages, tools and calls), `Clock` and `IdGen` traits | text only in Forge; no tokio, SQL or network |
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |

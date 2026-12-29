@@ -11,7 +11,6 @@ use super::message::{Block, Page};
 use super::{HANG, Theme, UNDER};
 use crate::tui::app::App;
 use crate::tui::details::Level;
-use crate::tui::markup::Reply;
 use crate::tui::spots::Target;
 use crate::tui::view::avatar;
 use crate::tui::view::links::linked_in;
@@ -25,6 +24,7 @@ use forge::text::{clean, one_line, tilde_home};
 use forge::when::clock;
 use forge::works;
 use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, EventRecord, Standing};
+use forge_text::markup::Reply;
 use ratatui::style::Style;
 use ratatui::text::Span;
 

@@ -3,7 +3,8 @@
 //! line after its heading. No cell is ever cut.
 
 use super::{Cell, Words, after, columns, flow};
-use crate::tui::markup::{Align, Piece, Table, Voice};
+use forge_text::code::table::Align;
+use forge_text::markup::{Piece, Table, Voice};
 use ratatui::text::Span;
 
 /// Blank columns between two columns, and after a stacked row's heading.
@@ -207,7 +208,7 @@ fn widths(sizes: &[(usize, usize)], room: usize) -> Option<Vec<usize>> {
 mod tests {
     use super::super::tests::bots;
     use super::widths;
-    use crate::tui::markup::Reply;
+    use forge_text::markup::Reply;
 
     fn drawn(text: &str, width: usize) -> Vec<String> {
         let rows = bots(text, width, Reply::Whole);

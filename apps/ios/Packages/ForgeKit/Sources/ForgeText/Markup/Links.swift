@@ -1,4 +1,4 @@
-// Links and pictures in a line, as crates/forge/src/tui/markup/link.rs reads
+// Links and pictures in a line, as crates/forge-text/src/markup/link.rs reads
 // them: `[words](address)`, `![words](address)` and a bare address. `[a][b]`
 // is found too, as it stays as written.
 

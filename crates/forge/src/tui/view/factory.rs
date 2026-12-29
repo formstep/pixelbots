@@ -355,7 +355,7 @@ fn work(app: &App, run: &RunSummary) -> String {
     }
     asked_of(run).map_or_else(
         || format!("from {}", place_of(&run.channel)),
-        |asked| crate::tui::markup::brief(&asked),
+        |asked| forge_text::markup::brief(&asked),
     )
 }
 

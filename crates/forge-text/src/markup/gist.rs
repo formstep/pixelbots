@@ -3,7 +3,7 @@
 //! what came of their work before the rest.
 
 use super::{Block, Line, Look, Reply, Rule, Voice, brief, read};
-use forge_text::code::{indentation, quotes};
+use crate::code::{indentation, quotes};
 
 /// The first sentence of a reply, with any of one word before it. What that
 /// is, `forge_testkit::overview::FIRST_SENTENCES` says for all who show it.

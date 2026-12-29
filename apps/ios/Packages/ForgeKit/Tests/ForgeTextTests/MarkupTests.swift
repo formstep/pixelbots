@@ -77,7 +77,7 @@ func aMessageIsReadAsTheDesignSays(_ text: String, _ blocks: [String]) {
     #expect(read("[a]: /b\n[^1]: c\n| d |\n~~~\ne") == ["1 literal", "1", "1 literal", "2"])
 }
 
-/// Each block as crates/forge/src/tui/markup/phone.rs says it.
+/// Each block as crates/forge-text/src/markup/phone.rs says it.
 private func said(_ block: Markup.Block) -> String {
     switch block {
     case .line(let line):

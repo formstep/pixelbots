@@ -286,7 +286,7 @@ fn markdown_narrow_code_as_drawn() {
 #[test]
 fn page_recipient_blocks_as_drawn() {
     use crate::tui::composer::Outgoing;
-    use crate::tui::markup::{Block, Reply, read};
+    use forge_text::markup::{Block, Reply, read};
 
     for (name, text, table, fence) in [
         (

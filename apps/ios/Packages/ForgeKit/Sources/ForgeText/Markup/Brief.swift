@@ -1,5 +1,5 @@
 // Markdown where there's room for a line or two: its words, without its
-// marks. Ports of the Mac's crates/forge/src/tui/markup/brief.rs and gist.rs,
+// marks. Ports of the Mac's crates/forge-text/src/markup/brief.rs and gist.rs,
 // so that both say the same (docs/spec-ios.md §8.6).
 
 /// All the words of `text` in a line, without its tables, its code blocks
