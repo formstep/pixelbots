@@ -1,7 +1,8 @@
 # 28. Text is drawn as Markdown, and a file opens in your own app
 
-Date: 2026-12-20 · Status: proposed; Onur's to accept, but for Markdown in the chat's messages, which
-he asked for on 2026-12-20 and is being built (cards #51, #53 and #54)
+Date: 2026-12-20 · Status: Markdown accepted: chat on 2026-12-20, your own words and file-only
+paragraph joining on 2026-12-25 (#163, #166). Opening files in another app and the board proposals
+below remain proposed or are superseded by later decisions; this acceptance does not accept them.
 
 ## Context
 
@@ -19,9 +20,26 @@ at who a card is for. Cards have labels, and a bot may set them on a card it mak
 
 ## Decision
 
-- **One module draws Markdown for every page:** chat messages, a card's description and
-  comments, and a file's text. Headings, bold, italics, lists, quotes, code, links and tables.
-  With the page's details on (`v`) a file shows its source text, as ADR 27 says `v` does.
+- **One reader draws Markdown wherever words are read:** messages, a card's description and
+  comments, whoever wrote them; project instructions, selected memories and `.md` files.
+  Headings, bold, italics, lists, quotes, code, links and tables. Your words keep the accent `▌`
+  on every row, a bot's the muted `│`; the marks have the same colors in both. Full Project About
+  is all muted. Compact descriptions lose recognized marks, bullets and explicit link addresses,
+  but keep `~~`, bare URLs and unrecognized text; tables and code blocks are passed over.
+- **Only `.md` files join soft source breaks.** Paragraphs and continuations of one list item
+  flow and wrap to the window. Blank rows, two-space breaks, a line-ending `\`, code, tables,
+  headings/rules, quotes' own lines, new items, intentional indentation and literal definitions,
+  tags and comments keep their source breaks. Already-read pieces join with one space, without
+  reparsing: marks split across source lines remain literal, and word ranges keep pointing at
+  the original source. Messages, cards, asks, memories and project instructions never join.
+- **Source is unchanged.** Bots receive exactly what was typed. Prompts, command output, saved
+  run steps, Factory Log and `its description was` stay literal, as do asks. ADR 55 removes the
+  old file kinds, including logs: `.md` means Markdown and other allowed endings mean literal
+  text; no name-based log guess is made. A literal log can use `.txt`.
+  The old `v`-for-source proposal here is superseded by ADR 55 and the global Details behavior
+  of spec §17.1: `v` shows metadata, not a source view.
+  `forge file show ‹project> ‹name> [--version n]` prints a kept file's source; Knowledge's source
+  remains at its existing path.
 - **Drawing hides nothing that matters.** A link shows its address beside its text, so a bot's
   message can't name one page and point to another. Escape sequences are stripped first
   (spec §16.8). What you approve isn't drawn as Markdown: an ask shows its exact text.
@@ -35,10 +53,11 @@ at who a card is for. Cards have labels, and a bot may set them on a card it mak
 Forge reads Markdown itself, in the small line reader card #51 wrote (`tui/markup.rs`), with no new
 dependency. `pulldown-cmark` was the first choice here. Designer's sketch (card #53) then settled
 what the chat shows wherever CommonMark reads text otherwise, and the reader's rule won nearly every
-time: lines never join, four spaces of indent stay text, `---` never makes a heading of the line
-above, tags and `&amp;` show as written, `__init__` is a name. The crate can't switch those off, so
-it would have been left with little more than splitting a table's cells. Each line is kept unless a
-mark in it became a style, so nothing a bot wrote can disappear.
+time: message lines never join, four spaces of indent stay text, `---` never makes a heading of
+the line above, tags and `&amp;` show as written, `__init__` is a name. The crate can't switch those
+off, so it would have been left with little more than splitting a table's cells. A source character
+is kept unless it became a recognized style or an eligible file-only soft break; unknown text never
+disappears. The later file-only joining keeps the same line reader and its source positions.
 
 Onur asked about `streamdown-parser` (0.1.4, MIT), which is made for text that's still being
 written. From its source it isn't used: each `*` and `**` switches a style on or off wherever it
@@ -48,8 +67,9 @@ each time it grows, which needs nothing from the parser.
 
 ## Consequences
 
-- All of it is in the client. No `forge-proto` call, nothing that decides what bots may do, so
-  forge-dev's bots can build it from cards.
+- Drawing and file-only joining are client-side, with no new `forge-proto` call or change to bot
+  input. Shared code/name/card detection follows ADR 60; reader fixes that affect routing retain
+  their command and routing refusal tests.
 - Spec §17.2 (files, board), §17.3 (`f`, `o`) and §17.4 change. One board per project, as
   `board.list` has it today, stays underneath; the picker works on the board you see.
 

@@ -2,25 +2,26 @@
 
 Listed and drawn by designer for card #163, accepted by Onur on 2026-12-25 with its three parts: your own
 words are drawn as Markdown too, the reader changes as in part 2, and hard-wrapped lines are joined in `.md`
-files but not in chats and cards. Not built yet. The iPhone's look is settled in words only; its pictures
-come with its card.
+files but not in chats and cards. Built for the terminal by #166, with the later-layout clarifications
+below. The iPhone's look is settled here in words only; its pictures come with its own card.
 
 ## 1. Every place
 
-**Terminal**
+**Terminal** — the original inventory; the later-layout clarifications below take precedence.
 
-| Place | Now | Should be |
+| Place | At the sketch | Should be |
 |---|---|---|
 | Card's text by a bot, by Forge or by `someone` | Markdown | stays |
 | **Card's text by you** | plain | **Markdown** |
-| **Board, `about` under the columns** | plain, whoever wrote it | **Markdown**, without blank rows |
+| Board, `about` under the columns | plain, whoever wrote it | removed by the sidebar; not restored |
 | **Your messages, notes on cards too** | plain | **Markdown** |
 | Bots' messages, also in Waiting and on the factory page | Markdown | stays |
-| What a project is about, what a bot does: whole | plain | Markdown, all muted |
+| What a project is about: whole | plain | Markdown, all muted |
+| What a bot does: whole | plain | not currently exposed; not added to Work |
 | The same in a line or two; a run's `asked` | marks show | words without marks |
 | A memory: picked / in the list | plain | Markdown / words without marks |
-| `.md` files, and reports and designs that runs made | Markdown | stays |
-| Logs that runs made | Markdown | **as written** |
+| `.md` files (Knowledge and project files) | Markdown | stays, with file-only paragraph joining |
+| Other allowed project-file endings, including logs kept as `.txt` | as written | stays; ADR 55 has no log kind |
 | Card titles, other files, a routine's `does` | as written | stays |
 | Asks, the prompt, `!` output, `its description was` | as written | stays |
 
@@ -212,4 +213,21 @@ Its pictures should come with the iPhone's card.
 - **ADR 28:** add your own words, and the joined lines in files if you say yes to 3.
 - **spec-ios:** the line that allows Markdown "only in messages and cards", and §8.6.
 
-developer has the rules as a note. After your yes, the work is one card for the terminal, one for the iPhone, and one for joined lines in files.
+The terminal build and file-only joining are in #166; the iPhone remains separate.
+
+## 5. Terminal test prints
+
+Every command prints 60×20, 80×24, 120×40 and 164×40 in color and NO_COLOR:
+
+```sh
+cargo test -p forge --locked --bin forge list_code_and_quoted_blocks_as_drawn -- --nocapture --test-threads 1
+cargo test -p forge --locked --bin forge remaining_reader_cases_as_drawn -- --nocapture --test-threads 1
+cargo test -p forge --locked --bin forge markdown_surfaces_as_drawn -- --nocapture --test-threads 1
+cargo test -p forge --locked --bin forge markdown_files_as_drawn -- --nocapture --test-threads 1
+```
+
+The surface states include both ends of your sample card and the reader's combined message,
+your chat and card note, `someone`, full muted About, memory and compact descriptions, an unchanged
+prompt and literal `.txt`, and empty/failed states. The file states include the original `AGENTS.md`,
+`DESIGN.md` and `docs/spec.md`, at the start, one page on and the end. Reader fixtures pinned for the
+iPhone are unchanged by these extra surfaces and file-only joining.

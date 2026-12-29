@@ -10,6 +10,8 @@ const CARD: &str = "**Why:** shops in Norway open the CSV in Excel, see `export.
 const SHORT: &str =
     "**✓ Done**, _two words_.\n- [ ] Check `export.rs`\n> quoted\n\n```sh\ncargo test export\n```";
 
+const READER: &str = "**✓ Done**, both of them. 2 * 3 stays, and so does *.rs\n\n- ```sh\n  cargo test export\n  ```\n\n> The log says:\n> ```\n> 2 passed\n> ```\n> > so it's in\n\n![Export button](https://docs.example.com/a.png)\n[^1]: a **note**, with its marks read";
+
 type State = (&'static str, fn() -> App, &'static str);
 
 fn card_by(by: Actor) -> App {
@@ -124,6 +126,12 @@ const STATES: &[State] = &[
         || card_by(Actor::Bot("lead".into())),
         "Why:",
     ),
+    ("Reader drawing, at the start", || said(READER), "✓ Done"),
+    (
+        "Reader drawing, read to the end",
+        || said(READER),
+        "[^1]: a note",
+    ),
     ("Your chat message", yours, "✓ Done"),
     ("Your note on a card", note, "✓ Done"),
     ("Full muted Project About", about, "Shops"),
@@ -196,6 +204,13 @@ fn markdown_surfaces_as_drawn() {
                     },
                 );
             }
+            if name.starts_with("Reader drawing") {
+                app.put_keys(Focus::Within);
+                if !name.contains("end") {
+                    // This fixture has no earlier history to fetch.
+                    let _ = app.scroll_chat(isize::MIN);
+                }
+            }
             if *name == "Full muted Project About" {
                 press(&mut app, KeyCode::End);
             }
@@ -204,6 +219,17 @@ fn markdown_surfaces_as_drawn() {
                 assert!(shown.contains(expected), "{name}, {size:?}: {shown}");
                 if !name.contains("literal") {
                     assert!(!shown.contains("**"), "{name}, {size:?}: {shown}");
+                }
+                if name.starts_with("Reader drawing") {
+                    let row = rows.iter().find(|row| row.contains(expected)).unwrap();
+                    assert!(
+                        row.split_once(expected)
+                            .unwrap()
+                            .0
+                            .trim_end()
+                            .ends_with('│'),
+                        "{row}"
+                    );
                 }
                 if name.starts_with("Your ") {
                     let row = rows.iter().find(|row| row.contains(expected)).unwrap();

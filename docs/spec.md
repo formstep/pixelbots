@@ -195,7 +195,7 @@ forge project change csv-export --columns 'Found=backlog,Draft it=ready,To send=
 ```
 
 - **Its name** is a slug, for good. It can't be `all`, a bot's id, or another project's name; a card's place (`#80`) is no slug.
-- **What it's about** is plain text in your words, a sentence or a few, 2,000 characters at most. Every run in the project is told it, a card's and that of a bot that isn't in it too, fenced and named as what the project is about. It changes none of a bot's rules or permissions, and schedules nothing (a weekly report is a routine, §9.1).
+- **What it's about** is text in your words, drawn as Markdown, a sentence or a few, 2,000 characters at most. Every run in the project is told it, a card's and that of a bot that isn't in it too, fenced and named as what the project is about. It changes none of a bot's rules or permissions, and schedules nothing (a weekly report is a routine, §9.1).
 - **Its bots** are any of the factory's, or none; the lead is in every project (§6.1).
 - **One is the main project,** always the same one. It's made with the factory, by `forge factory init` or at first launch, and named after the folder with your code, or after the factory if there's none or a bot has that name.
 - **Its folder** is a name that `local.toml` gives a path on each Mac, or none yet: then its bots work without files. Where a project's folder isn't linked on this Mac, its work doesn't start there, and Forge says why. Its folder changes only while none of its runs or workflow runs is open.
