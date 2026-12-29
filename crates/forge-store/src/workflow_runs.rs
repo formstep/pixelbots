@@ -54,8 +54,8 @@ impl WorkflowRun {
 }
 
 /// Whether something failed `run`, or holds it up until you look. What you
-/// did yourself is no failure: your pause, or your stop of its step's run,
-/// on which it paused in this round.
+/// did yourself is no failure: your pause, or your stop of its step, by its
+/// run or at its gate, on which it paused in this round.
 pub fn failed(conn: &Connection, run: &WorkflowRun) -> Result<bool> {
     match run.status {
         WorkflowStatus::Failed => Ok(true),
@@ -133,7 +133,7 @@ impl Attempt {
 pub enum Ended<'a> {
     Passed(&'a Value),
     Failed(&'a str),
-    /// You stopped its run.
+    /// You stopped its run, or said no at its gate.
     Stopped(&'a str),
 }
 

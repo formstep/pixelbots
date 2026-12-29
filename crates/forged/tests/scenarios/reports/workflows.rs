@@ -3,6 +3,7 @@
 //! what you did to it yourself.
 
 use super::*;
+use crate::gates::{GATED, gate};
 use crate::harness::{command, next_ask};
 use crate::routines::project;
 use crate::workflows::{ONE, begin, start, until, workflow};
@@ -65,6 +66,47 @@ async fn a_retried_step_is_no_failure_and_each_rounds_failure_is_reported_once()
     let told = asked(&d, d.fake.requests().len() - 1);
     assert!(told.contains("the second fault"), "why it failed: {told}");
     assert!(!told.contains("the first fault"), "{told}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn your_no_at_a_gate_is_not_reported_as_a_failure() {
+    for on_card in [false, true] {
+        let input = if on_card { "input = \"card\"\n" } else { "" };
+        let gated = format!("{input}{GATED}");
+        let d = Daemon::start_with([], |f| workflow(f, "gated", &gated)).await;
+        let dir = project();
+        d.link(dir.path()).await;
+        let client = d.client().await;
+        d.fake.push_for("Developer", [FakeTurn::text("Built.")]);
+        if on_card {
+            create(&client, MAIN, "ready", Some("developer")).await;
+        } else {
+            let started = start(&client, begin("gated", Some(MAIN))).await;
+            started.expect("it starts");
+        }
+        let answer = async |scope: GrantScope| {
+            until(&client, 1, WorkflowStatus::WaitingGate).await;
+            let (ask, _) = gate(&client).await;
+            let answered = resolve(&client, ask, scope, None).await;
+            answered.expect("answered");
+        };
+
+        answer(GrantScope::Deny).await;
+        let paused = until(&client, 1, WorkflowStatus::Paused).await;
+        assert_eq!(paused.error.as_deref(), Some("you stopped it at `approve`"));
+        let told = waiting(&d).await;
+        assert!(!told.contains(&reports::Kind::Failed), "{on_card}: {told:?}");
+
+        // The same run, held up past its gate by a real fault, is the
+        // positive control.
+        d.fake
+            .push_for("Developer", [(); 3].map(|()| broken("a fault")));
+        control(&client, method::WORKFLOW_RESUME, 1).await;
+        answer(GrantScope::Once).await;
+        until(&client, 1, WorkflowStatus::Paused).await;
+        let told = waiting(&d).await;
+        assert!(told.contains(&reports::Kind::Failed), "{on_card}: {told:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
