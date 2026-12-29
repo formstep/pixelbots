@@ -11,6 +11,7 @@ mod fence;
 mod gist;
 mod inline;
 mod link;
+mod paragraphs;
 #[cfg(test)]
 mod phone;
 mod syntax;
@@ -19,6 +20,7 @@ mod table;
 pub use brief::brief;
 pub use fence::Fence;
 pub use gist::gist;
+pub use paragraphs::joined;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 

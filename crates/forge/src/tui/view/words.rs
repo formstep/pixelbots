@@ -149,13 +149,23 @@ impl Words<'_> {
         self.blocks(Reply::Whole)
     }
 
+    /// A Markdown file alone joins soft source breaks in paragraphs and
+    /// list items. The underlying text and every word's source range stay.
+    pub(super) fn file(&self) -> Vec<Row> {
+        self.laid(markup::joined(self.text), Reply::Whole)
+    }
+
+    fn blocks(&self, reply: Reply) -> Vec<Row> {
+        self.laid(markup::read(self.text, reply), reply)
+    }
+
     /// What it says, its marks drawn, block by block. One blank row stands
     /// wherever some were written, around code and above headings.
-    fn blocks(&self, reply: Reply) -> Vec<Row> {
+    fn laid(&self, blocks: Vec<Block>, reply: Reply) -> Vec<Row> {
         let mut rows = Vec::new();
         let mut apart: Option<Gap> = None;
         let mut after_code: Option<Gap> = None;
-        for block in markup::read(self.text, reply) {
+        for block in blocks {
             let quote = block.quote().cloned();
             let marks = quote.as_ref().map_or(0, Self::quote_width);
             let literal = marks > self.width / 2;

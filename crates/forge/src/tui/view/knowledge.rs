@@ -246,7 +246,7 @@ pub(super) fn text_rows(app: &App, path: &str, text: &str, t: &Theme, width: usi
         t,
         width: width.clamp(1, READABLE),
     };
-    words.page()
+    words.file()
 }
 
 /// What the selected document is, over its text: its title, then its kind
@@ -553,7 +553,8 @@ mod tests {
     fn narrow_the_document_goes_under_the_list_and_reads_on() {
         let mut app = on_knowledge();
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
-        let long = (1..=60).fold(String::new(), |all, n| all + &format!("line {n}\n"));
+        // Explicit hard breaks keep the paging fixture sixty rows long.
+        let long = (1..=60).fold(String::new(), |all, n| all + &format!("line {n}  \n"));
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(long),
@@ -697,6 +698,56 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n");
             assert!(!shown.contains("**") && !shown.contains("```"), "{shown}");
+        }
+    }
+
+    #[test]
+    fn only_markdown_files_join_source_lines_and_links_keep_their_places() {
+        use crate::tui::markup::Reply;
+        use crate::tui::view::words::Words;
+        let mut app = on_knowledge();
+        let mut board = crate::tui::board::tests::board();
+        board.project = "shop".into();
+        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
+        let source = "Read **#61**\nand the second line.\n\n- item\n  continued";
+        let t = Theme::color();
+        let rows = text_rows(&app, "notes.md", source, &t, 80);
+        let shown: Vec<_> = rows.iter().map(|row| row.line.to_string()).collect();
+        assert_eq!(
+            shown,
+            ["Read #61 and the second line.", "", "• item continued"]
+        );
+        let linked = rows
+            .iter()
+            .flat_map(|r| &r.line.spans)
+            .filter(|s| {
+                s.style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::UNDERLINED)
+            })
+            .map(|s| s.content.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(linked, ["#61"]);
+        let rows = text_rows(&app, "notes.txt", source, &t, 80);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.line.to_string())
+                .collect::<Vec<_>>(),
+            source.lines().collect::<Vec<_>>()
+        );
+        let words = Words {
+            text: source,
+            links: app.links(source),
+            you: Vec::new(),
+            t: &t,
+            width: 80,
+        };
+        for rows in [words.page(), words.yours(), words.bots(Reply::Whole)] {
+            assert_eq!(
+                rows.len(),
+                5,
+                "chats, cards, memories and About stay unjoined"
+            );
         }
     }
 

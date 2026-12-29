@@ -379,7 +379,8 @@ fn page_keys_read_the_document_on_its_screen_and_the_chat_in_it() {
     app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
     app.update(Msg::Knowledge(KnowledgeMsg::Shown {
         id: 1,
-        text: Ok("a line\n".repeat(60)),
+        // Explicit hard breaks keep the paging fixture sixty rows long.
+        text: Ok("a line  \n".repeat(60)),
     }));
     press(&mut app, KeyCode::PageDown);
     let on = app.knowledge.scroll;

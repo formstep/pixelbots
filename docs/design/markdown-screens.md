@@ -29,6 +29,8 @@ The original inventory predates ADR 55 and the sidebar. Clarifications agreed wi
 - ADR 55 removes the separate run-made file kinds, including logs. Project files: `.md` is Markdown; other allowed endings are shown as written. A literal log can use `.txt`; there is no log-kind metadata, and a file named `log.md` is not guessed to be a log. Factory Log and saved run steps already stay literal. A run's last reply is a message, not a log.
 - Compact descriptions and Work's three-row excerpt join all readable lines, not just a first sentence. Keep heading/list words, inline code, link labels, bare URLs and `~~`; omit recognized syntax, explicit link addresses, tables and code blocks. Unrecognized or unclosed syntax stays literal. Apply the existing row limit and ellipsis afterward.
 - A selected memory omits its body only when its source is a single line, unchanged by words-only conversion, and visible whole in the list. Otherwise its detail restores the Markdown, including link addresses, even if that repeats a short label.
+- File-only joining changes layout, never the stored text or the reader's recognition of marks. Join already-read paragraph lines and continuations at a list item's hang with one space. Keep blank rows, two-space hard breaks, a line-ending `\`, headings/rules, code/tables, quotes' own lines, new list items, intentional extra indentation, definitions and literal table/tag/comment lines. Marks split across source lines stay literal even when their words flow together.
+- The original `v`-for-source line is stale after ADR 55: `v` keeps the global Details behavior; no new source view is added. `forge file show ‹project> ‹name> [--version n]` prints a kept file's source; Knowledge's source remains at its existing path.
 
 **iPhone**
 
