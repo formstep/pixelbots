@@ -51,3 +51,33 @@ struct Methods {
     #expect(methods.refused(in: source) == ["card.move"])
     #expect(methods.refused(in: #""project.new" "card.comment""#).first == "project.new")
 }
+
+@Test func thePhoneCanOnlyAllowOnceOrDeny() {
+    #expect(Set(AnswerParams.Answer.allCases.map(\.rawValue)) == ["once", "deny"])
+}
+
+@Test(arguments: ["run", "mac", "team", "unknown"])
+func thePhoneCannotGrantWiderPermission(scope: String) throws {
+    let answer = AnswerParams(factory: "acme", id: 812, answer: .once, requestId: UUID())
+    let valid = try Wire.encode(answer)
+    #expect(try Wire.decode(AnswerParams.self, from: valid) == answer)
+    var fields = try #require(JSONSerialization.jsonObject(with: valid) as? [String: Any])
+    fields["answer"] = scope
+    let changed = try JSONSerialization.data(withJSONObject: fields)
+    #expect(throws: DecodingError.self) { try Wire.decode(AnswerParams.self, from: changed) }
+}
+
+@Test(arguments: AnswerParams.Answer.allCases)
+func thePhoneCannotSendAnEditedCommand(scope: AnswerParams.Answer) throws {
+    let answer = AnswerParams(
+        factory: "acme", id: 812, answer: scope, words: "Keep the original", requestId: UUID())
+    var fields = try #require(
+        JSONSerialization.jsonObject(with: Wire.encode(answer)) as? [String: Any])
+    #expect(Set(fields.keys) == ["factory", "id", "answer", "words", "request_id"])
+    fields["command"] = "edited"
+    let changed = try JSONSerialization.data(withJSONObject: fields)
+    let read = try Wire.decode(AnswerParams.self, from: changed)
+    #expect(read == answer)
+    let sent = try #require(JSONSerialization.jsonObject(with: Wire.encode(read)) as? [String: Any])
+    #expect(sent["command"] == nil)
+}
