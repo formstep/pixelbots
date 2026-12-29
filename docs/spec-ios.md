@@ -211,7 +211,8 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 - **What you're asked to OK is never cut and never scrolls sideways**
   ([§6.1](#61-what-every-ask-keeps)).
 - **A message, a description** is shown whole up to 12,000 characters; past that it
-  ends with a row "Show all 48,210 characters", which opens it on a screen of its own. A code
+  ends with a row "Show all 48,210 characters", which opens it on a screen of its own. In your
+  bubble that row stands under the words, and on the screen they stay yours: Body on `panel`. A code
   block longer than 40 lines shows 40 and "Show all 212 lines". Code wraps inside its
   block, and where a line goes on it's set in by two characters. Nothing in a chat scrolls
   sideways but a table wider than the screen.
@@ -256,8 +257,9 @@ fail:
   Nowhere else, and never in a bar, a button, a notification or a system dialog. How its message
   begins may stand, muted, on the row that opens it, and on its bot's page under the card it's about. The other exception is the few words a bot gives an ask for lists (`about`, at most 60 characters), which stand
   after "asks" in Forge's sentence, as on the Mac (R§7.5).
-- **A bot's words are drawn as Markdown only in messages and cards**
-  ([§8.6](#86-markdown)). In an ask they're shown as they are.
+- **Markdown is drawn in messages, cards' texts, a project's instructions and what a bot is for,**
+  whoever wrote them ([§8.6](#86-markdown)). Where a line or two of them stand, they lose their marks.
+  In an ask, and in a title, words are shown as they are.
 - **Every text a bot wrote goes through `marked`** ([§8.7](#87-text-that-hides)) before it's
   drawn, so a character that would show as nothing, or turn the text round, shows as its mark.
 
@@ -380,7 +382,7 @@ empty. The factory's own chat isn't here: it's on the Bots tab.
 | Part | Data |
 |---|---|
 | The projects, the main one first, then the newest. forged lists them the oldest first | `project.list` → `name`, `about`, `open`, `waits`, `last_at_ms`, `quiet`, `main` |
-| A project's second line | `waits`; "3 cards left" from `open`; else the first line of `about`. With none of them the row is its name alone |
+| A project's second line | `waits`; "3 cards left" from `open`; else the first line of `about` that has words, without its marks. With none of them the row is its name alone |
 | "4 quiet", which opens a page of them, the last used first: when that was, and how its instructions begin | `quiet`, `last_at_ms` |
 | A dot at the row's end: something new in that chat since you last had it open | a `message.` event whose subject is that chat, with a `seq` past the last one read on this phone ([§9.2](#92-your-factorys-content)) |
 
@@ -420,7 +422,7 @@ and a round button brings you back down.
 | Part | Data |
 |---|---|
 | The messages, oldest at the top, with a line for each day | `channel.history { channel, before, limit }` → `seq`, `id`, `author`, `author_kind`, `text`, `ts_ms`, `run_id`, `reply`, `approval`, `pictures` (R§8.3) |
-| **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it. No name; the time shows on a long press, with Copy | |
+| **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it, drawn as Markdown ([§8.6](#86-markdown)). It's as wide as the page if it holds code or a table. No name; the time shows on a long press, with Copy | |
 | **A bot's reply** (`bot`): plain text at full width, drawn as Markdown ([§8.6](#86-markdown)) | |
 | A reply's head, in every chat: the bot's face, name and time, and under them the folded line of what it did | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command" |
 | The fold, opened by a tap: one line for each call, its verb and what it acted on; a failed one starts with `×` | `steps[]`: `tool`, `summary`, `status` |
@@ -577,7 +579,7 @@ don't fit a phone's width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| **Chat:** under it who wrote the newest message and how it begins, "lead: I put it on #61.", or `◆ asks you` for an ask that arose there and on no card. A dot when it's new. A tap opens the chat ([§5.3](#53-a-chat)) | `channel.history { channel, limit: 5 }`: the newest message of a bot or yours, else Forge's newest line, never the notice of an ask; `approval.list`, by `channel` |
+| **Chat:** under it who wrote the newest message and its first sentence ([§8.6](#86-markdown)), "lead: I put it on #61.", or `◆ asks you` for an ask that arose there and on no card. A dot when it's new. A tap opens the chat ([§5.3](#53-a-chat)) | `channel.history { channel, limit: 5 }`: the newest message of a bot or yours, else Forge's newest line, never the notice of an ask; `approval.list`, by `channel` |
 | The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
 | A card: its bot's face in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `standing`, `coming`, `run` (`bot`), `waits_for`, `priority`, `updated_at_ms` |
 | **About,** and under it how its instructions begin, two lines. A tap opens them whole, with its bots and its folder. Without instructions there's no such row | `project.list` → `about` |
@@ -654,7 +656,7 @@ Activity: "2 need a look".
 | A run that failed | "qa failed: playwright exited 1" (`bot`, `error`) | what it was for, and when | the run |
 | A routine that's off after failing | "heal-incident is off after failing" | | the routine ([§5.11](#511-routines)) |
 | A routine that's due | its name | the bot or workflow it starts (`action`), and when (`next_ms`) | the routine |
-| A run that's done | how the last thing its bot wrote begins (`said`); without one, what it was for | the bot, the routine if one started it, and when | the run |
+| A run that's done | the first sentence of the last thing its bot wrote (`said`); without one, what it was for | the bot, the routine if one started it, and when | the run |
 
 A card's title comes with its run (`card_title`), and no board is read for it. Without one the line shows
 `#62` alone.
@@ -1295,19 +1297,26 @@ as one binary message. Lines are JSON-RPC; requests are matched to answers by `i
 
 ### 8.6 Markdown
 
-A message and a card's description are read by the app's own line reader, a port of
+Messages, cards' texts, a project's instructions and a bot's description are read by the app's own line reader, a port of
 the Mac's (`crates/forge/src/tui/markup.rs` and `markup/`, ADR 28), and never by
 `AttributedString(markdown:)` or another CommonMark reader: the same text must read the same on
 the phone and on the Mac. So lines never join, four spaces of indent stay text, `---` makes no
 heading, tags and `&amp;` show as written, and `__init__` is a name.
 
 - The reader gives blocks (a paragraph, a heading, a list item, a quote, a code block with its
-  language, a table, a rule), each a SwiftUI view. A table wider than the screen scrolls sideways
-  inside its block.
+  language, a table, a rule), each a SwiftUI view. Code and tables stand in the quote they're in, and
+  code under the words of its list item. A table wider than the screen scrolls sideways inside its block.
+- **Yours is read as a bot's is,** in your bubble. What's sent and what Copy copies is what you wrote.
+- **In a line or two** the marks go, but for `~~`: without it struck words would say the opposite.
+  Tables, code blocks and where a link points are passed over. How a message begins, and what came of a
+  run, is its first sentence, as on the Mac; of one that's all code, or a table, the first line of that.
 - Code is colored by a port of `markup/syntax.rs`, for the languages it knows.
-- **A link** shows its address beside its text, as on the Mac. A tap asks first, with the whole
-  address: "Open example.org/docs/export?", **Open in Safari**, **Cancel**.
-- **The app loads nothing a message names:** no picture from an address, no preview of a link.
+- **A link** shows its address beside its text, as on the Mac, and an address that stands for itself is
+  one too, 44 points high to tap on a line of its own. In a paragraph what's added to it never covers
+  another line. A tap asks first, with the whole
+  address: "Open https://example.org/docs/export?", **Open in Safari**, **Cancel**.
+- **The app loads nothing a message names:** no picture from an address, no preview of a link. A
+  picture is the word "picture", its words and its address, which asks first as a link does.
   Pictures come only through `image.get`.
 
 ### 8.7 Text that hides
@@ -1327,7 +1336,7 @@ client's. So that the phone says what the Mac says, each of these is a port of t
 | In `ForgeText` | The Mac's |
 |---|---|
 | `marked` | `forge_core::text` |
-| The Markdown reader, code colors | `crates/forge/src/tui/markup.rs`, `markup/` |
+| The Markdown reader, code colors, a text's words in a line and its first sentence | `crates/forge/src/tui/markup.rs`, `markup/` |
 | A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
 | What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |

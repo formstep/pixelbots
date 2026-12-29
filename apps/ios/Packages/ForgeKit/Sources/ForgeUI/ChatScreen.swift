@@ -309,9 +309,13 @@ struct ChatScreen: View {
         ForEach(Array(rows.dropLast(atEnd.count)), content: view)
         asks()
         ForEach(chat.outgoing) { message in
+            let id = message.id.uuidString
             OutgoingView(
-                message: message, bots: bots, wide: wide, isConnected: store.isConnected
+                message: message, reading: cut(id, message.text), bots: bots, wide: wide,
+                isConnected: store.isConnected
             ) {
+                whereabouts.push(.message(talk, id))
+            } send: {
                 Task { _ = await store.sendAgain(message.id, in: talk) }
             } delete: {
                 chat.delete(message.id)
@@ -333,17 +337,23 @@ struct ChatScreen: View {
     @ViewBuilder
     private func asksFor(_ detail: CardDetail, _ seen: Seen) -> some View {
         if let words = detail.card.description, !words.isEmpty {
+            let reading = cut("asks for", words)
+            let showAll = { whereabouts.push(.asked(card: detail.card.number)) }
             if case .you = detail.descriptionBy {
-                Bubble(text: words, bots: bots, wide: wide).apart()
+                Bubble(reading: reading, bots: bots, wide: wide, showAll: showAll).apart()
             } else {
-                let reading = readings.of("asks for", words)
                 ForEach(reading.pieces, id: \.self) { parts in
                     VStack(alignment: .leading, spacing: Space.m) {
                         if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
                             Who(name: inALine(bot), look: seen.looks[bot],
                                 time: detail.card.createdAtMs.map(seen.moment.when))
                         }
-                        MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
+                        VStack(alignment: .leading, spacing: 0) {
+                            MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
+                            if parts == reading.pieces.last, let count = reading.cutFrom {
+                                ShowAllCharacters(count: count, open: showAll)
+                            }
+                        }
                     }
                     .apart(parts == reading.pieces.last)
                 }
@@ -351,10 +361,15 @@ struct ChatScreen: View {
         }
     }
 
-    /// What a bot wrote in it, read.
+    /// A text as far as a chat shows it.
+    private func cut(_ id: String, _ text: String) -> Reading {
+        readings.of(id, text, most: Self.longest)
+    }
+
+    /// What a bot or you wrote in it, read.
     private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
         switch line {
-        case .bots(let message, _): return readings.of(line.id, message.text, most: Self.longest)
+        case .bots(let message, _), .yours(let message): return cut(line.id, message.text)
         case .writing(let id):
             let reply = chat.replies.first { $0.id == id }
             return reply.map {
@@ -370,7 +385,7 @@ struct ChatScreen: View {
         _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen
     ) -> some View {
         VStack(alignment: .leading, spacing: Space.xxl) {
-            if let reading = row.reading {
+            if let reading = row.reading, !row.line.isYours {
                 piece(row, of: reading, messages, seen)
             } else {
                 view(row.line, lines, seen)
@@ -389,7 +404,7 @@ struct ChatScreen: View {
                 VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
                     .padding(.bottom, Space.m)
             }
-            MarkdownPiece(reading: reading, parts: reading.pieces[row.piece], cards: cards)
+            MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
                 .equatable()
             if row.isLast { foot(row.line, reading, seen) }
         }
@@ -415,7 +430,9 @@ struct ChatScreen: View {
         case .yours(let message):
             VStack(alignment: .trailing, spacing: Space.s) {
                 Bubble(
-                    text: message.text, bots: bots, time: seen.moment.when(message.tsMs), wide: wide)
+                    reading: cut(line.id, message.text), bots: bots,
+                    time: seen.moment.when(message.tsMs), wide: wide
+                ) { whereabouts.push(.message(talk, message.id)) }
                 if let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                     ForgeLine(words: flowing(note))
                         .fixedSize(horizontal: false, vertical: true)
@@ -459,12 +476,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private func foot(_ line: ChatLine, _ reading: Reading, _ seen: Seen) -> some View {
         if case .bots(let message, _) = line, let count = reading.cutFrom {
-            Button {
-                whereabouts.push(.message(talk, message.id))
-            } label: {
-                ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
-            }
-            .buttonStyle(.plain)
+            ShowAllCharacters(count: count) { whereabouts.push(.message(talk, message.id)) }
         } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
             ForgeLine(
                 standing: run.state,

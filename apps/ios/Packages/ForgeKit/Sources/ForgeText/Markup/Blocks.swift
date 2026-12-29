@@ -1,5 +1,5 @@
 // Code blocks and tables, as crates/forge/src/tui/markup/fence.rs and
-// table.rs read them.
+// crates/forge-text/src/code/table.rs read them.
 
 /// The marks that open a code block, which as many close.
 struct FenceMarks {
@@ -24,7 +24,7 @@ extension Source {
     }
 
     /// The code block the first of `lines` opens, and how many of them it
-    /// takes.
+    /// takes. Where it stands is the reader's to say.
     func fence(
         _ lines: ArraySlice<Range<Int>>, opening: Range<Int>
     ) -> (Markup.Fence, Int)? {
@@ -59,26 +59,32 @@ extension Source {
     private static let repeated = 64 * 1024
     private static let times = 16
 
+    /// Whether a `|` parts the words of `line`, wherever it stands.
     func isRow(_ line: Range<Int>) -> Bool {
-        let start = line.lowerBound + indentation(line).blanks
-        return byte(start, before: line.upperBound) == UInt8(ascii: "|")
+        cells(line) != nil
     }
 
     /// The table the first of `lines` starts, and how many of them it takes.
     /// None in place of the table where it would be drawn far beyond its own
-    /// length: it stays as written.
+    /// length: it stays as written. The lines are all in one quote, without
+    /// its marks.
     func table(_ lines: ArraySlice<Range<Int>>, indent: Int) -> (Markup.Table?, Int)? {
         guard lines.count >= 2 else { return nil }
-        let (head, dashes) = (lines[lines.startIndex], lines[lines.startIndex + 1])
-        guard isRow(head), isRow(dashes) else { return nil }
-        let heads = cells(head)
+        let head = lines[lines.startIndex]
+        guard let heads = row(head), let separators = row(lines[lines.startIndex + 1]) else {
+            return nil
+        }
         var columns: [Markup.Align] = []
-        for cell in cells(dashes) {
+        for cell in separators {
             guard let align = align(cell) else { return nil }
             columns.append(align)
         }
         guard !heads.isEmpty, columns.count == heads.count else { return nil }
-        let rows = lines.dropFirst(2).prefix(while: isRow).map(cells)
+        var rows: [[Range<Int>]] = []
+        for line in lines.dropFirst(2) {
+            guard let cells = row(line) else { break }
+            rows.append(cells)
+        }
         let taken = rows.count + 2
         let widest = rows.map(\.count).max() ?? 0
         columns += Array(repeating: .left, count: max(0, widest - columns.count))
@@ -93,13 +99,21 @@ extension Source {
         return (table, taken)
     }
 
+    /// The cells of a row, unless a quote starts there, which ends a table.
+    private func row(_ line: Range<Int>) -> [Range<Int>]? {
+        quotes(trimmedStart(line)) == nil ? cells(line) : nil
+    }
+
     /// A row's cells, each without the spaces around it: between its `|`s,
-    /// except one after a backslash or in code.
-    private func cells(_ line: Range<Int>) -> [Range<Int>] {
+    /// except one after a backslash or in code. The outer ones may be left
+    /// out, but one that parts something must be there.
+    private func cells(_ line: Range<Int>) -> [Range<Int>]? {
         let row = trimmed(line)
+        guard bytes[row].contains(UInt8(ascii: "|")) else { return nil }
         var codes = codes(row, .ended).map(\.at)[...]
         var cells: [Range<Int>] = []
-        var from = row.lowerBound + 1
+        var hasPipe = starts(row, with: "|")
+        var from = row.lowerBound + (hasPipe ? 1 : 0)
         var at = from
         while at < row.upperBound {
             if let code = codes.first, code.lowerBound == at {
@@ -108,17 +122,18 @@ extension Source {
                 continue
             }
             if bytes[at] == UInt8(ascii: "|") {
+                hasPipe = true
                 cells.append(trimmed(from..<at))
                 from = at + 1
             } else if bytes[at] == UInt8(ascii: "\\"),
-                byte(at + 1, before: row.upperBound) == UInt8(ascii: "|")
+                let next = byte(at + 1, before: row.upperBound), "|\\".utf8.contains(next)
             {
                 at += 1
             }
             at += 1
         }
         if from < row.upperBound { cells.append(trimmed(from..<row.upperBound)) }
-        return cells
+        return hasPipe ? cells : nil
     }
 
     /// What a cell of the row under the headings says: dashes, with a `:` at
@@ -139,7 +154,7 @@ extension Source {
         let comments = lastEnd(of: "-->", in: at)
         var pieces: [Markup.Piece] = []
         _ = Words(
-            source: self, at: at, look: look, end: .ended, comments: comments,
+            source: self, at: at, look: look, end: .ended, scope: .cell, comments: comments,
             firstComment: comments
         ).read(&pieces)
         return pieces

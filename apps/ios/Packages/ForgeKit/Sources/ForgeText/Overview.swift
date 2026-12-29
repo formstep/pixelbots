@@ -171,11 +171,11 @@ extension RunSummary {
     /// otherwise says nothing of that.
     public var outcome: String? {
         guard status == .known(.completed), let said else { return nil }
-        return start(of: said)
+        return beginning(of: said)
     }
 }
 
-/// The first line of `text` that has words.
+/// The first line of `text` that has words, as it's written.
 func start(of text: String) -> String? {
     let lines = text.split(whereSeparator: \.isNewline).lazy.map { flowing(String($0)) }
     return lines.first { !$0.isEmpty }
