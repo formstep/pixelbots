@@ -133,15 +133,17 @@ struct PreviousPictures {
         let browsing = try await stage.heard()
         try #require(browsing.contains { $0.label == "To your previous message" },
                      "\(browsing.map { ($0.label, $0.frame) })")
+        let editor = try #require(stage.draftEditor)
         chat.draft = String(repeating: "A line in the draft\n", count: 12)
-        try await stage.write()
         let heard = try await stage.heard()
+        #expect(stage.draftEditor === editor)
         #expect(!heard.contains { ["To your previous message", "To the newest message"].contains($0.label) })
         #expect(!heard.contains { $0.label.hasPrefix("Message ") })
         #expect(heard.contains { $0.role == "AXTextField" && $0.value == chat.draft })
         try stage.picture().keep("previous-no-readable-room")
         chat.draft = ""
         let restored = try await stage.heard()
+        #expect(stage.draftEditor === editor)
         #expect(restored.contains { $0.label == "To your previous message" })
         #expect(restored.contains { $0.label == "To the newest message" })
     }
