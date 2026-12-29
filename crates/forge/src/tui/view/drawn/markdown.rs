@@ -268,6 +268,92 @@ fn markdown_narrow_code_as_drawn() {
 }
 
 #[test]
+fn page_recipient_blocks_as_drawn() {
+    use crate::tui::composer::Outgoing;
+    use crate::tui::markup::{Block, Reply, read};
+
+    for (name, text, table, fence) in [
+        (
+            "Page recipient before an ordinary table",
+            "| A |\n|---|\n| ` @developer #62` |",
+            1,
+            0,
+        ),
+        (
+            "Page recipient before an outerless table",
+            "A | B\n-- | --\n` @developer #62` | x",
+            1,
+            0,
+        ),
+        (
+            "Page recipient before a quoted table",
+            "> A | B\n> -- | --\n> ` @developer #62` | x",
+            1,
+            0,
+        ),
+        (
+            "Page recipient before a numbered quoted fence",
+            "1. item\n    > ~~~\n    > @developer #62\n    > ~~~",
+            0,
+            1,
+        ),
+        (
+            "Page recipient before a literal pipe row",
+            "| ` #62` |",
+            0,
+            0,
+        ),
+        (
+            "Page recipient beside ordinary prose",
+            "ordinary words\nabout ` #62` and #63",
+            0,
+            0,
+        ),
+    ] {
+        let whole = Outgoing {
+            bot: Some("qa".into()),
+            ..Outgoing::in_chat("shop", text)
+        }
+        .whole();
+        let blocks = read(&whole, Reply::Whole);
+        assert_eq!(
+            blocks
+                .iter()
+                .filter(|b| matches!(b, Block::Table(_)))
+                .count(),
+            table,
+            "{whole:?}"
+        );
+        assert_eq!(
+            blocks
+                .iter()
+                .filter(|b| matches!(b, Block::Fence(_)))
+                .count(),
+            fence,
+            "{whole:?}"
+        );
+        for size in [(60, 20), (80, 24), (120, 40), (164, 44)] {
+            let mut app = in_shop();
+            app.update(posted(1, &message(1, "shop", "you", "you", &whole)));
+            app.update(Msg::Resized {
+                width: size.0,
+                height: size.1,
+            });
+            for rows in print(name, &mut app, size) {
+                let shown = rows.join("\n");
+                assert!(shown.contains("@qa"), "{name}, {size:?}: {shown}");
+                if table > 0 || fence > 0 {
+                    assert!(
+                        shown.contains("@developer #62"),
+                        "{name}, {size:?}: {shown}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn markdown_surfaces_as_drawn() {
     for (name, state, expected) in STATES {
         for size in [(60, 20), (80, 24), (120, 40), (164, 40)] {
