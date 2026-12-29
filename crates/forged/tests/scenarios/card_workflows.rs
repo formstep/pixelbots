@@ -361,7 +361,8 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
             Some(run.standing),
             "the card stands as it does"
         );
-        (run.status, run.standing)
+        // Protocol 33 clients still distinguish these pauses by the flag.
+        (run.status, run.standing, run.you_paused)
     };
 
     let asks = card(&client, "Open the pull request").await;
@@ -370,7 +371,7 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
     until(&client, 1, WorkflowStatus::Paused).await;
     assert_eq!(
         held(asks.number).await,
-        (forge_proto::WorkflowStatus::Paused, Standing::AsksYou),
+        (WorkflowStatus::Paused, Standing::AsksYou, false),
         "its step paused it"
     );
 
@@ -382,15 +383,15 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
         call(&client, method::WORKFLOW_PAUSE, json!({ "number": 2 })).await;
     assert_eq!(
         held(yours.number).await,
-        (forge_proto::WorkflowStatus::Paused, Standing::Paused)
+        (WorkflowStatus::Paused, Standing::Paused, true)
     );
     let _: forge_proto::WorkflowRunInfo =
         call(&client, method::WORKFLOW_RESUME, json!({ "number": 2 })).await;
     let run = show(&client, yours.number).await.workflow_run;
     let run = run.expect("its run");
     assert_eq!(
-        (run.status, run.standing),
-        (forge_proto::WorkflowStatus::Running, Standing::Working)
+        (run.status, run.standing, run.you_paused),
+        (WorkflowStatus::Running, Standing::Working, false)
     );
     crate::harness::resolve(&client, asked, forge_proto::GrantScope::Once, None)
         .await
