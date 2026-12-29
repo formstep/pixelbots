@@ -1,7 +1,7 @@
 # 52. Projects are features of one product, and findings go through the lead
 
 Date: 2026-12-25 · Status: accepted in its direction (Onur, 2026-12-25, in the words below); how findings
-are passed on is the operator's design and is shown to Onur. Not built.
+are passed on is the operator's design and is shown to Onur. Built with card #135.
 
 ## Context
 

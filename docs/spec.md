@@ -250,7 +250,9 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 - **Question:** a bot may ask another bot a question during a run (`bot.ask`). The asked bot gets an answer-only run (it can read, it cannot change anything or start work), no approval needed. The exchange is shown as a thread inside the asker's message. Questions can nest at most 3 deep and count against both bots' budgets. Typical use: any bot asking domain-expert what a term means.
 - **Note:** a bot may leave a note for another bot (`bot.note`), e.g. domain-expert telling qa that test names use an outdated term. The note is delivered into that bot's next run. The trail shows *sent → delivered to run N → applied*.
-- **What others should know goes to the lead** (ADR 52), as a note with `leave_note`: every bot but the lead is told so by Forge, in one sentence. Its chat stays in its project, and it needs no other way to reach the other bots.
+- **What others should know goes to the lead** (ADR 52), as a note with `leave_note`: every bot but the lead is told so by Forge, in one sentence. Its chat stays in its project, and it needs no other way to reach the other bots. A note that a card's run leaves the lead is a **finding**, a workflow step's on a card included. It waits for that run to end, however it ends, and is then given to one short run of the lead's (§6.1), with all others of the same run. A note left in any other run is an ordinary one, and so is the lead's to another bot; nobody can leave one for itself.
+  - **What it passes on says whose finding it is** and from which project (`from csv-export, passing on what developer found out there`). Forge says so from what it keeps, not from the lead's words. A finding from a run that read something from outside marks the lead's run, and so every note and proposal it makes.
+  - **It's tried once.** If the lead's run fails or is stopped, if the day's tokens are used up, or if another bot leads by then, the finding is an ordinary note again: the bot it was left for gets it in its next run. Nothing is said of it and nothing waits for you. What that later run passes on says which run and project of the lead's it's from, not who found it.
 - **Asking you:** a bot may ask you a question during a run (`ask_you`): what it's about, the question, up to four choices. It goes to Waiting and the run waits until you answer, with a choice or in your own words, on the Mac or on a paired phone (which waits for pairing, `docs/spec-relay.md` §12). At most 10 in a run, one at a time. A roll call and an answer to another bot ask you nothing. A question is no permission: `y` and `n` do nothing on it, only you answer it and only once, and your answer allows nothing. It holds no secret and neither does your answer, which is cleared of them first. A question from a run that read content from outside may be asked too, and says so where you answer.
 - **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow. A bot is told its teammates by name, without the `@`, and that writing `@name` asks for that bot's work and puts a request in front of you, so a plain name is how it only talks about one. Written on a card, the request is asked there and, once you approve it, answered there; it never makes the run the card's own. In a roll call (§6.2) a mention is text and asks for nothing.
 
@@ -330,6 +332,20 @@ into the report as unfenced bot instructions. Mentions
 in the answer start nobody and create no ask. They wait in the ordinary line, not the lead's
 reserved place for answering you. Existing permission, trust and isolated-copy rules stay in force.
 Unlike a user roll call, a quiet or failed report produces no summary notice.
+
+**The lead passes findings on** (ADR 52, card #135). When a card's run has ended and left the lead notes
+(§5.5), the lead gets one short run in that project, whatever their number. A run that left none brings
+none.
+- **It opens with those notes** and the lead's memories that fit them, and nothing of any chat or of the
+  overview.
+- **It's a `roll_call` run like a report's,** with the same limits: it reads, asks nothing, a mention in
+  it starts nobody, and what its tools read is fenced. Beyond that it may call three tools: `leave_note`,
+  and `propose_adr` and `propose_glossary_term` where the lead's own rules let it. Every other call is
+  refused, whatever its rules say.
+- **It writes one message or none** in the project's chat: its last reply, if you should know. If it fails
+  it says nothing.
+- **It isn't a report:** `[chat] reports` and `reports_per_day` don't count for it. The day's tokens and
+  the lead's own budget do.
 
 **Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat.
 
@@ -1192,7 +1208,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention|done|question, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
-- `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
+- `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, finding, delivered_run_id, created_at, applied_at)` (`finding` is 1 for what a card's run left the lead to pass on, and 0 again once it's an ordinary note)
 - `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
 - `projects(name PK, about, folder, columns_json, bots_json, main, created_at)` (at most one has `main`; `folder` is a name in `local.toml`; `columns_json` is empty for the five)
 - `watched_refs(folder, ref, sha)`: what forged saw last of each folder's branches
