@@ -190,6 +190,21 @@ mod tests {
         resets: Resets,
     }
 
+    struct HeldStore {
+        release: std::sync::mpsc::Sender<()>,
+        read: tokio::task::JoinHandle<Result<(), StoreError>>,
+    }
+
+    impl HeldStore {
+        async fn release(self) {
+            self.release.send(()).expect("free the store");
+            self.read
+                .await
+                .expect("reader joined")
+                .expect("read finished");
+        }
+    }
+
     impl Mac {
         async fn new() -> Self {
             let home = tempfile::tempdir().expect("a home");
@@ -252,6 +267,34 @@ mod tests {
 
         fn host(&self, factory: &str) -> Arc<FactoryHost> {
             self.daemon.host(factory).expect("registered")
+        }
+
+        /// Return only once a read occupies the factory's store thread.
+        async fn hold_store(&self, factory: &str) -> HeldStore {
+            let host = self.host(factory);
+            let (entered, blocked) = tokio::sync::oneshot::channel();
+            let (release, until) = std::sync::mpsc::channel();
+            let read = tokio::spawn(async move {
+                host.store
+                    .read(move |_| {
+                        entered.send(()).expect("the test waits for selection");
+                        until.recv().map_err(|e| StoreError::Corrupt(e.to_string()))
+                    })
+                    .await
+            });
+            blocked.await.expect("the store is held");
+            assert!(!read.is_finished(), "the read must wait for release");
+            HeldStore { release, read }
+        }
+
+        /// Replace the closed notification channel without restarting forged.
+        fn restore_notices(&mut self) {
+            let (to, shown) = tokio::sync::mpsc::unbounded_channel();
+            Arc::get_mut(&mut self.daemon)
+                .expect("only the test owns forged")
+                .cfg
+                .notices = Notices::Told(to);
+            self.shown = shown;
         }
 
         fn is_at(&self, ms: i64) {
@@ -411,20 +454,7 @@ mod tests {
                 .await
                 .expect("an ask in each factory");
         }
-        let first = mac.host(FACTORY);
-        let (entered, blocked) = tokio::sync::oneshot::channel();
-        let (release, until) = std::sync::mpsc::channel();
-        let held = Arc::clone(&first);
-        let read = tokio::spawn(async move {
-            held.store
-                .read(move |_| {
-                    entered.send(()).expect("the test waits for selection");
-                    let _ = until.recv();
-                    Ok(())
-                })
-                .await
-        });
-        blocked.await.expect("the first store is held");
+        let held = mac.hold_store(FACTORY).await;
         let stop = tokio_util::sync::CancellationToken::new();
         let mut cycle = std::pin::pin!(crate::notifier::tell(&mac.daemon, &stop, &mut mac.resets));
         poll_fn(|cx| {
@@ -442,8 +472,7 @@ mod tests {
             Poll::Ready(())
         })
         .await;
-        release.send(()).expect("free the store");
-        read.await.expect("reader joined").expect("read finished");
+        held.release().await;
         assert!(
             mac.shown.try_recv().is_err(),
             "no new display after draining"
@@ -473,20 +502,7 @@ mod tests {
             mac.asks(run, RESET).await;
         }
         let first = mac.host(FACTORY);
-        let second = mac.host("zeta");
-        let (entered, blocked) = tokio::sync::oneshot::channel();
-        let (release, until) = std::sync::mpsc::channel();
-        let held = Arc::clone(&second);
-        let read = tokio::spawn(async move {
-            held.store
-                .read(move |_| {
-                    entered.send(()).expect("the test waits for selection");
-                    let _ = until.recv();
-                    Ok(())
-                })
-                .await
-        });
-        blocked.await.expect("the second store is held");
+        let held = mac.hold_store("zeta").await;
         let stop = CancellationToken::new();
         {
             let mut look = std::pin::pin!(mac.resets.look(&mac.daemon, &stop));
@@ -523,8 +539,7 @@ mod tests {
             !mac.daemon.after_limit.goes_on().await,
             "the switch was released"
         );
-        release.send(()).expect("free the store");
-        read.await.expect("reader joined").expect("read finished");
+        held.release().await;
         assert!(
             mac.shown.try_recv().is_err(),
             "no reset display after draining"
@@ -705,22 +720,7 @@ mod tests {
         mac.asks(run, RESET).await;
         let daemon = Arc::clone(&mac.daemon);
         let first = mac.host(FACTORY);
-        let second = mac.host("zeta");
-        let (entered, blocked) = tokio::sync::oneshot::channel();
-        let (release, until) = std::sync::mpsc::channel();
-        let mut read = std::pin::pin!(second.store.read(move |_| {
-            entered.send(()).expect("the test waits for the read");
-            until
-                .recv()
-                .map_err(|e| StoreError::Corrupt(e.to_string()))?;
-            Ok(())
-        }));
-        poll_fn(|cx| {
-            assert!(read.as_mut().poll(cx).is_pending());
-            Poll::Ready(())
-        })
-        .await;
-        blocked.await.expect("the second factory's store is held");
+        let held = mac.hold_store("zeta").await;
 
         let stop = CancellationToken::new();
         let mut look = std::pin::pin!(mac.resets.look(&daemon, &stop));
@@ -747,8 +747,7 @@ mod tests {
             Poll::Ready(())
         })
         .await;
-        release.send(()).expect("release the second factory");
-        read.await.expect("the store is free");
+        held.release().await;
         tokio::select! {
             biased;
             result = &mut on => panic!("switch overtook dispatch: {result:?}"),
@@ -796,12 +795,7 @@ mod tests {
         assert_eq!(Resets::open(mac.home.path()).receipt.at_ms(), None);
         assert!(!mac.home.path().join(FILE).exists(), "no premature receipt");
 
-        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
-        Arc::get_mut(&mut mac.daemon)
-            .expect("only the test owns forged")
-            .cfg
-            .notices = Notices::Told(to);
-        mac.shown = shown;
+        mac.restore_notices();
         for ms in [
             RESET + MINUTE,
             RESET + MINUTE + 5_000,
@@ -818,12 +812,7 @@ mod tests {
             None,
             "still no successful receipt"
         );
-        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
-        Arc::get_mut(&mut mac.daemon)
-            .expect("test owns forged")
-            .cfg
-            .notices = Notices::Told(to);
-        mac.shown = shown;
+        mac.restore_notices();
         mac.is_at(RESET + 6 * MINUTE + 5_000);
         assert_eq!(mac.told().await, None, "the second failure backs off too");
         mac.is_at(RESET + 11 * MINUTE);
@@ -861,12 +850,7 @@ mod tests {
             drop(switch);
             look.await.expect("the display failed after slow selection");
         };
-        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
-        Arc::get_mut(&mut mac.daemon)
-            .expect("test owns forged")
-            .cfg
-            .notices = Notices::Told(to);
-        mac.shown = shown;
+        mac.restore_notices();
         assert_eq!(mac.told().await, None, "not immediately after failure");
         mac.is_at(RESET + 11 * MINUTE);
         assert!(mac.told().await.is_some(), "five minutes after the failure");
@@ -881,12 +865,7 @@ mod tests {
         mac.shown.close();
         assert_eq!(mac.told().await, None, "first display failed");
 
-        let (to, shown) = tokio::sync::mpsc::unbounded_channel();
-        Arc::get_mut(&mut mac.daemon)
-            .expect("test owns forged")
-            .cfg
-            .notices = Notices::Told(to);
-        mac.shown = shown;
+        mac.restore_notices();
         let after = RESET + 2 * MINUTE;
         mac.stops(("zeta", "next"), RESET + MINUTE, after).await;
         mac.is_at(after + MINUTE);
