@@ -888,7 +888,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
         CHECK (limit_reset_said IN (0, 1));
     ",
     // 52: optional lead reports (ADR 62). Pending batches survive a restart;
-    // consumed card rounds and report starts prevent repeated updates.
+    // consumed card rounds and report starts prevent repeated updates. What
+    // each card's work came to last is its first round's outcome, so that a
+    // card finished before this upgrade still has one to tell when done.
     r"
     CREATE TABLE report_batches (
         id         INTEGER PRIMARY KEY,
@@ -903,8 +905,15 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE TABLE report_cards (
         card     INTEGER PRIMARY KEY REFERENCES cards(number),
         round    INTEGER NOT NULL DEFAULT 0,
-        consumed INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1))
+        consumed INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1)),
+        outcome  TEXT
     );
+    INSERT INTO report_cards (card, outcome)
+        SELECT card, CASE mode WHEN 'workflow_step' THEN 'workflow:' || workflow_run
+                ELSE 'run:' || id END
+            FROM runs WHERE status IN ('completed', 'failed')
+                AND number IN (SELECT MAX(number) FROM runs GROUP BY card)
+                AND card IN (SELECT number FROM cards);
     CREATE TABLE report_items (
         key          TEXT PRIMARY KEY,
         batch        INTEGER NOT NULL REFERENCES report_batches(id),

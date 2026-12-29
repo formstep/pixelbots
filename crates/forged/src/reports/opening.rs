@@ -11,7 +11,7 @@ use forge_core::board::Column;
 use forge_core::conversation::ChatMessage;
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
-use forge_store::reports::{Batch, Kind};
+use forge_store::reports::{self, Batch, Kind};
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, cards, messages, runs, workflow_runs};
 use std::fmt::Write as _;
@@ -115,14 +115,13 @@ impl Facts {
                 facts
                     .text
                     .push_str("An answer is still pending. Do not restate its ask.\n");
-            } else if item.kind == Kind::ProjectDone {
-                if let Some(n) = item.card
-                    && let Some(run) = runs::of_card(conn, n)?.last()
-                {
-                    facts.run(conn, run, secrets)?;
-                }
+            } else if let Some(source) = reports::outcome(conn, item)? {
+                facts.outcome(conn, &source, secrets)?;
             } else {
-                facts.outcome(conn, &item.source, secrets)?;
+                facts.text.push_str(
+                    "No outcome of new work on this card is recorded. Do not invent one, and \
+                     do not repeat an earlier one.\n",
+                );
             }
         }
         Ok(facts)

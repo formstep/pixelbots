@@ -122,6 +122,58 @@ mod tests {
         );
     }
 
+    /// A card whose work ended before reports were kept has that outcome to
+    /// tell once it's done; one whose newest run was stopped has none.
+    #[test]
+    fn a_cards_work_from_before_reports_is_its_outcome() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..51] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 51).unwrap();
+        // Bare runs, without the channel and config they belong to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for card in 1..=3 {
+            conn.execute(
+                "INSERT INTO cards (number, project, column_key, rank, title, description, \
+                 priority, labels, blocked_by, version, created_by, created_at, updated_at) \
+                 VALUES (?1, 'app', 'review', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+                [card],
+            )
+            .unwrap();
+        }
+        let before = [
+            ("older", 1, "interactive", "completed", None),
+            ("newest", 1, "interactive", "failed", None),
+            ("step", 2, "workflow_step", "completed", Some("flow")),
+            ("ended", 3, "interactive", "completed", None),
+            ("stopped", 3, "interactive", "cancelled", None),
+            ("of a card that's gone", 9, "interactive", "completed", None),
+        ];
+        for (number, (id, card, mode, status, workflow)) in (1..).zip(before) {
+            conn.execute(
+                "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                     workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                     project, card, workflow_run)
+                 VALUES (?1, ?2, 'qa', 'app', ?3, 'system', ?4, 'none', ?1, 's', 1, 1, 1,
+                     'app', ?5, ?6)",
+                rusqlite::params![id, number, status, mode, card, workflow],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let mut kept = conn
+            .prepare("SELECT card, outcome FROM report_cards ORDER BY card")
+            .unwrap();
+        let kept = kept.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let kept: Vec<(i64, String)> = kept.collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(
+            kept,
+            [(1, "run:newest".into()), (2, "workflow:flow".into())]
+        );
+    }
+
     #[test]
     fn old_model_turn_steps_become_model_calls() {
         let dir = tempfile::tempdir().unwrap();

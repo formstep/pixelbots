@@ -84,6 +84,50 @@ async fn not_yet_invalidates_queued_and_running_reports_and_new_completion_can_r
     }
 }
 
+/// Reopened and closed by hand, a project is complete once more, but what
+/// its card's work came to was told already, by itself or in the first
+/// wrap-up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_reopened_and_closed_by_hand_repeats_no_earlier_outcome() {
+    for told_alone in [true, false] {
+        let d = Daemon::start([FakeTurn::text("The old outcome.")]).await;
+        let (client, mut notes) = d.watcher().await;
+        make_project(&client, "export", None).await;
+        create(&client, "export", "ready", Some("developer")).await;
+        let done = next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+        let reported = async |chat: &'static str, text: &'static str| {
+            d.fake.push([FakeTurn::text(text)]);
+            d.clock.sleep(Duration::from_secs(31));
+            eventually(text, async || {
+                let said = history(&client, chat).await;
+                said.iter().any(|m| m.text == text).then_some(())
+            })
+            .await;
+            asked(&d, d.fake.requests().len() - 1)
+        };
+        if told_alone {
+            let told = reported("all", "The export is built.").await;
+            assert!(told.contains("The old outcome."), "{told}");
+        }
+        resolve(&client, done.id, GrantScope::Once, None)
+            .await
+            .unwrap();
+        let first = reported("export", "The export is complete.").await;
+        assert_eq!(first.contains("The old outcome."), !told_alone, "{first}");
+
+        move_to(&client, 1, "review").await;
+        move_to(&client, 1, "done").await;
+        let again = reported("export", "The export is complete again.").await;
+        assert!(again.contains("No open cards remain."), "{again}");
+        assert!(!again.contains("The old outcome."), "{again}");
+        assert_eq!(
+            runs(&client).await.len(),
+            d.fake.requests().len(),
+            "no fresh work"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn automatic_follow_up_invalidates_an_earlier_outcome_before_and_during_reporting() {
     for during in [true, false] {

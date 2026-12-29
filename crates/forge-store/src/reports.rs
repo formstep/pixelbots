@@ -284,6 +284,8 @@ fn card_round(tx: &mut Tx<'_>, card: i64) -> Result<(i64, bool)> {
 
 /// Starting distinct work invalidates any earlier outcome, even without
 /// a Done transition. Workflow steps and resumed sessions aren't new work.
+/// So does reopening the card, which has no outcome then until work on it
+/// ends once more: closed by hand, it repeats none of an earlier round.
 pub(crate) fn work_started(tx: &mut Tx<'_>, card: i64) -> Result<()> {
     // Historical runs can outlive their card. They have no live work to
     // report and must not create a dangling report-card foreign key.
@@ -292,10 +294,38 @@ pub(crate) fn work_started(tx: &mut Tx<'_>, card: i64) -> Result<()> {
         [card],
     )?;
     tx.conn().execute(
-        "UPDATE report_cards SET round = round + 1, consumed = 0 WHERE card = ?1",
+        "UPDATE report_cards SET round = round + 1, consumed = 0, outcome = NULL WHERE card = ?1",
         [card],
     )?;
     Ok(())
+}
+
+/// The work on `card` in this round ended, as `source` says. It's kept
+/// beside the updates, which it may outlive: a wrap-up tells it later.
+pub(crate) fn came_out(tx: &mut Tx<'_>, card: i64, source: &str) -> Result<()> {
+    card_round(tx, card)?;
+    tx.conn().execute(
+        "UPDATE report_cards SET outcome = ?2 WHERE card = ?1",
+        params![card, source],
+    )?;
+    Ok(())
+}
+
+/// The run or workflow run whose outcome `item` is to tell: of a project
+/// that's complete, what its last card's work came to in this round, if
+/// any did.
+pub fn outcome(conn: &Connection, item: &Item) -> Result<Option<String>> {
+    if item.kind != Kind::ProjectDone {
+        return Ok(Some(item.source.clone()));
+    }
+    let outcome = conn
+        .query_row(
+            "SELECT outcome FROM report_cards WHERE card = ?1 AND round = ?2",
+            params![item.card, item.round],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(outcome.flatten())
 }
 
 fn consume(tx: &mut Tx<'_>, batch: i64) -> Result<()> {

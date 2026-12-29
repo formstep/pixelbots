@@ -3,7 +3,7 @@
 //! These hooks run with the change, never from a later snapshot. They keep
 //! source identities, not prose, and answer-only runs never feed reports.
 
-use super::{Kind, Of, record_of};
+use super::{Kind, Of, came_out, record_of};
 use crate::approvals::Approval;
 use crate::runs::Run;
 use crate::workflow_runs::{self, WorkflowRun};
@@ -70,6 +70,9 @@ fn known(tx: &mut Tx<'_>, kind: Kind, source: &str, of: Of) -> Result<()> {
         let Some(found) = cards::get(tx.conn(), number)? else {
             return Ok(());
         };
+        if matches!(kind, Kind::Finished | Kind::Failed) {
+            came_out(tx, number, source)?;
+        }
         if kind == Kind::Finished && found.column == Column::Done {
             return Ok(());
         }
@@ -346,6 +349,56 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    /// Each wrap-up tells the outcome of its own round: none for a card
+    /// closed by hand, and one that came as the card was done already.
+    #[tokio::test]
+    async fn a_wrap_up_tells_only_what_came_out_since_the_card_was_reopened() {
+        let (_dir, store) = store().await;
+        store
+            .write(100, |tx| {
+                let mut new = crate::cards::testing::new("Export", Column::InProgress, None);
+                crate::projects::make(
+                    tx,
+                    &crate::projects::NewProject {
+                        name: forge_core::Slug::new("export").unwrap(),
+                        about: String::new(),
+                        folder: None,
+                        columns: None,
+                        bots: Vec::new(),
+                    },
+                )?;
+                new.project = "export";
+                let card = cards::create(tx, &new, &forge_core::board::Who::You)?.number;
+                let move_to = |tx: &mut Tx<'_>, column| {
+                    let version = cards::get(tx.conn(), card)?.unwrap().version;
+                    cards::move_to(tx, card, version, column, cards::By::You)
+                };
+                let told = |conn: &Connection| -> Result<Option<String>> {
+                    let wrap_up = due(conn)?.remove(0).items.pop().unwrap();
+                    assert_eq!(wrap_up.kind, Kind::ProjectDone);
+                    reports::outcome(conn, &wrap_up)
+                };
+                on_card(tx, "first", card)?;
+                runs::set_status(tx, "first", RunStatus::Completed, None, None)?;
+                move_to(tx, Column::Done)?;
+                assert_eq!(told(tx.conn())?.as_deref(), Some("run:first"));
+
+                move_to(tx, Column::Review)?;
+                move_to(tx, Column::Done)?;
+                assert_eq!(told(tx.conn())?, None, "closed by hand");
+
+                move_to(tx, Column::InProgress)?;
+                on_card(tx, "second", card)?;
+                move_to(tx, Column::Done)?;
+                assert_eq!(told(tx.conn())?, None, "it hasn't ended");
+                runs::set_status(tx, "second", RunStatus::Completed, None, None)?;
+                assert_eq!(told(tx.conn())?.as_deref(), Some("run:second"));
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
