@@ -944,8 +944,14 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE memories ADD COLUMN project TEXT;
     ",
+    // 54: a note a card's run left the lead waits for a run of the lead's own
+    // that passes it on (ADR 52). Those from before are given to the lead's
+    // next run as they were to be, so an upgrade starts nothing.
+    r"
+    ALTER TABLE notes ADD COLUMN finding INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 53;
+pub const SCHEMA_VERSION: u32 = 54;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

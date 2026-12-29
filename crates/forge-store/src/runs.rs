@@ -83,8 +83,20 @@ impl Run {
     }
 
     /// Whether it's the lead's optional report ([`StartedBy::Report`]): a
-    /// roll call that no message of yours called.
+    /// roll call that no message of yours called and no run led to.
     pub fn is_report(&self) -> bool {
+        self.unasked() && self.parent_id.is_none()
+    }
+
+    /// Whether it's the lead's that passes on what another run found out
+    /// ([`StartedBy::Findings`]), its parent.
+    pub fn passes_findings_on(&self) -> bool {
+        self.unasked() && self.parent_id.is_some()
+    }
+
+    /// Whether it's a roll call that no message of yours called: one of the
+    /// two above.
+    pub fn unasked(&self) -> bool {
         self.mode == RunMode::RollCall && self.trigger_message.is_none()
     }
 }
@@ -456,13 +468,13 @@ pub fn session_got_going(tx: &mut Tx<'_>, id: &str, session: &str) -> Result<()>
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::steps::NewStep;
     use crate::testing::store;
     use forge_core::run::StepKind;
 
-    pub(super) fn new_run(id: &str) -> NewRun<'_> {
+    pub(crate) fn new_run(id: &str) -> NewRun<'_> {
         NewRun {
             id,
             bot: "developer",

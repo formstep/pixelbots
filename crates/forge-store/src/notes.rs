@@ -5,6 +5,10 @@
 //! note is `sent` again, for the run after. Each step is an event, so the
 //! log shows its trail. A note from a run that had read untrusted content
 //! is `tainted`. Texts are checked before they come here.
+//!
+//! One a card's run left the lead is a finding ([`findings`]).
+
+pub mod findings;
 
 use crate::{Result, Tx};
 use rusqlite::{Connection, Row, params};
@@ -24,6 +28,11 @@ pub struct Note {
     pub body: String,
     /// The number of the run that left it.
     pub from_run: Option<i64>,
+    /// The project of that run.
+    pub project: Option<String>,
+    /// Whose finding it passes on, if that run was the lead's that did
+    /// ([`crate::runs::Run::passes_findings_on`]).
+    pub found_by: Option<String>,
     pub tainted: bool,
     pub status: String,
 }
@@ -42,8 +51,11 @@ pub struct NewNote<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Full;
 
-const COLUMNS: &str = "n.id, n.from_bot, n.to_bot, n.body, r.number, n.tainted, n.status";
-const FROM: &str = "notes n LEFT JOIN runs r ON r.id = n.origin_run_id";
+const COLUMNS: &str =
+    "n.id, n.from_bot, n.to_bot, n.body, r.number, n.tainted, n.status, r.project, f.bot";
+/// `r` is the run that left it, and `f` the one whose finding that passed on.
+const FROM: &str = "notes n LEFT JOIN runs r ON r.id = n.origin_run_id
+    LEFT JOIN runs f ON f.id = r.parent_id AND r.mode = 'roll_call'";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Note> {
     Ok(Note {
@@ -54,6 +66,8 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Note> {
         from_run: r.get(4)?,
         tainted: r.get(5)?,
         status: r.get(6)?,
+        project: r.get(7)?,
+        found_by: r.get(8)?,
     })
 }
 
@@ -120,11 +134,14 @@ pub fn waiting_by_bot(conn: &Connection) -> Result<Vec<(String, u32)>> {
 }
 
 /// The notes waiting for `bot` that its next run is given: oldest first,
-/// at most [`PER_RUN`]. Read them in the transaction that [`deliver`]s
-/// them, so two runs are never given one note.
+/// at most [`PER_RUN`], and none that waits to be passed on.
+///
+/// Read them in the transaction that [`deliver`]s them, so two runs are
+/// never given one note.
 pub fn for_run(conn: &Connection, bot: &str) -> Result<Vec<Note>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM {FROM} WHERE n.to_bot = ?1 AND n.status = 'sent'
+             AND n.finding = 0
          ORDER BY n.id LIMIT ?2"
     ))?;
     let rows = st.query_map(params![bot, PER_RUN], from_row)?;
@@ -146,7 +163,7 @@ pub fn deliver(tx: &mut Tx<'_>, found: &[Note], run_id: &str, run: i64) -> Resul
 
 /// A run has ended: the notes delivered into it are applied if it
 /// completed (`note.applied`), else sent again for the bot's next run
-/// (`note.returned`).
+/// (`note.returned`), a finding too: it's tried to be passed on once.
 pub fn run_ended(tx: &mut Tx<'_>, run_id: &str, run: i64, completed: bool) -> Result<()> {
     let delivered: Vec<Note> = {
         let mut st = tx.conn().prepare_cached(&format!(
@@ -166,7 +183,8 @@ pub fn run_ended(tx: &mut Tx<'_>, run_id: &str, run: i64, completed: bool) -> Re
             tx.event("note.applied", &subject(n.id), data(n, Some(run)))?;
         } else {
             tx.conn().execute(
-                "UPDATE notes SET status = 'sent', delivered_run_id = NULL WHERE id = ?1",
+                "UPDATE notes SET status = 'sent', delivered_run_id = NULL, finding = 0
+                 WHERE id = ?1",
                 [n.id],
             )?;
             tx.event("note.returned", &subject(n.id), data(n, Some(run)))?;

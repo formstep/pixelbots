@@ -75,8 +75,9 @@ pub fn recalled(found: &[Memory], secrets: &Redactor) -> Option<Recalled> {
 }
 
 /// The notes other bots left a bot (spec §5.5), as its next run is given
-/// them: each fenced as a bot's words, with who left it and without the
-/// secrets known now; and whether one was left after reading untrusted
+/// them: each fenced as a bot's words, with who left it, in which project
+/// and whose finding it passes on, by what Forge knows and not the bot's
+/// word, and without the secrets known now; and whether one was left after reading untrusted
 /// content, which taints the run given it (§16.1). `None` if there are
 /// none.
 pub fn notes_given(notes: &[Note], secrets: &Redactor) -> Option<(String, bool)> {
@@ -92,6 +93,12 @@ pub fn notes_given(notes: &[Note], secrets: &Redactor) -> Option<(String, bool)>
         let _ = write!(text, "\n\nNote {} from {}", n.id, n.from_bot);
         if let Some(run) = n.from_run {
             let _ = write!(text, ", left in its run #{run}");
+        }
+        if let Some(project) = &n.project {
+            let _ = write!(text, ", from {project}");
+        }
+        if let Some(bot) = &n.found_by {
+            let _ = write!(text, ", passing on what {bot} found out there");
         }
         if n.tainted {
             text.push_str(
@@ -280,6 +287,8 @@ mod tests {
             to_bot: "qa".into(),
             body: body.into(),
             from_run: Some(4),
+            project: None,
+            found_by: None,
             tainted,
             status: "sent".into(),
         };
@@ -301,5 +310,22 @@ mod tests {
         assert!(text.contains("Note 2 from domain-expert, left in its run #4 (! left after"));
         let (_, plain) = notes_given(&[left(3, "Fine.", false)], &none).expect("a note");
         assert!(!plain);
+        // One of the lead's that passes a finding on says whose, and from
+        // where; its mark stands beside that.
+        let passed_on = Note {
+            from_bot: "lead".into(),
+            project: Some("csv-export".into()),
+            found_by: Some("developer".into()),
+            ..left(4, "Exports need semicolons.", true)
+        };
+        let (text, tainted) = notes_given(&[passed_on], &none).expect("a note");
+        assert!(tainted);
+        assert!(
+            text.contains(
+                "Note 4 from lead, left in its run #4, from csv-export, passing on what \
+                 developer found out there (! left after reading"
+            ),
+            "{text}"
+        );
     }
 }
