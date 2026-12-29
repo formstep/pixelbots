@@ -66,6 +66,20 @@ async fn a_retried_step_is_no_failure_and_each_rounds_failure_is_reported_once()
     let told = asked(&d, d.fake.requests().len() - 1);
     assert!(told.contains("the second fault"), "why it failed: {told}");
     assert!(!told.contains("the first fault"), "{told}");
+
+    // Its tokens are used up: resumed, it pauses again before any attempt.
+    let store = d.store();
+    let used_up = store.write(d.clock.now_ms(), |tx| {
+        let sql = "UPDATE workflow_runs SET budget_tokens = 0";
+        Ok(tx.conn().execute(sql, [])?)
+    });
+    used_up.await.expect("no tokens left");
+    control(&client, method::WORKFLOW_RESUME, n).await;
+    until(&client, n, WorkflowStatus::Paused).await;
+    reported(&d, &client, "The build has no tokens left.").await;
+    let told = asked(&d, d.fake.requests().len() - 1);
+    assert!(told.contains("all of its 0"), "why it's held up: {told}");
+    assert!(!told.contains("the second fault"), "it's over: {told}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

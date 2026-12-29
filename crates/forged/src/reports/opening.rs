@@ -151,9 +151,8 @@ impl Facts {
                 flow.error.as_deref().unwrap_or("Workflow completed."),
                 secrets,
             );
-            let attempts = workflow_runs::attempts(conn, id)?;
-            let last = attempts.iter().rev().find_map(|a| a.run_id.as_deref());
-            if let Some(run) = last.map(|id| runs::get(conn, id)).transpose()?.flatten() {
+            let last = workflow_runs::last_word(conn, &flow)?;
+            if let Some(run) = last.map(|id| runs::get(conn, &id)).transpose()?.flatten() {
                 self.run(conn, &run, secrets)?;
             }
         }

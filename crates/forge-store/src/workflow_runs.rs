@@ -67,6 +67,15 @@ pub fn failed(conn: &Connection, run: &WorkflowRun) -> Result<bool> {
     }
 }
 
+/// The bot's run whose words say how `run` stands: its newest step's that
+/// was tried in this round, or that passed in any. What failed or was
+/// stopped before you resumed it is over.
+pub fn last_word(conn: &Connection, run: &WorkflowRun) -> Result<Option<String>> {
+    let stands = |a: &Attempt| a.round == run.round || a.status == AttemptStatus::Passed;
+    let tried = attempts(conn, &run.id)?.into_iter().rev();
+    Ok(tried.filter(stands).find_map(|a| a.run_id))
+}
+
 /// A workflow run to start.
 #[derive(Debug, Clone, Copy)]
 pub struct NewWorkflowRun<'a> {
