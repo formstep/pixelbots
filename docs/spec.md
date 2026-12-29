@@ -274,8 +274,8 @@ There are three places to write in: the factory's chat, a project's chat and a c
 - **`factory_overview`** gives the lead the whole of it, or one part (`board`, `runs`, `waiting`, `next`), as it is then. It changes nothing and asks nothing, so a roll call and an answer to another bot may use it too. It's offered to the lead alone, and refused to any other bot that calls it, whatever its rules say.
 - **What it's told to do with it,** by Forge, after its own instructions: answer you first, in a few sentences, from the overview; ask at most two bots where only they know, and answer in its own words; say whom to ask where it's one bot's work, or make the card if you asked for the work; never guess, but say what it doesn't know and who does; and save what you decide and prefer as a memory, never how things stand.
 
-**The lead's unasked reports** (ADR 62, card #153; configuration and durable batches built,
-report-run integration not yet built).
+**The lead's unasked reports** (ADR 62, card #153; configuration, durable batches and transactional
+change capture built; report-run integration not yet built).
 When your word puts the last open card in Done, the project's chat gets one wrap-up: what came out
 of it, what's left and where to look. Ready, In progress and Review count as open; Backlog does not.
 Never a wrap-up for the main project. Your yes to "done?", your board move and a bot's move for your

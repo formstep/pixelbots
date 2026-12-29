@@ -332,6 +332,7 @@ pub fn set_status(
     if to.is_terminal() {
         crate::approvals::expire_for_run(tx, id)?;
         crate::notes::run_ended(tx, id, run.number, to == RunStatus::Completed)?;
+        crate::reports::changes::run(tx, &run)?;
     }
     Ok(run)
 }

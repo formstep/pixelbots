@@ -288,7 +288,11 @@ pub fn set_status(
     let subject = format!("workflow:{}", run.number);
     let data = json!({ "workflow": run.workflow, "run": run.number, "error": error });
     tx.event(&format!("workflow.{status}"), &subject, data)?;
-    get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))
+    let after = get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))?;
+    if run.status != after.status {
+        crate::reports::changes::workflow(tx, &after)?;
+    }
+    Ok(after)
 }
 
 const ATTEMPT_COLUMNS: &str =

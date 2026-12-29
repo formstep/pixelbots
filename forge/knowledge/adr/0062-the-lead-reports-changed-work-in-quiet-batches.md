@@ -1,7 +1,8 @@
 # 62. The lead reports changed work in quiet batches
 
-Status: accepted for card #153. Configuration and durable batching/start accounting are built;
-report-run integration and end-to-end safety scenarios are not yet built.
+Status: accepted for card #153. Configuration, durable batching/start accounting and transactional
+capture of finished work, failures and new asks are built. Report-run integration and end-to-end
+safety scenarios are not yet built.
 
 ## Context
 

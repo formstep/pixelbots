@@ -6,6 +6,7 @@
 //! No model text, picture path or URL is stored here. Starting the read-only
 //! runs and writing their prose belong to the daemon.
 
+pub(crate) mod changes;
 mod starts;
 pub use starts::{for_run, queue, skip, start, started_today};
 
