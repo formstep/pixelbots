@@ -187,6 +187,27 @@ impl Redactor {
         matches!(self.redact(text), Cow::Owned(_))
     }
 
+    /// Whether `text`, a sentence whose Markdown was read, holds a secret
+    /// that [`Self::redact`] may not know, as marks or blanks stand in it:
+    /// `tok-**4f9a**`, or one over two lines. There's no saying which
+    /// letters are the secret's, so all of the sentence is to be hidden.
+    ///
+    /// Known values are compared without marks and blanks on both sides, as
+    /// a mark may be a letter of theirs. A key is known by its underscore,
+    /// so for its shape those stay, and two words are read as one.
+    pub fn holds_marked_secret(&self, text: &str) -> bool {
+        let tight = |s: &str| s.replace(|c: char| is_mark(c) || c.is_whitespace(), "");
+        let told = tight(text);
+        let mut known = self.literals.iter().map(|value| tight(value));
+        if known.any(|value| !value.is_empty() && told.contains(&value)) {
+            return true;
+        }
+        let bare = text.replace(|c| c != '_' && is_mark(c), "");
+        let words: Vec<&str> = bare.split_whitespace().collect();
+        let is_split = |pair: &[&str]| !shape_spans(&pair.concat()).is_empty();
+        self.holds_secret(text) || self.holds_secret(&bare) || words.windows(2).any(is_split)
+    }
+
     /// The text with every known value and key-shaped token replaced by
     /// [`MARK`]. Borrows when nothing was found. No line end is lost, so a
     /// line keeps its number.
@@ -375,6 +396,11 @@ fn starts(hay: &[u8], needle: &[u8]) -> Vec<usize> {
         }
     }
     found
+}
+
+/// What marks words up in Markdown, or keeps a mark as it's written.
+fn is_mark(c: char) -> bool {
+    matches!(c, '*' | '_' | '~' | '`' | '\\')
 }
 
 /// What [`Redactor::across`] reads a line and a value without.

@@ -628,16 +628,23 @@ async fn no_secret_is_told() {
     assert_eq!(told.matches("[redacted]").count(), 8, "{told}");
 }
 
-/// Marks that stay in a sentence, as those that mark nothing up do, don't
-/// keep a secret from being known.
+/// Marks that stay in a sentence, as those that mark nothing up do, and a
+/// line's end don't keep a secret from being known. Which letters are its
+/// own can't be said, so nothing of the sentence is told.
 #[tokio::test]
-async fn a_secret_with_marks_in_it_isnt_told() {
+async fn a_sentence_with_a_secret_in_marks_or_over_lines_isnt_told() {
     let replies = [
         "The key is tok-**4f9a**2c7e1b, as you said.",
+        "The key is tok-__4f9a__2c7e1b, as you said.",
         "The key is tok-~~4f9a~~2c7e1b, as you said.",
         "The key is tok-`4f9a2c7e1b, as you said.",
         r"The key is tok-\4f9a2c7e1b, as you said.",
         "Yes.\nThe key is **tok-4f9a**2c7e1b, as you said.",
+        "The key is tok-4f9a\n2c7e1b, as you said.",
+        "tok-4f9a\n\n2c7e1b",
+        "~~The key is tok-**4f9a**2c7e1b.~~ It's gone.",
+        // One with a mark of its own.
+        "The key is pass***4f9a***2c7e, as you said.",
     ];
     let scene = scene(&[]).await;
     scene
@@ -649,8 +656,10 @@ async fn a_secret_with_marks_in_it_isnt_told() {
         })
         .await;
     let told = scene.told(Shown::Whole).await;
-    assert!(!told.contains("4f9a"), "{told}");
-    let hidden = told.matches("The key is [redacted], as you said.").count();
+    for part in ["4f9a", "2c7e", "The key", "~~"] {
+        assert!(!told.contains(part), "{told}");
+    }
+    let hidden = told.matches(" said: [redacted]\n").count();
     assert_eq!(hidden, replies.len(), "{told}");
 }
 

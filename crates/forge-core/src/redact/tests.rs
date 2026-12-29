@@ -25,6 +25,83 @@ fn a_value_is_found_across_tokens() {
     assert_eq!(across(&["./x", "abc", "def", ";", "ls"]), []);
 }
 
+/// Bold, struck, code or over two lines, a value is one all the same,
+/// also where a mark is a letter of its own.
+#[test]
+fn marks_and_blanks_in_a_secret_dont_hide_it() {
+    let r = Redactor::new(
+        [
+            "tok-4f9a2c7e1b",
+            "star*4f9a2c7e",
+            "line_4f9a2c7e",
+            "wave~4f9a2c7e",
+            "tick`4f9a2c7e",
+            r"back\4f9a2c7e",
+            "two words 4f9a",
+        ]
+        .map(String::from),
+    )
+    .and_found(["found-4f9a2c".to_string()]);
+    for text in [
+        "tok-4f9a2c7e1b",
+        "It's tok-**4f9a**2c7e1b.",
+        "It's tok-__4f9a__2c7e1b.",
+        "It's tok-~~4f9a~~2c7e1b.",
+        "It's tok-`4f9a`2c7e1b.",
+        r"It's tok-\4f9a2c7e1b.",
+        "It's tok-4f9a 2c7e1b.",
+        "It's tok-4f9a\n  2c7e1b.",
+        "~~It's tok-**4f9a**2c7e1b.~~",
+        "It's star***4f9a**2c7e.",
+        "It's star4f9a2c7e.",
+        "It's line___4f9a__2c7e.",
+        "It's wave~**4f9a**2c7e.",
+        "It's tick`**4f9a**2c7e.",
+        r"It's back\**4f9a**2c7e.",
+        "It's two **words**\n4f9a.",
+        "It's found-**4f9a**2c.",
+    ] {
+        assert!(r.holds_marked_secret(text), "{text:?}");
+    }
+    for text in [
+        "",
+        "** __ ~~",
+        "It's tok-4f9a.",
+        "**All** `good`, 4f9a2c7e.",
+    ] {
+        assert!(!r.holds_marked_secret(text), "{text:?}");
+    }
+}
+
+/// `ghp_` is known by its underscore, so a key is looked for with those.
+#[test]
+fn marks_and_a_line_end_in_a_key_dont_hide_it() {
+    let (half, rest) = ("a1B2".repeat(5), "c3D4".repeat(5));
+    for text in [
+        format!("It's ghp_{half}{rest}."),
+        format!("It's ghp_**{half}**{rest}."),
+        format!("It's ghp_~~{half}~~{rest}."),
+        format!("It's ghp_`{half}`{rest}."),
+        format!(r"It's ghp_{half}\{rest}."),
+        format!("It's ghp_{half}\n{rest}."),
+        format!("It's ghp_{half} **{rest}**."),
+    ] {
+        assert!(none().holds_marked_secret(&text), "{text:?}");
+    }
+    for text in ["ghp_ is how one **starts**.", "sk-learn is a `library`."] {
+        assert!(!none().holds_marked_secret(text), "{text:?}");
+    }
+}
+
+/// Without its marks and blanks nothing is left of it, and nothing is in
+/// every text.
+#[test]
+fn a_value_of_marks_alone_is_in_no_text() {
+    let r = Redactor::new(["********".to_string(), "__ ~~ `` __".to_string()]);
+    assert!(!r.holds_marked_secret("It works."));
+    assert!(r.holds_marked_secret("It's ********."));
+}
+
 /// A value takes away no word beside it, and not the space between two.
 #[test]
 fn words_hide_only_their_own_secrets() {
