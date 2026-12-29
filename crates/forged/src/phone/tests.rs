@@ -733,7 +733,12 @@ async fn a_phone_that_cant_be_removed_is_shut_out_and_tried_again() {
     let phone = asking.wait().await.unwrap();
     mac.may_write(false);
     mac.later(30);
-    phone.connect().await.unwrap_err();
+    // The relay has its door no more, whatever forged would say to it.
+    let shut_out = async || match phone.connect().await.unwrap_err() {
+        PhoneError::Link(LinkError::Closed(Why::Door)) => Some(()),
+        _ => None,
+    };
+    soon(shut_out).await;
     assert_eq!(mac.numbers(), [(1, false)]);
     assert!(!yes.is_finished(), "it isn't said before it's done");
     let refused = why(mac.start().await.map(|started| started.id));
