@@ -396,16 +396,57 @@ async fn a_file_with_nothing_marked_isnt_solved_until_its_decided() {
     }
 }
 
+fn writes(text: &'static str) -> impl FnOnce(&Repo) {
+    move |repo| {
+        repo.write("a.txt", text);
+        repo.git(&["add", "a.txt"]);
+    }
+}
+
+#[tokio::test]
+async fn a_retry_needs_the_original_merge_and_no_other_edits() {
+    let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
+    let open = [marked("a.txt")];
+    repo.write("build.log", "ignored\n");
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(true));
+    repo.write("b.txt", "mine\n");
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(false));
+    repo.write("b.txt", "one\n");
+    repo.git(&["update-ref", "-d", "AUTO_MERGE"]);
+    let why = untouched(&repo.at, &env, &open).await.expect_err("no tree");
+    assert!(why.contains("AUTO_MERGE"), "{why}");
+}
+
+#[tokio::test]
+async fn a_retry_keeps_even_line_ending_edits_inside_a_conflict() {
+    let base = [(".gitattributes", "*.txt text eol=lf\n")];
+    let (repo, env) = merging_main(&base, writes("card\n"), writes("main\n")).await;
+    let marks = repo.read("a.txt");
+    assert!(marks.contains("<<<<<<<"));
+    let open = [marked("a.txt")];
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(true));
+    repo.write("a.txt", &marks.replace('\n', "\r\n"));
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(false));
+}
+
+#[tokio::test]
+async fn a_retry_stops_if_the_marks_are_in_a_file_too_long_to_compare() {
+    let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
+    let mut marks = repo.read("a.txt");
+    marks.push_str(&"x".repeat(usize::try_from(MOST_READ).expect("size")));
+    repo.write("a.txt", &marks);
+    let open = unsolved(&repo.at, &env).await.expect("found the marks");
+    assert_eq!(open, [marked("a.txt")]);
+    assert_eq!(
+        untouched(&repo.at, &env, &open).await,
+        Err(format!("a.txt is longer than {MOST_READ_MIB} MiB"))
+    );
+}
+
 /// A text file is solved with one side's version too: the merge left it
 /// marked, so somebody chose that.
 #[tokio::test]
 async fn a_marked_file_made_one_sides_is_solved() {
-    let writes = |text: &'static str| {
-        move |repo: &Repo| {
-            repo.write("a.txt", text);
-            repo.git(&["add", "a.txt"]);
-        }
-    };
     let (repo, env) = merging_main(&[], writes("the card's\n"), writes("main's\n")).await;
     for solved in ["the card's\n", "main's\n"] {
         repo.write("a.txt", solved);
@@ -541,12 +582,6 @@ async fn marks_of_this_merge_are_seen_at_any_length() {
 /// What Git can't say the length of isn't solved, whatever is in it.
 #[tokio::test]
 async fn a_file_whose_marks_have_no_known_length_isnt_solved() {
-    let writes = |text: &'static str| {
-        move |repo: &Repo| {
-            repo.write("a.txt", text);
-            repo.git(&["add", "a.txt"]);
-        }
-    };
     let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
     repo.write("a.txt", "both\n");
     for value in ["12abc", "long", "99999999999"] {

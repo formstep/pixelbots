@@ -451,10 +451,9 @@ impl Coming<'_> {
         let unsolved = merging::unsolved(top, &env).await?;
         let mut files = files.clone();
         files.sort();
-        let untouched = |(file, left): (&String, &Unsolved)| {
-            matches!(left.why, Unsure::Marked | Unsure::Undecided(_)) && left.path == *file
-        };
-        if files.len() != unsolved.len() || !files.iter().zip(&unsolved).all(untouched) {
+        if files.iter().ne(unsolved.iter().map(|file| &file.path))
+            || !merging::untouched(top, &env, &unsolved).await?
+        {
             return Ok(());
         }
         step::restore(top, &env, &copy.tip).await
