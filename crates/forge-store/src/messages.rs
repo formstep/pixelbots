@@ -2,7 +2,9 @@
 
 mod on_card;
 
-pub use on_card::{CardReply, bots_since, said_on_card, told_of_card, visit_card, visit_card_since, yours_since};
+pub use on_card::{
+    CardReply, said_on_card, told_of_card, visit_card, visit_card_since, yours_since,
+};
 
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;

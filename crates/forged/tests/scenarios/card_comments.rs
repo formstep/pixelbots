@@ -234,7 +234,8 @@ async fn another_card_and_invalid_or_invisible_parts_disclose_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_run_cannot_read_a_card_even_when_its_arguments_name_one() {
-    let (mut d, _dir) = Daemon::start_in_app([read(1, 1), FakeTurn::text("Refused.")], |_| {}).await;
+    let (mut d, _dir) =
+        Daemon::start_in_app([read(1, 1), FakeTurn::text("Refused.")], |_| {}).await;
     let client = d.client().await;
     export(&client).await;
     drop(client);
@@ -475,45 +476,45 @@ async fn reading_an_omitted_tainted_comment_marks_the_run_with_its_source() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_exact_unicode_page_has_no_empty_next_part() {
     for length in [31_999, 32_000] {
-    let (mut d, _dir) =
-        Daemon::start_in_app([read(1, 1), read(1, 2), FakeTurn::text("Read.")], |_| {}).await;
-    let client = d.client().await;
-    let card = export(&client).await;
-    drop(client);
-    d.stop().await;
-    let label = "Written by the bot `qa`:\n";
-    let report = "ä".repeat(length - label.chars().count());
-    comment(
-        &d,
-        "exact",
-        "#1",
-        "qa",
-        &report,
-        forge_core::chat::Visibility::All,
-        false,
-    )
-    .await;
-    d.restart().await;
-    let (client, mut notes) = d.watcher().await;
-    ready(&client, &card).await;
-    event(&mut notes, "run.completed", "run:1").await;
-    let requests = d.fake.requests();
-    let outputs: Vec<_> = requests
-        .last()
-        .expect("final")
-        .messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .collect();
-    assert!(outputs[0].content.contains("part 1 of 1"));
-    assert!(outputs[0].content.contains(&report));
-    assert!(!outputs[0].content.contains("Read the next part"));
-    assert!(outputs[1].content.contains("aren't available"));
-    // The shortened foreign-bot report names the recovery call too.
-    assert!(requests[0].messages.iter().any(|m| {
-        m.content
-            .contains("Read the rest with read_card_comments({\"card\":1,\"part\":1})")
-    }));
+        let (mut d, _dir) =
+            Daemon::start_in_app([read(1, 1), read(1, 2), FakeTurn::text("Read.")], |_| {}).await;
+        let client = d.client().await;
+        let card = export(&client).await;
+        drop(client);
+        d.stop().await;
+        let label = "Written by the bot `qa`:\n";
+        let report = "ä".repeat(length - label.chars().count());
+        comment(
+            &d,
+            "exact",
+            "#1",
+            "qa",
+            &report,
+            forge_core::chat::Visibility::All,
+            false,
+        )
+        .await;
+        d.restart().await;
+        let (client, mut notes) = d.watcher().await;
+        ready(&client, &card).await;
+        event(&mut notes, "run.completed", "run:1").await;
+        let requests = d.fake.requests();
+        let outputs: Vec<_> = requests
+            .last()
+            .expect("final")
+            .messages
+            .iter()
+            .filter(|m| m.role == Role::Tool)
+            .collect();
+        assert!(outputs[0].content.contains("part 1 of 1"));
+        assert!(outputs[0].content.contains(&report));
+        assert!(!outputs[0].content.contains("Read the next part"));
+        assert!(outputs[1].content.contains("aren't available"));
+        // The shortened foreign-bot report names the recovery call too.
+        assert!(requests[0].messages.iter().any(|m| {
+            m.content
+                .contains("Read the rest with read_card_comments({\"card\":1,\"part\":1})")
+        }));
     }
 }
 

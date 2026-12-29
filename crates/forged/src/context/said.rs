@@ -14,18 +14,26 @@ use forge_store::messages::{self, CardReply, Message};
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
 use std::collections::HashSet;
-use std::fmt::Write as _;
 
-/// The most characters given: as many as your longest message has. The
-/// oldest are left out for the newer.
+/// The most characters given besides the bot's own last words: as many as
+/// your longest message has. The oldest are left out for the newer.
+///
+/// It counts what the run reads, once secrets are hidden: the heading, who
+/// said each and what stands between them too.
 const MOST: usize = 100_000;
 
 /// The most characters of what a bot said at once.
 const BOT_CHARS: usize = 10_000;
 
-/// The last thing this bot wrote is reserved separately from the ordinary
-/// history budget. Both bounds count redacted Unicode scalar values.
+/// The most characters of the last thing the run's own bot said, which has
+/// this room to itself.
 const OWN_CHARS: usize = 100_000;
+
+/// What stands between two things said.
+const BETWEEN: &str = "\n\n";
+
+/// What a text that was cut ends with.
+const CUT: &str = " […]";
 
 /// What was said on a card, for a run to read.
 #[derive(Debug, Default)]
@@ -36,9 +44,9 @@ pub struct Said {
     pub sources: Vec<String>,
 }
 
-/// What's said on card `number` to a run that works on it. `asked` is your
-/// message that starts the run, which is never left out. The runs of the
-/// workflow run `within` don't count as earlier: its step is told what it
+/// What's said on card `number` to a run of `bot` that works on it. `asked`
+/// is your message that starts the run, which is never left out. The runs of
+/// the workflow run `within` don't count as earlier: its step is told what it
 /// needs of them.
 pub fn on_card(
     conn: &Connection,
@@ -53,31 +61,21 @@ pub fn on_card(
         told.push((message, reply));
         Ok(())
     })?;
+    let replies = told.iter().filter(|(m, _)| m.reply.is_some());
+    let spoke: HashSet<_> = replies.filter_map(|(m, _)| m.run_id.as_deref()).collect();
     let of_step = |run: &Run| within.is_some() && run.workflow_run.as_deref() == within;
-    let spoke: HashSet<_> = told.iter().filter(|(m, _)| m.reply.is_some())
-        .filter_map(|(m, _)| m.run_id.as_deref()).collect();
     let mut silent = runs::of_card(conn, number)?;
-    silent.retain(|run| run.status.is_terminal() && !of_step(run) && !spoke.contains(run.id.as_str()));
-    let mut silent = silent.iter().peekable();
-    let own = told
-        .iter()
-        .rev()
-        .find(|(message, _)| message.author_kind == "bot" && message.author == bot)
-        .map(|(message, _)| message.id.as_str());
-    let intro = "What was said on the card, oldest first";
-    let envelope = prefix(intro, told.len() + silent.len(), number).chars().count();
-    let mut parts = Vec::new();
-    for (message, reply) in &told {
-        let before = |run: &&Run| run.finished_at_ms <= Some(message.ts_ms);
-        while let Some(run) = silent.next_if(before) {
-            parts.push(Part::silent(run));
-        }
-        parts.push(Part::said(
-            reply.as_ref(), message, own, asked, envelope, number, secrets,
-        ));
-    }
-    parts.extend(silent.map(Part::silent));
-    Ok(Said::bounded(intro, parts, number))
+    silent.retain(|run| {
+        run.status.is_terminal() && !of_step(run) && !spoke.contains(run.id.as_str())
+    });
+    let telling = Telling {
+        intro: "What was said on the card, oldest first",
+        number,
+        bot,
+        asked,
+        secrets,
+    };
+    Ok(telling.of(&told, &silent))
 }
 
 /// What bots said on card `number` since `run` was queued: it waited for one
@@ -90,115 +88,169 @@ pub fn by_bots_since(
     secrets: &Redactor,
 ) -> Result<Said, StoreError> {
     let mut since = Vec::new();
-    messages::visit_card_since(conn, number, &format!("run:{}", run.number), |message, reply| {
+    let queued = format!("run:{}", run.number);
+    messages::visit_card_since(conn, number, &queued, |message, reply| {
         since.push((message, reply));
         Ok(())
     })?;
-    let own = since.iter().rev()
-        .find(|(m, _)| m.author_kind == "bot" && m.author == run.bot)
-        .map(|(m, _)| m.id.as_str());
-    let intro = "From Forge: bots said this on the card since, oldest first";
-    let envelope = prefix(intro, since.len(), number).chars().count();
-    let parts = since.iter().map(|(message, reply)| {
-        Part::said(reply.as_ref(), message, own, None, envelope, number, secrets)
-    }).collect();
-    Ok(Said::bounded(intro, parts, number))
+    let telling = Telling {
+        intro: "From Forge: bots said this on the card since, oldest first",
+        number,
+        bot: &run.bot,
+        asked: None,
+        secrets,
+    };
+    Ok(telling.of(&since, &[]))
 }
 
-/// That the `left_out` oldest aren't given, if any.
-fn without(left_out: usize) -> String {
-    match left_out {
-        0 => String::new(),
-        1 => ", without the oldest, which is too much to give you".into(),
-        n => format!(", without the {n} oldest, which are too much to give you"),
-    }
+/// How a run of `bot` is told what was said on card `number`: what a run
+/// starts from and what a waiting one catches up on are held to the same
+/// bounds here.
+struct Telling<'a> {
+    intro: &'static str,
+    number: i64,
+    bot: &'a str,
+    asked: Option<&'a str>,
+    secrets: &'a Redactor,
 }
 
-/// The envelope too is charged to the ordinary budget, never outside it.
-fn prefix(intro: &str, left_out: usize, number: i64) -> String {
-    let mut text = format!("{intro}{}:", without(left_out));
-    if left_out > 0 {
-        let _ = write!(text, "\nRead the omitted comments with {}.", hint(number, 1));
-    }
-    text
-}
-
-impl Said {
-    /// Both initial and queued history use the same post-redaction budget.
-    /// Reserve the latest own report's rendered size, including its separator;
-    /// charge everything else (heading, notices and separators too) to MOST.
-    fn bounded(intro: &str, mut parts: Vec<Part<'_>>, number: i64) -> Self {
-        if parts.is_empty() {
-            return Self::default();
+impl Telling<'_> {
+    /// `told`, each with the run it's the last reply of, and the runs that
+    /// were `silent`, in the order they came.
+    fn of(&self, told: &[(Message, Option<CardReply>)], silent: &[Run]) -> Said {
+        let room = self.room(told.len() + silent.len());
+        let mut newest = told.iter().rev().map(|(message, _)| message);
+        let own = newest.find(|m| m.author_kind == "bot" && m.author == self.bot);
+        let own = own.map(|m| m.id.as_str());
+        let mut silent = silent.iter().peekable();
+        let mut parts = Vec::new();
+        for (message, reply) in told {
+            let before = |run: &&Run| run.finished_at_ms <= Some(message.ts_ms);
+            while let Some(run) = silent.next_if(before) {
+                parts.push(Part::silent(run));
+            }
+            let id = Some(message.id.as_str());
+            let stays = match id {
+                id if id == own => Stays::Own,
+                id if id == self.asked => Stays::Asked,
+                _ => Stays::IfRoom,
+            };
+            parts.push(self.part(message, reply.as_ref(), stays, room));
         }
-        let reserved: usize = parts.iter().filter(|p| p.reserved).map(Part::chars).sum();
-        // This envelope is at least as large as any final omission notice.
-        let envelope = prefix(intro, parts.len(), number).chars().count();
-        let left_out = leave_out(&mut parts, MOST + reserved - envelope);
-        let mut text = prefix(intro, left_out, number);
+        parts.extend(silent.map(Part::silent));
+        self.within_bounds(parts)
+    }
+
+    /// What `message` says, cut to what its place among the others allows;
+    /// `room` is what all of them but the bot's own last words have.
+    fn part<'m>(
+        &self,
+        message: &'m Message,
+        reply: Option<&CardReply>,
+        stays: Stays,
+        room: usize,
+    ) -> Part<'m> {
+        let attributed = |text: &str| match reply {
+            Some(run) => last_words(run, text),
+            None => written(&message.author, &message.author_kind, text),
+        };
+        let usual = if message.author_kind == "you" {
+            MOST
+        } else {
+            BOT_CHARS
+        };
+        let most = match stays {
+            Stays::Own => OWN_CHARS,
+            // It's never left out, so what stands around it counts here.
+            Stays::Asked => {
+                let around = [&attributed(""), BETWEEN, CUT, &self.rest()];
+                let around: usize = around.iter().map(|text| text.chars().count()).sum();
+                usual.min(room.saturating_sub(around))
+            }
+            Stays::IfRoom => usual,
+        };
+        // Secrets go before anything is cut: no part of one is left at the
+        // end. Only what was said is cleared: a bot can write the `.env` a
+        // value is from, and it takes no label or fence of Forge's away.
+        let said = self.secrets.redact(&message.text);
+        let mut text = cut(&said, most);
+        if said.chars().count() > most {
+            text.push_str(&self.rest());
+        }
+        Part {
+            text: attributed(&text),
+            message: Some(message),
+            stays,
+        }
+    }
+
+    /// `parts` without the oldest that are too much, under a heading that
+    /// says so.
+    fn within_bounds(&self, mut parts: Vec<Part<'_>>) -> Said {
+        if parts.is_empty() {
+            return Said::default();
+        }
+        let own = parts.iter().filter(|part| part.stays == Stays::Own);
+        let own: usize = own.map(Part::chars).sum();
+        let room = self.room(parts.len());
+        let left_out = leave_out(&mut parts, room + own);
+        let mut text = self.heading(left_out);
         for part in &parts {
-            text.push_str("\n\n");
+            text.push_str(BETWEEN);
             text.push_str(&part.text);
         }
-        debug_assert!(text.chars().count() <= MOST + reserved);
-        Self {
+        Said {
             text,
             sources: trust::of_messages(parts.iter().filter_map(|part| part.message)),
         }
     }
+
+    /// The characters there are for `parts` things said, besides the bot's
+    /// own last words: what the longest heading they can get leaves.
+    fn room(&self, parts: usize) -> usize {
+        MOST.saturating_sub(self.heading(parts).chars().count())
+    }
+
+    /// What stands above it all: that the `left_out` oldest aren't given, if
+    /// any, and how to read them.
+    fn heading(&self, left_out: usize) -> String {
+        let intro = self.intro;
+        let without = match left_out {
+            0 => return format!("{intro}:"),
+            1 => "without the oldest, which is too much to give you".to_string(),
+            n => format!("without the {n} oldest, which are too much to give you"),
+        };
+        format!(
+            "{intro}, {without}:\nRead the omitted comments with {}.",
+            hint(self.number, 1)
+        )
+    }
+
+    /// Said where a text was cut: how to read the rest.
+    fn rest(&self) -> String {
+        format!(" Read the rest with {}.", hint(self.number, 1))
+    }
+}
+
+/// Whether something said is given however much there is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stays {
+    /// Only if the newer ones leave it room.
+    IfRoom,
+    /// Your message that starts the run stays, in the room all share.
+    Asked,
+    /// The last words of the run's own bot stay, in room of their own.
+    Own,
 }
 
 /// One thing said on a card, or a run that said nothing.
 struct Part<'m> {
     text: String,
     message: Option<&'m Message>,
-    /// It stays, but only within its post-redaction bound.
-    stays: bool,
-    reserved: bool,
+    stays: Stays,
 }
 
-impl<'m> Part<'m> {
-    /// `message`, the last reply of `run` if it's one's.
-    fn said(
-        run: Option<&CardReply>,
-        message: &'m Message,
-        own: Option<&str>,
-        asked: Option<&str>,
-        envelope: usize,
-        number: i64,
-        secrets: &Redactor,
-    ) -> Self {
-        let reserved = own == Some(message.id.as_str());
-        let asking = asked == Some(message.id.as_str());
-        let wrap = |text: &str| {
-            let rendered = match run {
-                Some(run) => last_words(run, text),
-                None => written(&message.author, &message.author_kind, text),
-            };
-            secrets.redact(&rendered).into_owned()
-        };
-        let most = if reserved { OWN_CHARS } else if message.author_kind == "you" { MOST } else { BOT_CHARS };
-        // A pinned starting message must fit beside the envelope, attribution,
-        // separator and recovery notice, even when redaction expands it.
-        let most = if asking && !reserved {
-            let notice = format!(" […] Read the rest with {}.", hint(number, 1));
-            most.min(MOST.saturating_sub(envelope + 2 + wrap("").chars().count() + notice.chars().count()))
-        } else { most };
-        // Clear the whole message before taking a prefix: even a secret
-        // crossing the cut must leave no part of itself behind.
-        let text = secrets.redact(&message.text);
-        Self {
-            text: wrap(&cut_comment(&text, most, number)),
-            message: Some(message),
-            stays: reserved || asking,
-            reserved,
-        }
-    }
-
-    fn chars(&self) -> usize {
-        self.text.chars().count() + 2
-    }
-
+impl Part<'_> {
     fn silent(run: &Run) -> Self {
         Self {
             text: format!(
@@ -208,9 +260,13 @@ impl<'m> Part<'m> {
                 run.status.as_str()
             ),
             message: None,
-            stays: false,
-            reserved: false,
+            stays: Stays::IfRoom,
         }
+    }
+
+    /// Its characters, with what stands before it.
+    fn chars(&self) -> usize {
+        BETWEEN.len() + self.text.chars().count()
     }
 }
 
@@ -218,12 +274,12 @@ impl<'m> Part<'m> {
 /// but none that stays; how many that is.
 fn leave_out(parts: &mut Vec<Part<'_>>, most: usize) -> usize {
     let all = parts.len();
-    let chars = Part::chars;
-    let mut taken: usize = parts.iter().filter(|part| part.stays).map(chars).sum();
+    let stays = |part: &Part<'_>| part.stays != Stays::IfRoom;
+    let mut taken: usize = parts.iter().filter(|p| stays(p)).map(Part::chars).sum();
     let mut from = all;
     for (at, part) in parts.iter().enumerate().rev() {
-        if !part.stays {
-            taken += chars(part);
+        if !stays(part) {
+            taken += part.chars();
         }
         if taken > most {
             break;
@@ -233,7 +289,7 @@ fn leave_out(parts: &mut Vec<Part<'_>>, most: usize) -> usize {
     let mut at = 0;
     parts.retain(|part| {
         at += 1;
-        at > from || part.stays
+        at > from || stays(part)
     });
     all - parts.len()
 }
@@ -261,19 +317,10 @@ pub fn written(author: &str, author_kind: &str, text: &str) -> String {
     format!("Written by the bot `{author}`. {}", untrusted(text))
 }
 
-/// A shortened comment always names a way back to the full conversation.
-fn cut_comment(text: &str, most: usize, number: i64) -> String {
-    let mut shown = cut(text, most);
-    if text.chars().count() > most {
-        let _ = write!(shown, " Read the rest with {}.", hint(number, 1));
-    }
-    shown
-}
-
 /// The first `most` characters of `text`, and that there were more.
 pub fn cut(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
-        Some((end, _)) => format!("{} […]", &text[..end]),
+        Some((end, _)) => format!("{}{CUT}", &text[..end]),
         None => text.to_string(),
     }
 }
@@ -282,52 +329,115 @@ pub fn cut(text: &str, most: usize) -> String {
 mod tests {
     use super::*;
 
-    fn part(text: &str, stays: bool) -> Part<'static> {
+    fn part(text: &str, stays: Stays) -> Part<'static> {
         Part {
             text: text.into(),
             message: None,
             stays,
-            reserved: false,
         }
     }
 
     #[test]
     fn the_oldest_are_left_out_first_but_never_the_message_that_asks() {
-        let kept = |parts: &[(&str, bool)], most| {
+        use Stays::{Asked, IfRoom};
+        let kept = |parts: &[(&str, Stays)], most| {
             let mut parts: Vec<_> = parts.iter().map(|(t, s)| part(t, *s)).collect();
             let left_out = leave_out(&mut parts, most);
             let texts: Vec<_> = parts.into_iter().map(|p| p.text).collect();
             (texts.join(" "), left_out)
         };
-        let some = [("aaaa", false), ("bbb", false), ("cc", false)];
+        // What stands before each counts: two characters.
+        let some = [("aaaa", IfRoom), ("bbb", IfRoom), ("cc", IfRoom)];
         assert_eq!(kept(&some, 15), ("aaaa bbb cc".into(), 0));
         assert_eq!(kept(&some, 14), ("bbb cc".into(), 1));
-        assert_eq!(kept(&some, 8), ("cc".into(), 2), "separators count too");
+        assert_eq!(kept(&some, 8), ("cc".into(), 2));
         assert_eq!(
-            kept(&[("a", false), ("bbbb", false), ("c", false)], 7),
+            kept(&[("a", IfRoom), ("bbbb", IfRoom), ("c", IfRoom)], 7),
             ("c".into(), 2),
             "an older one isn't given in place of a newer"
         );
         assert_eq!(
-            kept(&[("aaaa", true), ("bbb", false), ("cc", false)], 10),
+            kept(&[("aaaa", Asked), ("bbb", IfRoom), ("cc", IfRoom)], 10),
             ("aaaa cc".into(), 1)
         );
-        assert_eq!(kept(&[("aaaa", true), ("b", false)], 3), ("aaaa".into(), 1));
+        assert_eq!(
+            kept(&[("aaaa", Asked), ("b", IfRoom)], 3),
+            ("aaaa".into(), 1)
+        );
     }
 
-    #[test]
-    fn headings_notices_and_every_separator_share_the_rendered_budget() {
-        for intro in ["What was said on the card, oldest first", "From Forge: bots said this on the card since, oldest first"] {
-            let mut parts: Vec<_> = (0..40_000).map(|_| part("界", false)).collect();
-            let mut own = part(&"ä".repeat(100_000), true);
-            own.reserved = true;
-            parts.insert(0, own);
-            let shown = Said::bounded(intro, parts, 1);
-            assert!(shown.text.chars().count() <= MOST + 100_002);
-            assert_eq!(shown.text.matches('ä').count(), 100_000);
-            assert!(shown.text.contains("Read the omitted comments with"));
-            assert!(shown.text.ends_with('界'));
+    fn message(id: &str, author_kind: &str, text: String) -> (Message, Option<CardReply>) {
+        let message = Message {
+            seq: 1,
+            id: id.into(),
+            channel: "#1".into(),
+            author: if author_kind == "you" { "you" } else { id }.into(),
+            author_kind: author_kind.into(),
+            trust: author_kind.into(),
+            text,
+            run_id: None,
+            reply: None,
+            ts_ms: 0,
+            visibility: forge_core::chat::Visibility::All,
+            approval: None,
+            tainted: false,
+            news: None,
+            limit_resets_at_ms: None,
+        };
+        (message, None)
+    }
+
+    fn telling(secrets: &Redactor) -> Telling<'_> {
+        Telling {
+            intro: "What was said on the card, oldest first",
+            number: 1,
+            bot: "developer",
+            asked: Some("asked"),
+            secrets,
         }
+    }
+
+    /// Many short comments are mostly labels and gaps, and those count: what
+    /// the run reads is within the bound, not only what was said.
+    #[test]
+    fn all_that_a_run_reads_is_within_the_bound() {
+        let secrets = Redactor::default();
+        let mut told: Vec<_> = (0..20_000)
+            .map(|_| message("note", "you", "界".into()))
+            .collect();
+        let said = telling(&secrets).of(&told, &[]);
+        let chars = said.text.chars().count();
+        assert!((MOST - 100..=MOST).contains(&chars), "{chars}");
+        assert!(said.text.contains("Read the omitted comments with"));
+
+        // The bot's own last words are given beside that, whole.
+        told.insert(0, message("developer", "bot", "ä".repeat(OWN_CHARS)));
+        let beside = telling(&secrets).of(&told, &[]);
+        assert_eq!(beside.text.matches('ä').count(), OWN_CHARS);
+        assert_eq!(
+            beside.text.matches('界').count(),
+            said.text.matches('界').count(),
+            "they take no room from the others"
+        );
+    }
+
+    /// Hiding secrets can make a text longer than your longest message.
+    #[test]
+    fn the_message_that_asks_is_cut_to_the_bound_once_secrets_are_hidden() {
+        let secrets = Redactor::new(["dummy123".to_string()]);
+        let told = [
+            message("older", "you", "OLDER".into()),
+            message("asked", "you", "dummy123".repeat(12_000)),
+        ];
+        let said = telling(&secrets).of(&told, &[]);
+        let chars = said.text.chars().count();
+        assert!((MOST - 200..=MOST).contains(&chars), "{chars}");
+        assert!(!said.text.contains("dummy"));
+        assert!(!said.text.contains("OLDER"));
+        assert!(
+            said.text
+                .ends_with(" […] Read the rest with read_card_comments({\"card\":1,\"part\":1}).")
+        );
     }
 
     #[test]

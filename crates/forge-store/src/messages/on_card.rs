@@ -2,12 +2,13 @@
 //! works on it is told; and what you wrote since one began.
 
 use super::{COLUMNS, Message, from_row};
-use crate::Result;
+use crate::{Result, named};
 use forge_core::chat::{Place, Visibility};
 use forge_core::run::RunStatus;
+use rusqlite::{Connection, params};
 
-/// Only the run metadata needed beside a card's last reply, not its full
-/// config, budget or workspace. Selected with the message in one query.
+/// The run whose last reply a message is: what a reader is told of it, not
+/// its config, budget or workspace.
 #[derive(Debug)]
 pub struct CardReply {
     pub number: i64,
@@ -15,9 +16,11 @@ pub struct CardReply {
     pub status: RunStatus,
 }
 
-/// Visit the opening and reader's identical visible, last-reply selection.
-/// This workflow's replies are excluded in SQL, before counts or taint.
-/// No transcript or per-message run query is retained by this selector.
+/// Visit what a run on card `number` is told, one message at a time.
+///
+/// As [`told_of_card`] has it, without the replies of the workflow run
+/// `within`. Its opening and its paged reader both select here, so neither
+/// can count, show or be tainted by a message the other leaves out.
 pub fn visit_card(
     conn: &Connection,
     number: i64,
@@ -27,8 +30,10 @@ pub fn visit_card(
     selected(conn, number, within, None, visit)
 }
 
-/// The same last replies and visible bot comments, but only on this card
-/// since the run's creation event (the queued copy's catch-up).
+/// Visit what bots said on card `number` since `subject` came to be.
+///
+/// As [`yours_since`] has what you wrote, and as [`told_of_card`] has it: of
+/// each run its last reply only.
 pub fn visit_card_since(
     conn: &Connection,
     number: i64,
@@ -45,7 +50,11 @@ fn selected(
     since: Option<&str>,
     mut visit: impl FnMut(Message, Option<CardReply>) -> Result<()>,
 ) -> Result<()> {
-    let columns = COLUMNS.split(',').map(|c| format!("m.{}", c.trim())).collect::<Vec<_>>().join(", ");
+    let columns = COLUMNS
+        .split(',')
+        .map(|c| format!("m.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut st = conn.prepare_cached(&format!(
         "SELECT {columns}, r.number, r.bot, r.status FROM messages AS m
          LEFT JOIN runs AS r ON r.id = m.run_id AND m.reply IS NOT NULL
@@ -63,20 +72,29 @@ fn selected(
     ))?;
     let place = Place::Card(number).to_string();
     let posted = format!("channel:{place}");
-    let mut rows = st.query(params![place, Visibility::All.as_str(), number, within, since, posted])?;
+    let mut rows = st.query(params![
+        place,
+        Visibility::All.as_str(),
+        number,
+        within,
+        since,
+        posted
+    ])?;
+    // The run's columns come after the message's.
+    let at = COLUMNS.split(',').count();
     while let Some(row) = rows.next()? {
-        let reply = row.get::<_, Option<i64>>(15)?.map(|number| {
-            Ok::<_, rusqlite::Error>(CardReply {
+        let reply = match row.get(at)? {
+            Some(number) => Some(CardReply {
                 number,
-                bot: row.get(16)?,
-                status: crate::named(row, 17, "status", RunStatus::parse)?,
-            })
-        }).transpose()?;
+                bot: row.get(at + 1)?,
+                status: named(row, at + 2, "status", RunStatus::parse)?,
+            }),
+            None => None,
+        };
         visit(from_row(row)?, reply)?;
     }
     Ok(())
 }
-use rusqlite::{Connection, params};
 
 /// What you and bots said on card `number`, oldest first: not Forge's lines
 /// there, nor what's hidden from bots.
@@ -111,23 +129,9 @@ pub fn told_of_card(conn: &Connection, number: i64) -> Result<Vec<Message>> {
 /// The event log orders the two: each message and each run is in it, in the
 /// transaction that made it.
 pub fn yours_since(conn: &Connection, number: i64, subject: &str) -> Result<Vec<Message>> {
-    since(conn, number, subject, "you")
-}
-
-/// What bots said on card `number` since `subject` came to be, as
-/// [`yours_since`] has what you wrote, and as [`told_of_card`] has it: of
-/// each run its last reply only.
-pub fn bots_since(conn: &Connection, number: i64, subject: &str) -> Result<Vec<Message>> {
-    let told = told_of_card(conn, number)?;
-    let mut since = since(conn, number, subject, "bot")?;
-    since.retain(|message| told.iter().any(|told| told.id == message.id));
-    Ok(since)
-}
-
-fn since(conn: &Connection, number: i64, subject: &str, author_kind: &str) -> Result<Vec<Message>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM messages
-         WHERE author_kind = ?5 AND visibility = ?2 AND id IN
+         WHERE author_kind = 'you' AND visibility = ?2 AND id IN
              (SELECT json_extract(data, '$.id') FROM events
               WHERE subject = ?3 AND +kind = 'message.posted'
                   AND seq > (SELECT MIN(seq) FROM events WHERE subject = ?4))
@@ -137,7 +141,7 @@ fn since(conn: &Connection, number: i64, subject: &str, author_kind: &str) -> Re
     let place = Place::Card(number).to_string();
     let posted = format!("channel:{place}");
     let all = Visibility::All.as_str();
-    let rows = st.query_map(params![place, all, posted, subject, author_kind], from_row)?;
+    let rows = st.query_map(params![place, all, posted, subject], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -237,22 +241,26 @@ mod tests {
                 let run = insert_run(tx, "r")?;
                 insert(tx, post("new", &on, YOU))?;
                 insert(tx, post("a bot's", &on, DEV))?;
+                let hidden = NewMessage {
+                    visibility: Visibility::Humans,
+                    ..post("a bot's, hidden", &on, DEV)
+                };
+                insert(tx, hidden)?;
                 insert(tx, post("elsewhere", "all", YOU))?;
+                insert(tx, post("a bot's, elsewhere", "all", DEV))?;
                 for to in [Running, Interrupted, Queued] {
                     crate::runs::set_status(tx, "r", to, None, None)?;
                 }
                 insert(tx, post("newer", &on, YOU))?;
                 let since = yours_since(tx.conn(), n, &format!("run:{}", run.number))?;
                 assert!(yours_since(tx.conn(), n, "run:99")?.is_empty(), "no run");
-                let bots = bots_since(tx.conn(), n, &format!("run:{}", run.number))?;
-                let bots: Vec<_> = bots.iter().map(|m| m.id.as_str()).collect();
-                assert_eq!(bots, ["a bot's"]);
-                let mut visited = Vec::new();
-                visit_card_since(tx.conn(), n, &format!("run:{}", run.number), |message, _| {
-                    visited.push(message.id);
+                let mut bots = Vec::new();
+                let subject = format!("run:{}", run.number);
+                visit_card_since(tx.conn(), n, &subject, |message, _| {
+                    bots.push(message.id);
                     Ok(())
                 })?;
-                assert_eq!(visited, bots, "queued selection matches the existing visibility and event cutoff");
+                assert_eq!(bots, ["a bot's"]);
                 Ok(since)
             })
             .await

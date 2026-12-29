@@ -41,15 +41,19 @@ fn workspace_roots(root: Option<&Path>, folders: Vec<PathBuf>) -> Vec<PathBuf> {
     roots
 }
 
-/// Only snapshots of local configuration here; path discovery happens on
-/// the blocking worker, alongside dotenv reads.
+/// Every folder bots work in or have worked in here, of any factory. It's
+/// read from memory: looking at the folders themselves is blocking work.
 fn linked_roots(daemon: &Daemon) -> Vec<PathBuf> {
-    daemon.hosts().into_iter().flat_map(|h| h.local.once_worked_in()).collect()
+    daemon
+        .hosts()
+        .into_iter()
+        .flat_map(|h| h.local.once_worked_in())
+        .collect()
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
 /// memories: with the `.env` values of every folder linked to it here, now
-/// or before, since what bots wrote then stays.
+/// or before, since what bots wrote then stays, and of every card's copy.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
     for_factory_in(daemon, host, None).await
 }
@@ -61,9 +65,8 @@ pub async fn for_factory_in(daemon: &Daemon, host: &FactoryHost, root: Option<&P
     let root = root.map(Path::to_path_buf);
     let folders = linked_roots(daemon);
     let mut factory = host.local.once_worked_in();
-    // The opening is journaled before a returning run is placed in its
-    // copy. Its ignored values must already be known then, not only when
-    // the paged reader or queued catch-up runs later.
+    // What a run starts from is written before it's placed in its card's
+    // copy: the values there have to be known without its root.
     let copies = host.store.read(forge_store::card_copies::paths).await;
     match copies {
         Ok(copies) => factory.extend(copies.into_iter().map(PathBuf::from)),
@@ -75,9 +78,12 @@ pub async fn for_factory_in(daemon: &Daemon, host: &FactoryHost, root: Option<&P
         roots.sort();
         roots.dedup();
         roots
-    }).await
+    })
+    .await
 }
 
+/// What forged holds, and the `.env` values in `roots`, which is called
+/// where it may block.
 async fn with_dotenv(
     daemon: &Daemon,
     roots: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
@@ -289,9 +295,14 @@ mod tests {
         let root = folder.path().to_path_buf();
         let calling_thread = std::thread::current().id();
         let secrets = with_dotenv(&daemon, move || {
-            assert_ne!(std::thread::current().id(), calling_thread, "root discovery must not block Tokio");
+            assert_ne!(
+                std::thread::current().id(),
+                calling_thread,
+                "root discovery must not block Tokio"
+            );
             workspace_roots(Some(&root), Vec::new())
-        }).await;
+        })
+        .await;
         assert_eq!(secrets.redact("dummy-worker-value"), "[redacted]");
     }
 

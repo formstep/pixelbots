@@ -308,7 +308,10 @@ impl Daemon {
 
     /// A seed fixture that enforces the stopped-daemon requirement.
     pub fn stopped_store(&self) -> forge_store::Store {
-        assert!(self.task.is_none(), "stop the daemon before seeding its store");
+        assert!(
+            self.task.is_none(),
+            "stop the daemon before seeding its store"
+        );
         self.store()
     }
 

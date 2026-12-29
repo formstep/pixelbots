@@ -7,7 +7,7 @@ use crate::context::untrusted;
 use crate::runs::trust;
 use forge_core::redact::Redactor;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, cards};
+use forge_store::{Connection, StoreError, cards, messages};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -72,19 +72,20 @@ pub fn read(
     let mut body = String::new();
     let mut remaining = PAGE;
     let mut first = true;
-    // Count and extract in one pass over the shared SQL selection. Only one
-    // redacted entry and the bounded page are held, never a second transcript.
-    forge_store::messages::visit_card(conn, args.card, run.workflow_run.as_deref(), |message, _| {
+    // One pass over what the opening selects too: it holds one entry at a
+    // time and the page, and counts the rest.
+    let within = run.workflow_run.as_deref();
+    messages::visit_card(conn, args.card, within, |message, _| {
         let label = if message.author_kind == "you" {
             "Written by you".to_string()
         } else {
             format!("Written by the bot `{}`", message.author)
         };
-        let separator = if first { "" } else { "\n\n" };
+        // Before each but the first: a last page is never only a gap.
+        let gap = if first { "" } else { "\n\n" };
         first = false;
-        // Redact attribution and the whole message before counting or slicing.
-        // Separators go between entries, never in a formatting-only last page.
-        let entry = format!("{separator}{label}:\n{}", message.text);
+        // Attribution too is cleared before it's counted or cut.
+        let entry = format!("{gap}{label}:\n{}", message.text);
         let entry = secrets.redact(&entry);
         let mut included = false;
         for ch in entry.chars() {
@@ -129,7 +130,6 @@ mod tests {
     use crate::tools::{Access, Call, OwnCall, Tool};
     use forge_core::board::{Column, Priority, Who};
     use forge_store::cards::NewCard;
-    use forge_store::messages;
     use forge_store::runs::{self, StartedBy};
 
     fn card(tx: &mut forge_store::Tx<'_>) -> Result<forge_store::cards::Card, StoreError> {
@@ -294,6 +294,52 @@ mod tests {
             })
             .await
             .expect("workflow visibility");
+    }
+
+    /// A page is made on the store's one thread, so it looks up no run for
+    /// each reply: one whose record doesn't read takes no page away.
+    #[tokio::test]
+    async fn a_page_looks_up_no_run_for_each_reply() {
+        let (_dir, _daemon, host) = forged_with_factory().await;
+        host.store
+            .write(0, |tx| {
+                let number = card(tx)?.number;
+                let on_it = StartedBy::Card {
+                    number,
+                    message: None,
+                    by: None,
+                };
+                let started = |id| forge_store::runs::NewRun {
+                    started_by: on_it,
+                    ..new_run(id, "developer", "#1")
+                };
+                let reader = runs::insert(tx, started("reader"))?;
+                runs::insert(tx, started("earlier"))?;
+                messages::insert(
+                    tx,
+                    messages::NewMessage {
+                        id: "reply",
+                        channel: "#1",
+                        author: "developer",
+                        author_kind: "bot",
+                        trust: "bot",
+                        text: "EARLIER-REPLY",
+                        run_id: Some("earlier"),
+                        reply: Some(0),
+                        visibility: forge_core::chat::Visibility::All,
+                        approval: None,
+                    },
+                )?;
+                let unread = "UPDATE runs SET authorization = 'unknown' WHERE id = 'earlier'";
+                tx.conn().execute(unread, [])?;
+                runs::get(tx.conn(), "earlier").expect_err("it doesn't read");
+                let args = ReadCardCommentsArgs { card: 1, part: 1 };
+                let page = read(tx.conn(), &reader, &args, &Redactor::default())?;
+                assert!(page.ok && page.text.contains("EARLIER-REPLY"));
+                Ok(())
+            })
+            .await
+            .expect("a page");
     }
 
     #[tokio::test]
