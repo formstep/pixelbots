@@ -322,9 +322,12 @@ is gone. `came_in` is for a phone whose handshake proved its key, not for an `op
 - **`NotBack`** is said once, and the attempt is forgotten with it. If removing that phone
   then fails, try again, or it stays paired.
 - **forged restarting within the 30 seconds after a `y`** forgets the attempt and keeps the
-  phone. Such a phone has no `seen` in `phone.toml`. So write `seen` when it comes in, before
-  saying that it's paired, and at the start wait 30 seconds again for each phone without one,
-  from when its door is open. Then remove it as after `NotBack`.
+  phone, which has no `seen` in `phone.toml`. What to do then is in spec-relay §4.5, step 7:
+  save `seen` before saying that it's paired, and at the start wait 30 seconds for each phone
+  without one, from when its door is open, then remove it as after `NotBack`.
+- **A module of its own.** `pairing.rs` is just past the 600 lines at which the house rules want
+  a look. It keeps the rules alone; the wiring goes into another module, which spec-relay §5.1
+  then lists.
 
 Broken in four rounds, each check failing its own test at its own line (exit 101), and
 restored (`phone::pairing::tests::`):
