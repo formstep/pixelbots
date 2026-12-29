@@ -579,9 +579,9 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 
 | Key | Held by | Kept where | Made | Gone |
 |---|---|---|---|---|
-| The Mac's key | forged | Keychain, service `forge`, account `phone/key`, as PKCS#8 in base64 | at the first pairing | when the last phone is removed |
-| The place key | forged | Keychain, account `phone/place` | with the Mac's key | with it |
-| The relay pass | forged | Keychain, account `phone/pass` (and `phone/pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
+| The Mac's key | forged | Keychain, service `forge`, account `phone/mac-key`, as PKCS#8 in base64 | at the first pairing | when the last phone is removed |
+| The place key | forged | Keychain, account `phone/place-key` | with the Mac's key | with it |
+| The relay pass | forged | Keychain, account `phone/relay-pass` (and `phone/relay-pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
 | A phone's connection key, one for each Mac | the app | the Secure Enclave. It never leaves it, is in no backup, and signs only while the phone is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), without Face ID: the app connects only while it's in front | at pairing | when the pairing is deleted in the app |
 | A phone's answer key, one for each Mac | the app | the Secure Enclave, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature needs Face ID or Touch ID, and the key is useless once a face or finger is added or removed | at pairing | with the pairing, or when the phone's biometry changes |
 | The pairing secret | forged | memory only | by `forge phone pair` | at its first use, or after 2 minutes |
@@ -593,9 +593,11 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 
 On the Mac the three secrets go through `platform::secrets::Store`, as every secret Forge holds:
 the Keychain for the installed Forge, files only you can read under `FORGE_HOME/secrets/` for a
-development daemon. The Mac's key is a Keychain item and not a Secure Enclave key, since that asks
-for a signed app, which Forge isn't yet. `phone.toml` is in forged's folder, which a sandboxed
-command can't read (`platform/sandbox.rs` gives it no access at all).
+development daemon. Each name after `phone/` has a `-`, which no bot's secret can have, so none is
+ever a secret of a bot in a factory called `phone`. The Mac's key is a Keychain item and not a
+Secure Enclave key, since that asks for a signed app, which Forge isn't yet. `phone.toml` is in
+forged's folder, which a sandboxed command can't read (`platform/sandbox.rs` gives it no access at
+all).
 
 ### 4.2 The connection
 
@@ -939,6 +941,7 @@ crates/forged/src/
 ├── phone.rs            what the rest of forged calls: start, pair, remove, who's paired
 └── phone/
     ├── paired.rs       phone.toml: the relay, the switch, the paired phones
+    ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
     ├── link.rs         the connection out: its life, the doors, the channels
     ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
@@ -2028,7 +2031,7 @@ Listed for when this is built. None is made now.
 | Forge Relay | The service a Mac and its phones each connect out to. It passes their bytes, stores none and can't read them. Anyone may host one. | `relay/` |
 | Place | Where one Mac is reached on a relay. Its id comes from a key only the Mac has. | `forge_phone::relay`, `relay/src/place.ts` |
 | Door | 16 random bytes that let one paired phone in at a place. The Mac tells the relay which are open. | `phone.toml` `door` |
-| Relay pass | The string that lets a Mac open a place on a relay. | Keychain `phone/pass`, the relay's `PASSES` |
+| Relay pass | The string that lets a Mac open a place on a relay. | Keychain `phone/relay-pass`, the relay's `PASSES` |
 | Paired phone | An iPhone whose two keys this Mac holds, after you confirmed it on the Mac. | `phone.toml`, `forged::phone` |
 | Pairing code | The text in the QR code `forge phone pair` shows: the place, the Mac's key's hash, a secret for one try, the relay's address. | `forge_phone::pairing` |
 | Phone surface | The methods, events and shapes a paired phone gets, with a version of its own. | `forge_proto::phone`, `forged::phone::calls` |

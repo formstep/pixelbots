@@ -209,7 +209,7 @@ After review 894 of `beeca521`:
 - `paired = 0000-01-01T00:00:00+01:00` is in the year −1 in UTC. It was accepted, and
   writing the file again would have panicked. Now a time that can't be written back is
   refused.
-- A name is only shown (Onur's decision): one that today's rules would write differently
+- A name is only shown (decided on the card): one that today's rules would write differently
   is cleaned on reading, and the file changes with its next write. One that isn't a text
   still makes the file unusable. The cases of an empty, a long and an escaped name moved
   from the refusals to the test of the cleaning for that.
@@ -226,14 +226,6 @@ test, never the Keychain. Nothing calls it yet.
   error, as a new one would lock every paired phone out.
 - **`forget_unused`** deletes both once no phone is paired, and does nothing before.
 - `PlaceKey::generate` is new in `forge-phone`, beside `MacKey::generate`.
-
-**The accounts aren't the spec's.** Spec-relay §4.1 names `phone/key` and `phone/place`. A
-bot's secret is kept as `<factory>/<NAME>`, and a factory may be called `phone`. Where files
-don't tell case apart (APFS, so a development daemon's store), its secret `KEY` would be the
-Mac's private key: a bot granted it could read the key, and setting it would replace the
-key. So they're `phone/mac-key` and `phone/place-key`: a bot's secret has no `-` in its name,
-the same way out as `github-token`'s. §4.1 needs those names, and one with a `-` for
-`phone/pass` too, before the pass is kept. The spec isn't changed here.
 
 **Of the store as it is:** a file is written in place and not synced, so a power cut during
 the first pairing can lose a key of a development daemon. `read` then says so.
