@@ -364,17 +364,30 @@ async fn a_paired_phone_can_call_nothing_but_hello() {
 async fn a_phone_says_hello_before_anything_else() {
     let mac = Mac::new().await;
     let phone = mac.paired().await;
-    let key = Arc::new(MacKey::generate().unwrap());
-    // Another key at that phone's door: the handshake doesn't take it.
-    let refused = match PhoneLink::connect(phone.way(), "a test", key).await {
-        Ok(mut link) => link.next_line().await.unwrap_err(),
-        Err(why) => why,
-    };
-    let is_refused = matches!(refused, LinkError::Channel(_) | LinkError::Closed(_));
-    assert!(is_refused, "{refused:?}");
     let run_list = r#"{"jsonrpc":"2.0","id":4,"method":"run.list"}"#;
     let said = answer_to(&phone, run_list).await;
     assert!(said.contains("say session.hello first"), "{said}");
+}
+
+/// Whoever learned a paired phone's door still hasn't its key: the
+/// handshake refuses them, before anything they say is read.
+#[tokio::test]
+async fn another_key_at_a_phones_door_gets_no_answer() {
+    let mac = Mac::new().await;
+    let phone = mac.paired().await;
+    let said = async {
+        let key = Arc::new(MacKey::generate().unwrap());
+        let mut link = PhoneLink::connect(phone.way(), "a test", key).await?;
+        let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello",
+            "params": { "client": "forge-ios/test", "phone": 1 } });
+        // The phone's end is done first, and may send before it's refused.
+        let _ = link.send_line(&hello.to_string());
+        link.next_line().await
+    };
+    let refused = timeout(SOON, said).await.unwrap().unwrap_err();
+    let is_refused = matches!(refused, LinkError::Channel(_) | LinkError::Closed(_));
+    assert!(is_refused, "{refused:?}");
+    phone.connect().await.unwrap();
 }
 
 /// What the Mac answers `first`, the first line of `phone` by its own door.
