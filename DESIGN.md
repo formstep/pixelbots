@@ -222,9 +222,9 @@ column, so nothing a bot wrote starts a row where a name does.
   commands picks one; `⏎` runs it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
-  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or
-  `· 9 steps · 1 failed` where that doesn't fit. A run that has ended stands as its last message, and
-  the line under it counts the others too: `· 6 earlier messages · 4 edits · 1 failed`. Opened, all
+  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · × 1 failed`, or
+  `· 9 steps · × 1 failed` where that doesn't fit. A run that has ended stands as its last message, and
+  the line under it counts the others too: `· 6 earlier messages · 4 edits · × 1 failed`. Opened, all
   of it stands above that line, which keeps its row. A click on the line shows that run's calls above
   it, each under the message it followed and set in by 2 cells, and another folds them; the line
   stays where it is. A project file a run wrote is named first in the folded line, underlined in the
