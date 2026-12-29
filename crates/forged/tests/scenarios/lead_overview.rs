@@ -318,6 +318,28 @@ async fn a_dotenv_that_has_forges_own_words_leaves_the_overview_its_fence() {
     assert_eq!(stored_results(&mut d, 2).await, results);
 }
 
+/// Putting what a bot said on one line makes any run of blanks one space,
+/// which may spell a secret that wasn't there before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_spelled_by_putting_words_on_one_line_never_reaches_the_lead() {
+    const VALUE: &str = "correct horse battery";
+    let mut d = Daemon::start_with([], |_| {}).await;
+    let env = format!("PASS=\"{VALUE}\"\n");
+    let _project = d.new_project(&[(".env", &env)]).await;
+    let (client, mut notes) = d.watcher().await;
+    let said = "IT-SAID correct  horse battery and correct\u{a0}horse battery.";
+    d.fake.push([FakeTurn::text(said)]);
+    run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    d.fake
+        .push([overview(Some("runs")), FakeTurn::text("Fine.")]);
+    run_to_end(&client, &mut notes, "how is it going?", "completed").await;
+    let results = last_results(&d);
+    let fenced = "<untrusted>\nwhat run #1 said: IT-SAID [redacted] and [redacted].\n</untrusted>";
+    assert!(results[0].ends_with(fenced), "{}", results[0]);
+    drop((client, notes));
+    assert_eq!(stored_results(&mut d, 2).await, results);
+}
+
 /// In a roll call too, and only the lead: the others are told of their own
 /// work, as before.
 #[tokio::test(flavor = "multi_thread")]

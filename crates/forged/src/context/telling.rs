@@ -128,9 +128,11 @@ impl<'a> Telling<'a> {
     }
 
     /// `text` on one line, without secrets, and no longer than it needs to
-    /// be to know it by.
+    /// be to know it by. They're looked for on the line too: one space for
+    /// each run of blanks may spell one that `text` didn't.
     pub fn one_line(&self, text: &str) -> String {
-        start(&in_a_line(&self.secrets.redact(text)), MAX_TEXT)
+        let line = in_a_line(&self.secrets.redact(text));
+        start(&self.secrets.redact(&line), MAX_TEXT)
     }
 
     /// `card` by its number and its title, which is among what bots wrote if
@@ -268,6 +270,17 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_one_line_spells_is_hidden_before_the_cut() {
+        let secrets = Redactor::default().and_found(["correct horse battery".into()]);
+        let telling = Telling::new(0, &secrets, Outside::LeftOut);
+        let before = "x".repeat(MAX_TEXT - 15);
+        for blanks in ["  ", "\u{a0}", "\u{2800}"] {
+            let text = format!("{before} correct{blanks}horse battery");
+            assert_eq!(telling.one_line(&text), format!("{before} [redacted]"));
+        }
+    }
 
     #[test]
     fn facts_are_cleared_but_say_still_that_words_were_left_out() {
