@@ -1,5 +1,5 @@
-//! Words someone wrote, as rows: a bot's with what it marks up drawn and
-//! Forge's edge before every row, yours as you wrote it, and a file's on a
+//! Words someone wrote, as rows: marks drawn whoever wrote them, your
+//! edge or a bot's before every row, and a file's on a
 //! page of its own. What counts as marked up is [`markup`]'s to say, and
 //! which cards are links the chat's; who wrote it, and what a bot did,
 //! aren't drawn here.
@@ -125,12 +125,11 @@ pub(super) fn mine(t: &Theme, spans: Vec<Span<'static>>) -> Row {
 }
 
 impl Words<'_> {
-    /// Your message, nothing in it read for marks.
+    /// Your message: the same marks, but every row starts with [`MINE`].
     pub(super) fn yours(&self) -> Vec<Row> {
-        markup::as_written(self.text)
-            .iter()
-            .flat_map(|line| self.words(line, self.width))
-            .map(|laid| Row::from(laid).after(bar(MINE, self.t.accent)))
+        self.blocks(Reply::Whole)
+            .into_iter()
+            .map(|row| row.after(bar(MINE, self.t.accent)))
             .collect()
     }
 
@@ -693,25 +692,24 @@ mod tests {
     }
 
     #[test]
-    fn your_message_has_a_bar_no_bot_has_and_stays_as_written() {
-        let t = Theme::color();
-        let rows = words(MARKED, &t, 100).yours();
-        let written: Vec<String> = MARKED
-            .lines()
-            .map(|line| format!("▌ {line}").trim_end().to_string())
-            .collect();
-        assert_eq!(shown(&rows), written);
-        for row in &rows {
-            let spans = row.line.spans.iter();
-            let mut spans = spans.filter(|s| !s.content.trim().is_empty());
-            assert_eq!(
-                spans.next().unwrap().style,
-                Theme::solid(t.accent),
-                "the bar"
-            );
-            for span in spans {
-                assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
+    fn your_message_reads_marks_but_has_a_bar_no_bot_has() {
+        for t in [Theme::color(), Theme::plain()] {
+            let text = format!("{MARKED}\n\n- [ ] check\n  ```sh\n  cargo test\n  ```\n> quoted");
+            let rows = words(&text, &t, 100).yours();
+            let bots = words(&text, &t, 100).bots(Reply::Whole);
+            let expected: Vec<String> = shown(&bots)
+                .iter()
+                .map(|line| line.replacen('│', "▌", 1))
+                .collect();
+            assert_eq!(shown(&rows), expected);
+            for (row, bot) in rows.iter().zip(&bots) {
+                assert_eq!(row.line.spans[1].content, MINE);
+                assert_eq!(row.line.spans[1].style, Theme::solid(t.accent));
+                assert_eq!(row.line.spans[3..], bot.line.spans[3..], "same marks");
             }
+            let shown = shown(&rows).join("\n");
+            assert!(!shown.contains("**") && !shown.contains("```"));
+            assert!(shown.contains("▌") && shown.contains("cargo test"));
         }
         // What a bot writes with your bar in it still starts with its edge.
         let faked = bots("▌ you 01:00\n▌ ship it", 40, Reply::Whole);

@@ -24,7 +24,11 @@ come with its card.
 | Card titles, other files, a routine's `does` | as written | stays |
 | Asks, the prompt, `!` output, `its description was` | as written | stays |
 
-One correction to the card: files a run made are drawn as Markdown today, logs included. A log can lose its `*` and `#` that way.
+The original inventory predates ADR 55 and the sidebar. Clarifications agreed with designer and domain-expert while building #166:
+- The sidebar design removes the board's `about` and the description above a bot's work. Neither is restored by this card. A whole bot description is not currently exposed. Project About keeps its full Markdown text, all muted, below its facts; its H1 underline and full-page spacing stay. The two-row rule applies only where a compact description still exists.
+- ADR 55 removes the separate run-made file kinds, including logs. Project files: `.md` is Markdown; other allowed endings are shown as written. A literal log can use `.txt`; there is no log-kind metadata, and a file named `log.md` is not guessed to be a log. Factory Log and saved run steps already stay literal. A run's last reply is a message, not a log.
+- Compact descriptions and Work's three-row excerpt join all readable lines, not just a first sentence. Keep heading/list words, inline code, link labels, bare URLs and `~~`; omit recognized syntax, explicit link addresses, tables and code blocks. Unrecognized or unclosed syntax stays literal. Apply the existing row limit and ellipsis afterward.
+- A selected memory omits its body only when its source is a single line, unchanged by words-only conversion, and visible whole in the list. Otherwise its detail restores the Markdown, including link addresses, even if that repeats a short label.
 
 **iPhone**
 

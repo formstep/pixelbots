@@ -221,7 +221,7 @@ fn what_a_card_asks_for_is_drawn_as_a_message_of_who_wrote_it() {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::You);
-    for row in ["     ▌ you", "     ▌ Shops *need* it."] {
+    for row in ["     ▌ you", "     ▌ Shops need it."] {
         shows(&app, row);
     }
     change(&mut app, |card| card.created_by = Actor::Forge);
@@ -245,7 +245,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     };
     load(&mut app, &card);
     detailed(&mut app, &card, Vec::new());
-    shows(&app, "     ▌ **Push** to main.");
+    shows(&app, "     ▌ Push to main.");
     // Changed since, by whom isn't known yet.
     (card.version, card.description) = (2, "**Push** to prod.".into());
     load(&mut app, &card);
@@ -269,7 +269,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     let mut moved = card.clone();
     moved.version = 3;
     load(&mut app, &moved);
-    shows(&app, "     ▌ **Push** to prod.");
+    shows(&app, "     ▌ Push to prod.");
     // Another text is whose it isn't known.
     moved.description = "**Force** it.".into();
     load(&mut app, &moved);

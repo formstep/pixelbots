@@ -160,7 +160,7 @@ fn a_run_without_a_card_says_what_it_was_asked() {
     let asked = Some("@developer  \nplease look at \u{1b}[31mthe red test\nnow".into());
     let cases: [(Option<&str>, Option<String>, &str); 4] = [
         (Some("nightly-e2e"), asked.clone(), "nightly-e2e"),
-        (None, asked, "please look at the red test"),
+        (None, asked, "please look at the red test now"),
         (None, Some("@developer build it".into()), "build it"),
         (None, None, "from the factory's chat"),
     ];

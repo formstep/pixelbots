@@ -232,12 +232,12 @@ impl Drawn<'_> {
     fn said(&self, run: &RunSummary) -> Vec<Row> {
         let t = self.t;
         let said = run.said.as_deref().map(clean).unwrap_or_default();
-        let words: Vec<&str> = said.split_whitespace().collect();
-        if words.is_empty() {
+        let said = crate::tui::markup::brief(&said);
+        if said.is_empty() {
             return Vec::new();
         }
         let room = self.text.saturating_sub(2).max(1);
-        let mut lines = wrap(&words.join(" "), room);
+        let mut lines = wrap(&said, room);
         if lines.len() > SAID {
             lines.truncate(SAID);
             let last = lines.pop().unwrap_or_default();

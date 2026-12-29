@@ -234,7 +234,7 @@ impl App {
             .bots
             .iter()
             .filter(|b| inside(&b.id) && asked(b))
-            .map(|b| bot(b, clean(&b.description)))
+            .map(|b| bot(b, super::markup::brief(&clean(&b.description))))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         let away = "not in this project; reads only this message";
@@ -409,7 +409,7 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
             from: 0,
             insert: format!("{} ", b.id),
             label: b.id.clone(),
-            about: clean(&b.description),
+            about: super::markup::brief(&clean(&b.description)),
             kind: Kind::Bot,
         })
         .collect()
@@ -512,7 +512,7 @@ mod tests {
         let mut app = with_ops();
         let mut team = app.bots.clone();
         team[0].name = "Travis\u{1b}".into();
-        team[0].description = "Turns requests into specs".into();
+        team[0].description = "**Turns** requests into [specs](https://example.com)".into();
         for (id, name) in [("triage", "Bo"), ("domain-expert", "Domain expert")] {
             let mut bot = team[1].clone();
             (bot.id, bot.name) = (id.into(), name.into());
@@ -524,6 +524,11 @@ mod tests {
             items.into_iter().map(|i| (i.label, i.about)).collect()
         };
         let offer = |label: &str, about: &str| (label.to_string(), about.to_string());
+        assert_eq!(a_bot(&app, &[])[0].about, "Turns requests into specs");
+        assert!(
+            app.bots[0].description.contains("**Turns**"),
+            "only the preview changes"
+        );
         let travis = "Travis · Turns requests into specs";
         type_text(&mut app, "@TR");
         let found = [offer("@triage", "Bo"), offer("@lead", travis)];

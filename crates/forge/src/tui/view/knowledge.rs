@@ -289,6 +289,7 @@ fn head_rows(
 #[cfg(test)]
 mod tests {
     use super::super::tests::screen;
+    use super::{Theme, text_rows};
     use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::knowledge::KnowledgeMsg;
@@ -673,6 +674,30 @@ mod tests {
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
         assert!(shot.contains("The factory's glossary, its"), "{shot}");
+    }
+
+    #[test]
+    fn text_files_keep_their_marks_and_only_md_files_are_read() {
+        let app = on_knowledge();
+        let source = "# heading\n**literal**  `ticks`\n- item\n```sh\n  cargo test\n```";
+        for t in [Theme::color(), Theme::plain()] {
+            let rows = text_rows(&app, "run.txt", source, &t, 80);
+            let shown: Vec<_> = rows.iter().map(|row| row.line.to_string()).collect();
+            assert_eq!(shown, source.lines().collect::<Vec<_>>());
+            assert!(
+                rows.iter()
+                    .flat_map(|r| &r.line.spans)
+                    .all(|s| s.style == t.text)
+            );
+            // ADR 55 has no file kind. Even a log.md is Markdown, by its ending.
+            let rows = text_rows(&app, "log.md", source, &t, 80);
+            let shown = rows
+                .iter()
+                .map(|row| row.line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(!shown.contains("**") && !shown.contains("```"), "{shown}");
+        }
     }
 
     /// What a Markdown file marks up is drawn; any other file is as it is.

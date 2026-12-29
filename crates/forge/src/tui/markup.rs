@@ -1,10 +1,10 @@
-//! What a bot marks up in its message: headings, quotes, rules, lists,
-//! tables, code blocks, and bold, code, links and the like in their words,
-//! each with where in the message it came from. Anything else, and any mark
-//! that doesn't close, is text as written. Each line stays a line. Only a
-//! bot's own message is read this way: an ask never is. How a piece looks
-//! on screen is the view's to decide, not this module's.
+//! Markdown in messages, card texts and files, whoever wrote them: headings,
+//! quotes, lists, tables and inline marks, each with where it came from.
+//! Anything else, and any mark that doesn't close, stays as written. Each
+//! line stays a line. Asks are never read this way. How a piece looks on
+//! screen is the view's to decide, not this module's.
 
+mod brief;
 #[cfg(test)]
 mod code_tests;
 mod fence;
@@ -16,6 +16,7 @@ mod phone;
 mod syntax;
 mod table;
 
+pub use brief::brief;
 pub use fence::Fence;
 pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
@@ -183,16 +184,6 @@ pub fn read(text: &str, reply: Reply) -> Vec<Block> {
         rest = &rest[taken..];
     }
     blocks
-}
-
-/// The lines of `text` with nothing read in them.
-pub fn as_written(text: &str) -> Vec<Line> {
-    lines(text)
-        .map(|at| {
-            let (blanks, indent) = indentation(&text[at.clone()]);
-            written(at.start + blanks..at.end, indent)
-        })
-        .collect()
 }
 
 /// A line of the one stretch `at`, set in by `indent`, nothing read in it.
@@ -899,10 +890,17 @@ mod tests {
     }
 
     #[test]
-    fn your_words_are_read_for_no_marks() {
-        let lines = as_written("**a** `b`\n\n  - c");
-        let pieces: Vec<usize> = lines.iter().map(|line| line.pieces.len()).collect();
-        assert_eq!(pieces, [1, 0, 1]);
-        assert_eq!(lines[2].indent, 2);
+    fn literal_lines_are_read_for_no_marks() {
+        let line = written(0..9, 2);
+        assert_eq!(
+            line.pieces,
+            [Piece {
+                at: 0..9,
+                look: Look::TEXT
+            }]
+        );
+        assert_eq!(line.indent, 2);
+        assert_eq!(line.hang, 2);
+        assert!(written(0..0, 0).is_blank());
     }
 }

@@ -1,0 +1,216 @@
+//! Markdown on the additional surfaces of #166, not the pinned phone reader
+//! examples. Each state prints at the four requested terminal sizes.
+
+use super::sidebar::print;
+use super::*;
+use crate::tui::card_page::tests::{change, in_backlog};
+use forge_proto::Actor;
+
+const CARD: &str = "**Why:** shops in Norway open the CSV in Excel, see `export.rs`.\n\n## What it should do\n- [ ] Semicolons, by the shop's country\n  ```sh\n  cargo test export\n  ```\n- [ ] Say it under the button\n\n| Country | Separator |\n|---|---|\n| Norway, Germany | `;` |\n| all others | `,` |\n\nFormat: https://docs.example.com/csv";
+const SHORT: &str =
+    "**✓ Done**, _two words_.\n- [ ] Check `export.rs`\n> quoted\n\n```sh\ncargo test export\n```";
+
+type State = (&'static str, fn() -> App, &'static str);
+
+fn card_by(by: Actor) -> App {
+    let mut app = in_backlog();
+    change(&mut app, |card| {
+        card.created_by = by;
+        card.description = CARD.into();
+    });
+    app
+}
+
+fn yours() -> App {
+    let mut app = in_shop();
+    app.update(posted(1, &message(1, "shop", "you", "you", SHORT)));
+    app
+}
+
+fn note() -> App {
+    let mut app = in_backlog();
+    change(&mut app, |card| card.description.clear());
+    app.logs.remove("#84");
+    app.update(Msg::History {
+        channel: "#84".into(),
+        page: crate::tui::messages::Page::new(vec![message(1, "#84", "you", "you", SHORT)]),
+    });
+    app
+}
+
+fn about() -> App {
+    let mut app = super::project::said();
+    for project in &mut app.projects.list {
+        project.about =
+            "# Why\n**Shops** need _two separators_.\n\n- Norway: `;`\n- Others: `,`".into();
+    }
+    crate::tui::about::tests::open(&mut app);
+    crate::tui::about::tests::listed(&mut app, crate::tui::about::tests::routines());
+    crate::tui::about::tests::told(&mut app, Ok(crate::tui::about::tests::used(&[0])));
+    app
+}
+
+fn memory() -> App {
+    let mut app = in_shop();
+    app.open_memory("developer");
+    app.update(crate::tui::memory::tests::listed(vec![
+        crate::tui::memory::tests::memory(
+            1,
+            "**Seed** [the database](https://example.com).\n- [x] checked\n~~not shipped~~",
+        ),
+    ]));
+    app
+}
+
+fn work() -> App {
+    let mut app = crate::tui::work::tests::at_work();
+    let mut run = run(8, "shop", RunStatus::Running);
+    run.bot = "developer".into();
+    run.card = Some(41);
+    run.said = Some("**Fixed** [the race](https://example.com). ~~Not shipped~~.".into());
+    app.update(Msg::Runs(vec![run]));
+    app
+}
+
+fn literal_file() -> App {
+    use crate::tui::project_files::tests::{four, listed, open, sends};
+    let mut app = super::project::said();
+    open(&mut app);
+    let mut file = four().remove(0);
+    file.name = "run.txt".into();
+    listed(&mut app, vec![file]);
+    sends(
+        &mut app,
+        "# literal heading\n**literal stars**  `ticks`\n- written marker\n```sh\ncargo test\n```",
+    );
+    app
+}
+
+fn asked() -> App {
+    let mut app =
+        crate::tui::view::factory::tests::on(&crate::tui::factory::Item::Run(149), (120, 40));
+    let mut runs = app.runs.clone();
+    let run = runs.iter_mut().find(|run| run.number == 149).unwrap();
+    run.card = None;
+    run.routine = None;
+    run.asked = Some("@developer **Why** [now](https://example.com)? ~~Not yet~~.".into());
+    app.update(Msg::Runs(runs));
+    app.factory.open = true;
+    app
+}
+
+fn bot_preview() -> App {
+    let mut app = in_shop();
+    for bot in &mut app.bots {
+        bot.description = "**Writes** [the code](https://example.com)".into();
+    }
+    crate::tui::keys::tests::type_text(&mut app, "@de");
+    app
+}
+
+const STATES: &[State] = &[
+    (
+        "Your card text, at the start",
+        || card_by(Actor::You),
+        "Why:",
+    ),
+    (
+        "Your card text, read to the end",
+        || card_by(Actor::You),
+        "Format:",
+    ),
+    (
+        "A bot's card text",
+        || card_by(Actor::Bot("lead".into())),
+        "Why:",
+    ),
+    ("Your chat message", yours, "✓ Done"),
+    ("Your note on a card", note, "✓ Done"),
+    ("Full muted Project About", about, "Shops"),
+    (
+        "A memory's preview and Markdown detail",
+        memory,
+        "Seed the database.",
+    ),
+    (
+        "A compact excerpt on Work",
+        work,
+        "Fixed the race. ~~Not shipped~~.",
+    ),
+    ("A compact run's asked", asked, "Why now? ~~Not yet~~."),
+    (
+        "A bot's compact description",
+        bot_preview,
+        "Writes the code",
+    ),
+    ("A literal run.txt", literal_file, "# literal heading"),
+    (
+        "The literal prompt",
+        || {
+            let mut app = in_shop();
+            crate::tui::keys::tests::type_text(&mut app, "**draft** `command`");
+            app
+        },
+        "**draft** `command`",
+    ),
+    (
+        "Someone's card text",
+        || {
+            let mut app = card_by(Actor::You);
+            let stale = &mut app.board.detail.as_mut().unwrap().card;
+            stale.version = 1;
+            stale.description = "An earlier text.".into();
+            app
+        },
+        "someone",
+    ),
+    (
+        "A memory that failed to load",
+        || {
+            let mut app = in_shop();
+            app.open_memory("developer");
+            app.memory.failed = Some("the database is busy".into());
+            app
+        },
+        "can't be read: the database is busy",
+    ),
+    ("An empty chat", in_shop, "shop"),
+];
+
+#[test]
+fn markdown_surfaces_as_drawn() {
+    for (name, state, expected) in STATES {
+        for size in [(60, 20), (80, 24), (120, 40), (164, 40)] {
+            let mut app = state();
+            app.update(Msg::Resized {
+                width: size.0,
+                height: size.1,
+            });
+            if name.starts_with("Your card") || name.ends_with("card text") {
+                press(
+                    &mut app,
+                    if name.contains("end") {
+                        KeyCode::End
+                    } else {
+                        KeyCode::Home
+                    },
+                );
+            }
+            if *name == "Full muted Project About" {
+                press(&mut app, KeyCode::End);
+            }
+            for rows in print(name, &mut app, size) {
+                let shown = rows.join("\n");
+                assert!(shown.contains(expected), "{name}, {size:?}: {shown}");
+                if !name.contains("literal") {
+                    assert!(!shown.contains("**"), "{name}, {size:?}: {shown}");
+                }
+                if name.starts_with("Your ") {
+                    let row = rows.iter().find(|row| row.contains(expected)).unwrap();
+                    let before = row.split_once(expected).unwrap().0.trim_end();
+                    assert!(before.ends_with('▌'), "{name}, {size:?}: {row}");
+                }
+            }
+        }
+    }
+}

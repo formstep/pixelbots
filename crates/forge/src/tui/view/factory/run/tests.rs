@@ -182,6 +182,27 @@ fn a_run_says_what_tainted_it_and_opens_its_card() {
     assert_eq!(app.card_page(), Some(61));
 }
 
+#[test]
+fn asked_previews_read_words_without_changing_the_original_ask() {
+    use crate::tui::view::{Theme, panes::Shown};
+    let app = read(149, WIDE, Vec::new(), None);
+    let mut run = app.run_numbered(149).unwrap().clone();
+    run.card = None;
+    run.routine = None;
+    let source = "@developer **Why** [now](https://example.com)?\n- ~~not yet~~";
+    run.asked = Some(source.into());
+    assert_eq!(super::super::work(&app, &run), "Why now? ~~not yet~~");
+    let t = Theme::color();
+    let rows = super::whole(&app, &run, &t, 80, &Shown::default()).rows(0, (80, 100), &t);
+    let text = rows
+        .iter()
+        .map(|row| row.line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("asked    Why now? ~~not yet~~"), "{text}");
+    assert_eq!(run.asked.as_deref(), Some(source));
+}
+
 /// None of what it says is an escape the terminal acts on.
 #[test]
 fn what_a_run_says_is_drawn_clean() {
