@@ -39,25 +39,30 @@ pub struct Telling {
 /// Look in every factory for asks to tell of, until forged stops.
 pub fn start(daemon: Arc<Daemon>) -> Telling {
     let stop = CancellationToken::new();
-    let work = tokio::spawn(keep_telling(daemon, stop.clone()));
+    let resets = Resets::open(&daemon.cfg.data_dir);
+    let work = tokio::spawn(keep_telling(daemon, stop.clone(), resets));
     Telling { stop, work }
 }
 
 impl Telling {
-    /// Stop selecting new notices, but finish any display and receipt
-    /// already under way. The daemon lock is held until this returns.
-    pub async fn stop(self) {
+    /// Stop selecting new notices as draining begins. An admitted display
+    /// and its receipt are left alive until `stop` joins them.
+    pub fn cancel(&self) {
         self.stop.cancel();
+    }
+
+    /// Join the display and receipt, if any, before releasing the daemon lock.
+    pub async fn stop(self) {
+        self.cancel();
         if let Err(e) = self.work.await {
             tracing::error!(error = %e, "the notifier stopped unexpectedly");
         }
     }
 }
 
-async fn keep_telling(daemon: Arc<Daemon>, stop: CancellationToken) {
+async fn keep_telling(daemon: Arc<Daemon>, stop: CancellationToken, mut resets: Resets) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut resets = Resets::open(&daemon.cfg.data_dir);
     loop {
         tokio::select! {
             biased;
@@ -67,14 +72,22 @@ async fn keep_telling(daemon: Arc<Daemon>, stop: CancellationToken) {
         if daemon.is_draining() {
             break;
         }
-        for host in daemon.hosts() {
-            if let Err(e) = look(&daemon, &host).await {
-                tracing::error!(factory = %host.id, error = %e, "asks can't be told of");
-            }
+        tell(&daemon, &stop, &mut resets).await;
+    }
+}
+
+/// One look across the factories and the account-wide reset.
+async fn tell(daemon: &Daemon, stop: &CancellationToken, resets: &mut Resets) {
+    for host in daemon.hosts() {
+        if stop.is_cancelled() {
+            return;
         }
-        if let Err(e) = resets.look(&daemon).await {
-            tracing::error!(error = %e, "a reset of your limit can't be told of");
+        if let Err(e) = look(daemon, &host, stop).await {
+            tracing::error!(factory = %host.id, error = %e, "asks can't be told of");
         }
+    }
+    if let Err(e) = resets.look(daemon, stop).await {
+        tracing::error!(error = %e, "a reset of your limit can't be told of");
     }
 }
 
@@ -89,16 +102,22 @@ struct Waits {
 }
 
 /// Tell of the asks made in `host`'s factory since the last look.
-async fn look(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+async fn look(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    stop: &CancellationToken,
+) -> Result<(), StoreError> {
     let last = *host.seq.borrow();
-    let waits = host
-        .store
-        .read(move |c| {
-            let from = events::offset(c, CONSUMER)?;
-            (from < last).then(|| asks(c, from, last)).transpose()
-        })
-        .await?;
-    let Some(waits) = waits else {
+    let selecting = host.store.read(move |c| {
+        let from = events::offset(c, CONSUMER)?;
+        (from < last).then(|| asks(c, from, last)).transpose()
+    });
+    let waits = tokio::select! {
+        biased;
+        () = stop.cancelled() => return Ok(()),
+        waits = selecting => waits?,
+    };
+    let Some(waits) = waits.filter(|_| !stop.is_cancelled()) else {
         return Ok(());
     };
     if let Some(notice) = notice(&host.id, &waits)

@@ -124,9 +124,12 @@ async fn serve_on(
         () = daemon.stopped() => tracing::info!("restart requested: shutting down"),
     }
 
+    // Only a display already under way may keep its receipt alive after
+    // draining. Don't keep serving RPCs during that additional wait.
+    telling.cancel();
     daemon.drain(DRAIN_GRACE).await;
-    telling.stop().await;
     server.abort();
+    telling.stop().await;
     tracing::info!("forged stopped");
     Ok(())
 }
