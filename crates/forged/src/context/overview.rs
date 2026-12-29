@@ -402,10 +402,12 @@ impl Overview<'_> {
                 match gist(&secrets.redact(said)) {
                     Some(gist) => {
                         let what = format!("what run #{} said", run.number);
-                        // Nor does `wrote` know one that marks or a line's
-                        // end stood in.
-                        let holds = secrets.holds_marked_secret(&gist.words);
-                        let sentence = if holds { MARK } else { &gist.words };
+                        // One spelled out now is hidden where it stands. One
+                        // that marks or a line's end still stand in isn't
+                        // known by its place, so the whole sentence goes.
+                        let words = secrets.redact(&gist.words);
+                        let holds = secrets.holds_marked_secret(&words);
+                        let sentence = if holds { MARK } else { &words };
                         self.telling.wrote(&what, sentence, tainted)
                     }
                     None => "",
