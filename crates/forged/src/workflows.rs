@@ -650,6 +650,14 @@ impl Engine {
                 opening.read(runs::trust::of_cards([card]));
                 let authors = cards::authors(tx.conn(), card.number)?;
                 let mut given = context::card_given(card, &authors);
+                let others = context::cards_about(tx.conn(), context::task_refs(card, &authors))?;
+                if let Some(text) =
+                    context::cards_given(&others, None, |p| self.projects.columns(p))
+                {
+                    given.push_str("\n\n");
+                    given.push_str(&text);
+                    opening.read(runs::trust::of_cards(others.iter().map(|(card, _)| card)));
+                }
                 let said = said::on_card(tx.conn(), card.number, Some(&run.id), None)?;
                 if !said.text.is_empty() {
                     given.push_str("\n\n");
