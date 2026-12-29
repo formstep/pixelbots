@@ -82,6 +82,8 @@ fn esc_in_a_cards_prompt_goes_to_the_card_and_drops_no_draft() {
         let mut app = in_83(asks);
         resize(&mut app, SMALL);
         settle(&mut app);
+        // An answer, where it asks.
+        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, words);
         let says = hint_line(&app);
@@ -91,6 +93,7 @@ fn esc_in_a_cards_prompt_goes_to_the_card_and_drops_no_draft() {
         assert_eq!((app.card_page(), app.focus()), (Some(83), Focus::Within));
         let at_the_ask = matches!(app.key_mode(), KeyMode::Card { id: 7, .. });
         assert_eq!(at_the_ask, !asks.is_empty());
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "and gives no answer");
         let shown = screen(&app, SMALL.0, SMALL.1);
         assert!(shown.contains(&format!(" ❯ {words}")), "{shown}");
 

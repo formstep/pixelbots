@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::tui::about::tests::{listed as routines_listed, routines, told, used};
-use crate::tui::app::{Focus, Msg};
+use crate::tui::app::{Build, Focus, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{arrives, board as every_board, shop_board};
 use crate::tui::keys::nav::tests::on_shop;
@@ -11,6 +11,7 @@ use crate::tui::keys::tests::{press, run};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::knowledge;
 use crate::tui::places::{Place, View};
+use crate::tui::project_files::tests::{four, listed as files_listed, unlisted as files_unlisted};
 use crate::tui::projects::tests::{listed, shop};
 use crate::tui::view::factory::tests::{limits, noon, usage};
 use forge_proto::{BoardInfo, ProjectInfo, RunStatus};
@@ -78,12 +79,50 @@ const PAGES: &[Page] = &[
         |app| view(app, &Place::Project("shop".into()), View::Chat),
         true,
     ),
+    (
+        "a project's files",
+        |app| {
+            files_listed(app, four());
+            view(app, &Place::Project("shop".into()), View::Files);
+        },
+        true,
+    ),
+    (
+        "files that can't be listed",
+        |app| {
+            files_unlisted(app, "can't reach forged");
+            view(app, &Place::Project("shop".into()), View::Files);
+        },
+        true,
+    ),
+    (
+        "an open card",
+        |app| {
+            arrives(app, shop_board());
+            app.open_card(61);
+            app.put_keys(Focus::Navigating);
+        },
+        true,
+    ),
     ("what a project is about, loading", about, true),
     (
         "what a project is about",
         |app| {
             about(app);
             told(app, Ok(used(&[0, 84_000])));
+        },
+        false,
+    ),
+    (
+        "the same, when what it used can't be read",
+        |app| {
+            about(app);
+            app.connection = Connection::Connected {
+                daemon: "0.1.0".into(),
+                factory: "acme".into(),
+                build: Build::This,
+            };
+            told(app, Err("the database is locked".into()));
         },
         false,
     ),
