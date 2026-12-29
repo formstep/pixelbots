@@ -19,6 +19,7 @@ use crate::tui::keys::tests::type_text;
 use crate::tui::places::View;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST};
 use crate::tui::theme::Theme;
+use crate::tui::view::tests::first_row;
 use acme::{acme, board};
 use forge_proto::{ALL, LEAD_CHAT};
 
@@ -156,16 +157,19 @@ fn page_of(app: &mut App, (width, height): (u16, u16)) -> Vec<String> {
     (page.top()..page.bottom()).map(row).collect()
 }
 
-/// Going from place to place, the first words stay on one row: a page has a
-/// blank one over them from the same height as any other.
+/// Going from place to place, the first words stay on one row: under a
+/// header a page has a blank one over them from the same height as any other,
+/// and one without a header starts beside the first of the places.
 #[test]
 fn every_page_starts_on_the_same_row() {
-    const KNOWLEDGE: State = ("Knowledge", || {
-        let mut app = acme();
-        app.show(Screen::Knowledge, Focus::Within);
-        app
-    });
-    const LISTS: [State; 4] = [
+    const MORE: [State; 7] = [
+        ("Knowledge", || on(Screen::Knowledge)),
+        ("Settings", || on(Screen::Settings)),
+        ("A card", || {
+            let mut app = acme();
+            app.open_card(83);
+            app
+        }),
         ("The factory's routines", || in_factory(Part::Routines)),
         ("The factory's connections", || {
             in_factory(Part::Connections)
@@ -177,8 +181,7 @@ fn every_page_starts_on_the_same_row() {
         // A chat ends at the prompt, and the places have the whole screen.
         !name.ends_with("chat") && !name.starts_with("The places")
     });
-    let pages = drawn.chain(OTHER_VIEWS).chain([&KNOWLEDGE]).chain(&LISTS);
-    for (name, state) in pages {
+    for (name, state) in drawn.chain(OTHER_VIEWS).chain(&MORE) {
         for (size, over) in [
             (SMALLEST, 0),
             (SMALL, 0),
@@ -188,13 +191,25 @@ fn every_page_starts_on_the_same_row() {
             (MIDDLING, 1),
             (BIG, 1),
         ] {
-            let rows = page_of(&mut state(), size);
+            let mut app = state();
+            let rows = page_of(&mut app, size);
+            let bare = size.0 >= 110 && app.views_of(&app.place_lit()).is_empty();
+            let (header, over) = if bare { (0, 0) } else { (2, over) };
             // The edge between two panes runs from the page's top.
             let blank = |row: &&String| row.trim_matches([' ', '│']).is_empty();
             let above = rows.iter().take_while(blank).count();
             assert_eq!(above, over, "{name}, {size:?}:\n{}", rows.join("\n"));
+            let page = usize::from(crate::tui::view::page(&app).top());
+            assert_eq!(page, first_row(size.1) + header, "{name}, {size:?}");
         }
     }
+}
+
+/// `screen` of the drawings' factory.
+fn on(screen: Screen) -> App {
+    let mut app = acme();
+    app.show(screen, Focus::Within);
+    app
 }
 
 /// A page with a blank row on top has one between the groups of what goes
@@ -225,8 +240,8 @@ fn every_other_page_as_drawn() {
     for (name, mut app) in views.chain(screens()) {
         for size in SIZES {
             for shown in print(name, &mut app, size) {
-                let beside =
-                    shown[0].starts_with("   ◆ waiting") || shown[0].starts_with(" › ◆ waiting");
+                let first = &shown[first_row(size.1)];
+                let beside = first.starts_with("   ◆ waiting") || first.starts_with(" › ◆ waiting");
                 // Without a factory nothing can wait.
                 let none = name.starts_with("new-factory");
                 if size.0 >= MIDDLING.0 && !none {

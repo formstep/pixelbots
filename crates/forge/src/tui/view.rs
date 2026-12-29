@@ -8,6 +8,7 @@ mod chat;
 mod chrome;
 mod compose;
 mod confirm;
+mod cursor;
 mod dialog;
 #[cfg(test)]
 mod drawn;
@@ -43,7 +44,7 @@ pub use settings::Walk as SettingsWalk;
 
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
-use super::app::{App, Focus, Screen};
+use super::app::{App, Screen};
 use super::folds::Line as Steps;
 use super::messages::{Place, Spot};
 use super::selection::Taken;
@@ -55,9 +56,13 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Color;
 
+/// The height of a terminal from which its first row is blank, over the
+/// sidebar and the header alike; a shorter one gets every row for content.
+const TALL: u16 = 30;
+
 /// The height from which a screen's parts get blank lines around them, as
-/// on the design canvas; a shorter terminal gets every line for content.
-const ROOMY: u16 = 30;
+/// on the design canvas; a shorter one gets every line for content.
+const ROOMY: u16 = 29;
 
 /// Whether the parts of a screen that has `area` get blank lines around
 /// them. What you write in the prompt takes rows of the screen as it grows;
@@ -66,24 +71,35 @@ fn roomy(app: &App, area: Rect) -> bool {
     area.height + page_prompt::grown(app) >= ROOMY
 }
 
-/// The height from which a page's first row is blank and blank rows part
-/// what stands in it, and one keeps a chat's newest message off the prompt's
-/// rule: a page of a terminal 30 rows tall.
-const AIRY: u16 = 24;
+/// The height from which a page has a blank row under its header's rule and
+/// blank rows between its parts, and one keeps a chat's newest message off
+/// the prompt's rule: a page of a terminal [`TALL`] rows tall.
+const AIRY: u16 = 23;
 
-/// Whether a page that has `area` has blank rows on top and between its
-/// parts, with what you write counted as in [`roomy`].
+/// Whether a page that has `area` has blank rows between its parts, with
+/// what you write counted as in [`roomy`].
 fn airy(app: &App, area: Rect) -> bool {
     area.height + page_prompt::grown(app) >= AIRY
 }
 
+/// The blank rows over the first of a page that has `area`: one under a
+/// header's rule if it's [`airy`]. Without a header the page starts on the
+/// sidebar's first row, which has its own blank one over it.
+fn over_page(app: &App, area: Rect) -> u16 {
+    u16::from(has_header(app) && airy(app, area))
+}
+
+/// Whether the page has a header: beside the sidebar one whose place has no
+/// views has nothing to say there.
+fn has_header(app: &App) -> bool {
+    !app.panes.has_sidebar() || !app.views_of(&app.place_lit()).is_empty()
+}
+
 /// Blank columns left and right of a screen's text, the header's and the
-/// footer's too, so every screen has one left edge. The row a list is on is
-/// lit from the first of them, and its mark stands in the second: never
-/// against the edge of what's lit.
+/// footer's too, so every screen has one left edge. The row a list is on has
+/// its mark in the second of them, and is lit from the first ([`cursor`]):
+/// the mark is never against the edge of what's lit.
 const MARGIN: u16 = 3;
-/// The mark of the row a list is on, in the [`MARGIN`].
-const PICKED: &str = " ›";
 
 /// `area` between its side [`MARGIN`]s: where a screen's text goes.
 fn inside(area: Rect) -> Rect {
@@ -125,21 +141,6 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
         ..detail
     };
     [list, rule, detail]
-}
-
-/// `rows` as those of what a page's keys are on, `width` columns wide; the
-/// first is marked, but not while you write under them.
-fn lit(app: &App, t: &Theme, rows: Vec<Row>, width: u16) -> Vec<Row> {
-    let marked = app.focus() != Focus::Typing;
-    let rows = rows.into_iter().enumerate().map(|(at, row)| {
-        let row = if marked && at == 0 {
-            row.marked(PICKED, t.accent)
-        } else {
-            row
-        };
-        row.fill(0, width, t.picked)
-    });
-    rows.collect()
 }
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
@@ -335,6 +336,8 @@ fn page(app: &App) -> Rect {
 
 /// Where the parts of the screen stand in the terminal.
 struct Parts {
+    /// All but the blank row on top and the footer.
+    all: Rect,
     /// The sidebar and the line at its right, where there's room for it.
     sidebar: Option<[Rect; 2]>,
     /// The header and its rule, where it has something to say.
@@ -350,7 +353,8 @@ struct Parts {
 
 impl Parts {
     fn of(app: &App, area: Rect) -> Self {
-        let [all, over, footer] = Layout::vertical([
+        let [top, all, over, footer] = Layout::vertical([
+            Constraint::Length(u16::from(area.height >= TALL)),
             Constraint::Min(0),
             Constraint::Length(1),
             Constraint::Length(1),
@@ -364,11 +368,17 @@ impl Parts {
                 Constraint::Min(0),
             ])
             .areas(all);
+            // The line between them runs from the screen's edge.
+            let line = Rect {
+                y: top.y,
+                height: top.height + line.height,
+                ..line
+            };
             (Some([places, line]), page)
         } else {
             (None, all)
         };
-        let has_header = !beside || !app.views_of(&app.place_lit()).is_empty();
+        let has_header = has_header(app);
         let named = !beside && header::left_out(app, area.width).is_some();
         // A bot's work names it itself, beside its face.
         let named = named && app.screen != Screen::Work;
@@ -380,6 +390,7 @@ impl Parts {
         ])
         .areas(page);
         Self {
+            all,
             sidebar,
             header: has_header.then_some([line, rule]),
             name,
@@ -439,11 +450,7 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
 fn draw_places_and_page(frame: &mut Frame<'_>, app: &App, t: &Theme, parts: &Parts) {
     let area = frame.area();
     if !app.page_on_screen() {
-        let whole = Rect {
-            height: parts.over.y.saturating_sub(area.y),
-            ..area
-        };
-        return sidebar::sidebar(frame, app, t, whole);
+        return sidebar::sidebar(frame, app, t, parts.all);
     }
     if let Some([line, rule]) = parts.header {
         if parts.sidebar.is_some() {
@@ -471,7 +478,7 @@ fn draw_places_and_page(frame: &mut Frame<'_>, app: &App, t: &Theme, parts: &Par
 /// The screen in its `body`, over the `footer`'s rule.
 fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect; 2]) {
     if app.nothing_to_show() {
-        let pad = u16::from(body.height >= ROOMY);
+        let pad = over_page(app, body);
         let mut rows = vec![Row::blank(); usize::from(pad)];
         rows.push(Row::text(MARGIN, "No factory yet.", t.strong));
         rows.push(Row::text(

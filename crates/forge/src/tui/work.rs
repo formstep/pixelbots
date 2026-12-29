@@ -267,14 +267,9 @@ impl App {
         !self.work_items().is_empty()
     }
 
-    /// What the keys are on, while they're in the page.
-    pub fn work_at(&self) -> Option<Item> {
-        let within = self.focus() == Focus::Within;
-        within.then(|| self.work_lit()).flatten()
-    }
-
-    /// What they'd be on: what they were on last if it's there, else the top.
-    fn work_lit(&self) -> Option<Item> {
+    /// What the keys are on in the page, or come back to: what they were on
+    /// last if it's there, else the top.
+    pub fn work_lit(&self) -> Option<Item> {
         let mut items = self.work_items();
         let was = self.work.selected.as_ref();
         let at = was.and_then(|was| items.iter().position(|item| item == was));

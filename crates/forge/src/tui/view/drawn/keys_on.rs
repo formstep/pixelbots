@@ -1,5 +1,6 @@
 //! Every page with the keys in each place they can be: among the places, in
-//! the page, and in the prompt under it, for a person to look at (`pages`).
+//! the page, and in the prompt under it. A person looks at them (`pages`),
+//! and `one_cursor` holds each to one lit row.
 
 use super::sidebar::acme::{acme, board};
 use super::states::{day_of_runs, logged};

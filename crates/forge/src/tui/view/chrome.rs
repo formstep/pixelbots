@@ -246,7 +246,7 @@ pub(super) fn edge(frame: &mut Frame<'_>, area: Rect) {
         let background = beside.unwrap_or(Color::Reset);
         line |= background == Color::Reset;
         let after = buffer.cell(Position::new(area.x.saturating_add(1), y));
-        let meets = after.is_some_and(|cell| "─━".contains(cell.symbol()));
+        let meets = after.is_some_and(|cell| cell.symbol() == "─");
         if let Some(cell) = buffer.cell_mut(Position::new(area.x, y)) {
             let style = Style::new().fg(background).bg(background);
             let symbol = if meets { "├" } else { "│" };

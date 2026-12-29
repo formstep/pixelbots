@@ -39,6 +39,12 @@ pub(crate) fn screen(app: &App, width: u16, height: u16) -> String {
         .join("\n")
 }
 
+/// The row the sidebar and the header stand on in a terminal `height` tall:
+/// under a blank one if it has the room.
+pub(crate) fn first_row(height: u16) -> usize {
+    usize::from(height >= super::TALL)
+}
+
 /// What of a drawn row is right of the sidebar, where that's beside it.
 pub(crate) fn beside(row: &str) -> &str {
     let edge = row.char_indices().nth(usize::from(sidebar::WIDTH));
@@ -75,7 +81,8 @@ pub(crate) fn composer_area(app: &App, width: u16, height: u16) -> Option<Rect> 
 /// beside it.
 pub(crate) fn flat(text: &str) -> String {
     let text = text.lines().map(beside).collect::<Vec<_>>().join("\n");
-    let under = text.lines().nth(2).unwrap_or_default();
+    let rows = text.lines().skip_while(|row| row.trim().is_empty());
+    let under = rows.clone().nth(2).unwrap_or_default();
     let edge = under.chars().position(|c| c == '│');
     let right = |row: &'_ str| -> usize {
         let at = edge.and_then(|edge| row.char_indices().nth(edge));
@@ -83,7 +90,7 @@ pub(crate) fn flat(text: &str) -> String {
     };
     let rows = text.lines().map(|row| &row[right(row)..]);
     let words: Vec<&str> = rows
-        .flat_map(|row| row.split(|c: char| c.is_whitespace() || "│├┬┴─━".contains(c)))
+        .flat_map(|row| row.split(|c: char| c.is_whitespace() || "│├┬┴─".contains(c)))
         .filter(|w| !w.is_empty())
         .collect();
     words.join(" ")
@@ -235,12 +242,8 @@ fn chat_fits_80_by_24_with_header_messages_and_footer() {
     }));
     let text = screen(&app, 80, 24);
     let rows: Vec<&str> = text.lines().collect();
-    assert_eq!(rows[0], "   shop   board  chat  about", "nothing waits");
-    assert!(
-        rows[1].starts_with("─────────────────━━━━──"),
-        "the current view is underlined: {}",
-        rows[1]
-    );
+    let views = "   shop    board  › chat    about";
+    assert_eq!(rows[0], views, "the current one marked, and nothing waits");
     assert!(text.contains("fix the build"));
     assert!(text.contains("developer  ● writing\n"), "{text}");
     assert!(!text.contains("run #"), "run numbers are details: {text}");
@@ -397,12 +400,12 @@ fn an_empty_chat_says_who_reads_what_you_write() {
     for (chat, views, asks) in [
         (
             "all",
-            "chat activity used",
+            "› chat activity used",
             "Write to lead · @ another bot · / commands",
         ),
         (
             "shop",
-            "board chat about",
+            "board › chat about",
             "Write to shop · @ a bot · / commands",
         ),
     ] {

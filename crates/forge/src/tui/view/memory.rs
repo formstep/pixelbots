@@ -4,10 +4,11 @@
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
 use super::avatar::Look;
+use super::cursor::Cursor;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap, wrap_under};
-use super::{MARGIN, PICKED, Theme, airy, avatar, inside};
+use super::{MARGIN, Theme, airy, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::spots::{List, Listed, Pane};
@@ -56,7 +57,15 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let all = &list.memories;
     let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
     let lines = all.iter();
-    let lines = lines.map(|m| line(t, m, m.id == selected.id, page.width, level));
+    let lines = lines.map(|m| {
+        let picked = m.id == selected.id;
+        let row = line(t, m, picked, page.width, level);
+        if picked {
+            Cursor::on_page(app).row(t, row, page.width)
+        } else {
+            row
+        }
+    });
     let listing = Listing {
         rows: lines.collect(),
         picked: at..at + 1,
@@ -128,7 +137,7 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> R
     let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
     let text = tail_cut(&first_line(m), room);
     let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&source));
-    let row = Row::new(
+    Row::new(
         MARGIN,
         vec![
             Span::styled(flag, t.accent),
@@ -137,12 +146,7 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> R
             Span::styled(source, t.muted),
         ],
     )
-    .on(Listed::Memory(m.id));
-    if picked {
-        row.marked(PICKED, t.accent).fill(0, across, t.picked)
-    } else {
-        row
-    }
+    .on(Listed::Memory(m.id))
 }
 
 fn first_line(m: &MemoryInfo) -> String {
@@ -272,7 +276,7 @@ mod tests {
         }
         let shot = screen(&app, 100, 24);
         for said in [
-            "developer   work  memory",
+            "developer    work  › memory",
             "newest first",
             "› ",
             "Seed the test database first.",
@@ -328,7 +332,7 @@ mod tests {
         let t = Theme::color();
         let shown = buffer(&app, &t, 100, 24);
         let row = |y: u16| (0..100).map(move |x| (x, y));
-        let picked = (0..24).find(|y| row(*y).any(|at| shown[at].symbol() == "›"));
+        let picked = (0..24).find(|y| Some(shown[(0, *y)].bg) == t.picked.bg);
         let picked = picked.expect("a picked memory");
         let lit: Vec<u16> = row(picked)
             .filter(|at| Some(shown[*at].bg) == t.picked.bg)
@@ -338,7 +342,7 @@ mod tests {
         assert_eq!(shown[(1, picked)].symbol(), "›");
         assert_eq!(shown[(3, picked)].symbol(), "S", "on the text's edge");
 
-        click_on(&mut app, "work  memory");
+        click_on(&mut app, "work  › memory");
         assert_eq!(app.screen, Screen::Work);
     }
 

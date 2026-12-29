@@ -4,11 +4,12 @@
 //! step, where a run works and its tokens. Steps that don't fit, and only
 //! those, scroll under a line that names each one that went wrong.
 
+use super::cursor::Cursor;
 use super::factory;
 use super::panes::{Listing, Panes, Shown};
 use super::rows::Row;
 use super::text::{short_count, tail_cut, wrap};
-use super::{MARGIN, PICKED, Theme};
+use super::{MARGIN, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::App;
 use crate::tui::factory::has_ended;
@@ -67,18 +68,14 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         if picked {
             selected = rows.len();
         }
-        let mut line = run_line(app, r, picked, t, inner);
-        if picked {
-            line = line.marked(PICKED, t.accent);
-        }
-        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
-            let row = row.on(Listed::Run(r.number));
-            rows.push(if picked {
-                row.fill(0, width, t.picked)
-            } else {
-                row
-            });
-        }
+        let line = run_line(app, r, picked, t, inner);
+        let both = [line, Row::text(MARGIN, about(r, inner), t.muted)];
+        let both = both.map(|row| row.on(Listed::Run(r.number))).to_vec();
+        rows.extend(if picked {
+            Cursor::on_page(app).rows(t, both, width)
+        } else {
+            both
+        });
     }
     Listing {
         picked: selected..selected + 2,
@@ -130,7 +127,7 @@ fn run_line(app: &App, r: &RunSummary, selected: bool, t: &Theme, width: usize) 
     let mut spans = vec![
         Span::styled(
             format!("{:<NUMBER$}", format!("run #{}", r.number)),
-            if selected { t.accent } else { t.muted },
+            if selected { t.strong } else { t.muted },
         ),
         Span::styled(
             format!("{:<bot$}", tail_cut(&clean(&r.bot), bot - 1)),

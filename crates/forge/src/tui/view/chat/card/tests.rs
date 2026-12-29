@@ -9,13 +9,14 @@ use crate::tui::card_page::tests::{
 };
 use crate::tui::keys::tests::{hint_line, press};
 use crate::tui::stands;
+use crate::tui::view::tests::first_row;
 use forge_proto::{CardRun, CardWorkflowRun, RunStatus, WaitReason, WorkflowStatus};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
 /// The rows of the title and the facts.
 fn top(app: &App, size: (u16, u16)) -> Vec<String> {
-    let rows = rows(app, size).into_iter().skip(2);
+    let rows = rows(app, size).into_iter().skip(first_row(size.1) + 2);
     let rows = rows.skip_while(String::is_empty);
     let rows = rows.take_while(|row| !row.is_empty() && !row.contains("what it asks for"));
     rows.map(|row| row.trim_start().to_string()).collect()

@@ -67,6 +67,7 @@ mod keys_on;
 mod knowledge;
 mod limits;
 mod mentions;
+mod one_cursor;
 mod pages;
 mod pointer;
 mod previous;
@@ -421,11 +422,11 @@ mod the_chat_screens_as_drawn {
     }
 
     /// Card #55: what the top of a chat says of its older messages. The
-    /// chat starts on the screen's row 2 at 80×24, 3 at 108×50.
+    /// chat starts on the screen's row 2 at 80×24, 4 at 108×50.
     #[test]
     fn older_messages() {
         use crate::tui::messages::tests::{older, opened, page, to_the_top};
-        for (size, top) in [(SMALL_SIZE, 2), (BIG, 3)] {
+        for (size, top) in [(SMALL_SIZE, 2), (BIG, 4)] {
             let above = |name: &str, app: &App, held: [&str; 3]| {
                 for drawn in print(name, app, size) {
                     assert_eq!(drawn[top..top + 3], held, "{name}, {size:?}");

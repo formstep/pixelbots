@@ -1,9 +1,10 @@
 //! The log, a page the factory page opens (spec §10.4): every event on a line, in
 //! words, newest at the bottom, the selected one on a highlighted row.
 
+use super::cursor::Cursor;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{cell, tail_cut};
-use super::{MARGIN, PICKED, Theme, inside};
+use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
 use crate::tui::spots::{List, Listed};
@@ -51,7 +52,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             spans.push(Span::styled(tail_cut(&describe(e), room), t.text));
             let row = Row::new(MARGIN, spans).on(Listed::Event(e.seq));
             if start + i == selected {
-                row.marked(PICKED, t.accent).fill(0, area.width, t.picked)
+                Cursor::on_page(app).row(t, row, area.width)
             } else {
                 row
             }
